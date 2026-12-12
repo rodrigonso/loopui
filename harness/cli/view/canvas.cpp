@@ -13,8 +13,10 @@ namespace Harness::Cli::ViewApp
     {
         constexpr f32 c_zoomSteps[] = { 0.25f, 0.33f, 0.50f, 0.67f, 0.75f, 1.0f, 1.25f, 1.50f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
 
-        void BuildPreviewFrame(UI::Element& canvas, u16 canvasPad, u32 rawW, u32 rawH, const ViewerPalette& p)
+        void BuildPreviewFrame(UI::Element& canvas, u16 canvasPad, u32 viewW, u32 viewH, const ViewerPalette& p)
         {
+            const u32 rawW = viewW > (u32)canvasPad * 2u ? viewW - (u32)canvasPad * 2u : 1u;
+            const u32 rawH = viewH > (u32)canvasPad * 2u ? viewH - (u32)canvasPad * 2u : 1u;
             const u32 availW = rawW > 2u ? rawW - 2u : 1u;
             const u32 availH = rawH > 2u ? rawH - 2u : 1u;
             const f32 scaleX = (f32)availW / (f32)g_view->Width;
@@ -23,10 +25,8 @@ namespace Harness::Cli::ViewApp
             g_view->EffectiveScale = g_view->FitToWindow ? fitScale : ClampZoom(g_view->Zoom);
 
             const Rect32 pr = canvas.Geometry.PaddingRect;
-            const u32 viewW = pr.Right > pr.Left ? (u32)(pr.Right - pr.Left) : rawW + (u32)canvasPad * 2u;
-            const u32 viewH = pr.Bottom > pr.Top ? (u32)(pr.Bottom - pr.Top) : rawH + (u32)canvasPad * 2u;
-            const f32 centerX = pr.Right > pr.Left ? ((f32)pr.Left + (f32)pr.Right) * 0.5f : (f32)viewW * 0.5f;
-            const f32 centerY = pr.Bottom > pr.Top ? ((f32)pr.Top + (f32)pr.Bottom) * 0.5f : (f32)viewH * 0.5f;
+            const f32 centerX = (pr.Right > pr.Left ? (f32)pr.Left : 0.0f) + (f32)viewW * 0.5f;
+            const f32 centerY = (pr.Bottom > pr.Top ? (f32)pr.Top : (f32)UI::AppBarHeight() + 1.0f) + (f32)viewH * 0.5f;
 
             if (UI::Input::Use(g_view->ActionZoomIn))
             {
@@ -316,15 +316,6 @@ namespace Harness::Cli::ViewApp
     {
         const u16 canvasPad = UI::Sp(UI::Theme::Spacing::L);
         const Size32 win = UI::GetWindowSize();
-        const u32 rawW = g_view->CanvasSize.Width
-            ? g_view->CanvasSize.Width
-            : (win.Width > c_sidebarWidth + (u32)canvasPad * 2u ? win.Width - c_sidebarWidth - (u32)canvasPad * 2u : 1u);
-        const u32 rawH = g_view->CanvasSize.Height
-            ? g_view->CanvasSize.Height
-            : (win.Height > (u32)UI::AppBarHeight() + 32u + (u32)canvasPad * 2u
-                ? win.Height - (u32)UI::AppBarHeight() - 32u - (u32)canvasPad * 2u
-                : 1u);
-
         const bool hasImage = Image::IsValid(g_view->FrameImage) && g_view->Width && g_view->Height;
 
         UI::ElementOptions canvasOpts = UI::ElementOptions{}
@@ -353,15 +344,32 @@ namespace Harness::Cli::ViewApp
         UI::Element& canvas = UI::MakeElement(S("canvas"), canvasOpts);
         UI::BeginParent(&canvas);
         {
-            const Rect32 cr = canvas.Geometry.ContentRect;
-            const i32 cw = cr.Right - cr.Left;
-            const i32 ch = cr.Bottom - cr.Top;
-            if (cw > 0 && ch > 0 && ((u32)cw != g_view->CanvasSize.Width || (u32)ch != g_view->CanvasSize.Height))
+            const Rect32 pr = canvas.Geometry.PaddingRect;
+            const i32 prevW = pr.Right - pr.Left;
+            const i32 prevH = pr.Bottom - pr.Top;
+            if (prevW > 0 && prevH > 0
+                && g_view->LastWindowSize.Width > (u32)prevW
+                && g_view->LastWindowSize.Height > (u32)prevH)
             {
-                g_view->CanvasSize = { (u32)cw, (u32)ch };
-                UI::RequestNextFrame(UI::FrameReason::Animation);
+                const Size32 measuredChrome = {
+                    g_view->LastWindowSize.Width - (u32)prevW,
+                    g_view->LastWindowSize.Height - (u32)prevH,
+                };
+                if (measuredChrome.Width != g_view->ChromeSize.Width || measuredChrome.Height != g_view->ChromeSize.Height)
+                {
+                    g_view->ChromeSize = measuredChrome;
+                    UI::RequestNextFrame(UI::FrameReason::Layout);
+                }
             }
-            if (hasImage) BuildPreviewFrame(canvas, canvasPad, rawW, rawH, p);
+            const u32 chromeW = g_view->ChromeSize.Width ? g_view->ChromeSize.Width : (c_sidebarWidth + 1u);
+            const u32 chromeH = g_view->ChromeSize.Height
+                ? g_view->ChromeSize.Height
+                : ((u32)UI::AppBarHeight() + (u32)UI::Sp(28) + 2u);
+            const u32 viewW = win.Width > chromeW ? win.Width - chromeW : 1u;
+            const u32 viewH = win.Height > chromeH ? win.Height - chromeH : 1u;
+            g_view->LastWindowSize = win;
+
+            if (hasImage) BuildPreviewFrame(canvas, canvasPad, viewW, viewH, p);
             else if (!g_view->Attached && g_view->SessionCount > 0) BuildSessionPickerState(p);
             else BuildEmptyState(p);
         }

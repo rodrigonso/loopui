@@ -249,6 +249,7 @@ namespace Harness::Cli
                 Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
                 AddCompilerWarnings(&g_result);
             }
+            else DiscardBuildOutput();
         }
     }
 

@@ -20,36 +20,57 @@ namespace Harness::Cli::ViewApp
     {
         constexpr u64 c_stoppedGraceUs = 1500000ull;
 
-        void RefreshSessions(ViewerState* state)
+        bool SessionsEqual(const ActiveSession* a, u32 aCount, const ActiveSession* b, u32 bCount)
+        {
+            if (aCount != bCount) return false;
+            for (u32 i = 0; i < aCount; ++i)
+            {
+                if (a[i].Pid != b[i].Pid || a[i].CurrentScope != b[i].CurrentScope
+                    || SStr_Compare(a[i].Name, b[i].Name) != 0
+                    || SStr_Compare(a[i].App, b[i].App) != 0
+                    || SStr_Compare(a[i].Scope, b[i].Scope) != 0
+                    || SStr_Compare(a[i].Prefix, b[i].Prefix) != 0)
+                    return false;
+            }
+            return true;
+        }
+
+        bool ReadSessionMeta(SArena* scratch, const SChar* path, SChar* appName, u32 appNameCap, u64* pid, bool* alive)
+        {
+            if (!path || !path[0])
+            {
+                *alive = false;
+                return false;
+            }
+            byte* data = nullptr;
+            u64 size = 0;
+            bool exists = false;
+            if (FileSystem::ReadEntireFile(path, scratch, &data, &size, 1 << 20))
+            {
+                exists = true;
+                Json::Value value;
+                if (Protocol::Decode(scratch, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
+                {
+                    const SChar* app = StringField(&value, S("app"));
+                    if (app && app[0]) SStr_Copy(appName, appNameCap, app);
+                    const auto* pidVal = Field(&value, S("pid"));
+                    *pid = pidVal && Json::IsNumber(pidVal) ? (u64)Json::AsNumber(pidVal) : 0;
+                }
+            }
+            else
+            {
+                *pid = 0;
+            }
+            *alive = *pid != 0 && ProcessAlive(*pid);
+            return exists;
+        }
+
+        void RefreshSessionsInitial(ViewerState* state)
         {
             SArena_Reset(state->ScratchArena);
             state->SessionCount = ListActiveSessions(state->ScratchArena, state->Sessions, c_maxSessions);
-            state->LastSessionScanUs = Time::GetTickCountUs();
-        }
-
-        void RefreshSessionMetadata(ViewerState* state)
-        {
-            if (!state->SessionFilePath[0])
-            {
-                state->AppAlive = false;
-                return;
-            }
-            SArena_Reset(state->ScratchArena);
-            byte* data = nullptr;
-            u64 size = 0;
-            if (FileSystem::ReadEntireFile(state->SessionFilePath, state->ScratchArena, &data, &size, 1 << 20))
-            {
-                Json::Value value;
-                if (Protocol::Decode(state->ScratchArena, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
-                {
-                    const SChar* app = StringField(&value, S("app"));
-                    if (app && app[0]) SStr_Copy(state->AppName, app);
-                    const auto* pid = Field(&value, S("pid"));
-                    state->AppPid = pid && Json::IsNumber(pid) ? (u64)Json::AsNumber(pid) : 0;
-                }
-            }
-            state->AppAlive = state->AppPid != 0 && ProcessAlive(state->AppPid);
-            if (state->AppAlive) state->LastAliveUs = Time::GetTickCountUs();
+            memcpy(state->ScannedSessions, state->Sessions, sizeof(ActiveSession) * state->SessionCount);
+            state->ScannedSessionCount = state->SessionCount;
         }
 
         bool IsDisplayAlive(const ViewerState* state)
@@ -62,23 +83,35 @@ namespace Harness::Cli::ViewApp
         void OnWake(void*)
         {
             if (!g_view || g_view->Stop.load(std::memory_order_acquire)) return;
-            g_view->Dirty.store(true, std::memory_order_release);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void WatcherLoop(ViewerState* state)
         {
+            SArena* watcherArena = SArena_Create({ .Name = "viewer_watcher" });
             u32 seenGeneration = 0;
             u32 lastSeq = 0;
             u64 lastLogSize = 0;
             u64 lastHeartbeatUs = 0;
-            u64 lastAliveCheckUs = 0;
+            u64 lastScanUs = Time::GetTickCountUs();
+            u64 lastMetaUs = 0;
+            u64 lastAliveUs = 0;
+            SChar lastMetaApp[128] = {};
+            u64 lastMetaPid = 0;
+            bool lastMetaAlive = false;
+            bool lastDisplayAlive = false;
+            bool metaInitialized = false;
 
             while (!state->Stop.load(std::memory_order_acquire))
             {
                 const u64 nowUs = Time::GetTickCountUs();
-                bool changed = false;
+                bool frameChanged = false;
+                bool logChanged = false;
+                bool stateChanged = false;
 
+                bool attached = false;
+                u32 snapGen = 0;
+                SChar sessionFile[c_maxPath] = {};
                 {
                     std::lock_guard<std::mutex> guard(state->Lock);
                     if (state->SwitchGeneration != seenGeneration)
@@ -87,33 +120,114 @@ namespace Harness::Cli::ViewApp
                         lastSeq = 0;
                         lastLogSize = state->LogPath[0] ? FileSystem::GetSize(state->LogPath) : 0;
                         lastHeartbeatUs = 0;
-                        changed = true;
+                        lastScanUs = 0;
+                        lastMetaUs = 0;
+                        lastAliveUs = state->MetaLastAliveUs;
+                        SStr_Copy(lastMetaApp, state->MetaAppName);
+                        lastMetaPid = state->MetaAppPid;
+                        lastMetaAlive = state->MetaAppAlive;
+                        lastDisplayAlive = lastMetaAlive || (lastAliveUs && nowUs - lastAliveUs < c_stoppedGraceUs);
+                        metaInitialized = false;
+                        if (state->Attached) frameChanged = true;
                     }
-                    if (state->Attached)
+                    attached = state->Attached;
+                    snapGen = seenGeneration;
+                    if (attached)
                     {
+                        SStr_Copy(sessionFile, state->SessionFilePath);
                         if (!lastHeartbeatUs || nowUs - lastHeartbeatUs >= 250000ull)
                         {
                             state->Subscriber.TouchHeartbeat(nowUs);
                             lastHeartbeatUs = nowUs;
                         }
                         const u32 seq = state->Subscriber.LatestSeq();
-                        if (seq != lastSeq) { lastSeq = seq; changed = true; }
+                        if (seq != lastSeq) { lastSeq = seq; frameChanged = true; }
                         const u64 logSize = FileSystem::GetSize(state->LogPath);
-                        if (logSize != lastLogSize) { lastLogSize = logSize; changed = true; }
+                        if (logSize != lastLogSize) { lastLogSize = logSize; logChanged = true; }
                     }
                 }
 
-                if (!lastAliveCheckUs || nowUs - lastAliveCheckUs >= 1000000ull)
+                const bool scanNow = state->ScanRequested.exchange(false, std::memory_order_acq_rel);
+                if (scanNow || !lastScanUs || nowUs - lastScanUs >= 1000000ull)
                 {
-                    lastAliveCheckUs = nowUs;
-                    changed = true;
+                    lastScanUs = nowUs;
+                    SArena_Reset(watcherArena);
+                    ActiveSession scanned[c_maxSessions] = {};
+                    const u32 scannedCount = ListActiveSessions(watcherArena, scanned, c_maxSessions);
+                    std::lock_guard<std::mutex> guard(state->Lock);
+                    if (!SessionsEqual(scanned, scannedCount, state->ScannedSessions, state->ScannedSessionCount))
+                    {
+                        memcpy(state->ScannedSessions, scanned, sizeof(ActiveSession) * scannedCount);
+                        state->ScannedSessionCount = scannedCount;
+                        state->SessionsUpdated = true;
+                        stateChanged = true;
+                    }
                 }
 
-                if (changed && state->Queue && !state->Stop.load(std::memory_order_acquire))
+                const u64 metaIntervalUs = lastMetaAlive ? 1000000ull : 250000ull;
+                if (attached && (!lastMetaUs || nowUs - lastMetaUs >= metaIntervalUs))
+                {
+                    lastMetaUs = nowUs;
+                    SArena_Reset(watcherArena);
+                    SChar appName[128] = {};
+                    SStr_Copy(appName, lastMetaApp);
+                    u64 pid = lastMetaPid;
+                    bool alive = false;
+                    const bool sessionExists = ReadSessionMeta(watcherArena, sessionFile, appName, 128, &pid, &alive);
+                    if (alive) lastAliveUs = nowUs;
+                    if (!sessionExists || alive)
+                    {
+                        std::lock_guard<std::mutex> guard(state->Lock);
+                        if (state->Attached && state->SwitchGeneration == snapGen)
+                        {
+                            if (!sessionExists && state->Subscriber.IsOpen())
+                            {
+                                state->Subscriber.Close();
+                                lastSeq = 0;
+                                lastHeartbeatUs = 0;
+                            }
+                            else if (alive && !state->Subscriber.IsOpen() && state->LivePrefix[0])
+                            {
+                                state->Subscriber.Open(state->LivePrefix);
+                                lastSeq = 0;
+                                lastHeartbeatUs = 0;
+                            }
+                        }
+                    }
+                    const bool displayAlive = alive || (lastAliveUs && nowUs - lastAliveUs < c_stoppedGraceUs);
+                    if (!metaInitialized || alive != lastMetaAlive || displayAlive != lastDisplayAlive
+                        || pid != lastMetaPid || SStr_Compare(appName, lastMetaApp) != 0)
+                    {
+                        metaInitialized = true;
+                        SStr_Copy(lastMetaApp, appName);
+                        lastMetaPid = pid;
+                        lastMetaAlive = alive;
+                        lastDisplayAlive = displayAlive;
+                        std::lock_guard<std::mutex> guard(state->Lock);
+                        if (state->Attached && state->SwitchGeneration == snapGen)
+                        {
+                            state->MetaGeneration = snapGen;
+                            SStr_Copy(state->MetaAppName, appName);
+                            state->MetaAppPid = pid;
+                            state->MetaAppAlive = alive;
+                            state->MetaLastAliveUs = lastAliveUs;
+                            state->MetaUpdated = true;
+                            stateChanged = true;
+                        }
+                    }
+                }
+
+                if (frameChanged) state->FrameDirty.store(true, std::memory_order_release);
+                if (logChanged) state->LogDirty.store(true, std::memory_order_release);
+                if (stateChanged) state->StateDirty.store(true, std::memory_order_release);
+
+                if ((frameChanged || logChanged || stateChanged) && state->Queue && !state->Stop.load(std::memory_order_acquire))
                     EventQueue::Call(state->Queue, OnWake, nullptr);
 
                 Platform::Pause(8);
             }
+
+            SArena_Release(watcherArena);
         }
 
         ViewerPalette ReadPalette()
@@ -202,7 +316,7 @@ namespace Harness::Cli::ViewApp
                 }
                 if (pickerBtn.Activated())
                 {
-                    RefreshSessions(g_view);
+                    g_view->ScanRequested.store(true, std::memory_order_release);
                     UI::DropdownMenu::Open(g_view->SessionMenu);
                 }
 
@@ -382,7 +496,7 @@ namespace Harness::Cli::ViewApp
             g_view->ActionZoomActual = UI::Input::RegisterAction(S("view.zoomActual"),
                 UI::Input::ActionOptions{}.Label(S("Actual size (100%)")).Default(::Input::PrimaryChord(::Input::Keys::Character(u'1'))));
 
-            RefreshSessions(g_view);
+            RefreshSessionsInitial(g_view);
             if (g_launch.LivePrefix[0])
             {
                 ActiveSession target = {};
@@ -400,46 +514,67 @@ namespace Harness::Cli::ViewApp
 
         void ViewBegin()
         {
-            if (!g_view || !g_view->Dirty.exchange(false, std::memory_order_acq_rel)) return;
+            if (!g_view) return;
+            const bool frameDirty = g_view->FrameDirty.exchange(false, std::memory_order_acq_rel);
+            const bool logDirty = g_view->LogDirty.exchange(false, std::memory_order_acq_rel);
+            const bool stateDirty = g_view->StateDirty.exchange(false, std::memory_order_acq_rel);
+            if (!frameDirty && !logDirty && !stateDirty) return;
+
+            if (stateDirty)
+            {
+                std::lock_guard<std::mutex> guard(g_view->Lock);
+                if (g_view->SessionsUpdated)
+                {
+                    memcpy(g_view->Sessions, g_view->ScannedSessions, sizeof(ActiveSession) * g_view->ScannedSessionCount);
+                    g_view->SessionCount = g_view->ScannedSessionCount;
+                    g_view->SessionsUpdated = false;
+                }
+                if (g_view->MetaUpdated && g_view->Attached && g_view->MetaGeneration == g_view->SwitchGeneration)
+                {
+                    if (g_view->MetaAppName[0]) SStr_Copy(g_view->AppName, g_view->MetaAppName);
+                    g_view->AppPid = g_view->MetaAppPid;
+                    g_view->AppAlive = g_view->MetaAppAlive;
+                    g_view->LastAliveUs = g_view->MetaLastAliveUs;
+                    g_view->MetaUpdated = false;
+                }
+            }
 
             if (g_view->Attached)
             {
-                SArena_Reset(g_view->PixelArena);
-                LiveFrame::Frame frame = {};
-                bool gotFrame = false;
+                if (frameDirty)
                 {
-                    std::lock_guard<std::mutex> guard(g_view->Lock);
-                    gotFrame = g_view->Subscriber.Read(&frame, g_view->PixelArena);
-                }
-                if (gotFrame)
-                {
-                    Image::LoadOptions opts = {};
-                    opts.ApplyOrientation = false;
-                    opts.ManageColor = false;
-                    opts.GenerateMipmaps = false;
-                    opts.DiscardPixels = true;
-                    const Image::LoadResult loaded = Image::LoadFromPixels(
-                        frame.Width, frame.Height, frame.Stride, frame.Pixels, Image::PixelFormat::BGRA8Premultiplied, opts);
-                    if (loaded.Succeeded())
+                    SArena_Reset(g_view->PixelArena);
+                    LiveFrame::Frame frame = {};
+                    bool gotFrame = false;
                     {
-                        if (Image::IsValid(g_view->FrameImage)) Image::Release(&g_view->FrameImage);
-                        g_view->FrameImage = loaded.Image;
-                        g_view->FrameNumber = frame.FrameNumber;
-                        g_view->Width = frame.Width;
-                        g_view->Height = frame.Height;
-                        g_view->Scale = frame.Scale;
-                        g_view->AppDark = frame.Dark;
-                        g_view->AppPid = frame.Pid;
+                        std::lock_guard<std::mutex> guard(g_view->Lock);
+                        gotFrame = g_view->Subscriber.Read(&frame, g_view->PixelArena);
+                    }
+                    if (gotFrame)
+                    {
+                        Image::LoadOptions opts = {};
+                        opts.ApplyOrientation = false;
+                        opts.ManageColor = false;
+                        opts.GenerateMipmaps = false;
+                        opts.DiscardPixels = true;
+                        const Image::LoadResult loaded = Image::LoadFromPixels(
+                            frame.Width, frame.Height, frame.Stride, frame.Pixels, Image::PixelFormat::BGRA8Premultiplied, opts);
+                        if (loaded.Succeeded())
+                        {
+                            if (Image::IsValid(g_view->FrameImage)) Image::Release(&g_view->FrameImage);
+                            g_view->FrameImage = loaded.Image;
+                            g_view->FrameNumber = frame.FrameNumber;
+                            g_view->Width = frame.Width;
+                            g_view->Height = frame.Height;
+                            g_view->Scale = frame.Scale;
+                            g_view->AppDark = frame.Dark;
+                            g_view->AppPid = frame.Pid;
+                        }
                     }
                 }
 
-                PollLog(g_view);
-                RefreshSessionMetadata(g_view);
+                if (logDirty) PollLog(g_view);
             }
-
-            const u64 nowUs = Time::GetTickCountUs();
-            if (!g_view->LastSessionScanUs || nowUs - g_view->LastSessionScanUs >= 1000000ull)
-                RefreshSessions(g_view);
         }
 
         void ViewBuild()
@@ -534,22 +669,38 @@ namespace Harness::Cli::ViewApp
 
         ResetSessionState(state);
         state->AppPid = session.Pid;
+        state->AppAlive = session.Pid != 0;
+        state->LastAliveUs = state->AppAlive ? Time::GetTickCountUs() : 0;
         SStr_Copy(state->SessionName, session.Name);
         SStr_Copy(state->AppName, session.App);
+
+        SChar sessionFile[c_maxPath] = {};
+        SStr_Format(sessionFile, S("%s.json"), session.Prefix);
+        if (!session.Pid)
+        {
+            SArena_Reset(state->ScratchArena);
+            ReadSessionMeta(state->ScratchArena, sessionFile, state->AppName, 128, &state->AppPid, &state->AppAlive);
+            if (state->AppAlive) state->LastAliveUs = Time::GetTickCountUs();
+        }
 
         {
             std::lock_guard<std::mutex> guard(state->Lock);
             SStr_Copy(state->LivePrefix, session.Prefix);
             SStr_Format(state->LogPath, S("%s.log"), session.Prefix);
-            SStr_Format(state->SessionFilePath, S("%s.json"), session.Prefix);
+            SStr_Copy(state->SessionFilePath, sessionFile);
             state->Subscriber.Open(state->LivePrefix);
             state->Attached = true;
             ++state->SwitchGeneration;
+            state->MetaGeneration = state->SwitchGeneration;
+            SStr_Copy(state->MetaAppName, state->AppName);
+            state->MetaAppPid = state->AppPid;
+            state->MetaAppAlive = state->AppAlive;
+            state->MetaLastAliveUs = state->LastAliveUs;
+            state->MetaUpdated = false;
         }
 
         LoadInitialLog(state);
-        RefreshSessionMetadata(state);
-        state->Dirty.store(true, std::memory_order_release);
+        state->FrameDirty.store(true, std::memory_order_release);
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
@@ -566,10 +717,14 @@ namespace Harness::Cli::ViewApp
             state->SessionFilePath[0] = 0;
             state->Attached = false;
             ++state->SwitchGeneration;
+            state->MetaGeneration = state->SwitchGeneration;
+            state->MetaAppName[0] = 0;
+            state->MetaAppPid = 0;
+            state->MetaAppAlive = false;
+            state->MetaLastAliveUs = 0;
+            state->MetaUpdated = false;
         }
 
-        RefreshSessions(state);
-        state->Dirty.store(true, std::memory_order_release);
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
 

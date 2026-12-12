@@ -10,6 +10,18 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed `LoopUI View` 1:1 preview jumpiness during window resizing by deriving the canvas viewport
+  from the current window size and measured chrome size instead of a one-frame-lagged rect.
+- Moved `LoopUI View` session discovery and metadata polling off the render thread onto the
+  background watcher thread, eliminating periodic resize flicker and pan stutters.
+- Cleaned up CLI session files deterministically: `loopui stop` removes session files (`.json`,
+  `.log`, `.live`, `.*.frame`, `.build.txt`) and empty scope directories, successful builds delete
+  `.build.txt` after reading compiler warnings, passing `loopui test` runs clean up their session
+  files, and read-only commands (`status`, `logs`) no longer create empty scope directories or
+  orphan `.log` files.
+
 ## [0.6.6] - 2026-12-12
 
 ### Added

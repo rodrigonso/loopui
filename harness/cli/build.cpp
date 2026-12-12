@@ -56,10 +56,22 @@ namespace Harness::Cli
         }
     }
 
+    void DiscardBuildOutput()
+    {
+        if (!g_lastBuildOutput[0]) return;
+        FileSystem::RemoveFile(g_lastBuildOutput);
+        SChar dir[c_maxPath] = {};
+        ParentDirectory(g_lastBuildOutput, dir);
+        if (dir[0]) Platform::RemoveEmptyDirectory(dir);
+        g_lastBuildOutput[0] = 0;
+    }
+
     void AddCompilerWarnings(Json::Value* result)
     {
+        if (!g_lastBuildOutput[0]) return;
         BuildDiagnostics diagnostics;
-        if (g_lastBuildOutput[0] && ReadBuildDiagnostics(g_lastBuildOutput, g_lastBuildRoot, &diagnostics)) AddWarnings(diagnostics, result);
+        if (ReadBuildDiagnostics(g_lastBuildOutput, g_lastBuildRoot, &diagnostics)) AddWarnings(diagnostics, result);
+        DiscardBuildOutput();
     }
 
     namespace

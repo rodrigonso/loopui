@@ -424,9 +424,13 @@ namespace Harness::Cli
         {
             g_details = summary;
             Fail(S("tests_failed"));
+            Record(arguments, g_session.Name);
         }
-        else g_result = summary;
-        Record(arguments, g_session.Name);
+        else
+        {
+            g_result = summary;
+            CleanupSession(g_session.Name);
+        }
         const int code = Emit(0);
         return worst > code ? worst : code;
     }

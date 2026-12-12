@@ -380,10 +380,11 @@ namespace Harness::Cli
         Set(result, S("warnings"), warnings);
     }
 
-    bool FindProjectAt(const SChar* directory, Project* project)
+    bool FindProjectAt(const SChar* directory, Project* project, SArena* arena)
     {
         *project = {};
         if (!directory || !directory[0]) return false;
+        SArena* alloc = arena ? arena : g_arena;
         SChar full[c_maxPath], file[c_maxPath];
         if (!FullDirectoryPath(directory, full) || !FileSystem::JoinPath(full, S("loopui.json"), file, c_maxPath)
             || !FileSystem::Exists(file))
@@ -391,8 +392,8 @@ namespace Harness::Cli
         byte* data = nullptr;
         u64 size = 0;
         Json::Value root;
-        if (!FileSystem::ReadEntireFile(file, g_arena, &data, &size, 256 * 1024)
-            || !Protocol::Decode(g_arena, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
+        if (!FileSystem::ReadEntireFile(file, alloc, &data, &size, 256 * 1024)
+            || !Protocol::Decode(alloc, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
             return false;
         project->Found = true;
         SStr_Copy(project->Root, c_maxPath, full);
@@ -407,14 +408,14 @@ namespace Harness::Cli
         return true;
     }
 
-    bool FindProject(Project* project)
+    bool FindProject(Project* project, SArena* arena)
     {
         *project = {};
         SChar cursor[c_maxPath];
         if (!Platform::CurrentDirectory(cursor, c_maxPath)) return false;
         for (;;)
         {
-            if (FindProjectAt(cursor, project)) return true;
+            if (FindProjectAt(cursor, project, arena)) return true;
             SChar parent[c_maxPath];
             ParentDirectory(cursor, parent);
             if (!parent[0] || !SStr_Compare(parent, cursor)) return false;

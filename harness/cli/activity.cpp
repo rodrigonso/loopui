@@ -100,7 +100,8 @@ namespace Harness::Cli
     void Record(const Platform::Arguments& arguments, const SChar* session)
     {
         SChar path[c_maxPath], time[16];
-        if (!session || !SessionFile(session, S(".log"), path)) return;
+        if (!session || !SessionFile(session, S(".log"), path, false)) return;
+        if (!g_session.Exists && !FileSystem::Exists(path)) return;
         if (FileSystem::GetSize(path) > c_maxActivityBytes) FileSystem::RemoveFile(path);
         const auto now = Time::GetLocalDateTime();
         SStr_Format(time, S("%02u:%02u:%02u"), (u32)now.Hour, (u32)now.Minute, (u32)now.Second);
