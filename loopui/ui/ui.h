@@ -1036,6 +1036,13 @@ namespace UI
         Opt<u32> LinkId = {};
     };
 
+    struct TextLineGap
+    {
+        u32 BeforeLine = 0;
+        u32 Rows = 0;
+        Opt<Color> Fill = {};
+    };
+
     struct TextHighlight
     {
         u32 Start = 0;

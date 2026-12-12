@@ -11855,6 +11855,164 @@ namespace
         Close(app);
     }
 
+    struct EditorGapsGutterScrollApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline Rect32 LeftEdgeLane = {};
+        static inline Rect32 BeforeNumLane = {};
+        static inline Rect32 AfterNumLane = {};
+        static inline Rect32 Line0Rect = {};
+        static inline Rect32 Line1Rect = {};
+        static inline Rect32 Line2Rect = {};
+        static inline i32 Bnd0 = 0;
+        static inline i32 BndEnd = 0;
+        static inline u32 DrawCalls = 0;
+
+        static void DrawLeftEdge(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            LeftEdgeLane = ctx.LaneRect;
+            DrawCalls++;
+        }
+
+        static void DrawBeforeNum(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            BeforeNumLane = ctx.LaneRect;
+            DrawCalls++;
+        }
+
+        static void DrawAfterNum(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            AfterNumLane = ctx.LaneRect;
+            Line0Rect = ctx.LineRect(0);
+            Line1Rect = ctx.LineRect(1);
+            Line2Rect = ctx.LineRect(2);
+            Bnd0 = ctx.BoundaryY(0);
+            BndEnd = ctx.BoundaryY(ctx.LineCount);
+            DrawCalls++;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState(1024);
+            const SChar* text = S("line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9");
+            UI::TextEditor::SetText(Editor, text, SStr_Length(text));
+            LeftEdgeLane = {};
+            BeforeNumLane = {};
+            AfterNumLane = {};
+            Line0Rect = {};
+            Line1Rect = {};
+            Line2Rect = {};
+            Bnd0 = 0;
+            BndEnd = 0;
+            DrawCalls = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextEditor::ReleaseState(Editor);
+            Editor = nullptr;
+        }
+
+        static void Build()
+        {
+            const UI::TextEditor::LineGap gaps[] = {
+                { 0, 1, Color(40, 40, 40, 255) },
+                { 2, 2, Color(50, 50, 50, 255) },
+                { 10, 1, Color(60, 60, 60, 255) },
+            };
+            const UI::TextEditor::GutterColumn cols[] = {
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 4, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::AfterNumbers, 8, 6, DrawAfterNum, nullptr },
+            };
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::TextEditor::Build(S("ed"), Editor,
+                UI::TextEditor::Options{}
+                    .Width(UI::SizePixels(360))
+                    .Height(UI::SizePixels(120))
+                    .WrapText(false)
+                    .LineNumbers(true)
+                    .HideScrollbar(true)
+                    .ScrollPastEnd(false)
+                    .LineGaps(gaps, 3)
+                    .GutterColumns(cols, 3));
+            UI::EndContainer();
+        }
+    };
+
+    void TextEditorLineGapsGutterColumnsAndScroll()
+    {
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::TextCore::Layout fakeLayout = {};
+            UI::TextCore::Line lines[4] = {};
+            for (u32 i = 0; i < 4; i++) { lines[i].ParagraphIndex = i; lines[i].HardBreak = 1; }
+            fakeLayout.Lines = lines;
+            fakeLayout.LineCount = 4;
+            fakeLayout.ParagraphCount = 4;
+            fakeLayout.LineHeight = 20.0f;
+
+            const UI::TextCore::LineMap idMap = UI::TextCore::BuildLineMap(scratch.Arena, &fakeLayout);
+            CHECK(idMap.IsIdentity() && idMap.TotalRows() == 4);
+            CHECK(UI::TextCore::VisualRowOfLine(idMap, 2) == 2);
+
+            const UI::TextLineGap gaps[] = { { 2, 3, {} }, { 0, 1, {} }, { 4, 2, {} } };
+            const UI::TextCore::LineMap gapMap = UI::TextCore::BuildLineMap(scratch.Arena, &fakeLayout, gaps, 3);
+            CHECK(!gapMap.IsIdentity() && gapMap.GapCount == 3 && gapMap.TotalGapRows == 6 && gapMap.TotalRows() == 10);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 0) == 1);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 1) == 2);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 2) == 6);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 3) == 7);
+
+            const UI::TextCore::LineHit hitGap0 = UI::TextCore::LineAtVisualRow(gapMap, 0, 4);
+            CHECK(hitGap0.InGap && hitGap0.BeforeFirst && hitGap0.WrappedLine == 0);
+            const UI::TextCore::LineHit hitLine2 = UI::TextCore::LineAtVisualRow(gapMap, 6, 4);
+            CHECK(!hitLine2.InGap && !hitLine2.BeforeFirst && hitLine2.WrappedLine == 2);
+            const UI::TextCore::LineHit hitMidGap = UI::TextCore::LineAtVisualRow(gapMap, 4, 4);
+            CHECK(hitMidGap.InGap && !hitMidGap.BeforeFirst && hitMidGap.WrappedLine == 1);
+
+            u32 visFirst = 0, visLast = 0;
+            UI::TextCore::VisibleLineRange(gapMap, 2, 7, 4, &visFirst, &visLast);
+            CHECK(visFirst == 1 && visLast == 3);
+            SArena_EndScratch(scratch);
+        }
+
+        Session* app = OpenFor<EditorGapsGutterScrollApp>({ 480, 240 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert ed.lineGaps == 3");
+        DO(engine, "assert ed.gutterColumns == 3");
+        DO(engine, "assert ed.lineNumbers == true");
+
+        const UI::TextEditor::ViewportInfo vp0 = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(vp0.TotalVisualRows == 14);
+        CHECK(vp0.LineHeight > 0.0f);
+        CHECK(vp0.ContentHeight >= vp0.LineHeight * 13.5f);
+        CHECK(EditorGapsGutterScrollApp::DrawCalls >= 3);
+        CHECK(EditorGapsGutterScrollApp::LeftEdgeLane.Left <= EditorGapsGutterScrollApp::BeforeNumLane.Left);
+        CHECK(EditorGapsGutterScrollApp::BeforeNumLane.Right < EditorGapsGutterScrollApp::AfterNumLane.Left);
+        CHECK(EditorGapsGutterScrollApp::AfterNumLane.Right - EditorGapsGutterScrollApp::AfterNumLane.Left == 8);
+        CHECK(EditorGapsGutterScrollApp::Bnd0 == EditorGapsGutterScrollApp::Line0Rect.Top);
+        CHECK(EditorGapsGutterScrollApp::Line2Rect.Top > EditorGapsGutterScrollApp::Line1Rect.Bottom);
+        CHECK(EditorGapsGutterScrollApp::BndEnd > EditorGapsGutterScrollApp::Line2Rect.Bottom);
+
+        UI::TextEditor::SetScrollY(EditorGapsGutterScrollApp::Editor, vp0.LineHeight * 4.0f);
+        DO(engine, "wait --frames 2");
+        const UI::TextEditor::ViewportInfo vp1 = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(vp1.ScrollY > vp0.LineHeight * 3.0f);
+
+        UI::TextEditor::SetScroll(EditorGapsGutterScrollApp::Editor, 99999.0f, 0.0f);
+        DO(engine, "wait --frames 2");
+        const UI::TextEditor::ViewportInfo vpMax = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(vpMax.ScrollY > vp1.ScrollY && vpMax.ScrollY <= vpMax.ContentHeight);
+
+        UI::TextEditor::SetScrollY(EditorGapsGutterScrollApp::Editor, 0.0f);
+        DO(engine, "wait --frames 2");
+        CHECK(UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor).ScrollY < 0.5f);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -11985,6 +12143,7 @@ namespace
         { "StrongIDsAndElementIDText", StrongIDsAndElementIDText },
         { "LineRectsTileWithoutOverlap", LineRectsTileWithoutOverlap },
         { "TextEditorReplaceRangeIsUndoable", TextEditorReplaceRangeIsUndoable },
+        { "TextEditorLineGapsGutterColumnsAndScroll", TextEditorLineGapsGutterColumnsAndScroll },
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
         { "IconInkCentersVertically", IconInkCentersVertically },

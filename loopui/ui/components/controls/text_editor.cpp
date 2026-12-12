@@ -16,21 +16,32 @@ namespace UI::TextEditor
 {
     static_assert(BufferReserve == TextCore::DocumentBufferReserve);
 
+    struct PlacedGutterColumn
+    {
+        GutterColumn Column = {};
+        f32 OffsetX = 0.0f;
+    };
+
     struct Result::Data
     {
         TextCore::EditRenderData Edit = {};
         Color GutterColor = {};
         f32 GutterWidth = 0.0f;
-        u16 GutterRightPad = 0;
+        f32 NumbersLeftOffset = 0.0f;
+        f32 NumbersRightOffset = 0.0f;
+        const PlacedGutterColumn* GutterColumns = nullptr;
+        u32 GutterColumnCount = 0;
         ValidationState Status = ValidationState::None;
         bool LineNumbers = false;
     };
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 9);
+        Json::Value value = Json::MakeObject(arena, 11);
         TextCore::CaptureEditData(arena, &value, data.Edit);
         Json::ObjectSet(arena, &value, S("lineNumbers"), Json::MakeBool(data.LineNumbers));
+        Json::ObjectSet(arena, &value, S("gutterColumns"), Json::MakeNumber(data.GutterColumnCount));
+        Json::ObjectSet(arena, &value, S("lineGaps"), Json::MakeNumber(data.Edit.Frame.Map.GapCount));
         Json::ObjectSet(arena, &value, S("firstVisibleLine"), Json::MakeNumber(data.Edit.Frame.ScrollLine));
         Json::ObjectSet(arena, &value, S("scrollOffsetY"), Json::MakeNumber(data.Edit.Frame.ScrollOffsetY));
         Json::ObjectSet(arena, &value, S("status"), Json::MakeString(arena, Chrome::ValidationName(data.Status)));
@@ -41,28 +52,173 @@ namespace UI::TextEditor
     {
         constexpr u16 c_minThumbDesign = 24;
         constexpr u16 c_gutterGapDesign = 8;
+
+        struct ViewportController
+        {
+            ScrollCore::State Vertical = {};
+            f32 Horizontal = 0.0f;
+            f32 Width = 0.0f;
+            f32 Height = 0.0f;
+            f32 PendingScrollY = 0.0f;
+            f32 PendingScrollX = 0.0f;
+            ViewportInfo Frame = {};
+            u8 ScrollPastEnd : 1 = true;
+            u8 HasPendingScrollY : 1 = false;
+            u8 HasPendingScrollX : 1 = false;
+
+            void Reset()
+            {
+                Vertical = {};
+                Horizontal = 0.0f;
+                HasPendingScrollY = false;
+                HasPendingScrollX = false;
+                Frame = {};
+            }
+
+            ScrollCore::Metrics Metrics(const TextCore::LineMap& map) const
+            {
+                ScrollCore::Metrics metrics = {};
+                if (!map.Layout) return metrics;
+                metrics.RowCount = (i64)map.TotalRows();
+                metrics.Stride = map.LineHeight();
+                metrics.ViewportExtent = ScrollPastEnd ? min(Height, map.LineHeight()) : Height;
+                return metrics;
+            }
+
+            ScrollCore::Pt DisplayedPt(const TextCore::LineMap& map) const
+            {
+                return ScrollCore::Displayed(Metrics(map), Vertical);
+            }
+
+            f32 ScrollPixels(const TextCore::LineMap& map) const
+            {
+                const ScrollCore::Metrics metrics = Metrics(map);
+                return ScrollCore::ToPixels(metrics, ScrollCore::Displayed(metrics, Vertical));
+            }
+
+            f32 ContentHeight(const TextCore::LineMap& map) const
+            {
+                if (!map.Layout) return 0.0f;
+                const f32 document = map.TotalHeight();
+                if (!ScrollPastEnd) return document;
+                return document + max(0.0f, Height - map.LineHeight());
+            }
+
+            f32 MaxScrollX(const TextCore::LineMap& map, bool wrapText) const
+            {
+                if (wrapText || !map.Layout) return 0.0f;
+                return max(0.0f, map.Layout->ContentWidth - Width);
+            }
+
+            void ApplyPending(const TextCore::LineMap& map, bool wrapText)
+            {
+                const ScrollCore::Metrics metrics = Metrics(map);
+                const f32 maxScrollX = MaxScrollX(map, wrapText);
+                if (HasPendingScrollY)
+                {
+                    ScrollCore::SnapToPixels(metrics, &Vertical, PendingScrollY);
+                    HasPendingScrollY = false;
+                }
+                if (HasPendingScrollX)
+                {
+                    Horizontal = max(0.0f, min(PendingScrollX, maxScrollX));
+                    HasPendingScrollX = false;
+                }
+                ScrollCore::ClampState(metrics, &Vertical);
+                Horizontal = max(0.0f, min(Horizontal, maxScrollX));
+            }
+
+            void ApplyWheel(const TextCore::LineMap& map, WheelDelta delta, bool precise, bool rowSnap, bool wrapText)
+            {
+                const ScrollCore::Metrics metrics = Metrics(map);
+                const f32 maxScrollX = MaxScrollX(map, wrapText);
+                if (delta.Y != 0.0f) ScrollCore::ApplyWheel(metrics, &Vertical, delta.Y, precise, rowSnap);
+                if (delta.X != 0.0f)
+                {
+                    Horizontal = max(0.0f, min(Horizontal + delta.X, maxScrollX));
+                    UI::RequestNextFrame(UI::FrameReason::Input);
+                }
+            }
+
+            void ApplyScrollbar(const TextCore::LineMap& map, f32 scrollPixels, bool rowSnap)
+            {
+                const ScrollCore::Metrics metrics = Metrics(map);
+                if (rowSnap)
+                    ScrollCore::SnapTo(metrics, &Vertical, ScrollCore::AlignToRow(metrics, ScrollCore::FromPixels(metrics, scrollPixels)));
+                else
+                    ScrollCore::SnapToPixels(metrics, &Vertical, scrollPixels);
+            }
+
+            void RevealCaret(const TextCore::LineMap& map, u32 cursor, bool wraps, bool programmaticReveal, RevealAlignment alignment)
+            {
+                if (!map.Layout || Height <= 0.0f) return;
+
+                const TextCore::Caret caret = TextCore::CaretFromIndex(map.Layout, cursor);
+                const ScrollCore::Metrics metrics = Metrics(map);
+                const ScrollCore::Pt current = ScrollCore::Displayed(metrics, Vertical);
+                const i64 caretRow = (i64)TextCore::VisualRowOfLine(map, caret.LineIndex);
+                const i64 totalRows = (i64)map.TotalRows();
+                const f32 lineHeight = map.LineHeight();
+                const f32 lineTopInView = (f32)(caretRow - current.Idx) * lineHeight - current.Off;
+
+                if (programmaticReveal && alignment == RevealAlignment::Center)
+                {
+                    const f32 targetPixels = (f32)caretRow * lineHeight - (Height - lineHeight) * 0.5f;
+                    ScrollCore::SnapToPixels(metrics, &Vertical, targetPixels);
+                }
+                else if (programmaticReveal && caretRow == totalRows - 1)
+                {
+                    ScrollCore::SnapTo(metrics, &Vertical, { caretRow, 0.0f });
+                }
+                else if (lineTopInView < 0.0f)
+                {
+                    ScrollCore::SnapTo(metrics, &Vertical, { caretRow, 0.0f });
+                }
+                else if (lineTopInView + lineHeight > Height)
+                {
+                    ScrollCore::SnapTo(metrics, &Vertical, { caretRow, lineHeight - Height });
+                }
+
+                if (wraps || Width <= 0.0f)
+                {
+                    Horizontal = 0.0f;
+                    return;
+                }
+                Horizontal = TextCore::ScrollCaretX(caret.X, Horizontal, map.Layout->ContentWidth, Width);
+            }
+
+            ViewportInfo Snapshot(const TextCore::LineMap& map) const
+            {
+                const ScrollCore::Pt pt = DisplayedPt(map);
+                return {
+                    .FirstVisibleLine = (u32)max(0LL, pt.Idx),
+                    .ScrollOffsetY = pt.Off,
+                    .LineHeight = map.LineHeight(),
+                    .ScrollY = ScrollPixels(map),
+                    .ScrollX = Horizontal,
+                    .ContentHeight = ContentHeight(map),
+                    .ViewportHeight = Height,
+                    .TotalVisualRows = map.TotalRows(),
+                };
+            }
+        };
     }
 
     struct State
     {
         TextCore::State* Edit = nullptr;
-
-        ScrollCore::State Scroll = {};
-        f32 ScrollX = 0.0f;
-        f32 ViewportWidth = 0.0f;
-        f32 ViewportHeight = 0.0f;
+        ViewportController View = {};
         TextCore::EditSession Session = {};
+
         u8 SelectionRequested : 1 = false;
         u8 SelectionFocusRequested : 1 = false;
         u8 RevealSelectionRequested : 1 = false;
-        u8 ScrollPastEnd : 1 = true;
 
         u32 RequestedSelectionStart = 0;
         u32 RequestedSelectionEnd = 0;
         RevealAlignment RequestedRevealAlignment = RevealAlignment::Nearest;
         f32 RevealViewportWidth = -1.0f;
         f32 RevealViewportHeight = -1.0f;
-        ViewportInfo FrameViewport = {};
 
         Element* _FrameOuter = nullptr;
         ElementResult _FrameContentResult = {};
@@ -83,8 +239,7 @@ namespace UI::TextEditor
             { .Editable = true, .InitialCapacity = initialCapacity });
         state->RevealViewportWidth = -1.0f;
         state->RevealViewportHeight = -1.0f;
-        state->FrameViewport = {};
-        state->ScrollPastEnd = true;
+        state->View.ScrollPastEnd = true;
         return state;
     }
 
@@ -97,14 +252,12 @@ namespace UI::TextEditor
         if (!state) return;
         TextCore::SetText(state->Edit, text, length);
         TextCore::SetSelection(state->Edit, 0, 0);
-        state->Scroll = {};
-        state->ScrollX = 0.0f;
+        state->View.Reset();
         state->SelectionRequested = false;
         state->SelectionFocusRequested = false;
         state->RevealSelectionRequested = false;
         state->RevealViewportWidth = -1.0f;
         state->RevealViewportHeight = -1.0f;
-        state->FrameViewport = {};
     }
 
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)
@@ -322,72 +475,107 @@ namespace UI::TextEditor
             return rect;
         }
 
-        ScrollCore::Metrics ScrollMetrics(const State* state)
+        struct GutterGeometry
         {
-            const TextCore::Layout* layout = TextCore::GetLayout(state->Edit);
-            ScrollCore::Metrics metrics = {};
-            if (!layout) return metrics;
+            const TextCore::Block* Block = nullptr;
+            Rect32 LaneRect = {};
 
-            metrics.RowCount = (i64)layout->LineCount;
-            metrics.Stride = layout->LineHeight;
-            metrics.ViewportExtent = state->ScrollPastEnd
-                ? min(state->ViewportHeight, layout->LineHeight) : state->ViewportHeight;
-            return metrics;
-        }
+            static Rect32 LineRect(const void* ctx, u32 paragraphIndex)
+            {
+                const auto* g = (const GutterGeometry*)ctx;
+                const TextCore::Layout* layout = g->Block->Layout;
+                if (!layout || layout->LineCount == 0 || paragraphIndex >= layout->ParagraphCount) return {};
+                const u32 firstWrapped = TextCore::FirstLineOfParagraph(layout, paragraphIndex);
+                u32 lastWrapped = firstWrapped;
+                while (lastWrapped + 1 < layout->LineCount && layout->Lines[lastWrapped + 1].ParagraphIndex == paragraphIndex)
+                    lastWrapped++;
+                Rect32 r = TextCore::LineRect(*g->Block, firstWrapped);
+                if (lastWrapped != firstWrapped) r.Bottom = TextCore::LineRect(*g->Block, lastWrapped).Bottom;
+                r.Left = g->LaneRect.Left;
+                r.Right = g->LaneRect.Right;
+                return r;
+            }
 
-        ScrollCore::Pt ScrollPt(const State* state)
-        {
-            const ScrollCore::Metrics metrics = ScrollMetrics(state);
-            return ScrollCore::Displayed(metrics, state->Scroll);
-        }
+            static i32 BoundaryY(const void* ctx, u32 beforeLine)
+            {
+                const auto* g = (const GutterGeometry*)ctx;
+                const TextCore::Layout* layout = g->Block->Layout;
+                if (!layout || layout->LineCount == 0) return g->LaneRect.Top;
+                if (beforeLine < layout->ParagraphCount)
+                    return TextCore::LineRect(*g->Block, TextCore::FirstLineOfParagraph(layout, beforeLine)).Top;
+                return TextCore::LineRect(*g->Block, layout->LineCount - 1).Bottom;
+            }
+        };
 
-        f32 ScrollPixels(const State* state)
-        {
-            const ScrollCore::Metrics metrics = ScrollMetrics(state);
-            return ScrollCore::ToPixels(metrics, ScrollCore::Displayed(metrics, state->Scroll));
-        }
-
-        f32 ScrollContentHeight(const State* state)
-        {
-            const TextCore::Layout* layout = TextCore::GetLayout(state->Edit);
-            if (!layout) return 0.0f;
-
-            const f32 document = (f32)layout->LineCount * layout->LineHeight;
-            if (!state->ScrollPastEnd) return document;
-            const f32 trailing = max(0.0f, state->ViewportHeight - layout->LineHeight);
-            return document + trailing;
-        }
-
-        void RenderGutter(const Result::Data* d, const Rect32& content)
+        void RenderGutter(const Result::Data* d, const Rect32& bandBounds, const Rect32& content)
         {
             const TextCore::Layout* layout = d->Edit.Frame.Layout;
-            Rect32 gutter = content;
-            gutter.Right = content.Left + (i32)d->GutterWidth;
+            const bool hasCols = d->GutterColumns && d->GutterColumnCount > 0;
+            if (!layout || (!d->LineNumbers && !hasCols)) return;
 
-            Renderer::PushClipRect(gutter);
-            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -d->Edit.Frame.ScrollOffsetY });
+            const i32 clipRight = d->GutterWidth > 0.0f ? min(bandBounds.Right, content.Left + (i32)d->GutterWidth) : bandBounds.Right;
+            Renderer::PushClipRect({ bandBounds.Left, content.Top, clipRight, content.Bottom });
+            const bool translated = d->Edit.Frame.ScrollOffsetY != 0.0f;
+            if (translated) Renderer::PushMatrix({ 1, 0, 0, 1, 0, -d->Edit.Frame.ScrollOffsetY });
 
             const TextCore::Block block = TextCore::FrameBlock(d->Edit.Frame, content);
-            u32 firstLine = 0;
-            u32 lastLine = 0;
-            TextCore::VisibleLines(block, &firstLine, &lastLine);
+            u32 firstWrapped = 0;
+            u32 lastWrapped = 0;
+            TextCore::VisibleLines(block, &firstWrapped, &lastWrapped);
 
-            for (u32 i = firstLine; i < lastLine; i++)
+            if (d->LineNumbers)
             {
-                bool startsLogicalLine = i == 0 || layout->Lines[i - 1].HardBreak;
-                if (startsLogicalLine)
+                const i32 numbersLeft = content.Left + (i32)d->NumbersLeftOffset;
+                const i32 numbersRight = content.Left + (i32)d->NumbersRightOffset;
+                for (u32 i = firstWrapped; i < lastWrapped; i++)
                 {
-                    SChar text[16] = {};
-                    SStr_Format(text, S("%u"), layout->Lines[i].ParagraphIndex + 1);
-                    Rect32 row = TextCore::LineRect(block, i);
-                    row.Left = gutter.Left;
-                    row.Right = gutter.Right - (i32)d->GutterRightPad;
-                    Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->Font,
-                        Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Visible);
+                    if ((i == 0) || layout->Lines[i - 1].HardBreak)
+                    {
+                        SChar text[16] = {};
+                        SStr_Format(text, S("%u"), layout->Lines[i].ParagraphIndex + 1);
+                        Rect32 row = TextCore::LineRect(block, i);
+                        row.Left = numbersLeft;
+                        row.Right = numbersRight;
+                        Renderer::DrawString(SString_FromCStr(GetArena(), text), row, d->GutterColor, layout->Font,
+                            Renderer::TextAlign::MiddleRight, Renderer::TextOverflow::Visible);
+                    }
                 }
             }
 
-            Renderer::PopMatrix();
+            if (hasCols)
+            {
+                const u32 firstLogical = (firstWrapped < lastWrapped) ? layout->Lines[firstWrapped].ParagraphIndex : 0;
+                const u32 lastLogical = (firstWrapped < lastWrapped) ? (layout->Lines[lastWrapped - 1].ParagraphIndex + 1) : 0;
+                for (u32 i = 0; i < d->GutterColumnCount; i++)
+                {
+                    const PlacedGutterColumn& placed = d->GutterColumns[i];
+                    if (!placed.Column.Draw) continue;
+
+                    Rect32 lane = { content.Left + (i32)placed.OffsetX, content.Top,
+                                    content.Left + (i32)(placed.OffsetX + (f32)placed.Column.Width), content.Bottom };
+                    if (placed.Column.Side == GutterSide::LeftEdge)
+                    {
+                        lane.Left = bandBounds.Left;
+                        lane.Right = placed.Column.Width > 0 ? min(clipRight, bandBounds.Left + (i32)placed.Column.Width) : clipRight;
+                    }
+
+                    GutterGeometry geom = { &block, lane };
+                    const GutterDrawContext drawCtx = {
+                        .LaneRect = lane,
+                        .BandRect = bandBounds,
+                        .FirstLine = firstLogical,
+                        .LastLine = lastLogical,
+                        .LineCount = layout->ParagraphCount,
+                        .LineHeight = layout->LineHeight,
+                        ._LineRect = GutterGeometry::LineRect,
+                        ._BoundaryY = GutterGeometry::BoundaryY,
+                        ._Ctx = &geom,
+                    };
+                    placed.Column.Draw(placed.Column.UserData, drawCtx);
+                }
+            }
+
+            if (translated) Renderer::PopMatrix();
             Renderer::PopClipRect();
         }
 
@@ -398,64 +586,52 @@ namespace UI::TextEditor
             Result::Data* d = &owner->DataAs<Result>();
             if (!d->Edit.Frame.Layout) return;
 
-            Rect32 content = element->Geometry.ContentRect;
-            Rect32 fullWidth = element->Geometry.PaddingRect;
-            Rect32 bandBounds = { fullWidth.Left, content.Top, fullWidth.Right, content.Bottom };
+            const Rect32 content = element->Geometry.ContentRect;
+            const Rect32 fullWidth = element->Geometry.PaddingRect;
+            const Rect32 bandBounds = { fullWidth.Left, content.Top, fullWidth.Right, content.Bottom };
+
+            TextCore::PaintGapBands(d->Edit, bandBounds, content);
             TextCore::PaintLineBands(d->Edit, bandBounds, content);
-            if (d->LineNumbers) RenderGutter(d, content);
+            RenderGutter(d, bandBounds, content);
             TextCore::PaintEditContent(d->Edit, TextRect(content, d->GutterWidth));
         }
-
-        void SetScroll(State* state, ScrollCore::Pt pt)
-        {
-            const ScrollCore::Metrics metrics = ScrollMetrics(state);
-            ScrollCore::SnapTo(metrics, &state->Scroll, pt);
-        }
-
-        void ScrollCaretIntoView(State* state, const TextCore::Layout* layout, u32 cursor, bool wraps, bool programmaticReveal, RevealAlignment alignment)
-        {
-            if (!layout || state->ViewportHeight <= 0.0f) return;
-
-            TextCore::Caret caret = TextCore::CaretFromIndex(layout, cursor);
-
-            const ScrollCore::Pt current = ScrollPt(state);
-            const i64 caretLine = (i64)caret.LineIndex;
-            const f32 lineHeight = layout->LineHeight;
-            const f32 lineTopInView = (f32)(caretLine - current.Idx) * lineHeight - current.Off;
-
-            if (programmaticReveal && alignment == RevealAlignment::Center)
-            {
-                const f32 targetPixels = (f32)caretLine * lineHeight - (state->ViewportHeight - lineHeight) * 0.5f;
-                const ScrollCore::Metrics metrics = ScrollMetrics(state);
-                ScrollCore::SnapToPixels(metrics, &state->Scroll, targetPixels);
-            }
-            else if (programmaticReveal && caretLine == (i64)layout->LineCount - 1)
-            {
-                SetScroll(state, { caretLine, 0.0f });
-            }
-            else if (lineTopInView < 0.0f)
-            {
-                SetScroll(state, { caretLine, 0.0f });
-            }
-            else if (lineTopInView + lineHeight > state->ViewportHeight)
-            {
-                SetScroll(state, { caretLine, lineHeight - state->ViewportHeight });
-            }
-
-            if (wraps || state->ViewportWidth <= 0.0f)
-            {
-                state->ScrollX = 0.0f;
-                return;
-            }
-
-            state->ScrollX = TextCore::ScrollCaretX(caret.X, state->ScrollX, layout->ContentWidth, state->ViewportWidth);
-        }
-
     }
 
     ViewportInfo Viewport(const State* state)
     {
-        return state ? state->FrameViewport : ViewportInfo{};
+        return state ? state->View.Frame : ViewportInfo{};
+    }
+
+    void SetScrollY(State* state, f32 scrollY)
+    {
+        if (!state) return;
+        const f32 clamped = max(0.0f, scrollY);
+        if (!state->View.HasPendingScrollY || state->View.PendingScrollY != clamped)
+        {
+            state->View.PendingScrollY = clamped;
+            state->View.HasPendingScrollY = true;
+            if (fabsf(state->View.Frame.ScrollY - clamped) > 0.25f)
+                UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+    }
+
+    void SetScrollX(State* state, f32 scrollX)
+    {
+        if (!state) return;
+        const f32 clamped = max(0.0f, scrollX);
+        if (!state->View.HasPendingScrollX || state->View.PendingScrollX != clamped)
+        {
+            state->View.PendingScrollX = clamped;
+            state->View.HasPendingScrollX = true;
+            if (fabsf(state->View.Frame.ScrollX - clamped) > 0.25f)
+                UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+    }
+
+    void SetScroll(State* state, f32 scrollY, f32 scrollX)
+    {
+        SetScrollY(state, scrollY);
+        SetScrollX(state, scrollX);
     }
 
     Element& Begin(const SChar* id, State* state, const Options& options)
@@ -465,7 +641,7 @@ namespace UI::TextEditor
         const u64 frameTimeUs = UI::GetFrameTimeUs();
 
         TextCore::BeginEditFrame(&state->Session, state->Edit, true, options._ReadOnly, false, options._MaxLength);
-        state->ScrollPastEnd = options._ScrollPastEnd;
+        state->View.ScrollPastEnd = options._ScrollPastEnd;
 
         ComponentSize specSize = EffectiveComponentSize(options._Size);
         ComponentMetrics metrics = GetComponentMetrics(specSize);
@@ -498,24 +674,66 @@ namespace UI::TextEditor
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
 
-        f32 wrapWidth = options._WrapText ? max(0.0f, state->ViewportWidth) : 0.0f;
+        const f32 wrapWidth = options._WrapText ? max(0.0f, state->View.Width) : 0.0f;
         const TextCore::Layout* layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
 
+        auto buildMap = [&](const TextCore::Layout* activeLayout) -> TextCore::LineMap {
+            return (options._LineGaps && options._LineGapCount > 0)
+                ? TextCore::BuildLineMap(GetArena(), activeLayout, options._LineGaps, options._LineGapCount)
+                : TextCore::BuildLineMap(nullptr, activeLayout);
+        };
+
+        TextCore::LineMap lineMap = buildMap(layout);
+
         f32 gutterWidth = 0.0f;
+        f32 numbersLeftOffset = 0.0f;
+        f32 numbersRightOffset = 0.0f;
+        PlacedGutterColumn* placedCols = nullptr;
+        const u32 colCount = options._GutterColumns ? options._GutterColumnCount : 0;
+        bool hasDedicatedCol = false;
+        if (colCount > 0)
+        {
+            placedCols = SArena_PushArray<PlacedGutterColumn>(GetArena(), colCount);
+            for (u32 i = 0; i < colCount; i++)
+            {
+                placedCols[i] = { options._GutterColumns[i], 0.0f };
+                if (options._GutterColumns[i].Side != GutterSide::LeftEdge) hasDedicatedCol = true;
+            }
+        }
         const u16 defaultGutterPad = Sp(c_gutterGapDesign);
         const u16 gutterLeftPad = options._GutterLeftPad.Or(defaultGutterPad);
         const u16 gutterRightPad = options._GutterRightPad.Or(defaultGutterPad);
-        if (options._LineNumbers)
+        if (options._LineNumbers || hasDedicatedCol)
         {
-            u32 digits = 1;
-            for (u32 value = layout->ParagraphCount; value >= 10; value /= 10) digits++;
-            const u32 minDigits = min(max(1u, options._GutterMinDigits), 15u);
-            if (digits < minDigits) digits = minDigits;
+            f32 cursorX = (f32)gutterLeftPad;
+            for (u32 i = 0; i < colCount; i++)
+            {
+                if (placedCols[i].Column.Side != GutterSide::BeforeNumbers) continue;
+                placedCols[i].OffsetX = cursorX;
+                cursorX += (f32)placedCols[i].Column.Width + (f32)placedCols[i].Column.Gap;
+            }
+            if (options._LineNumbers)
+            {
+                u32 digits = 1;
+                for (u32 value = layout->ParagraphCount; value >= 10; value /= 10) digits++;
+                const u32 minDigits = min(max(1u, options._GutterMinDigits), 15u);
+                if (digits < minDigits) digits = minDigits;
 
-            SChar sample[16] = {};
-            for (u32 i = 0; i < digits; i++) sample[i] = u'0';
-            Size16 measured = Renderer::MeasureString(sample, digits, font);
-            gutterWidth = (f32)gutterLeftPad + (f32)measured.Width + (f32)gutterRightPad;
+                SChar sample[16] = {};
+                for (u32 i = 0; i < digits; i++) sample[i] = u'0';
+                const Size16 measured = Renderer::MeasureString(sample, digits, font);
+                numbersLeftOffset = cursorX;
+                cursorX += (f32)measured.Width;
+                numbersRightOffset = cursorX;
+            }
+            for (u32 i = 0; i < colCount; i++)
+            {
+                if (placedCols[i].Column.Side != GutterSide::AfterNumbers) continue;
+                if (cursorX > (f32)gutterLeftPad) cursorX += (f32)placedCols[i].Column.Gap;
+                placedCols[i].OffsetX = cursorX;
+                cursorX += (f32)placedCols[i].Column.Width;
+            }
+            gutterWidth = cursorX + (f32)gutterRightPad;
         }
 
         Result::Data* renderData = &outer.DataAs<Result>();
@@ -525,10 +743,10 @@ namespace UI::TextEditor
         renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
         renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
 
-        const ScrollCore::Metrics scrollMetrics = ScrollMetrics(state);
-        ScrollCore::ClampState(scrollMetrics, &state->Scroll);
+        state->View.ApplyPending(lineMap, options._WrapText);
 
-        const f32 maxScrollX = options._WrapText ? 0.0f : max(0.0f, layout->ContentWidth - state->ViewportWidth);
+        const ScrollCore::Metrics scrollMetrics = state->View.Metrics(lineMap);
+        const f32 maxScrollX = state->View.MaxScrollX(lineMap, options._WrapText);
         ScrollAxes scrollAxes = ScrollAxes::None;
         if (ScrollCore::ToPixels(scrollMetrics, ScrollCore::MaxPt(scrollMetrics)) > 0.0f) scrollAxes = ScrollAxes::Vertical;
         if (maxScrollX > 0.0f) scrollAxes = scrollAxes | ScrollAxes::Horizontal;
@@ -552,17 +770,15 @@ namespace UI::TextEditor
 
         ConsumeScrollEvents(content.ID, scrollAxes, [&](const Event& evt, WheelDelta delta)
         {
-            if (delta.Y != 0.0f) ScrollCore::ApplyWheel(scrollMetrics, &state->Scroll, delta.Y, evt.IsPreciseScroll(), options._RowSnap);
-            if (delta.X != 0.0f)
-            {
-                state->ScrollX = max(0.0f, min(state->ScrollX + delta.X, maxScrollX));
-                UI::RequestNextFrame(UI::FrameReason::Input);
-            }
+            state->View.ApplyWheel(lineMap, delta, evt.IsPreciseScroll(), options._RowSnap, options._WrapText);
         });
 
-        if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
-        ReportScrollEnds(&content, ScrollCore::Compare(state->Scroll.Target, {}) <= 0, ScrollCore::Compare(state->Scroll.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,
-            state->ScrollX <= 0.0f, state->ScrollX >= maxScrollX);
+        if (ScrollCore::Advance(&state->View.Vertical, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
+        ReportScrollEnds(&content,
+            ScrollCore::Compare(state->View.Vertical.Target, {}) <= 0,
+            ScrollCore::Compare(state->View.Vertical.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,
+            state->View.Horizontal <= 0.0f,
+            state->View.Horizontal >= maxScrollX);
 
         ElementResult contentResult = ResultFromElement(&content);
 
@@ -580,96 +796,93 @@ namespace UI::TextEditor
             state->SelectionFocusRequested = false;
         }
 
-        const ScrollCore::Pt pt = ScrollPt(state);
+        const ScrollCore::Pt pt = state->View.DisplayedPt(lineMap);
         TextCore::EditView view = {};
         view.FocusTarget = content.ID;
         view.TextElement = &content;
         view.Layout = layout;
         view.TextRect = TextRect(content.Geometry.ContentRect, gutterWidth);
-        view.ScrollX = state->ScrollX;
-        view.ScrollLine = (u32)pt.Idx;
+        view.ScrollX = state->View.Horizontal;
+        view.ScrollLine = (u32)max(0LL, pt.Idx);
         view.ScrollOffsetY = pt.Off;
-        view.ViewportHeight = state->ViewportHeight;
+        view.ViewportHeight = state->View.Height;
         view.SelectLineOnTripleClick = true;
+        view.Map = lineMap;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
         UI::Internal::ApplyFocusedBorder(outer, state->Session.WasKeyboardActive);
         const bool changed = outcome.Changed;
 
-        if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
-        u32 cursor = TextCore::GetCursor(state->Edit);
+        if (changed)
+        {
+            layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
+            lineMap = buildMap(layout);
+        }
+        const u32 cursor = TextCore::GetCursor(state->Edit);
 
         if (outcome.CaretMoved || state->RevealSelectionRequested)
         {
-            ScrollCaretIntoView(state, layout, cursor, options._WrapText, state->RevealSelectionRequested, state->RevealSelectionRequested ? state->RequestedRevealAlignment : RevealAlignment::Nearest);
+            state->View.RevealCaret(lineMap, cursor, options._WrapText, state->RevealSelectionRequested,
+                state->RevealSelectionRequested ? state->RequestedRevealAlignment : RevealAlignment::Nearest);
             state->Session.LastActivityTimeUs = frameTimeUs;
         }
 
         renderData->Edit.EditorIdentity = content.ID;
         renderData->Edit.Palette = TextCore::PaletteFor(mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
-        renderData->GutterColor = Theme::GetColor(Theme::ColorToken::TextSecondary);
+        renderData->GutterColor = options._GutterColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary));
         renderData->GutterWidth = gutterWidth;
-        renderData->GutterRightPad = gutterRightPad;
+        renderData->NumbersLeftOffset = numbersLeftOffset;
+        renderData->NumbersRightOffset = numbersRightOffset;
+        renderData->GutterColumns = placedCols;
+        renderData->GutterColumnCount = colCount;
         renderData->Status = options._Status;
         renderData->LineNumbers = options._LineNumbers;
 
-        const ScrollCore::Pt framePt = ScrollPt(state);
-        const u32 scrollLine = (u32)max(0LL, framePt.Idx);
-        TextCore::CommitEditFrame(&renderData->Edit, state->Edit, layout, CopyFrameText(options._Placeholder), state->ScrollX,
-            scrollLine, framePt.Off, state->Session, true);
-        state->FrameViewport = {
-            .FirstVisibleLine = scrollLine,
-            .ScrollOffsetY = framePt.Off,
-            .LineHeight = layout->LineHeight,
-        };
+        const Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
+        state->View.Width = (f32)(textBox.Right - textBox.Left);
+        state->View.Height = (f32)(textBox.Bottom - textBox.Top);
 
-        Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
-        state->ViewportWidth = (f32)(textBox.Right - textBox.Left);
-        state->ViewportHeight = (f32)(textBox.Bottom - textBox.Top);
+        const ScrollCore::Pt framePt = state->View.DisplayedPt(lineMap);
+        TextCore::CommitEditFrame(&renderData->Edit, state->Edit, layout, CopyFrameText(options._Placeholder),
+            state->View.Horizontal, (u32)max(0LL, framePt.Idx), framePt.Off, state->Session, true, lineMap);
+        state->View.Frame = state->View.Snapshot(lineMap);
 
         if (state->RevealSelectionRequested)
         {
-            const bool viewportMeasured = state->ViewportWidth > 0.0f && state->ViewportHeight > 0.0f;
-            const bool viewportUnchanged = state->ViewportWidth == state->RevealViewportWidth && state->ViewportHeight == state->RevealViewportHeight;
+            const bool viewportMeasured = state->View.Width > 0.0f && state->View.Height > 0.0f;
+            const bool viewportUnchanged = state->View.Width == state->RevealViewportWidth && state->View.Height == state->RevealViewportHeight;
             if (viewportMeasured && viewportUnchanged)
             {
                 state->RevealSelectionRequested = false;
             }
             else if (!viewportUnchanged)
             {
-                state->RevealViewportWidth = state->ViewportWidth;
-                state->RevealViewportHeight = state->ViewportHeight;
+                state->RevealViewportWidth = state->View.Width;
+                state->RevealViewportHeight = state->View.Height;
                 UI::RequestNextFrame(UI::FrameReason::Layout);
             }
         }
 
-        ScrollbarResult scrollbarResult = Scrollbar(S("__te_scrollbar"), ScrollbarParams{
-                                                                             .ViewportExtent = state->ViewportHeight,
-                                                                             .ContentExtent = ScrollContentHeight(state),
-                                                                             .ScrollPixels = ScrollPixels(state),
-                                                                             .MinThumbDesign = c_minThumbDesign,
-                                                                         });
-        if (scrollbarResult.Changed)
+        if (!options._HideScrollbar)
         {
-            const ScrollCore::Metrics updatedMetrics = ScrollMetrics(state);
-            if (options._RowSnap)
+            ScrollbarResult scrollbarResult = Scrollbar(S("__te_scrollbar"), ScrollbarParams{
+                                                                                 .ViewportExtent = state->View.Height,
+                                                                                 .ContentExtent = state->View.ContentHeight(lineMap),
+                                                                                 .ScrollPixels = state->View.ScrollPixels(lineMap),
+                                                                                 .MinThumbDesign = c_minThumbDesign,
+                                                                             });
+            if (scrollbarResult.Changed)
             {
-                ScrollCore::SnapTo(updatedMetrics, &state->Scroll,
-                    ScrollCore::AlignToRow(updatedMetrics, ScrollCore::FromPixels(updatedMetrics, scrollbarResult.ScrollPixels)));
+                state->View.ApplyScrollbar(lineMap, scrollbarResult.ScrollPixels, options._RowSnap);
+                const ScrollCore::Pt updatedPt = state->View.DisplayedPt(lineMap);
+                renderData->Edit.Frame.ScrollLine = (u32)max(0LL, updatedPt.Idx);
+                renderData->Edit.Frame.ScrollOffsetY = updatedPt.Off;
+                state->View.Frame = state->View.Snapshot(lineMap);
             }
-            else
-            {
-                ScrollCore::SnapToPixels(updatedMetrics, &state->Scroll, scrollbarResult.ScrollPixels);
-            }
-            const ScrollCore::Pt updatedPt = ScrollPt(state);
-            renderData->Edit.Frame.ScrollLine = (u32)max(0LL, updatedPt.Idx);
-            renderData->Edit.Frame.ScrollOffsetY = updatedPt.Off;
-            state->FrameViewport.FirstVisibleLine = renderData->Edit.Frame.ScrollLine;
-            state->FrameViewport.ScrollOffsetY = renderData->Edit.Frame.ScrollOffsetY;
         }
 
         if (options._Highlights)
         {
-            TextCore::CollectEditHighlights(&renderData->Edit, state->Edit, state->ViewportHeight,
+            TextCore::CollectEditHighlights(&renderData->Edit, state->Edit, state->View.Height,
                 options._Highlights, options._HighlightsUserData);
         }
 
