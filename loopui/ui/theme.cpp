@@ -107,8 +107,8 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::TextSecondary] = Color(0x9a9aa6);
             t.Colors[(u8)ColorToken::TextMuted] = Color(0x6b6b78);
             t.Colors[(u8)ColorToken::BorderSubtle] = Color(255, 255, 255, 14);
-            t.Colors[(u8)ColorToken::Border] = Color(255, 255, 255, 34);
-            t.Colors[(u8)ColorToken::BorderHover] = Color(255, 255, 255, 54);
+            t.Colors[(u8)ColorToken::Border] = Color(255, 255, 255, 10);
+            t.Colors[(u8)ColorToken::BorderHover] = Color(255, 255, 255, 20);
             t.Colors[(u8)ColorToken::BorderStrong] = Color(255, 255, 255, 72);
             t.Colors[(u8)ColorToken::BorderHighlight] = Color(255, 255, 255, 20);
             t.Colors[(u8)ColorToken::Success] = Color(0x349e72);
@@ -161,8 +161,8 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::TextSecondary] = Color(0x52525c);
             t.Colors[(u8)ColorToken::TextMuted] = Color(0x767684);
             t.Colors[(u8)ColorToken::BorderSubtle] = Color(0, 0, 0, 14);
-            t.Colors[(u8)ColorToken::Border] = Color(0, 0, 0, 34);
-            t.Colors[(u8)ColorToken::BorderHover] = Color(0, 0, 0, 56);
+            t.Colors[(u8)ColorToken::Border] = Color(0, 0, 0, 10);
+            t.Colors[(u8)ColorToken::BorderHover] = Color(0, 0, 0, 22);
             t.Colors[(u8)ColorToken::BorderStrong] = Color(0, 0, 0, 84);
             t.Colors[(u8)ColorToken::BorderHighlight] = Color(255, 255, 255, 80);
             t.Colors[(u8)ColorToken::Success] = Color(0x267352);
