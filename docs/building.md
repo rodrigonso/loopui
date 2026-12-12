@@ -9,7 +9,7 @@
 
 The wrappers configure a build tree once; afterwards the build regenerates it when a CMake
 file changes, and `-ConfigureOnly` (`--configure-only`) configures again on request. A build
-with nothing to do takes under a second. `-Target Gallery` builds one target and what it needs
+with nothing to do takes under a second. `-Target Controls` builds one target and what it needs
 instead of everything, which is what [`loopui start`](harness.md#edit-build-look) does after a
 change to an app. `-KeepGoing` builds everything it can after an error, so that one run shows
 every error: for a change that touches many files. A step that fails ends the script with that
@@ -32,7 +32,7 @@ STL/UCRT libraries without invoking MSBuild, `cl.exe`, `link.exe`, `lib.exe`, `r
 `vcvarsall` or `VsDevCmd`. The Microsoft ABI and runtime are retained deliberately; only the
 compiler and build driver are replaced.
 
-Every configuration emits a full `Gallery.pdb`. Release keeps those symbols while using
+Every configuration emits full PDB debug symbols (for example `Controls.pdb` and `loopui.pdb`). Release keeps those symbols while using
 aggressive optimization, dead-code/data folding and LLVM full LTO.
 
 **Requirements**
@@ -53,7 +53,7 @@ cmake --build --preset windows-x64-debug
 ```
 
 **macOS** is Apple Silicon only, uses AppleClang and Ninja Multi-Config, and targets macOS 14.0.
-Every configuration emits `Gallery.app.dSYM`; Release adds full LTO.
+Every configuration emits `Controls.app.dSYM`; Release adds full LTO.
 
 ```sh
 ./tools/build.sh Debug
@@ -87,7 +87,7 @@ it. Once both platform builds succeed, it publishes a GitHub Release with:
 
 - `LoopUI-<ver>-src.tar.gz` — the full source SDK archive
 - `loopui-cli-windows-x64.zip`, `loopui-cli-windows-arm64.zip`, `loopui-cli-macos-arm64.zip` — standalone `loopui` CLI binaries
-- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-release.zip` — Release libraries, Gallery binaries and debug symbols
+- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-release.zip` — Release libraries, `loopui` CLI binaries (with `loopui gallery` and `loopui view`), and debug symbols
 - `SHA256SUMS.txt` covering every release archive
 
 A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease. Apps pin the SDK version and

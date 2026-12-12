@@ -12,7 +12,7 @@ with a command-line harness that lets an agent or a script build, drive and test
 ![Platforms: Windows | macOS](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS-lightgrey.svg)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)
 
-[Quick start](#quick-start) · [Documentation](#documentation) · [Gallery](examples/Gallery) · [Harness](docs/harness.md) · [Contributing](docs/contributing.md)
+[Quick start](#quick-start) · [Documentation](#documentation) · [Harness](docs/harness.md) · [Contributing](docs/contributing.md)
 
 </div>
 
@@ -81,12 +81,12 @@ To build the framework and run the Gallery from source:
 git clone https://github.com/rodrigonso/loopui.git
 cd loopui
 .\tools\build.ps1 -Architecture x64 -Configuration Debug -Test
-.\build\cmake\windows-x64\examples\Gallery\Debug\Gallery.exe
+.\build\cmake\windows-x64\harness\Debug\loopui.exe gallery
 ```
 
 ```sh
 ./tools/build.sh Debug --test
-open build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app
+./build/cmake/macos-arm64/harness/Debug/loopui gallery
 ```
 
 ## A minimal app
@@ -133,7 +133,7 @@ the harness out, so shipped apps don't carry it, unless
 
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
-& $loopui start Gallery
+& $loopui start Controls
 & $loopui type field "Typed by an agent"
 & $loopui assert field.value == "Typed by an agent"
 & $loopui screenshot

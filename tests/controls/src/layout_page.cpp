@@ -1,7 +1,7 @@
 #include "loopui/loopui.h"
-#include "gallery.h"
+#include "controls.h"
 
-namespace Gallery
+namespace Controls
 {
     namespace
     {
@@ -113,7 +113,7 @@ namespace Gallery
                 UI::Accordion::EndItem(g->Faq);
                 if (UI::Accordion::BeginItem(g->Faq, 2, Label(S("Getting started"))))
                 {
-                    Paragraph(S("faq_start"), S("Build the Gallery, start it with the loopui CLI, and drive it from the command line."));
+                    Paragraph(S("faq_start"), S("Build the app, start it with the loopui CLI, and drive it from the command line."));
                     UI::Button(S("faq_button"), Label(S("Read more")), UI::ButtonOptions{}.Small());
                 }
                 UI::Accordion::EndItem(g->Faq);

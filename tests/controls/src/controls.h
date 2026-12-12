@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/loopui.h"
 
-namespace Gallery
+namespace Controls
 {
     inline SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
 

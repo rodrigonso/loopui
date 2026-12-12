@@ -21,7 +21,7 @@ target name, and the command that builds a target. Build once with `tools/build.
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 
-& $loopui start Gallery
+& $loopui start Controls
 & $loopui type field "Typed by an agent"
 & $loopui assert field.value == "Typed by an agent"
 & $loopui click open_dialog
@@ -65,7 +65,8 @@ loopui [--session NAME] <command> [arguments]
 | `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
-| `view [--tail N]` | Opens a live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. For a person: it never returns on its own. |
+| `view [--tail N] [--foreground]` | Opens a detached live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. Pass `--foreground` to keep the process attached to the calling terminal. |
+| `gallery [--foreground]` | Opens a detached interactive LoopUI Gallery window showcasing components, themes, accents and sizes. Pass `--foreground` to keep the process attached to the calling terminal. |
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
@@ -180,7 +181,7 @@ and `start` until you close it.
 After changing code, one command brings the running app up to date:
 
 ```powershell
-& $loopui start Gallery --script nav.txt
+& $loopui start Controls --script nav.txt
 ```
 
 `start` brings the session's app up to date, starts or reloads it, and runs the script. In a
@@ -240,14 +241,14 @@ the tool's `code` (`C2065`, `LNK2019`), the compiler's `notes` (each with its ow
 and `message`), and for a linker error, the `tool` and the lines of `detail` it printed. A
 linker error takes its `file` and `line` from where the symbol was referenced, when the linker
 says. A failure with no error to point at, as when CMake or the build script fails, gives the
-end of the `output` instead. For the Gallery, a change to one of its files takes about
+end of the `output` instead. For the `Controls` test app, a change to one of its files takes about
 two seconds from the command to the app running again.
 
 ## Tests
 
 `loopui test` turns scripts into a test suite. An app's tests live in `.test` files in a
-`tests` directory next to the `CMakeLists.txt` that adds the app (`examples/Gallery/tests` for
-the Gallery):
+`tests` directory next to the `CMakeLists.txt` that adds the app (`tests/controls/tests` for
+the `Controls` app):
 
 ```text
 # Lines before the first test run at the start of every test in the file.
@@ -269,10 +270,10 @@ ones `run` takes, except `start` and `stop`, since the runner starts and stops e
 `--reference` path is relative to the test file, so a reference image can sit beside it.
 
 ```powershell
-& $loopui test Gallery                          # every .test file in the app's tests directory
-& $loopui test Gallery examples\Gallery\tests\pages.test   # these files, or the .test files in these directories
-& $loopui test Gallery --only overlays          # only the tests whose name contains the text
-& $loopui test Gallery --no-build               # as built: a stale build fails with stale_build
+& $loopui test Controls                          # every .test file in the app's tests directory
+& $loopui test Controls tests\controls\tests\pages.test   # these files, or the .test files in these directories
+& $loopui test Controls --only overlays          # only the tests whose name contains the text
+& $loopui test Controls --no-build               # as built: a stale build fails with stale_build
 & $loopui test --config Release --release-harness # build and test a harness-enabled Release binary
 ```
 
@@ -293,7 +294,7 @@ so a failed check gives 1 and an app that exited gives 2.
 Tests run one at a time in the session `test`, so they leave an agent's `default` session alone,
 and `loopui view --session test` follows them. On Windows a running executable cannot be
 replaced, so a build fails with `build_failed` while another session runs the same app: stop it,
-or pass `--no-build`. CTest runs the Gallery's tests as `LoopUIGalleryTests`, and the app
+or pass `--no-build`. CTest runs the `Controls` tests as `LoopUIControlsTests`, and the app
 template's as `LoopUITemplateTests`.
 
 ## Making an app
@@ -346,7 +347,7 @@ To drive a Release build, to measure it or to test what ships, build with the ha
 
 ```powershell
 .\tools\build.ps1 -Configuration Release -ReleaseHarness
-& .\build\cmake\windows-x64\harness\Release\loopui.exe start Gallery
+& .\build\cmake\windows-x64\harness\Release\loopui.exe start Controls
 ```
 
 ```sh
@@ -355,7 +356,7 @@ To drive a Release build, to measure it or to test what ships, build with the ha
 
 The switch sets the CMake option `LOOPUI_RELEASE_HARNESS` for the build tree, and `loopui start`
 and `loopui test` keep it. A build script run without the switch takes the harness back out,
-so build what you ship without it. `tools/ci/verify-build` fails if the Release Gallery links the
+so build what you ship without it. `tools/ci/verify-build` fails if the Release `Controls` app links the
 harness while the option is off.
 
 An app registers its `.test` files with CTest through `loopui_add_harness_test`, which leaves

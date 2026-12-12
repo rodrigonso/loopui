@@ -3,7 +3,7 @@
 The rules, tokens and APIs LoopUI's components follow. Public tokens live in `loopui/ui/theme.h`
 (colours, radii, elevation) and `loopui/ui/animations.h` (`UI::Motion`), both included via
 `loopui/loopui.h`; framework-only component metrics and chrome helpers live in internal component
-headers. `examples/Gallery` shows every component in every state, theme, accent and size.
+headers. `loopui gallery` (`harness/cli/gallery`) and the `tests/controls` test app show every component in every state, theme, accent and size.
 
 ## Design rules
 
@@ -145,4 +145,4 @@ void App::Configure(Host::Config& config)
 - [ ] Sizes from `ComponentSize`; single-line controls match `ComputeControlHeight(size)`.
 - [ ] Animations use `UI::Motion` tokens and work under `--reduced-motion`.
 - [ ] Keyboard operable; focus ring appears on keyboard focus only.
-- [ ] Shown in `examples/Gallery` in all states, verified in Dark and Light.
+- [ ] Shown in `loopui gallery` / `tests/controls` in all states, verified in Dark and Light.

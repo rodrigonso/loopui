@@ -1,4 +1,4 @@
-# Drives the Gallery through the harness as an agent would, at full motion.
+# Drives the Controls test app through the harness as an agent would, at full motion.
 
 test "commands at full motion and startup size" --size 900x600
 assert --id __root .geometry.border.width == 900

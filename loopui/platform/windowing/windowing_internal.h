@@ -18,6 +18,7 @@ namespace Windowing
     struct LaunchConfig
     {
         const SChar* AppName = nullptr;
+        const SChar* AppIconResource = nullptr;
         const u8* AppIconPng = nullptr;
         u32 AppIconPngSize = 0;
         EventQueue::Queue* Events = nullptr;

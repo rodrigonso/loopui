@@ -12,7 +12,7 @@ namespace Harness::Cli
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false },
-            { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false },
+            { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false }, { S("--foreground"), false },
         };
 
         bool TakesValue(const SChar* name)
@@ -34,6 +34,7 @@ namespace Harness::Cli
             { S("run"), RunScript, true, S("default") },
             { S("test"), Test, true, S("test") },
             { S("view"), View, true, nullptr },
+            { S("gallery"), Gallery, false, S("default") },
             { S("build"), BuildCmd, false, S("default") },
             { S("new"), New, false, S("default") },
             { S("sdk"), Sdk, false, S("default") },
@@ -94,7 +95,8 @@ namespace Harness::Cli
             "                                                reloads the module in hot-reload builds).\n"
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
-            "  view [--tail N]                               Open a live window to watch and switch between active sessions.\n"
+            "  view [--tail N] [--foreground]                Open a live window to watch and switch between active sessions.\n"
+            "  gallery [--foreground]                        Open the interactive LoopUI component gallery.\n"
             "  resize WxH [--wait]                           Resize the app's viewport, in logical pixels.\n"
             "  prefer [theme light|dark | scale N | motion full|reduced] [--wait]\n"
             "                                                Change a system setting while the app runs, or\n"
@@ -459,6 +461,34 @@ namespace Harness::Cli
     {
         Perform(arguments, line != 0);
         return Emit(line);
+    }
+
+    int RelaunchDetached(const Platform::Arguments& arguments, bool includeSession)
+    {
+        SChar exe[c_maxPath] = {};
+        if (!Platform::ExecutablePath(exe, c_maxPath))
+        {
+            FailTransport(S("launch_failed"));
+            return Emit(0);
+        }
+        const bool hasSession = includeSession && g_session.Name && g_session.Name[0];
+        const u32 capacity = (arguments.Count ? arguments.Count : 1u) + (hasSession ? 2u : 0u) + 1u;
+        auto** child = SArena_PushArrayRaw<const SChar*>(g_arena, capacity);
+        u32 count = 0;
+        child[count++] = exe;
+        if (hasSession)
+        {
+            child[count++] = S("--session");
+            child[count++] = g_session.Name;
+        }
+        for (u32 i = 1; i < arguments.Count; ++i) child[count++] = arguments.Values[i];
+        child[count++] = S("--foreground");
+        if (!Platform::LaunchDetached(child, count))
+        {
+            FailTransport(S("launch_failed"));
+            return Emit(0);
+        }
+        return 0;
     }
 
     int Version(const Platform::Arguments& arguments)

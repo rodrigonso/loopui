@@ -4,6 +4,7 @@
 #include <imm.h>
 #include <dwmapi.h>
 #include <dcomp.h>
+#include <shobjidl.h>
 
 // windowsx.h defines IsMaximized/IsMinimized as macros aliasing IsZoomed/IsIconic,
 // which collides with Windowing::IsMaximized.
@@ -561,6 +562,15 @@ namespace
     HWND CreateMainWindow()
     {
         const SChar* appName = g_state->Launch.AppName;
+        const SChar* customIcon = g_state->Launch.AppIconResource;
+        const bool hasCustomIcon = customIcon && customIcon[0];
+        if (hasCustomIcon)
+        {
+            SChar appId[160];
+            SStr_Format(appId, S("dev.loopui.%s"), appName);
+            ::SetCurrentProcessExplicitAppUserModelID(ToWide(appId));
+        }
+
         SChar className[128];
         SStr_Format(className, S("%sWindowClass"), appName);
 
@@ -569,8 +579,9 @@ namespace
         int smallCx = ::GetSystemMetrics(SM_CXSMICON);
         int smallCy = ::GetSystemMetrics(SM_CYSMICON);
         HINSTANCE instance = ::GetModuleHandleW(nullptr);
-        HICON hIconLarge = (HICON)::LoadImageW(instance, c_appIconResourceName, IMAGE_ICON, largeCx, largeCy, LR_DEFAULTCOLOR);
-        HICON hIconSmall = (HICON)::LoadImageW(instance, c_appIconResourceName, IMAGE_ICON, smallCx, smallCy, LR_DEFAULTCOLOR);
+        const wchar_t* iconResource = hasCustomIcon ? ToWide(customIcon) : c_appIconResourceName;
+        HICON hIconLarge = (HICON)::LoadImageW(instance, iconResource, IMAGE_ICON, largeCx, largeCy, LR_DEFAULTCOLOR);
+        HICON hIconSmall = (HICON)::LoadImageW(instance, iconResource, IMAGE_ICON, smallCx, smallCy, LR_DEFAULTCOLOR);
 
         if (!hIconLarge) hIconLarge = ::LoadIconW(NULL, IDI_APPLICATION);
         if (!hIconSmall) hIconSmall = ::LoadIconW(NULL, IDI_APPLICATION);

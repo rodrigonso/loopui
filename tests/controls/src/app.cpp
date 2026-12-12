@@ -1,14 +1,14 @@
 #include "loopui/loopui.h"
-#include "gallery.h"
+#include "controls.h"
 
 namespace App
 {
     namespace
     {
-        using Gallery::BeginSection;
-        using Gallery::EndSection;
-        using Gallery::Label;
-        using Gallery::RowOptions;
+        using Controls::BeginSection;
+        using Controls::EndSection;
+        using Controls::Label;
+        using Controls::RowOptions;
 
         struct State
         {
@@ -35,8 +35,8 @@ namespace App
         constexpr const SChar* c_fruits[] = { S("Apple"), S("Banana"), S("Cherry"), S("Damson") };
         constexpr u32 c_fruitCount = sizeof(c_fruits) / sizeof(c_fruits[0]);
 
-        const Gallery::Page* const c_pages[] = { nullptr, &Gallery::InputsPage, &Gallery::OverlaysPage, &Gallery::LayoutPage,
-            &Gallery::FeedbackPage, &Gallery::PickersPage, &Gallery::TabsPage, &Gallery::CollectionsPage };
+        const Controls::Page* const c_pages[] = { nullptr, &Controls::InputsPage, &Controls::OverlaysPage, &Controls::LayoutPage,
+            &Controls::FeedbackPage, &Controls::PickersPage, &Controls::TabsPage, &Controls::CollectionsPage };
         constexpr u32 c_pageCount = sizeof(c_pages) / sizeof(c_pages[0]);
 
         template <u32 N>
@@ -210,7 +210,7 @@ namespace App
         }
     }
 
-    void Configure(Host::Config& config) { config.AppName = S("Gallery"); }
+    void Configure(Host::Config& config) { config.AppName = S("Controls"); }
 
     void Initialize(SArena* permanentArena, SArena* frameArena, const SChar*)
     {
@@ -237,7 +237,7 @@ namespace App
     {
         UI::BeginAppBar(S("app_bar"));
         {
-            UI::Text(S("title"), Label(S("Gallery")));
+            UI::Text(S("title"), Label(S("Controls")));
             UI::AppBarPlatformControls();
         }
         UI::EndAppBar();

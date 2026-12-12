@@ -31,6 +31,21 @@ endif()
 target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHarness)
 
+function(_loopui_embed_cli_asset input header symbol comment)
+    set(_out "${CMAKE_CURRENT_BINARY_DIR}/generated/${header}")
+    add_custom_command(
+        OUTPUT "${_out}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/${input}"
+            "-DOUTPUT=${_out}"
+            "-DSYMBOL=${symbol}"
+            -P "${_loopui_root}/cmake/embed_binary.cmake"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${input}" "${_loopui_root}/cmake/embed_binary.cmake"
+        COMMENT "${comment}"
+        VERBATIM)
+    target_sources(LoopUICli PRIVATE "${_out}")
+endfunction()
+
 # The loopui CLI. Built when LoopUI is top-level (or when opted in with LOOPUI_BUILD_CLI=ON).
 # SDK-based apps use the globally installed `loopui` CLI, so they skip linking it.
 set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
@@ -41,6 +56,7 @@ if(LOOPUI_BUILD_CLI)
         cli/activity.cpp
         cli/build.cpp
         cli/doctor.cpp
+        cli/gallery.cpp
         cli/new.cpp
         cli/script.cpp
         cli/sdk.cpp
@@ -62,28 +78,20 @@ if(LOOPUI_BUILD_CLI)
         set(_cli_manifest "${_loopui_root}/cmake/windows/LoopUIApp.manifest")
         file(REAL_PATH "${_cli_manifest}" _cli_manifest)
         string(REPLACE "\\" "/" _cli_manifest_rc "${_cli_manifest}")
-        set(_cli_icon "${CMAKE_CURRENT_SOURCE_DIR}/cli/view/view.ico")
-        file(REAL_PATH "${_cli_icon}" _cli_icon)
-        string(REPLACE "\\" "/" _cli_icon_rc "${_cli_icon}")
+        set(_cli_view_icon "${CMAKE_CURRENT_SOURCE_DIR}/cli/view/view.ico")
+        file(REAL_PATH "${_cli_view_icon}" _cli_view_icon)
+        string(REPLACE "\\" "/" _cli_view_icon_rc "${_cli_view_icon}")
+        set(_cli_gallery_icon "${CMAKE_CURRENT_SOURCE_DIR}/cli/gallery/gallery.ico")
+        file(REAL_PATH "${_cli_gallery_icon}" _cli_gallery_icon)
+        string(REPLACE "\\" "/" _cli_gallery_icon_rc "${_cli_gallery_icon}")
         set(_cli_rc "${CMAKE_CURRENT_BINARY_DIR}/LoopUICli.manifest.rc")
-        file(CONFIGURE OUTPUT "${_cli_rc}" CONTENT "1 24 \"${_cli_manifest_rc}\"\nLOOPUI_APP_ICON ICON \"${_cli_icon_rc}\"\n")
-        set_source_files_properties("${_cli_rc}" PROPERTIES OBJECT_DEPENDS "${_cli_manifest};${_cli_icon}")
+        file(CONFIGURE OUTPUT "${_cli_rc}" CONTENT "1 24 \"${_cli_manifest_rc}\"\nLOOPUI_APP_ICON ICON \"${_cli_view_icon_rc}\"\nLOOPUI_GALLERY_ICON ICON \"${_cli_gallery_icon_rc}\"\n")
+        set_source_files_properties("${_cli_rc}" PROPERTIES OBJECT_DEPENDS "${_cli_manifest};${_cli_view_icon};${_cli_gallery_icon}")
         target_sources(LoopUICli PRIVATE "${_cli_rc}")
         target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     elseif(APPLE)
-        set(_cli_view_icon_png "${CMAKE_CURRENT_SOURCE_DIR}/cli/view/view.png")
-        set(_cli_view_icon_header "${CMAKE_CURRENT_BINARY_DIR}/generated/loopui_view_icon.h")
-        add_custom_command(
-            OUTPUT "${_cli_view_icon_header}"
-            COMMAND "${CMAKE_COMMAND}"
-                "-DINPUT=${_cli_view_icon_png}"
-                "-DOUTPUT=${_cli_view_icon_header}"
-                "-DSYMBOL=g_loopui_view_icon_png"
-                -P "${_loopui_root}/cmake/embed_binary.cmake"
-            DEPENDS "${_cli_view_icon_png}" "${_loopui_root}/cmake/embed_binary.cmake"
-            COMMENT "Embedding LoopUI View macOS icon"
-            VERBATIM)
-        target_sources(LoopUICli PRIVATE "${_cli_view_icon_header}")
+        _loopui_embed_cli_asset("cli/view/view.png" "loopui_view_icon.h" "g_loopui_view_icon_png" "Embedding LoopUI View macOS icon")
+        _loopui_embed_cli_asset("cli/gallery/gallery.png" "loopui_gallery_icon.h" "g_loopui_gallery_icon_png" "Embedding LoopUI Gallery macOS icon")
         target_include_directories(LoopUICli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     endif()
     if(LOOPUI_HOT_RELOAD)
@@ -98,7 +106,7 @@ if(LOOPUI_BUILD_CLI)
 endif()
 
 # Describes the build tree next to the CLI: every harness app's executable and source
-# directory, so `loopui start Gallery` finds the app, rebuilds it when needed, and knows
+# directory, so `loopui start Controls` finds the app, rebuilds it when needed, and knows
 # when to: the command that builds a target, the framework's source directories, and the
 # build directory, which lies inside a source directory and is not source.
 # The framework's root is where `loopui new` finds the app template and the commit to pin.

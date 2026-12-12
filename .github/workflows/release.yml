@@ -64,11 +64,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          ./tools/build.ps1 -Architecture x64 -Configuration Release -Target LoopUI, Gallery, LoopUICli, loopui_arch
+          ./tools/build.ps1 -Architecture x64 -Configuration Release -Target LoopUI, Controls, LoopUICli, loopui_arch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Release
 
-          ./tools/build.ps1 -Architecture ARM64 -Configuration Release -Target LoopUI, Gallery, LoopUICli
+          ./tools/build.ps1 -Architecture ARM64 -Configuration Release -Target LoopUI, Controls, LoopUICli
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture ARM64 -Configuration Release
 
@@ -95,12 +95,12 @@ jobs:
             $packageName = "LoopUI-windows-$archLower-release"
             $packageRoot = Join-Path 'dist' $packageName
             $buildRoot = "build/cmake/windows-$archLower"
-            $appRoot = Join-Path $buildRoot 'examples/Gallery/Release'
+            $cliBinRoot = Join-Path $buildRoot 'harness/Release'
 
             New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $buildRoot 'Release/LoopUI.lib') -Destination $packageRoot
-            Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.exe') -Destination $packageRoot
-            Copy-Item -LiteralPath (Join-Path $appRoot 'Gallery.pdb') -Destination $packageRoot
+            Copy-Item -LiteralPath (Join-Path $cliBinRoot 'loopui.exe') -Destination $packageRoot
+            Copy-Item -LiteralPath (Join-Path $cliBinRoot 'loopui.pdb') -Destination $packageRoot
             Copy-Item -LiteralPath 'LICENSE' -Destination $packageRoot
             Copy-Item -LiteralPath 'NOTICE' -Destination $packageRoot
 
@@ -173,7 +173,7 @@ jobs:
 
       - name: Build and verify
         run: |
-          ./tools/build.sh Release --target LoopUI --target Gallery --target LoopUICli
+          ./tools/build.sh Release --target LoopUI --target Controls --target LoopUICli
           ./tools/ci/verify-build.sh Release
 
       - name: Package
@@ -183,11 +183,9 @@ jobs:
           package_name="LoopUI-macos-arm64-release"
           package_root="dist/$package_name"
           build_root="build/cmake/macos-arm64"
-          app="$build_root/examples/Gallery/Release/Gallery.app"
 
           mkdir -p "$package_root"
-          ditto "$app" "$package_root/Gallery.app"
-          ditto "$app.dSYM" "$package_root/Gallery.app.dSYM"
+          cp "$build_root/harness/Release/loopui" "$package_root/"
           cp "$build_root/Release/libLoopUI.a" "$package_root/"
           cp LICENSE NOTICE "$package_root/"
           {
@@ -290,9 +288,7 @@ jobs:
           - **Windows:** \`irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.ps1 | iex\`
           - **macOS:** \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.sh | sh\`
 
-          The release contains the source SDK (\`LoopUI-${tag#v}-src.tar.gz\`), standalone \`loopui\` CLI binaries, and Windows x64/ARM64 and Apple Silicon macOS Release packages (each with native debug symbols, \`LICENSE\`, and \`NOTICE\`).
-
-          The macOS \`Gallery.app\` is unsigned and not notarized. If Gatekeeper blocks opening a downloaded copy, clear the quarantine attribute (\`xattr -dr com.apple.quarantine Gallery.app\`) or build from source.
+          The release contains the source SDK (\`LoopUI-${tag#v}-src.tar.gz\`), standalone \`loopui\` CLI binaries (including \`loopui gallery\` and \`loopui view\`), and Windows x64/ARM64 and Apple Silicon macOS Release packages (with \`LICENSE\` and \`NOTICE\`).
           EOF
 
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then

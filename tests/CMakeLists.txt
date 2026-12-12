@@ -30,12 +30,9 @@ if(TARGET loopui_arch)
     endif()
 endif()
 
-# loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in
-# this tree, so they never run at once.
-if(TARGET Gallery)
-    loopui_add_harness_test(LoopUIGalleryTests COMMAND test Gallery --session ctest
-        PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
-endif()
+add_subdirectory(controls)
+loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctest-controls
+    PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
 # Thousands of cards nested to a chosen depth, with budgets for the layout work they take.
 add_subdirectory(stress)
@@ -92,10 +89,7 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
 endif()
 
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
-set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIStressTests LoopUITemplateTests)
-if(TARGET Gallery)
-    list(APPEND _gpu_tests LoopUIGalleryTests)
-endif()
+set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUIStressTests LoopUITemplateTests)
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     list(APPEND _gpu_tests LoopUIHotReloadTests)
 endif()

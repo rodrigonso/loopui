@@ -18,7 +18,7 @@ endif()
 loopui_configure_compilation(loopui_check)
 
 set(_loopui_check_globs "${PROJECT_SOURCE_DIR}/loopui/*")
-foreach(_dir IN ITEMS harness examples tests templates/app/src)
+foreach(_dir IN ITEMS harness tests templates/app/src)
     foreach(_ext IN ITEMS c cc cpp h hpp m mm)
         list(APPEND _loopui_check_globs "${PROJECT_SOURCE_DIR}/${_dir}/*.${_ext}")
     endforeach()

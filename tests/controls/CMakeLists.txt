@@ -1,4 +1,4 @@
-loopui_add_app(Gallery
+loopui_add_app(Controls
     HARNESS
     SOURCES
         src/app.cpp
@@ -14,7 +14,7 @@ loopui_add_app(Gallery
     MACOS_ICON
         src/app.icns
     MACOS_BUNDLE_IDENTIFIER
-        dev.loopui.Gallery
+        dev.loopui.Controls
     RESOURCE_ROOT
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     RESOURCES

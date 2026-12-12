@@ -412,22 +412,27 @@ namespace Harness::Platform
             envp[out] = nullptr;
             return envp;
         }
+        char** BuildArgv(SArena* arena, const SChar* const* arguments, u32 count)
+        {
+            auto** argv = SArena_PushArrayRaw<char*>(arena, (size_t)count + 1);
+            for (u32 i = 0; i < count; ++i)
+            {
+                const u32 units = SStr_Length(arguments[i]);
+                const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
+                argv[i] = SArena_PushArrayRaw<char>(arena, (size_t)bytes + 1);
+                SStr_ToUtf8(arguments[i], units, argv[i], bytes);
+                argv[i][bytes] = 0;
+            }
+            argv[count] = nullptr;
+            return argv;
+        }
     }
 
     bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
         const EnvVar* env, u32 envCount)
     {
         const SArenaTemp scratch = SArena_BeginScratch();
-        auto** argv = SArena_PushArrayRaw<char*>(scratch.Arena, (size_t)count + 1);
-        for (u32 i = 0; i < count; ++i)
-        {
-            const u32 units = SStr_Length(arguments[i]);
-            const u32 bytes = SStr_ToUtf8(arguments[i], units, nullptr, 0);
-            argv[i] = SArena_PushArrayRaw<char>(scratch.Arena, (size_t)bytes + 1);
-            SStr_ToUtf8(arguments[i], units, argv[i], bytes);
-            argv[i][bytes] = 0;
-        }
-        argv[count] = nullptr;
+        char** argv = BuildArgv(scratch.Arena, arguments, count);
         char** envp = BuildEnvironment(scratch.Arena, env, envCount);
 
         char output[PATH_MAX];
@@ -453,6 +458,32 @@ namespace Harness::Platform
                     process->Value = nullptr;
                     process->Id = (u64)pid;
                 }
+                posix_spawnattr_destroy(&attributes);
+            }
+            posix_spawn_file_actions_destroy(&actions);
+        }
+        SArena_EndScratch(scratch);
+        return launched;
+    }
+
+    bool LaunchDetached(const SChar* const* arguments, u32 count)
+    {
+        const SArenaTemp scratch = SArena_BeginScratch();
+        char** argv = BuildArgv(scratch.Arena, arguments, count);
+
+        bool launched = false;
+        posix_spawn_file_actions_t actions;
+        posix_spawnattr_t attributes;
+        if (!posix_spawn_file_actions_init(&actions))
+        {
+            if (!posix_spawnattr_init(&attributes))
+            {
+                pid_t pid = 0;
+                launched = !posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+                    && !posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
+                    && !posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO)
+                    && !posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT)
+                    && !posix_spawnp(&pid, argv[0], &actions, &attributes, argv, environ);
                 posix_spawnattr_destroy(&attributes);
             }
             posix_spawn_file_actions_destroy(&actions);

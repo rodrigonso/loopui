@@ -15,7 +15,7 @@ the user to click through the app, and don't claim a UI change works until you h
 ```powershell
 # 1. Build and start the app offscreen (runs in background until stopped).
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
-& $loopui start Gallery
+& $loopui start Controls
 
 # 2. Drive and check it (pipe multi-step sequences to `run -` to reuse one connection).
 & $loopui type field Hello
@@ -38,7 +38,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `--no-build` to launch an existing binary without building).
 - **Compiler diagnostics:** `start`, `build`, and `test` return structured `compilerErrors` on
   `build_failed` and `compilerWarnings` on success. Treat every compiler warning as a bug.
-- **Never run `loopui view`:** it opens a blocking viewer window for a person and never returns.
+- **Never run `loopui view` or `loopui gallery`:** they open interactive desktop windows for a person.
 - **Release builds strip the harness** (`harness_disabled`) unless opted in with
   `tools/build.ps1 -Configuration Release -ReleaseHarness` (`build.sh Release --release-harness`).
 - **Sessions & settings:** `--session NAME` (before or after the command) isolates parallel
@@ -49,8 +49,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 ## Tests & SDK
 
 - **Regression tests** live in `.test` files beside the app's `CMakeLists.txt`
-  (`examples/Gallery/tests`, `tests/stress/tests`, `templates/app/tests`). Run with
-  `loopui test Gallery [--only TEXT]` (runs each test in a fresh app and data directory in session
+  (`tests/controls/tests`, `tests/stress/tests`, `templates/app/tests`). Run with
+  `loopui test Controls [--only TEXT]` (runs each test in a fresh app and data directory in session
   `test`; apps must quit cleanly). Stop other sessions of the same app on Windows first.
 - **Platform-neutral shortcuts:** In `.test` files, use `key --action <id>` (e.g.
   `edit.deleteWordPrevious`, `edit.moveDocumentEnd`) instead of Ctrl-style chords for editing

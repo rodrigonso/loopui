@@ -26,8 +26,8 @@
 │   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay, entry.cpp
 │   ├── win32.h                         #   Windows helpers, for backends only
 │   └── macos.h                         #   macOS helpers, for backends only
-├── harness/                            # Opt-in CLI harness for agents — see "Harness"
-├── examples/Gallery/                   # Runnable consumer: every component in each state, for review and screenshots
+├── harness/                            # Opt-in CLI harness, viewer (`loopui view`), and gallery (`loopui gallery`) — see "Harness"
+├── tests/                              # Unit, UI, crash, stress, hot-reload, and component/packaging fixture (`tests/controls`)
 ├── cmake/                              # Toolchain and app-target helper
 ├── tools/                              # Build wrappers, layering check, icon generator
 ├── CMakeLists.txt                      # Framework and backend targets

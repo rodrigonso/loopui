@@ -1,7 +1,7 @@
 #include "loopui/loopui.h"
-#include "gallery.h"
+#include "controls.h"
 
-namespace Gallery
+namespace Controls
 {
     namespace
     {

@@ -1,4 +1,4 @@
-# Budgets for the work the Gallery does. A count depends only on what the app did, so it is the same
+# Budgets for the work the Controls app does. A count depends only on what the app did, so it is the same
 # on every machine and every run; frame times are only reported, never checked. Each test resets the
 # counts once the app has started, so they cover just the steps that follow.
 wait

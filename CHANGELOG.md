@@ -19,8 +19,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Added `UI::TextEditor::SetScroll`, `SetScrollY`, `SetScrollX`, `Options::HideScrollbar`, and
   extended `UI::TextEditor::ViewportInfo` (`ScrollY`, `ScrollX`, `ContentHeight`, `ViewportHeight`,
   `TotalVisualRows`) for programmatic and synchronized scrolling.
+- Added `loopui gallery` to launch the interactive component gallery directly from the `loopui` CLI,
+  and moved the component and packaging QA fixture into `tests/controls` (`Controls` /
+  `LoopUIControlsTests`).
+- `loopui view` and `loopui gallery` now launch detached by default (pass `--foreground` to keep the
+  window attached to the calling terminal), with separate per-command window icons (amber for
+  `LoopUI View`, blue-purple for `LoopUI Gallery`) and distinct Windows taskbar grouping.
 - Added default blue-purple LoopUI app icons (`src/app.ico` and `src/app.icns`) to the `loopui new`
-  app template, updated the Gallery app icon and `assets/logo.png`, and added a dedicated amber
+  app template, updated the Gallery/Controls app icon and `assets/logo.png`, and added a dedicated amber
   ring icon for `LoopUI View` on Windows and macOS.
 
 ### Fixed
