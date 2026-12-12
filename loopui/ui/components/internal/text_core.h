@@ -143,6 +143,35 @@ namespace UI::TextCore
     struct Caret { u32 LineIndex = 0; f32 X = 0.0f; };
     Caret CaretFromIndex(const Layout* layout, u32 index, const PreparedLines* prepared = nullptr);
 
+    struct LineMap
+    {
+        const Layout* Layout = nullptr;
+        const TextLineGap* Gaps = nullptr;
+        const u32* GapPrefix = nullptr;
+        const u32* GapStartVRow = nullptr;
+        u32 GapCount = 0;
+        u32 TotalGapRows = 0;
+
+        bool IsIdentity() const { return GapCount == 0; }
+        u32 LineCount() const { return Layout ? Layout->LineCount : 0; }
+        f32 LineHeight() const { return Layout ? Layout->LineHeight : 0.0f; }
+        u32 TotalRows() const { return LineCount() + TotalGapRows; }
+        f32 TotalHeight() const { return (f32)TotalRows() * LineHeight(); }
+    };
+
+    struct LineHit
+    {
+        u32 WrappedLine = 0;
+        u8 InGap : 1 = false;
+        u8 BeforeFirst : 1 = false;
+    };
+
+    LineMap BuildLineMap(SArena* arena, const Layout* layout, const TextLineGap* gaps = nullptr, u32 gapCount = 0);
+    u32 VisualRowOfLine(const LineMap& map, u32 wrappedLine);
+    u32 FirstLineOfParagraph(const Layout* layout, u32 paragraphIndex);
+    void VisibleLineRange(const LineMap& map, i64 firstVRow, i64 lastVRow, u32 maxLines, u32* outFirst, u32* outLast);
+    LineHit LineAtVisualRow(const LineMap& map, i64 vrow, u32 maxLines);
+
     struct Block
     {
         const Layout* Layout = nullptr;
@@ -157,6 +186,7 @@ namespace UI::TextCore
         Renderer::TextAlign Align = Renderer::TextAlign::MiddleLeft;
         Renderer::TextOverflow Overflow = Renderer::TextOverflow::Hidden;
         u32 EllipsizedLine = UINT32_MAX;
+        LineMap Map = {};
     };
 
     struct VisibleLine
@@ -280,6 +310,7 @@ namespace UI::TextCore
         u64 LastActivityTimeUs = 0;
         u8 Multiline : 1 = false;
         u8 Focused : 1 = false;
+        LineMap Map = {};
     };
     struct EditRenderData
     {
@@ -294,6 +325,7 @@ namespace UI::TextCore
         PaintLayers Highlights = {};
     };
     Block FrameBlock(const Frame& frame, const Rect32& content);
+    void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
     void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
     void PaintEditContent(const EditRenderData& data, const Rect32& content);
     void PaintEdit(const EditRenderData& data, const Rect32& content);
@@ -316,7 +348,7 @@ namespace UI::TextCore
     void RequestEditFocus(EditSession* session, bool selectAll);
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus);
     void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
-        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline);
+        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline, const LineMap& map = {});
     void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
         TextHighlightCallback callback, void* userData);
 
@@ -331,6 +363,7 @@ namespace UI::TextCore
         f32 ScrollOffsetY = 0.0f;
         f32 ViewportHeight = 0.0f;
         bool SelectLineOnTripleClick = false;
+        LineMap Map = {};
     };
     struct EditOutcome
     {

@@ -11855,6 +11855,248 @@ namespace
         Close(app);
     }
 
+    struct EditorGapsGutterScrollApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline Rect32 LeftEdgeLane = {};
+        static inline Rect32 LeftEdgeBand = {};
+        static inline Rect32 BeforeNumLane = {};
+        static inline Rect32 AfterNumLane = {};
+        static inline Rect32 Line0Rect = {};
+        static inline Rect32 Line1Rect = {};
+        static inline Rect32 Line2Rect = {};
+        static inline Rect32 Line9Rect = {};
+        static inline i32 Bnd0 = 0;
+        static inline i32 BndEnd = 0;
+        static inline u32 DrawCalls = 0;
+        static inline u32 DrawOrderMask = 0;
+        static inline bool ShowLineNumbers = true;
+        static inline bool OnlyLeftEdge = false;
+        static inline bool OnlyBeforeNum = false;
+        static inline bool PinOutOfRangeScroll = false;
+
+        static void DrawLeftEdge(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            LeftEdgeLane = ctx.LaneRect;
+            LeftEdgeBand = ctx.BandRect;
+            Renderer::FillRect(ctx.LaneRect, Color(16, 192, 64, 255));
+            DrawOrderMask = (DrawOrderMask << 4) | 1u;
+            DrawCalls++;
+        }
+
+        static void DrawBeforeNum(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            BeforeNumLane = ctx.LaneRect;
+            DrawOrderMask = (DrawOrderMask << 4) | 2u;
+            DrawCalls++;
+        }
+
+        static void DrawAfterNum(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            AfterNumLane = ctx.LaneRect;
+            Line0Rect = ctx.LineRect(0);
+            Line1Rect = ctx.LineRect(1);
+            Line2Rect = ctx.LineRect(2);
+            Line9Rect = ctx.LineRect(9);
+            Bnd0 = ctx.BoundaryY(0);
+            BndEnd = ctx.BoundaryY(ctx.LineCount);
+            DrawOrderMask = (DrawOrderMask << 4) | 3u;
+            DrawCalls++;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState(1024);
+            const SChar* text = S(
+                "line0_with_a_very_long_horizontal_tail_that_exceeds_the_editor_viewport_width_by_far\n"
+                "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9");
+            UI::TextEditor::SetText(Editor, text, SStr_Length(text));
+            LeftEdgeLane = {};
+            LeftEdgeBand = {};
+            BeforeNumLane = {};
+            AfterNumLane = {};
+            Line0Rect = {};
+            Line1Rect = {};
+            Line2Rect = {};
+            Line9Rect = {};
+            Bnd0 = 0;
+            BndEnd = 0;
+            DrawCalls = 0;
+            DrawOrderMask = 0;
+            ShowLineNumbers = true;
+            OnlyLeftEdge = false;
+            OnlyBeforeNum = false;
+            PinOutOfRangeScroll = false;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextEditor::ReleaseState(Editor);
+            Editor = nullptr;
+        }
+
+        static void Build()
+        {
+            const UI::TextEditor::LineGap gaps[] = {
+                { 0, 1, Color(40, 40, 40, 255) },
+                { 2, 2, Color(50, 50, 50, 255) },
+                { 10, 1, Color(60, 60, 60, 255) },
+            };
+            const UI::TextEditor::GutterColumn allCols[] = {
+                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 4, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::AfterNumbers, 8, 6, DrawAfterNum, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+            };
+            const UI::TextEditor::GutterColumn leftOnly[] = {
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+            };
+            const UI::TextEditor::GutterColumn beforeOnly[] = {
+                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 12, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+            };
+            const UI::TextEditor::GutterColumn* cols = OnlyLeftEdge ? leftOnly : (OnlyBeforeNum ? beforeOnly : allCols);
+            const u32 colCount = OnlyLeftEdge ? 1u : (OnlyBeforeNum ? 2u : 3u);
+
+            DrawOrderMask = 0;
+            if (PinOutOfRangeScroll) UI::TextEditor::SetScroll(Editor, 99999.0f, 99999.0f);
+
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::TextEditor::Build(S("ed"), Editor,
+                UI::TextEditor::Options{}
+                    .Width(UI::SizePixels(360))
+                    .Height(UI::SizePixels(120))
+                    .WrapText(false)
+                    .LineNumbers(ShowLineNumbers)
+                    .GutterPadding(4, 4)
+                    .HideScrollbar(true)
+                    .ScrollPastEnd(false)
+                    .LineGaps(gaps, 3)
+                    .GutterColumns(cols, colCount));
+            UI::EndContainer();
+
+            if (PinOutOfRangeScroll) UI::TextEditor::SetScroll(Editor, 99999.0f, 99999.0f);
+        }
+    };
+
+    void TextEditorLineGapsGutterColumnsAndScroll()
+    {
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::TextCore::Layout fakeLayout = {};
+            UI::TextCore::Line lines[4] = {};
+            for (u32 i = 0; i < 4; i++) { lines[i].ParagraphIndex = i; lines[i].HardBreak = 1; }
+            fakeLayout.Lines = lines;
+            fakeLayout.LineCount = 4;
+            fakeLayout.ParagraphCount = 4;
+            fakeLayout.LineHeight = 20.0f;
+
+            const UI::TextCore::LineMap idMap = UI::TextCore::BuildLineMap(scratch.Arena, &fakeLayout);
+            CHECK(idMap.IsIdentity() && idMap.TotalRows() == 4);
+            CHECK(UI::TextCore::VisualRowOfLine(idMap, 2) == 2);
+
+            const UI::TextLineGap gaps[] = { { 2, 3, {} }, { 0, 1, {} }, { 4, 2, {} } };
+            const UI::TextCore::LineMap gapMap = UI::TextCore::BuildLineMap(scratch.Arena, &fakeLayout, gaps, 3);
+            CHECK(!gapMap.IsIdentity() && gapMap.GapCount == 3 && gapMap.TotalGapRows == 6 && gapMap.TotalRows() == 10);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 0) == 1);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 1) == 2);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 2) == 6);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 3) == 7);
+
+            const UI::TextCore::LineHit hitAbove = UI::TextCore::LineAtVisualRow(gapMap, -1, 4);
+            CHECK(!hitAbove.InGap && hitAbove.BeforeFirst && hitAbove.WrappedLine == 0);
+            const UI::TextCore::LineHit hitGap0 = UI::TextCore::LineAtVisualRow(gapMap, 0, 4);
+            CHECK(hitGap0.InGap && hitGap0.BeforeFirst && hitGap0.WrappedLine == 0);
+            const UI::TextCore::LineHit hitLine2 = UI::TextCore::LineAtVisualRow(gapMap, 6, 4);
+            CHECK(!hitLine2.InGap && !hitLine2.BeforeFirst && hitLine2.WrappedLine == 2);
+            const UI::TextCore::LineHit hitMidGap = UI::TextCore::LineAtVisualRow(gapMap, 4, 4);
+            CHECK(hitMidGap.InGap && !hitMidGap.BeforeFirst && hitMidGap.WrappedLine == 1);
+            const UI::TextCore::LineHit hitTrailGap = UI::TextCore::LineAtVisualRow(gapMap, 8, 4);
+            CHECK(hitTrailGap.InGap && !hitTrailGap.BeforeFirst && hitTrailGap.WrappedLine == 3);
+            const UI::TextCore::LineHit hitPastEnd = UI::TextCore::LineAtVisualRow(gapMap, 10, 4);
+            CHECK(!hitPastEnd.InGap && !hitPastEnd.BeforeFirst && hitPastEnd.WrappedLine == 3);
+
+            u32 visFirst = 0, visLast = 0;
+            UI::TextCore::VisibleLineRange(gapMap, 2, 7, 4, &visFirst, &visLast);
+            CHECK(visFirst == 1 && visLast == 3);
+            SArena_EndScratch(scratch);
+        }
+
+        Session* app = OpenFor<EditorGapsGutterScrollApp>({ 480, 240 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert ed.lineGaps == 3");
+        DO(engine, "assert ed.gutterColumns == 3");
+        DO(engine, "assert ed.lineNumbers == true");
+
+        const UI::TextEditor::ViewportInfo vp0 = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(vp0.TotalVisualRows == 14);
+        CHECK(vp0.LineHeight > 0.0f);
+        CHECK(vp0.ContentHeight >= vp0.LineHeight * 13.5f);
+        CHECK(EditorGapsGutterScrollApp::DrawCalls >= 3);
+        CHECK(EditorGapsGutterScrollApp::DrawOrderMask == 0x123u);
+        CHECK(EditorGapsGutterScrollApp::LeftEdgeLane.Left <= EditorGapsGutterScrollApp::BeforeNumLane.Left);
+        CHECK(EditorGapsGutterScrollApp::LeftEdgeBand.Right == EditorGapsGutterScrollApp::LeftEdgeLane.Right);
+        CHECK(EditorGapsGutterScrollApp::BeforeNumLane.Right < EditorGapsGutterScrollApp::AfterNumLane.Left);
+        CHECK(EditorGapsGutterScrollApp::AfterNumLane.Right - EditorGapsGutterScrollApp::AfterNumLane.Left == 8);
+        CHECK(EditorGapsGutterScrollApp::Bnd0 == EditorGapsGutterScrollApp::Line0Rect.Top);
+        CHECK(EditorGapsGutterScrollApp::Line2Rect.Top > EditorGapsGutterScrollApp::Line1Rect.Bottom);
+        const i32 trailGapPx = EditorGapsGutterScrollApp::BndEnd - EditorGapsGutterScrollApp::Line9Rect.Bottom;
+        CHECK(trailGapPx >= (i32)floorf(vp0.LineHeight) && trailGapPx <= (i32)ceilf(vp0.LineHeight));
+
+        // Scroll to a fractional row offset (ScrollOffsetY > 0) and verify the gutter fill reaches the bottom without a strip.
+        UI::TextEditor::SetScrollY(EditorGapsGutterScrollApp::Editor, vp0.LineHeight * 1.5f);
+        DO(engine, "wait --frames 2");
+        const UI::TextEditor::ViewportInfo vpFrac = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(vpFrac.ScrollOffsetY > 1.0f);
+        {
+            const i32 probeX = EditorGapsGutterScrollApp::LeftEdgeLane.Left + 3;
+            const i32 probeY = EditorGapsGutterScrollApp::LeftEdgeLane.Bottom - (i32)ceilf(vpFrac.ScrollOffsetY) - 2;
+            SChar cmd[64] = {};
+            SStr_Format(cmd, S("ink --at %d,%d"), probeX, probeY);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, cmd)), S("color"));
+            CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#10c040ff")) == 0);
+        }
+
+        // Small (< 0.25px) vertical scroll adjustments and horizontal scrolling apply accurately.
+        const f32 smallTarget = vpFrac.ScrollY + 0.15f;
+        UI::TextEditor::SetScroll(EditorGapsGutterScrollApp::Editor, smallTarget, 60.0f);
+        DO(engine, "wait --frames 2");
+        const UI::TextEditor::ViewportInfo vpSmall = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(fabsf(vpSmall.ScrollY - smallTarget) < 0.05f);
+        CHECK(fabsf(vpSmall.ScrollX - 60.0f) < 0.5f);
+
+        // Clamped out-of-range SetScroll called every frame must settle cleanly without an infinite redraw loop.
+        EditorGapsGutterScrollApp::PinOutOfRangeScroll = true;
+        DO(engine, "wait --max-frames 8");
+        const UI::TextEditor::ViewportInfo vpMax = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
+        CHECK(vpMax.ScrollY > vpFrac.ScrollY && vpMax.ScrollY <= vpMax.ContentHeight);
+        CHECK(vpMax.ScrollX > 0.0f);
+        EditorGapsGutterScrollApp::PinOutOfRangeScroll = false;
+
+        // BeforeNumbers without LineNumbers or AfterNumbers must not add a stray trailing Gap.
+        EditorGapsGutterScrollApp::ShowLineNumbers = false;
+        EditorGapsGutterScrollApp::OnlyBeforeNum = true;
+        DO(engine, "wait --frames 2");
+        CHECK(EditorGapsGutterScrollApp::LeftEdgeBand.Right - EditorGapsGutterScrollApp::BeforeNumLane.Right == 4);
+
+        // LeftEdge with Width == 0 and no dedicated gutter columns stays clipped to left padding, not the text area.
+        EditorGapsGutterScrollApp::OnlyBeforeNum = false;
+        EditorGapsGutterScrollApp::OnlyLeftEdge = true;
+        DO(engine, "wait --frames 2");
+        CHECK(EditorGapsGutterScrollApp::LeftEdgeLane.Right < 40);
+        {
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 120,40"))), S("color"));
+            CHECK(!color || !Json::IsString(color) || SStr_Compare(Json::AsString(color), S("#10c040ff")) != 0);
+        }
+
+        UI::TextEditor::SetScroll(EditorGapsGutterScrollApp::Editor, 0.0f, 0.0f);
+        DO(engine, "wait --frames 2");
+        CHECK(UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor).ScrollY < 0.5f);
+        CHECK(UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor).ScrollX < 0.5f);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -11985,6 +12227,7 @@ namespace
         { "StrongIDsAndElementIDText", StrongIDsAndElementIDText },
         { "LineRectsTileWithoutOverlap", LineRectsTileWithoutOverlap },
         { "TextEditorReplaceRangeIsUndoable", TextEditorReplaceRangeIsUndoable },
+        { "TextEditorLineGapsGutterColumnsAndScroll", TextEditorLineGapsGutterColumnsAndScroll },
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
         { "IconInkCentersVertically", IconInkCentersVertically },

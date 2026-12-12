@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added `UI::TextLineGap` (`UI::TextEditor::LineGap`) and `Options::LineGaps` to insert visual
+  placeholder spacer rows before any logical line or after EOF in `UI::TextEditor`.
+- Added composable `UI::TextEditor::GutterColumn`, `GutterSide`, `GutterDrawContext`, and
+  `Options::GutterColumns` for custom gutter lanes alongside line numbers.
+- Added `UI::TextEditor::SetScroll`, `SetScrollY`, `SetScrollX`, `Options::HideScrollbar`, and
+  extended `UI::TextEditor::ViewportInfo` (`ScrollY`, `ScrollX`, `ContentHeight`, `ViewportHeight`,
+  `TotalVisualRows`) for programmatic and synchronized scrolling.
+
 ### Fixed
 
 - Fixed `LoopUI View` 1:1 preview jumpiness during window resizing by deriving the canvas viewport

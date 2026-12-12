@@ -2514,10 +2514,156 @@ namespace UI::TextCore
         return block;
     }
 
+    namespace
+    {
+        u32 GapRowsBeforeParagraph(const LineMap& map, u32 paragraphIndex)
+        {
+            if (map.GapCount == 0) return 0;
+            u32 lo = 0;
+            u32 hi = map.GapCount;
+            while (lo < hi)
+            {
+                const u32 mid = lo + (hi - lo) / 2;
+                if (map.Gaps[mid].BeforeLine <= paragraphIndex) lo = mid + 1;
+                else hi = mid;
+            }
+            return map.GapPrefix[lo];
+        }
+    }
+
+    u32 FirstLineOfParagraph(const Layout* layout, u32 paragraphIndex)
+    {
+        if (!layout || layout->LineCount == 0) return 0;
+        if (paragraphIndex < layout->LineCount && layout->Lines[paragraphIndex].ParagraphIndex == paragraphIndex
+            && (paragraphIndex == 0 || layout->Lines[paragraphIndex - 1].ParagraphIndex < paragraphIndex))
+            return paragraphIndex;
+        u32 lo = 0;
+        u32 hi = layout->LineCount;
+        while (lo < hi)
+        {
+            const u32 mid = lo + (hi - lo) / 2;
+            if (layout->Lines[mid].ParagraphIndex < paragraphIndex) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    LineMap BuildLineMap(SArena* arena, const Layout* layout, const TextLineGap* gaps, u32 gapCount)
+    {
+        LineMap map = {};
+        map.Layout = layout;
+        if (!arena || !layout || !gaps || gapCount == 0) return map;
+
+        u32 valid = 0;
+        for (u32 i = 0; i < gapCount; i++)
+            if (gaps[i].Rows > 0) valid++;
+        if (valid == 0) return map;
+
+        TextLineGap* items = SArena_PushArray<TextLineGap>(arena, valid);
+        u32 outIdx = 0;
+        bool sorted = true;
+        for (u32 i = 0; i < gapCount; i++)
+        {
+            if (gaps[i].Rows == 0) continue;
+            if (outIdx > 0 && gaps[i].BeforeLine < items[outIdx - 1].BeforeLine) sorted = false;
+            items[outIdx++] = gaps[i];
+        }
+        if (!sorted)
+        {
+            SArray_Sort(items, valid, [](const TextLineGap& a, const TextLineGap& b) {
+                return a.BeforeLine < b.BeforeLine;
+            });
+        }
+
+        u32* prefix = SArena_PushArray<u32>(arena, valid + 1);
+        u32* startVRow = SArena_PushArray<u32>(arena, valid);
+        prefix[0] = 0;
+        for (u32 i = 0; i < valid; i++)
+        {
+            const u32 firstLine = (items[i].BeforeLine < layout->ParagraphCount)
+                ? FirstLineOfParagraph(layout, items[i].BeforeLine)
+                : layout->LineCount;
+            startVRow[i] = firstLine + prefix[i];
+            prefix[i + 1] = prefix[i] + items[i].Rows;
+        }
+
+        map.Gaps = items;
+        map.GapPrefix = prefix;
+        map.GapStartVRow = startVRow;
+        map.GapCount = valid;
+        map.TotalGapRows = prefix[valid];
+        return map;
+    }
+
+    u32 VisualRowOfLine(const LineMap& map, u32 wrappedLine)
+    {
+        if (map.IsIdentity() || !map.Layout || wrappedLine >= map.Layout->LineCount) return wrappedLine;
+        return wrappedLine + GapRowsBeforeParagraph(map, map.Layout->Lines[wrappedLine].ParagraphIndex);
+    }
+
+    void VisibleLineRange(const LineMap& map, i64 firstVRow, i64 lastVRow, u32 maxLines, u32* outFirst, u32* outLast)
+    {
+        if (map.IsIdentity())
+        {
+            *outFirst = (u32)max(0LL, min(firstVRow, (i64)maxLines));
+            *outLast = (u32)max((i64)*outFirst, min(lastVRow, (i64)maxLines));
+            return;
+        }
+
+        u32 lo = 0, hi = maxLines;
+        while (lo < hi)
+        {
+            const u32 mid = lo + (hi - lo) / 2;
+            if ((i64)VisualRowOfLine(map, mid) < firstVRow) lo = mid + 1;
+            else hi = mid;
+        }
+        *outFirst = lo;
+
+        lo = *outFirst;
+        hi = maxLines;
+        while (lo < hi)
+        {
+            const u32 mid = lo + (hi - lo) / 2;
+            if ((i64)VisualRowOfLine(map, mid) < lastVRow) lo = mid + 1;
+            else hi = mid;
+        }
+        *outLast = lo;
+    }
+
+    LineHit LineAtVisualRow(const LineMap& map, i64 vrow, u32 maxLines)
+    {
+        LineHit hit = {};
+        if (maxLines == 0) return hit;
+        if (map.IsIdentity())
+        {
+            hit.WrappedLine = (u32)max(0LL, min(vrow, (i64)maxLines - 1));
+            return hit;
+        }
+        if (vrow < (i64)VisualRowOfLine(map, 0))
+        {
+            hit.WrappedLine = 0;
+            hit.BeforeFirst = true;
+            hit.InGap = (vrow >= 0);
+            return hit;
+        }
+        u32 lo = 0, hi = maxLines;
+        while (lo < hi)
+        {
+            const u32 mid = lo + (hi - lo) / 2;
+            if ((i64)VisualRowOfLine(map, mid) <= vrow) lo = mid + 1;
+            else hi = mid;
+        }
+        const u32 line = lo > 0 ? lo - 1 : 0;
+        hit.WrappedLine = line;
+        hit.InGap = ((i64)VisualRowOfLine(map, line) < vrow && vrow < (i64)map.TotalRows());
+        return hit;
+    }
+
     Rect32 LineRect(const Block& block, u32 lineIndex)
     {
         Rect32 rect = block.Content;
-        const i64 rel = (i64)lineIndex - (i64)block.FirstLine;
+        const i64 vrow = (i64)VisualRowOfLine(block.Map, lineIndex);
+        const i64 rel = vrow - (i64)block.FirstLine;
         rect.Top = block.Top + (i32)floorf((f32)rel * block.LineHeight);
         rect.Bottom = block.Top + (i32)floorf((f32)(rel + 1) * block.LineHeight);
         return rect;
@@ -2558,10 +2704,9 @@ namespace UI::TextCore
 
         const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
         const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
-        const i64 first = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
-        const i64 last = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
-        *outFirst = (u32)max(0LL, min(first, (i64)count));
-        *outLast = (u32)max((i64)*outFirst, min(last, (i64)count));
+        const i64 firstVRow = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
+        const i64 lastVRow = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
+        VisibleLineRange(block.Map, firstVRow, lastVRow, count, outFirst, outLast);
     }
 
     u32 IndexAt(const Block& block, Point32 point)
@@ -2570,8 +2715,15 @@ namespace UI::TextCore
         const u32 count = layout ? (block.LineCount > 0 ? min(layout->LineCount, block.LineCount) : layout->LineCount) : 0;
         if (!layout || count == 0 || block.LineHeight <= 0.0f) return 0;
         const f32 y = (f32)point.Y + block.ScrollY - (f32)block.Top;
-        i64 line = (i64)block.FirstLine + (i64)floorf(y / block.LineHeight);
-        line = max(0LL, min(line, (i64)count - 1));
+        const i64 vrow = (i64)block.FirstLine + (i64)floorf(y / block.LineHeight);
+        const LineHit hit = LineAtVisualRow(block.Map, vrow, count);
+        if (hit.BeforeFirst) return layout->Lines[0].Start;
+        if (hit.InGap)
+        {
+            const Line& prevLine = layout->Lines[hit.WrappedLine];
+            return prevLine.Start + prevLine.Length;
+        }
+        const u32 line = hit.WrappedLine;
 
         const Line& lineInfo = layout->Lines[line];
         if (lineInfo.Length == 0) return lineInfo.Start;
@@ -2632,6 +2784,43 @@ namespace UI::TextCore
                     if (bands[b].ParagraphIndex == paragraph)
                         Renderer::FillRect({ left, row.Top, right, row.Bottom }, bands[b].Fill);
                 }
+            }
+        }
+
+        void FillGapBands(const Block& block, i32 left, i32 right)
+        {
+            const LineMap& map = block.Map;
+            if (map.IsIdentity() || block.LineHeight <= 0.0f) return;
+
+            const Rect32 view = block.Viewport;
+            if (view.Right <= view.Left || view.Bottom <= view.Top) return;
+
+            const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
+            const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
+            const i64 firstVRow = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
+            const i64 lastVRow = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
+
+            u32 lo = 0, hi = map.GapCount;
+            while (lo < hi)
+            {
+                const u32 mid = lo + (hi - lo) / 2;
+                const i64 endVRow = (i64)map.GapStartVRow[mid] + (i64)map.Gaps[mid].Rows;
+                if (endVRow <= firstVRow) lo = mid + 1;
+                else hi = mid;
+            }
+
+            for (u32 j = lo; j < map.GapCount; j++)
+            {
+                const TextLineGap& gap = map.Gaps[j];
+                const i64 startVRow = (i64)map.GapStartVRow[j];
+                if (startVRow >= lastVRow) break;
+                if (!gap.Fill || gap.Fill.Value.A == 0) continue;
+
+                const i64 relTop = startVRow - (i64)block.FirstLine;
+                const i64 relBot = (startVRow + (i64)gap.Rows) - (i64)block.FirstLine;
+                const i32 topY = block.Top + (i32)floorf((f32)relTop * block.LineHeight);
+                const i32 botY = block.Top + (i32)floorf((f32)relBot * block.LineHeight);
+                if (botY > topY) Renderer::FillRect({ left, topY, right, botY }, gap.Fill.Value);
             }
         }
     }
@@ -3434,6 +3623,7 @@ namespace UI::TextCore
         block.ScrollX = frame.ScrollX;
         block.ScrollY = frame.ScrollOffsetY;
         block.Align = Renderer::TextAlign::MiddleLeft;
+        block.Map = frame.Map.Layout ? frame.Map : BuildLineMap(nullptr, frame.Layout);
         return block;
     }
 
@@ -3664,6 +3854,24 @@ namespace UI::TextCore
         SArena_EndScratch(scratch);
     }
 
+    void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    {
+        if (!data.Frame.Layout || data.Frame.Map.IsIdentity()) return;
+
+        Renderer::PushClipRect(bandBounds);
+        const bool translated = data.Frame.ScrollOffsetY != 0.0f;
+        if (translated)
+        {
+            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -data.Frame.ScrollOffsetY });
+        }
+
+        const Block block = FrameBlock(data.Frame, lineOrigin);
+        FillGapBands(block, bandBounds.Left, bandBounds.Right);
+
+        if (translated) Renderer::PopMatrix();
+        Renderer::PopClipRect();
+    }
+
     void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
     {
         const Layout* layout = data.Frame.Layout;
@@ -3762,6 +3970,7 @@ namespace UI::TextCore
 
     void PaintEdit(const EditRenderData& data, const Rect32& content)
     {
+        PaintGapBands(data, content, content);
         PaintLineBands(data, content, content);
         PaintEditContent(data, content);
     }
@@ -3808,7 +4017,8 @@ namespace UI::TextCore
     namespace
     {
         void ProcessMouseInput(State* edit, const ElementResult& result, Element* element, const Layout* layout,
-            const Rect32& content, f32 scrollX, u32 scrollLine, f32 scrollOffsetY, bool selectLineOnTripleClick)
+            const Rect32& content, f32 scrollX, u32 scrollLine, f32 scrollOffsetY, bool selectLineOnTripleClick,
+            const LineMap& map)
         {
             if (!layout) return;
             Frame frame = {};
@@ -3817,6 +4027,7 @@ namespace UI::TextCore
             frame.ScrollLine = scrollLine;
             frame.ScrollOffsetY = scrollOffsetY;
             frame.Multiline = true;
+            frame.Map = map;
             const u32 hit = IndexAt(FrameBlock(frame, content), GetMousePositionInScrollSpace(element));
             ApplyPointer(&edit->Sel, result, TextOf(edit, layout), hit, selectLineOnTripleClick);
         }
@@ -3873,7 +4084,7 @@ namespace UI::TextCore
     }
 
     void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
-        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline)
+        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline, const LineMap& map)
     {
         data->Text = PeekText(edit);
         data->Frame.Layout = layout;
@@ -3886,6 +4097,7 @@ namespace UI::TextCore
         data->Frame.ScrollOffsetY = scrollOffsetY;
         data->Frame.LastActivityTimeUs = session.LastActivityTimeUs;
         data->Frame.Multiline = multiline;
+        data->Frame.Map = map.Layout ? map : BuildLineMap(nullptr, layout);
         data->Highlights = {};
     }
 
@@ -3988,6 +4200,7 @@ namespace UI::TextCore
         visBlock.LineCount = layout->LineCount;
         visBlock.LineHeight = layout->LineHeight;
         visBlock.ScrollY = max(0.0f, data->Frame.ScrollOffsetY);
+        visBlock.Map = data->Frame.Map.Layout ? data->Frame.Map : BuildLineMap(nullptr, layout);
         const f32 visHeight = viewportHeight > 0.0f
             ? viewportHeight + layout->LineHeight * 2.0f
             : max(layout->LineHeight, 1.0f) * 64.0f;
@@ -4022,28 +4235,27 @@ namespace UI::TextCore
         sink._Add = HighlightCollector::AddSpan;
         sink._AddLineBackground = HighlightCollector::AddLine;
 
-        TextVisibleRange visible = {};
-        visible.Text = layout->Text;
-        visible.TextLength = layout->TextLength;
-        visible.Start = rangeStart;
-        visible.Length = rangeEnd - rangeStart;
-        visible.FirstLine = firstLogical;
-        visible.LastLine = lastLogical;
-        visible.Revision = GetRevision(edit);
-
+        const TextVisibleRange visible = {
+            .Text = layout->Text,
+            .TextLength = layout->TextLength,
+            .Start = rangeStart,
+            .Length = rangeEnd - rangeStart,
+            .FirstLine = firstLogical,
+            .LastLine = lastLogical,
+            .Revision = GetRevision(edit),
+        };
         callback(userData, visible, &sink);
 
         if (collector.Spans.Count > 0)
         {
             FlattenedSpans flattened = {};
-            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {}, collector.Spans.CopyTo(scratch.Arena),
-                collector.Spans.Count, false, &flattened);
+            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {},
+                collector.Spans.CopyTo(scratch.Arena), collector.Spans.Count, false, &flattened);
             data->Highlights.Paints = flattened.Paints;
             data->Highlights.PaintCount = flattened.PaintCount;
             data->Highlights.Backgrounds = flattened.Backgrounds;
             data->Highlights.BackgroundCount = flattened.BackgroundCount;
         }
-
         if (collector.Lines.Count > 0)
         {
             data->Highlights.LineBands = collector.Lines.CopyTo(GetArena());
@@ -4068,7 +4280,7 @@ namespace UI::TextCore
         if (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
         {
             ProcessMouseInput(edit, result, view.TextElement, view.Layout, view.TextRect, view.ScrollX, view.ScrollLine, view.ScrollOffsetY,
-                view.SelectLineOnTripleClick);
+                view.SelectLineOnTripleClick, view.Map);
         }
 
         if (result.IsKeyboardActive())

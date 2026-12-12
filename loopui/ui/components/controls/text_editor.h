@@ -6,17 +6,61 @@ namespace UI::TextEditor
 {
     inline constexpr size_t BufferReserve = 256ull * 1024ull * 1024ull;
 
+    using LineGap = TextLineGap;
+
+    enum class GutterSide : u8
+    {
+        LeftEdge,       // Paints behind line numbers from the editor's left edge; Width == 0 spans the gutter.
+        BeforeNumbers,
+        AfterNumbers,
+    };
+
+    struct GutterDrawContext
+    {
+        Rect32 LaneRect = {};
+        Rect32 BandRect = {};
+        u32 FirstLine = 0;
+        u32 LastLine = 0;
+        u32 LineCount = 0;
+        f32 LineHeight = 0.0f;
+        Rect32 (*_LineRect)(const void* ctx, u32 line) = nullptr;
+        i32 (*_BoundaryY)(const void* ctx, u32 beforeLine) = nullptr;
+        const void* _Ctx = nullptr;
+
+        Rect32 LineRect(u32 line) const { return _LineRect ? _LineRect(_Ctx, line) : Rect32{}; }
+        i32 BoundaryY(u32 beforeLine) const { return _BoundaryY ? _BoundaryY(_Ctx, beforeLine) : LaneRect.Top; }
+    };
+
+    using GutterDrawCallback = void (*)(void* userData, const GutterDrawContext& ctx);
+
+    // Custom column painted inside the editor gutter during the frame's render pass.
+    // `Gap` separates adjacent gutter items (trailing for BeforeNumbers, leading for AfterNumbers).
+    // `UserData` must remain valid until the current frame finishes rendering.
+    struct GutterColumn
+    {
+        GutterSide Side = GutterSide::AfterNumbers;
+        u16 Width = 0;
+        u16 Gap = 0;
+        GutterDrawCallback Draw = nullptr;
+        void* UserData = nullptr;
+    };
+
     struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph | OptionCap::Face | OptionCap::LineHeight>
     {
         const SChar* _Placeholder = nullptr;
         TextHighlightCallback _Highlights = nullptr;
         void* _HighlightsUserData = nullptr;
+        const GutterColumn* _GutterColumns = nullptr;
+        u32 _GutterColumnCount = 0;
+        const LineGap* _LineGaps = nullptr;
+        u32 _LineGapCount = 0;
 
         u32 _MaxLength = 0;
         u32 _GutterMinDigits = 1;
         Opt<u16> _GutterLeftPad = {};
         Opt<u16> _GutterRightPad = {};
         FieldStyle _Style = FieldStyle::Outlined;
+        Opt<Color> _GutterColor = {};
         ValidationState _Status = ValidationState::None;
         u8 _AutoFocus : 1 = false;
         u8 _WrapText : 1 = true;
@@ -24,6 +68,7 @@ namespace UI::TextEditor
         u8 _ReadOnly : 1 = false;
         u8 _RowSnap : 1 = false;
         u8 _ScrollPastEnd : 1 = true;
+        u8 _HideScrollbar : 1 = false;
 
         Options& Bare(bool v = true)
         {
@@ -70,6 +115,11 @@ namespace UI::TextEditor
             _ScrollPastEnd = v;
             return *this;
         }
+        Options& HideScrollbar(bool v = true)
+        {
+            _HideScrollbar = v;
+            return *this;
+        }
         Options& GutterMinDigits(u32 digits)
         {
             _GutterMinDigits = digits;
@@ -81,10 +131,27 @@ namespace UI::TextEditor
             _GutterRightPad = right;
             return *this;
         }
+        Options& GutterColor(Color color)
+        {
+            _GutterColor = color;
+            return *this;
+        }
+        Options& GutterColumns(const GutterColumn* columns, u32 count)
+        {
+            _GutterColumns = columns;
+            _GutterColumnCount = count;
+            return *this;
+        }
         Options& Highlights(TextHighlightCallback fn, void* userData = nullptr)
         {
             _Highlights = fn;
             _HighlightsUserData = userData;
+            return *this;
+        }
+        Options& LineGaps(const LineGap* gaps, u32 count)
+        {
+            _LineGaps = gaps;
+            _LineGapCount = count;
             return *this;
         }
         Options& Status(ValidationState s)
@@ -157,8 +224,16 @@ namespace UI::TextEditor
         u32 FirstVisibleLine = 0;
         f32 ScrollOffsetY = 0.0f;
         f32 LineHeight = 0.0f;
+        f32 ScrollY = 0.0f;
+        f32 ScrollX = 0.0f;
+        f32 ContentHeight = 0.0f;
+        f32 ViewportHeight = 0.0f;
+        u32 TotalVisualRows = 0;
     };
     ViewportInfo Viewport(const State* state);
+    void SetScroll(State* state, f32 scrollY, f32 scrollX);
+    void SetScrollY(State* state, f32 scrollY);
+    void SetScrollX(State* state, f32 scrollX);
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 
