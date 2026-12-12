@@ -68,7 +68,7 @@ elseif(APPLE)
 endif()
 add_test(NAME LoopUISdkHotReloadTests
     COMMAND "${CMAKE_COMMAND}" ${_sdk_hot_reload_args}
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/test_sdk_hot_reload.cmake")
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/test_sdk_hot_reload.cmake")
 set_tests_properties(LoopUISdkHotReloadTests PROPERTIES TIMEOUT 120)
 
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
@@ -79,7 +79,7 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
             "-DLOOPUI_APP_SOURCE=${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
             "-DLOOPUI_HOT_APP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/src/app.cpp"
             "-DLOOPUI_IS_WIN32=$<BOOL:${WIN32}>"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/test_hot_reload.cmake")
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/test_hot_reload.cmake")
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()
 
