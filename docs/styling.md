@@ -14,9 +14,12 @@ headers. `examples/Gallery` shows every component in every state, theme, accent 
 3. **Roles, not literal colours.** Ask for `ColorToken` roles or `Chrome` helpers so every theme
    and accent applies automatically.
 4. **Clear edge hierarchy.** Quiet panels, cards, menus, and dividers share `BorderSubtle`.
-   Interactive controls and inputs use `Border`, shifting to `BorderHover` on hover and
-   `BorderFocus` when an editable field is active. Raised and control surfaces catch subtle light
-   with `BorderHighlight`.
+   Interactive controls and inputs (including filled `Primary` and `Danger` buttons) use `Border`,
+   shifting to `BorderHover` on hover and `BorderFocus` when an editable field is active. Raised and
+   control surfaces catch subtle light with `BorderHighlight`. Opaque emphasized fills (`Primary`,
+   `Danger`, status, or custom-coloured controls) adapt their border, top specular highlight, and
+   `Hover`/`Pressed` overlays to their fill luminance so edges and state changes stay visible in
+   every theme and accent.
 5. **Shadows match layer depth.** Panels rest on their edge (`None`), filled controls carry a
    subtle lift (`Control`), elevated/dragged items cast `Raised`, and flyouts, menus, and dialogs
    cast `Floating` dual-layer (`Key` + `Ambient`) shadows on `SurfaceRaised`.

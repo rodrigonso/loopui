@@ -269,8 +269,8 @@ namespace UI
             const Border bw = ControlBorder();
             Renderer::DrawBorder(thumb, fill, Chrome::EdgeColor(Chrome::Edge::Indicator), bw.Left, bw.Top, bw.Right, bw.Bottom, cr, cr, cr, cr);
             const Element* owner = GetElement(track.ThumbIDs[index]);
-            if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr);
-            if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr);
+            if (owner && owner != host) Chrome::DrawStateOverlays(owner, thumb, cr, fill);
+            if (track.HotThumb == (i8)index) Chrome::DrawStateOverlays(host, thumb, cr, fill);
 
             if (owner) UI::DrawFocusRing(thumb, BorderRadius(cr), owner->State.SampleFocusT());
         }
