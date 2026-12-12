@@ -1131,12 +1131,12 @@ namespace UI
             if (node->Measure)
             {
                 node->MeasureIndex = cachedCount++;
-                contentShrink = node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes;
+                contentShrink = (node->ContentMinHeightIsNatural ? c_axisX : c_bothAxes) & NonPixelMask(node);
             }
             else node->MeasureIndex = c_noCache;
-            contentShrink &= NonPixelMask(node);
-            node->Internal.Shrinkable =
-                contentShrink | selfDef | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | ExplicitMinMask(node);
+            u8 shrinkable = contentShrink | selfDef | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0);
+            if (shrinkable != c_bothAxes) shrinkable |= ExplicitMinMask(node);
+            node->Internal.Shrinkable = shrinkable;
             return { selfDef, contentShrink };
         }
 
@@ -1180,10 +1180,11 @@ namespace UI
             node->HasAutoMarginChild = hasAutoMargin ? 1 : 0;
             node->Internal.HasBaselineChild = hasBaseline ? 1 : 0;
             const u8 selfDef = DependsOnDefiniteSizeMask(node);
-            contentShrink &= NonPixelMask(node);
+            if (contentShrink) contentShrink &= NonPixelMask(node);
             node->Internal.SizeSensitive = sensitive;
-            node->Internal.Shrinkable =
-                contentShrink | selfDef | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0) | ExplicitMinMask(node);
+            u8 shrinkable = contentShrink | selfDef | (node->Layout.Overflow != Overflow::Visible ? c_bothAxes : 0);
+            if (shrinkable != c_bothAxes) shrinkable |= ExplicitMinMask(node);
+            node->Internal.Shrinkable = shrinkable;
             return { (u8)(sensitive | selfDef), contentShrink };
         }
 

@@ -20,6 +20,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Updated `FieldSurface()` to use `ColorToken::SurfaceControl` (`#222229` in Dark, `#ffffff` in
   Light) so outlined fields and pickers match adjacent `.Secondary()` buttons and stay elevated
   above `Surface` panels and `SurfaceRaised` modals.
+- Restored the `UI::Text` label and text-block reuse fast paths for `FontFamily`, `Bold`, `Italic`,
+  and `FontWeight`, added a content-verified last-family fast path in `InternFontFamily`, and
+  trimmed redundant per-node mask/theme work in `layout.cpp` and `DefaultRenderForeground`.
 
 ### Fixed
 

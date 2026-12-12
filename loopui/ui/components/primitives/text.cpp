@@ -134,7 +134,7 @@ namespace UI
             data->HasHardBreak = ContainsNewline(frameString);
         }
 
-        void FinishReusedLabel(TextResult::Data* slot, const ResolvedTextProps& props, const TextCore::LabelMetrics& label)
+        S_FORCEINLINE void FinishReusedLabel(TextResult::Data* slot, const ResolvedTextProps& props, const TextCore::LabelMetrics& label)
         {
             if (slot->Overflow != props.Overflow) slot->Prepared = nullptr;
             slot->String = {};
@@ -157,6 +157,59 @@ namespace UI
             slot->Truncated = false;
         }
 
+        inline bool SameCStr(const SChar* a, const SChar* b)
+        {
+            if (a == b) return true;
+            if (!a || !b) return false;
+            while (*a == *b)
+            {
+                if (*a == 0) return true;
+                a++;
+                b++;
+            }
+            return false;
+        }
+
+        inline bool IsSimpleTextStyle(const ElementText& text, const InheritedStyle* inherited)
+        {
+            return (!inherited || !inherited->HasText) && text.FontFeaturesMask == 0
+                   && (text.ExtMask & ~ElementText::Ext_FontStyle) == 0;
+        }
+
+        inline bool MatchesSimpleFont(const Renderer::FontSpec& font, const ElementText& text)
+        {
+            const u16 fontSize = text.FontSize.Set ? text.FontSize.Value : Theme::FontSize();
+            const u8 style = (text.ExtMask & ElementText::Ext_FontStyle) && (text.FontStyle & Renderer::FontStyle_Italic)
+                                 ? (u8)Renderer::FontStyle_Italic
+                                 : (u8)Renderer::FontStyle_None;
+            const Renderer::FontWeight weight =
+                text.FontWeight != Renderer::FontWeight::Default
+                    ? Renderer::SanitizeFontWeight(text.FontWeight)
+                    : (((text.ExtMask & ElementText::Ext_FontStyle) && (text.FontStyle & Renderer::FontStyle_Bold))
+                              ? Renderer::FontWeight::Bold
+                              : Renderer::FontWeight::Default);
+            if (font.Size != fontSize || font.Weight != weight || font.Style != style || font.Features != 0
+                || font.TabSpaces != 0 || font.LetterSpacing != 0.0f)
+            {
+                return false;
+            }
+
+            const SChar* reqFamily = text.FontFamily;
+            if (!reqFamily || reqFamily[0] == u'\0') return font.Family == nullptr;
+            return SameCStr(font.Family, reqFamily);
+        }
+
+        inline ResolvedTextProps ResolveSimpleTextProps(const ElementText& text, const Renderer::FontSpec& font)
+        {
+            return {
+                .Font = font,
+                .TextColor = text.FontColor.Set ? text.FontColor.Value : Theme::GetColor(Theme::ColorToken::Text),
+                .Align = text.Alignment.Or(Renderer::TextAlign::MiddleLeft),
+                .Overflow = text.Overflow.Or(Renderer::TextOverflow::Hidden),
+                .Wrapping = text.Wrapping.Or(TextWrap::Wrap),
+            };
+        }
+
         bool TryReuseLabelData(TextResult::Data* slot, SString string, const ElementText& text, const InheritedStyle* inherited)
         {
             TextCore::Run* run = slot->GetLabelRun();
@@ -165,32 +218,14 @@ namespace UI
             const u32 textLen = string.Data ? string.Data->Length : 0;
             const SChar* textBase = textLen ? string.Data->Base : nullptr;
 
-            if ((!inherited || !inherited->HasText) && !text.HasExtendedStyle())
+            if (IsSimpleTextStyle(text, inherited))
             {
-                const u16 fontSize = text.FontSize.Set ? text.FontSize.Value : Theme::FontSize();
-                if (slot->Font.Size != fontSize || slot->Font.Family != nullptr || !slot->Font.HasDefaultStyle()) return false;
+                if (!MatchesSimpleFont(slot->Font, text)) return false;
 
                 TextCore::LabelMetrics label = {};
                 if (!TextCore::TryReuseLabelRun(run, slot->LabelEpoch, textBase, textLen, &label)) return false;
 
-                const Renderer::TextOverflow overflow = text.Overflow.Or(Renderer::TextOverflow::Hidden);
-                if (slot->Overflow != overflow) slot->Prepared = nullptr;
-                slot->String = {};
-                slot->TextColor = text.FontColor.Set ? text.FontColor.Value : Theme::GetColor(Theme::ColorToken::Text);
-                slot->Decorations = Renderer::TextDecoration_None;
-                slot->HasDecorationColor = false;
-                slot->DecorationThickness = 0.0f;
-                slot->Align = text.Alignment.Or(Renderer::TextAlign::MiddleLeft);
-                slot->Overflow = overflow;
-                slot->Wrapping = text.Wrapping.Or(TextWrap::Wrap);
-                slot->MaxLines = 0;
-                slot->LineHeight = {};
-                slot->Metrics = label.Face;
-                slot->MetricsResolved = true;
-                slot->HasHardBreak = false;
-                slot->HasBreakOpportunity = label.HasBreakOpportunity;
-                slot->HasTrailingSpace = label.HasTrailingSpace;
-                slot->Truncated = false;
+                FinishReusedLabel(slot, ResolveSimpleTextProps(text, slot->Font), label);
                 return true;
             }
 
@@ -414,7 +449,9 @@ namespace UI
         const InheritedStyle* inherited, const TextCore::FlattenedSpans& spans)
     {
         if (!slot->BlockLayout) return false;
-        const ResolvedTextProps props = ResolveTextProps(options.Text, inherited);
+        const bool simple = IsSimpleTextStyle(options.Text, inherited) && MatchesSimpleFont(slot->Font, options.Text);
+        const ResolvedTextProps props = simple ? ResolveSimpleTextProps(options.Text, slot->Font)
+                                               : ResolveTextProps(options.Text, inherited);
         const u32 textLen = string.Data ? string.Data->Length : 0;
         const SChar* textBase = textLen ? string.Data->Base : nullptr;
 
@@ -430,7 +467,7 @@ namespace UI
         const bool hasHardBreak = layout && layout->ParagraphCount > 1;
         if (spans.StyleCount == 0 && props.Wrapping == TextWrap::NoWrap && !hasHardBreak && !slot->Selectable) return false;
 
-        const bool sameFace = slot->MetricsResolved && slot->Font == props.Font && slot->LineHeight == props.LineHeight;
+        const bool sameFace = slot->MetricsResolved && (simple || slot->Font == props.Font) && slot->LineHeight == props.LineHeight;
         slot->String = {};
         ApplyTextProps(slot, props);
         slot->LabelRun = nullptr;

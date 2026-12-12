@@ -1020,35 +1020,47 @@ namespace UI
         Color borderColor = element->Style.BorderColor;
         if (borderColor.A > 0 && !element->Behavior.Disabled)
         {
-            const Color controlBorder = Theme::GetColor(Theme::ColorToken::Border);
-            const Color subtleBorder = Theme::GetColor(Theme::ColorToken::BorderSubtle);
-            const bool standardEdge = borderColor == controlBorder || borderColor == subtleBorder;
-            if (standardEdge && !element->Behavior.SuppressKeyboardFocusRing && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive())
+            const bool kbActive = !element->Behavior.SuppressKeyboardFocusRing && element->Behavior.KeyboardActivatable
+                                  && element->State.IsKeyboardActive();
+            const bool mayHover = !kbActive && element->Behavior.Hoverable
+                                  && (element->State.HotT > 0.0f || element->State.HotSettling);
+            if (kbActive || mayHover)
             {
-                borderColor = FocusedBorderColor();
-            }
-            else if (standardEdge && element->Behavior.Hoverable)
-            {
-                const f32 hotT = element->State.SampleHotT();
-                if (hotT > 0.0f) borderColor = Color::Lerp(borderColor, Theme::GetColor(Theme::ColorToken::BorderHover), hotT);
+                const Color controlBorder = Theme::GetColor(Theme::ColorToken::Border);
+                const Color subtleBorder = Theme::GetColor(Theme::ColorToken::BorderSubtle);
+                if (borderColor == controlBorder || borderColor == subtleBorder)
+                {
+                    if (kbActive)
+                    {
+                        borderColor = FocusedBorderColor();
+                    }
+                    else
+                    {
+                        const f32 hotT = element->State.SampleHotT();
+                        if (hotT > 0.0f) borderColor = Color::Lerp(borderColor, Theme::GetColor(Theme::ColorToken::BorderHover), hotT);
+                    }
+                }
             }
         }
 
         const Color bg = element->Style.BackgroundColor;
-        const Color highlight = Theme::GetColor(Theme::ColorToken::BorderHighlight);
-        const bool visibleHighlight = highlight.A > 0 && bg.A > 0
-            && !(bg == Color(255, 255, 255, 255) && highlight.R == 255 && highlight.G == 255 && highlight.B == 255);
-        if (visibleHighlight
-            && (bg == Theme::GetColor(Theme::ColorToken::SurfaceRaised) || bg == Theme::GetColor(Theme::ColorToken::SurfaceControl)
-                || bg == Theme::GetColor(Theme::ColorToken::Accent) || bg == Theme::GetColor(Theme::ColorToken::Danger)))
+        if (bg.A > 0)
         {
-            const Rect32 r = element->Geometry.BorderRect;
-            const i32 inset = borderColor.A > 0 ? bw.Top : 0;
-            const Rect32 inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
-            if (inner.Right - inner.Left >= 6 && inner.Bottom - inner.Top >= 6)
+            const Color highlight = Theme::GetColor(Theme::ColorToken::BorderHighlight);
+            const bool visibleHighlight = highlight.A > 0
+                && !(bg == Color(255, 255, 255, 255) && highlight.R == 255 && highlight.G == 255 && highlight.B == 255);
+            if (visibleHighlight
+                && (bg == Theme::GetColor(Theme::ColorToken::SurfaceRaised) || bg == Theme::GetColor(Theme::ColorToken::SurfaceControl)
+                    || bg == Theme::GetColor(Theme::ColorToken::Accent) || bg == Theme::GetColor(Theme::ColorToken::Danger)))
             {
-                const auto sub = [&](u16 rad) { return rad > (u16)inset ? (u16)(rad - inset) : (u16)0; };
-                Renderer::DrawBorder(inner, Color{}, highlight, 0, 1, 0, 0, sub(cr.TopLeft), sub(cr.TopRight), sub(cr.BottomRight), sub(cr.BottomLeft));
+                const Rect32 r = element->Geometry.BorderRect;
+                const i32 inset = borderColor.A > 0 ? bw.Top : 0;
+                const Rect32 inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
+                if (inner.Right - inner.Left >= 6 && inner.Bottom - inner.Top >= 6)
+                {
+                    const auto sub = [&](u16 rad) { return rad > (u16)inset ? (u16)(rad - inset) : (u16)0; };
+                    Renderer::DrawBorder(inner, Color{}, highlight, 0, 1, 0, 0, sub(cr.TopLeft), sub(cr.TopRight), sub(cr.BottomRight), sub(cr.BottomLeft));
+                }
             }
         }
 
