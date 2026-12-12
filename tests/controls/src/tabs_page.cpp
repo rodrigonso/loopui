@@ -5,148 +5,171 @@ namespace Controls
 {
     namespace
     {
-        constexpr u32 c_maxDocuments = 40;
-        constexpr u32 c_railCount = 6;
+        struct DocTab
+        {
+            u32 Id = 0;
+            SChar Title[32] = {};
+        };
 
         struct State
         {
-            UI::Tabs::State* Documents = nullptr;
+            UI::Tabs::State* Docs = nullptr;
             UI::Tabs::State* Rail = nullptr;
-            u32 Ids[c_maxDocuments] = {};
-            u32 Count = 0;
+            DocTab Tabs[32] = {};
+            u32 TabCount = 0;
             u32 NextId = 1;
-            i32 Active = 0;
-            i32 RailActive = 0;
-            bool Collapsed = false;
-            SChar LastEvent[96] = {};
+            i32 ActiveDoc = 0;
+            i32 ActiveRail = 0;
+            bool RailCollapsed = false;
+            SChar Event[64] = {};
         };
 
-        State* p = nullptr;
+        State* g = nullptr;
 
-        Color MutedText() { return UI::Theme::GetColor(UI::Theme::ColorToken::TextMuted); }
+        void SetEvent(const SChar* text) { SStr_Copy(g->Event, text); }
+
+        void AddTab(const SChar* title)
+        {
+            if (g->TabCount >= 32) return;
+            DocTab& t = g->Tabs[g->TabCount++];
+            t.Id = g->NextId++;
+            SStr_Copy(t.Title, title);
+        }
+
+        void CloseAt(i32 index)
+        {
+            if (index < 0 || (u32)index >= g->TabCount) return;
+            const u32 closedId = g->Tabs[index].Id;
+            for (u32 i = (u32)index + 1; i < g->TabCount; i++) g->Tabs[i - 1] = g->Tabs[i];
+            g->TabCount--;
+            if (g->TabCount == 0) g->ActiveDoc = -1;
+            else if (g->ActiveDoc >= (i32)g->TabCount) g->ActiveDoc = (i32)g->TabCount - 1;
+            else if (g->ActiveDoc > index) g->ActiveDoc--;
+            SChar msg[64];
+            SStr_Format(msg, S("Closed %u"), closedId);
+            SetEvent(msg);
+        }
+
+        void MoveTab(i32 from, i32 to)
+        {
+            if (from < 0 || to < 0 || (u32)from >= g->TabCount || (u32)to >= g->TabCount || from == to) return;
+            const DocTab moved = g->Tabs[from];
+            if (from < to)
+                for (i32 i = from; i < to; i++) g->Tabs[i] = g->Tabs[i + 1];
+            else
+                for (i32 i = from; i > to; i--) g->Tabs[i] = g->Tabs[i - 1];
+            g->Tabs[to] = moved;
+            if (g->ActiveDoc == from) g->ActiveDoc = to;
+            else if (from < g->ActiveDoc && g->ActiveDoc <= to) g->ActiveDoc--;
+            else if (to <= g->ActiveDoc && g->ActiveDoc < from) g->ActiveDoc++;
+            SChar msg[64];
+            SStr_Format(msg, S("Moved %d -> %d"), from, to);
+            SetEvent(msg);
+        }
+
+        void DocumentsSection()
+        {
+            BeginSection(S("doc_tabs"), S("Document strip"));
+            const i32 hotkey = UI::Tabs::ConsumeHotkeys(g->TabCount, g->ActiveDoc);
+            if (hotkey >= 0 && (u32)hotkey < g->TabCount) g->ActiveDoc = hotkey;
+
+            UI::Tabs::Item items[32] = {};
+            for (u32 i = 0; i < g->TabCount; i++)
+                items[i] = { .Label = Label(g->Tabs[i].Title), .StableID = g->Tabs[i].Id, .Closable = true };
+
+            UI::Tabs::Begin(S("documents"), g->Docs,
+                UI::Tabs::Options{}
+                    .ShowCloseButtons()
+                    .AllowReorder()
+                    .ShowNewTabButton()
+                    .CloseOnMiddleClick()
+                    .Width(UI::SizeFill()));
+            UI::Tabs::BeginBar(g->Docs, items, g->TabCount, g->ActiveDoc);
+            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->Docs);
+
+            if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->TabCount)
+            {
+                g->ActiveDoc = bar.ClickedIndex;
+                SChar msg[64];
+                SStr_Format(msg, S("Selected %u"), g->Tabs[bar.ClickedIndex].Id);
+                SetEvent(msg);
+            }
+            if (bar.ClosedIndex >= 0) CloseAt(bar.ClosedIndex);
+            if (bar.NewTabClicked && g->TabCount < 32)
+            {
+                SChar title[32];
+                SStr_Format(title, S("Untitled %u"), g->NextId);
+                AddTab(title);
+                g->ActiveDoc = (i32)g->TabCount - 1;
+                SetEvent(title);
+            }
+            if (bar.TabsReordered) MoveTab(bar.ReorderFromIndex, bar.ReorderToIndex);
+
+            UI::Tabs::BeginContent(g->Docs, S("doc_content"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M))).Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
+            const SChar* activeTitle = (g->ActiveDoc >= 0 && (u32)g->ActiveDoc < g->TabCount) ? g->Tabs[g->ActiveDoc].Title : S("No open document");
+            UI::Text(S("active_doc"), Label(activeTitle), UI::TextOptions{}.Bold());
+            UI::Text(S("tabs_event"), Label(g->Event[0] ? g->Event : S("Ready")), SecondaryText());
+            UI::Tabs::EndContent(g->Docs);
+            UI::Tabs::End(g->Docs);
+            EndSection();
+        }
+
+        void RailSection()
+        {
+            BeginSection(S("nav_rail"), S("Vertical navigation rail"));
+            if (UI::Toggle(S("collapse_rail"), g->RailCollapsed, Label(S("Collapse rail"))).Toggled) g->RailCollapsed = !g->RailCollapsed;
+
+            const SChar* labels[] = { S("Overview"), S("Inbox"), S("Projects"), S("Files"), S("Metrics"), S("Alerts"), S("Team"), S("Billing"),
+                S("Logs"), S("Settings") };
+            const UI::IconId icons[] = { UI::IconId::Home, UI::IconId::Mail, UI::IconId::Folder, UI::IconId::Document, UI::IconId::Search,
+                UI::IconId::Warning, UI::IconId::Checkmark, UI::IconId::Calendar, UI::IconId::Info, UI::IconId::Settings };
+            UI::Tabs::Item items[10] = {};
+            for (u32 i = 0; i < 10; i++)
+                items[i] = { .Label = Label(labels[i]), .StableID = 100 + i, .Icon = icons[i], .Closable = false };
+
+            UI::Tabs::Begin(S("rail"), g->Rail,
+                UI::Tabs::Options{}
+                    .Orientation(UI::Tabs::Orientation::Vertical)
+                    .Collapsed(g->RailCollapsed)
+                    .AutoExpandOnHover()
+                    .Width(UI::SizeFill())
+                    .Height(UI::SizePixels(UI::Sp(180))));
+            UI::Tabs::BeginBar(g->Rail, items, 10, g->ActiveRail);
+            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->Rail);
+            if (bar.ClickedIndex >= 0 && bar.ClickedIndex < 10) g->ActiveRail = bar.ClickedIndex;
+
+            UI::Tabs::BeginContent(g->Rail, S("rail_content"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M))));
+            UI::Text(S("active_rail"), Label(labels[(g->ActiveRail >= 0 && g->ActiveRail < 10) ? g->ActiveRail : 0]), UI::TextOptions{}.Bold());
+            UI::Tabs::EndContent(g->Rail);
+            UI::Tabs::End(g->Rail);
+            EndSection();
+        }
 
         void Initialize(SArena* permanentArena)
         {
-            p = SArena_Push<State>(permanentArena);
-            p->Documents = UI::Tabs::MakeState();
-            p->Rail = UI::Tabs::MakeState();
-            for (u32 i = 0; i < 4; i++) p->Ids[p->Count++] = p->NextId++;
-        }
-
-        void Move(i32 from, i32 to)
-        {
-            const u32 moved = p->Ids[from];
-            for (i32 i = from; i < to; i++) p->Ids[i] = p->Ids[i + 1];
-            for (i32 i = from; i > to; i--) p->Ids[i] = p->Ids[i - 1];
-            p->Ids[to] = moved;
-        }
-
-        void ApplyDocumentEvents(const UI::Tabs::BarResult& bar)
-        {
-            const u32 activeId = p->Count ? p->Ids[p->Active] : 0;
-            if (bar.ClickedIndex >= 0)
-            {
-                p->Active = bar.ClickedIndex;
-                SStr_Format(p->LastEvent, S("Selected document %u"), p->Ids[p->Active]);
-            }
-            if (bar.TabsReordered)
-            {
-                Move(bar.ReorderFromIndex, bar.ReorderToIndex);
-                for (u32 i = 0; i < p->Count; i++)
-                    if (p->Ids[i] == activeId) p->Active = (i32)i;
-                SStr_Format(p->LastEvent, S("Moved document %u to position %d"), p->Ids[bar.ReorderToIndex], bar.ReorderToIndex + 1);
-            }
-            if (bar.ClosedIndex >= 0)
-            {
-                const u32 closed = p->Ids[bar.ClosedIndex];
-                for (u32 i = (u32)bar.ClosedIndex; i + 1 < p->Count; i++) p->Ids[i] = p->Ids[i + 1];
-                p->Count--;
-                if (bar.ClosedIndex < p->Active || p->Active >= (i32)p->Count) p->Active--;
-                if (p->Active < 0) p->Active = 0;
-                SStr_Format(p->LastEvent, S("Closed document %u"), closed);
-            }
-            if (bar.NewTabClicked && p->Count < c_maxDocuments)
-            {
-                p->Ids[p->Count++] = p->NextId++;
-                p->Active = (i32)p->Count - 1;
-                SStr_Format(p->LastEvent, S("Opened document %u"), p->Ids[p->Active]);
-            }
-        }
-
-        void DocumentTabs()
-        {
-            BeginSection(S("documents_section"), S("Document tabs"));
-            SArena* frame = UI::GetArena();
-            UI::Tabs::Item items[c_maxDocuments] = {};
-            for (u32 i = 0; i < p->Count; i++)
-            {
-                SChar label[32];
-                SStr_Format(label, S("Document %u"), p->Ids[i]);
-                items[i].Label = SString_FromCStr(frame, label);
-                items[i].StableID = p->Ids[i];
-            }
-
-            UI::Tabs::Begin(S("documents"), p->Documents,
-                UI::Tabs::Options{}.Height(UI::SizePixels(UI::Sp(180))).ShowCloseButtons().ShowNewTabButton().AllowReorder().CloseOnMiddleClick());
-            UI::Tabs::BeginBar(p->Documents, items, p->Count, p->Active);
-            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(p->Documents);
-            UI::Tabs::BeginContent(p->Documents, S("documents_content"), UI::ElementOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M))));
-            {
-                SChar body[48];
-                if (p->Count) SStr_Format(body, S("Contents of document %u"), p->Ids[p->Active]);
-                else SStr_Copy(body, S("No documents open"));
-                UI::Text(S("document_body"), SString_FromCStr(frame, body));
-            }
-            UI::Tabs::EndContent(p->Documents);
-            UI::Tabs::End(p->Documents);
-            ApplyDocumentEvents(bar);
-
-            UI::Text(S("tabs_event"), SString_FromCStr(frame, p->LastEvent[0] ? p->LastEvent : S("Drag tabs to reorder; scroll when they overflow.")),
-                UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Caption)).FontColor(MutedText()));
-            EndSection();
-        }
-
-        void NavigationRail()
-        {
-            BeginSection(S("rail_section"), S("Navigation rail"));
-            if (UI::Button(S("collapse_rail"), Label(p->Collapsed ? S("Expand rail") : S("Collapse rail"))).Activated()) p->Collapsed = !p->Collapsed;
-
-            SArena* frame = UI::GetArena();
-            const SChar* names[c_railCount] = { S("Home"), S("Search"), S("Library"), S("Downloads"), S("Settings"), S("Help") };
-            const Icons::Icon icons[c_railCount] = { UI::IconId::Home, UI::IconId::Search, UI::IconId::Folder, UI::IconId::Download, UI::IconId::Settings, UI::IconId::Info };
-            UI::Tabs::Item items[c_railCount] = {};
-            for (u32 i = 0; i < c_railCount; i++)
-            {
-                items[i].Label = SString_FromCStr(frame, names[i]);
-                items[i].StableID = 100 + i;
-                items[i].Icon = icons[i];
-                items[i].Closable = false;
-            }
-
-            UI::Tabs::Begin(S("rail"), p->Rail,
-                UI::Tabs::Options{}.Height(UI::SizePixels(UI::Sp(180))).Orientation(UI::Tabs::Orientation::Vertical).Collapsed(p->Collapsed));
-            UI::Tabs::BeginBar(p->Rail, items, c_railCount, p->RailActive);
-            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(p->Rail);
-            UI::Tabs::BeginContent(p->Rail, S("rail_content"), UI::ElementOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M))));
-            UI::Text(S("rail_body"), items[p->RailActive].Label);
-            UI::Tabs::EndContent(p->Rail);
-            UI::Tabs::End(p->Rail);
-            if (bar.ClickedIndex >= 0) p->RailActive = bar.ClickedIndex;
-            EndSection();
+            g = SArena_Push<State>(permanentArena);
+            g->Docs = UI::Tabs::MakeState();
+            g->Rail = UI::Tabs::MakeState();
+            AddTab(S("notes.md"));
+            AddTab(S("roadmap.md"));
+            AddTab(S("design.md"));
+            AddTab(S("release.md"));
         }
 
         void Build()
         {
-            DocumentTabs();
-            NavigationRail();
+            DocumentsSection();
+            RailSection();
         }
 
         void BuildLayers() {}
 
         void Shutdown()
         {
-            UI::Tabs::ReleaseState(p->Documents);
-            UI::Tabs::ReleaseState(p->Rail);
+            UI::Tabs::ReleaseState(g->Docs);
+            UI::Tabs::ReleaseState(g->Rail);
         }
     }
 

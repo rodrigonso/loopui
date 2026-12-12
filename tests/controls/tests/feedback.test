@@ -1,0 +1,46 @@
+click --in page_nav --text Feedback --wait
+
+test "progress, alerts, banner, avatars, chips and empty state" --reduced-motion
+assert progress_0.value == 0
+assert progress_100.value == 1
+assert progress_indeterminate.indeterminate == true
+assert ring_indeterminate.indeterminate == true
+assert progress_live.value == 0.5
+click progress_step --wait
+click progress_step --wait
+assert progress_live.value == 1
+assert ring_live.value == 1
+
+assert alert_danger.kind == danger
+click --path page/alerts/alert_danger/__action --wait
+assert alert_retries.text == "Retries: 1"
+click --path page/alerts/alert_warning/__dismiss --wait
+assert alert_warning missing
+click --path page/alerts/banner/__dismiss --wait
+assert banner missing
+click alerts_restore --wait
+assert alert_warning
+assert banner
+
+assert avatar_large.initials == AT
+assert avatar_single.initials == L
+assert avatar_online.presence == online
+assert avatar_away.presence == away
+assert avatar_busy.presence == busy
+assert avatar_offline.presence == offline
+
+scroll page --by 0,1000 --wait
+click chip_unselected --wait
+assert chip_unselected.selected == true
+click chip_selected --wait
+assert chip_selected.selected == false
+assert chip_disabled.behavior.disabled == true
+click --path page/chips/row/chip_removable/__remove --wait
+assert chip_removable missing
+click chip_restore --wait
+assert chip_removable
+
+assert empty_state.title == "No projects yet"
+click --in empty_state --text "New project" --wait
+assert empty_action_clicks.text == "Created: 1"
+screenshot

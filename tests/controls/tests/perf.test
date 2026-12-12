@@ -1,6 +1,3 @@
-# Budgets for the work the Controls app does. A count depends only on what the app did, so it is the same
-# on every machine and every run; frame times are only reported, never checked. Each test resets the
-# counts once the app has started, so they cover just the steps that follow.
 wait
 
 test "an idle frame does no new work" --reduced-motion
@@ -17,26 +14,25 @@ perf memory.committedChange == 0
 
 test "opening a page" --reduced-motion
 perf --reset
-click --name Inputs --wait
-perf elements.created <= 125
-perf text.shaped <= 70
+click --in page_nav --text Feedback --wait
+perf elements.created <= 180
+perf text.shaped <= 90
 perf --reset
 wait --frames 10
 perf page text.shaped == 0
 
 test "a page seen before shapes no text" --reduced-motion
-click --name Inputs --wait
-click --name Controls --wait
+click --in page_nav --text Feedback --wait
+click --in page_nav --text Core --wait
 perf --reset
-click --name Inputs --wait
+click --in page_nav --text Feedback --wait
 perf text.shaped == 0
 perf glyphs.rasterized == 0
 
-# Drawing an icon asks for its glyph every frame; measuring it does so only when the icon changes.
 test "an unchanged icon is not measured again" --reduced-motion
 perf --reset
 wait --frames 10
-perf --path page/buttons/row/icon/__icon text.requests <= 10
+perf --path page/buttons/row/btn_icon/__icon text.requests <= 10
 
 test "typing shapes only the field's text" --reduced-motion
 type field x --wait

@@ -2,11 +2,12 @@ loopui_add_app(Controls
     HARNESS
     SOURCES
         src/app.cpp
+        src/core_page.cpp
         src/inputs_page.cpp
         src/overlays_page.cpp
+        src/pickers_page.cpp
         src/layout_page.cpp
         src/feedback_page.cpp
-        src/pickers_page.cpp
         src/tabs_page.cpp
         src/collections_page.cpp
     WINDOWS_ICON

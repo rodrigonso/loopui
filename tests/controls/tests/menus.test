@@ -1,8 +1,7 @@
-# The Overlays page's menus: a menu bar with submenus, a long scrolling menu and a context menu.
-click --name Overlays --wait
+click --in page_nav --text Overlays --wait
 
 test "keyboard navigation opens on the first row, skips disabled rows, wraps and closes on Tab" --reduced-motion
-click file --wait
+click --in menu_bar --id file --wait
 assert file_menu.cursorIndex == -1
 key escape --wait
 key enter --wait
@@ -10,7 +9,6 @@ assert file_menu.cursorIndex == 0
 key arrow-down
 key arrow-down
 key arrow-down --wait
-# Row 3, Save, is disabled.
 assert file_menu.cursorIndex == 4
 key arrow-down
 key arrow-down --wait
@@ -19,10 +17,10 @@ key arrow-up --wait
 assert file_menu.cursorIndex == 5
 key tab --wait
 assert file_menu.open == false
-assert file.state.keyboardFocus != none
+assert --in menu_bar --id file .state.keyboardFocus != none
 
 test "Space activates the cursored row, but not partway through typing a label" --reduced-motion
-click file --wait
+click --in menu_bar --id file --wait
 key escape --wait
 key enter --wait
 key o
@@ -33,13 +31,22 @@ key space
 key r --wait
 assert file_menu.open == true
 assert file_menu.cursorIndex == 2
-# Once typing pauses, Space activates again.
 wait --frames 70
 key space --wait
 key arrow-down --wait
 key space --wait
-assert menu_event.text == "Picked todo.txt"
+assert menu_event.text == "plan.md"
 assert file_menu.open == false
+
+test "menu bar switches across File, Edit and View menus" --reduced-motion
+click --in menu_bar --id edit --wait
+assert edit_menu.open == true
+click m_copy --wait
+assert menu_event.text == "Copy"
+click --in menu_bar --id view --wait
+assert view_menu.open == true
+click m_statusbar --wait
+assert menu_event.text == "Status bar off"
 
 test "the cursor keeps a long menu scrolled to it" --reduced-motion
 click long_trigger --wait
@@ -55,10 +62,10 @@ test "a context menu opens at the pointer" --reduced-motion
 click context_area --button right --wait
 assert context_menu.open == true
 click c_copy --wait
-assert menu_event.text == "Picked Copy"
+assert menu_event.text == "Context Copy"
 
 test "a submenu opens after the hover delay without redrawing meanwhile" --reduced-motion
-click file --wait
+click --in menu_bar --id file --wait
 hover m_recent
 wait
 assert m_r1 missing
@@ -66,7 +73,7 @@ wait --frames 15
 assert m_r1
 
 test "one row per menu is highlighted while a submenu waits to close" --reduced-motion
-click file --wait
+click --in menu_bar --id file --wait
 hover m_recent
 wait --frames 15
 hover m_wrap

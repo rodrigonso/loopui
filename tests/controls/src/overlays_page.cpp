@@ -7,80 +7,175 @@ namespace Controls
     {
         struct State
         {
-            UI::Popover::State* Filters = nullptr;
-            UI::MenuBar::State* Bar = nullptr;
-            UI::Modal::State* Dlg = nullptr;
+            UI::Modal::State* Dialog = nullptr;
             UI::Modal::State* Confirm = nullptr;
-            UI::ComboBox::State* DlgCombo = nullptr;
-            UI::ComboBox::State* SheetCombo = nullptr;
-            UI::DropdownMenu::State* DlgMenu = nullptr;
+            UI::Modal::State* Strict = nullptr;
+            UI::Modal::State* Tall = nullptr;
             UI::TextInput::State* DlgName = nullptr;
+            UI::ComboBox::State* DlgCombo = nullptr;
+            UI::DropdownMenu::State* DlgMenu = nullptr;
+            Rect32 DlgMenuAnchor = {};
             i64 DlgFruit = 0;
-            i64 SheetFruit = 0;
-            bool Tall = false;
-            bool Strict = false;
+
+            UI::MenuBar::State* MenuBar = nullptr;
             UI::DropdownMenu::State* LongMenu = nullptr;
-            UI::DropdownMenu::State* Context = nullptr;
+            Rect32 LongMenuAnchor = {};
+            UI::DropdownMenu::State* ContextMenu = nullptr;
             bool WordWrap = true;
             bool StatusBar = true;
             SChar MenuEvent[64] = {};
+
+            UI::Popover::State* Popover = nullptr;
+            Rect32 PopoverAnchor = {};
+            bool PopArchived = false;
+            bool PopCompact = false;
+
             UI::Toast::State* Toasts = nullptr;
+
             UI::Sheet::State* Sheet = nullptr;
-            UI::TextInput::State* Name = nullptr;
             UI::Sheet::Side SheetSide = UI::Sheet::Side::Right;
-            UI::Toast::Handle Undoable = {};
-            bool ShowArchived = true;
-            bool CompactRows = false;
-            bool Updates = true;
+            UI::TextInput::State* SheetName = nullptr;
+            UI::ComboBox::State* SheetCombo = nullptr;
+            i64 SheetRole = 0;
+            bool SheetUpdates = true;
         };
 
         State* g = nullptr;
 
-        void Initialize(SArena* permanentArena)
+        constexpr const SChar* c_fruits[] = { S("Apple"), S("Banana"), S("Cherry") };
+        constexpr const SChar* c_roles[] = { S("Admin"), S("Editor"), S("Viewer") };
+
+        void SetMenuEvent(const SChar* text) { SStr_Copy(g->MenuEvent, text); }
+
+        void Dialogs()
         {
-            g = SArena_Push<State>(permanentArena);
-            g->Filters = UI::Popover::MakeState();
-            g->Bar = UI::MenuBar::MakeState();
-            g->Dlg = UI::Modal::MakeState();
-            g->Confirm = UI::Modal::MakeState();
-            g->DlgCombo = UI::ComboBox::MakeState();
-            g->SheetCombo = UI::ComboBox::MakeState();
-            g->DlgMenu = UI::DropdownMenu::MakeState();
-            g->DlgName = UI::TextInput::MakeState(64);
-            g->LongMenu = UI::DropdownMenu::MakeState();
-            g->Context = UI::DropdownMenu::MakeState();
-            g->Toasts = UI::Toast::MakeState();
-            g->Sheet = UI::Sheet::MakeState();
-            g->Name = UI::TextInput::MakeState(64);
-            const SChar* name = S("Ada Lovelace");
-            UI::TextInput::SetText(g->Name, name, SStr_Length(name));
+            BeginSection(S("dialogs"), S("Dialogs"));
+            UI::BeginContainer(S("row"), RowOptions());
+            {
+                if (UI::Button(S("open_dlg"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button(S("open_strict"), Label(S("Required dialog"))).Activated()) UI::Modal::Open(g->Strict);
+                if (UI::Button(S("open_tall"), Label(S("Tall dialog"))).Activated()) UI::Modal::Open(g->Tall);
+            }
+            UI::EndContainer();
+            EndSection();
         }
 
-        void ShowToast(UI::Toast::Kind kind, const SChar* title, const SChar* message, u32 durationMs = UI::Toast::DefaultDurationMs,
-            const SChar* action = nullptr)
+        void Menus()
         {
-            UI::Toast::Params params = {};
-            params.Title = Label(title);
-            params.Message = Label(message);
-            params.Kind = kind;
-            params.DurationMs = durationMs;
-            if (action) params.ActionLabel = Label(action);
-            const UI::Toast::Handle handle = UI::Toast::Show(g->Toasts, params);
-            if (action) g->Undoable = handle;
+            BeginSection(S("menus"), S("Menus"));
+            UI::MenuBar::Begin(S("menu_bar"), g->MenuBar);
+            {
+                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("file"), g->MenuBar, Label(S("File"))))
+                {
+                    if (UI::DropdownMenu::AcceptsContent(m))
+                    {
+                        if (UI::DropdownMenu::Item(S("m_new"), m, Label(S("New"))).Activated()) SetMenuEvent(S("New"));
+                        if (UI::DropdownMenu::Item(S("m_open"), m, Label(S("Open"))).Activated()) SetMenuEvent(S("Open"));
+                        UI::DropdownMenu::BeginSubmenu(S("m_recent"), m, Label(S("Open Recent")));
+                        if (UI::DropdownMenu::AcceptsContent(m))
+                        {
+                            if (UI::DropdownMenu::Item(S("m_r1"), m, Label(S("notes.txt"))).Activated()) SetMenuEvent(S("notes.txt"));
+                            if (UI::DropdownMenu::Item(S("m_r2"), m, Label(S("plan.md"))).Activated()) SetMenuEvent(S("plan.md"));
+                            UI::DropdownMenu::BeginSubmenu(S("m_more"), m, Label(S("More")));
+                            if (UI::DropdownMenu::AcceptsContent(m))
+                            {
+                                if (UI::DropdownMenu::Item(S("m_r3"), m, Label(S("archive.log"))).Activated()) SetMenuEvent(S("archive.log"));
+                            }
+                            UI::DropdownMenu::EndSubmenu(m);
+                        }
+                        UI::DropdownMenu::EndSubmenu(m);
+                        UI::DropdownMenu::Separator(m);
+                        UI::DropdownMenu::Item(S("m_save"), m, Label(S("Save")), UI::DropdownMenu::ItemOptions{}.Disabled());
+                        if (UI::DropdownMenu::Item(S("m_wrap"), m, Label(S("Word Wrap")), UI::DropdownMenu::ItemOptions{}.Checked(g->WordWrap)).Activated())
+                        {
+                            g->WordWrap = !g->WordWrap;
+                            SetMenuEvent(g->WordWrap ? S("Wrap on") : S("Wrap off"));
+                        }
+                        UI::DropdownMenu::Separator(m);
+                        if (UI::DropdownMenu::Item(S("m_delete"), m, Label(S("Delete")), UI::DropdownMenu::ItemOptions{}.Danger()).Activated())
+                            SetMenuEvent(S("Delete"));
+                    }
+                    UI::MenuBar::EndMenu(g->MenuBar);
+                }
+                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("edit"), g->MenuBar, Label(S("Edit"))))
+                {
+                    if (UI::DropdownMenu::AcceptsContent(m))
+                    {
+                        if (UI::DropdownMenu::Item(S("m_undo"), m, Label(S("Undo"))).Activated()) SetMenuEvent(S("Undo"));
+                        if (UI::DropdownMenu::Item(S("m_redo"), m, Label(S("Redo"))).Activated()) SetMenuEvent(S("Redo"));
+                        UI::DropdownMenu::Separator(m);
+                        if (UI::DropdownMenu::Item(S("m_cut"), m, Label(S("Cut"))).Activated()) SetMenuEvent(S("Cut"));
+                        if (UI::DropdownMenu::Item(S("m_copy"), m, Label(S("Copy"))).Activated()) SetMenuEvent(S("Copy"));
+                        if (UI::DropdownMenu::Item(S("m_paste"), m, Label(S("Paste"))).Activated()) SetMenuEvent(S("Paste"));
+                    }
+                    UI::MenuBar::EndMenu(g->MenuBar);
+                }
+                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("view"), g->MenuBar, Label(S("View"))))
+                {
+                    if (UI::DropdownMenu::AcceptsContent(m))
+                    {
+                        if (UI::DropdownMenu::Item(S("m_statusbar"), m, Label(S("Status bar")), UI::DropdownMenu::ItemOptions{}.Checked(g->StatusBar)).Activated())
+                        {
+                            g->StatusBar = !g->StatusBar;
+                            SetMenuEvent(g->StatusBar ? S("Status bar on") : S("Status bar off"));
+                        }
+                        UI::DropdownMenu::BeginSubmenu(S("m_zoom"), m, Label(S("Zoom")));
+                        if (UI::DropdownMenu::AcceptsContent(m))
+                        {
+                            if (UI::DropdownMenu::Item(S("m_zoom_in"), m, Label(S("Zoom In"))).Activated()) SetMenuEvent(S("Zoom In"));
+                            if (UI::DropdownMenu::Item(S("m_zoom_out"), m, Label(S("Zoom Out"))).Activated()) SetMenuEvent(S("Zoom Out"));
+                            if (UI::DropdownMenu::Item(S("m_zoom_reset"), m, Label(S("Reset Zoom"))).Activated()) SetMenuEvent(S("Reset Zoom"));
+                        }
+                        UI::DropdownMenu::EndSubmenu(m);
+                    }
+                    UI::MenuBar::EndMenu(g->MenuBar);
+                }
+            }
+            UI::MenuBar::End(g->MenuBar);
+
+            UI::BeginContainer(S("row"), RowOptions());
+            {
+                const UI::ButtonResult longBtn = UI::Button(S("long_trigger"), Label(S("Long menu")));
+                g->LongMenuAnchor = UI::DropdownMenu::Params::FromResult(longBtn).AnchorRect;
+                if (longBtn.Activated())
+                {
+                    if (UI::DropdownMenu::IsOpen(g->LongMenu)) UI::DropdownMenu::Close(g->LongMenu);
+                    else UI::DropdownMenu::Open(g->LongMenu);
+                }
+
+                UI::BeginCard(S("context_area"), UI::CardOptions{}.Clickable().Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S), UI::Sp(UI::Theme::Spacing::M))));
+                UI::Text(S("label"), Label(S("Right-click for context menu")));
+                const UI::CardResult area = UI::EndCard();
+                if (area.MouseClicked(::Input::PointerButton::Right)) UI::DropdownMenu::OpenAtMouse(g->ContextMenu);
+
+                UI::Text(S("menu_event"), Label(g->MenuEvent[0] ? g->MenuEvent : S("None")), SecondaryText());
+            }
+            UI::EndContainer();
+            EndSection();
         }
 
         void Tooltips()
         {
             BeginSection(S("tooltips"), S("Tooltips"));
-            UI::BeginContainer(S("row"), RowOptions());
+            UI::BeginContainer(S("row"), WrapRowOptions());
             {
-                UI::Tooltip(S("above_tip"), UI::Button(S("tip_above"), Label(S("Above"))), Label(S("Opens above")), UI::TooltipOptions{}.Top());
-                UI::Tooltip(S("below_tip"), UI::Button(S("tip_below"), Label(S("Below"))), Label(S("Opens below")));
-                UI::Tooltip(S("start_tip"), UI::Button(S("tip_start"), Label(S("Start"))), Label(S("Opens to the left")), UI::TooltipOptions{}.Left());
-                UI::Tooltip(S("end_tip"), UI::Button(S("tip_end"), Label(S("End"))), Label(S("Opens to the right")), UI::TooltipOptions{}.Right());
-                UI::Tooltip(S("icon_tip"), UI::IconButton(S("tip_icon"), UI::IconId::Search, UI::ButtonOptions{}.Ghost()), Label(S("Search")));
-                UI::Tooltip(S("long_tip"), UI::Button(S("tip_long"), Label(S("Long text"))),
-                    Label(S("A longer tooltip wraps onto more lines once it reaches its maximum width, rather than running off the window.")));
+                const UI::ButtonResult above = UI::Button(S("tip_above"), Label(S("Above")));
+                UI::Tooltip(S("above_tip"), above, Label(S("Shown above the button")), UI::TooltipOptions{}.Top());
+
+                const UI::ButtonResult below = UI::Button(S("tip_below"), Label(S("Below")));
+                UI::Tooltip(S("below_tip"), below, Label(S("Shown below the button")), UI::TooltipOptions{}.Bottom());
+
+                const UI::ButtonResult start = UI::Button(S("tip_start"), Label(S("Start")));
+                UI::Tooltip(S("start_tip"), start, Label(S("Shown to the left")), UI::TooltipOptions{}.Left());
+
+                const UI::ButtonResult end = UI::Button(S("tip_end"), Label(S("End")));
+                UI::Tooltip(S("end_tip"), end, Label(S("Shown to the right")), UI::TooltipOptions{}.Right());
+
+                const UI::ButtonResult icon = UI::IconButton(S("tip_icon"), UI::IconId::Settings, UI::ButtonOptions{}.Ghost());
+                UI::Tooltip(S("icon_tip"), icon, Label(S("Settings")));
+
+                const UI::ButtonResult copy = UI::Button(S("tip_long"), Label(S("Long copy")));
+                UI::Tooltip(S("long_tip"), copy, Label(S("Tooltips wrap cleanly when the explanation takes more than a single short line.")));
             }
             UI::EndContainer();
             EndSection();
@@ -91,48 +186,37 @@ namespace Controls
             BeginSection(S("popovers"), S("Popover"));
             UI::BeginContainer(S("row"), RowOptions());
             {
-                UI::ButtonResult trigger = UI::Button(S("popover_trigger"), Label(S("Filters")),
-                    UI::ButtonOptions{}.Leading(UI::ButtonAffix{}.Icon(UI::IconId::Filter)));
-                if (trigger.Activated()) UI::Popover::Toggle(g->Filters);
-
-                if (UI::Popover::Begin(S("filters_popover"), g->Filters, trigger, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(260)))))
-                {
-                    UI::Text(S("heading"), Label(S("Filter notes")), UI::TextOptions{}.Bold());
-                    if (UI::Checkbox(S("archived"), g->ShowArchived, Label(S("Show archived"))).Toggled) g->ShowArchived = !g->ShowArchived;
-                    if (UI::Toggle(S("compact"), g->CompactRows, Label(S("Compact rows"))).Toggled) g->CompactRows = !g->CompactRows;
-                    UI::BeginContainer(S("actions"), RowOptions().JustifyContent(UI::JustifyContent::End));
-                    {
-                        if (UI::Button(S("reset"), Label(S("Reset")), UI::ButtonOptions{}.Ghost()).Activated())
-                        {
-                            g->ShowArchived = true;
-                            g->CompactRows = false;
-                        }
-                        if (UI::Button(S("apply"), Label(S("Apply")), UI::ButtonOptions{}.Primary()).Activated()) UI::Popover::Close(g->Filters);
-                    }
-                    UI::EndContainer();
-                }
-                UI::Popover::End(g->Filters);
+                const UI::ButtonResult btn = UI::Button(S("popover_trigger"), Label(S("Filters")));
+                g->PopoverAnchor = UI::DropdownMenu::Params::FromResult(btn).AnchorRect;
+                if (btn.Activated()) UI::Popover::Toggle(g->Popover);
+                SChar summary[64];
+                SStr_Format(summary, S("Archived: %s, Compact: %s"), g->PopArchived ? S("yes") : S("no"), g->PopCompact ? S("yes") : S("no"));
+                UI::Text(S("popover_summary"), Label(summary), SecondaryText());
             }
             UI::EndContainer();
             EndSection();
         }
 
-        void Toasts()
+        void ToastTriggers()
         {
             BeginSection(S("toasts"), S("Toasts"));
-            UI::BeginContainer(S("row"), RowOptions());
+            UI::BeginContainer(S("row"), WrapRowOptions());
             {
-                if (UI::Button(S("toast_info"), Label(S("Info toast"))).Activated())
-                    ShowToast(UI::Toast::Kind::Info, S("Sync scheduled"), S("Notes will sync again in 5 minutes."));
-                if (UI::Button(S("toast_success"), Label(S("Success toast"))).Activated())
-                    ShowToast(UI::Toast::Kind::Success, S("Note saved"), S("Your changes are safe."));
-                if (UI::Button(S("toast_warning"), Label(S("Warning toast"))).Activated())
-                    ShowToast(UI::Toast::Kind::Warning, S("Storage almost full"), S("Free some space to keep syncing."));
-                if (UI::Button(S("toast_danger"), Label(S("Danger toast"))).Activated())
-                    ShowToast(UI::Toast::Kind::Danger, S("Sync failed"), S("Check your connection and try again."));
-                if (UI::Button(S("toast_sticky"), Label(S("Sticky with action"))).Activated())
-                    ShowToast(UI::Toast::Kind::Info, S("Note archived"), S("It stays until you close it."), 0, S("Undo"));
-                if (UI::Button(S("toast_clear"), Label(S("Clear all")), UI::ButtonOptions{}.Ghost()).Activated()) UI::Toast::Clear(g->Toasts);
+                if (UI::Button(S("toast_info"), Label(S("Info"))).Activated())
+                    UI::Toast::Show(g->Toasts, { .Title = Label(S("Sync started")), .Message = Label(S("Checking remote workspace.")) });
+                if (UI::Button(S("toast_success"), Label(S("Success"))).Activated())
+                    UI::Toast::Show(g->Toasts, { .Title = Label(S("Saved")), .Message = Label(S("All changes written.")), .Kind = UI::Toast::Kind::Success });
+                if (UI::Button(S("toast_warning"), Label(S("Warning"))).Activated())
+                    UI::Toast::Show(g->Toasts, { .Title = Label(S("Low disk")), .Message = Label(S("Free space below 500 MB.")), .Kind = UI::Toast::Kind::Warning });
+                if (UI::Button(S("toast_danger"), Label(S("Danger"))).Activated())
+                    UI::Toast::Show(g->Toasts, { .Title = Label(S("Build failed")), .Message = Label(S("Check compiler output.")), .Kind = UI::Toast::Kind::Danger });
+                if (UI::Button(S("toast_sticky"), Label(S("Sticky + action"))).Activated())
+                {
+                    UI::Toast::Show(g->Toasts,
+                        { .Title = Label(S("Note archived")), .Message = Label(S("Moved out of inbox.")), .DurationMs = 0, .ActionLabel = Label(S("Undo")) });
+                }
+                if (UI::Button(S("toast_clear"), Label(S("Clear all")), UI::ButtonOptions{}.Outline()).Activated())
+                    UI::Toast::Clear(g->Toasts);
             }
             UI::EndContainer();
             EndSection();
@@ -140,167 +224,179 @@ namespace Controls
 
         void Sheets()
         {
-            BeginSection(S("sheets"), S("Sheet"));
+            BeginSection(S("sheets"), S("Sheets"));
             UI::BeginContainer(S("row"), RowOptions());
             {
-                constexpr UI::Sheet::Side sides[] = { UI::Sheet::Side::Right, UI::Sheet::Side::Left, UI::Sheet::Side::Bottom };
-                constexpr const SChar* ids[] = { S("open_sheet"), S("open_sheet_left"), S("open_sheet_bottom") };
-                constexpr const SChar* labels[] = { S("Open sheet"), S("From the left"), S("From the bottom") };
-                for (u32 i = 0; i < 3; i++)
+                if (UI::Button(S("open_sheet"), Label(S("Right sheet"))).Activated())
                 {
-                    if (UI::Button(ids[i], Label(labels[i])).Activated())
-                    {
-                        g->SheetSide = sides[i];
-                        UI::Sheet::Open(g->Sheet);
-                    }
+                    g->SheetSide = UI::Sheet::Side::Right;
+                    UI::Sheet::Open(g->Sheet);
+                }
+                if (UI::Button(S("open_sheet_left"), Label(S("Left sheet"))).Activated())
+                {
+                    g->SheetSide = UI::Sheet::Side::Left;
+                    UI::Sheet::Open(g->Sheet);
+                }
+                if (UI::Button(S("open_sheet_bottom"), Label(S("Bottom sheet"))).Activated())
+                {
+                    g->SheetSide = UI::Sheet::Side::Bottom;
+                    UI::Sheet::Open(g->Sheet);
                 }
             }
             UI::EndContainer();
             EndSection();
         }
 
-        void Picked(const SChar* what) { SStr_Format(g->MenuEvent, S("Picked %s"), what); }
-
-        void Menus()
+        void BuildDialogsLayer()
         {
-            using namespace UI::DropdownMenu;
-            BeginSection(S("menus"), S("Menus"));
-            UI::MenuBar::Begin(S("menu_bar"), g->Bar);
+            if (UI::Modal::Begin(S("dlg"), g->Dialog,
+                    UI::Modal::Options{}
+                        .Title(S("Review changes before publishing this long workspace snapshot"))
+                        .MaxWidth(UI::SizePixels(UI::Sp(420)))))
             {
-                UI::DropdownMenu::State* file = UI::MenuBar::BeginMenu(S("file"), g->Bar, Label(S("File")));
+                UI::TextInput::Build(S("dlg_name"), g->DlgName, UI::TextInput::Options{}.Placeholder(S("Release name")).Width(UI::SizeFill()));
+                BuildCombo(S("dlg_combo"), S("dlg_combo_popup"), g->DlgCombo, c_fruits, 3, &g->DlgFruit);
+                UI::BeginContainer(S("dlg_actions"), RowOptions());
+                const UI::ButtonResult menuBtn = UI::Button(S("dlg_menu_btn"), Label(S("More")));
+                g->DlgMenuAnchor = UI::DropdownMenu::Params::FromResult(menuBtn).AnchorRect;
+                if (menuBtn.Activated())
                 {
-                    if (Item(S("m_new"), file, Label(S("New")), ItemOptions{}.Icon(UI::IconId::Add).Shortcut(Input::PrimaryChord(Input::Keys::Character(u'n')))).Activated()) Picked(S("New"));
-                    if (Item(S("m_open"), file, Label(S("Open")), ItemOptions{}.Shortcut(Input::PrimaryChord(Input::Keys::Character(u'o')))).Activated()) Picked(S("Open"));
-                    BeginSubmenu(S("m_recent"), file, Label(S("Open recent")));
-                    {
-                        if (Item(S("m_r1"), file, Label(S("notes.md"))).Activated()) Picked(S("notes.md"));
-                        if (Item(S("m_r2"), file, Label(S("todo.txt"))).Activated()) Picked(S("todo.txt"));
-                        BeginSubmenu(S("m_more"), file, Label(S("More")));
-                        if (Item(S("m_r3"), file, Label(S("old.md"))).Activated()) Picked(S("old.md"));
-                        EndSubmenu(file);
-                    }
-                    EndSubmenu(file);
-                    Separator(file);
-                    if (Item(S("m_save"), file, Label(S("Save")), ItemOptions{}.Disabled()).Activated()) Picked(S("Save"));
-                    if (Item(S("m_wrap"), file, Label(S("Word wrap")), ItemOptions{}.Checked(g->WordWrap)).Activated()) g->WordWrap = !g->WordWrap;
-                    Separator(file);
-                    SectionHeader(file, Label(S("Danger zone")));
-                    if (Item(S("m_delete"), file, Label(S("Delete")), ItemOptions{}.Danger()).Activated()) UI::Modal::Open(g->Confirm);
+                    if (UI::DropdownMenu::IsOpen(g->DlgMenu)) UI::DropdownMenu::Close(g->DlgMenu);
+                    else UI::DropdownMenu::Open(g->DlgMenu);
                 }
-                UI::MenuBar::EndMenu(g->Bar);
-
-                UI::DropdownMenu::State* edit = UI::MenuBar::BeginMenu(S("edit"), g->Bar, Label(S("Edit")));
-                {
-                    if (Item(S("e_undo"), edit, Label(S("Undo")), ItemOptions{}.Action(UI::Input::Builtins::Undo)).Activated()) Picked(S("Undo"));
-                    if (Item(S("e_redo"), edit, Label(S("Redo")), ItemOptions{}.Action(UI::Input::Builtins::Redo)).Activated()) Picked(S("Redo"));
-                    Separator(edit);
-                    if (Item(S("e_cut"), edit, Label(S("Cut")), ItemOptions{}.Action(UI::Input::Builtins::Cut)).Activated()) Picked(S("Cut"));
-                    if (Item(S("e_copy"), edit, Label(S("Copy")), ItemOptions{}.Action(UI::Input::Builtins::Copy)).Activated()) Picked(S("Copy"));
-                    if (Item(S("e_paste"), edit, Label(S("Paste")), ItemOptions{}.Action(UI::Input::Builtins::Paste)).Activated()) Picked(S("Paste"));
-                }
-                UI::MenuBar::EndMenu(g->Bar);
-
-                UI::DropdownMenu::State* view = UI::MenuBar::BeginMenu(S("view"), g->Bar, Label(S("View")));
-                {
-                    if (Item(S("v_status"), view, Label(S("Status bar")), ItemOptions{}.Checked(g->StatusBar)).Activated()) g->StatusBar = !g->StatusBar;
-                    BeginSubmenu(S("v_zoom"), view, Label(S("Zoom")));
-                    {
-                        if (Item(S("v_zoom_in"), view, Label(S("Zoom in"))).Activated()) Picked(S("Zoom in"));
-                        if (Item(S("v_zoom_out"), view, Label(S("Zoom out"))).Activated()) Picked(S("Zoom out"));
-                    }
-                    EndSubmenu(view);
-                }
-                UI::MenuBar::EndMenu(g->Bar);
+                if (UI::Button(S("dlg_toast"), Label(S("Show toast"))).Activated())
+                    UI::Toast::Show(g->Toasts, { .Title = Label(S("From dialog")), .Message = Label(S("Toast above modal.")) });
+                if (UI::Button(S("dlg_confirm"), Label(S("Confirm...")), UI::ButtonOptions{}.Danger()).Activated())
+                    UI::Modal::Open(g->Confirm);
+                UI::EndContainer();
+                UI::BeginContainer(S("dlg_footer"), RowOptions().JustifyContent(UI::JustifyContent::End));
+                if (UI::Button(S("dlg_close"), Label(S("Close"))).Activated()) UI::Modal::Close(g->Dialog);
+                UI::EndContainer();
+                UI::Modal::End(g->Dialog);
             }
-            UI::MenuBar::End(g->Bar);
 
-            UI::BeginContainer(S("row"), RowOptions());
             {
-                UI::ButtonResult longTrigger = UI::Button(S("long_trigger"), Label(S("Long menu")));
-                if (longTrigger.Activated()) Open(g->LongMenu);
-                Begin(S("long_menu"), g->LongMenu, Params::FromResult(longTrigger), Options{}.PanelMaxHeight(UI::Sp(200)));
+                UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Accept")).Variant(UI::ButtonVariant::Primary) };
+                const UI::Modal::Result r = UI::Modal::Build(S("strict"), g->Strict,
+                    UI::Modal::Options{}.Title(S("Required acknowledgement")).Message(S("Must accept to continue.")).Dismissable(false).Buttons(buttons, 1));
+                if (r.ButtonIndex == 0) UI::Modal::Close(g->Strict);
+            }
+
+            if (UI::Modal::Begin(S("tall"), g->Tall,
+                    UI::Modal::Options{}.Title(S("Release notes")).MaxWidth(UI::SizePixels(UI::Sp(420))).MaxHeight(UI::SizePixels(UI::Sp(340)))))
+            {
+                for (u32 i = 0; i < 40; i++)
+                {
+                    SChar line[48];
+                    SStr_Format(line, S("Line %u: detailed change log entry"), i + 1);
+                    UI::Text(UI::KeyedID(S("tall_line"), i), Label(line));
+                }
+                UI::Modal::BeginFooter(g->Tall);
+                if (UI::Button(S("tall_ok"), Label(S("Done")), UI::ButtonOptions{}.Primary()).Activated()) UI::Modal::Close(g->Tall);
+                UI::Modal::EndFooter(g->Tall);
+                UI::Modal::End(g->Tall);
+            }
+        }
+
+        void BuildMenusAndOverlaysLayer()
+        {
+            UI::DropdownMenu::Begin(S("dlg_menu"), g->DlgMenu, { .AnchorRect = g->DlgMenuAnchor });
+            if (UI::DropdownMenu::AcceptsContent(g->DlgMenu))
+            {
+                if (UI::DropdownMenu::Item(S("dm_one"), g->DlgMenu, Label(S("Export"))).Activated()) SetMenuEvent(S("Export"));
+                if (UI::DropdownMenu::Item(S("dm_two"), g->DlgMenu, Label(S("Duplicate"))).Activated()) SetMenuEvent(S("Duplicate"));
+            }
+            UI::DropdownMenu::End(g->DlgMenu);
+
+            UI::DropdownMenu::Begin(S("long_menu"), g->LongMenu, { .AnchorRect = g->LongMenuAnchor },
+                UI::DropdownMenu::Options{}.PanelMaxHeight(UI::Sp(240)));
+            if (UI::DropdownMenu::AcceptsContent(g->LongMenu))
+            {
                 for (u32 i = 0; i < 30; i++)
                 {
-                    SChar label[16];
-                    SStr_Format(label, S("Row %u"), i);
-                    if (Item(UI::KeyedID(S("long_item"), i), g->LongMenu, Label(label), ItemOptions{}.Disabled(i % 7 == 3)).Activated()) Picked(label);
+                    SChar item[24];
+                    SStr_Format(item, S("Option %u"), i + 1);
+                    if (UI::DropdownMenu::Item(UI::KeyedID(S("long"), i), g->LongMenu, Label(item),
+                            UI::DropdownMenu::ItemOptions{}.Disabled(i % 7 == 3)).Activated())
+                        SetMenuEvent(item);
                 }
-                End(g->LongMenu);
+            }
+            UI::DropdownMenu::End(g->LongMenu);
 
-                UI::BeginContainer(S("context_area"), UI::ElementOptions{}.Width(UI::SizePixels(160)).Height(UI::SizePixels(40)).AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center).BorderRadius(UI::BorderRadius(UI::Sp(6))).BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface)).Clickable());
-                UI::Text(S("hint"), Label(S("Right-click here")));
-                const UI::ElementResult area = UI::EndContainer();
-                if (area.MousePressed(Input::PointerButton::Right)) OpenAtMouse(g->Context);
-                Begin(S("context_menu"), g->Context, Params{});
+            UI::DropdownMenu::Begin(S("context_menu"), g->ContextMenu, {});
+            if (UI::DropdownMenu::AcceptsContent(g->ContextMenu))
+            {
+                if (UI::DropdownMenu::Item(S("c_cut"), g->ContextMenu, Label(S("Cut"))).Activated()) SetMenuEvent(S("Context Cut"));
+                if (UI::DropdownMenu::Item(S("c_copy"), g->ContextMenu, Label(S("Copy"))).Activated()) SetMenuEvent(S("Context Copy"));
+                if (UI::DropdownMenu::Item(S("c_paste"), g->ContextMenu, Label(S("Paste"))).Activated()) SetMenuEvent(S("Context Paste"));
+            }
+            UI::DropdownMenu::End(g->ContextMenu);
+
+            if (UI::Popover::Begin(S("filters_popover"), g->Popover, g->PopoverAnchor, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(240)))))
+            {
+                UI::Text(S("pop_title"), Label(S("Filter options")), UI::TextOptions{}.Bold());
+                if (UI::Checkbox(S("archived"), g->PopArchived, Label(S("Include archived"))).Toggled) g->PopArchived = !g->PopArchived;
+                if (UI::Checkbox(S("compact"), g->PopCompact, Label(S("Compact rows"))).Toggled) g->PopCompact = !g->PopCompact;
+                UI::BeginContainer(S("pop_actions"), RowOptions().JustifyContent(UI::JustifyContent::End));
+                if (UI::Button(S("reset"), Label(S("Reset")), UI::ButtonOptions{}.Ghost()).Activated())
                 {
-                    if (Item(S("c_cut"), g->Context, Label(S("Cut"))).Activated()) Picked(S("Cut"));
-                    if (Item(S("c_copy"), g->Context, Label(S("Copy"))).Activated()) Picked(S("Copy"));
-                    if (Item(S("c_paste"), g->Context, Label(S("Paste"))).Activated()) Picked(S("Paste"));
+                    g->PopArchived = false;
+                    g->PopCompact = false;
                 }
-                End(g->Context);
-                UI::Text(S("menu_event"), Label(g->MenuEvent));
+                if (UI::Button(S("apply"), Label(S("Apply")), UI::ButtonOptions{}.Primary()).Activated()) UI::Popover::Close(g->Popover);
+                UI::EndContainer();
             }
-            UI::EndContainer();
-            EndSection();
+            UI::Popover::End(g->Popover);
+
+            if (UI::Sheet::Begin(S("sheet"), g->Sheet, UI::Sheet::Options{}.Side(g->SheetSide).Title(S("Edit profile"))))
+            {
+                UI::TextInput::Build(S("sheet_name"), g->SheetName, UI::TextInput::Options{}.Placeholder(S("Display name")).Width(UI::SizeFill()));
+                if (UI::Toggle(S("sheet_updates"), g->SheetUpdates, Label(S("Email updates"))).Toggled) g->SheetUpdates = !g->SheetUpdates;
+                BuildCombo(S("sheet_combo"), S("sheet_combo_popup"), g->SheetCombo, c_roles, 3, &g->SheetRole);
+                if (UI::Button(S("sheet_confirm"), Label(S("Delete profile")), UI::ButtonOptions{}.Danger()).Activated())
+                    UI::Modal::Open(g->Confirm);
+                UI::Sheet::BeginFooter(g->Sheet);
+                if (UI::Button(S("cancel"), Label(S("Cancel"))).Activated()) UI::Sheet::Close(g->Sheet);
+                if (UI::Button(S("save"), Label(S("Save")), UI::ButtonOptions{}.Primary()).Activated())
+                {
+                    UI::Sheet::Close(g->Sheet);
+                    UI::Toast::Show(g->Toasts, { .Title = Label(S("Profile saved")), .Kind = UI::Toast::Kind::Success });
+                }
+                UI::Sheet::EndFooter(g->Sheet);
+                UI::Sheet::End(g->Sheet);
+            }
+
+            {
+                UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),
+                    UI::Modal::Button{}.Label(S("Confirm")).Variant(UI::ButtonVariant::Danger) };
+                const UI::Modal::Result r = UI::Modal::Build(S("confirm"), g->Confirm,
+                    UI::Modal::Options{}.Title(S("Confirm action?")).Message(S("Nested confirmation dialog.")).Buttons(buttons, 2));
+                if (r.ButtonIndex >= 0) UI::Modal::Close(g->Confirm);
+            }
+
+            const UI::Toast::Result tr = UI::Toast::Build(S("toast_stack"), g->Toasts);
+            if (tr.ActionToast.IsValid())
+                UI::Toast::Show(g->Toasts, { .Title = Label(S("Note restored")), .Kind = UI::Toast::Kind::Success });
         }
 
-        constexpr const SChar* c_fruits[] = { S("Apple"), S("Banana"), S("Cherry"), S("Damson") };
-
-        void Combo(const SChar* id, const SChar* popupId, UI::ComboBox::State* combo, i64* selected)
+        void Initialize(SArena* permanentArena)
         {
-            UI::ComboBox::SetSelectedIndex(combo, *selected);
-            UI::ComboBox::Trigger(id, combo, { .ItemCount = 4 }, UI::ComboBox::TriggerOptions{}.SelectedLabel(Label(c_fruits[*selected])).Width(UI::SizePixels(UI::Sp(160))));
-            UI::ComboBox::Begin(popupId, combo);
-            if (UI::ComboBox::AcceptsContent(combo))
-            {
-                for (i64 i = UI::ComboBox::FirstVisibleRow(combo); i < UI::ComboBox::LastVisibleRow(combo) && i < 4; i++) UI::ComboBox::Item(combo, i, Label(c_fruits[i]));
-            }
-            const UI::ComboBox::Result result = UI::ComboBox::End(combo);
-            if (result.SelectionChanged && result.SelectedIndex >= 0) *selected = result.SelectedIndex;
-        }
-
-        void Dialogs()
-        {
-            BeginSection(S("dialogs"), S("Dialogs"));
-            UI::BeginContainer(S("row"), RowOptions());
-            {
-                if (UI::Button(S("open_dlg"), Label(S("Dialog"))).Activated()) { g->Strict = false; g->Tall = false; UI::Modal::Open(g->Dlg); }
-                if (UI::Button(S("open_strict"), Label(S("Required dialog"))).Activated()) { g->Strict = true; g->Tall = false; UI::Modal::Open(g->Dlg); }
-                if (UI::Button(S("open_tall"), Label(S("Tall dialog"))).Activated()) { g->Strict = false; g->Tall = true; UI::Modal::Open(g->Dlg); }
-            }
-            UI::EndContainer();
-            EndSection();
-        }
-
-        void BuildDialogs()
-        {
-            const UI::Modal::Options dialog = UI::Modal::Options{}
-                                                  .Title(g->Strict ? S("Choose before you go on") : S("A dialog with a title long enough to wrap onto a second line"))
-                                                  .Dismissable(!g->Strict);
-            if (UI::Modal::Begin(S("dlg"), g->Dlg, dialog))
-            {
-                UI::TextInput::Build(S("dlg_name"), g->DlgName, UI::TextInput::Options{}.Placeholder(S("Name")).Width(UI::SizeFill()));
-                Combo(S("dlg_combo"), S("dlg_combo_popup"), g->DlgCombo, &g->DlgFruit);
-                const UI::ButtonResult menuButton = UI::Button(S("dlg_menu_btn"), Label(S("More")));
-                if (menuButton.Activated()) UI::DropdownMenu::Open(g->DlgMenu);
-                UI::DropdownMenu::Begin(S("dlg_menu"), g->DlgMenu, UI::DropdownMenu::Params::FromResult(menuButton));
-                if (UI::DropdownMenu::Item(S("dm_a"), g->DlgMenu, Label(S("Alpha"))).Activated()) Picked(S("Alpha"));
-                if (UI::DropdownMenu::Item(S("dm_b"), g->DlgMenu, Label(S("Beta"))).Activated()) Picked(S("Beta"));
-                UI::DropdownMenu::End(g->DlgMenu);
-                if (UI::Button(S("dlg_nested"), Label(S("Ask to confirm"))).Activated()) UI::Modal::Open(g->Confirm);
-                if (UI::Button(S("dlg_toast"), Label(S("Show a toast"))).Activated()) ShowToast(UI::Toast::Kind::Info, S("From the dialog"), S("A toast over a dialog."));
-                for (u32 i = 0; g->Tall && i < 40; i++) UI::Text(UI::KeyedID(S("tall_line"), i), Label(S("A line of content in a tall dialog.")));
-
-                UI::Modal::BeginFooter(g->Dlg);
-                if (UI::Button(S("dlg_close"), Label(S("Close")), UI::ButtonOptions{}.Primary()).Activated()) UI::Modal::Close(g->Dlg);
-                UI::Modal::EndFooter(g->Dlg);
-            }
-            UI::Modal::End(g->Dlg);
-            {
-                UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("No")), UI::Modal::Button{}.Label(S("Yes")).Variant(UI::ButtonVariant::Primary) };
-                const UI::Modal::Result confirm = UI::Modal::Build(S("confirm"), g->Confirm, UI::Modal::Options{}.Title(S("Are you sure?")).Message(S("This asks from inside another overlay.")).Buttons(buttons, 2));
-                if (confirm.ButtonIndex == 1) Picked(S("Yes"));
-            }
+            g = SArena_Push<State>(permanentArena);
+            g->Dialog = UI::Modal::MakeState();
+            g->Confirm = UI::Modal::MakeState();
+            g->Strict = UI::Modal::MakeState();
+            g->Tall = UI::Modal::MakeState();
+            g->DlgName = UI::TextInput::MakeState(64);
+            g->DlgCombo = UI::ComboBox::MakeState();
+            g->DlgMenu = UI::DropdownMenu::MakeState();
+            g->MenuBar = UI::MenuBar::MakeState();
+            g->LongMenu = UI::DropdownMenu::MakeState();
+            g->ContextMenu = UI::DropdownMenu::MakeState();
+            g->Popover = UI::Popover::MakeState();
+            g->Toasts = UI::Toast::MakeState();
+            g->Sheet = UI::Sheet::MakeState();
+            g->SheetName = UI::TextInput::MakeState(64);
+            g->SheetCombo = UI::ComboBox::MakeState();
         }
 
         void Build()
@@ -309,58 +405,33 @@ namespace Controls
             Menus();
             Tooltips();
             Popovers();
-            Toasts();
+            ToastTriggers();
             Sheets();
         }
 
         void BuildLayers()
         {
-            if (UI::Sheet::Begin(S("sheet"), g->Sheet, UI::Sheet::Options{}.Side(g->SheetSide).Title(S("Edit profile"))))
-            {
-                UI::Text(S("intro"), Label(S("Changes apply to every device signed in to this account.")),
-                    UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).TextWrap(UI::TextWrap::Wrap));
-                UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Placeholder(S("Name")).Width(UI::SizeFill()));
-                if (UI::Checkbox(S("updates"), g->Updates, Label(S("Email me about updates"))).Toggled) g->Updates = !g->Updates;
-                Combo(S("sheet_combo"), S("sheet_combo_popup"), g->SheetCombo, &g->SheetFruit);
-                if (UI::Button(S("sheet_confirm"), Label(S("Ask to confirm"))).Activated()) UI::Modal::Open(g->Confirm);
-
-                UI::Sheet::BeginFooter(g->Sheet);
-                {
-                    if (UI::Button(S("cancel"), Label(S("Cancel"))).Activated()) UI::Sheet::Close(g->Sheet);
-                    if (UI::Button(S("save"), Label(S("Save")), UI::ButtonOptions{}.Primary()).Activated())
-                    {
-                        UI::Sheet::Close(g->Sheet);
-                        ShowToast(UI::Toast::Kind::Success, S("Profile saved"), S("Your changes are live."));
-                    }
-                }
-                UI::Sheet::EndFooter(g->Sheet);
-            }
-            UI::Sheet::End(g->Sheet);
-            BuildDialogs();
-
-            const UI::Toast::Result toasts = UI::Toast::Build(S("toast_stack"), g->Toasts);
-            if (toasts.ActionToast && toasts.ActionToast == g->Undoable)
-            {
-                g->Undoable = {};
-                ShowToast(UI::Toast::Kind::Success, S("Note restored"), S("It is back in your notes."));
-            }
+            BuildDialogsLayer();
+            BuildMenusAndOverlaysLayer();
         }
 
         void Shutdown()
         {
-            UI::Popover::ReleaseState(g->Filters);
-            UI::MenuBar::ReleaseState(g->Bar);
-            UI::Modal::ReleaseState(g->Dlg);
+            UI::Modal::ReleaseState(g->Dialog);
             UI::Modal::ReleaseState(g->Confirm);
-            UI::ComboBox::ReleaseState(g->DlgCombo);
-            UI::ComboBox::ReleaseState(g->SheetCombo);
-            UI::DropdownMenu::ReleaseState(g->DlgMenu);
+            UI::Modal::ReleaseState(g->Strict);
+            UI::Modal::ReleaseState(g->Tall);
             UI::TextInput::ReleaseState(g->DlgName);
+            UI::ComboBox::ReleaseState(g->DlgCombo);
+            UI::DropdownMenu::ReleaseState(g->DlgMenu);
+            UI::MenuBar::ReleaseState(g->MenuBar);
             UI::DropdownMenu::ReleaseState(g->LongMenu);
-            UI::DropdownMenu::ReleaseState(g->Context);
+            UI::DropdownMenu::ReleaseState(g->ContextMenu);
+            UI::Popover::ReleaseState(g->Popover);
             UI::Toast::ReleaseState(g->Toasts);
             UI::Sheet::ReleaseState(g->Sheet);
-            UI::TextInput::ReleaseState(g->Name);
+            UI::TextInput::ReleaseState(g->SheetName);
+            UI::ComboBox::ReleaseState(g->SheetCombo);
         }
     }
 
