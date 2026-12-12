@@ -52,31 +52,39 @@ namespace Gallery
             UI::DatePicker::State* IsoDate = nullptr;
             UI::DatePicker::State* LongDate = nullptr;
             UI::DatePicker::State* RangeDate = nullptr;
+            UI::DatePicker::State* BareDate = nullptr;
             UI::DatePicker::State* DisabledDate = nullptr;
             UI::Calendar::Date EmptyDateValue = {};
             UI::Calendar::Date IsoDateValue = {};
             UI::Calendar::Date LongDateValue = {};
             UI::Calendar::DateRange RangeDateValue = {};
+            UI::Calendar::Date BareDateValue = {};
 
             UI::TimePicker::State* Time24 = nullptr;
             UI::TimePicker::State* Time12 = nullptr;
+            UI::TimePicker::State* BareTime = nullptr;
             UI::TimePicker::State* DisabledTime = nullptr;
             UI::TimePicker::State* EmptyTime = nullptr;
             UI::TimePicker::TimeOfDay EmptyTimeValue = UI::TimePicker::NoTime;
             UI::TimePicker::TimeOfDay Time24Value = {};
             UI::TimePicker::TimeOfDay Time12Value = {};
+            UI::TimePicker::TimeOfDay BareTimeValue = {};
 
             UI::ColorPicker::State* PresetColor = nullptr;
             UI::ColorPicker::State* AlphaColor = nullptr;
             UI::ColorPicker::State* SwatchColor = nullptr;
+            UI::ColorPicker::State* BareColor = nullptr;
             UI::ColorPicker::State* DisabledColor = nullptr;
             Color ColorValue = {};
             Color AlphaColorValue = {};
             Color SwatchColorValue = {};
+            Color BareColorValue = {};
 
             UI::MultiSelect::State* Tags = nullptr;
             UI::MultiSelect::State* CompactTags = nullptr;
+            UI::MultiSelect::State* BareTags = nullptr;
             UI::TreeSelect::State* Team = nullptr;
+            UI::TreeSelect::State* BareTeam = nullptr;
             UI::TextInput::State* Email = nullptr;
             UI::TextInput::State* Project = nullptr;
             bool TreeLeafOnly = true;
@@ -127,7 +135,7 @@ namespace Gallery
         void DatePickers()
         {
             BeginSection(S("date_pickers"), S("Date pickers"));
-            UI::BeginContainer(S("row"), RowOptions());
+            UI::BeginContainer(S("row"), RowOptions().FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::S)));
             {
                 UI::DatePicker::Build(S("date_empty"), p->EmptyDate, &p->EmptyDateValue,
                     UI::DatePicker::Options{}.Placeholder(Label(S("Pick a date"))));
@@ -137,6 +145,7 @@ namespace Gallery
                     UI::DatePicker::Options{}.Format(UI::DatePicker::Format::Long).FirstDayOfWeek(UI::Calendar::Weekday::Monday));
                 UI::DatePicker::BuildRange(S("date_range"), p->RangeDate, &p->RangeDateValue,
                     UI::DatePicker::Options{}.Placeholder(Label(S("Pick a range"))));
+                UI::DatePicker::Build(S("date_bare"), p->BareDate, &p->BareDateValue, UI::DatePicker::Options{}.Bare());
                 UI::DatePicker::Build(S("date_disabled"), p->DisabledDate, c_day, UI::DatePicker::Options{}.Disabled());
             }
             UI::EndContainer();
@@ -146,11 +155,12 @@ namespace Gallery
         void TimePickers()
         {
             BeginSection(S("time_pickers"), S("Time pickers"));
-            UI::BeginContainer(S("row"), RowOptions());
+            UI::BeginContainer(S("row"), RowOptions().FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::S)));
             {
                 UI::TimePicker::Build(S("time_empty"), p->EmptyTime, &p->EmptyTimeValue, UI::TimePicker::Options{}.Placeholder(Label(S("Pick a time"))));
                 UI::TimePicker::Build(S("time_24"), p->Time24, &p->Time24Value, UI::TimePicker::Options{}.MinuteStep(5));
                 UI::TimePicker::Build(S("time_12"), p->Time12, &p->Time12Value, UI::TimePicker::Options{}.Use12Hour());
+                UI::TimePicker::Build(S("time_bare"), p->BareTime, &p->BareTimeValue, UI::TimePicker::Options{}.Bare().MinuteStep(5));
                 UI::TimePicker::Build(S("time_disabled"), p->DisabledTime, UI::TimePicker::TimeOfDay{ 8, 0 }, UI::TimePicker::Options{}.Disabled());
             }
             UI::EndContainer();
@@ -160,12 +170,14 @@ namespace Gallery
         void ColorPickers()
         {
             BeginSection(S("color_pickers"), S("Colour pickers"));
-            UI::BeginContainer(S("row"), RowOptions());
+            UI::BeginContainer(S("row"), RowOptions().FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::S)));
             {
                 UI::ColorPicker::Build(S("color_presets"), p->PresetColor, &p->ColorValue, UI::ColorPicker::Options{}.Presets(c_presets, c_presetCount));
                 UI::ColorPicker::Build(S("color_alpha"), p->AlphaColor, &p->AlphaColorValue,
                     UI::ColorPicker::Options{}.ShowAlpha().Presets(c_presets, c_presetCount));
                 UI::ColorPicker::Build(S("color_swatch"), p->SwatchColor, &p->SwatchColorValue, UI::ColorPicker::Options{}.SwatchOnly());
+                UI::ColorPicker::Build(S("color_bare"), p->BareColor, &p->BareColorValue,
+                    UI::ColorPicker::Options{}.Bare().Presets(c_presets, c_presetCount));
                 UI::ColorPicker::Build(S("color_disabled"), p->DisabledColor, Color(0x8E4EC6), UI::ColorPicker::Options{}.Disabled());
             }
             UI::EndContainer();
@@ -175,7 +187,7 @@ namespace Gallery
         void MultiAndTreePickers()
         {
             BeginSection(S("multi_tree_pickers"), S("MultiSelect & TreeSelect"));
-            UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(UI::Theme::Spacing::XL)));
+            UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)).Gap(UI::Sp(UI::Theme::Spacing::XL)));
             {
                 UI::BeginFormField(S("ff_tags"),
                     UI::FormFieldOptions{}
@@ -227,6 +239,34 @@ namespace Gallery
                 if (UI::Toggle(S("tree_leaf_only"), p->TreeLeafOnly, Label(S("Leaf-only"))).Toggled)
                     p->TreeLeafOnly = !p->TreeLeafOnly;
                 UI::EndContainer();
+
+                UI::BeginFormField(S("ff_tags_bare"),
+                    UI::FormFieldOptions{}
+                        .Label(Label(S("Bare MultiSelect")))
+                        .Width(UI::SizePixels(UI::Sp(240))));
+                UI::MultiSelect::Build(S("gallery_multiselect_bare"), p->BareTags,
+                    { .ItemCount = c_tagCount, .PopupMaxRows = 6, .LabelAt = TagLabelAt },
+                    UI::MultiSelect::Options{}
+                        .Bare()
+                        .Width(UI::SizeFill())
+                        .Placeholder(Label(S("Pick labels...")))
+                        .MaxVisibleChips(2)
+                        .Clearable());
+                UI::EndFormField();
+
+                UI::BeginFormField(S("ff_team_bare"),
+                    UI::FormFieldOptions{}
+                        .Label(Label(S("Bare TreeSelect")))
+                        .Width(UI::SizePixels(UI::Sp(240))));
+                UI::TreeSelect::Build(S("gallery_treeselect_bare"), p->BareTeam,
+                    { .Nodes = c_orgNodes, .NodeCount = c_orgCount, .PopupMaxRows = 7, .LabelAt = OrgLabelAt },
+                    UI::TreeSelect::Options{}
+                        .Bare()
+                        .Width(UI::SizeFill())
+                        .Placeholder(Label(S("Select a team...")))
+                        .Clearable()
+                        .ShowPath());
+                UI::EndFormField();
             }
             UI::EndContainer();
             EndSection();
@@ -316,29 +356,37 @@ namespace Gallery
             p->IsoDate = UI::DatePicker::MakeState();
             p->LongDate = UI::DatePicker::MakeState();
             p->RangeDate = UI::DatePicker::MakeState();
+            p->BareDate = UI::DatePicker::MakeState();
             p->DisabledDate = UI::DatePicker::MakeState();
             p->IsoDateValue = c_day;
             p->LongDateValue = c_day;
             p->RangeDateValue = { { 2024, 5, 10 }, { 2024, 5, 17 } };
+            p->BareDateValue = c_day;
 
             p->Time24 = UI::TimePicker::MakeState();
             p->Time12 = UI::TimePicker::MakeState();
+            p->BareTime = UI::TimePicker::MakeState();
             p->DisabledTime = UI::TimePicker::MakeState();
             p->EmptyTime = UI::TimePicker::MakeState();
             p->Time24Value = { 14, 30 };
             p->Time12Value = { 9, 15 };
+            p->BareTimeValue = { 16, 45 };
 
             p->PresetColor = UI::ColorPicker::MakeState();
             p->AlphaColor = UI::ColorPicker::MakeState();
             p->SwatchColor = UI::ColorPicker::MakeState();
+            p->BareColor = UI::ColorPicker::MakeState();
             p->DisabledColor = UI::ColorPicker::MakeState();
             p->ColorValue = Color(0x0090FF);
             p->AlphaColorValue = Color(0x30, 0xA4, 0x6C, 0x99);
             p->SwatchColorValue = Color(0xF76B15);
+            p->BareColorValue = Color(0x3E63DD);
 
             p->Tags = UI::MultiSelect::MakeState();
             p->CompactTags = UI::MultiSelect::MakeState();
+            p->BareTags = UI::MultiSelect::MakeState();
             p->Team = UI::TreeSelect::MakeState();
+            p->BareTeam = UI::TreeSelect::MakeState();
             p->Email = UI::TextInput::MakeState(128);
             p->Project = UI::TextInput::MakeState(128);
             p->TreeLeafOnly = true;
@@ -347,9 +395,13 @@ namespace Gallery
             UI::MultiSelect::SetSelected(p->Tags, 4, true);
             UI::MultiSelect::SetSelected(p->CompactTags, 2, true);
             UI::MultiSelect::SetSelected(p->CompactTags, 5, true);
+            UI::MultiSelect::SetSelected(p->BareTags, 0, true);
+            UI::MultiSelect::SetSelected(p->BareTags, 3, true);
             UI::TreeSelect::SetSelectedNodeID(p->Team, 3);
             UI::TreeSelect::SetExpanded(p->Team, 1, true);
             UI::TreeSelect::SetExpanded(p->Team, 2, true);
+            UI::TreeSelect::SetSelectedNodeID(p->BareTeam, 7);
+            UI::TreeSelect::SetExpanded(p->BareTeam, 6, true);
         }
 
         void Build()
@@ -373,18 +425,23 @@ namespace Gallery
             UI::DatePicker::ReleaseState(p->IsoDate);
             UI::DatePicker::ReleaseState(p->LongDate);
             UI::DatePicker::ReleaseState(p->RangeDate);
+            UI::DatePicker::ReleaseState(p->BareDate);
             UI::DatePicker::ReleaseState(p->DisabledDate);
             UI::TimePicker::ReleaseState(p->Time24);
             UI::TimePicker::ReleaseState(p->Time12);
+            UI::TimePicker::ReleaseState(p->BareTime);
             UI::TimePicker::ReleaseState(p->DisabledTime);
             UI::TimePicker::ReleaseState(p->EmptyTime);
             UI::ColorPicker::ReleaseState(p->PresetColor);
             UI::ColorPicker::ReleaseState(p->AlphaColor);
             UI::ColorPicker::ReleaseState(p->SwatchColor);
+            UI::ColorPicker::ReleaseState(p->BareColor);
             UI::ColorPicker::ReleaseState(p->DisabledColor);
             UI::MultiSelect::ReleaseState(p->Tags);
             UI::MultiSelect::ReleaseState(p->CompactTags);
+            UI::MultiSelect::ReleaseState(p->BareTags);
             UI::TreeSelect::ReleaseState(p->Team);
+            UI::TreeSelect::ReleaseState(p->BareTeam);
             UI::TextInput::ReleaseState(p->Email);
             UI::TextInput::ReleaseState(p->Project);
         }

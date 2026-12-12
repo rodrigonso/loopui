@@ -10,6 +10,26 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added `.Bare()` styling to `UI::TextEditor::Options` and `UI::TagInput::Options` for parity with
+  `UI::TextInput` and picker triggers.
+
+### Changed
+
+- Updated `FieldSurface()` to use `ColorToken::SurfaceControl` (`#222229` in Dark, `#ffffff` in
+  Light) so outlined fields and pickers match adjacent `.Secondary()` buttons and stay elevated
+  above `Surface` panels and `SurfaceRaised` modals.
+
+### Fixed
+
+- Stopped inheriting default component `BoxShadow` values in `ElementOptionsData::WithDefaults`
+  when a caller overrides `BackgroundColor` to a transparent or translucent color without setting
+  `BoxShadow`, and clipped out the caster rect in `Renderer::DrawShadow` when the caster does not
+  opaquely fill its own interior so shadows never bleed through translucent or fading elements.
+- Skipped focused border recoloring on `.Bare()` and `SuppressKeyboardFocusRing` `UI::TextEditor`
+  and `UI::TagInput` instances.
+
 ## [0.6.3] - 2026-12-11
 
 ### Changed

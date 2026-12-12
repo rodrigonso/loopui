@@ -33,7 +33,7 @@ namespace UI::Internal
     bool IsFrameDataActive();
     void DeferFrameCleanup(void (*fn)(void*), void* ctx);
     void DeferArenaRelease(SArena*& arena);
-    Color FocusedBorderColor();
+    void ApplyFocusedBorder(Element& element, bool active);
 
     struct StatePoolDesc
     {

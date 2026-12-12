@@ -148,12 +148,21 @@ namespace UI
             const f32 scaled = 1.0f - (delta - 0.25f) * 0.75f;
             return scaled < 0.50f ? 0.50f : (scaled > 1.0f ? 1.0f : scaled);
         }
+
+        Color FocusedBorderColor()
+        {
+            const Color focus = Theme::GetColor(Theme::ColorToken::BorderFocus);
+            return focus.ScaleAlpha((Theme::Internal::IsActiveDark() ? 0.38f : 0.32f) * FocusRingDampen(focus));
+        }
     }
 
-    Color Internal::FocusedBorderColor()
+    void Internal::ApplyFocusedBorder(Element& element, bool active)
     {
-        const Color focus = Theme::GetColor(Theme::ColorToken::BorderFocus);
-        return focus.ScaleAlpha((Theme::Internal::IsActiveDark() ? 0.38f : 0.32f) * FocusRingDampen(focus));
+        if (active && !element.Behavior.Disabled && !element.Behavior.SuppressKeyboardFocusRing
+            && element.Style.BorderColor == Theme::GetColor(Theme::ColorToken::Border))
+        {
+            element.Style.BorderColor = FocusedBorderColor();
+        }
     }
 
     void DrawFocusRing(Rect32 rect, BorderRadius radius, f32 t, i32 offset)
@@ -1016,7 +1025,7 @@ namespace UI
             const bool standardEdge = borderColor == controlBorder || borderColor == subtleBorder;
             if (standardEdge && !element->Behavior.SuppressKeyboardFocusRing && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive())
             {
-                borderColor = Internal::FocusedBorderColor();
+                borderColor = FocusedBorderColor();
             }
             else if (standardEdge && element->Behavior.Hoverable)
             {
@@ -1282,7 +1291,9 @@ namespace UI
         result.Style.Opacity = Style.Opacity.Or(defaults.Style.Opacity);
         result.Style.PixelSnapping = Style.PixelSnapping.Or(defaults.Style.PixelSnapping);
         result.Style.Material = Style.Material.Or(defaults.Style.Material);
-        result.Style.Shadow = Style.Shadow.Or(defaults.Style.Shadow);
+        const bool castsDefaultShadow = (result.Style.Material.Set && result.Style.Material.Value == Material::Frost)
+            || result.Style.BackgroundColor.Or(Color{}).A == 255;
+        result.Style.Shadow = Style.Shadow.Set ? Style.Shadow : (castsDefaultShadow ? defaults.Style.Shadow : Opt<Theme::ElevationShadow>{});
 
         if (!defaults.Text.IsEmpty()) result.Text = Text.WithDefaults(defaults.Text);
 

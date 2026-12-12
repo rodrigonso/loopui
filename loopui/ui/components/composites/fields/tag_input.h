@@ -8,9 +8,15 @@ namespace UI::TagInput
     {
         const SChar* _Placeholder = nullptr;
         const SChar* _Delimiters = nullptr;
+        FieldStyle _Style = FieldStyle::Outlined;
         ValidationState _Status = ValidationState::None;
         u8 _AllowDuplicates : 1 = false;
 
+        Options& Bare(bool v = true)
+        {
+            _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
+            return *this;
+        }
         Options& Placeholder(const SChar* p)
         {
             _Placeholder = p;

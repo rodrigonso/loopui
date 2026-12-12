@@ -12,6 +12,7 @@ namespace Gallery
             UI::Accordion::State* Faq;
             UI::Accordion::State* Settings;
             UI::Accordion::State* Files;
+            UI::Accordion::State* BareNotes;
             u32 OpenFiles;
             u32 CardClicks;
             u32 ToolClicks;
@@ -152,6 +153,15 @@ namespace Gallery
                     if (UI::Accordion::EndItem(g->Files).Toggled) g->OpenFiles ^= 1u << i;
                 }
                 UI::Accordion::End(g->Files);
+
+                UI::Accordion::Begin(S("accordion_bare"), g->BareNotes, UI::Accordion::Options{}.Bare());
+                if (UI::Accordion::BeginItem(g->BareNotes, 1, Label(S("Bare section"))))
+                    Paragraph(S("bare_one"), S("No card border or background, for sidebars and quiet panels."));
+                UI::Accordion::EndItem(g->BareNotes);
+                if (UI::Accordion::BeginItem(g->BareNotes, 2, Label(S("Another item"))))
+                    Paragraph(S("bare_two"), S("Headers round individually on hover and focus."));
+                UI::Accordion::EndItem(g->BareNotes);
+                UI::Accordion::End(g->BareNotes);
             }
             UI::EndContainer();
             EndSection();
@@ -401,12 +411,14 @@ namespace Gallery
             g->Faq = UI::Accordion::MakeState();
             g->Settings = UI::Accordion::MakeState();
             g->Files = UI::Accordion::MakeState();
+            g->BareNotes = UI::Accordion::MakeState();
             g->LastCrumb = -1;
             g->Page = 4;
             g->CompactPage = 2;
             g->ActiveStep = 1;
             UI::Accordion::SetExpanded(g->Faq, 1, true);
             UI::Accordion::SetExpanded(g->Settings, 1, true);
+            UI::Accordion::SetExpanded(g->BareNotes, 1, true);
         }
 
         void Build()
@@ -431,6 +443,7 @@ namespace Gallery
             UI::Accordion::ReleaseState(g->Faq);
             UI::Accordion::ReleaseState(g->Settings);
             UI::Accordion::ReleaseState(g->Files);
+            UI::Accordion::ReleaseState(g->BareNotes);
         }
     }
 

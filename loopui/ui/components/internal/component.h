@@ -361,7 +361,7 @@ namespace UI
 
         inline Color FieldSurface()
         {
-            return Theme::GetColor(Theme::ColorToken::Surface);
+            return Theme::GetColor(Theme::ColorToken::SurfaceControl);
         }
 
         inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style, ValidationState status = ValidationState::None)
@@ -374,10 +374,8 @@ namespace UI
                                        .BorderRadius(BorderRadius(ControlCornerRadius(size)));
             if (style == FieldStyle::Outlined)
             {
-                const Color fill = FieldSurface();
                 const Color border = status != ValidationState::None ? ValidationColor(status) : EdgeColor(Edge::Control);
-                frame.BackgroundColor(fill).BorderColor(border);
-                if (fill.A == 255) frame.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
+                frame.BackgroundColor(FieldSurface()).BorderColor(border).BoxShadow(Theme::Shadow(Theme::Elevation::Control));
             }
             return frame;
         }

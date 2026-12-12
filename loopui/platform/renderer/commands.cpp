@@ -450,8 +450,8 @@ namespace Renderer
         else if (!TryDrawRoundedBorderSplit(rect, borderColor, widths, radii)) EmitBorderRect(rect, borderColor, widths, radii);
     }
 
-    void EmitShadowInstance(f32 x, f32 y, f32 w, f32 h, u32 color, const f32 radii[4], f32 sigma, f32 shapeCenterX, f32 shapeCenterY,
-        f32 shapeHalfW, f32 shapeHalfH, bool useGlobalShape)
+    void EmitShadowInstance(f32 x, f32 y, f32 w, f32 h, u32 color, const f32 radii[4], f32 sigma, f32 extraX, f32 extraY,
+        f32 extraW, f32 extraH, u32 shadowFlag)
     {
         if (w <= 0.0f || h <= 0.0f) return;
         if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return;
@@ -462,15 +462,15 @@ namespace Renderer
         inst->PosY = y;
         inst->SizeW = w;
         inst->SizeH = h;
-        inst->TexX = useGlobalShape ? shapeCenterX : 0.0f;
-        inst->TexY = useGlobalShape ? shapeCenterY : 0.0f;
-        inst->TexW = useGlobalShape ? shapeHalfW : 0.0f;
-        inst->TexH = useGlobalShape ? shapeHalfH : 0.0f;
+        inst->TexX = extraX;
+        inst->TexY = extraY;
+        inst->TexW = extraW;
+        inst->TexH = extraH;
         inst->Color = color;
         inst->Color2 = 0;
         memcpy(inst->CornerRadii, radii, sizeof(inst->CornerRadii));
         inst->BorderThickness = sigma;
-        inst->Flags = (u32)ShadingType::Shadow | (useGlobalShape ? LoopUIDrawFlagShadowGlobal : 0);
+        inst->Flags = (u32)ShadingType::Shadow | shadowFlag;
     }
 
     void DrawShadow(Rect32 rect, const ShadowStyle& desc, u16 crTL, u16 crTR, u16 crBR, u16 crBL, bool casterFillsCore)
@@ -490,49 +490,80 @@ namespace Renderer
         f32 txX, txY, txW, txH;
         TransformRect((f32)rect.Left, (f32)rect.Top, elemW, elemH, g_frameState->CurrentTransform, txX, txY, txW, txH);
 
-        f32 quadX = txX * dpi + offsetX - spreadPx - expand;
-        f32 quadY = txY * dpi + offsetY - spreadPx - expand;
-        f32 quadW = txW * dpi + spreadPx * 2.0f + expand * 2.0f;
-        f32 quadH = txH * dpi + spreadPx * 2.0f + expand * 2.0f;
+        const f32 physX = txX * dpi;
+        const f32 physY = txY * dpi;
+        const f32 physW = txW * dpi;
+        const f32 physH = txH * dpi;
 
+        const f32 quadX = physX + offsetX - spreadPx - expand;
+        const f32 quadY = physY + offsetY - spreadPx - expand;
+        const f32 quadW = physW + spreadPx * 2.0f + expand * 2.0f;
+        const f32 quadH = physH + spreadPx * 2.0f + expand * 2.0f;
         if (quadW <= 0.0f || quadH <= 0.0f) return;
 
-        f32 crScale = PhysicalLengthScale();
-        f32 radii[4] = { (f32)crTL * crScale, (f32)crTR * crScale, (f32)crBR * crScale, (f32)crBL * crScale };
-        u32 color = PackPremulColor(desc.ShadowColor, g_frameState->CurrentOpacity);
+        f32 casterX = physX;
+        f32 casterY = physY;
+        f32 casterW = physW;
+        f32 casterH = physH;
+        if (ShouldSnapToPixelGrid())
+        {
+            const f32 left = SnapPhysical(casterX);
+            const f32 top = SnapPhysical(casterY);
+            casterX = left;
+            casterY = top;
+            casterW = SnapPhysical(physX + physW) - left;
+            casterH = SnapPhysical(physY + physH) - top;
+        }
 
-        f32 shadowRight = quadX + quadW;
-        f32 shadowBottom = quadY + quadH;
-        f32 coveredLeft = max(quadX, txX * dpi + max(radii[0], radii[3]));
-        f32 coveredTop = max(quadY, txY * dpi + max(radii[0], radii[1]));
-        f32 coveredRight = min(shadowRight, (txX + txW) * dpi - max(radii[1], radii[2]));
-        f32 coveredBottom = min(shadowBottom, (txY + txH) * dpi - max(radii[2], radii[3]));
-        f32 coveredW = coveredRight - coveredLeft;
-        f32 coveredH = coveredBottom - coveredTop;
-        f32 shadowMPix = (quadW * quadH) / 1000000.0f;
+        const f32 crScale = PhysicalLengthScale();
+        const f32 radiiLimit = max(0.0f, 0.5f * min(casterW, casterH));
+        const f32 radii[4] = {
+            min((f32)crTL * crScale, radiiLimit),
+            min((f32)crTR * crScale, radiiLimit),
+            min((f32)crBR * crScale, radiiLimit),
+            min((f32)crBL * crScale, radiiLimit),
+        };
+        const u32 color = PackPremulColor(desc.ShadowColor, g_frameState->CurrentOpacity);
 
-        bool skipCoveredCore =
-            casterFillsCore && g_frameState->CurrentOpacity >= 1.0f && shadowMPix >= 0.5f && coveredW > 0.0f && coveredH > 0.0f;
+        const f32 shadowRight = quadX + quadW;
+        const f32 shadowBottom = quadY + quadH;
+        const f32 coveredLeft = max(quadX, physX + max(radii[0], radii[3]));
+        const f32 coveredTop = max(quadY, physY + max(radii[0], radii[1]));
+        const f32 coveredRight = min(shadowRight, physX + physW - max(radii[1], radii[2]));
+        const f32 coveredBottom = min(shadowBottom, physY + physH - max(radii[2], radii[3]));
+        const f32 coveredW = coveredRight - coveredLeft;
+        const f32 coveredH = coveredBottom - coveredTop;
+        const f32 shadowMPix = (quadW * quadH) / 1000000.0f;
+
+        const bool opaqueCaster = casterFillsCore && g_frameState->CurrentOpacity >= 1.0f;
+        const bool skipCoveredCore = opaqueCaster && shadowMPix >= 0.5f && coveredW > 0.0f && coveredH > 0.0f;
 
         if (skipCoveredCore)
         {
-            f32 shapeCenterX = txX * dpi + (txW * dpi) * 0.5f + offsetX;
-            f32 shapeCenterY = txY * dpi + (txH * dpi) * 0.5f + offsetY;
-            f32 shapeHalfW = (txW * dpi) * 0.5f + spreadPx;
-            f32 shapeHalfH = (txH * dpi) * 0.5f + spreadPx;
+            const f32 shapeCenterX = physX + physW * 0.5f + offsetX;
+            const f32 shapeCenterY = physY + physH * 0.5f + offsetY;
+            const f32 shapeHalfW = physW * 0.5f + spreadPx;
+            const f32 shapeHalfH = physH * 0.5f + spreadPx;
 
             EmitShadowInstance(quadX, quadY, quadW, coveredTop - quadY, color, radii, sigma, shapeCenterX, shapeCenterY, shapeHalfW,
-                shapeHalfH, true);
+                shapeHalfH, LoopUIDrawFlagShadowGlobal);
             EmitShadowInstance(quadX, coveredBottom, quadW, shadowBottom - coveredBottom, color, radii, sigma, shapeCenterX, shapeCenterY,
-                shapeHalfW, shapeHalfH, true);
+                shapeHalfW, shapeHalfH, LoopUIDrawFlagShadowGlobal);
             EmitShadowInstance(quadX, coveredTop, coveredLeft - quadX, coveredH, color, radii, sigma, shapeCenterX, shapeCenterY,
-                shapeHalfW, shapeHalfH, true);
+                shapeHalfW, shapeHalfH, LoopUIDrawFlagShadowGlobal);
             EmitShadowInstance(coveredRight, coveredTop, shadowRight - coveredRight, coveredH, color, radii, sigma, shapeCenterX,
-                shapeCenterY, shapeHalfW, shapeHalfH, true);
+                shapeCenterY, shapeHalfW, shapeHalfH, LoopUIDrawFlagShadowGlobal);
             return;
         }
 
-        EmitShadowInstance(quadX, quadY, quadW, quadH, color, radii, sigma, 0.0f, 0.0f, 0.0f, 0.0f, false);
+        if (!opaqueCaster && casterW > 0.0f && casterH > 0.0f)
+        {
+            EmitShadowInstance(quadX, quadY, quadW, quadH, color, radii, sigma, casterX + casterW * 0.5f, casterY + casterH * 0.5f,
+                casterW * 0.5f, casterH * 0.5f, LoopUIDrawFlagShadowCutout);
+            return;
+        }
+
+        EmitShadowInstance(quadX, quadY, quadW, quadH, color, radii, sigma, 0.0f, 0.0f, 0.0f, 0.0f, 0);
     }
 
     void FillGradient(Rect32 rect, const GradientStyle& gradient, u16 crTL, u16 crTR, u16 crBR, u16 crBL)

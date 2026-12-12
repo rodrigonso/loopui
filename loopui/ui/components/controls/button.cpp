@@ -84,6 +84,7 @@ namespace UI
                                           .Padding(metrics.Insets)
                                           .Gap(metrics.Gap)
                                           .Border(ControlBorder())
+                                          .BackgroundColor(paint.Fill)
                                           .BorderColor(paint.Outline)
                                           .Row()
                                           .JustifyContent(JustifyContent::Center)
@@ -91,8 +92,7 @@ namespace UI
                                           .BorderRadius(BorderRadius(ControlCornerRadius(size)))
                                           .KeyboardFocusable();
 
-            if (paint.Fill.A == 255
-                && (options._Variant == ButtonVariant::Secondary || options._Variant == ButtonVariant::Primary || options._Variant == ButtonVariant::Danger))
+            if (options._Variant == ButtonVariant::Secondary || options._Variant == ButtonVariant::Primary || options._Variant == ButtonVariant::Danger)
             {
                 defaults.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
             }
@@ -104,7 +104,6 @@ namespace UI
 
             ElementOptions co = MergeElementOptions(options, defaults);
 
-            co.Style.BackgroundColor = paint.Fill;
             co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
             co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
             if (options._Loading) co.Behavior.Disabled = true;

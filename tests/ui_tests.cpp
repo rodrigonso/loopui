@@ -11450,6 +11450,151 @@ namespace
         Close(app);
     }
 
+    struct FieldSurfaceBareShadowApp
+    {
+        static inline UI::TextInput::State* OutlinedInput = nullptr;
+        static inline UI::TextInput::State* TransparentInput = nullptr;
+        static inline UI::TextEditor::State* BareEditor = nullptr;
+        static inline UI::TagInput::State* BareTags = nullptr;
+        static inline bool OptionsMergeOk = false;
+        static inline bool ElementStylesOk = false;
+        static inline Color BareEditorBorder = {};
+        static inline Color BareTagsBorder = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            OutlinedInput = UI::TextInput::MakeState(64);
+            TransparentInput = UI::TextInput::MakeState(64);
+            BareEditor = UI::TextEditor::MakeState(256);
+            BareTags = UI::TagInput::MakeState(8, 32);
+            OptionsMergeOk = false;
+            ElementStylesOk = false;
+            BareEditorBorder = {};
+            BareTagsBorder = {};
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(OutlinedInput);
+            UI::TextInput::ReleaseState(TransparentInput);
+            UI::TextEditor::ReleaseState(BareEditor);
+            UI::TagInput::ReleaseState(BareTags);
+        }
+
+        static void Build()
+        {
+            const UI::Theme::ElevationShadow ctrlShadow = UI::Theme::Shadow(UI::Theme::Elevation::Control);
+            const UI::ElementOptions opaqueDefaults = UI::ElementOptions{}
+                                                          .BackgroundColor(Color(0x222229))
+                                                          .BoxShadow(ctrlShadow);
+            const UI::ElementOptions frostDefaults = UI::ElementOptions{}
+                                                         .BackgroundColor(Color(0x1c1c23))
+                                                         .Frost()
+                                                         .BoxShadow(ctrlShadow);
+
+            const UI::ElementOptions transparentMerged = UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(opaqueDefaults);
+            const UI::ElementOptions translucentMerged =
+                UI::ElementOptions{}.BackgroundColor(Color(255, 255, 255, 40)).WithDefaults(opaqueDefaults);
+            const UI::ElementOptions explicitShadowMerged =
+                UI::ElementOptions{}.BackgroundColor(Color{}).BoxShadow(ctrlShadow).WithDefaults(opaqueDefaults);
+            const UI::ElementOptions frostMerged = UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(frostDefaults);
+            const UI::ElementOptions opaqueMerged = UI::ElementOptions{}.WithDefaults(opaqueDefaults);
+
+            OptionsMergeOk = !transparentMerged.Style.Shadow.Set
+                && !translucentMerged.Style.Shadow.Set
+                && explicitShadowMerged.Style.Shadow.Set
+                && frostMerged.Style.Shadow.Set
+                && opaqueMerged.Style.Shadow.Set;
+
+            SArena* frame = UI::GetArena();
+            const UI::Element* sec = nullptr;
+            const UI::Element* outlined = nullptr;
+            const UI::Element* transparent = nullptr;
+            const UI::Element* bareEd = nullptr;
+            const UI::Element* bareTg = nullptr;
+
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}
+                    .Width(UI::SizeFill())
+                    .Height(UI::SizeFill())
+                    .Column()
+                    .Padding(UI::Padding(16))
+                    .Gap(12)
+                    .BackgroundColor(Color(200, 200, 200, 255)));
+            {
+                sec = UI::Button(S("sec_btn"), SString_Literal(frame, S("Action")), UI::ButtonOptions{}.Secondary()).Box;
+                outlined = UI::TextInput::Build(S("outlined_input"), OutlinedInput, UI::TextInput::Options{}.Width(UI::SizePixels(180))).Box;
+                transparent = UI::TextInput::Build(S("transparent_input"), TransparentInput,
+                    UI::TextInput::Options{}.Width(UI::SizePixels(180)).BackgroundColor(Color{}).Border(UI::Border(0)))
+                                  .Box;
+                bareEd = UI::TextEditor::Build(S("bare_editor"), BareEditor,
+                    UI::TextEditor::Options{}.Bare().Width(UI::SizePixels(180)).Height(UI::SizePixels(44)))
+                             .Box;
+                bareTg = UI::TagInput::Build(S("bare_tags"), BareTags,
+                    UI::TagInput::Options{}.Bare().Width(UI::SizePixels(180)))
+                             .Box;
+
+                UI::BeginContainer(S("shadow_cutout"),
+                    UI::ElementOptions{}
+                        .Width(UI::SizePixels(100))
+                        .Height(UI::SizePixels(40))
+                        .BackgroundColor(Color{})
+                        .BorderRadius(UI::BorderRadius(6))
+                        .BoxShadow(Renderer::ShadowStyle{ Color(0, 0, 0, 200), 8.0f, 0.0f, 4.0f, 0.0f }));
+                UI::EndContainer();
+            }
+            UI::EndContainer();
+
+            const Color surfaceControl = UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceControl);
+            ElementStylesOk = sec && outlined && transparent && bareEd && bareTg
+                && sec->Style.BackgroundColor == surfaceControl && sec->Style.HasShadow
+                && outlined->Style.BackgroundColor == surfaceControl && outlined->Style.HasShadow
+                && transparent->Style.BackgroundColor.A == 0 && !transparent->Style.HasShadow
+                && bareEd->Style.BackgroundColor.A == 0 && !bareEd->Style.HasShadow
+                && bareTg->Style.BackgroundColor.A == 0 && !bareTg->Style.HasShadow;
+
+            if (bareEd) BareEditorBorder = bareEd->Style.BorderColor;
+            if (bareTg) BareTagsBorder = bareTg->Style.BorderColor;
+        }
+    };
+
+    void FieldSurfaceBareAndShadowCutout()
+    {
+        Session* app = OpenFor<FieldSurfaceBareShadowApp>({ 400, 360 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        CHECK(FieldSurfaceBareShadowApp::OptionsMergeOk);
+        CHECK(FieldSurfaceBareShadowApp::ElementStylesOk);
+        CHECK(FieldSurfaceBareShadowApp::BareEditorBorder.A == 0);
+        CHECK(FieldSurfaceBareShadowApp::BareTagsBorder.A == 0);
+
+        DO(engine, "click bare_editor --wait");
+        CHECK(FieldSurfaceBareShadowApp::BareEditorBorder.A == 0);
+        DO(engine, "click bare_tags --wait");
+        CHECK(FieldSurfaceBareShadowApp::BareTagsBorder.A == 0);
+
+        const u64 sx = QueryNumber(engine, S("query shadow_cutout --fields geometry.border"), { S("geometry"), S("border"), S("x") });
+        const u64 sy = QueryNumber(engine, S("query shadow_cutout --fields geometry.border"), { S("geometry"), S("border"), S("y") });
+        const u64 sw = QueryNumber(engine, S("query shadow_cutout --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+        const u64 sh = QueryNumber(engine, S("query shadow_cutout --fields geometry.border"), { S("geometry"), S("border"), S("height") });
+        {
+            const SArenaTemp readArena = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
+            auto sampleR = [&](u64 x, u64 y) { return frame.Pixels[y * frame.Stride + x * 4 + 2]; };
+            const u8 interior = sampleR(sx + sw / 2, sy + sh / 2);
+            const u8 outsideShadow = sampleR(sx + sw / 2, sy + sh + 3);
+            CHECK(interior >= 198 && interior <= 202);
+            CHECK(outsideShadow < 170);
+            SArena_EndScratch(readArena);
+        }
+
+        DO(engine, "prefer theme light --wait");
+        CHECK(FieldSurfaceBareShadowApp::ElementStylesOk);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -11594,6 +11739,7 @@ namespace
         { "MultiSelectAndTreeSelect", MultiSelectAndTreeSelect },
         { "CommandPaletteFilterHeightStable", CommandPaletteFilterHeightStable },
         { "PopupFocusRingsSuppressedByDefault", PopupFocusRingsSuppressedByDefault },
+        { "FieldSurfaceBareAndShadowCutout", FieldSurfaceBareAndShadowCutout },
         { "Options", RunOptionsTests },
     };
 }

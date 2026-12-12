@@ -8,6 +8,7 @@ namespace Gallery
         struct State
         {
             UI::TagInput::State* Tags;
+            UI::TagInput::State* BareTags;
             UI::TagInput::State* LockedTags;
             ::Image::Handle Photo;
             f32 Progress;
@@ -231,6 +232,7 @@ namespace Gallery
             BeginSection(S("tag_inputs"), S("Tag input"));
             const UI::Size width = UI::SizePixels(UI::Sp(420));
             UI::TagInput::Build(S("tags"), g->Tags, UI::TagInput::Options{}.Placeholder(S("Add a tag")).Width(width));
+            UI::TagInput::Build(S("tags_bare"), g->BareTags, UI::TagInput::Options{}.Bare().Placeholder(S("Add a bare tag")).Width(width));
             UI::TagInput::Build(S("tags_disabled"), g->LockedTags, UI::TagInput::Options{}.Disabled().Width(width));
             EndSection();
         }
@@ -244,6 +246,9 @@ namespace Gallery
             g->Tags = UI::TagInput::MakeState(16, 32);
             const SChar* tags[] = { S("design"), S("research"), S("accessibility"), S("motion") };
             for (const SChar* tag : tags) AddTag(g->Tags, tag);
+            g->BareTags = UI::TagInput::MakeState(16, 32);
+            AddTag(g->BareTags, S("bare"));
+            AddTag(g->BareTags, S("inline"));
             g->LockedTags = UI::TagInput::MakeState(4, 32);
             AddTag(g->LockedTags, S("release"));
             AddTag(g->LockedTags, S("2.4"));
@@ -264,6 +269,7 @@ namespace Gallery
         void Shutdown()
         {
             UI::TagInput::ReleaseState(g->Tags);
+            UI::TagInput::ReleaseState(g->BareTags);
             UI::TagInput::ReleaseState(g->LockedTags);
         }
     }
