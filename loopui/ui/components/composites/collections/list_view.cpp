@@ -42,6 +42,10 @@ namespace UI::ListView
         u8 _FrameCancelled : 1 = false;
         u8 _FrameSourceBuilt : 1 = false;
         u8 _FrameSnapOffsets : 1 = false;
+        u8 _FrameAnchorScroll : 1 = false;
+        u64 AnchorKey = InvalidRowKey;
+        f32 AnchorTop = 0.0f;
+        f32 AnchorOffset = 0.0f;
     };
 
     namespace
@@ -248,6 +252,19 @@ namespace UI::ListView
             if (!state->_FrameReorderActive && kb.Navigate.Valid) Navigate(state, kb.Navigate);
         }
 
+        void BeforeCoreScroll(ListCore::State* core, void* context)
+        {
+            State* state = (State*)context;
+            if (!state->_FrameAnchorScroll || state->AnchorKey == InvalidRowKey) return;
+            const i64 newIdx = FindRow(state->_FrameModel, state->AnchorKey);
+            if (newIdx < 0) return;
+            const f32 newTop = ListCore::RowStart(core, newIdx);
+            if (fabsf(newTop - state->AnchorTop) > 0.5f)
+            {
+                ListCore::AnchorScrollTo(core, newTop + state->AnchorOffset);
+            }
+        }
+
         void BeforeCoreResolve(ListCore::State*, void* context)
         {
             State* state = (State*)context;
@@ -413,6 +430,8 @@ namespace UI::ListView
 
     i64 BuildRowIndex(const State* state, i64 buildIndex) { return state ? ListCore::BuildRowIndex(state->Core, buildIndex) : -1; }
 
+    f32 ScrollPixels(const State* state) { return state ? ListCore::ScrollPixels(state->Core, FlexDirection::Column) : 0.0f; }
+
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         S_FAIL_IF(params.Rows.Count < 0);
@@ -451,6 +470,7 @@ namespace UI::ListView
         state->_FrameArrangement = {};
         state->_FrameInitialNavigation = params.InitialNavigation;
         state->_FrameActive = true;
+        state->_FrameAnchorScroll = params.AnchorScroll;
         state->_FrameSubmit = params.Submit;
         state->_FrameRevealCursor = params.RevealCursor || state->RevealCursorPending;
         if (state->LastBuiltFrame + 1 < GetCurrentFrame()) TypeAhead::Reset(&state->TypeAhead);
@@ -486,6 +506,8 @@ namespace UI::ListView
         coreOptions.ScrollOptions = scrollOptions;
         coreOptions.HandleKeyboard = HandleCoreKeyboard;
         coreOptions.KeyboardContext = state;
+        coreOptions.BeforeScroll = BeforeCoreScroll;
+        coreOptions.BeforeScrollContext = state;
         coreOptions.BeforeResolve = BeforeCoreResolve;
         coreOptions.BeforeResolveContext = state;
         if (state->_FrameAllowReorder)
@@ -609,6 +631,25 @@ namespace UI::ListView
         if (state->_FrameReorderActive && state->CapturedKey && (!state->_FrameSourceBuilt || GetDragState(state->SourceElementID).Cancelled)) CancelReorder(state);
         if (state->_FrameDrag.Released || state->_FrameCancelled) CancelDrag(state->SourceElementID);
         ElementResult coreResult = ListCore::End(state->Core, S("__lv_scrollbar"));
+        const f32 scrollPx = ListCore::ScrollPixels(state->Core, FlexDirection::Column);
+        if (state->_FrameAnchorScroll && scrollPx > 0.5f && state->_FrameModel.Count > 0)
+        {
+            const i64 anchorIdx = ListCore::RowAtScroll(state->Core);
+            if (anchorIdx >= 0 && anchorIdx < state->_FrameModel.Count)
+            {
+                state->AnchorKey = RowKeyAt(state->_FrameModel, anchorIdx);
+                state->AnchorTop = ListCore::RowStart(state->Core, anchorIdx);
+                state->AnchorOffset = scrollPx - state->AnchorTop;
+            }
+            else
+            {
+                state->AnchorKey = InvalidRowKey;
+            }
+        }
+        else
+        {
+            state->AnchorKey = InvalidRowKey;
+        }
         Element* outer = GetCurrentParent();
         Result result = MakeResult<Result>(coreResult, outer);
         result.Reorder = { state->_FrameMove.SourceKey, state->_FrameMove.LastSourceKey, state->_FrameMove.AnchorKey,

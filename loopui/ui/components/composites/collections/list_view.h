@@ -45,6 +45,7 @@ namespace UI::ListView
     i64 LastVisibleRow(const State* state);
     i64 BuildRowCount(const State* state);
     i64 BuildRowIndex(const State* state, i64 buildIndex);
+    f32 ScrollPixels(const State* state);
 
     struct Params
     {
@@ -60,6 +61,7 @@ namespace UI::ListView
         u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
         u8 AllowReorder : 1 = false;
+        u8 AnchorScroll : 1 = false;
     };
 
     struct Options : OptionsBase<Options, OptionCap::Control>

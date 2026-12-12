@@ -113,6 +113,7 @@ namespace UI
                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
         ElementOptions item = MergeElementOptions(options, defaults);
         item.Layout.Direction = FlexDirection::Row;
+        item.Layout.JustifyContent = options.Layout.JustifyContent.Or(JustifyContent::Center);
         item.Layout.AlignItems = AlignItems::Center;
         item.Behavior.MouseClickable = item.Behavior.MouseClickable.Or(true);
         item.Behavior.Hoverable = item.Behavior.Hoverable.Or(true);

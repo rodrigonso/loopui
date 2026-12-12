@@ -192,3 +192,5 @@
         0xE88E, // UsbDrive -> USB
         0xE958, // OpticalDrive -> StorageOptical
         0xE8CE, // NetworkDrive -> MapDrive
+        0xF272, // Bullseye
+        0xF847, // Eject

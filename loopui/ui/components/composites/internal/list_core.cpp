@@ -733,6 +733,11 @@ namespace UI::ListCore
         }
         state->_FrameNeedsMeasure = !laidOut || fitResized;
 
+        if (options.BeforeScroll)
+        {
+            options.BeforeScroll(state, options.BeforeScrollContext);
+        }
+
         ScrollCore::Metrics metrics = RefreshMetrics(state);
         state->_FrameViewportAssumed = metrics.ViewportExtent;
 
@@ -895,6 +900,26 @@ namespace UI::ListCore
         if (!state || rowIndex < 0 || rowIndex >= state->ItemCount) return 0;
         const f32 start = state->Indexed ? ExtentItemStart(&state->Extents, rowIndex) : (f32)rowIndex * state->Stride;
         return start + ResolveRowLayout(state, rowIndex).BodyOffset;
+    }
+
+    i64 RowAtScroll(const State* state)
+    {
+        if (!state || state->ItemCount <= 0) return -1;
+        return RowAtPixel(state, state->ScrollPixels);
+    }
+
+    void AnchorScrollTo(State* state, f32 displayedPixels)
+    {
+        if (!state || state->ItemCount <= 0) return;
+        const ScrollCore::Metrics metrics = MakeMetrics(state);
+        const f32 oldDebt = state->Scroll.Debt;
+        const f32 maxScroll = MaxScroll(state, FlexDirection::Column);
+        const f32 clampedDisplayed = max(0.0f, min(displayedPixels, maxScroll));
+        const ScrollCore::Pt targetPt = ScrollCore::FromPixels(metrics, clampedDisplayed + oldDebt);
+        const f32 clampedTarget = ScrollCore::ToPixels(metrics, targetPt);
+        state->Scroll.Target = targetPt;
+        state->Scroll.Debt = clampedTarget - clampedDisplayed;
+        SyncScrollPixels(state, metrics);
     }
 
     void PositionRow(State* state, Element* row, i64 rowIndex)

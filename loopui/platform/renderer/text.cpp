@@ -36,7 +36,7 @@ namespace Renderer
             if (vertical == 1)
             {
                 const f32 internalLeading = metrics.Ascent - metrics.CapHeight;
-                const f32 baselineCorrection = (internalLeading - metrics.Descent) / 2.0f;
+                const f32 baselineCorrection = (internalLeading - metrics.Descent - metrics.Leading) / 2.0f;
                 return top + (rectHeight - metrics.LineHeight) / 2.0f + metrics.Ascent - baselineCorrection;
             }
             if (vertical == 2)

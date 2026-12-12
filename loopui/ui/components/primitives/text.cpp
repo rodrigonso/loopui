@@ -618,10 +618,11 @@ namespace UI
         {
             TextOptions resolved(options);
             Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled, true);
+            if (!disabled && !resolved.Style.Cursor) resolved.Style.Cursor = Cursor::IBeam;
             return MakeElement<TextResult>(id, resolved);
         }
 
-        void UpdateSelectableText(Element& element, TextResult::Data& slot, const TextOptions& options, bool disabled, TextResult& result)
+        void UpdateSelectableText(Element& element, TextResult::Data& slot, bool disabled, TextResult& result)
         {
             const SChar* base = nullptr;
             u32 len = 0;
@@ -645,7 +646,6 @@ namespace UI
                     }
                 }
                 Internal::HandleSelectableTextKeys(&sel, result, &slot, len);
-                if (!options.Style.Cursor) element.Style.Cursor = Cursor::IBeam;
             }
 
             slot.Selection.Cursor = sel.Cursor;
@@ -771,7 +771,7 @@ namespace UI
         }
 
         TextResult result = MakeResult<TextResult>(ResultFromElement(&element));
-        if (selectable) UpdateSelectableText(element, slot, options, disabled, result);
+        if (selectable) UpdateSelectableText(element, slot, disabled, result);
         return result;
     }
 }
