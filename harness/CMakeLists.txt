@@ -47,7 +47,10 @@ if(LOOPUI_BUILD_CLI)
         cli/session.cpp
         cli/start.cpp
         cli/test.cpp
-        cli/view.cpp)
+        cli/view.cpp
+        cli/view/activity.cpp
+        cli/view/canvas.cpp
+        cli/view/log.cpp)
     target_link_libraries(LoopUICli PRIVATE LoopUI::Automation)
     target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
     target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")

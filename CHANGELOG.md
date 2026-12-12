@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added opt-in `AnchorScroll` to `UI::ListView::Params` and `UI::ListView::ScrollPixels(state)` so
+  lists with dynamic row insertions keep the viewport anchored to the visible row.
+- Added `Icons::Id::Bullseye` and `Icons::Id::Eject` to the portable icon catalog.
+- Added session detachment (`Detach`) to `LoopUI View`'s session dropdown menu.
+
 ### Changed
 
 - Give filled `Primary`, `Danger`, and status controls the standard control border, and adapt
@@ -20,6 +27,18 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   themes for quieter control edges and top specular highlights, while giving unfilled `Outline`
   buttons (`BorderSubtle`) and selection indicators (`Checkbox`, `RadioGroup`, `MultiSelect` check
   boxes, and `Slider` thumbs via `ControlTrack`) distinct resting borders.
+- Refined `LoopUI View` with a continuous surface frame around the recessed canvas, monospace
+  activity labels/timestamps/frame numbers, inline expandable command details with selectable text
+  cursors, and split the viewer implementation into `harness/cli/view/`.
+
+### Fixed
+
+- Fixed vertical text centering (`ResolveBaselineY`) to account for font leading so cap-height
+  glyphs and inline icons align vertically in `StatusBarItem` and single-line text containers.
+- Centered `UI::StatusBarItem` content vertically and adjusted `UI::AppBarHeight()` to 36 logical
+  pixels so standard controls center symmetrically across DPI scales.
+- Fixed hover cursors on `UI::Text` (selectable `IBeam`) and `UI::RichText` (`IBeam` and link
+  `Hand`) via `UI::Internal::SetElementCursor`.
 
 ## [0.6.5] - 2026-12-11
 
