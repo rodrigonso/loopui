@@ -78,7 +78,7 @@ if [ "$hot_reload" -eq 1 ]; then
 else
     linked=$(otool -L "$executable")
 fi
-for framework in AppKit Foundation QuartzCore Metal CoreText CoreGraphics ImageIO; do
+for framework in AppKit Foundation QuartzCore Metal IOSurface CoreText CoreGraphics ImageIO; do
     printf '%s\n' "$linked" | grep "/$framework.framework/" >/dev/null ||
         fail "missing linked framework: $framework"
 done

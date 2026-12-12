@@ -22,6 +22,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Rewrote macOS window presentation to render Metal into a 3-slot `IOSurface` swapchain ring and
+  present completed frames onto a plain `CALayer.contents` inside `CATransaction` (removing
+  `CAMetalLayer`), eliminating scroll tearing and cadence wobble while cutting a full VBlank of
+  presentation latency compared to `CAMetalLayer` VSync. Also smoothed `CADisplayLink` work-time
+  estimates with a fast-attack / slow-decay EWMA, tracked target display-link ticks across
+  back-to-back input bursts, and deduplicated companion pointer moves without waking before
+  `scrollWheel:` / mouse button / magnify events.
 - Fixed `LoopUI View` 1:1 preview jumpiness during window resizing by deriving the canvas viewport
   from the current window size and measured chrome size instead of a one-frame-lagged rect.
 - Moved `LoopUI View` session discovery and metadata polling off the render thread onto the

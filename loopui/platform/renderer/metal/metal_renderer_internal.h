@@ -9,8 +9,8 @@
 
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
+#import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
-#import <QuartzCore/CAMetalLayer.h>
 #import <dispatch/dispatch.h>
 
 #include <atomic>
@@ -41,8 +41,6 @@
 @property(nonatomic, strong) id<MTLLibrary> Library;
 @property(nonatomic, strong) dispatch_semaphore_t FrameSemaphore;
 
-@property(nonatomic, strong) CAMetalLayer* Layer;
-@property(nonatomic, strong) id<CAMetalDrawable> Drawable;
 @property(nonatomic, strong) id<MTLTexture> Target;
 @property(nonatomic, strong) id<MTLCommandBuffer> CommandBuffer;
 @property(nonatomic, strong) id<MTLBlitCommandEncoder> UploadEncoder;
@@ -79,17 +77,29 @@ namespace Renderer
 {
     inline constexpr u32 c_maxTargets = 8;
     inline constexpr u32 c_maxFramesInFlight = 3;
+    inline constexpr u32 c_surfaceRingCount = 3;
     static_assert(c_maxFramesInFlight == 3);
+    static_assert(c_surfaceRingCount == c_maxFramesInFlight);
+
+    struct SurfaceSlot
+    {
+        void* Surface = nullptr;
+        void* Texture = nullptr;
+        u32 Width = 0;
+        u32 Height = 0;
+        u32 GpuBusy = 0;
+    };
 
     struct Target
     {
         bool InUse = false;
         void* NativeWindow = nullptr;
-        void* LayerHandle = nullptr;
         void* TextureHandle = nullptr;
+        SurfaceSlot Surfaces[c_surfaceRingCount] = {};
+        u32 NextSurfaceIndex = 0;
+        u32 ActiveSurfaceIndex = UINT32_MAX;
         u32 Width = 0;
         u32 Height = 0;
-        u32 LastBackgroundRgb = UINT32_MAX;
         bool HasCompletedFrame = false;
     };
 
@@ -115,9 +125,7 @@ namespace Renderer
         u32 FrameResourceIndex = 0;
         f32 WaitMs = 0.0f;
 
-        static constexpr u32 c_workHistoryCount = 8;
-        f32 RecentWorkMs[c_workHistoryCount] = {};
-        u32 RecentWorkIndex = 0;
+        f32 SmoothedWorkMs = 0.0f;
         u64 FrameWorkStartTick = 0;
 
         MaterialResources Material = {};

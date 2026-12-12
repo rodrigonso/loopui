@@ -3,20 +3,16 @@
 
 namespace Windowing::Internal
 {
-    enum class ResizeSyncState : u8
+    enum class ResizeSync : u8
     {
         None,
         Stale,
         Matching,
     };
 
-    // Borrowed CAMetalLayer pointer. The NSWindow's content hierarchy owns it for
-    // the lifetime of the handle.
-    void* GetMetalLayer(Handle window);
-
-    ResizeSyncState GetResizeSyncState(Size32 renderedSize);
-    bool PresentResizeDrawableOnMainTransaction(void* retainedDrawable, Size32 renderedSize);
-    bool IsDisplayPacingActive();
+    ResizeSync CheckResizeSync(Handle window, Size32 renderedSize);
+    void PresentSurface(Handle window, void* ioSurface, Size32 size, Color clearColor);
+    bool PresentResizeSurface(Handle window, void* ioSurface, Size32 size, Color clearColor);
     void WaitForDisplayPacing(f32 estimatedWorkMs);
     void NoteFrameCommitted();
 }

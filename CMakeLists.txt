@@ -526,7 +526,7 @@ if(WIN32)
     target_link_libraries(LoopUI PRIVATE LoopUIWin32)
 elseif(APPLE)
     foreach(_framework IN ITEMS
-            AppKit Foundation QuartzCore Metal CoreText CoreGraphics ImageIO)
+            AppKit Foundation QuartzCore Metal IOSurface CoreText CoreGraphics ImageIO)
         find_library(LOOPUI_${_framework}_LIBRARY "${_framework}" REQUIRED)
         list(APPEND LOOPUI_MACOS_LIBRARIES "${LOOPUI_${_framework}_LIBRARY}")
     endforeach()
