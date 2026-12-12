@@ -1022,6 +1022,17 @@ namespace UI::TextCore
         if (!family || !family[0]) return nullptr;
         if (family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
         CheckThread();
+        if (g_lastFontFamilyOut)
+        {
+            const SChar* a = g_lastFontFamilyOut;
+            const SChar* b = family;
+            while (*a == *b)
+            {
+                if (*a == 0) return g_lastFontFamilyOut;
+                a++;
+                b++;
+            }
+        }
         EnsureTextCleanup();
         for (u32 i = 0; i < g_fontFamilies.Count; ++i)
         {
