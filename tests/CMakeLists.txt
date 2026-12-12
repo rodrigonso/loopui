@@ -34,11 +34,6 @@ add_subdirectory(controls)
 loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctest-controls
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
-# Thousands of cards nested to a chosen depth, with budgets for the layout work they take.
-add_subdirectory(stress)
-loopui_add_harness_test(LoopUIStressTests COMMAND test Stress --session ctest-stress
-    PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
-
 # The app template loopui new copies, built and tested as an app named LoopUITemplateApp.
 loopui_add_app(LoopUITemplateApp
     HARNESS
@@ -52,7 +47,7 @@ loopui_add_harness_test(LoopUITemplateTests
     COMMAND test LoopUITemplateApp "${PROJECT_SOURCE_DIR}/templates/app/tests" --session ctest-template
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
-add_subdirectory(hot_reload_app)
+add_subdirectory(hot_reload)
 
 set(_sdk_hot_reload_args
     "-DLOOPUI_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
@@ -82,14 +77,14 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
         COMMAND "${CMAKE_COMMAND}"
             "-DLOOPUI_CLI=$<TARGET_FILE:LoopUICli>"
             "-DLOOPUI_APP_SOURCE=${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
-            "-DLOOPUI_HOT_APP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/hot_reload_app/src/app.cpp"
+            "-DLOOPUI_HOT_APP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/src/app.cpp"
             "-DLOOPUI_IS_WIN32=$<BOOL:${WIN32}>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_hot_reload.cmake")
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()
 
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
-set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUIStressTests LoopUITemplateTests)
+set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     list(APPEND _gpu_tests LoopUIHotReloadTests)
 endif()

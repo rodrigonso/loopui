@@ -82,4 +82,5 @@ namespace Controls
     extern const Page FeedbackPage;
     extern const Page TabsPage;
     extern const Page CollectionsPage;
+    extern const Page StressPage;
 }

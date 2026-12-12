@@ -28,6 +28,7 @@ namespace App
             &Controls::FeedbackPage,
             &Controls::TabsPage,
             &Controls::CollectionsPage,
+            &Controls::StressPage,
         };
         constexpr u32 c_pageCount = sizeof(c_pages) / sizeof(c_pages[0]);
 

@@ -10,6 +10,7 @@ loopui_add_app(Controls
         src/feedback_page.cpp
         src/tabs_page.cpp
         src/collections_page.cpp
+        src/stress_page.cpp
     WINDOWS_ICON
         src/app.ico
     MACOS_ICON

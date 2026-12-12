@@ -49,7 +49,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 ## Tests & SDK
 
 - **Regression tests** live in `.test` files beside the app's `CMakeLists.txt`
-  (`tests/controls/tests`, `tests/stress/tests`, `templates/app/tests`). Run with
+  (`tests/controls/tests`, `templates/app/tests`). Run with
   `loopui test Controls [--only TEXT]` (runs each test in a fresh app and data directory in session
   `test`; apps must quit cleanly). Stop other sessions of the same app on Windows first.
 - **Platform-neutral shortcuts:** In `.test` files, use `key --action <id>` (e.g.

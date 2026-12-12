@@ -83,7 +83,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./tools/build.ps1 -Architecture x64 -Configuration Debug -HotReload -Test `
-            -TestFilter '^(LoopUIHotReloadTests|LoopUIControlsTests|LoopUIUnitTests|LoopUITemplateTests|LoopUIStressTests)$'
+            -TestFilter '^(LoopUIHotReloadTests|LoopUIControlsTests|LoopUIUnitTests|LoopUITemplateTests)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
 
@@ -109,5 +109,5 @@ jobs:
       - name: Build, test, and verify (HotReload)
         run: |
           ./tools/build.sh Debug --hot-reload --test \
-            --test-filter '^(LoopUIHotReloadTests|LoopUIControlsTests|LoopUIUnitTests|LoopUITemplateTests|LoopUIStressTests)$'
+            --test-filter '^(LoopUIHotReloadTests|LoopUIControlsTests|LoopUIUnitTests|LoopUITemplateTests)$'
           ./tools/ci/verify-build.sh Debug

@@ -1,6 +1,7 @@
 #include "loopui/loopui.h"
+#include "controls.h"
 
-namespace App
+namespace Controls
 {
     namespace
     {
@@ -11,6 +12,7 @@ namespace App
 
         struct State
         {
+            SArena* PermanentArena = nullptr;
             u32 Cards = 10;
             u32 Depth = 2;
             u32 Lists = 0;
@@ -27,48 +29,60 @@ namespace App
 
         State* g = nullptr;
 
-        SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
-
-        SString Format(const SChar* format, u32 value)
+        void EnsureLists()
         {
-            SChar text[64];
-            SStr_Format(text, format, value);
-            return Label(text);
+            if (g->ListRows) return;
+            g->List = UI::ListView::MakeState();
+            g->Table = UI::TableView::MakeState();
+            g->Tree = UI::TreeView::MakeState();
+            g->ListRows = SArena_PushArray<UI::ListView::RowInfo>(g->PermanentArena, c_maxRows);
+            g->TableIDs = SArena_PushArrayRaw<u64>(g->PermanentArena, c_maxRows);
+            g->Nodes = SArena_PushArray<UI::TreeView::Node>(g->PermanentArena, c_maxRows);
+            for (u32 i = 0; i < c_maxRows; i++)
+            {
+                g->ListRows[i] = { .Key = (u64)i + 1, .Height = i % 5 == 0 ? 48.0f : 32.0f };
+                g->TableIDs[i] = (u64)i + 1;
+                g->Nodes[i] = { (u64)i + 1, i % 10 == 0 ? 0 : (u64)(i / 10 * 10) + 1, i % 10 == 0 };
+            }
+            const SChar* headers[] = { S("Name"), S("Size"), S("Kind") };
+            for (u32 c = 0; c < 3; c++) g->Columns[c].Header = headers[c];
+            UI::TreeView::ExpandAll(g->Tree);
         }
 
         void Choice(const SChar* prefix, u32 value, u32* current)
         {
             UI::ButtonOptions options = UI::ButtonOptions{}.Small();
             if (value == *current) options.Primary();
-            if (UI::Button(UI::KeyedID(prefix, value), Format(S("%u"), value), options).Activated()) *current = value;
+            if (UI::Button(UI::KeyedID(prefix, value), FormatCount(S("%u"), value), options).Activated()) *current = value;
         }
 
         void Toolbar()
         {
-            UI::BeginContainer(S("toolbar"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
+            UI::BeginContainer(S("stress_toolbar"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
             {
                 UI::Text(S("cards_label"), Label(S("Cards")));
                 for (u32 count : c_cardCounts) Choice(S("cards"), count, &g->Cards);
-                UI::Text(S("depth_label"), Label(S("Depth")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
+                UI::Text(S("depth_label"), Label(S("Depth")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::M))));
                 for (u32 depth : c_depths) Choice(S("depth"), depth, &g->Depth);
-                UI::Text(S("lists_label"), Label(S("Lists")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
+                UI::Text(S("lists_label"), Label(S("Lists")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::M))));
                 Choice(S("lists"), 0, &g->Lists);
                 Choice(S("lists"), 1, &g->Lists);
                 for (u32 rows : c_rowCounts) Choice(S("rows"), rows, &g->Rows);
-                UI::Text(S("kind_label"), Label(S("Kind")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
+                UI::Text(S("kind_label"), Label(S("Kind")), UI::TextOptions{}.Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::M))));
                 for (u32 kind = 0; kind <= 5; kind++) Choice(S("kind"), kind, &g->Kind);
-                UI::Text(S("elements"), Format(S("%u elements"), UI::GetElementPoolCount()),
-                    UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)).Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::L))));
+                UI::Text(S("elements"), FormatCount(S("%u elements"), UI::GetElementPoolCount()),
+                    SecondaryText().Margin(UI::Margin(0, 0, 0, UI::Sp(UI::Theme::Spacing::M))));
             }
             UI::EndContainer();
         }
 
         void Field(u32 index, u32 depth)
         {
-            UI::BeginContainer(UI::KeyedID(S("field"), index), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::XS)));
+            UI::BeginContainer(UI::KeyedID(S("field"), index),
+                UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::XS)));
             UI::Icon(S("icon"), UI::IconId::Folder);
-            UI::Text(S("name"), Format(S("Field %u"), index), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
-            UI::Text(S("value"), Format(S("%u items"), index * 7 + depth));
+            UI::Text(S("name"), FormatCount(S("Field %u"), index), SecondaryText());
+            UI::Text(S("value"), FormatCount(S("%u items"), index * 7 + depth));
             UI::EndContainer();
         }
 
@@ -94,20 +108,22 @@ namespace App
 
         void Card(u32 index)
         {
-            UI::BeginContainer(UI::KeyedID(S("card"), index), UI::ElementOptions{}
-                                                                  .Width(UI::SizeFill())
-                                                                  .Column()
-                                                                  .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                                  .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M)))
-                                                                  .Border(UI::Border(1))
-                                                                  .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
-                                                                  .BorderRadius(UI::BorderRadius(8))
-                                                                  .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface)));
+            UI::BeginContainer(UI::KeyedID(S("card"), index),
+                UI::ElementOptions{}
+                    .Width(UI::SizeFill())
+                    .Column()
+                    .Gap(UI::Sp(UI::Theme::Spacing::S))
+                    .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M)))
+                    .Border(UI::Border(1))
+                    .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
+                    .BorderRadius(UI::BorderRadius(8))
+                    .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface)));
             {
-                UI::BeginContainer(S("header"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
+                UI::BeginContainer(S("header"),
+                    UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
                 {
                     UI::Icon(S("icon"), UI::IconId::Mail);
-                    UI::Text(S("title"), Format(S("Card %u"), index), UI::TextOptions{}.Bold());
+                    UI::Text(S("title"), FormatCount(S("Card %u"), index), UI::TextOptions{}.Bold());
                     UI::Badge(S("state"), Label(index % 3 ? S("Open") : S("Closed")), index % 3 ? UI::BadgeOptions{}.Accent() : UI::BadgeOptions{});
                     UI::BeginContainer(S("spacer"), UI::ElementOptions{}.Width(UI::SizeFill()));
                     UI::EndContainer();
@@ -136,7 +152,8 @@ namespace App
             constexpr u32 c_count = 30000;
             SArena* frame = UI::GetArena();
             const SString text = SString_Literal(frame, S("Label"));
-            UI::BeginContainer(S("elements"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(400)).Row().FlexWrap().Overflow(UI::Overflow::Hidden));
+            UI::BeginContainer(S("stress_elements"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(400)).Row().FlexWrap().Overflow(UI::Overflow::Hidden));
             for (u32 i = 0; i < c_count; i++)
             {
                 const SChar* id = UI::KeyedID(S("e"), i);
@@ -154,7 +171,9 @@ namespace App
 
         void Lists()
         {
-            UI::BeginContainer(S("lists"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
+            EnsureLists();
+            UI::BeginContainer(S("stress_lists"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(480))).Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 UI::ListView::Params list = {};
                 list.Rows = { g->ListRows, (i64)g->Rows };
@@ -164,7 +183,7 @@ namespace App
                 {
                     const i64 row = UI::ListView::BuildRowIndex(g->List, i);
                     UI::ListView::BeginRow(g->List, row);
-                    UI::Text(S("label"), Format(S("Item %u"), (u32)row));
+                    UI::Text(S("label"), FormatCount(S("Item %u"), (u32)row));
                     UI::ListView::EndRow(g->List);
                 }
                 UI::ListView::End(g->List);
@@ -183,7 +202,7 @@ namespace App
                     for (u32 c = 0; c < 3; c++)
                     {
                         UI::TableView::BeginCell(g->Table);
-                        UI::Text(S("cell"), Format(c == 0 ? S("Row %u") : c == 1 ? S("%u KB") : S("Kind %u"), (u32)(row * (c + 1))));
+                        UI::Text(S("cell"), FormatCount(c == 0 ? S("Row %u") : c == 1 ? S("%u KB") : S("Kind %u"), (u32)(row * (c + 1))));
                         UI::TableView::EndCell(g->Table);
                     }
                     UI::TableView::EndRow(g->Table);
@@ -199,56 +218,21 @@ namespace App
                 for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); row++)
                 {
                     UI::TreeView::BeginRow(g->Tree);
-                    UI::Text(S("label"), Format(S("Node %u"), (u32)UI::TreeView::Row(g->Tree, row).NodeID));
+                    UI::Text(S("label"), FormatCount(S("Node %u"), (u32)UI::TreeView::Row(g->Tree, row).NodeID));
                     UI::TreeView::EndRow(g->Tree);
                 }
                 UI::TreeView::End(g->Tree);
             }
             UI::EndContainer();
         }
-    }
 
-    void Configure(Host::Config& config) { config.AppName = S("Stress"); }
-
-    void Initialize(SArena* permanentArena, SArena*, const SChar*)
-    {
-        g = SArena_Push<State>(permanentArena);
-        g->List = UI::ListView::MakeState();
-        g->Table = UI::TableView::MakeState();
-        g->Tree = UI::TreeView::MakeState();
-        g->ListRows = SArena_PushArray<UI::ListView::RowInfo>(permanentArena, c_maxRows);
-        g->TableIDs = SArena_PushArrayRaw<u64>(permanentArena, c_maxRows);
-        g->Nodes = SArena_PushArray<UI::TreeView::Node>(permanentArena, c_maxRows);
-        for (u32 i = 0; i < c_maxRows; i++)
+        void Initialize(SArena* permanentArena)
         {
-            g->ListRows[i] = { .Key = (u64)i + 1, .Height = i % 5 == 0 ? 48.0f : 32.0f };
-            g->TableIDs[i] = (u64)i + 1;
-            g->Nodes[i] = { (u64)i + 1, i % 10 == 0 ? 0 : (u64)(i / 10 * 10) + 1, i % 10 == 0 };
+            g = SArena_Push<State>(permanentArena);
+            g->PermanentArena = permanentArena;
         }
-        const SChar* headers[] = { S("Name"), S("Size"), S("Kind") };
-        for (u32 c = 0; c < 3; c++) g->Columns[c].Header = headers[c];
-        UI::TreeView::ExpandAll(g->Tree);
-    }
 
-    void Begin() {}
-
-    void Build()
-    {
-        UI::BeginAppBar(S("app_bar"));
-        {
-            UI::Text(S("title"), Label(S("Layout stress")));
-            UI::AppBarPlatformControls();
-        }
-        UI::EndAppBar();
-
-        const u16 gutter = UI::Sp(UI::Theme::Spacing::XL);
-        UI::BeginContainer(S("page"), UI::ElementOptions{}
-                                          .Width(UI::SizeFill())
-                                          .Height(UI::SizeFill())
-                                          .Column()
-                                          .Gap(gutter)
-                                          .Padding(UI::Padding((u16)(UI::AppBarHeight() + gutter), gutter, gutter, gutter))
-                                          .Overflow(UI::Overflow::Auto));
+        void Build()
         {
             Toolbar();
             if (g->Kind) Elements();
@@ -260,15 +244,16 @@ namespace App
                 UI::EndContainer();
             }
         }
-        UI::EndContainer();
+
+        void BuildLayers() {}
+
+        void Shutdown()
+        {
+            if (g->List) UI::ListView::ReleaseState(g->List);
+            if (g->Table) UI::TableView::ReleaseState(g->Table);
+            if (g->Tree) UI::TreeView::ReleaseState(g->Tree);
+        }
     }
 
-    void End() {}
-
-    void Shutdown()
-    {
-        UI::ListView::ReleaseState(g->List);
-        UI::TableView::ReleaseState(g->Table);
-        UI::TreeView::ReleaseState(g->Tree);
-    }
+    const Page StressPage = { S("Stress"), Initialize, Build, BuildLayers, Shutdown };
 }
