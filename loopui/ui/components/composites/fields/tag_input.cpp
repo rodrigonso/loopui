@@ -138,7 +138,10 @@ namespace UI::TagInput
         void RenderTagFrame(Element* element)
         {
             DefaultRenderForeground(element);
-            UI::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, element->DataAs<Result>().FieldFocusT);
+            if (!element->Behavior.SuppressKeyboardFocusRing)
+            {
+                UI::DrawFocusRing(element->Geometry.BorderRect, element->Style.BorderRadius, element->DataAs<Result>().FieldFocusT);
+            }
         }
 
         i32 BuildChips(const State* state, ComponentSize size, bool disabled)
@@ -275,7 +278,7 @@ namespace UI::TagInput
 
         const u16 fieldInset = metrics.Insets.Left > padV ? (u16)(metrics.Insets.Left - padV) : (u16)0;
 
-        ElementOptions defaults = Chrome::FieldFrame(size, FieldStyle::Outlined, options._Status)
+        ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status)
                                       .Width(SizeFill())
                                       .MinWidth(SizePixels(Sp(c_minWidthDesign)))
                                       .Height(SizeFit())
@@ -298,10 +301,7 @@ namespace UI::TagInput
         const i32 removeIndex = BuildChips(state, size, disabled);
         Element& field = TextInput::Begin(S("__tag_input_field"), state->Field, FieldOptions(options, state->Count > 0, fontSize, fieldInset, disabled));
         const TextInput::Result fieldResult = TextInput::End(state->Field);
-        if (!options.Style.BorderColor && options._Status == ValidationState::None && !disabled && field.State.IsKeyboardActive())
-        {
-            frame.Style.BorderColor = UI::Internal::FocusedBorderColor();
-        }
+        UI::Internal::ApplyFocusedBorder(frame, field.State.IsKeyboardActive());
         const f32 fieldFocusT = field.State.SampleFocusT();
 
         const ElementResult base = EndContainer();

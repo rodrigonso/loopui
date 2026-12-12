@@ -480,7 +480,7 @@ namespace UI::TextEditor
             lineHeightOverride = max(1.0f, ceilf(resolvedLineHeight.Resolve(naturalLineHeight, (f32)font.Size)));
         }
 
-        ElementOptions defaults = Chrome::FieldFrame(specSize, FieldStyle::Outlined, options._Status)
+        ElementOptions defaults = Chrome::FieldFrame(specSize, options._Style, options._Status)
                                       .Width(SizeFill())
                                       .Height(SizeFill())
                                       .Row()
@@ -592,10 +592,7 @@ namespace UI::TextEditor
         view.ViewportHeight = state->ViewportHeight;
         view.SelectLineOnTripleClick = true;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, contentResult, view);
-        if (!options.Style.BorderColor && options._Status == ValidationState::None && !options.Behavior.Disabled.Or(false) && state->Session.WasKeyboardActive)
-        {
-            outer.Style.BorderColor = UI::Internal::FocusedBorderColor();
-        }
+        UI::Internal::ApplyFocusedBorder(outer, state->Session.WasKeyboardActive);
         const bool changed = outcome.Changed;
 
         if (changed) layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);

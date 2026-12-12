@@ -243,6 +243,11 @@ O main(P p)
         // reaches 0 exactly where the quad does.
         float gauss = exp(-0.5 * (d * d) / (sigma * sigma));
         float alpha = (d <= 0.0) ? 1.0 : saturate((gauss - LoopUIShadowEdgeCutoff) / (1.0 - LoopUIShadowEdgeCutoff));
+        if ((p.flags & LoopUIDrawFlagShadowCutout) != 0)
+        {
+            float casterDist = sdRoundedBox(p.pos.xy - p.extra.xy, p.extra.zw, p.radii);
+            alpha *= smoothstep(-0.5, 0.5, casterDist);
+        }
         // p.color arrives premultiplied (PackPremulColor), so modulating by the
         // Gaussian coverage is the whole operation. Multiplying by p.color.a
         // again darkened the RGB of any non-black shadow toward black.

@@ -48,6 +48,7 @@ namespace Gallery
             UI::TextInput::State* Comment = nullptr;
             UI::TextEditor::State* Document = nullptr;
             UI::TextEditor::State* Log = nullptr;
+            UI::TextEditor::State* BareDocument = nullptr;
         };
 
         State* g = nullptr;
@@ -148,7 +149,7 @@ namespace Gallery
         void TextAreas()
         {
             BeginSection(S("text_areas"), S("Multiline text"));
-            UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start));
+            UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 UI::TextInput::Build(S("comment"), g->Comment,
                     UI::TextInput::Options{}.Multiline().MinLines(3).MaxLines(6).Placeholder(S("A comment that grows with its text")).Width(UI::SizePixels(UI::Sp(240))));
@@ -157,6 +158,8 @@ namespace Gallery
                 UI::TextEditor::Build(S("log"), g->Log,
                     UI::TextEditor::Options{}.ReadOnly().ScrollPastEnd(false).WrapText(false).FontFamily(UI::Theme::MonoFontFamily())
                         .Width(UI::SizePixels(UI::Sp(320))).Height(UI::SizePixels(UI::Sp(160))));
+                UI::TextEditor::Build(S("bare_editor"), g->BareDocument,
+                    UI::TextEditor::Options{}.Bare().Placeholder(S("Bare text editor")).Width(UI::SizePixels(UI::Sp(280))).Height(UI::SizePixels(UI::Sp(160))));
             }
             UI::EndContainer();
             EndSection();
@@ -298,10 +301,13 @@ namespace Gallery
             g->Comment = UI::TextInput::MakeState(512);
             g->Document = UI::TextEditor::MakeState(4096);
             g->Log = UI::TextEditor::MakeState(4096);
+            g->BareDocument = UI::TextEditor::MakeState(1024);
             const SChar* document = S("# Notes\n\nA text editor for documents: Enter inserts a newline, Tab indents,\nand long lines wrap to the editor's width.\n\n- Line numbers run down the left.\n- Undo and redo with Ctrl+Z and Ctrl+Y.\n");
             UI::TextEditor::SetText(g->Document, document, (u32)SStr_Length(document));
             const SChar* log = S("12:00:01 INFO  App started\n12:00:01 INFO  Loaded 3 notebooks\n12:00:02 WARN  Sync is paused while offline\n12:00:05 INFO  Saved note 'Groceries'\n12:00:09 INFO  Reconnected; sync resumed\n12:00:10 INFO  Pulled 2 changes\n12:00:14 ERROR Could not reach the attachment server, retrying in 30 s\n12:00:44 INFO  Attachment upload finished\n");
             UI::TextEditor::SetText(g->Log, log, (u32)SStr_Length(log));
+            const SChar* bareDoc = S("Bare editor without chrome, border, or shadow.\nUseful for embedded notes and canvas editors.");
+            UI::TextEditor::SetText(g->BareDocument, bareDoc, (u32)SStr_Length(bareDoc));
         }
 
         void Build()
@@ -329,6 +335,7 @@ namespace Gallery
             UI::TextInput::ReleaseState(g->Comment);
             UI::TextEditor::ReleaseState(g->Document);
             UI::TextEditor::ReleaseState(g->Log);
+            UI::TextEditor::ReleaseState(g->BareDocument);
             Image::Release(&g->DroppedImage);
         }
     }

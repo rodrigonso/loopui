@@ -146,7 +146,12 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
         // the shadow on a step instead of a fade. Rescaling the remainder over [cutoff, 1]
         // reaches 0 exactly where the quad does.
         const float gauss = exp(-0.5 * (distance * distance) / (sigma * sigma));
-        const float alpha = distance <= 0.0 ? 1.0 : saturate((gauss - LoopUIShadowEdgeCutoff) / (1.0 - LoopUIShadowEdgeCutoff));
+        float alpha = distance <= 0.0 ? 1.0 : saturate((gauss - LoopUIShadowEdgeCutoff) / (1.0 - LoopUIShadowEdgeCutoff));
+        if ((input.Flags & LoopUIDrawFlagShadowCutout) != 0)
+        {
+            const float casterDistance = LoopUIRoundedBoxDistance(input.Position.xy - input.Extra.xy, input.Extra.zw, input.CornerRadii);
+            alpha *= smoothstep(-0.5, 0.5, casterDistance);
+        }
         return input.Color * alpha;
     }
 

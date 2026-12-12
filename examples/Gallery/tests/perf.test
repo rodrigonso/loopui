@@ -18,7 +18,7 @@ perf memory.committedChange == 0
 test "opening a page" --reduced-motion
 perf --reset
 click --name Inputs --wait
-perf elements.created <= 120
+perf elements.created <= 125
 perf text.shaped <= 70
 perf --reset
 wait --frames 10

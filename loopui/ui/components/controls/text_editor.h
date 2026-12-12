@@ -16,6 +16,7 @@ namespace UI::TextEditor
         u32 _GutterMinDigits = 1;
         Opt<u16> _GutterLeftPad = {};
         Opt<u16> _GutterRightPad = {};
+        FieldStyle _Style = FieldStyle::Outlined;
         ValidationState _Status = ValidationState::None;
         u8 _AutoFocus : 1 = false;
         u8 _WrapText : 1 = true;
@@ -24,6 +25,11 @@ namespace UI::TextEditor
         u8 _RowSnap : 1 = false;
         u8 _ScrollPastEnd : 1 = true;
 
+        Options& Bare(bool v = true)
+        {
+            _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
+            return *this;
+        }
         Options& Placeholder(const SChar* p)
         {
             _Placeholder = p;
