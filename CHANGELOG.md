@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-12
+
 ### Added
 
 - Added opt-in `AnchorScroll` to `UI::ListView::Params` and `UI::ListView::ScrollPixels(state)` so
