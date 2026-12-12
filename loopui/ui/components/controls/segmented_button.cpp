@@ -75,7 +75,7 @@ namespace UI
                                                .Padding(Padding(trackInset))
                                                .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken))
                                                .Border(ControlBorder())
-                                               .BorderColor(Chrome::EdgeColor(Chrome::Edge::Quiet))
+                                               .BorderColor(Chrome::EdgeColor(Chrome::Edge::Control))
                                                .BorderRadius(BorderRadius(cr));
 
             if (!options.Layout.Height.Set)

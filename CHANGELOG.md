@@ -10,6 +10,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- Restored default `ComponentSize` control heights (`Small` 24, `Medium` 28, `Large` 32 design px;
+  padding `8×2`, `10×4`, `14×6`) to match the 13 px desktop typography scale.
+- Unified Dark and Light control surfaces and resting borders: `FieldSurface()` now uses
+  `ColorToken::Surface` in both themes, Dark `SurfaceSunken` (`#131318`) and `SurfaceControl`
+  (`#222229`) share the same neutral graphite hue, Light `ControlThumb` uses crisp `#ffffff` with
+  a bordered/elevated `UI::Slider` thumb, and secondary buttons and `UI::SegmentedButton` tracks
+  use `Edge::Control` borders to match adjacent fields and pickers.
+
 ### Fixed
 
 - Embed `LoopUI.metallib` into the macOS `LoopUI` library as a fallback when `NSBundle` does not contain it, fixing `loopui view` crashing on macOS.
