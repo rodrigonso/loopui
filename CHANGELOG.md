@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-11
+
 ### Changed
 
 - Restored default `ComponentSize` control heights (`Small` 24, `Medium` 28, `Large` 32 design px;
@@ -19,10 +21,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   (`#222229`) share the same neutral graphite hue, Light `ControlThumb` uses crisp `#ffffff` with
   a bordered/elevated `UI::Slider` thumb, and secondary buttons and `UI::SegmentedButton` tracks
   use `Edge::Control` borders to match adjacent fields and pickers.
+- Avoided multi-pass overflow layout in `layout.cpp` and removed hot-path `thread_local` lookups in
+  `SCurrentThreadId()` and `Perf::Internal`.
 
 ### Fixed
 
-- Embed `LoopUI.metallib` into the macOS `LoopUI` library as a fallback when `NSBundle` does not contain it, fixing `loopui view` crashing on macOS.
+- Embedded `LoopUI.metallib` into the macOS `LoopUI` library as a fallback when `NSBundle` does not
+  contain it, fixing `loopui view` crashing on macOS.
 
 ## [0.6.2] - 2026-12-11
 
