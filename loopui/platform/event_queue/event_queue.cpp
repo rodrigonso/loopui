@@ -43,7 +43,7 @@ namespace EventQueue
             return true;
         }
 
-        bool Enqueue(Queue* queue, const Event& event)
+        bool Enqueue(Queue* queue, const Event& event, bool wake = true)
         {
             Event stamped = event;
             stamped.Input.TimestampUs = Now(queue);
@@ -67,13 +67,13 @@ namespace EventQueue
             }
             SLockRelease(&queue->Lock);
 
-            if (posted && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
+            if (posted && wake && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
             return posted;
         }
 
-        bool Produce(Queue* queue, const Event& event)
+        bool Produce(Queue* queue, const Event& event, bool wake = true)
         {
-            if (Enqueue(queue, event)) return true;
+            if (Enqueue(queue, event, wake)) return true;
             Input::Internal::Drop::Release(event.Input.DropPayload);
             S_FAIL_IF(event.IsCall,
                 S("65536 events are waiting for the context's thread, which has stopped running frames. Work handed back from "
@@ -87,7 +87,7 @@ namespace EventQueue
             return false;
         }
 
-        bool ProduceInput(Queue* queue, const Input::Event& input) { return Produce(queue, { .Input = input }); }
+        bool ProduceInput(Queue* queue, const Input::Event& input, bool wake = true) { return Produce(queue, { .Input = input }, wake); }
 
         u64 DefaultClock(void*) { return Time::GetTickCountUs(); }
     }
@@ -190,9 +190,9 @@ namespace EventQueue
         return match;
     }
 
-    void PostPointerMove(Queue* queue, i32 x, i32 y)
+    void PostPointerMove(Queue* queue, i32 x, i32 y, bool wake)
     {
-        ProduceInput(queue, { .Kind = Input::EventKind::MouseMove, .Position = { x, y } });
+        ProduceInput(queue, { .Kind = Input::EventKind::MouseMove, .Position = { x, y } }, wake);
     }
 
     void PostPointerButton(Queue* queue, Input::PointerButton button, bool isDown, u16 modifiers)

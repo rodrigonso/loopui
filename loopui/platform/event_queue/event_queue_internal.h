@@ -40,7 +40,7 @@ namespace EventQueue
 
     // Any thread. Past that limit, input is dropped with a warning in the log, and a Call fails:
     // work handed back from another thread can't be dropped.
-    void PostPointerMove(Queue* queue, i32 x, i32 y);
+    void PostPointerMove(Queue* queue, i32 x, i32 y, bool wake = true);
     void PostPointerButton(Queue* queue, Input::PointerButton button, bool isDown, u16 modifiers);
     void PostScroll(Queue* queue, const Input::ScrollDelta& delta, u16 modifiers);
     void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers);

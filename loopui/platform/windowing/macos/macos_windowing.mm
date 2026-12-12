@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 
 #import <AppKit/AppKit.h>
-#import <QuartzCore/CAMetalLayer.h>
+#import <IOSurface/IOSurface.h>
 #import <QuartzCore/QuartzCore.h>
 
 #include <pthread.h>
@@ -13,7 +13,7 @@
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
-@class LoopUIMetalView;
+@class LoopUIContentView;
 
 namespace
 {
@@ -33,8 +33,8 @@ namespace
         void* RenderThreadUser = nullptr;
         EventQueue::Queue* Events = nullptr;
         void* MainWindow = nullptr;
-        void* MetalView = nullptr;
-        void* MetalLayer = nullptr;
+        void* ContentView = nullptr;
+        void* ContentLayer = nullptr;
         Size32 ClientSize = {};
         f32 ScaleFactor = 1.0f;
         Windowing::AppBarMetrics AppBarMetrics = {};
@@ -44,9 +44,10 @@ namespace
         bool RenderThreadActive = false;
         bool InLiveResize = false;
         bool WaitingForResize = false;
-        void* PendingResizeDrawable = nullptr;
+        void* PendingResizeSurface = nullptr;
+        Color PendingResizeClearColor = {};
         void* ResizeReadySemaphore = nullptr;
-        void* ResizePresentedSemaphore = nullptr;
+        u32 LastBackgroundRgb = UINT32_MAX;
         SLock MetricsLock = {};
         RegionRegistry DragAreas = {};
         u32 CurrentCursor = (u32)Windowing::Cursor::Arrow;
@@ -58,6 +59,8 @@ namespace
         u32 WindowVisible = 1;
         u32 ResizeBypass = 0;
         u32 DisplayLinkStop = 0;
+        Point32 LastPointerPosition = {};
+        bool HasLastPointerPosition = false;
         Input::Internal::Drop::Feedback DropFeedback = {};
     };
 
@@ -69,6 +72,7 @@ namespace
         bool Active = false;
         u64 TickSeq = 0;
         u64 LastPacedTickSeq = 0;
+        u64 TargetTickSeq = 0;
         f64 TargetTimestamp = 0.0;
         f64 Duration = 1.0 / 60.0;
     };
@@ -108,12 +112,13 @@ namespace
     void DestroyWindowOnMain();
     void ApplyAppearanceOnMain();
     NSWindow* MainWindow();
-    LoopUIMetalView* MetalView();
+    LoopUIContentView* ContentView();
     NSCursor* CursorForKind(Windowing::Cursor cursor);
     f32 BackingScaleForView(NSView* view);
     Point32 BackingPointForEvent(NSView* view, NSEvent* event);
     bool PushText(NSString* text);
-    void PushMouseMove(NSView* view, NSEvent* event);
+    void InvalidateLastPointerPosition();
+    void PushMouseMove(NSView* view, NSEvent* event, bool wake = true);
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event);
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber);
     bool IsRegisteredDragPoint(Point32 point);
@@ -134,7 +139,7 @@ namespace
     }
 }
 
-@interface LoopUIMetalView : NSView <NSTextInputClient>
+@interface LoopUIContentView : NSView <NSTextInputClient>
 - (void)resetInputState;
 @end
 
@@ -152,7 +157,7 @@ namespace
 }
 @end
 
-@implementation LoopUIMetalView
+@implementation LoopUIContentView
 {
     NSTrackingArea* _trackingArea;
     BOOL _dragInside;
@@ -175,9 +180,8 @@ namespace
 
 - (CALayer*)makeBackingLayer
 {
-    CAMetalLayer* layer = [CAMetalLayer layer];
+    CALayer* layer = [CALayer layer];
     layer.opaque = YES;
-    layer.framebufferOnly = YES;
     layer.contentsGravity = kCAGravityTopLeft;
     layer.actions = @{
         @"bounds": [NSNull null],
@@ -265,8 +269,8 @@ namespace
     (void)event;
     if (([NSEvent pressedMouseButtons] & 7u) == 0)
     {
+        InvalidateLastPointerPosition();
         EventQueue::PostPointerMove(Events(), -32768, -32768);
-        RequestFrame();
     }
 }
 
@@ -300,26 +304,26 @@ namespace
     }
 
     [self.window makeFirstResponder:self];
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     PushMouseButton(Input::PointerButton::Left, true, event);
 }
 
 - (void)mouseUp:(NSEvent*)event
 {
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     PushMouseButton(Input::PointerButton::Left, false, event);
 }
 
 - (void)rightMouseDown:(NSEvent*)event
 {
     [self.window makeFirstResponder:self];
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     PushMouseButton(Input::PointerButton::Right, true, event);
 }
 
 - (void)rightMouseUp:(NSEvent*)event
 {
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     PushMouseButton(Input::PointerButton::Right, false, event);
 }
 
@@ -329,7 +333,7 @@ namespace
     if (button == Input::PointerButton::None) return;
 
     [self.window makeFirstResponder:self];
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     PushMouseButton(button, true, event);
 }
 
@@ -338,13 +342,13 @@ namespace
     Input::PointerButton button = PointerButtonFromOtherButtonNumber(event.buttonNumber);
     if (button == Input::PointerButton::None) return;
 
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     PushMouseButton(button, false, event);
 }
 
 - (void)scrollWheel:(NSEvent*)event
 {
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     bool precise = event.hasPreciseScrollingDeltas;
     f64 deltaX = precise ? event.scrollingDeltaX : event.deltaX;
     f64 deltaY = precise ? event.scrollingDeltaY : event.deltaY;
@@ -356,7 +360,7 @@ namespace
 
 - (void)magnifyWithEvent:(NSEvent*)event
 {
-    PushMouseMove(self, event);
+    PushMouseMove(self, event, false);
     Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase);
     Input::MagnifyDelta delta = { (f32)event.magnification, phase };
     u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
@@ -445,6 +449,7 @@ namespace
 - (void)resetInputState
 {
     for (Input::Key& key : _pressedKeys) key = {};
+    InvalidateLastPointerPosition();
 }
 
 - (void)flagsChanged:(NSEvent*)event
@@ -636,7 +641,7 @@ namespace
 - (void)windowDidBecomeKey:(NSNotification*)notification
 {
     NSWindow* window = (NSWindow*)notification.object;
-    LoopUIMetalView* view = MetalView();
+    LoopUIContentView* view = ContentView();
     if (window && view)
     {
         [window makeFirstResponder:view];
@@ -654,7 +659,7 @@ namespace
 - (void)windowDidResignKey:(NSNotification*)notification
 {
     (void)notification;
-    LoopUIMetalView* view = MetalView();
+    LoopUIContentView* view = ContentView();
     [view resetInputState];
     EventQueue::PostInputReset(Events());
 }
@@ -685,7 +690,7 @@ namespace
 
     NSWindow* MainWindow() { return (__bridge NSWindow*)g_state->MainWindow; }
 
-    LoopUIMetalView* MetalView() { return (__bridge LoopUIMetalView*)g_state->MetalView; }
+    LoopUIContentView* ContentView() { return (__bridge LoopUIContentView*)g_state->ContentView; }
 
     void RequestFrame() { EventQueue::Wake(Events()); }
 
@@ -838,12 +843,29 @@ namespace
         if (ready) dispatch_semaphore_signal(ready);
     }
 
+    void ApplyLayerBackgroundColorOnMain(CALayer* layer, Color clearColor, bool update)
+    {
+        if (!update || !layer) return;
+        CGColorRef background =
+            CGColorCreateSRGB((CGFloat)clearColor.R / 255.0, (CGFloat)clearColor.G / 255.0, (CGFloat)clearColor.B / 255.0, 1.0);
+        if (background)
+        {
+            layer.backgroundColor = background;
+            CGColorRelease(background);
+        }
+    }
+
+    bool TrackBackgroundColorChange(Color clearColor)
+    {
+        const u32 rgb = ((u32)clearColor.R << 16) | ((u32)clearColor.G << 8) | (u32)clearColor.B;
+        return SAtomicExchange(&g_state->LastBackgroundRgb, rgb) != rgb;
+    }
+
     void WaitForResizeFrame(u32 targetGeneration)
     {
         dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
-        dispatch_semaphore_t presented = (__bridge dispatch_semaphore_t)g_state->ResizePresentedSemaphore;
-        CAMetalLayer* layer = (__bridge CAMetalLayer*)g_state->MetalLayer;
-        if (!ready || !presented || !layer) return;
+        CALayer* layer = (__bridge CALayer*)g_state->ContentLayer;
+        if (!ready || !layer) return;
 
         while (dispatch_semaphore_wait(ready, DISPATCH_TIME_NOW) == 0) {}
 
@@ -862,20 +884,22 @@ namespace
         const long timedOut = dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, (i64)c_resizeSyncTimeoutMs * NSEC_PER_MSEC));
 
         SLockAcquire(&g_state->MetricsLock);
-        void* drawableHandle = g_state->PendingResizeDrawable;
-        g_state->PendingResizeDrawable = nullptr;
+        IOSurfaceRef surface = (IOSurfaceRef)g_state->PendingResizeSurface;
+        const Color clearColor = g_state->PendingResizeClearColor;
+        g_state->PendingResizeSurface = nullptr;
         g_state->WaitingForResize = false;
         SyncResizeBypassLocked();
         SLockRelease(&g_state->MetricsLock);
 
-        if (drawableHandle)
+        if (surface)
         {
             if (timedOut != 0) dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
-            id<CAMetalDrawable> drawable = (__bridge_transfer id<CAMetalDrawable>)drawableHandle;
-            layer.presentsWithTransaction = YES;
-            [drawable present];
-            layer.presentsWithTransaction = NO;
-            dispatch_semaphore_signal(presented);
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            ApplyLayerBackgroundColorOnMain(layer, clearColor, TrackBackgroundColorChange(clearColor));
+            layer.contents = (__bridge id)surface;
+            [CATransaction commit];
+            CFRelease(surface);
         }
     }
 
@@ -889,7 +913,7 @@ namespace
     void UpdateWindowMetrics(NSWindow* window, bool syncPresentation)
     {
         if (!window) return;
-        LoopUIMetalView* view = MetalView();
+        LoopUIContentView* view = ContentView();
         if (!view) return;
 
         NSSize pointSize = view.bounds.size;
@@ -899,7 +923,7 @@ namespace
             (u32)std::max(1.0, round(pointSize.height * scale)),
         };
 
-        CAMetalLayer* layer = (CAMetalLayer*)view.layer;
+        CALayer* layer = view.layer;
         layer.contentsScale = scale;
 
         const bool liveResize = g_state->InLiveResize;
@@ -979,10 +1003,16 @@ namespace
         };
     }
 
-    void PushMouseMove(NSView* view, NSEvent* event)
+    void InvalidateLastPointerPosition() { g_state->HasLastPointerPosition = false; }
+
+    void PushMouseMove(NSView* view, NSEvent* event, bool wake)
     {
-        Point32 point = BackingPointForEvent(view, event);
-        EventQueue::PostPointerMove(Events(), point.X, point.Y);
+        const Point32 point = BackingPointForEvent(view, event);
+        if (g_state->HasLastPointerPosition && g_state->LastPointerPosition.X == point.X && g_state->LastPointerPosition.Y == point.Y)
+            return;
+        g_state->LastPointerPosition = point;
+        g_state->HasLastPointerPosition = true;
+        EventQueue::PostPointerMove(Events(), point.X, point.Y, wake);
     }
 
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event)
@@ -1186,8 +1216,14 @@ namespace
 
     void DestroyWindowOnMain()
     {
+        SLockAcquire(&g_state->MetricsLock);
+        IOSurfaceRef pendingSurface = (IOSurfaceRef)g_state->PendingResizeSurface;
+        g_state->PendingResizeSurface = nullptr;
+        SLockRelease(&g_state->MetricsLock);
+        if (pendingSurface) CFRelease(pendingSurface);
+
         NSWindow* window = MainWindow();
-        [MetalView() unregisterDraggedTypes];
+        [ContentView() unregisterDraggedTypes];
         if (window)
         {
             window.delegate = nil;
@@ -1237,10 +1273,10 @@ namespace
         window.delegate = delegate;
         [window center];
 
-        LoopUIMetalView* metalView = [[LoopUIMetalView alloc] initWithFrame:window.contentView.bounds];
-        if (!metalView) return nil;
-        window.contentView = metalView;
-        [metalView registerForDraggedTypes:@[
+        LoopUIContentView* contentView = [[LoopUIContentView alloc] initWithFrame:window.contentView.bounds];
+        if (!contentView) return nil;
+        window.contentView = contentView;
+        [contentView registerForDraggedTypes:@[
             NSPasteboardTypeFileURL, NSPasteboardTypeURL, NSPasteboardTypeString, NSPasteboardTypeHTML, NSPasteboardTypePNG,
             NSPasteboardTypeTIFF
         ]];
@@ -1250,12 +1286,12 @@ namespace
         zoom.action = @selector(performZoom:);
 
         g_state->MainWindow = (__bridge void*)window;
-        g_state->MetalView = (__bridge void*)metalView;
-        g_state->MetalLayer = (__bridge void*)metalView.layer;
+        g_state->ContentView = (__bridge void*)contentView;
+        g_state->ContentLayer = (__bridge void*)contentView.layer;
 
         ApplyAppearanceOnMain();
         UpdateWindowMetrics(window);
-        [window makeFirstResponder:metalView];
+        [window makeFirstResponder:contentView];
         return window;
     }
 
@@ -1283,8 +1319,8 @@ void Windowing::Initialize(SArena* permanentArena)
     g_state->ScaleFactor = 1.0f;
     g_state->AppBarMetrics.ControlsAreNative = true;
     g_state->DarkTheme = 1;
+    g_state->LastBackgroundRgb = UINT32_MAX;
     g_state->ResizeReadySemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
-    g_state->ResizePresentedSemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
     [NSApplication sharedApplication];
     SAtomicStore(&g_state->SystemDark, SystemDarkOnMain() ? 1u : 0u);
     SAtomicStore(&g_state->ReducedMotion, ReducedMotionOnMain() ? 1u : 0u);
@@ -1301,6 +1337,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     g_state->RenderThreadMain = renderThreadMain;
     g_state->RenderThreadUser = user;
     g_state->Events = config.Events;
+    g_state->HasLastPointerPosition = false;
     SAtomicStore(&g_state->DestroyScheduled, 0);
     SAtomicStore(&g_state->WindowVisible, 1);
     SAtomicStore(&g_state->ResizeBypass, 0);
@@ -1311,6 +1348,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
         g_pacing.Active = false;
         g_pacing.TickSeq = 0;
         g_pacing.LastPacedTickSeq = 0;
+        g_pacing.TargetTickSeq = 0;
         g_pacing.TargetTimestamp = 0.0;
         g_pacing.Duration = 1.0 / 60.0;
     }
@@ -1338,7 +1376,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
         [application finishLaunching];
 
         LoopUIDisplayLinkTarget* displayLinkTarget = [[LoopUIDisplayLinkTarget alloc] init];
-        CADisplayLink* displayLink = [MetalView() displayLinkWithTarget:displayLinkTarget selector:@selector(onDisplayLink:)];
+        CADisplayLink* displayLink = [ContentView() displayLinkWithTarget:displayLinkTarget selector:@selector(onDisplayLink:)];
         dispatch_semaphore_t displayLinkReady = dispatch_semaphore_create(0);
         DisplayLinkLaunch displayLinkLaunch = {
             displayLink ? (__bridge_retained void*)displayLink : nullptr,
@@ -1414,7 +1452,7 @@ void Windowing::NotifyFramePresented(u32 generation)
     dispatch_semaphore_t ready = nullptr;
     SLockAcquire(&g_state->MetricsLock);
     if ((i32)(generation - g_state->PresentedGeneration) > 0) g_state->PresentedGeneration = generation;
-    if (g_state->WaitingForResize && !g_state->PendingResizeDrawable
+    if (g_state->WaitingForResize && !g_state->PendingResizeSurface
         && (i32)(g_state->PresentedGeneration - g_state->WaitingGeneration) >= 0)
     {
         g_state->WaitingForResize = false;
@@ -1431,7 +1469,7 @@ void Windowing::ShowAndFocus(Handle window)
         NSWindow* nativeWindow = MainWindow();
         if (!nativeWindow || (__bridge void*)nativeWindow != window.Value) return;
         [nativeWindow makeKeyAndOrderFront:nil];
-        [nativeWindow makeFirstResponder:MetalView()];
+        [nativeWindow makeFirstResponder:ContentView()];
         [NSApp activateIgnoringOtherApps:YES];
         SetWindowVisible(true);
         UpdateWindowMetrics(nativeWindow);
@@ -1512,7 +1550,7 @@ void Windowing::SetCursor(Cursor cursor)
     if (previous == (u32)cursor) return;
 
     OnMainThreadAsync(^{
-        LoopUIMetalView* view = MetalView();
+        LoopUIContentView* view = ContentView();
         if (!view || !view.window) return;
         NSPoint point = [view convertPoint:view.window.mouseLocationOutsideOfEventStream fromView:nil];
         if (NSPointInRect(point, view.bounds))
@@ -1526,39 +1564,60 @@ Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->
 
 void Windowing::SetDropAccepted(u32 acceptedKinds, u32 eventsRead) { g_state->DropFeedback.Answer(acceptedKinds, eventsRead); }
 
-void* Windowing::Internal::GetMetalLayer(Handle window)
+Windowing::Internal::ResizeSync Windowing::Internal::CheckResizeSync(Handle window, Size32 renderedSize)
 {
-    if (window != Windowing::GetMainWindow()) return nullptr;
-    return g_state->MetalLayer;
-}
-
-Windowing::Internal::ResizeSyncState Windowing::Internal::GetResizeSyncState(Size32 renderedSize)
-{
-    if (!g_state) return ResizeSyncState::None;
+    if (!g_state || window != Windowing::GetMainWindow()) return ResizeSync::None;
     SLockAcquire(&g_state->MetricsLock);
-    ResizeSyncState state = ResizeSyncState::None;
+    ResizeSync state = ResizeSync::None;
     if (g_state->WaitingForResize)
     {
         const bool sameSize = g_state->ClientSize.Width == renderedSize.Width && g_state->ClientSize.Height == renderedSize.Height;
-        state = sameSize ? ResizeSyncState::Matching : ResizeSyncState::Stale;
+        state = sameSize ? ResizeSync::Matching : ResizeSync::Stale;
     }
     SLockRelease(&g_state->MetricsLock);
     return state;
 }
 
-bool Windowing::Internal::PresentResizeDrawableOnMainTransaction(void* retainedDrawable, Size32 renderedSize)
+void Windowing::Internal::PresentSurface(Handle window, void* ioSurface, Size32 size, Color clearColor)
 {
-    if (!g_state || !retainedDrawable) return false;
+    if (!g_state || !ioSurface || window != Windowing::GetMainWindow()) return;
+    if (SAtomicLoad(&g_state->DestroyScheduled) != 0) return;
+
+    CALayer* layer = (__bridge CALayer*)g_state->ContentLayer;
+    if (!layer) return;
+
+    IOSurfaceRef retainedSurface = (IOSurfaceRef)CFRetain((IOSurfaceRef)ioSurface);
+    const bool updateBg = TrackBackgroundColorChange(clearColor);
+    OnMainThreadAsync(^{
+        const CGFloat scale = layer.contentsScale > 0.0 ? layer.contentsScale : 1.0;
+        const u32 layerWidth = (u32)std::max(1.0, round(layer.bounds.size.width * scale));
+        const u32 layerHeight = (u32)std::max(1.0, round(layer.bounds.size.height * scale));
+        const bool applySurface = layerWidth == size.Width && layerHeight == size.Height;
+        if (applySurface || updateBg)
+        {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            ApplyLayerBackgroundColorOnMain(layer, clearColor, updateBg);
+            if (applySurface) layer.contents = (__bridge id)retainedSurface;
+            [CATransaction commit];
+        }
+        CFRelease(retainedSurface);
+    });
+}
+
+bool Windowing::Internal::PresentResizeSurface(Handle window, void* ioSurface, Size32 size, Color clearColor)
+{
+    if (!g_state || !ioSurface || window != Windowing::GetMainWindow()) return false;
     dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
-    dispatch_semaphore_t presented = (__bridge dispatch_semaphore_t)g_state->ResizePresentedSemaphore;
-    if (!ready || !presented) return false;
+    if (!ready) return false;
 
     bool handedOff = false;
     SLockAcquire(&g_state->MetricsLock);
-    if (g_state->WaitingForResize && !g_state->PendingResizeDrawable && g_state->ClientSize.Width == renderedSize.Width
-        && g_state->ClientSize.Height == renderedSize.Height)
+    if (g_state->WaitingForResize && !g_state->PendingResizeSurface && g_state->ClientSize.Width == size.Width
+        && g_state->ClientSize.Height == size.Height)
     {
-        g_state->PendingResizeDrawable = retainedDrawable;
+        g_state->PendingResizeSurface = (void*)CFRetain((IOSurfaceRef)ioSurface);
+        g_state->PendingResizeClearColor = clearColor;
         g_state->WaitingForResize = false;
         handedOff = true;
     }
@@ -1566,14 +1625,7 @@ bool Windowing::Internal::PresentResizeDrawableOnMainTransaction(void* retainedD
 
     if (!handedOff) return false;
     dispatch_semaphore_signal(ready);
-    dispatch_semaphore_wait(presented, DISPATCH_TIME_FOREVER);
     return true;
-}
-
-bool Windowing::Internal::IsDisplayPacingActive()
-{
-    PacingLock lock;
-    return g_pacing.Active;
 }
 
 void Windowing::Internal::WaitForDisplayPacing(f32 estimatedWorkMs)
@@ -1594,34 +1646,60 @@ void Windowing::Internal::WaitForDisplayPacing(f32 estimatedWorkMs)
     };
 
     PacingLock lock;
-    if (ShouldBypass()) return;
+    if (ShouldBypass())
+    {
+        g_pacing.TargetTickSeq = 0;
+        return;
+    }
 
     const f64 duration = g_pacing.Duration > 0.0 ? g_pacing.Duration : (1.0 / 60.0);
     if (SAtomicLoad(&g_state->WindowVisible) == 0)
     {
+        g_pacing.TargetTickSeq = 0;
         WaitRelativeSec(duration);
         return;
     }
 
-    if (g_pacing.TickSeq == 0 || g_pacing.TickSeq != g_pacing.LastPacedTickSeq) return;
+    auto ComputeLeadSec = [&](f64 frameDuration) -> f64
+    {
+        constexpr f64 c_compositorMarginSec = 0.0040;
+        const f64 workSec = std::max(0.0, (f64)estimatedWorkMs * 0.001);
+        return std::clamp(c_compositorMarginSec + workSec, c_compositorMarginSec, std::max(c_compositorMarginSec, frameDuration - 0.0005));
+    };
+
+    // Wake immediately from true idle (>1 VBlank since last commit); pace continuous and back-to-back input streams.
+    // If an idle wake arrives after the current tick's composition cutoff, it will present on tick+1, so reserve tick+1
+    // to prevent the next frame from stacking +1 VBlank behind it.
+    if (g_pacing.TickSeq == 0 || g_pacing.LastPacedTickSeq == 0 || g_pacing.TickSeq > g_pacing.LastPacedTickSeq + 1)
+    {
+        const bool missedCurrentCutoff = g_pacing.TickSeq != 0 && CACurrentMediaTime() > (g_pacing.TargetTimestamp - ComputeLeadSec(duration));
+        g_pacing.TargetTickSeq = missedCurrentCutoff ? g_pacing.TickSeq + 1 : g_pacing.TickSeq;
+        return;
+    }
 
     auto ShouldStopWaiting = [&]() -> bool { return ShouldBypass() || SAtomicLoad(&g_state->WindowVisible) == 0; };
 
-    const u64 prevSeq = g_pacing.TickSeq;
-    const f64 waitDeadline = CACurrentMediaTime() + std::clamp(duration * 2.5, 0.025, 0.050);
-    while (g_pacing.TickSeq == prevSeq && !ShouldStopWaiting())
+    if (g_pacing.TickSeq <= g_pacing.LastPacedTickSeq)
     {
-        const f64 remaining = waitDeadline - CACurrentMediaTime();
-        if (remaining <= 0.0 || WaitRelativeSec(remaining) == ETIMEDOUT) break;
+        const u64 neededSeq = g_pacing.LastPacedTickSeq + 1;
+        const f64 waitDeadline = CACurrentMediaTime() + std::clamp(duration * 2.5, 0.025, 0.050);
+        while (g_pacing.TickSeq < neededSeq && !ShouldStopWaiting())
+        {
+            const f64 remaining = waitDeadline - CACurrentMediaTime();
+            if (remaining <= 0.0 || WaitRelativeSec(remaining) == ETIMEDOUT) break;
+        }
+
+        if (ShouldStopWaiting() || g_pacing.TickSeq < neededSeq)
+        {
+            g_pacing.TargetTickSeq = g_pacing.TickSeq;
+            return;
+        }
     }
 
-    if (ShouldStopWaiting() || g_pacing.TickSeq == prevSeq) return;
+    g_pacing.TargetTickSeq = g_pacing.TickSeq;
 
     const f64 nextDuration = g_pacing.Duration > 0.0 ? g_pacing.Duration : (1.0 / 60.0);
-    constexpr f64 c_compositorMarginSec = 0.0045;
-    const f64 workSec = std::max(0.0, (f64)estimatedWorkMs * 0.001);
-    const f64 leadSec = std::clamp(c_compositorMarginSec + workSec, c_compositorMarginSec, std::max(c_compositorMarginSec, nextDuration - 0.0005));
-    const f64 wakeGoal = g_pacing.TargetTimestamp - leadSec;
+    const f64 wakeGoal = g_pacing.TargetTimestamp - ComputeLeadSec(nextDuration);
 
     while (!ShouldStopWaiting())
     {
@@ -1634,5 +1712,6 @@ void Windowing::Internal::NoteFrameCommitted()
 {
     if (!g_state) return;
     PacingLock lock;
-    g_pacing.LastPacedTickSeq = g_pacing.TickSeq;
+    g_pacing.LastPacedTickSeq = g_pacing.TargetTickSeq != 0 ? g_pacing.TargetTickSeq : g_pacing.TickSeq;
+    g_pacing.TargetTickSeq = 0;
 }
