@@ -11546,9 +11546,10 @@ namespace
             UI::EndContainer();
 
             const Color surfaceControl = UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceControl);
+            const bool expectControlShadow = surfaceControl.A == 255;
             ElementStylesOk = sec && outlined && transparent && bareEd && bareTg
-                && sec->Style.BackgroundColor == surfaceControl && sec->Style.HasShadow
-                && outlined->Style.BackgroundColor == surfaceControl && outlined->Style.HasShadow
+                && sec->Style.BackgroundColor == surfaceControl && sec->Style.HasShadow == expectControlShadow
+                && outlined->Style.BackgroundColor == surfaceControl && outlined->Style.HasShadow == expectControlShadow
                 && transparent->Style.BackgroundColor.A == 0 && !transparent->Style.HasShadow
                 && bareEd->Style.BackgroundColor.A == 0 && !bareEd->Style.HasShadow
                 && bareTg->Style.BackgroundColor.A == 0 && !bareTg->Style.HasShadow;

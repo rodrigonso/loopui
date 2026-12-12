@@ -44,7 +44,7 @@ Translucent roles are white (dark) or black (light) at the alpha shown unless no
 | `SurfaceSunken` | `#131318` | black α11 | Recessed wells, segmented tracks, drop zones |
 | `Surface` | `#15151a` | `#ffffff` | Panels, cards, lists, app bar |
 | `SurfaceSubtle` | white α14 | black α9 | Quiet fills: filled cards, neutral badges, alternating rows |
-| `SurfaceControl` | `#222229` | `#ffffff` | Resting interactive controls: buttons, fields, pickers, active segments |
+| `SurfaceControl` | white α20 | `#ffffff` | Resting interactive controls: buttons, fields, pickers, active segments |
 | `SurfaceRaised` | `#1c1c23` | `#ffffff` | Flyouts, menus, dialogs, elevated cards |
 | `Text` / `TextSecondary` / `TextMuted` | `#f3f3f6` / `#9a9aa6` / `#6b6b78` | `#141417` / `#52525c` / `#767684` | Body / labels / placeholders |
 | `BorderSubtle` / `Border` / `BorderHover` | white α14 / α34 / α54 | black α14 / α34 / α56 | Quiet panels & dividers / resting controls / hovered controls |

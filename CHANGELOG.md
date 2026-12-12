@@ -15,6 +15,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Softened resting and hover borders in the built-in Dark and Light themes for quieter inputs,
   buttons, and segmented controls, while preserving focus and validation indicators.
 
+### Fixed
+
+- Changed Dark `ColorToken::SurfaceControl` back to translucent white (`rgba(255, 255, 255, 20)`) so
+  resting controls (buttons, fields, pickers, active segments) always stack lighter over `Surface`,
+  `SurfaceRaised`, and `SurfaceSubtle` cards (including `CardVariant::Filled` inside panels and
+  modals).
+
 ## [0.6.4] - 2026-12-11
 
 ### Added

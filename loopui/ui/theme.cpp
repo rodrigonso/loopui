@@ -101,7 +101,7 @@ namespace UI::Theme
             t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0x131318);
             t.Colors[(u8)ColorToken::Surface] = Color(0x15151a);
             t.Colors[(u8)ColorToken::SurfaceSubtle] = Color(255, 255, 255, 14);
-            t.Colors[(u8)ColorToken::SurfaceControl] = Color(0x222229);
+            t.Colors[(u8)ColorToken::SurfaceControl] = Color(255, 255, 255, 20);
             t.Colors[(u8)ColorToken::SurfaceRaised] = Color(0x1c1c23);
             t.Colors[(u8)ColorToken::Text] = Color(0xf3f3f6);
             t.Colors[(u8)ColorToken::TextSecondary] = Color(0x9a9aa6);

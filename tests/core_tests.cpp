@@ -565,6 +565,27 @@ namespace
         Expect(UI::Theme::TextOn(Color(0x2563eb)) == white, "TextOn blue picks white");
         Expect(UI::Theme::TextOn(Color(0xdc2626)) == white, "TextOn red picks white");
 
+        const UI::Theme::Definition dark = UI::Theme::GetBuiltInDark();
+        auto over = [](Color bg, Color fg) {
+            const f32 a = fg.A / 255.0f;
+            return Color((u8)(bg.R * (1.0f - a) + fg.R * a + 0.5f), (u8)(bg.G * (1.0f - a) + fg.G * a + 0.5f),
+                (u8)(bg.B * (1.0f - a) + fg.B * a + 0.5f), 255);
+        };
+        auto luma = [](Color c) { return (u32)c.R + (u32)c.G + (u32)c.B; };
+        const Color darkControl = dark.Colors[(u8)UI::Theme::ColorToken::SurfaceControl];
+        const Color darkSubtle = dark.Colors[(u8)UI::Theme::ColorToken::SurfaceSubtle];
+        const Color darkBackdrops[] = {
+            dark.Colors[(u8)UI::Theme::ColorToken::Background],
+            dark.Colors[(u8)UI::Theme::ColorToken::Surface],
+            dark.Colors[(u8)UI::Theme::ColorToken::SurfaceRaised],
+            over(dark.Colors[(u8)UI::Theme::ColorToken::Surface], darkSubtle),
+            over(dark.Colors[(u8)UI::Theme::ColorToken::SurfaceRaised], darkSubtle),
+        };
+        for (Color bg : darkBackdrops)
+        {
+            Expect(luma(over(bg, darkControl)) > luma(bg), "Dark SurfaceControl composites lighter over every dark surface");
+        }
+
         bool exact = true;
         for (u32 r = 0; r < 256; r += 15)
             for (u32 g = 0; g < 256; g += 15)
