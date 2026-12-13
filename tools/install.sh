@@ -62,12 +62,68 @@ if [ "$no_sdk" -eq 0 ]; then
     "$bin_dir/loopui" sdk install "$clean_version"
 fi
 
+add_to_path() {
+    shell_name="$(basename "${SHELL:-}")"
+    if [ "$home_dir" = "$HOME/.loopui" ]; then
+        path_entry='$HOME/.loopui/bin'
+    else
+        path_entry="$bin_dir"
+    fi
+
+    case "$shell_name" in
+        zsh)
+            rc_file="${ZDOTDIR:-$HOME}/.zshrc"
+            path_line="export PATH=\"$path_entry:\$PATH\""
+            reload_cmd="source \"$rc_file\""
+            ;;
+        bash)
+            rc_file="$HOME/.bash_profile"
+            path_line="export PATH=\"$path_entry:\$PATH\""
+            reload_cmd="source \"$rc_file\""
+            ;;
+        fish)
+            rc_file="${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/loopui.fish"
+            path_line="fish_add_path \"$bin_dir\""
+            reload_cmd="source \"$rc_file\""
+            ;;
+        *)
+            rc_file="$HOME/.profile"
+            path_line="export PATH=\"$path_entry:\$PATH\""
+            reload_cmd=". \"$rc_file\""
+            ;;
+    esac
+
+    if [ -f "$rc_file" ] && { grep -Fq "$bin_dir" "$rc_file" || { [ "$path_entry" != "$bin_dir" ] && grep -Fq "$path_entry" "$rc_file"; }; }; then
+        echo ""
+        echo "$bin_dir is already configured in $rc_file."
+        echo "Restart your terminal or run:"
+        echo "  $reload_cmd"
+        return 0
+    fi
+
+    rc_dir="$(dirname "$rc_file")"
+    if mkdir -p "$rc_dir" 2>/dev/null && {
+        if [ -s "$rc_file" ]; then
+            if [ "$(tail -c 1 "$rc_file" | wc -l)" -eq 0 ]; then
+                printf '\n' >> "$rc_file"
+            fi
+            printf '\n' >> "$rc_file"
+        fi
+        printf '# LoopUI\n%s\n' "$path_line" >> "$rc_file"
+    } 2>/dev/null; then
+        echo ""
+        echo "Added $bin_dir to PATH in $rc_file."
+        echo "Restart your terminal or run:"
+        echo "  $reload_cmd"
+    else
+        echo ""
+        echo "Could not update $rc_file automatically. Add LoopUI to your PATH:"
+        echo "  $path_line"
+    fi
+}
+
 case ":${PATH}:" in
     *":$bin_dir:"*) ;;
-    *)
-        echo ""
-        echo "Add LoopUI to your PATH:"
-        echo "  export PATH=\"$bin_dir:\$PATH\""
-        ;;
+    *) add_to_path ;;
 esac
 echo "Done. Run 'loopui doctor' to verify your toolchain, or 'loopui new MyApp' to start."

@@ -10,6 +10,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Fixed
+
+- Updated the macOS installer (`tools/install.sh`) to automatically and idempotently add
+  `$LOOPUI_HOME/bin` to the user's shell profile (`~/.zshrc`, `~/.bash_profile`,
+  `~/.config/fish/conf.d/loopui.fish`, or `~/.profile`), matching the Windows installer.
+
 ## [0.6.7] - 2026-12-12
 
 ### Added
