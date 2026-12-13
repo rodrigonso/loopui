@@ -649,7 +649,7 @@ namespace UI::ListView
         result.ReorderActive = state->Frame.ReorderActive;
         bool submitted = false;
         bool cancelled = false;
-        for (const KeyboardOp& op : TakeKeyboardInput(coreResult.Box))
+        for (const KeyboardOp& op : coreResult.Keyboard)
         {
             if (op.Kind == KeyboardOpKind::Submit) submitted = true;
             else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;

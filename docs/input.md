@@ -48,12 +48,13 @@ Tabbing to another activatable control activates it immediately. Clicking a focu
 one of its descendants, focuses it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for
 programmatic focus and `ClearKeyboardFocus()` to clear it.
 
-Focused controls read ordered keyboard operations for the current frame from
-`TakeKeyboardInput(element)`, which returns a frame-owned `KeyboardOps` (`SpanView<KeyboardOp>`)
-and is idempotent within that frame. Every active control receives bursts of text, edits, and
-navigation in order in a single frame. A submit, cancel, or focus change separates runs: if you
-type `a`, Tab, `b` in one burst, `a` reaches the original field before focus moves and `b` reaches
-the next field.
+Focused controls expose ordered keyboard operations for the current frame on
+`ElementResult::Keyboard` (`KeyboardOps`, a frame-owned `SpanView<KeyboardOp>`). Containers that
+need keyboard input before emitting their children can call `TakeKeyboardInput(element)` during
+`Begin*`; it is idempotent within that frame and returns the same `KeyboardOps`. Every active
+control receives bursts of text, edits, and navigation in order in a single frame. A submit,
+cancel, or focus change separates runs: if you type `a`, Tab, `b` in one burst, `a` reaches the
+original field before focus moves and `b` reaches the next field.
 
 ### Raw keys and shortcuts
 
@@ -199,7 +200,7 @@ Every action declares an `ActionScope`, and the frame runs the scopes in order:
 
 | Scope | Consumed by | When |
 |---|---|---|
-| `ActiveElement` | the element that owns keyboard input, via `TakeKeyboardInput` | first |
+| `ActiveElement` | the element that owns keyboard input, via `ElementResult::Keyboard` / `TakeKeyboardInput` | first |
 | `NavRoot` | focus navigation and scoped components such as `UI::Tabs` | only in the active keyboard scope |
 | `Global` | `Use()` callers, when they run | application fallback |
 

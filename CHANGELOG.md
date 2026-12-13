@@ -26,9 +26,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   built-in handles instead of `ActionSemantics`, `Semantic`, `.Semantics()` or `GetSemantics()`.
   `Binding::ForbiddenModifiers` is removed: omit a modifier from both required and optional sets
   to disallow it. Actions support up to eight bindings.
-- **Breaking:** `TakeKeyboardInput(element)` now returns an ordered `KeyboardOps`
-  (`SpanView<KeyboardOp>`) for every focused control in a single frame, replacing `KeyboardInput`
-  and removing the duplicated flat keyboard fields on `ElementResult` (`Navigate`, `Edit`, `Text`,
+- **Breaking:** `ElementResult::Keyboard` and `TakeKeyboardInput(element)` now return an ordered
+  `KeyboardOps` (`SpanView<KeyboardOp>`) for every focused control in a single frame, replacing
+  `KeyboardInput` and the flat keyboard fields on `ElementResult` (`Navigate`, `Edit`, `Text`,
   `TabDirection`, `Submitted`, `SubmitModifiers`, `SpacePressed`, `Cancelled`, `DeletePressed()`).
   Widget results such as `TextInput::Result`, `NumberField::Result`, `Calendar::Result`,
   `ListView::Result`, `CommandPalette::Result`, and `FilterableListView::Result` keep their

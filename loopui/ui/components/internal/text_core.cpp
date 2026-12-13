@@ -4301,7 +4301,7 @@ namespace UI::TextCore
             LineContext lines = {};
             lines.Layout = view.Layout;
             lines.ViewportHeight = view.ViewportHeight;
-            for (const KeyboardOp& op : TakeKeyboardInput(result.Box))
+            for (const KeyboardOp& op : result.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;
                 if (outcome.Changed && (op.Kind == KeyboardOpKind::Navigate || op.DeletePressed()))

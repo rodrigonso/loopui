@@ -487,7 +487,7 @@ namespace UI
             }
 
             if (base.IsKeyboardActive())
-                for (const KeyboardOp& op : TakeKeyboardInput(base.Box))
+                for (const KeyboardOp& op : base.Keyboard)
                     if (op.Kind == KeyboardOpKind::Navigate) next = NavigatedValue(range, options, next, op.Navigate);
         }
 
@@ -570,7 +570,7 @@ namespace UI
                 if (thumbResult.DragEnded()) dragThumb = -1;
             }
             else if (thumbResult.IsKeyboardActive())
-                for (const KeyboardOp& op : TakeKeyboardInput(thumbResult.Box))
+                for (const KeyboardOp& op : thumbResult.Keyboard)
                     if (op.Kind == KeyboardOpKind::Navigate) MoveThumb(values, i, NavigatedValue(range, options, values[i], op.Navigate));
         }
 

@@ -300,7 +300,7 @@ namespace UI::NumberField
         if (increment) delta += step;
         if (!disabled)
         {
-            for (const KeyboardOp& op : TakeKeyboardInput(field.Box))
+            for (const KeyboardOp& op : field.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
                 {

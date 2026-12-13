@@ -275,7 +275,7 @@ namespace UI::TreeSelect
 
             if (!Overlay::IsShowing(&state->Core) && !disabled)
             {
-                for (const KeyboardOp& op : TakeKeyboardInput(triggerResult.Box))
+                for (const KeyboardOp& op : triggerResult.Keyboard)
                 {
                     if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0) { Open(state); break; }
                 }

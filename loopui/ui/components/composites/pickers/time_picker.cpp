@@ -352,7 +352,7 @@ namespace UI::TimePicker
             }
 
             element.DataAs<ColumnResult>() = { pickedLabel, (bool)state->Keyed };
-            outcome.Cancel = TakeKeyboardInput(EndContainer().Box).Has(KeyboardOpKind::Cancel);
+            outcome.Cancel = EndContainer().Keyboard.Has(KeyboardOpKind::Cancel);
             return outcome;
         }
 

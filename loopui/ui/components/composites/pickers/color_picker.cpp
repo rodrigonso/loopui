@@ -345,7 +345,7 @@ namespace UI::ColorPicker
         {
             const f32 fromX = *x;
             const f32 fromY = y ? *y : 0.0f;
-            for (const KeyboardOp& op : TakeKeyboardInput(result.Box))
+            for (const KeyboardOp& op : result.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Submit) { *done = true; continue; }
                 if (op.Kind != KeyboardOpKind::Navigate) continue;
@@ -408,7 +408,7 @@ namespace UI::ColorPicker
                 *value = fx * maximum;
                 *edited = true;
             }
-            *cancelled |= TakeKeyboardInput(result.Box).Has(KeyboardOpKind::Cancel);
+            *cancelled |= result.Keyboard.Has(KeyboardOpKind::Cancel);
             return strip;
         }
 
@@ -526,7 +526,7 @@ namespace UI::ColorPicker
                 hsv.V = 1.0f - fy;
                 edited = true;
             }
-            *cancelled |= TakeKeyboardInput(areaResult.Box).Has(KeyboardOpKind::Cancel);
+            *cancelled |= areaResult.Keyboard.Has(KeyboardOpKind::Cancel);
 
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =

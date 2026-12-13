@@ -657,7 +657,7 @@ namespace UI::DropdownMenu
                 EndParent();
                 const ElementResult contentResult = ResultFromElement(menu->_FrameContent);
                 bool typedText = false;
-                for (const KeyboardOp& op : TakeKeyboardInput(contentResult.Box))
+                for (const KeyboardOp& op : contentResult.Keyboard)
                 {
                     if (op.Kind == KeyboardOpKind::Cancel) menu->_FrameCloseSelf = true;
                     else if (op.Kind == KeyboardOpKind::Text) typedText |= TypeAhead::Feed(&menu->TypeAhead, op.Text);

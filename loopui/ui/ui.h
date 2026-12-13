@@ -382,6 +382,7 @@ namespace UI
         f32 ScrollX = 0;
         f32 ScrollY = 0;
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
+        KeyboardOps Keyboard = {};
 
         inline bool Activated() const { return !!(Flags & ElementResultFlag::Activated); }
         inline bool Activating() const { return !!(Flags & ElementResultFlag::Activating); }

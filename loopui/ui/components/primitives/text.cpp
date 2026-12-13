@@ -686,7 +686,7 @@ namespace UI
     void Internal::HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, u32 textLength)
     {
-        for (const KeyboardOp& op : TakeKeyboardInput(result.Box))
+        for (const KeyboardOp& op : result.Keyboard)
         {
             if (op.Kind == KeyboardOpKind::Cancel)
             {

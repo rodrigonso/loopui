@@ -5327,8 +5327,9 @@ namespace
     {
         static inline UI::TableView::State* Table = nullptr;
         static inline const u64 RowID = 7;
+        static inline u32 Submits = 0, Copies = 0, Typed = 0;
 
-        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); Submits = Copies = Typed = 0; }
         static void Shutdown() { UI::TableView::ReleaseState(Table); }
 
         static void Build()
@@ -5356,7 +5357,13 @@ namespace
                 UI::TableView::EndCell(Table);
                 UI::TableView::EndRow(Table);
             }
-            UI::TableView::End(Table);
+            const UI::TableView::Result tableResult = UI::TableView::End(Table);
+            for (const UI::KeyboardOp& op : tableResult.Keyboard)
+            {
+                if (op.Kind == UI::KeyboardOpKind::Submit) ++Submits;
+                else if (op.Kind == UI::KeyboardOpKind::Edit && op.Edit.Op == UI::Input::EditOp::Copy) ++Copies;
+                else if (op.Kind == UI::KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) ++Typed;
+            }
             UI::Text(S("after"), SString_Literal(frame, S("After the table")));
         }
     };
@@ -5383,6 +5390,11 @@ namespace
         DO(engine, "wait --frames 5");
         const u64 fitted = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
         CHECK(fitted != UINT64_MAX && fitted > dragged);
+        DO(engine, "click description --wait");
+        DO(engine, "key --action edit.copy --wait");
+        DO(engine, "key enter --wait");
+        DO(engine, "key a --wait");
+        CHECK(GridCellApp::Copies == 1 && GridCellApp::Submits == 1 && GridCellApp::Typed == 1);
         Close(app);
     }
 

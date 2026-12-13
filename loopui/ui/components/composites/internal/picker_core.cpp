@@ -144,7 +144,7 @@ namespace UI::PickerCore
         if (toggle == Toggle::Opened) OpenList(core, list, selected);
         else if (toggle == Toggle::None && !disabled)
         {
-            for (const KeyboardOp& op : TakeKeyboardInput(trigger.Box))
+            for (const KeyboardOp& op : trigger.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
                 {
@@ -208,7 +208,7 @@ namespace UI::PickerCore
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
     {
-        return !required && hasValue && TakeKeyboardInput(trigger.Box).HasDelete();
+        return !required && hasValue && trigger.Keyboard.HasDelete();
     }
 
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)

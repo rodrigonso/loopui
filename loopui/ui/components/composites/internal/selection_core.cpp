@@ -218,7 +218,7 @@ namespace UI::SelectionCore
     {
         if (!state->Cursor && Count(state) == 0) return;
         const bool plainClick = bodyResult.Activated() && !::Input::HasMultiSelectModifier(bodyResult.Modifiers) && !Shifted(bodyResult.Modifiers);
-        if (TakeKeyboardInput(bodyResult.Box).Has(KeyboardOpKind::Cancel) || plainClick) Clear(state);
+        if (bodyResult.Keyboard.Has(KeyboardOpKind::Cancel) || plainClick) Clear(state);
     }
 
     void RequestReveal(State* state, u64 id)

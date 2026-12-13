@@ -491,7 +491,7 @@ namespace UI::TextInput
         bool submitted = false;
         bool cancelled = false;
         u16 submitModifiers = 0;
-        for (const KeyboardOp& op : TakeKeyboardInput(containerResult.Box))
+        for (const KeyboardOp& op : containerResult.Keyboard)
         {
             if (caretAtStart && op.DeletePressed() && op.Edit.DeltaX < 0) backspaceAtStart = true;
             else if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))

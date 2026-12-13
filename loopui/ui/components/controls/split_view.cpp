@@ -339,7 +339,7 @@ namespace UI::SplitView
         bool navigated = false;
         if (resolved)
         {
-            for (const KeyboardOp& op : TakeKeyboardInput(handleResult.Box))
+            for (const KeyboardOp& op : handleResult.Keyboard)
             {
                 if (op.Kind != KeyboardOpKind::Navigate) continue;
                 position = NavigatedPosition(state, op.Navigate, position);

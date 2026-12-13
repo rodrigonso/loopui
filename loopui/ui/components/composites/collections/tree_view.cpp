@@ -834,7 +834,7 @@ namespace UI::TreeView
     Result End(State* state)
     {
         ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->Frame.Tree.ColumnCount > 0, S("__tree_hscrollbar"));
-        for (const KeyboardOp& op : TakeKeyboardInput(coreResult.Box))
+        for (const KeyboardOp& op : coreResult.Keyboard)
             if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
 
         EndParent();

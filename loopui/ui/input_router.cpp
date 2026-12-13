@@ -1602,6 +1602,9 @@ namespace UI
                 ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
             else
                 result.Modifiers |= input.FrameModifiers;
+
+            if (keyboardFocus != KeyboardFocusState::None)
+                result.Keyboard = TakeKeyboardInput(element);
         }
 
         if (isClickable && activates)

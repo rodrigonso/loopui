@@ -601,8 +601,8 @@ namespace UI::Calendar
 
             *outRange = chosen;
             *outChanged = changed;
-            *outCancelled = TakeKeyboardInput(rootResult.Box).Has(KeyboardOpKind::Cancel)
-                || TakeKeyboardInput(gridResult.Box).Has(KeyboardOpKind::Cancel);
+            *outCancelled = rootResult.Keyboard.Has(KeyboardOpKind::Cancel)
+                || gridResult.Keyboard.Has(KeyboardOpKind::Cancel);
             return rootResult;
         }
     }

@@ -276,7 +276,7 @@ namespace UI::RichText
             if (!disabled && hasLinks && result.KeyboardFocus != KeyboardFocusState::None)
             {
                 if (data.FocusedLinkIndex < 0 || (u32)data.FocusedLinkIndex >= data.Spans.LinkCount) data.FocusedLinkIndex = 0;
-                for (const KeyboardOp& op : TakeKeyboardInput(result.Box))
+                for (const KeyboardOp& op : result.Keyboard)
                 {
                     if (op.Kind == KeyboardOpKind::Navigate)
                     {

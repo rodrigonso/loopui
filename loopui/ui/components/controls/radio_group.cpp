@@ -201,7 +201,7 @@ namespace UI
 
         if (!groupDisabled && base.IsKeyboardActive())
         {
-            for (const KeyboardOp& op : TakeKeyboardInput(base.Box))
+            for (const KeyboardOp& op : base.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Navigate)
                 {

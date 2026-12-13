@@ -802,7 +802,7 @@ namespace UI::Tabs
             out.MiddleClicked = !item.Disabled && res.MouseClicked(::Input::PointerButton::Middle);
             out.DragStarted = !item.Disabled && res.DragStarted();
             out.DragEnded = res.DragEnded();
-            out.RemoveKey = options._ShowCloseButtons && IsClosable(item) && !m.Disabled && TakeKeyboardInput(res.Box).HasDelete();
+            out.RemoveKey = options._ShowCloseButtons && IsClosable(item) && !m.Disabled && res.Keyboard.HasDelete();
             return out;
         }
 
