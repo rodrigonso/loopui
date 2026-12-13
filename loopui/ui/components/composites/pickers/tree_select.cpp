@@ -113,6 +113,7 @@ namespace UI::TreeSelect
             i64 last = -1;
             for (i64 i = 0; i < params.NodeCount; ++i)
             {
+                if (keep && keep[i]) continue;
                 if (!SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query)) continue;
                 if (!keep) keep = SArena_PushArray<u8>(scratch.Arena, (u64)params.NodeCount);
                 // Each ancestor is marked once, even for shared paths or malformed cycles.

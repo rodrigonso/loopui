@@ -835,13 +835,6 @@ namespace UI
             options.Text.Wrapping = owner.Text.Wrapping.Or(TextWrap::NoWrap);
             return options;
         }
-        static TextOptions Of(const ElementOptionsData& owner, const ElementOptionsData& label)
-        {
-            TextOptions options(label);
-            options.Text = label.Text.WithDefaults(owner.Text);
-            options.Text.Wrapping = options.Text.Wrapping.Or(TextWrap::NoWrap);
-            return options;
-        }
     };
 
     void DefaultRenderBackground(Element* element);

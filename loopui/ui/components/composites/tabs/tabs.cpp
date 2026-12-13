@@ -55,8 +55,8 @@ namespace UI::Tabs
                 u32 DragKey = 0;
                 bool Snap = false;
                 BarResult Result = {};
-            } Bar;
-        } Frame;
+            } Bar = {};
+        } Frame = {};
 
         // HitTestBar can run outside Begin/End.
         ElementID BarElementID = {};

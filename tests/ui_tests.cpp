@@ -2632,6 +2632,8 @@ namespace
         }
     };
 
+    u64 QueryNumber(Automation::Engine* engine, const SChar* line, std::initializer_list<const SChar*> path);
+
     void TreeExpandAllReachesUnseenNodes()
     {
         UI::TreeView::Node nodes[5] = { { 1, 0, true }, { 2, 1, true }, { 3, 2, false }, { 4, 0, true }, { 5, 4, false } };
@@ -2643,6 +2645,20 @@ namespace
         DO(engine, "assert tree.count == 5");
         DO(engine, "click close_two --wait");
         DO(engine, "assert tree.count == 4");
+        {
+            // Node 1 is expanded (ChevronDown), node 2 is collapsed (ChevronRight), and node 5 is a leaf.
+            const u16 fontSize = UI::Em(UI::Theme::Type::Caption);
+            const u16 down = Renderer::MeasureIcon(UI::IconId::ChevronDown, fontSize).LineBox.Width;
+            const u16 right = Renderer::MeasureIcon(UI::IconId::ChevronRight, fontSize).LineBox.Width;
+            const u64 expected = max(UI::Sp(UI::Theme::Spacing::L), max(down, right));
+            const u64 expandedW = QueryNumber(engine, S("query __tv_chevron --in __row:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            const u64 collapsedW = QueryNumber(engine, S("query __tv_chevron --in __row:2 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            const u64 leafW = QueryNumber(engine, S("query __tv_leaf_spacer --in __row:5 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            const u64 expandedIconW = QueryNumber(engine, S("query __icon --in __row:1 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            const u64 collapsedIconW = QueryNumber(engine, S("query __icon --in __row:2 --fields geometry.border"), { S("geometry"), S("border"), S("width") });
+            CHECK(expandedW == expected && collapsedW == expected && leafW == expected);
+            CHECK(expandedIconW <= expandedW && collapsedIconW <= collapsedW);
+        }
         DO(engine, "click collapse --wait");
         DO(engine, "assert tree.count == 2");
         DO(engine, "click expand --wait");
@@ -10510,6 +10526,21 @@ namespace
         CHECK(SString_IsEmpty(UI::ComboBox::SearchText(Phase2PickersApp::Combo)));
         DO(engine, "click cb --wait");
         CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 5);
+
+        // Reopening mid-exit-animation after backdrop dismissal must also clear the stale search.
+        DO(engine, "prefer motion full");
+        DO(engine, "type __cb_search zzz --wait");
+        DO(engine, "assert __cb_empty");
+        DO(engine, "pointer move 2,2");
+        DO(engine, "pointer down 2,2");
+        DO(engine, "pointer up 2,2");
+        DO(engine, "wait --frames 1");
+        CHECK(!SString_IsEmpty(UI::ComboBox::SearchText(Phase2PickersApp::Combo)));
+        UI::ComboBox::Open(Phase2PickersApp::Combo);
+        DO(engine, "wait");
+        CHECK(SString_IsEmpty(UI::ComboBox::SearchText(Phase2PickersApp::Combo)));
+        CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 5);
+        DO(engine, "prefer motion reduced");
         DO(engine, "key escape --wait");
 
         // Calendar::BuildRange: 2-click reversed selection normalizes and marks inRange days

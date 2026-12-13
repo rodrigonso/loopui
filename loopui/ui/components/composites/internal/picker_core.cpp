@@ -94,7 +94,11 @@ namespace UI::PickerCore
         bool suppressFocusRing)
     {
         if (!Input) Input = TextInput::MakeState(128);
-        if (Overlay::IsFreshOpen(&core)) Session.FocusRequested = true;
+        if (Overlay::IsFreshOpen(&core))
+        {
+            Reset();
+            Session.FocusRequested = true;
+        }
         const FilterCore::Result bar = FilterCore::Build(id, Input, &Session, {
             .Size = size,
             .Placeholder = placeholder ? placeholder : S("Search..."),
