@@ -209,6 +209,7 @@ namespace UI
         {
             SArena* frame = GetArena();
             BadgeOptions bo = options;
+            if (!bo._Size) bo.Small();
 
             if (keyIcon != IconId::None)
             {

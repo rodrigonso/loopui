@@ -1,0 +1,33 @@
+click --in page_nav --text Collections --wait
+
+test "palette, filterable list, reorderable notes, tree view and sortable table" --reduced-motion --size 1280x1000
+click open_palette --wait
+type "zzz" --wait
+assert __cp_content.count == 0
+assert __cp_content.cursorIndex == -1
+key backspace
+key backspace
+key backspace
+type "the"
+key enter --wait
+assert __cp_content.page == 1
+key enter --wait
+assert collections_event.text == "Dark"
+
+click --text Canada --in countries --wait
+key enter --wait
+assert collections_event.text == "Canada"
+
+click --text "Design review" --in notes --wait
+key Alt+arrow-down --wait
+assert collections_event.text == "Design review"
+
+click --text src --in tree --wait
+key arrow-left --wait
+assert tree_event.text == "Toggled 1 (closed)"
+key arrow-right --wait
+assert tree_event.text == "Toggled 1 (open)"
+
+assert --type collectionRow --text file_095.json --in files missing
+click --text Size --in files --wait
+assert --type collectionRow --text file_095.json --in files

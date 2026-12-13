@@ -455,17 +455,34 @@ namespace Harness::Platform
             *dst = 0;
             return block;
         }
+        wchar_t* BuildCommandLine(SArena* arena, const SChar* const* arguments, u32 count)
+        {
+            constexpr u32 c_lineCapacity = 32768;
+            auto* line = SArena_PushArrayRaw<wchar_t>(arena, c_lineCapacity);
+            u32 length = 0;
+            line[0] = 0;
+            for (u32 i = 0; i < count; ++i)
+                AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
+            return line;
+        }
+
+        bool CreateChildProcess(wchar_t* line, BOOL inheritHandles, DWORD flags, wchar_t* environmentBlock,
+            STARTUPINFOW* startup, PROCESS_INFORMATION* information)
+        {
+            if (CreateProcessW(nullptr, line, nullptr, nullptr, inheritHandles, flags | CREATE_BREAKAWAY_FROM_JOB,
+                    environmentBlock, nullptr, startup, information) != FALSE)
+                return true;
+            if (GetLastError() != ERROR_ACCESS_DENIED) return false;
+            return CreateProcessW(nullptr, line, nullptr, nullptr, inheritHandles, flags,
+                environmentBlock, nullptr, startup, information) != FALSE;
+        }
     }
 
     bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
         const EnvVar* env, u32 envCount)
     {
-        constexpr u32 c_lineCapacity = 32768;
         const SArenaTemp scratch = SArena_BeginScratch();
-        auto* line = SArena_PushArrayRaw<wchar_t>(scratch.Arena, c_lineCapacity);
-        u32 length = 0;
-        line[0] = 0;
-        for (u32 i = 0; i < count; ++i) AppendArgument(line, c_lineCapacity, &length, reinterpret_cast<const wchar_t*>(arguments[i]));
+        wchar_t* line = BuildCommandLine(scratch.Arena, arguments, count);
         wchar_t* environmentBlock = BuildEnvironmentBlock(scratch.Arena, env, envCount);
 
         SECURITY_ATTRIBUTES inherit = { sizeof(inherit), nullptr, TRUE };
@@ -497,11 +514,7 @@ namespace Harness::Platform
                     PROCESS_INFORMATION information = {};
                     const DWORD flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
                         | (environmentBlock ? CREATE_UNICODE_ENVIRONMENT : 0);
-                    launched = CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, flags | CREATE_BREAKAWAY_FROM_JOB,
-                        environmentBlock, nullptr, &startup.StartupInfo, &information) != FALSE;
-                    if (!launched && GetLastError() == ERROR_ACCESS_DENIED)
-                        launched = CreateProcessW(nullptr, line, nullptr, nullptr, TRUE, flags, environmentBlock, nullptr,
-                            &startup.StartupInfo, &information) != FALSE;
+                    launched = CreateChildProcess(line, TRUE, flags, environmentBlock, &startup.StartupInfo, &information);
                     if (launched)
                     {
                         CloseHandle(information.hThread);
@@ -514,6 +527,25 @@ namespace Harness::Platform
         }
         if (output != INVALID_HANDLE_VALUE) CloseHandle(output);
         if (input != INVALID_HANDLE_VALUE) CloseHandle(input);
+        SArena_EndScratch(scratch);
+        return launched;
+    }
+
+    bool LaunchDetached(const SChar* const* arguments, u32 count)
+    {
+        const SArenaTemp scratch = SArena_BeginScratch();
+        wchar_t* line = BuildCommandLine(scratch.Arena, arguments, count);
+
+        STARTUPINFOW startup = {};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION information = {};
+        const bool launched = CreateChildProcess(line, FALSE, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+            nullptr, &startup, &information);
+        if (launched)
+        {
+            CloseHandle(information.hThread);
+            CloseHandle(information.hProcess);
+        }
         SArena_EndScratch(scratch);
         return launched;
     }

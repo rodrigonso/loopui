@@ -746,6 +746,39 @@ namespace
             UI::Overlay::ResolvePlacement(params, { 200, 150 }, { 80000, 80000 });
         Expect(beside.MaxHeight == UINT16_MAX && beside.PanelOffset.Top >= 0 && beside.PanelOffset.Left >= 0,
             "beside-anchor flyout clamps size and inset offsets on oversized windows");
+
+        // SpaceBetween with a non-zero Gap must still align the last child flush with the trailing edge.
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::LayoutNode row = {};
+            UI::LayoutNode a = {};
+            UI::LayoutNode b = {};
+            row.Layout.Direction = UI::FlexDirection::Row;
+            row.Layout.JustifyContent = UI::JustifyContent::SpaceBetween;
+            row.Layout.Gap = 12;
+            row.Layout.Width = UI::SizePixels(200);
+            row.Layout.Height = UI::SizePixels(32);
+            row.Hierarchy.First = &a;
+            row.Hierarchy.Last = &b;
+            row.Hierarchy.ChildCount = 2;
+
+            a.Layout.Width = UI::SizePixels(60);
+            a.Layout.Height = UI::SizePixels(20);
+            a.Hierarchy.Parent = &row;
+            a.Hierarchy.Next = &b;
+
+            b.Layout.Width = UI::SizePixels(40);
+            b.Layout.Height = UI::SizePixels(20);
+            b.Hierarchy.Parent = &row;
+            b.Hierarchy.Prev = &a;
+
+            UI::LayoutMeasure(&row, { .MaxWidth = 200, .MaxHeight = 32, .TightWidth = true, .TightHeight = true }, scratch.Arena);
+            UI::LayoutArrange(&row, scratch.Arena, 1.0f);
+            SArena_EndScratch(scratch);
+
+            Expect(a.Geometry.BorderRect.Left == 0 && b.Geometry.BorderRect.Right == 200,
+                "SpaceBetween with Gap aligns trailing child to the container right edge");
+        }
     }
 
     void PathStrokeAA()

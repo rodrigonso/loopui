@@ -5446,6 +5446,11 @@ namespace
         DO(engine, "key arrow-left --wait");
         CHECK(g->Toggled == 101 && !g->Expanded);
         DO(engine, "assert __row:102 missing");
+
+        // Clicking the expand chevron schedules a follow-up frame so children appear without moving the mouse.
+        DO(engine, "click __tv_chevron --in __row:101 --wait");
+        CHECK(g->Toggled == 101 && g->Expanded);
+        DO(engine, "assert __row:102");
         Close(app);
     }
 

@@ -1,0 +1,131 @@
+wait
+
+test "core controls, themes, sizes, frost and grid" --reduced-motion
+click --in theme --text Dark --wait
+assert field.style.borderColor == "#ffffff07"
+assert read_only.style.borderColor == "#ffffff07"
+assert picker.style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_secondary .style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_primary .style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_danger .style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_outline .style.borderColor == "#ffffff0e"
+assert segmented.style.borderColor == "#ffffff07"
+assert btn_disabled.behavior.disabled == true
+assert spinner
+click btn_toggled --wait
+assert btn_toggled.toggled == true
+click custom_button --wait
+assert --in custom_button --id count .label == "1"
+click picker --wait
+assert picker_popup.expanded == true
+assert picker_popup.style.borderColor == "#ffffff0e"
+key escape --wait
+assert picker_popup.expanded == false
+click open_dialog --wait
+assert dialog
+key escape --wait
+assert dialog missing
+click toggle --wait
+assert toggle.on == false
+assert toggle_disabled.behavior.disabled == true
+click checkbox --wait
+assert checkbox.checked == false
+click mixed_checkbox --wait
+assert mixed_checkbox.checked == true
+assert disabled_checkbox.behavior.disabled == true
+click checkbox_button --wait
+assert checkbox_button.checked == true
+assert badge_count.label == "99+"
+assert hotkey
+assert logo
+assert image_fallback
+assert matrix_grid
+assert grid_cell:0
+assert grid_cell:5
+type field "hello world"
+click field --offset 20,10 --count 2 --wait
+assert field.selectionStart == 0
+assert field.selectionEnd == 5
+click field --offset 20,10 --count 3 --wait
+assert field.selectionEnd == 11
+click field --offset 20,10 --wait
+click field --offset 120,10 --wait
+assert field.selectionEnd == null
+assert field.caret == 11
+click --in theme --text Light --wait
+assert --in theme --name Light .behavior.selected == true
+assert field.style.borderColor == "#00000007"
+assert read_only.style.borderColor == "#00000007"
+assert picker.style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_secondary .style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_primary .style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_danger .style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_outline .style.borderColor == "#0000000e"
+assert segmented.style.borderColor == "#00000007"
+click frost --wait
+click open_dialog --wait
+screenshot
+key escape --wait
+click --in size --text Large --wait
+screenshot
+
+test "combo box typeahead and repeated-letter cycling" --reduced-motion
+click picker --wait
+key d --wait
+key enter --wait
+assert picker.selectedLabel == Damson
+click picker --wait
+key c
+key h --wait
+key enter --wait
+assert picker.selectedLabel == Cherry
+click picker --wait
+key a --wait
+key enter --wait
+assert picker.selectedLabel == Apple
+
+test "word editing works in every script" --reduced-motion
+type field "привет мир"
+click field --offset 20,10 --count 2 --wait
+assert field.selectionStart == 0
+assert field.selectionEnd == 6
+key end
+key --action edit.deleteWordPrevious
+assert field.value == "привет "
+key Primary+a
+type "naïve test"
+key home
+key --action edit.moveWordNext --modifiers Shift
+key backspace
+assert field.value == "test"
+key Primary+a
+type "你好，世界"
+key --action edit.deleteWordPrevious
+assert field.value == "你好，"
+key Primary+a
+type "ab 𠀀𠀁 cd"
+key --action edit.deleteWordPrevious
+key --action edit.deleteWordPrevious
+assert field.value == "ab "
+key Primary+a
+type "سلام می‌روم"
+key --action edit.deleteWordPrevious
+assert field.value == "سلام "
+key Primary+a
+type "a😀b"
+key arrow-left
+key arrow-left
+assert field.caret == 1
+key arrow-right
+assert field.caret == 3
+key backspace
+assert field.value == ab
+key Primary+a
+type "x👍🏽é"
+key home
+key arrow-right
+key delete
+assert field.value == "xé"
+key end
+key backspace
+assert field.value == x

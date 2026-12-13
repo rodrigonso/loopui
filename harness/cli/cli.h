@@ -14,7 +14,7 @@ namespace Harness::Cli
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
     constexpr const SChar* c_sizeMessage = S("--size takes WxH in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
-        S("run, view, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
+        S("run, view, gallery, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
 
@@ -53,7 +53,7 @@ namespace Harness::Cli
     enum Option : u32
     {
         ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
-        OSdk, OConfig, OArch, OReleaseHarness, ORestart, ONoHotReload, ORaw,
+        OSdk, OConfig, OArch, OReleaseHarness, ORestart, ONoHotReload, ORaw, OForeground,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
@@ -191,7 +191,9 @@ namespace Harness::Cli
         void (*onLine)(const char* bytes, u32 length, void* user), void* user);
     void PollActivityLog(const SChar* path, SArena* arena, u64* offset,
         void (*onLine)(const char* bytes, u32 length, void* user), void* user);
+    int RelaunchDetached(const Platform::Arguments& arguments, bool includeSession);
     int View(const Platform::Arguments& arguments);
+    int Gallery(const Platform::Arguments& arguments);
 
     struct ScriptLines
     {

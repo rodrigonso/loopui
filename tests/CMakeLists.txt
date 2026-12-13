@@ -1,6 +1,10 @@
 loopui_add_test(LoopUIUnitTests SOURCES unit_tests.cpp core_tests.cpp runtime_tests.cpp headless_tests.cpp http_tests.cpp)
 loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp options_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
+if(TARGET LoopUIGallery)
+    loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp)
+    target_link_libraries(LoopUIGalleryTests PRIVATE LoopUIGallery)
+endif()
 
 if(TARGET loopui_check)
     add_test(NAME LoopUICheckTests
@@ -30,25 +34,24 @@ if(TARGET loopui_arch)
     endif()
 endif()
 
-# loopui test builds the app, which is up to date by now, and runs its tests. Both tests build in
-# this tree, so they never run at once.
-if(TARGET Gallery)
-    loopui_add_harness_test(LoopUIGalleryTests COMMAND test Gallery --session ctest
-        PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
-endif()
-
-# Thousands of cards nested to a chosen depth, with budgets for the layout work they take.
-add_subdirectory(stress)
-loopui_add_harness_test(LoopUIStressTests COMMAND test Stress --session ctest-stress
+add_subdirectory(controls)
+loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctest-controls
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
 # The app template loopui new copies, built and tested as an app named LoopUITemplateApp.
-loopui_add_app(LoopUITemplateApp HARNESS SOURCES "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp")
+loopui_add_app(LoopUITemplateApp
+    HARNESS
+    SOURCES
+        "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
+    WINDOWS_ICON
+        "${PROJECT_SOURCE_DIR}/templates/app/src/app.ico"
+    MACOS_ICON
+        "${PROJECT_SOURCE_DIR}/templates/app/src/app.icns")
 loopui_add_harness_test(LoopUITemplateTests
     COMMAND test LoopUITemplateApp "${PROJECT_SOURCE_DIR}/templates/app/tests" --session ctest-template
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
-add_subdirectory(hot_reload_app)
+add_subdirectory(hot_reload)
 
 set(_sdk_hot_reload_args
     "-DLOOPUI_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
@@ -69,7 +72,7 @@ elseif(APPLE)
 endif()
 add_test(NAME LoopUISdkHotReloadTests
     COMMAND "${CMAKE_COMMAND}" ${_sdk_hot_reload_args}
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/test_sdk_hot_reload.cmake")
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/test_sdk_hot_reload.cmake")
 set_tests_properties(LoopUISdkHotReloadTests PROPERTIES TIMEOUT 120)
 
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
@@ -78,15 +81,15 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
         COMMAND "${CMAKE_COMMAND}"
             "-DLOOPUI_CLI=$<TARGET_FILE:LoopUICli>"
             "-DLOOPUI_APP_SOURCE=${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
-            "-DLOOPUI_HOT_APP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/hot_reload_app/src/app.cpp"
+            "-DLOOPUI_HOT_APP_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/src/app.cpp"
             "-DLOOPUI_IS_WIN32=$<BOOL:${WIN32}>"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/test_hot_reload.cmake")
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/hot_reload/test_hot_reload.cmake")
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()
 
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
-set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIStressTests LoopUITemplateTests)
-if(TARGET Gallery)
+set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
+if(TARGET LoopUIGalleryTests)
     list(APPEND _gpu_tests LoopUIGalleryTests)
 endif()
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)

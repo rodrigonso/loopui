@@ -581,12 +581,6 @@ option(LOOPUI_RELEASE_HARNESS
     "Link the harness into Release builds of HARNESS apps, so the loopui CLI can drive them" OFF)
 include(cmake/LoopUIApp.cmake)
 add_subdirectory(harness)
-option(LOOPUI_BUILD_EXAMPLES "Build the LoopUI example applications" ${PROJECT_IS_TOP_LEVEL})
-if(LOOPUI_BUILD_EXAMPLES)
-    add_subdirectory(examples/Gallery)
-endif()
-# After the examples: LoopUIGalleryTests runs the Gallery's tests, and LoopUITemplateTests the
-# app template's.
 option(LOOPUI_BUILD_TESTS "Build the LoopUI tests" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_TESTS)
     enable_testing()

@@ -1,0 +1,53 @@
+click --in page_nav --text Layout --wait
+
+test "split view, accordions, cards, toolbar, status bar, breadcrumbs, links, rich text, pagination, stepper and scrollbar" --reduced-motion
+click --path page/split_section/split_frame/split_view/__handle --wait
+key home --wait
+assert split_view.position == 120
+key arrow-right --wait
+assert split_view.position == 128
+drag --path page/split_section/split_frame/split_view/__handle --by 60,0 --wait
+assert split_view.position == 188
+
+click --type accordionHeader --name "Section two" --wait
+assert --type accordionHeader --name "Section two" .expanded == true
+assert --type accordionHeader --name "Section one" .expanded == false
+key arrow-down --wait
+key enter --wait
+assert --type accordionHeader --name "Section three" .expanded == true
+assert --type accordionHeader --name "Section two" .expanded == false
+click --path page/accordion_section/accordion_row/accordion_custom/__item:2/__header --wait
+assert --path page/accordion_section/accordion_row/accordion_custom/__item:2 .expanded == true
+assert --path page/accordion_section/accordion_row/accordion_custom/__item:3/__header .behavior.clickable == false
+
+scroll page --by 0,450 --wait
+click card_clickable --wait
+assert card_clicks.text == "Times opened: 1"
+assert card_disabled.behavior.disabled == true
+click tool:5 --wait
+assert status_text.text == "Actions: 1"
+click status_branch --wait
+assert status_text.text == "Actions: 2"
+
+scroll page --by 0,450 --wait
+click --type breadcrumbItem --name Projects --wait
+assert crumb_clicks.text == "Breadcrumb clicks: 1"
+assert breadcrumb_collapsed
+click link_docs --wait
+assert link_clicks.text == "Links followed: 1"
+assert link_disabled.behavior.disabled == true
+assert rich_text
+
+scroll page --by 0,600 --wait
+assert pagination_info.text == "Page 4 of 12 | Compact 2 of 8"
+click --in pagination --text "5" --wait
+assert pagination_info.text == "Page 5 of 12 | Compact 2 of 8"
+click step_next --wait
+assert step_info.text == "Step: 3"
+click step_prev --wait
+assert step_info.text == "Step: 2"
+click step_allow_future --wait
+assert step_allow_future.on == true
+assert stepper_vertical
+scroll scroll_log --by 0,200 --wait
+assert scroll_log.scroll.y > 0

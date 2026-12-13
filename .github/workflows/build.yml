@@ -73,7 +73,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($arch in 'x64', 'ARM64') {
-            ./tools/build.ps1 -Architecture $arch -Configuration Release -Target LoopUI, Gallery, LoopUICli
+            ./tools/build.ps1 -Architecture $arch -Configuration Release -Target LoopUI, Controls, LoopUICli
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             ./tools/ci/verify-build.ps1 -Architecture $arch -Configuration Release
           }
@@ -83,7 +83,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./tools/build.ps1 -Architecture x64 -Configuration Debug -HotReload -Test `
-            -TestFilter '^(LoopUIHotReloadTests|LoopUIGalleryTests|LoopUIUnitTests|LoopUITemplateTests|LoopUIStressTests)$'
+            -TestFilter '^(LoopUIHotReloadTests|LoopUIControlsTests|LoopUIUnitTests|LoopUITemplateTests)$'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug
 
@@ -100,30 +100,14 @@ jobs:
           ./tools/build.sh Debug --test
           ./tools/ci/verify-build.sh Debug
 
-      # A Gallery to try on a Mac, from every merge to master.
-      - name: Package the Gallery
-        if: github.event_name == 'push'
-        run: |
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/cmake/macos-arm64/examples/Gallery/Debug/Gallery.app dist/Gallery-macos-arm64-debug.zip
-
-      - name: Upload the Gallery
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v7
-        with:
-          name: gallery-macos-arm64-debug
-          if-no-files-found: error
-          retention-days: 7
-          path: dist/Gallery-macos-arm64-debug.zip
-
       - name: Build and verify (Release)
         if: github.event_name == 'push'
         run: |
-          ./tools/build.sh Release --target LoopUI --target Gallery --target LoopUICli
+          ./tools/build.sh Release --target LoopUI --target Controls --target LoopUICli
           ./tools/ci/verify-build.sh Release
 
       - name: Build, test, and verify (HotReload)
         run: |
           ./tools/build.sh Debug --hot-reload --test \
-            --test-filter '^(LoopUIHotReloadTests|LoopUIGalleryTests|LoopUIUnitTests|LoopUITemplateTests|LoopUIStressTests)$'
+            --test-filter '^(LoopUIHotReloadTests|LoopUIControlsTests|LoopUIUnitTests|LoopUITemplateTests)$'
           ./tools/ci/verify-build.sh Debug

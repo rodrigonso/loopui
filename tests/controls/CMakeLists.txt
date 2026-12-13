@@ -1,0 +1,23 @@
+loopui_add_app(Controls
+    HARNESS
+    SOURCES
+        src/app.cpp
+        src/core_page.cpp
+        src/inputs_page.cpp
+        src/overlays_page.cpp
+        src/pickers_page.cpp
+        src/layout_page.cpp
+        src/feedback_page.cpp
+        src/tabs_page.cpp
+        src/collections_page.cpp
+        src/stress_page.cpp
+    WINDOWS_ICON
+        src/app.ico
+    MACOS_ICON
+        src/app.icns
+    MACOS_BUNDLE_IDENTIFIER
+        dev.loopui.Controls
+    RESOURCE_ROOT
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    RESOURCES
+        assets/logo.png)

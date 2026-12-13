@@ -22,10 +22,10 @@ if grep '^LOOPUI_HOT_RELOAD:BOOL=ON$' "$cache" >/dev/null 2>&1; then
 else
     library="$build_root/$configuration/libLoopUI.a"
 fi
-bundle="$build_root/examples/Gallery/$configuration/Gallery.app"
-executable="$bundle/Contents/MacOS/Gallery"
+bundle="$build_root/tests/controls/$configuration/Controls.app"
+executable="$bundle/Contents/MacOS/Controls"
 dsym="$bundle.dSYM"
-dsym_binary="$dsym/Contents/Resources/DWARF/Gallery"
+dsym_binary="$dsym/Contents/Resources/DWARF/Controls"
 plist="$bundle/Contents/Info.plist"
 resources="$bundle/Contents/Resources"
 
@@ -45,22 +45,22 @@ if [ "$hot_reload" -eq 1 ]; then
 else
     file "$library" | grep 'archive' >/dev/null || fail "libLoopUI.a is not an archive"
 fi
-file "$executable" | grep 'Mach-O' >/dev/null || fail "Gallery is not Mach-O"
+file "$executable" | grep 'Mach-O' >/dev/null || fail "Controls is not Mach-O"
 file "$resources/LoopUI.metallib" >/dev/null
 [ "$(lipo -archs "$library")" = arm64 ] ||
     fail "libLoopUI.a is not arm64-only"
 [ "$(lipo -archs "$executable")" = arm64 ] ||
-    fail "Gallery is not arm64-only"
+    fail "Controls is not arm64-only"
 [ "$(lipo -archs "$dsym_binary")" = arm64 ] ||
-    fail "Gallery.dSYM is not arm64-only"
+    fail "Controls.dSYM is not arm64-only"
 
 executable_uuid=$(xcrun dwarfdump --uuid "$executable" | awk 'NR == 1 { print $2, $3 }')
 dsym_uuid=$(xcrun dwarfdump --uuid "$dsym_binary" | awk 'NR == 1 { print $2, $3 }')
-[ -n "$executable_uuid" ] || fail "Gallery has no debug UUID"
+[ -n "$executable_uuid" ] || fail "Controls has no debug UUID"
 [ "$dsym_uuid" = "$executable_uuid" ] ||
-    fail "Gallery.dSYM does not match the Gallery executable"
+    fail "Controls.dSYM does not match the Controls executable"
 xcrun dwarfdump --verify "$dsym_binary" >/dev/null ||
-    fail "Gallery.dSYM contains invalid DWARF"
+    fail "Controls.dSYM contains invalid DWARF"
 
 minos=$(otool -l "$executable" | awk '
     $1 == "cmd" && $2 == "LC_BUILD_VERSION" { found = 1; next }
@@ -68,7 +68,7 @@ minos=$(otool -l "$executable" | awk '
 [ "$minos" = 14.0 ] || fail "expected deployment target 14.0, found ${minos:-none}"
 
 bundle_id=$(plutil -extract CFBundleIdentifier raw "$plist")
-[ "$bundle_id" = dev.loopui.Gallery ] ||
+[ "$bundle_id" = dev.loopui.Controls ] ||
     fail "unexpected bundle identifier: $bundle_id"
 minimum=$(plutil -extract LSMinimumSystemVersion raw "$plist")
 [ "$minimum" = 14.0 ] || fail "unexpected LSMinimumSystemVersion: $minimum"
@@ -99,8 +99,8 @@ ninja=$(awk '
 ' "$cache")
 [ -x "$ninja" ] || fail "configured Ninja executable is unavailable: $ninja"
 commands=$("$ninja" -C "$build_root" -f "build-$configuration.ninja" -t commands)
-app_executable_rel="examples/Gallery/$configuration/Gallery.app/Contents/MacOS/Gallery"
-bundle_metallib_rel="examples/Gallery/$configuration/Gallery.app/Contents/Resources/LoopUI.metallib"
+app_executable_rel="tests/controls/$configuration/Controls.app/Contents/MacOS/Controls"
+bundle_metallib_rel="tests/controls/$configuration/Controls.app/Contents/Resources/LoopUI.metallib"
 app_graph=$("$ninja" -C "$build_root" -f "build-$configuration.ninja" \
     -t graph "$app_executable_rel")
 printf '%s\n' "$app_graph" |
@@ -202,7 +202,7 @@ printf '%s\n' "$commands" |
     fail "Metal outputs are not isolated under generated/macos/$configuration/metal"
 printf '%s\n' "$commands" |
     grep -F -- '-E make_directory' |
-    grep -F "examples/Gallery/$configuration/Gallery.app/Contents/Resources" \
+    grep -F "tests/controls/$configuration/Controls.app/Contents/Resources" \
         >/dev/null ||
     fail "the app does not create its bundle Resources directory"
 printf '%s\n' "$commands" |
@@ -225,11 +225,11 @@ if [ "$configuration" = Release ]; then
         fail "a Release compile command does not retain debug information"
     fi
     printf '%s\n' "$commands" |
-        grep 'Gallery\.app/Contents/MacOS/Gallery' |
+        grep 'Controls\.app/Contents/MacOS/Controls' |
         grep -- '-flto=full' >/dev/null ||
         fail "the Release app link command does not enable full LTO"
     printf '%s\n' "$commands" |
-        grep 'Gallery\.app/Contents/MacOS/Gallery' |
+        grep 'Controls\.app/Contents/MacOS/Controls' |
         grep -- '-object_path_lto' >/dev/null ||
         fail "the Release app link does not preserve its LTO object for dsymutil"
     if printf '%s\n' "$commands" | grep -- '-flto=thin' >/dev/null; then
@@ -237,9 +237,9 @@ if [ "$configuration" = Release ]; then
     fi
     if ! grep '^LOOPUI_RELEASE_HARNESS:BOOL=ON$' "$cache" >/dev/null &&
         printf '%s\n' "$commands" |
-            grep 'Gallery\.app/Contents/MacOS/Gallery' |
+            grep 'Controls\.app/Contents/MacOS/Controls' |
             grep -E 'LoopUIHarness|LoopUIAutomation' >/dev/null; then
-        fail "the Release Gallery links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON"
+        fail "the Release Controls app links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON"
     fi
 else
     if printf '%s\n' "$commands" | grep -- '-flto=' >/dev/null; then
@@ -248,7 +248,7 @@ else
 fi
 printf '%s\n' "$commands" |
     grep 'dsymutil' |
-    grep 'Gallery\.app\.dSYM' >/dev/null ||
-    fail "the app build does not generate Gallery.app.dSYM"
+    grep 'Controls\.app\.dSYM' >/dev/null ||
+    fail "the app build does not generate Controls.app.dSYM"
 
 echo "verify-build: OK - macOS arm64 $configuration"

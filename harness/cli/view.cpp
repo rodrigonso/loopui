@@ -10,6 +10,9 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
+#if defined(__APPLE__)
+#include "loopui_view_icon.h"
+#endif
 
 namespace Harness::Cli::ViewApp
 {
@@ -764,9 +767,12 @@ namespace Harness::Cli::ViewApp
     {
         Reset();
         i64 tail = 0;
-        if (!Parse(arguments, Bit(OTail), 0, 0)
+        if (!Parse(arguments, Bit(OTail) | Bit(OForeground), 0, 0)
             || !OptionInteger(OTail, 0, (i64)c_maxLogEntries, 50, &tail, S("--tail takes an entry count from 0 to 1000.")))
             return Usage();
+
+        if (!Has(OForeground))
+            return RelaunchDetached(arguments, true);
 
         g_launch = {};
         g_launch.InitialTail = (u32)tail;
@@ -783,6 +789,12 @@ namespace Harness::Cli::ViewApp
         Host::Config config = {};
         config.AppName = S("LoopUI View");
         config.LogName = S("loopui-view");
+#if defined(_WIN32)
+        config.AppIconResource = S("LOOPUI_APP_ICON");
+#elif defined(__APPLE__)
+        config.AppIconPng = g_loopui_view_icon_png;
+        config.AppIconPngSize = (u32)sizeof(g_loopui_view_icon_png);
+#endif
         config.Initialize = ViewInitialize;
         config.Begin = ViewBegin;
         config.Build = ViewBuild;

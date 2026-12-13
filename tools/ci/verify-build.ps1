@@ -14,8 +14,8 @@ $architectureName = if ($Architecture -eq 'AMD64') { 'x64' } else { $Architectur
 $targetArchitecture = if ($architectureName -eq 'x64') { 'AMD64' } else { 'ARM64' }
 $buildRoot = Join-Path $repoRoot "build\cmake\windows-$architectureName"
 $library = Join-Path $buildRoot "$Configuration\LoopUI.lib"
-$executable = Join-Path $buildRoot "examples\Gallery\$Configuration\Gallery.exe"
-$symbols = Join-Path $buildRoot "examples\Gallery\$Configuration\Gallery.pdb"
+$executable = Join-Path $buildRoot "tests\controls\$Configuration\Controls.exe"
+$symbols = Join-Path $buildRoot "tests\controls\$Configuration\Controls.pdb"
 $shaderDirectory = Join-Path $buildRoot 'generated\shaders'
 $cachePath = Join-Path $buildRoot 'CMakeCache.txt'
 
@@ -73,7 +73,7 @@ if ($peText -notmatch [regex]::Escape($expectedMachine)) {
 if ($peText -notmatch 'Type: ICON' -or
     $peText -notmatch 'Type: MANIFEST' -or
     $peText -notmatch 'Type: RCDATA') {
-    throw "The Gallery resources do not contain icon, manifest, and packaged data entries."
+    throw "The Controls app resources do not contain icon, manifest, and packaged data entries."
 }
 
 $cmakeText = Get-Content -LiteralPath (Join-Path $repoRoot 'CMakeLists.txt') -Raw
@@ -98,21 +98,21 @@ $compilerCommands = @($commands | Where-Object {
 })
 $linkerCommands = @($commands | Where-Object {
     $_ -match '(?i)lld-link\.exe(?:"|\s|$)' -and
-    $_ -match '(?i)Gallery\.exe'
+    $_ -match '(?i)Controls\.exe'
 })
 if ($compilerCommands.Count -eq 0) {
     throw 'No clang-cl compiler commands were found.'
 }
 if ($linkerCommands.Count -ne 1) {
-    throw "Expected one Gallery linker command, found $($linkerCommands.Count)."
+    throw "Expected one Controls linker command, found $($linkerCommands.Count)."
 }
 $hostArch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToUpperInvariant()
 $sameArch = ($hostArch -eq 'X64' -and $targetArchitecture -eq 'AMD64') -or ($hostArch -eq $targetArchitecture)
 if ($sameArch -and $commandText -notmatch '(?i)loopui_check(?:\.exe)?') {
     throw 'The build does not run the native loopui_check tool.'
 }
-if ($commandText -notmatch '(?i)Gallery\.loopui_resources\.cpp' -or
-    $commandText -notmatch '(?i)Gallery\.loopui\.rc') {
+if ($commandText -notmatch '(?i)Controls\.loopui_resources\.cpp' -or
+    $commandText -notmatch '(?i)Controls\.loopui\.rc') {
     throw 'The sample app build does not compile LoopUI-generated resource mapping and metadata.'
 }
 
@@ -199,7 +199,7 @@ if ($Configuration -eq 'Release') {
     }
     $releaseHarness = Select-String -LiteralPath $cachePath -Pattern '^LOOPUI_RELEASE_HARNESS:BOOL=ON$' -Quiet
     if (-not $releaseHarness -and $linkerCommand -match '(?i)LoopUIHarness|LoopUIAutomation') {
-        throw 'The Release Gallery links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON.'
+        throw 'The Release Controls app links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON.'
     }
 } else {
     foreach ($command in $compilerCommands) {

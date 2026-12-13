@@ -1,0 +1,43 @@
+wait
+
+test "an idle frame does no new work" --reduced-motion
+perf --reset
+wait --frames 30
+perf frames == 30
+perf elements.created == 0
+perf elements.retired == 0
+perf states.created == 0
+perf states.released == 0
+perf text.shaped == 0
+perf glyphs.rasterized == 0
+perf memory.committedChange == 0
+
+test "opening a page" --reduced-motion
+perf --reset
+click --in page_nav --text Feedback --wait
+perf elements.created <= 180
+perf text.shaped <= 90
+perf --reset
+wait --frames 10
+perf page text.shaped == 0
+
+test "a page seen before shapes no text" --reduced-motion
+click --in page_nav --text Feedback --wait
+click --in page_nav --text Core --wait
+perf --reset
+click --in page_nav --text Feedback --wait
+perf text.shaped == 0
+perf glyphs.rasterized == 0
+
+test "an unchanged icon is not measured again" --reduced-motion
+perf --reset
+wait --frames 10
+perf --path page/buttons/row/btn_icon/__icon text.requests <= 10
+
+test "typing shapes only the field's text" --reduced-motion
+type field x --wait
+perf --reset
+type x --wait
+perf text.shaped == 1
+perf field text.shaped == 1
+perf elements.created == 0

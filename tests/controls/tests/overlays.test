@@ -1,0 +1,117 @@
+click --in page_nav --text Overlays --wait
+
+test "tooltips, popover, toasts and sheets" --reduced-motion
+hover tip_above
+wait --frames 40
+assert above_tip.open == true
+assert above_tip.text == "Shown above the button"
+key escape
+wait
+assert above_tip.open == false
+pointer move 700,650
+wait
+click tip_start
+pointer move 700,650
+key tab
+wait --frames 40
+assert end_tip.open == true
+key escape
+wait
+assert end_tip.open == false
+
+click popover_trigger --wait
+assert filters_popover.open == true
+click archived --wait
+assert archived.checked == true
+key escape --wait
+assert filters_popover.open == false
+click popover_trigger --wait
+assert filters_popover.open == true
+pointer down 700,600
+pointer up 700,600
+wait
+assert filters_popover.open == false
+
+click toast_success --wait
+assert toast_stack.count == 1
+assert toast:1.title == "Saved"
+assert toast:1.kind == success
+click toast_close:1 --wait
+assert toast:1 missing
+click toast_sticky --wait
+assert toast:2.sticky == true
+click toast_action:2 --wait
+assert toast:2 missing
+assert toast:3.title == "Note restored"
+click toast_close:3 --wait
+click toast_info --wait
+assert toast:4
+wait --frames 250
+wait
+assert toast:4 missing
+
+click open_sheet --wait
+assert sheet.open == true
+assert sheet.title == "Edit profile"
+key escape --wait
+assert sheet missing
+click open_sheet_left --wait
+assert sheet.side == left
+pointer down 1000,400
+pointer up 1000,400
+wait
+assert sheet missing
+click open_sheet_bottom --wait
+assert sheet.side == bottom
+click save --wait
+assert sheet missing
+assert toast:5.title == "Profile saved"
+click toast_close:5 --wait
+assert toast_stack.count == 0
+
+test "dialogs stack, wrap long titles, return focus and respect strict and tall modes" --reduced-motion
+click open_dlg --wait
+assert --in dlg --id __title .geometry.border.height > 40
+click dlg_confirm --wait
+assert confirm.open == true
+assert dlg.open == true
+key escape --wait
+assert confirm missing
+assert dlg.open == true
+assert dlg_confirm.state.keyboardFocus != none
+click dlg_toast --wait
+click toast_close:1 --wait
+assert dlg.open == true
+wait --frames 30
+assert dlg_toast.state.keyboardFocus != none
+key escape --wait
+assert dlg missing
+assert open_dlg.state.keyboardFocus != none
+
+click open_sheet --wait
+click sheet_confirm --wait
+assert confirm.open == true
+assert sheet.open == true
+click --in confirm --id __button:1 --wait
+assert sheet.open == true
+assert sheet_confirm.state.keyboardFocus != none
+key escape --wait
+assert sheet missing
+
+click open_strict --wait
+key escape --wait
+assert strict.open == true
+pointer move 100,700
+pointer down 100,700
+pointer up 100,700
+wait
+assert strict.open == true
+click --in strict --id __button:0 --wait
+assert strict missing
+
+click open_tall --wait
+assert tall.geometry.border.height <= 600
+assert tall_ok.geometry.border.y < 700
+assert tall_line:39.geometry.border.height > 10
+click tall_ok --wait
+assert tall missing

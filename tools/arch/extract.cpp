@@ -1495,7 +1495,7 @@ namespace LoopUIArch
         std::string scopePrefix;
         if (opts.Scope == "framework") scopePrefix = "loopui/";
         else if (opts.Scope == "harness") scopePrefix = "harness/";
-        else if (opts.Scope == "gallery") scopePrefix = "examples/Gallery/";
+        else if (opts.Scope == "gallery") scopePrefix = "harness/cli/gallery";
         else if (opts.Scope != "all" && !opts.Scope.empty())
         {
             scopePrefix = opts.Scope;
