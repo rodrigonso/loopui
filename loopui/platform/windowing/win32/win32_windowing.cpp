@@ -64,6 +64,7 @@ namespace
         RegionRegistry AppBarDragAreas = {};
         u32 IsDarkTheme = 1;
         SChar PendingHighSurrogate = 0;
+        u32 ActiveKeyEventId = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
         // Set while this window releases its own mouse capture, so WM_CAPTURECHANGED can tell that
@@ -540,8 +541,23 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     MSG msg = {};
     while (::GetMessageW(&msg, 0, 0, 0) > 0)
     {
-        ::TranslateMessage(&msg);
-        ::DispatchMessageW(&msg);
+        if (msg.message == WM_KEYDOWN)
+        {
+            EventQueue::BatchScope batch(Events());
+            ::TranslateMessage(&msg);
+            ::DispatchMessageW(&msg);
+            MSG charMsg = {};
+            while (::PeekMessageW(&charMsg, msg.hwnd, WM_CHAR, WM_DEADCHAR, PM_REMOVE))
+            {
+                ::DispatchMessageW(&charMsg);
+            }
+            g_state->ActiveKeyEventId = 0;
+        }
+        else
+        {
+            ::TranslateMessage(&msg);
+            ::DispatchMessageW(&msg);
+        }
     }
 
     ::WaitForSingleObject(renderThread, 5000);
@@ -976,7 +992,9 @@ namespace
                 RememberPressedKey(nativeKey, key);
             }
 
-            EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
+            const u32 keyEventId =
+                EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
+            if (uMsg == WM_KEYDOWN) g_state->ActiveKeyEventId = keyEventId;
             if (uMsg == WM_SYSKEYDOWN) break;
             return 0;
         }
@@ -998,6 +1016,7 @@ namespace
         case WM_CHAR:
         {
             const u16 modifiers = Input::Internal::QueryNativeModifiers();
+            const u32 keyEventId = g_state->ActiveKeyEventId;
             SChar unit = (SChar)wParam;
 
             if (SChar_IsHighSurrogate(unit))
@@ -1013,12 +1032,12 @@ namespace
 
                 if (SChar_IsLowSurrogate(unit))
                 {
-                    EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit), modifiers);
+                    EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit), modifiers, keyEventId);
                     return 0;
                 }
             }
 
-            EventQueue::PostText(Events(), (u32)unit, modifiers);
+            EventQueue::PostText(Events(), (u32)unit, modifiers, keyEventId);
             return 0;
         }
         case WM_INPUTLANGCHANGE:

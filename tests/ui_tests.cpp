@@ -11998,6 +11998,113 @@ namespace
         Close(app);
     }
 
+    struct KeyTextCorrelationApp
+    {
+        static inline u32 SameFrameLinkedShiftA = 0;
+        static inline u32 ReleaseZeroIdCount = 0;
+        static inline u32 SameFrameMultiCharLinked = 0;
+        static inline u32 StandaloneTextCount = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            SameFrameLinkedShiftA = ReleaseZeroIdCount = SameFrameMultiCharLinked = StandaloneTextCount = 0;
+        }
+
+        static void Build()
+        {
+            UI::Element& term = UI::MakeElement(S("term"),
+                UI::ElementOptions{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)).Clickable().KeyboardActivatable());
+            if (UI::GetKeyboardFocus().TargetID == term.ID)
+            {
+                u32 frameKeyId = 0;
+                u16 frameKeyMods = 0;
+                Input::Key frameKey = {};
+                u32 linkedTextCount = 0;
+                u32 linkedCodePoints[4] = {};
+                u16 linkedMods[4] = {};
+
+                for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
+                {
+                    if (evt->Kind == UI::EventKind::Key)
+                    {
+                        if (evt->KeyPhase == Input::KeyPhase::Release)
+                        {
+                            if (evt->KeyEventId == 0) ++ReleaseZeroIdCount;
+                        }
+                        else if (evt->KeyEventId != 0)
+                        {
+                            frameKeyId = evt->KeyEventId;
+                            frameKeyMods = evt->Modifiers;
+                            frameKey = evt->Key;
+                        }
+                        UI::ConsumeEvent(evt);
+                    }
+                    else if (evt->Kind == UI::EventKind::Text)
+                    {
+                        if (evt->KeyEventId == 0)
+                        {
+                            ++StandaloneTextCount;
+                        }
+                        else if (evt->KeyEventId == frameKeyId && linkedTextCount < 4)
+                        {
+                            linkedCodePoints[linkedTextCount] = evt->CodePoint;
+                            linkedMods[linkedTextCount] = evt->Modifiers;
+                            ++linkedTextCount;
+                        }
+                        UI::ConsumeEvent(evt);
+                    }
+                }
+
+                if (frameKeyId != 0 && frameKey == Input::Keys::Character(u'a') && frameKeyMods == Input::Modifier::Shift
+                    && linkedTextCount == 1 && linkedCodePoints[0] == u'A' && linkedMods[0] == Input::Modifier::Shift)
+                {
+                    ++SameFrameLinkedShiftA;
+                }
+                if (frameKeyId != 0 && frameKey == Input::Keys::Character(u'x') && linkedTextCount == 2
+                    && linkedCodePoints[0] == u'^' && linkedCodePoints[1] == u'x')
+                {
+                    ++SameFrameMultiCharLinked;
+                }
+            }
+            if (UI::ResultFromElement(&term).Activated()) UI::SetKeyboardFocus(term.ID, UI::KeyboardFocusState::Active);
+        }
+    };
+
+    void KeyTextCorrelationAndBatching()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = KeyTextCorrelationApp::Initialize;
+        config.Build = KeyTextCorrelationApp::Build;
+        Session* app = OpenApp(config, { 320, 200 });
+        Automation::Engine* engine = app->Engine;
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+
+        DO(engine, "click term --wait");
+
+        // Harness `key Shift+a` delivers linked Key + Text in the same frame with matching KeyEventId and Shift modifier.
+        DO(engine, "key Shift+a --wait");
+        CHECK(KeyTextCorrelationApp::SameFrameLinkedShiftA == 1);
+        CHECK(KeyTextCorrelationApp::ReleaseZeroIdCount == 1);
+
+        // Batched dead-key flush (1 Key Press -> 2 Text scalars) arrives atomically in one frame with the same KeyEventId.
+        {
+            EventQueue::BatchScope batch(queue);
+            const u32 id = EventQueue::PostKey(queue, Input::Keys::Character(u'x'), Input::KeyPhase::Press, 0);
+            EventQueue::PostText(queue, u'^', 0, id);
+            EventQueue::PostText(queue, u'x', 0, id);
+        }
+        DO(engine, "wait --frames 2");
+        CHECK(KeyTextCorrelationApp::SameFrameMultiCharLinked == 1);
+
+        // Standalone IME/emoji/paste text carries KeyEventId == 0.
+        EventQueue::PostText(queue, u'!', 0);
+        DO(engine, "wait --frames 2");
+        CHECK(KeyTextCorrelationApp::StandaloneTextCount == 1);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -12147,6 +12254,7 @@ namespace
         { "FieldSurfaceBareAndShadowCutout", FieldSurfaceBareAndShadowCutout },
         { "EmphasizedControlChrome", EmphasizedControlChrome },
         { "InputModifierChordsAndTextKeys", InputModifierChordsAndTextKeys },
+        { "KeyTextCorrelationAndBatching", KeyTextCorrelationAndBatching },
         { "Options", RunOptionsTests },
     };
 }

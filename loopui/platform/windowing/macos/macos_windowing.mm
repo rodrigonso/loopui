@@ -112,7 +112,7 @@ namespace
     NSCursor* CursorForKind(Windowing::Cursor cursor);
     f32 BackingScaleForView(NSView* view);
     Point32 BackingPointForEvent(NSView* view, NSEvent* event);
-    void PushText(NSString* text);
+    void PushText(NSString* text, u32 keyEventId);
     void PushMouseMove(NSView* view, NSEvent* event);
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event);
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber);
@@ -158,6 +158,7 @@ namespace
     BOOL _dragInside;
     Point32 _lastDragPoint;
     u32 _dropKinds;
+    u32 _activeKeyEventId;
     Input::Key _pressedKeys[128];
 }
 
@@ -373,13 +374,12 @@ namespace
 
     if (event.keyCode < 128 && !event.isARepeat) _pressedKeys[event.keyCode] = key;
 
-    if (Input::IsValidKey(key))
-    {
-        const Input::KeyPhase phase = event.isARepeat ? Input::KeyPhase::Repeat : Input::KeyPhase::Press;
-        EventQueue::PostKey(Events(), key, phase, modifiers);
-    }
-
+    EventQueue::BatchScope batch(Events());
+    _activeKeyEventId = Input::IsValidKey(key)
+        ? EventQueue::PostKey(Events(), key, event.isARepeat ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers)
+        : 0;
     [self interpretKeyEvents:@[ event ]];
+    _activeKeyEventId = 0;
 }
 
 - (void)keyUp:(NSEvent*)event
@@ -445,6 +445,7 @@ namespace
 - (void)resetInputState
 {
     for (Input::Key& key : _pressedKeys) key = {};
+    _activeKeyEventId = 0;
 }
 
 - (void)flagsChanged:(NSEvent*)event
@@ -528,7 +529,7 @@ namespace
     }
 
     (void)replacementRange;
-    PushText(string ?: @"");
+    PushText(string ?: @"", _activeKeyEventId);
 }
 
 - (void)doCommandBySelector:(SEL)selector
@@ -1007,7 +1008,7 @@ namespace
         }
     }
 
-    void PushText(NSString* text)
+    void PushText(NSString* text, u32 keyEventId)
     {
         if (!text || text.length == 0) return;
 
@@ -1044,7 +1045,7 @@ namespace
                 codePoint = 0xFFFD;
             }
 
-            EventQueue::PostText(Events(), codePoint, modifiers);
+            EventQueue::PostText(Events(), codePoint, modifiers, keyEventId);
             i += consumedUnits;
         }
     }

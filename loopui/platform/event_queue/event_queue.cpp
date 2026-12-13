@@ -10,11 +10,15 @@ namespace EventQueue
     struct Queue
     {
         u32 Head = 0;
+        u32 CommittedTail = 0;
         u32 Tail = 0;
         u32 Capacity = 0;
+        u32 BatchDepth = 0;
+        u32 NextKeyId = 0;
         Event* Events = nullptr;
         SArena* Storage = nullptr;
         bool DroppedInput = false;
+        bool BatchPendingWake = false;
         SLock Lock = {};
         QueueDesc Desc = {};
     };
@@ -27,18 +31,22 @@ namespace EventQueue
 
         u32 Advance(const Queue* queue, u32 index) { return (index + 1) % queue->Capacity; }
 
-        u32 Count(const Queue* queue) { return (queue->Tail + queue->Capacity - queue->Head) % queue->Capacity; }
+        u32 Distance(const Queue* queue, u32 from, u32 to) { return (to + queue->Capacity - from) % queue->Capacity; }
+
+        u32 Count(const Queue* queue) { return Distance(queue, queue->Head, queue->Tail); }
 
         bool Grow(Queue* queue)
         {
             if (queue->Capacity >= c_maxCapacity) return false;
             const u32 capacity = queue->Capacity * 2;
             Event* events = SArena_PushArrayRaw<Event>(queue->Storage, capacity);
+            const u32 committedCount = Distance(queue, queue->Head, queue->CommittedTail);
             const u32 count = Count(queue);
             for (u32 i = 0; i < count; i++) events[i] = queue->Events[(queue->Head + i) % queue->Capacity];
             queue->Events = events;
             queue->Capacity = capacity;
             queue->Head = 0;
+            queue->CommittedTail = committedCount;
             queue->Tail = count;
             return true;
         }
@@ -50,8 +58,10 @@ namespace EventQueue
 
             SLockAcquire(&queue->Lock);
             bool posted = true;
+            bool shouldWake = false;
             const u32 last = (queue->Tail + queue->Capacity - 1) % queue->Capacity;
-            if (!stamped.IsCall && stamped.Input.Kind == Input::EventKind::MouseMove && Count(queue) >= queue->Capacity / 2
+            const bool canCoalesce = queue->BatchDepth == 0 || queue->Tail != queue->CommittedTail;
+            if (canCoalesce && !stamped.IsCall && stamped.Input.Kind == Input::EventKind::MouseMove && Count(queue) >= queue->Capacity / 2
                 && !queue->Events[last].IsCall && queue->Events[last].Input.Kind == Input::EventKind::MouseMove)
             {
                 queue->Events[last] = stamped;
@@ -65,9 +75,21 @@ namespace EventQueue
             {
                 posted = false;
             }
+            if (posted)
+            {
+                if (queue->BatchDepth == 0)
+                {
+                    queue->CommittedTail = queue->Tail;
+                    shouldWake = true;
+                }
+                else
+                {
+                    queue->BatchPendingWake = true;
+                }
+            }
             SLockRelease(&queue->Lock);
 
-            if (posted && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
+            if (shouldWake && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
             return posted;
         }
 
@@ -131,7 +153,7 @@ namespace EventQueue
     bool Pop(Queue* queue, Event* outEvent)
     {
         SLockAcquire(&queue->Lock);
-        const bool queued = queue->Head != queue->Tail;
+        const bool queued = queue->Head != queue->CommittedTail;
         if (queued)
         {
             *outEvent = queue->Events[queue->Head];
@@ -148,7 +170,7 @@ namespace EventQueue
     bool IsEmpty(Queue* queue)
     {
         SLockAcquire(&queue->Lock);
-        const bool empty = queue->Head == queue->Tail;
+        const bool empty = queue->Head == queue->CommittedTail;
         SLockRelease(&queue->Lock);
         return empty;
     }
@@ -158,14 +180,50 @@ namespace EventQueue
         if (queue && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
     }
 
+    void BeginBatch(Queue* queue)
+    {
+        if (!queue) return;
+        SLockAcquire(&queue->Lock);
+        ++queue->BatchDepth;
+        SLockRelease(&queue->Lock);
+    }
+
+    void EndBatch(Queue* queue)
+    {
+        if (!queue) return;
+        SLockAcquire(&queue->Lock);
+        S_FAIL_IF(queue->BatchDepth == 0, S("EventQueue::EndBatch without matching BeginBatch"));
+        bool shouldWake = false;
+        if (--queue->BatchDepth == 0)
+        {
+            queue->CommittedTail = queue->Tail;
+            shouldWake = queue->BatchPendingWake;
+            queue->BatchPendingWake = false;
+        }
+        SLockRelease(&queue->Lock);
+        if (shouldWake && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
+    }
+
+    u32 NextKeyEventId(Queue* queue)
+    {
+        if (!queue) return 0;
+        SLockAcquire(&queue->Lock);
+        if (++queue->NextKeyId == 0) ++queue->NextKeyId;
+        const u32 id = queue->NextKeyId;
+        SLockRelease(&queue->Lock);
+        return id;
+    }
+
     void Clear(Queue* queue)
     {
         if (!queue) return;
         SLockAcquire(&queue->Lock);
         for (u32 i = queue->Head; i != queue->Tail; i = Advance(queue, i)) Input::Internal::Drop::Release(queue->Events[i].Input.DropPayload);
         queue->Head = 0;
+        queue->CommittedTail = 0;
         queue->Tail = 0;
         queue->DroppedInput = false;
+        queue->BatchPendingWake = false;
         SLockRelease(&queue->Lock);
     }
 
@@ -236,21 +294,29 @@ namespace EventQueue
         });
     }
 
-    void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers)
+    u32 PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers)
     {
-        ProduceInput(queue, {
+        const u32 id = phase != Input::KeyPhase::Release ? NextKeyEventId(queue) : 0;
+        const bool posted = ProduceInput(queue, {
             .Kind = Input::EventKind::Key,
             .Modifiers = modifiers,
             .Key = key,
             .IsText = phase != Input::KeyPhase::Release && Input::IsTextKey(key, modifiers),
             .KeyPhase = phase,
+            .KeyEventId = id,
         });
+        return posted ? id : 0;
     }
 
-    void PostText(Queue* queue, u32 codePoint, u16 modifiers)
+    void PostText(Queue* queue, u32 codePoint, u16 modifiers, u32 keyEventId)
     {
         if (!Input::IsPrintableText(codePoint, modifiers)) return;
-        ProduceInput(queue, { .Kind = Input::EventKind::Text, .Modifiers = modifiers, .CodePoint = codePoint });
+        ProduceInput(queue, {
+            .Kind = Input::EventKind::Text,
+            .Modifiers = modifiers,
+            .CodePoint = codePoint,
+            .KeyEventId = keyEventId,
+        });
     }
 
     void PostInputReset(Queue* queue) { ProduceInput(queue, { .Kind = Input::EventKind::InputReset }); }

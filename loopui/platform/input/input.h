@@ -284,6 +284,8 @@ namespace Input
         f32 MagnifyDelta = 0;
         u32 TouchId = 0;
         u32 CodePoint = 0;
+        // Links a Key Press/Repeat event to any Text events it produces; 0 for Key Release and standalone Text.
+        u32 KeyEventId = 0;
         u64 TimestampUs = 0;
         DropSummary DropSummary = {};
         DropPayload* DropPayload = nullptr;

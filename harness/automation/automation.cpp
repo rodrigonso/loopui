@@ -571,16 +571,17 @@ namespace Harness::Automation
             {
                 text = Input::KeyCodeCharacter(event->Key.AsKeyCode());
             }
-            if (event->KeyPhase == Input::KeyPhase::Release) return 0;
             event->IsText = Input::IsTextKey(event->Key, event->Modifiers);
             return event->IsText ? text : 0;
         }
 
-        Event TextEvent(u32 codePoint)
+        Event TextEvent(u32 codePoint, u16 modifiers = 0, u32 keyEventId = 0)
         {
             Event event = {};
             event.Kind = EventKind::Text;
+            event.Modifiers = modifiers;
             event.CodePoint = codePoint;
+            event.KeyEventId = keyEventId;
             return event;
         }
 
@@ -1029,16 +1030,24 @@ namespace Harness::Automation
 
         bool Key(Input::Key key, u16 modifiers)
         {
+            if (Closed()) return FailFatal(S("app_closed"));
+            EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
             Event press = {};
             press.Kind = EventKind::Key;
             press.Key = key;
             press.KeyPhase = Input::KeyPhase::Press;
             press.Modifiers = modifiers;
+            const u32 text = Translate(&press);
             Event release = press;
             release.KeyPhase = Input::KeyPhase::Release;
-            const u32 text = Translate(&press);
-            Translate(&release);
-            return Push(press) && (!text || Push(TextEvent(text))) && Step() && Push(release) && Step() && Step() && Follow();
+            release.IsText = false;
+            press.KeyEventId = EventQueue::NextKeyEventId(events);
+            bool pushed = false;
+            {
+                EventQueue::BatchScope batch(events);
+                pushed = Push(press) && (!text || Push(TextEvent(text, press.Modifiers, press.KeyEventId)));
+            }
+            return pushed && Step() && Push(release) && Step() && Step() && Follow();
         }
         bool Type(const Json::Value* selector, const SChar* text)
         {

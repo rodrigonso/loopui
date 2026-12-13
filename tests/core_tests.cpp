@@ -1009,6 +1009,80 @@ namespace
         Expect(!EventQueue::Pop(queue, &evt), "no extra text events queued");
         EventQueue::Destroy(queue);
     }
+
+    void EventQueueBatchingAndKeyCorrelation()
+    {
+        namespace Mod = Input::Modifier;
+        u32 wakes = 0;
+        auto onWake = [](void* user) { ++*(u32*)user; };
+        EventQueue::Queue* queue = EventQueue::Create(g_arena, onWake, &wakes);
+
+        // Empty batch fires zero wakes.
+        {
+            EventQueue::BatchScope empty(queue);
+        }
+        Expect(wakes == 0 && EventQueue::IsEmpty(queue), "empty BatchScope triggers no wake");
+
+        // Nested batch hides events from Pop/IsEmpty until outermost EndBatch, then wakes once.
+        u32 pressId = 0;
+        u32 repeatId = 0;
+        {
+            EventQueue::BatchScope outer(queue);
+            pressId = EventQueue::PostKey(queue, Input::Keys::Character(u'a'), Input::KeyPhase::Press, Mod::Shift);
+            EventQueue::PostText(queue, u'A', Mod::Shift, pressId);
+            {
+                EventQueue::BatchScope inner(queue);
+                repeatId = EventQueue::PostKey(queue, Input::Keys::Character(u'a'), Input::KeyPhase::Repeat, Mod::Shift);
+                EventQueue::PostText(queue, u'A', Mod::Shift, repeatId);
+            }
+            Expect(wakes == 0 && EventQueue::IsEmpty(queue), "inner EndBatch keeps events hidden and un-woken");
+        }
+        Expect(wakes == 1 && !EventQueue::IsEmpty(queue), "outer EndBatch commits atomically and wakes once");
+        Expect(pressId != 0 && repeatId != 0 && pressId != repeatId, "Press and Repeat get distinct non-zero KeyEventIds");
+
+        EventQueue::Event evt = {};
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Key && evt.Input.KeyEventId == pressId,
+            "first popped event is Key Press with pressId");
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Text && evt.Input.CodePoint == u'A'
+                   && evt.Input.Modifiers == Mod::Shift && evt.Input.KeyEventId == pressId,
+            "second popped event is linked Text with matching KeyEventId and Modifiers");
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Key && evt.Input.KeyEventId == repeatId,
+            "third popped event is Key Repeat with repeatId");
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Text && evt.Input.KeyEventId == repeatId,
+            "fourth popped event is linked Repeat Text");
+        Expect(!EventQueue::Pop(queue, &evt), "queue drained");
+
+        // Release gets KeyEventId == 0; standalone PostText gets KeyEventId == 0.
+        const u32 releaseId = EventQueue::PostKey(queue, Input::Keys::Character(u'a'), Input::KeyPhase::Release, 0);
+        EventQueue::PostText(queue, u'z', 0);
+        Expect(releaseId == 0, "Key Release returns KeyEventId == 0");
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Key && evt.Input.KeyEventId == 0,
+            "Key Release carries KeyEventId == 0");
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Text && evt.Input.CodePoint == u'z'
+                   && evt.Input.KeyEventId == 0,
+            "standalone Text carries KeyEventId == 0");
+
+        // Grow() inside an open batch preserves CommittedTail for pre-batch events while keeping batch events hidden.
+        wakes = 0;
+        EventQueue::PostText(queue, u'0', 0);
+        Expect(wakes == 1, "pre-batch event wakes");
+        {
+            EventQueue::BatchScope growBatch(queue);
+            for (u32 i = 0; i < 300; ++i) EventQueue::PostText(queue, u'1', 0);
+            Expect(wakes == 1, "growing inside batch does not wake");
+            Expect(EventQueue::Pop(queue, &evt) && evt.Input.CodePoint == u'0', "pre-batch event remains poppable after Grow");
+            Expect(EventQueue::IsEmpty(queue) && !EventQueue::Pop(queue, &evt), "in-batch events stay hidden after Grow");
+        }
+        Expect(wakes == 2, "EndBatch after Grow wakes once");
+        u32 popped = 0;
+        while (EventQueue::Pop(queue, &evt))
+        {
+            Expect(evt.Input.CodePoint == u'1', "batched events preserved intact across Grow");
+            ++popped;
+        }
+        Expect(popped == 300, "all 300 batched events committed");
+        EventQueue::Destroy(queue);
+    }
 }
 
 void RunCoreTests()
@@ -1023,6 +1097,7 @@ void RunCoreTests()
     PathOscillatingTessellation();
     Transform32FloatTranslation();
     InputTextClassificationAndQueue();
+    EventQueueBatchingAndKeyCorrelation();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();

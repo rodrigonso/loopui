@@ -10,8 +10,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added `KeyEventId` to `Input::Event` (and `UI::Event`) and propagated `Modifiers` onto
+  `EventKind::Text` so raw-event consumers can correlate key presses/repeats to the text scalars
+  they produce (`0` for key releases and standalone IME/emoji/paste text).
+
 ### Fixed
 
+- Batched keydown and translated character events (`WM_KEYDOWN` + `WM_CHAR` on Windows, `keyDown:` +
+  `insertText:` on macOS) atomically via `EventQueue::BatchScope` so linked `Key` and `Text` events
+  arrive in the same frame with a single render-thread wake.
 - Unified printable-key classification (`Input::KeyCodeCharacter` / `Input::IsTextKey`) so `Space`
   and printable `Numpad*` keys (`Numpad0..9`, `NumpadAdd..NumpadEquals`) are recognized as text keys
   for raw-event consumers and text-input shortcut suppression.

@@ -33,6 +33,19 @@ namespace EventQueue
     bool HasVirtualTime(Queue* queue);
 
     void Wake(Queue* queue);
+    void BeginBatch(Queue* queue);
+    void EndBatch(Queue* queue);
+
+    struct BatchScope
+    {
+        Queue* QueuePtr = nullptr;
+        explicit BatchScope(Queue* queue) : QueuePtr(queue) { BeginBatch(QueuePtr); }
+        ~BatchScope() { EndBatch(QueuePtr); }
+        BatchScope(const BatchScope&) = delete;
+        BatchScope& operator=(const BatchScope&) = delete;
+    };
+
+    u32 NextKeyEventId(Queue* queue);
 
     // Any thread. The queue grows while the context's thread is busy; this returns false only
     // when 65536 events are already waiting, as when that thread has stopped running frames.
@@ -45,8 +58,8 @@ namespace EventQueue
     void PostScroll(Queue* queue, const Input::ScrollDelta& delta, u16 modifiers);
     void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers);
     void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers);
-    void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers);
-    void PostText(Queue* queue, u32 codePoint, u16 modifiers = 0);
+    u32 PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers);
+    void PostText(Queue* queue, u32 codePoint, u16 modifiers = 0, u32 keyEventId = 0);
     void PostInputReset(Queue* queue);
 
     bool PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary);
