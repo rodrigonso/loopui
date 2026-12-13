@@ -10500,6 +10500,16 @@ namespace
         DO(engine, "assert __cb_empty");
         CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 0);
         CHECK(UI::ComboBox::ItemIndex(Phase2PickersApp::Combo, 0) == -1);
+
+        // A backdrop dismissal bypasses ComboBox::Close. Reopening must show all items.
+        DO(engine, "pointer move 2,2");
+        DO(engine, "pointer down 2,2");
+        DO(engine, "pointer up 2,2");
+        DO(engine, "wait");
+        DO(engine, "assert cb.expanded == false");
+        CHECK(SString_IsEmpty(UI::ComboBox::SearchText(Phase2PickersApp::Combo)));
+        DO(engine, "click cb --wait");
+        CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 5);
         DO(engine, "key escape --wait");
 
         // Calendar::BuildRange: 2-click reversed selection normalizes and marks inRange days

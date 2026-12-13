@@ -56,6 +56,8 @@ namespace UI::PickerCore
         void Release() { if (Input) TextInput::ReleaseState(Input); }
     };
 
+    Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search);
+
     // Display rows map to the original items. A null map is the unfiltered list.
     struct ListRows
     {

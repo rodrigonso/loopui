@@ -450,8 +450,7 @@ namespace UI::MultiSelect
                 if (listResult.Cancelled) Close(state);
             }
         }
-        const Overlay::FlyoutResult flyoutResult = Overlay::EndFlyout(&state->Core);
-        if (flyoutResult.Closed) state->Search.Reset();
+        const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);
 
         result.SelectedCount = SelectionCount(state);
         result.Closed = flyoutResult.Closed;

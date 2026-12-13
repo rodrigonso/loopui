@@ -108,6 +108,14 @@ namespace UI::PickerCore
         return { CopyFrameString(Text()), bar.Navigate, bar.Input.Changed, bar.Input.Submitted, bar.Input.Cancelled };
     }
 
+    Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
+    {
+        const auto result = Overlay::EndFlyout(core);
+        // The overlay can dismiss itself without going through the picker's Close.
+        if (result.Closed) search.Reset();
+        return result;
+    }
+
     ListRows FilterRows(i64 count, ListView::LabelFn labelAt, void* context, SString query)
     {
         i64* indices = count > 0 ? SArena_PushArray<i64>(GetArena(), (u64)count) : nullptr;

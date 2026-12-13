@@ -398,8 +398,7 @@ namespace UI::TreeSelect
                 }
             }
         }
-        const Overlay::FlyoutResult flyoutResult = Overlay::EndFlyout(&state->Core);
-        if (flyoutResult.Closed) state->Search.Reset();
+        const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);
 
         result.Closed = flyoutResult.Closed;
         triggerElement.DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), selectedLabel, options._Status, search.Query };

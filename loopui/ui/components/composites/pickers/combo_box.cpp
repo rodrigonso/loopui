@@ -287,7 +287,7 @@ namespace UI::ComboBox
             if (listResult.Cancelled) Close(state);
         }
 
-        Overlay::FlyoutResult coreResult = Overlay::EndFlyout(&state->Core);
+        Overlay::FlyoutResult coreResult = PickerCore::EndListFlyout(&state->Core, state->Search);
         static_cast<ElementResult&>(result) = coreResult;
         result.Closed = coreResult.Closed;
         const i64 count = state->Frame.Rows.Count;
