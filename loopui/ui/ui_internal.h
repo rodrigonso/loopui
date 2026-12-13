@@ -207,6 +207,7 @@ namespace UI::Internal
 
         ElementID KeyboardInputTargetID = {};
         KeyboardInput CachedKeyboardInput = {};
+        SArray<Event> DeferredEvents = {};
     };
 
     struct PointerState
@@ -248,7 +249,6 @@ namespace UI::Internal
         u16 FrameModifiers = 0;
 
         EventQueue Events = {};
-        SArray<Event> DeferredEvents = {};
 
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };

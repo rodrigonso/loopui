@@ -1053,6 +1053,12 @@ namespace
         EventQueue::PostText(queue, u'b');
         DO(app->Engine, "wait");
         DO(app->Engine, "assert capture_field.value == ab");
+        // An unclaimed shortcut between two scalars must not truncate the text run.
+        EventQueue::PostText(queue, u'c');
+        EventQueue::PostKey(queue, Input::Keys::Character(u't'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+        EventQueue::PostText(queue, u'd');
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert capture_field.value == abcd");
         Close(app);
     }
 
@@ -1264,9 +1270,8 @@ namespace
         DO(app->Engine, "key numpad-equals --wait");
         DO(app->Engine, "assert name.value == q7=");
 
-        // The global shortcut between two scalars must not shorten the editor's text run.
+        // Tab must move focus only after the earlier edit has reached the original field.
         EventQueue::PostText(queue, u'a');
-        EventQueue::PostKey(queue, Input::Keys::Character(u'l'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
         EventQueue::PostText(queue, u'b');
         EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
         EventQueue::PostText(queue, u'c');

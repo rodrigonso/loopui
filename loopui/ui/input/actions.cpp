@@ -21,7 +21,7 @@ namespace UI::Input
         struct PendingOverride
         {
             const SChar* Id = nullptr;
-            SArray<::Input::KeyChord> Bindings = {};
+            BindingView Bindings = {};
             bool Malformed = false;
         };
 
@@ -33,8 +33,7 @@ namespace UI::Input
         constexpr Internal::Command nav(Unit unit, i8 x, i8 y) { return { .Navigate = { true, unit, x, y } }; }
         constexpr Internal::Command edit(EditOp op, Unit unit = Unit::Char, i8 x = 0) { return { .Edit = { true, op, unit, x } }; }
 
-        // Locked commands share the same handles and matcher as rebindable actions. Their
-        // definitions and bindings live once in read-only storage, not in each UI arena.
+        // One catalog for dispatch, conflict checks, shortcut labels and the harness.
         struct CommandDefinition
         {
             ActionHandle Handle;
@@ -42,7 +41,13 @@ namespace UI::Input
             const SChar* Label;
             Binding Keys[2];
             Internal::Command Operation = {};
+            ActionScope Scope = ActionScope::ActiveElement;
         };
+        constexpr CommandDefinition SelectTab(u32 i, const SChar* id, const SChar* label)
+        {
+            return { Builtins::SelectTab[i], id, label, { chord(Keys::Character(u'1' + i), Mod::Primary),
+                chord(::Input::Key::FromCode((::Input::KeyCode)((u16)::Input::KeyCode::Numpad1 + i)), Mod::Primary) }, {}, ActionScope::NavRoot };
+        }
         constexpr CommandDefinition c_commands[] = {
             { Builtins::MoveCharacterPrevious, S("edit.moveCharacterPrevious"), S("Move left"), { chord(Keys::ArrowLeft, 0, c_navOpt) }, nav(Unit::Char, -1, 0) },
             { Builtins::MoveCharacterNext, S("edit.moveCharacterNext"), S("Move right"), { chord(Keys::ArrowRight, 0, c_navOpt) }, nav(Unit::Char, 1, 0) },
@@ -79,25 +84,34 @@ namespace UI::Input
 #endif
             { Builtins::Accept, S("edit.accept"), S("Confirm"), { chord(Keys::Enter, 0, c_navOpt), chord(::Input::Key::FromCode(::Input::KeyCode::NumpadEnter), 0, c_navOpt) } },
             { Builtins::Cancel, S("edit.cancel"), S("Cancel"), { chord(Keys::Escape, 0) } },
-            { Builtins::FocusNext, S("nav.focusNext"), S("Focus next"), { chord(Keys::Tab, 0) } },
-            { Builtins::FocusPrevious, S("nav.focusPrevious"), S("Focus previous"), { chord(Keys::Tab, Mod::Shift) } },
-            { Builtins::Activate, S("nav.activate"), S("Activate"), { chord(Keys::Space, 0) } },
+            { Builtins::FocusNext, S("nav.focusNext"), S("Focus next"), { chord(Keys::Tab, 0) }, {}, ActionScope::NavRoot },
+            { Builtins::FocusPrevious, S("nav.focusPrevious"), S("Focus previous"), { chord(Keys::Tab, Mod::Shift) }, {}, ActionScope::NavRoot },
+            { Builtins::Activate, S("nav.activate"), S("Activate"), { chord(Keys::Space, 0) }, {}, ActionScope::NavRoot },
+            { Builtins::ReleaseKeyboardCapture, S("nav.releaseKeyboardCapture"), S("Release keyboard capture"), { chord(::Input::Key::FromCode(::Input::KeyCode::F6), 0) }, {}, ActionScope::NavRoot },
+            { Builtins::ReorderPrevious, S("item.reorderPrevious"), S("Move item up"), { chord(Keys::ArrowUp, Mod::Alt) } },
+            { Builtins::ReorderNext, S("item.reorderNext"), S("Move item down"), { chord(Keys::ArrowDown, Mod::Alt) } },
+            { Builtins::FocusMenuBar, S("nav.focusMenuBar"), S("Focus the menu bar"), { S_PLATFORM_WINDOWS ? chord(::Input::Key::FromCode(::Input::KeyCode::F10), 0) : chord(::Input::Key::FromCode(::Input::KeyCode::F2), Mod::Control) }, {}, ActionScope::Global },
+            { Builtins::NewTab, S("tabs.new"), S("New tab"), { chord(Keys::Character(u't'), Mod::Primary) }, {}, ActionScope::NavRoot },
+            { Builtins::CloseTab, S("tabs.close"), S("Close tab"), { chord(Keys::Character(u'w'), Mod::Primary) }, {}, ActionScope::NavRoot },
+            { Builtins::NextTab, S("tabs.next"), S("Next tab"), { S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary) : chord(Keys::Character(u']'), Mod::Primary | Mod::Shift) }, {}, ActionScope::NavRoot },
+            { Builtins::PreviousTab, S("tabs.previous"), S("Previous tab"), { S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary | Mod::Shift) : chord(Keys::Character(u'['), Mod::Primary | Mod::Shift) }, {}, ActionScope::NavRoot },
+            SelectTab(0, S("tabs.select1"), S("Select tab 1")),
+            SelectTab(1, S("tabs.select2"), S("Select tab 2")),
+            SelectTab(2, S("tabs.select3"), S("Select tab 3")),
+            SelectTab(3, S("tabs.select4"), S("Select tab 4")),
+            SelectTab(4, S("tabs.select5"), S("Select tab 5")),
+            SelectTab(5, S("tabs.select6"), S("Select tab 6")),
+            SelectTab(6, S("tabs.select7"), S("Select tab 7")),
+            SelectTab(7, S("tabs.select8"), S("Select tab 8")),
+            SelectTab(8, S("tabs.select9"), S("Select last tab")),
         };
-        static_assert(sizeof(c_commands) / sizeof(*c_commands) == Builtins::Activate.Value);
+        constexpr u32 c_builtinCount = sizeof(c_commands) / sizeof(*c_commands);
+        static_assert([] { for (u32 i = 0; i < c_builtinCount; ++i) if (c_commands[i].Handle.Value != i + 1) return false; return true; }());
 
-        struct Action
+        struct Action : ActionInfo
         {
-            const SChar* Id = nullptr;
-            const SChar* Label = nullptr;
-            const SChar* Description = nullptr;
-            BindingView Defaults = {};
-            BindingView Bindings = {};
             Binding* OverrideStorage = nullptr;
-            ActionScope Scope = ActionScope::Global;
             u32 LastUseFrame = 0;
-            bool AllowRepeat = false;
-            bool Locked = false;
-            bool Enabled = false;
             bool HasOverride = false;
         };
     }
@@ -109,7 +123,6 @@ namespace UI::Input
         SArray<PendingOverride> PendingOverrides = {};
         Internal::Hooks Hooks = {};
         u32 CurrentFrame = 0;
-        u32 BuiltinCount = 0;
         bool CatalogClosed = false;
         CaptureResult Capture = {};
         u32 CaptureSlot = CaptureAllSlots;
@@ -132,8 +145,6 @@ namespace UI::Input
             copy[len] = 0;
             return copy;
         }
-
-        ActionHandle MakeHandle(u32 index) { return { index + 1 }; }
 
         Action* GetAction(ActionHandle handle)
         {
@@ -180,10 +191,10 @@ namespace UI::Input
 
         void ReplaceBindings(Action& action, const Binding* bindings, u32 count)
         {
-            bool same = count == action.Defaults.Count;
-            for (u32 i = 0; same && i < count; i++) same = bindings[i] == action.Defaults.Items[i];
+            bool same = count == action.DefaultBindings.Count;
+            for (u32 i = 0; same && i < count; i++) same = bindings[i] == action.DefaultBindings.Items[i];
             action.HasOverride = !same;
-            if (same) { action.Bindings = action.Defaults; return; }
+            if (same) { action.Bindings = action.DefaultBindings; return; }
             S_FAIL_IF(count > c_maxBindings);
             if (count && !action.OverrideStorage) action.OverrideStorage = SArena_PushArrayRaw<Binding>(g_state->Arena, c_maxBindings);
             for (u32 i = 0; i < count; i++) action.OverrideStorage[i] = bindings[i];
@@ -225,14 +236,14 @@ namespace UI::Input
             {
                 const Action& existing = g_state->Actions.Data[a];
                 if (&existing == skip) continue;
-                const BindingView list = againstDefaults ? existing.Defaults : existing.Bindings;
+                const BindingView list = againstDefaults ? existing.DefaultBindings : existing.Bindings;
                 for (u32 i = 0; i < count; i++)
                 {
                     for (u32 j = 0; j < list.Count; j++)
                     {
                         if (!BindingsCollide(bindings[i], locked, list.Items[j], existing.Locked)) continue;
                         if (outIndex) *outIndex = i;
-                        return { BindingChangeStatus::Conflict, { MakeHandle(a), existing.Id, bindings[i].Chord } };
+                        return { BindingChangeStatus::Conflict, { existing.Handle, existing.Id, bindings[i].Chord } };
                     }
                 }
             }
@@ -295,7 +306,7 @@ namespace UI::Input
             if (conflict && conflict->ExistingActionId)
             {
                 const Action* existing = GetAction(conflict->ExistingHandle);
-                const bool isBuiltin = existing && conflict->ExistingHandle.Value <= g_state->BuiltinCount;
+                const bool isBuiltin = existing && conflict->ExistingHandle.Value <= c_builtinCount;
                 SStr_Append(s_msg, isBuiltin ? (existing->Locked ? S(" is already bound to locked built-in '") : S(" is already bound to built-in '"))
                                              : S(" is already bound to '"));
                 SStr_Append(s_msg, conflict->ExistingActionId);
@@ -396,19 +407,15 @@ namespace UI::Input
             for (u32 m = 0; m < section->ObjectValue.Count; m++)
             {
                 const Json::Member& member = section->ObjectValue.Members[m];
-                PendingOverride pending = { CopyString(member.Key), SArray_Make<::Input::KeyChord>(g_state->Arena, 2), false };
-                if (!Json::IsArray(&member.Value)) pending.Malformed = true;
-                else
+                PendingOverride pending = { CopyString(member.Key) };
+                if (!Json::IsArray(&member.Value) || member.Value.ArrayValue.Count > c_maxBindings) pending.Malformed = true;
+                else if (const u32 count = member.Value.ArrayValue.Count)
                 {
-                    for (u32 i = 0; i < member.Value.ArrayValue.Count; i++)
-                    {
-                        ::Input::KeyChord chord = {};
-                        if (!ParseBinding(&member.Value.ArrayValue.Items[i], &chord)) { pending.Malformed = true; break; }
-                        SArray_Push(&pending.Bindings, chord);
-                    }
-                    for (u32 i = 0; i < pending.Bindings.Count && !pending.Malformed; i++)
-                        for (u32 j = i + 1; j < pending.Bindings.Count; j++)
-                            if (pending.Bindings.Data[i] == pending.Bindings.Data[j]) { pending.Malformed = true; break; }
+                    auto* bindings = SArena_PushArray<Binding>(g_state->Arena, count);
+                    for (u32 i = 0; i < count; i++)
+                        if (!ParseBinding(&member.Value.ArrayValue.Items[i], &bindings[i].Chord)) { pending.Malformed = true; break; }
+                    pending.Malformed |= HasDuplicateBindings(bindings, count);
+                    pending.Bindings = { bindings, count };
                 }
                 if (pending.Malformed) RequestRepairSave();
                 SArray_Push(&g_state->PendingOverrides, pending);
@@ -421,22 +428,22 @@ namespace UI::Input
             for (u32 i = 0; i < g_state->Actions.Count; i++)
                 if (g_state->Actions.Data[i].HasOverride) cap++;
             Json::Value out = Json::MakeObject(arena, cap);
+            auto write = [&](const SChar* id, BindingView bindings)
+            {
+                Json::Value list = Json::MakeArray(arena, max(1u, bindings.Count));
+                for (u32 b = 0; b < bindings.Count; b++) Json::ArrayPush(arena, &list, SaveBinding(arena, bindings.Items[b].Chord));
+                Json::ObjectSet(arena, &out, id, list);
+            };
 
             for (u32 i = 0; !g_state->CatalogClosed && i < g_state->PendingOverrides.Count; i++)
             {
                 const PendingOverride& p = g_state->PendingOverrides.Data[i];
-                if (p.Malformed || FindActionById(p.Id)) continue;
-                Json::Value list = Json::MakeArray(arena, max(1u, p.Bindings.Count));
-                for (u32 b = 0; b < p.Bindings.Count; b++) Json::ArrayPush(arena, &list, SaveBinding(arena, p.Bindings.Data[b]));
-                Json::ObjectSet(arena, &out, p.Id, list);
+                if (!p.Malformed && !FindActionById(p.Id)) write(p.Id, p.Bindings);
             }
             for (u32 i = 0; i < g_state->Actions.Count; i++)
             {
                 const Action& a = g_state->Actions.Data[i];
-                if (!a.HasOverride) continue;
-                Json::Value list = Json::MakeArray(arena, max(1u, a.Bindings.Count));
-                for (u32 b = 0; b < a.Bindings.Count; b++) Json::ArrayPush(arena, &list, SaveBinding(arena, a.Bindings.Items[b].Chord));
-                Json::ObjectSet(arena, &out, a.Id, list);
+                if (a.HasOverride) write(a.Id, a.Bindings);
             }
             return out;
         }
@@ -452,17 +459,15 @@ namespace UI::Input
                 RequestRepairSave();
                 return false;
             }
-            Binding converted[c_maxBindings] = {};
-            const u32 count = min(pending->Bindings.Count, c_maxBindings);
-            for (u32 i = 0; i < count; i++) converted[i] = Binding{ pending->Bindings.Data[i] };
-            const BindingChangeResult res = ValidateChange(action, converted, count);
+            const auto bindings = pending->Bindings;
+            const BindingChangeResult res = ValidateChange(action, bindings.Items, bindings.Count);
             if (!res.Applied())
             {
                 Log::Error(S("Input: override for '%s' conflicts with '%s'; using defaults"), action.Id, res.Conflict.ExistingActionId);
                 RequestRepairSave();
                 return false;
             }
-            ReplaceBindings(action, converted, count);
+            ReplaceBindings(action, bindings.Items, bindings.Count);
             return true;
         }
 
@@ -470,12 +475,12 @@ namespace UI::Input
         {
             Binding kept[c_maxBindings] = {};
             u32 keptCount = 0;
-            for (u32 i = 0; i < action.Defaults.Count && keptCount < c_maxBindings; i++)
+            for (u32 i = 0; i < action.DefaultBindings.Count; i++)
             {
-                const BindingChangeResult res = ValidateChange(action, &action.Defaults.Items[i], 1);
-                if (res.Applied()) { kept[keptCount++] = action.Defaults.Items[i]; continue; }
+                const BindingChangeResult res = ValidateChange(action, &action.DefaultBindings.Items[i], 1);
+                if (res.Applied()) { kept[keptCount++] = action.DefaultBindings.Items[i]; continue; }
                 SChar described[64];
-                DescribeChord(action.Defaults.Items[i].Chord, described, 64);
+                DescribeChord(action.DefaultBindings.Items[i].Chord, described, 64);
                 Log::Warn(S("Input: '%s' leaves its default %s unbound; '%s' was rebound to it"), action.Id, described, res.Conflict.ExistingActionId);
             }
             ReplaceBindings(action, kept, keptCount);
@@ -510,10 +515,6 @@ namespace UI::Input
             return n;
         }
 
-        bool Matches(const Binding& b, ::Input::Key key, u16 mods)
-        {
-            return b.Chord.Key == key && MatchesModifiers(b, mods);
-        }
     }
 
     ActionHandle RegisterAction(const SChar* id, const ActionOptions& options)
@@ -523,8 +524,9 @@ namespace UI::Input
         if (!id || !id[0] || !options._Label || !options._Label[0]) FailRegistration(id, S("an action needs an id and a label"));
         if (FindActionById(id)) FailRegistration(id, S("an action with this id is already registered"));
 
-        const Binding* defaultItems = options._HasInlineDefault ? &options._InlineDefault : options._DefaultItems;
-        const u32 defaultCount = options._HasInlineDefault ? 1u : options._DefaultCount;
+        const Binding* defaultItems = options._HasInlineDefault ? &options._InlineDefault : options._Defaults.Items;
+        const u32 defaultCount = options._HasInlineDefault ? 1u : options._Defaults.Count;
+        if (defaultCount > c_maxBindings) FailRegistration(id, S("too many default bindings"));
         if (defaultCount > 0 && !defaultItems) FailRegistration(id, S("it has a default count but no default bindings"));
         for (u32 i = 0; i < defaultCount; i++)
         {
@@ -542,17 +544,17 @@ namespace UI::Input
         }
 
         Action action = {};
+        action.Handle = { g_state->Actions.Count + 1 };
         action.Id = CopyString(id);
         action.Label = CopyString(options._Label);
         action.Description = CopyString(options._Description);
         action.Scope = options._Scope;
         action.Locked = options._Locked;
         action.AllowRepeat = options._AllowRepeat;
-        if (defaultCount > c_maxBindings) FailRegistration(id, S("too many default bindings"));
-        if (defaultCount) action.Defaults = { SArena_PushCopy<Binding>(g_state->Arena, defaultItems, defaultCount), defaultCount };
+        if (defaultCount) action.DefaultBindings = { SArena_PushCopy<Binding>(g_state->Arena, defaultItems, defaultCount), defaultCount };
         if (!ApplyPendingOverride(action)) ApplyDefaults(action);
         SArray_Push(&g_state->Actions, action);
-        return MakeHandle(g_state->Actions.Count - 1);
+        return action.Handle;
     }
 
     void ClearDefaultBindings(ActionHandle handle)
@@ -563,7 +565,7 @@ namespace UI::Input
         if (!action) FailClearDefaults(nullptr, S("unknown action handle"));
         if (action->Locked) FailClearDefaults(action->Id, S("locked action defaults cannot be cleared"));
 
-        action->Defaults = {};
+        action->DefaultBindings = {};
         if (!action->HasOverride) action->Bindings = {};
         else action->HasOverride = action->Bindings.Count != 0;
     }
@@ -597,14 +599,17 @@ namespace UI::Input
         Action* action = GetAction(handle);
         if (!action) return { BindingChangeStatus::UnknownAction };
         if (action->Locked) return { BindingChangeStatus::Locked };
-        return ApplyBindings(action, action->Defaults.Items, action->Defaults.Count);
+        return ApplyBindings(action, action->DefaultBindings.Items, action->DefaultBindings.Count);
     }
 
     void ResetAllBindings()
     {
         for (u32 i = 0; i < g_state->Actions.Count; i++)
-            if (!g_state->Actions.Data[i].Locked)
-                ReplaceBindings(g_state->Actions.Data[i], g_state->Actions.Data[i].Defaults.Items, g_state->Actions.Data[i].Defaults.Count);
+        {
+            Action& a = g_state->Actions.Data[i];
+            a.Bindings = a.DefaultBindings;
+            a.HasOverride = false;
+        }
         PersistNow();
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
@@ -618,7 +623,7 @@ namespace UI::Input
     BindingView GetDefaultBindings(ActionHandle handle)
     {
         const Action* a = GetAction(handle);
-        return a ? a->Defaults : BindingView{};
+        return a ? a->DefaultBindings : BindingView{};
     }
 
     const SChar* GetBindingLabel(SArena* arena, ActionHandle handle, u32 index)
@@ -640,12 +645,9 @@ namespace UI::Input
         for (u32 i = 0; i < g_state->Actions.Count; i++)
         {
             const Action& a = g_state->Actions.Data[i];
-            const bool active = a.LastUseFrame == frame;
-            items[i] = {
-                MakeHandle(i), a.Id, a.Label, a.Description,
-                a.Defaults, a.Bindings,
-                a.Scope, a.AllowRepeat, a.Locked, active, active && a.Enabled,
-            };
+            items[i] = a;
+            items[i].Active = a.LastUseFrame == frame;
+            items[i].Enabled = items[i].Active && a.Enabled;
         }
         *outActions = items;
         return g_state->Actions.Count;
@@ -700,9 +702,10 @@ namespace UI::Input
                 if (phase == ::Input::KeyPhase::Repeat && !a.AllowRepeat) continue;
                 for (u32 b = 0; b < a.Bindings.Count; b++)
                 {
-                    if (!Matches(a.Bindings.Items[b], key, modifiers)) continue;
-                    const i32 spec = (i32)PopCount16(ExpandPrimary(a.Bindings.Items[b].Chord.Modifiers));
-                    if (spec > bestSpec) { bestSpec = spec; best = MakeHandle(i); }
+                    const Binding& binding = a.Bindings.Items[b];
+                    if (binding.Chord.Key != key || !MatchesModifiers(binding, modifiers)) continue;
+                    const i32 spec = (i32)PopCount16(ExpandPrimary(binding.Chord.Modifiers));
+                    if (spec > bestSpec) { bestSpec = spec; best = a.Handle; }
                 }
             }
             return best;
@@ -753,55 +756,29 @@ namespace UI::Input
 
         Command GetCommand(ActionHandle handle)
         {
-            return handle && handle.Value <= Builtins::Activate.Value ? c_commands[handle.Value - 1].Operation : Command{};
+            return handle && handle.Value <= c_builtinCount ? c_commands[handle.Value - 1].Operation : Command{};
         }
 
         void RegisterBuiltins()
         {
             for (const auto& def : c_commands)
             {
-                Action& action = *SArray_Push(&g_state->Actions, Action{});
-                S_FAIL_IF(g_state->Actions.Count != def.Handle.Value);
+                Action action = {};
+                action.Handle = def.Handle;
                 action.Id = def.Id;
                 action.Label = def.Label;
-                action.Defaults = action.Bindings = { def.Keys, def.Keys[1].Chord.Key.Value ? 2u : 1u };
-                action.Scope = def.Handle.Value < Builtins::FocusNext.Value ? ActionScope::ActiveElement : ActionScope::NavRoot;
-                action.AllowRepeat = action.Locked = true;
-                if (FindPending(action.Id)) RequestRepairSave();
+                action.DefaultBindings = { def.Keys, def.Keys[1].Chord.Key.Value ? 2u : 1u };
+                action.Scope = def.Scope;
+                action.AllowRepeat = true;
+                action.Locked = def.Handle.Value <= Builtins::Activate.Value;
+                if (action.Locked)
+                {
+                    action.Bindings = action.DefaultBindings;
+                    if (FindPending(action.Id)) RequestRepairSave();
+                }
+                else if (!ApplyPendingOverride(action)) ApplyDefaults(action);
+                SArray_Push(&g_state->Actions, action);
             }
-            auto reg = [](ActionHandle expected, const SChar* id, const ActionOptions& opt)
-            {
-                S_FAIL_IF(RegisterAction(id, opt) != expected, S("Builtin action handle order mismatch"));
-            };
-            auto navAct = [&](ActionHandle e, const SChar* id, const SChar* label, Binding b)
-            {
-                reg(e, id, ActionOptions{}.Label(label).Scope(ActionScope::NavRoot).AllowRepeat().Default(b));
-            };
-
-            navAct(Builtins::ReleaseKeyboardCapture, S("nav.releaseKeyboardCapture"), S("Release keyboard capture"), chord(::Input::Key::FromCode(::Input::KeyCode::F6), 0));
-
-            reg(Builtins::ReorderPrevious, S("item.reorderPrevious"), ActionOptions{}.Label(S("Move item up")).Scope(ActionScope::ActiveElement).AllowRepeat().Default(chord(Keys::ArrowUp, Mod::Alt)));
-            reg(Builtins::ReorderNext, S("item.reorderNext"), ActionOptions{}.Label(S("Move item down")).Scope(ActionScope::ActiveElement).AllowRepeat().Default(chord(Keys::ArrowDown, Mod::Alt)));
-            reg(Builtins::FocusMenuBar, S("nav.focusMenuBar"), ActionOptions{}.Label(S("Focus the menu bar")).Scope(ActionScope::Global).AllowRepeat()
-                .Default(S_PLATFORM_WINDOWS ? chord(::Input::Key::FromCode(::Input::KeyCode::F10), 0) : chord(::Input::Key::FromCode(::Input::KeyCode::F2), Mod::Control)));
-
-            navAct(Builtins::NewTab, S("tabs.new"), S("New tab"), chord(Keys::Character(u't'), Mod::Primary));
-            navAct(Builtins::CloseTab, S("tabs.close"), S("Close tab"), chord(Keys::Character(u'w'), Mod::Primary));
-            navAct(Builtins::NextTab, S("tabs.next"), S("Next tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary) : chord(Keys::Character(u']'), Mod::Primary | Mod::Shift));
-            navAct(Builtins::PreviousTab, S("tabs.previous"), S("Previous tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary | Mod::Shift) : chord(Keys::Character(u'['), Mod::Primary | Mod::Shift));
-
-            static constexpr const SChar* c_tabIds[Builtins::SelectTabCount] = { S("tabs.select1"), S("tabs.select2"), S("tabs.select3"), S("tabs.select4"), S("tabs.select5"), S("tabs.select6"), S("tabs.select7"), S("tabs.select8"), S("tabs.select9") };
-            static constexpr const SChar* c_tabLabels[Builtins::SelectTabCount] = { S("Select tab 1"), S("Select tab 2"), S("Select tab 3"), S("Select tab 4"), S("Select tab 5"), S("Select tab 6"), S("Select tab 7"), S("Select tab 8"), S("Select last tab") };
-            for (u32 i = 0; i < Builtins::SelectTabCount; i++)
-            {
-                const Binding bindings[2] = {
-                    chord(Keys::Character((u32)(u'1' + i)), Mod::Primary),
-                    chord(::Input::Key::FromCode((::Input::KeyCode)((u16)::Input::KeyCode::Numpad1 + i)), Mod::Primary),
-                };
-                reg(Builtins::SelectTab[i], c_tabIds[i], ActionOptions{}.Label(c_tabLabels[i]).Scope(ActionScope::NavRoot).AllowRepeat().Defaults(bindings));
-            }
-
-            g_state->BuiltinCount = g_state->Actions.Count;
         }
     }
 }

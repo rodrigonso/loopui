@@ -1300,14 +1300,14 @@ namespace UI
 
         void DeferEvent(Event* evt)
         {
-            SArray_Push(&g_Context->Input.DeferredEvents, *evt);
+            SArray_Push(&g_Context->Nav.DeferredEvents, *evt);
             ConsumeEvent(evt);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void InitInput(SArena* permanentArena)
         {
-            g_Context->Input.DeferredEvents = SArray_Make<Event>(permanentArena);
+            g_Context->Nav.DeferredEvents = SArray_Make<Event>(permanentArena);
             g_Context->Input.Touch = SArena_Push<TouchState>(permanentArena);
         }
 
@@ -1325,8 +1325,9 @@ namespace UI
 
             input.DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
             input.Events = {};
-            for (u32 i = 0; i < input.DeferredEvents.Count; i++) PushEvent(input.DeferredEvents.Data[i]);
-            input.DeferredEvents.Count = 0;
+            auto& deferred = ctx->Nav.DeferredEvents;
+            for (u32 i = 0; i < deferred.Count; i++) PushEvent(deferred.Data[i]);
+            deferred.Count = 0;
 
             input.HotID = {};
             ctx->FrameCursor = Cursor::Arrow;
@@ -1426,12 +1427,11 @@ namespace UI
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (!evt->Action) continue;
-                const Input::ActionHandle a = evt->Action;
-                const bool page = a == Input::Builtins::MovePageUp || a == Input::Builtins::MovePageDown || a == Input::Builtins::Activate;
-                const bool edge = a == Input::Builtins::MoveDocumentStart || a == Input::Builtins::MoveDocumentEnd || a == Input::Builtins::MoveLineStart || a == Input::Builtins::MoveLineEnd;
-                const bool line = a == Input::Builtins::MoveUp || a == Input::Builtins::MoveDown;
-                const bool sideways = a == Input::Builtins::MoveCharacterPrevious || a == Input::Builtins::MoveCharacterNext;
-                if (!page && !edge && !line && !sideways) continue;
+                auto move = Input::Internal::GetCommand(evt->Action).Navigate;
+                if (evt->Action == Input::Builtins::Activate) move = { true, Input::Unit::Page, 0, 1 };
+                if (!move.Valid || move.DeltaUnit == Input::Unit::Word) continue;
+                const bool edge = move.DeltaUnit == Input::Unit::Line || move.DeltaUnit == Input::Unit::Document;
+                if (!edge && (evt->Modifiers & ~::Input::Modifier::Shift)) continue;
 
                 if (!resolved)
                 {
@@ -1446,12 +1446,10 @@ namespace UI
 
                 const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
                 const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
-                const bool back = a == Input::Builtins::MovePageUp || a == Input::Builtins::MoveDocumentStart || a == Input::Builtins::MoveLineStart || a == Input::Builtins::MoveUp || a == Input::Builtins::MoveCharacterPrevious;
                 f32 x = target->Scroll.TargetX, y = target->Scroll.TargetY;
-                if (page) y += (back ? -1.0f : 1.0f) * max(view * 0.875f, step);
-                else if (edge) y = back ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
-                else if (line) y += back ? -step : step;
-                else x += back ? -step : step;
+                if (edge) y = move.DeltaX < 0 ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
+                else if (move.DeltaUnit == Input::Unit::Page) y += move.DeltaY * max(view * 0.875f, step);
+                else { x += move.DeltaX * step; y += move.DeltaY * step; }
                 ScrollTo(target->ID, { (i32)x, (i32)y });
                 ConsumeEvent(evt);
             }

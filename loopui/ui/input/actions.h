@@ -65,8 +65,7 @@ namespace UI::Input
         const SChar* _Label = nullptr;
         const SChar* _Description = nullptr;
         Binding _InlineDefault = {};
-        const Binding* _DefaultItems = nullptr;
-        u32 _DefaultCount = 0;
+        BindingView _Defaults = {};
         ActionScope _Scope = ActionScope::Global;
         bool _HasInlineDefault = false;
         bool _AllowRepeat = false;
@@ -74,9 +73,9 @@ namespace UI::Input
 
         ActionOptions& Label(const SChar* v) { _Label = v; return *this; }
         ActionOptions& Description(const SChar* v) { _Description = v; return *this; }
-        ActionOptions& Default(Binding b) { _InlineDefault = b; _HasInlineDefault = true; _DefaultItems = nullptr; _DefaultCount = 0; return *this; }
+        ActionOptions& Default(Binding b) { _InlineDefault = b; _HasInlineDefault = true; return *this; }
         ActionOptions& Default(::Input::KeyChord c) { return Default(Binding{ c }); }
-        ActionOptions& Defaults(BindingView v) { _DefaultItems = v.Items; _DefaultCount = v.Count; _HasInlineDefault = false; return *this; }
+        ActionOptions& Defaults(BindingView v) { _Defaults = v; _HasInlineDefault = false; return *this; }
         template <u32 N> ActionOptions& Defaults(const Binding (&arr)[N]) { return Defaults(BindingView(arr)); }
         ActionOptions& Scope(ActionScope s) { _Scope = s; return *this; }
         ActionOptions& Locked(bool v = true) { _Locked = v; return *this; }
