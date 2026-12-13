@@ -1,9 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
-#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -28,28 +26,29 @@ namespace UI::ComboBox
     {
         Overlay::FlyoutState Core = {};
         ListView::State* List = nullptr;
-        TextInput::State* Search = nullptr;
-        FilterCore::Session SearchSession = {};
+        PickerCore::SearchField Search;
         i64 SelectedIndex = -1;
 
-        Element* _FrameTriggerBox = nullptr;
-        SString _FrameSelectedLabel = {};
-        SString _FrameSearchText = {};
-        Params _FrameParams = {};
-        Result _FrameResult = {};
-        ValidationState _FrameStatus = ValidationState::None;
-        ComponentSize _FrameSize = ComponentSize::Medium;
-        f32 _FrameRowHeight = 0.0f;
-        i64* _FrameFiltered = nullptr;
-        i64 _FrameFilteredCount = 0;
-        i64 _FrameFirstVisibleRow = 0;
-        i64 _FrameLastVisibleRow = -1;
-        i64 _FrameCursorIndex = -1;
-        u32 _TriggerFrame = 0;
-        u8 _FrameListViewStarted : 1 = false;
-        u8 _FrameItemClicked : 1 = false;
-        u8 _FrameSearchActive : 1 = false;
-        u8 _FrameSearchSubmitted : 1 = false;
+        // Row mapping and visible range remain queryable after End, until the next trigger.
+        struct BuildFrame
+        {
+            Element* TriggerBox = nullptr;
+            SString SelectedLabel = {};
+            SString SearchText = {};
+            Params Items = {};
+            Result Outcome = {};
+            ValidationState Status = ValidationState::None;
+            ComponentSize Size = ComponentSize::Medium;
+            f32 RowHeight = 0.0f;
+            PickerCore::ListRows Rows = {};
+            i64 FirstVisibleRow = 0;
+            i64 LastVisibleRow = -1;
+            i64 CursorIndex = -1;
+            u32 TriggerFrame = 0;
+            u8 ListViewStarted : 1 = false;
+            u8 ItemClicked : 1 = false;
+            u8 SearchSubmitted : 1 = false;
+        } Frame;
     };
 
     namespace
@@ -58,7 +57,7 @@ namespace UI::ComboBox
         {
             Overlay::Reset(&state->Core);
             ListView::ReleaseState(state->List);
-            if (state->Search) TextInput::ReleaseState(state->Search);
+            state->Search.Release();
         }
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ComboBox::State");
@@ -75,16 +74,13 @@ namespace UI::ComboBox
 
     namespace
     {
-        u64 RowKey(i64 index) { return index >= 0 ? (u64)index + 1 : ListView::InvalidRowKey; }
-
         void CommitSelection(State* state, Result& result)
         {
             i64 cursor = ListView::CursorIndex(state->List);
-            if (cursor < 0 && state->_FrameSearchActive && state->_FrameFilteredCount > 0) cursor = 0;
-            const i64 rowCount = state->_FrameSearchActive ? state->_FrameFilteredCount : state->_FrameParams.ItemCount;
-            if (cursor >= 0 && cursor < rowCount)
+            if (cursor < 0 && state->Frame.SearchSubmitted) cursor = 0;
+            const i64 realIndex = ItemIndex(state, cursor);
+            if (realIndex >= 0)
             {
-                const i64 realIndex = ItemIndex(state, cursor);
                 state->SelectedIndex = realIndex;
                 result.SelectedIndex = realIndex;
                 result.SelectionChanged = true;
@@ -104,72 +100,50 @@ namespace UI::ComboBox
 
     void Open(State* state)
     {
-        if (!state || Overlay::IsShowing(&state->Core)) return;
-        Overlay::Open(&state->Core);
-        ListView::SetCursorKey(state->List, RowKey(max(state->SelectedIndex, 0LL)));
+        if (state) PickerCore::OpenList(&state->Core, state->List, state->SelectedIndex);
     }
 
     void Close(State* state)
     {
         if (!state) return;
         Overlay::Close(&state->Core);
-        state->SearchSession = {};
-        if (state->Search) TextInput::Clear(state->Search);
+        state->Search.Reset();
     }
 
-    i64 FirstVisibleRow(const State* state) { return state ? state->_FrameFirstVisibleRow : 0; }
+    i64 FirstVisibleRow(const State* state) { return state ? state->Frame.FirstVisibleRow : 0; }
 
-    i64 LastVisibleRow(const State* state) { return state ? state->_FrameLastVisibleRow : -1; }
+    i64 LastVisibleRow(const State* state) { return state ? state->Frame.LastVisibleRow : -1; }
 
-    i64 CursorIndex(const State* state) { return state ? state->_FrameCursorIndex : -1; }
+    i64 CursorIndex(const State* state) { return state ? state->Frame.CursorIndex : -1; }
 
     i64 ItemIndex(const State* state, i64 row)
     {
-        if (!state || row < 0) return -1;
-        if (state->_FrameSearchActive)
-        {
-            return (state->_FrameFiltered && row < state->_FrameFilteredCount) ? state->_FrameFiltered[row] : -1;
-        }
-        return row < state->_FrameParams.ItemCount ? row : -1;
+        return state ? state->Frame.Rows.ItemIndex(row) : -1;
     }
 
-    i64 FilteredCount(const State* state)
-    {
-        if (!state) return 0;
-        return state->_FrameSearchActive ? state->_FrameFilteredCount : state->_FrameParams.ItemCount;
-    }
+    i64 FilteredCount(const State* state) { return state ? state->Frame.Rows.Count : 0; }
 
-    SString SearchText(const State* state) { return state && state->Search ? TextInput::Text(state->Search) : SString{}; }
+    SString SearchText(const State* state) { return state ? state->Search.Text() : SString{}; }
 
     void ClearSearch(State* state)
     {
-        if (state && state->Search) TextInput::Clear(state->Search);
+        if (state) state->Search.Clear();
     }
 
     ElementResult Trigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options)
     {
-        state->_TriggerFrame = GetCurrentFrame();
-        state->_FrameTriggerBox = nullptr;
-        state->_FrameParams = params;
-        state->_FrameSelectedLabel = CopyFrameString(options._SelectedLabel);
-        state->_FrameSearchText = {};
-        state->_FrameResult = {};
-        state->_FrameResult.SelectedIndex = state->SelectedIndex;
-        state->_FrameStatus = options._Status;
-        state->_FrameSize = EffectiveComponentSize(options._Size);
-        state->_FrameRowHeight = ListView::DefaultRowHeight(state->_FrameSize);
-        state->_FrameFiltered = nullptr;
-        state->_FrameFilteredCount = params.ItemCount;
-        state->_FrameListViewStarted = false;
-        state->_FrameItemClicked = false;
-        state->_FrameSearchActive = false;
-        state->_FrameSearchSubmitted = false;
-        state->_FrameFirstVisibleRow = 0;
-        state->_FrameLastVisibleRow = -1;
-        state->_FrameCursorIndex = -1;
+        state->Frame = {};
+        state->Frame.TriggerFrame = GetCurrentFrame();
+        state->Frame.Items = params;
+        state->Frame.SelectedLabel = CopyFrameString(options._SelectedLabel);
+        state->Frame.Outcome.SelectedIndex = state->SelectedIndex;
+        state->Frame.Status = options._Status;
+        state->Frame.Size = EffectiveComponentSize(options._Size);
+        state->Frame.RowHeight = ListView::DefaultRowHeight(state->Frame.Size);
+        state->Frame.Rows.Count = params.ItemCount;
 
         const bool disabled = options.Behavior.Disabled.Or(false);
-        const ButtonOptions btnOpts = PickerCore::TriggerOptions(options, state->_FrameSize, options._Style, SizeFit(), options._Status);
+        const ButtonOptions btnOpts = PickerCore::TriggerOptions(options, state->Frame.Size, options._Style, SizeFit(), options._Status);
         Element& triggerElement = BeginButton<Result>(id, btnOpts);
         const u16 fontSize = PickerCore::FontSize(btnOpts);
         if (SString_IsEmpty(options._SelectedLabel) && !SString_IsEmpty(options._Placeholder))
@@ -184,33 +158,24 @@ namespace UI::ComboBox
         if (options._Clearable && !disabled && state->SelectedIndex >= 0) clearClicked = PickerCore::ClearButton(fontSize);
         if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
         ElementResult trigger = EndButton();
-        state->_FrameTriggerBox = trigger.Box;
+        state->Frame.TriggerBox = trigger.Box;
 
         if (!disabled && (clearClicked || PickerCore::TakeClear(trigger, !options._Clearable, state->SelectedIndex >= 0)))
         {
             state->SelectedIndex = -1;
-            state->_FrameSelectedLabel = {};
-            state->_FrameResult.SelectedIndex = -1;
-            state->_FrameResult.SelectionChanged = true;
-            state->_FrameResult.Cleared = true;
+            state->Frame.SelectedLabel = {};
+            state->Frame.Outcome.SelectedIndex = -1;
+            state->Frame.Outcome.SelectionChanged = true;
+            state->Frame.Outcome.Cleared = true;
             Close(state);
         }
         else
         {
-            if (PickerCore::TakeToggle(trigger, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
-
-            if (!Overlay::IsShowing(&state->Core) && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
-            {
-                Open(state);
-                i64 startCursor = state->SelectedIndex >= 0
-                                      ? state->SelectedIndex
-                                      : (trigger.Navigate.DeltaY > 0 ? 0 : (params.ItemCount > 0 ? params.ItemCount - 1 : 0));
-                ListView::SetCursorKey(state->List, RowKey(startCursor));
-            }
+            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, disabled, params.ItemCount, state->SelectedIndex);
         }
 
-        triggerElement.DataAs<Result>() = { state->SelectedIndex, params.ItemCount, IsOpen(state), state->_FrameSelectedLabel,
-            state->_FrameStatus, state->_FrameSearchText };
+        triggerElement.DataAs<Result>() = { state->SelectedIndex, params.ItemCount, IsOpen(state), state->Frame.SelectedLabel,
+            state->Frame.Status, state->Frame.SearchText };
         return trigger;
     }
 
@@ -221,180 +186,92 @@ namespace UI::ComboBox
 
         // Without a Trigger this frame, what an earlier one left points into that frame's memory,
         // so the flyout closes and builds with nothing in it.
-        if (state->_TriggerFrame != GetCurrentFrame())
+        if (state->Frame.TriggerFrame != GetCurrentFrame())
         {
-            state->_FrameTriggerBox = nullptr;
-            state->_FrameSelectedLabel = {};
-            state->_FrameSearchText = {};
-            state->_FrameParams = {};
-            state->_FrameResult = {};
-            state->_FrameResult.SelectedIndex = state->SelectedIndex;
-            state->_FrameFiltered = nullptr;
-            state->_FrameFilteredCount = 0;
-            state->_FrameListViewStarted = false;
-            state->_FrameItemClicked = false;
-            state->_FrameSearchActive = false;
-            state->_FrameSearchSubmitted = false;
+            state->Frame = {};
+            state->Frame.Outcome.SelectedIndex = state->SelectedIndex;
             Close(state);
         }
 
-        const Params& params = state->_FrameParams;
+        const Params& params = state->Frame.Items;
         const bool searchable = options._Searchable && params.LabelAt != nullptr;
 
-        Overlay::FlyoutParams coreParams = PickerCore::FlyoutParams(state->_FrameTriggerBox, options._Anchor);
-        const Rect32 screenAnchor = coreParams.AnchorRect;
-
-        u16 flyoutW = (u16)max(1, screenAnchor.Right - screenAnchor.Left);
-
-        i64 visibleRows = params.ItemCount < (i64)params.PopupMaxRows ? params.ItemCount : (i64)params.PopupMaxRows;
-        if (searchable && visibleRows < 1) visibleRows = 1;
-        i32 listInset = 2 * (i32)CollectionSurfaceInset(state->_FrameSize);
-
-        ElementOptions defaults = Overlay::SurfaceDefaults(state->_FrameSize).Column().Padding(Padding(0));
-
-        Overlay::FlyoutOptions flyoutOptions = MergeElementOptions(options, defaults);
-
-        Edges surfaceBorder = flyoutOptions.Layout.Border.Or(Border(0));
-        Edges surfacePadding = flyoutOptions.Layout.Padding.Or(Padding(0));
-        i32 surfaceFrame = (i32)surfaceBorder.Top + (i32)surfaceBorder.Bottom + (i32)surfacePadding.Top + (i32)surfacePadding.Bottom;
-        i32 searchHeight = searchable ? (i32)ControlMinHeight(state->_FrameSize).Value + 1 : 0;
-        i32 desiredH = max(1, (i32)(visibleRows * state->_FrameRowHeight) + listInset + surfaceFrame + searchHeight);
-
-        coreParams.Width = flyoutW;
-        coreParams.MinWidth = Overlay::DefaultMinWidth();
-        coreParams.Height = (u16)min(desiredH, (i32)UINT16_MAX);
+        const ElementOptions defaults = Overlay::SurfaceDefaults(state->Frame.Size).Column().Padding(Padding(0));
+        const Overlay::FlyoutOptions flyoutOptions = MergeElementOptions(options, defaults);
+        const auto coreParams = PickerCore::ListFlyoutParams(state->Frame.TriggerBox, options._Anchor, flyoutOptions, state->Frame.Size,
+            { params.ItemCount, params.PopupMaxRows, state->Frame.RowHeight, searchable });
 
         // Flyouts reparent to the tree root, so this id must be unique across every combo box on
         // screen. The nested list inherits the distinction.
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
-        flyout.DataAs<Result>() = { state->SelectedIndex, params.ItemCount, IsOpen(state), state->_FrameSelectedLabel,
-            state->_FrameStatus, state->_FrameSearchText };
+        flyout.DataAs<Result>() = { state->SelectedIndex, params.ItemCount, IsOpen(state), state->Frame.SelectedLabel,
+            state->Frame.Status, state->Frame.SearchText };
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
         const bool suppressFocusRing = options.Behavior.SuppressKeyboardFocusRing.Or(true);
-        i64 displayCount = params.ItemCount;
-        Input::NavigateInfo searchNavigate = {};
-        bool revealCursor = Overlay::IsFreshOpen(&state->Core);
+        PickerCore::SearchResult search = {};
         if (searchable)
         {
-            if (!state->Search) state->Search = TextInput::MakeState(128);
-            if (Overlay::IsFreshOpen(&state->Core)) state->SearchSession.FocusRequested = true;
-
-            const FilterCore::Result bar = FilterCore::Build(S("__cb_search"), state->Search, &state->SearchSession,
-                {
-                    .Size = state->_FrameSize,
-                    .Placeholder = options._SearchPlaceholder ? options._SearchPlaceholder : S("Search..."),
-                    .LeadingIcon = IconId::Search,
-                    .Radius = BorderRadius(0),
-                    .Clearable = true,
-                    .AutoFocus = true,
-                    .SuppressKeyboardFocusRing = suppressFocusRing,
-                });
-
-            const SString query = TextInput::Text(state->Search);
-            state->_FrameSearchText = CopyFrameString(query);
-            state->_FrameSearchActive = true;
-
-            i64 matchCount = 0;
-            i64* filtered = params.ItemCount > 0 ? SArena_PushArray<i64>(GetArena(), (u64)params.ItemCount) : nullptr;
-            for (i64 i = 0; i < params.ItemCount; i++)
+            search = state->Search.Build(S("__cb_search"), state->Core, state->Frame.Size, options._SearchPlaceholder, suppressFocusRing);
+            state->Frame.SearchText = search.Query;
+            state->Frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, search.Query);
+            if (search.Cancelled) Close(state);
+            if (state->Frame.Rows.Count == 0)
             {
-                if (SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query))
-                {
-                    filtered[matchCount++] = i;
-                }
-            }
-            state->_FrameFiltered = filtered;
-            state->_FrameFilteredCount = matchCount;
-            displayCount = matchCount;
-
-            if (bar.Input.Cancelled) Close(state);
-            if (bar.Input.Changed && matchCount > 0)
-            {
-                ListView::SetCursorKey(state->List, RowKey(0));
-                revealCursor = true;
-            }
-            searchNavigate = bar.Navigate;
-            if (bar.Input.Submitted && matchCount > 0) state->_FrameSearchSubmitted = true;
-
-            if (matchCount == 0)
-            {
-                BeginContainer(S("__cb_empty"),
-                    ElementOptions{}.Width(SizeFill()).Height(SizeFill()).AlignItems(AlignItems::Center).JustifyContent(JustifyContent::Center));
-                Text(S("__label"), SString_Literal(GetArena(), S("No matches")),
-                    TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)).TextWrap(TextWrap::NoWrap));
-                EndContainer();
-                state->_FrameFirstVisibleRow = 0;
-                state->_FrameLastVisibleRow = -1;
+                PickerCore::NoMatches(S("__cb_empty"), false);
                 return flyout;
             }
+            state->Frame.SearchSubmitted = search.Submitted;
         }
 
-        ListView::Begin(S("__cb_list"), state->List,
-            ListView::Params{ .Rows = { .Count = displayCount, .UniformRowHeight = state->_FrameRowHeight },
-                .InitialNavigation = searchNavigate,
-                .LabelAt = searchable ? nullptr : params.LabelAt,
-                .LabelContext = searchable ? nullptr : params.LabelContext,
-                .RevealCursor = revealCursor },
-            ListView::Options{}
-                .Width(SizeFill())
-                .Height(SizeFill())
-                .FlexGrow(1)
-                .Border(Border(0))
-                .BackgroundColor(Color{})
-                .BorderRadius(BorderRadius(0))
-                .SuppressKeyboardFocusRing(suppressFocusRing)
-                .Size(state->_FrameSize));
+        PickerCore::BeginList(S("__cb_list"), state->List, state->Core, search,
+            { state->Frame.Rows.Count, state->Frame.RowHeight, state->Frame.Size,
+                params.LabelAt, params.LabelContext, searchable, suppressFocusRing });
 
-        if (!searchable && Overlay::IsFreshOpen(&state->Core))
-        {
-            SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
-        }
-
-        state->_FrameListViewStarted = true;
-        state->_FrameFirstVisibleRow = ListView::FirstVisibleRow(state->List);
-        state->_FrameLastVisibleRow = ListView::LastVisibleRow(state->List);
-        state->_FrameCursorIndex = ListView::CursorIndex(state->List);
+        state->Frame.ListViewStarted = true;
+        state->Frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
+        state->Frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
+        state->Frame.CursorIndex = ListView::CursorIndex(state->List);
 
         return flyout;
     }
 
     Result End(State* state)
     {
-        Result& result = state->_FrameResult;
+        Result& result = state->Frame.Outcome;
 
-        if (state->_FrameListViewStarted)
+        if (state->Frame.ListViewStarted)
         {
             ListView::Result listResult = ListView::End(state->List);
 
-            if (state->_FrameItemClicked || state->_FrameSearchSubmitted || listResult.ActivatedIndex >= 0)
+            if (state->Frame.ItemClicked || state->Frame.SearchSubmitted || listResult.ActivatedIndex >= 0)
             {
                 CommitSelection(state, result);
             }
             if (listResult.Cancelled) Close(state);
         }
 
-        Overlay::FlyoutResult coreResult = Overlay::EndFlyout(&state->Core);
+        Overlay::FlyoutResult coreResult = PickerCore::EndListFlyout(&state->Core, state->Search);
         static_cast<ElementResult&>(result) = coreResult;
         result.Closed = coreResult.Closed;
-        const i64 count = state->_FrameSearchActive ? state->_FrameFilteredCount : state->_FrameParams.ItemCount;
-        result.Box->DataAs<Result>() = { state->SelectedIndex, count, IsOpen(state), state->_FrameSelectedLabel,
-            state->_FrameStatus, state->_FrameSearchText };
-        if (state->_FrameTriggerBox)
+        const i64 count = state->Frame.Rows.Count;
+        result.Box->DataAs<Result>() = { state->SelectedIndex, count, IsOpen(state), state->Frame.SelectedLabel,
+            state->Frame.Status, state->Frame.SearchText };
+        if (state->Frame.TriggerBox)
         {
-            auto& td = state->_FrameTriggerBox->DataAs<Result>();
+            auto& td = state->Frame.TriggerBox->DataAs<Result>();
             td.SelectedIndex = state->SelectedIndex;
             td.Expanded = IsOpen(state);
-            td.SearchText = state->_FrameSearchText;
+            td.SearchText = state->Frame.SearchText;
         }
         return result;
     }
 
-    bool AcceptsContent(const State* state) { return state && state->_FrameListViewStarted; }
+    bool AcceptsContent(const State* state) { return state && state->Frame.ListViewStarted; }
 
     Element& BeginItem(State* state, i64 index, const ElementOptions& options)
     {
-        if (!state->_FrameListViewStarted)
+        if (!state->Frame.ListViewStarted)
         {
             return BeginContainer(S("__item"), (u64)index, ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)));
         }
@@ -405,13 +282,13 @@ namespace UI::ComboBox
 
     ElementResult EndItem(State* state)
     {
-        if (!state->_FrameListViewStarted)
+        if (!state->Frame.ListViewStarted)
         {
             return EndContainer();
         }
 
         ElementResult result = ListView::EndRow(state->List);
-        if (result.Activated()) state->_FrameItemClicked = true;
+        if (result.Activated()) state->Frame.ItemClicked = true;
         return result;
     }
 

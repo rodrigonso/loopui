@@ -1,13 +1,11 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/tree_select.h"
-#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
+#include "loopui/ui/components/composites/collections/tree_view_internal.h"
 #include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text.h"
 
 namespace UI::TreeSelect
 {
@@ -15,8 +13,7 @@ namespace UI::TreeSelect
     {
         Overlay::FlyoutState Core = {};
         TreeView::State* Tree = nullptr;
-        TextInput::State* Search = nullptr;
-        FilterCore::Session SearchSession = {};
+        PickerCore::SearchField Search;
         u64 SelectedNodeID = 0;
     };
 
@@ -28,26 +25,16 @@ namespace UI::TreeSelect
         {
             Overlay::Reset(&state->Core);
             TreeView::ReleaseState(state->Tree);
-            if (state->Search) TextInput::ReleaseState(state->Search);
+            state->Search.Release();
         }
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TreeSelect::State");
-
-        i64 FindNodeIndex(const Params& params, u64 nodeID)
-        {
-            if (nodeID == 0 || !params.Nodes) return -1;
-            for (i64 i = 0; i < params.NodeCount; ++i)
-            {
-                if (params.Nodes[i].ID == nodeID) return i;
-            }
-            return -1;
-        }
 
         SString ResolveTriggerLabel(const Params& params, u64 selectedID, bool showPath)
         {
             if (selectedID == 0 || !params.LabelAt || !params.Nodes || params.NodeCount <= 0) return {};
 
-            const i64 idx = FindNodeIndex(params, selectedID);
+            const i64 idx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, selectedID);
             if (idx < 0) return {};
             if (!showPath) return CopyFrameString(params.LabelAt(idx, params.LabelContext));
 
@@ -60,7 +47,7 @@ namespace UI::TreeSelect
                 chain[depth++] = cur;
                 const u64 parentID = params.Nodes[cur].ParentID;
                 if (parentID == 0) break;
-                const i64 parentIdx = FindNodeIndex(params, parentID);
+                const i64 parentIdx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, parentID);
                 if (parentIdx == cur) break;
                 cur = parentIdx;
             }
@@ -94,43 +81,64 @@ namespace UI::TreeSelect
             FilteredTree out = {};
             if (!params.Nodes || params.NodeCount <= 0 || !params.LabelAt) return out;
 
-            u8* keep = SArena_PushArray<u8>(GetArena(), (u64)params.NodeCount);
-            for (i64 i = 0; i < params.NodeCount; ++i)
-            {
-                if (!SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query)) continue;
-                keep[i] = 1;
-                u64 parentID = params.Nodes[i].ParentID;
-                u32 hops = 0;
-                while (parentID != 0 && hops < 64)
+            const SArenaTemp scratch = SArena_BeginScratch(GetArena());
+            u8* keep = nullptr;
+
+            // Follow parent IDs with at most one pass in each direction. Siblings reuse the
+            // cursor; only a second reversal (or a missing parent) needs the full index.
+            TreeView::TreeIndex index = {};
+            i64 cursor = 0;
+            bool backwards = false;
+            auto parentIndex = [&](u64 id) -> i64 {
+                if (!id) return -1;
+                if (index.Slots) return index.Find(id);
+                if (!backwards)
                 {
-                    const i64 parentIdx = FindNodeIndex(params, parentID);
-                    if (parentIdx < 0 || keep[parentIdx]) break;
-                    keep[parentIdx] = 1;
-                    parentID = params.Nodes[parentIdx].ParentID;
-                    ++hops;
+                    const i64 offset = TreeView::FindNodeIndex(params.Nodes + cursor, params.NodeCount - cursor, id);
+                    if (offset >= 0)
+                    {
+                        cursor += offset;
+                        return cursor;
+                    }
+                    backwards = true;
                 }
-            }
+                while (cursor >= 0 && params.Nodes[cursor].ID != id) --cursor;
+                if (cursor >= 0) return cursor;
+                index = TreeView::BuildTreeIndex(scratch.Arena, params.Nodes, params.NodeCount);
+                return index.Find(id);
+            };
 
             i64 count = 0;
+            i64 first = params.NodeCount;
+            i64 last = -1;
             for (i64 i = 0; i < params.NodeCount; ++i)
             {
-                if (keep[i]) ++count;
+                if (keep && keep[i]) continue;
+                if (!SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query)) continue;
+                if (!keep) keep = SArena_PushArray<u8>(scratch.Arena, (u64)params.NodeCount);
+                // Each ancestor is marked once, even for shared paths or malformed cycles.
+                for (i64 node = i; node >= 0 && !keep[node]; node = parentIndex(params.Nodes[node].ParentID))
+                {
+                    keep[node] = 1;
+                    first = min(first, node);
+                    last = max(last, node);
+                    ++count;
+                }
             }
-            if (count == 0) return out;
-
-            Node* nodes = SArena_PushArrayRaw<Node>(GetArena(), (u64)count);
-            i64* orig = SArena_PushArrayRaw<i64>(GetArena(), (u64)count);
-            i64 pos = 0;
-            for (i64 i = 0; i < params.NodeCount; ++i)
+            if (count > 0)
             {
-                if (!keep[i]) continue;
-                nodes[pos] = params.Nodes[i];
-                orig[pos] = i;
-                ++pos;
+                Node* nodes = SArena_PushArrayRaw<Node>(GetArena(), (u64)count);
+                i64* orig = SArena_PushArrayRaw<i64>(GetArena(), (u64)count);
+                i64 pos = 0;
+                for (i64 i = first; i <= last; ++i)
+                {
+                    if (!keep[i]) continue;
+                    nodes[pos] = params.Nodes[i];
+                    orig[pos++] = i;
+                }
+                out = { nodes, orig, count };
             }
-            out.Nodes = nodes;
-            out.OriginalIndices = orig;
-            out.Count = count;
+            SArena_EndScratch(scratch);
             return out;
         }
 
@@ -192,8 +200,7 @@ namespace UI::TreeSelect
     {
         if (!state) return;
         Overlay::Close(&state->Core);
-        state->SearchSession = {};
-        if (state->Search) TextInput::Clear(state->Search);
+        state->Search.Reset();
     }
 
     bool IsExpanded(const State* state, u64 nodeID) { return state && TreeView::IsExpanded(state->Tree, nodeID); }
@@ -213,11 +220,11 @@ namespace UI::TreeSelect
         if (state) TreeView::CollapseAll(state->Tree);
     }
 
-    SString SearchText(const State* state) { return state && state->Search ? TextInput::Text(state->Search) : SString{}; }
+    SString SearchText(const State* state) { return state ? state->Search.Text() : SString{}; }
 
     void ClearSearch(State* state)
     {
-        if (state && state->Search) TextInput::Clear(state->Search);
+        if (state) state->Search.Clear();
     }
 
     Result Build(const SChar* id, State* state, const Params& params, const Options& options)
@@ -273,76 +280,30 @@ namespace UI::TreeSelect
         }
 
         const bool searchable = options._Searchable && params.LabelAt != nullptr;
-        Overlay::FlyoutParams coreParams = PickerCore::FlyoutParams(triggerResult, options._Anchor);
-        const Rect32 screenAnchor = coreParams.AnchorRect;
-        const u16 flyoutW = (u16)max(1, screenAnchor.Right - screenAnchor.Left);
-
-        i64 visibleRows = params.NodeCount < (i64)params.PopupMaxRows ? params.NodeCount : (i64)params.PopupMaxRows;
-        if (visibleRows < 1) visibleRows = 1;
-        const i32 listInset = 2 * (i32)CollectionSurfaceInset(size);
-
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
-        const Edges surfaceBorder = flyoutOptions.Layout.Border.Or(Border(0));
-        const Edges surfacePadding = flyoutOptions.Layout.Padding.Or(Padding(0));
-        const i32 surfaceFrame = (i32)surfaceBorder.Top + (i32)surfaceBorder.Bottom + (i32)surfacePadding.Top + (i32)surfacePadding.Bottom;
-        const i32 searchHeight = searchable ? (i32)ControlMinHeight(size).Value + 1 : 0;
-        const i32 desiredH = max(1, (i32)(visibleRows * rowHeight) + listInset + surfaceFrame + searchHeight);
-
-        coreParams.Width = flyoutW;
-        coreParams.MinWidth = Overlay::DefaultMinWidth();
-        coreParams.Height = (u16)min(desiredH, (i32)UINT16_MAX);
-
-        SString searchText = {};
-
+        const auto coreParams = PickerCore::ListFlyoutParams(triggerResult.Box, options._Anchor, flyoutOptions, size,
+            { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .RowHeight = rowHeight, .Searchable = searchable, .ReserveEmptyRow = true });
+        PickerCore::SearchResult search = {};
         Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), &state->Core, coreParams, flyoutOptions);
         if (Overlay::AcceptsContent(&state->Core))
         {
-            bool searchActive = false;
-            bool searchSubmitted = false;
-            Input::NavigateInfo searchNavigate = {};
+            if (searchable) search = state->Search.Build(S("__ts_search"), state->Core, size, options._SearchPlaceholder);
+            const bool searchActive = !SString_IsEmpty(search.Query);
             FilteredTree filtered = {};
             FilteredLabelCtx filteredCtx = {};
-
-            if (searchable)
+            if (searchActive)
             {
-                if (!state->Search) state->Search = TextInput::MakeState(128);
-                if (Overlay::IsFreshOpen(&state->Core)) state->SearchSession.FocusRequested = true;
-
-                const FilterCore::Result bar = FilterCore::Build(S("__ts_search"), state->Search, &state->SearchSession,
-                    {
-                        .Size = size,
-                        .Placeholder = options._SearchPlaceholder ? options._SearchPlaceholder : S("Search..."),
-                        .LeadingIcon = IconId::Search,
-                        .Radius = BorderRadius(0),
-                        .Clearable = true,
-                        .AutoFocus = true,
-                        .SuppressKeyboardFocusRing = true,
-                    });
-
-                const SString query = TextInput::Text(state->Search);
-                searchText = CopyFrameString(query);
-                if (!SString_IsEmpty(query))
-                {
-                    searchActive = true;
-                    filtered = FilterNodes(params, query);
-                    filteredCtx = { params.LabelAt, params.LabelContext, filtered.OriginalIndices };
-                }
-
-                if (bar.Input.Cancelled) Close(state);
-                searchNavigate = bar.Navigate;
-                if (bar.Input.Submitted) searchSubmitted = true;
+                filtered = FilterNodes(params, search.Query);
+                filteredCtx = { params.LabelAt, params.LabelContext, filtered.OriginalIndices };
             }
+            if (search.Cancelled) Close(state);
 
             const Node* activeNodes = searchActive ? filtered.Nodes : params.Nodes;
             const i64 activeCount = searchActive ? filtered.Count : params.NodeCount;
 
             if (activeCount == 0)
             {
-                BeginContainer(S("__ts_empty"),
-                    ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).AlignItems(AlignItems::Center).JustifyContent(JustifyContent::Center));
-                Text(S("__label"), SString_Literal(GetArena(), S("No matches")),
-                    TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)).TextWrap(TextWrap::NoWrap));
-                EndContainer();
+                PickerCore::NoMatches(S("__ts_empty"), true);
             }
             else
             {
@@ -367,7 +328,7 @@ namespace UI::TreeSelect
                         .Size(size));
 
                 if (!searchable && Overlay::IsFreshOpen(&state->Core)) TreeView::RequestFocus(state->Tree);
-                if (searchNavigate.Valid) TreeView::Navigate(state->Tree, searchNavigate);
+                if (search.Navigate.Valid) TreeView::Navigate(state->Tree, search.Navigate);
 
                 const i64 firstRow = TreeView::FirstVisibleRow(state->Tree);
                 const i64 lastRow = TreeView::LastVisibleRow(state->Tree);
@@ -375,7 +336,7 @@ namespace UI::TreeSelect
                 bool activatedHasChildren = false;
                 bool activatedIsExpanded = false;
 
-                for (i64 row = firstRow; row <= lastRow; ++row)
+                for (i64 row = firstRow; row < lastRow; ++row)
                 {
                     const TreeView::RowInfo info = TreeView::Row(state->Tree, row);
                     if (info.NodeID == 0) break;
@@ -384,14 +345,7 @@ namespace UI::TreeSelect
                     const SString label = params.LabelAt ? CopyFrameString(params.LabelAt(origIdx, params.LabelContext)) : SString{};
 
                     TreeView::BeginRow(state->Tree);
-                    Text(S("__label"), label,
-                        TextOptions{}
-                            .Width(SizeFill())
-                            .FlexGrow(1)
-                            .FontSize(fontSize)
-                            .FontColor(Theme::GetColor(Theme::ColorToken::Text))
-                            .TextOverflow(Renderer::TextOverflow::Ellipsis)
-                            .TextWrap(TextWrap::NoWrap));
+                    PickerCore::Label(label, fontSize, Theme::GetColor(Theme::ColorToken::Text));
                     const ElementResult rowRes = TreeView::EndRow(state->Tree);
                     if (rowRes.Activated() && activatedNodeID == 0)
                     {
@@ -417,12 +371,12 @@ namespace UI::TreeSelect
                             commitNodeID = activatedNodeID;
                         }
                     }
-                    else if (searchSubmitted || treeResult.Activated())
+                    else if (search.Submitted || treeResult.Activated())
                     {
                         const u64 cursorID = TreeView::CursorNodeID(state->Tree);
                         if (cursorID != 0)
                         {
-                            const i64 cIdx = FindNodeIndex(params, cursorID);
+                            const i64 cIdx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, cursorID);
                             const bool isParent = cIdx >= 0 && params.Nodes[cIdx].HasChildren != 0;
                             if (!options._SelectParents && isParent)
                             {
@@ -448,15 +402,10 @@ namespace UI::TreeSelect
                 }
             }
         }
-        const Overlay::FlyoutResult flyoutResult = Overlay::EndFlyout(&state->Core);
-        if (flyoutResult.Closed)
-        {
-            state->SearchSession = {};
-            if (state->Search) TextInput::Clear(state->Search);
-        }
+        const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);
 
         result.Closed = flyoutResult.Closed;
-        triggerElement.DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), selectedLabel, options._Status, searchText };
+        triggerElement.DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), selectedLabel, options._Status, search.Query };
         static_cast<ElementResult&>(result) = triggerResult;
         return result;
     }

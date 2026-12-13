@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
+#include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
@@ -69,6 +70,117 @@ namespace UI::PickerCore
     {
         const Overlay::FlyoutOptions options = Overlay::SurfaceDefaults(size).Padding(Padding(Sp(padding)));
         Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), core, params, options);
+    }
+
+    Overlay::FlyoutParams ListFlyoutParams(const Element* trigger, Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface,
+        ComponentSize size, const ListLayout& layout)
+    {
+        Overlay::FlyoutParams params = FlyoutParams(trigger, anchor);
+        const Edges border = surface.Layout.Border.Or(Border(0));
+        const Edges padding = surface.Layout.Padding.Or(Padding(0));
+        const i32 frame = border.Top + border.Bottom + padding.Top + padding.Bottom + 2 * CollectionSurfaceInset(size);
+        const i32 search = layout.Searchable ? (i32)ControlMinHeight(size).Value + 1 : 0;
+        // Size for the unfiltered list so typing doesn't move the popup.
+        i64 rows = min(layout.Count, (i64)layout.MaxRows);
+        if ((layout.Searchable || layout.ReserveEmptyRow) && rows < 1) rows = 1;
+        const i32 height = (i32)(rows * layout.RowHeight) + frame + search + layout.ExtraHeight;
+        params.Width = (u16)max(1, params.AnchorRect.Right - params.AnchorRect.Left);
+        params.MinWidth = Overlay::DefaultMinWidth();
+        params.Height = (u16)min(max(1, height), (i32)UINT16_MAX);
+        return params;
+    }
+
+    SearchResult SearchField::Build(const SChar* id, const Overlay::FlyoutState& core, ComponentSize size, const SChar* placeholder,
+        bool suppressFocusRing)
+    {
+        if (!Input) Input = TextInput::MakeState(128);
+        if (Overlay::IsFreshOpen(&core))
+        {
+            Reset();
+            Session.FocusRequested = true;
+        }
+        const FilterCore::Result bar = FilterCore::Build(id, Input, &Session, {
+            .Size = size,
+            .Placeholder = placeholder ? placeholder : S("Search..."),
+            .LeadingIcon = IconId::Search,
+            .Radius = BorderRadius(0),
+            .Clearable = true,
+            .AutoFocus = true,
+            .SuppressKeyboardFocusRing = suppressFocusRing,
+        });
+        // Close can clear the input before the trigger's snapshot is published.
+        return { CopyFrameString(Text()), bar.Navigate, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
+    }
+
+    Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
+    {
+        const auto result = Overlay::EndFlyout(core);
+        // The overlay can dismiss itself without going through the picker's Close.
+        if (result.Closed) search.Reset();
+        return result;
+    }
+
+    ListRows FilterRows(i64 count, ListView::LabelFn labelAt, void* context, SString query)
+    {
+        if (count <= 0) return {};
+        if (SString_IsEmpty(query)) return { count };
+        i64* indices = SArena_PushArrayRaw<i64>(GetArena(), (u64)count);
+        i64 matches = 0;
+        for (i64 i = 0; i < count; ++i)
+            if (SString_ContainsIgnoreCaseAscii(labelAt(i, context), query)) indices[matches++] = i;
+        return { matches, indices };
+    }
+
+    void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected)
+    {
+        if (Overlay::IsShowing(core)) return;
+        Overlay::Open(core);
+        ListView::SetCursorKey(list, selected >= 0 ? (u64)selected + 1 : 1);
+    }
+
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected)
+    {
+        const Toggle toggle = TakeToggle(trigger, core, disabled);
+        if (toggle == Toggle::Opened) OpenList(core, list, selected);
+        else if (toggle == Toggle::None && !disabled && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
+        {
+            // Without a selection, opening with Up starts at the end instead of the first row.
+            if (selected < 0 && trigger.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
+            OpenList(core, list, selected);
+        }
+    }
+
+    void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
+    {
+        const bool opening = Overlay::IsFreshOpen(&core);
+        if (search.Changed) ListView::SetCursorKey(list, 1);
+        // The search field owns typing even when the query is empty. Otherwise use list type-ahead.
+        ListView::Begin(id, list,
+            ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
+                .InitialNavigation = search.Navigate,
+                .LabelAt = setup.Searchable ? nullptr : setup.LabelAt,
+                .LabelContext = setup.Searchable ? nullptr : setup.LabelContext,
+                .RevealCursor = opening || search.Changed },
+            ListView::Options{}
+                .Width(SizeFill())
+                .Height(SizeFill())
+                .FlexGrow(1)
+                .Border(Border(0))
+                .BackgroundColor(Color{})
+                .BorderRadius(BorderRadius(0))
+                .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
+                .Size(setup.Size));
+        if (!setup.Searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
+    }
+
+    void NoMatches(const SChar* id, bool grow)
+    {
+        ElementOptions options = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).AlignItems(AlignItems::Center).JustifyContent(JustifyContent::Center);
+        if (grow) options.FlexGrow(1);
+        BeginContainer(id, options);
+        Text(S("__label"), SString_Literal(GetArena(), S("No matches")),
+            TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)).TextWrap(TextWrap::NoWrap));
+        EndContainer();
     }
 
     Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool disabled)

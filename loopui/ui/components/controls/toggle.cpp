@@ -122,9 +122,9 @@ namespace UI
             auto buildLabel = [&](ToggleLabelSide side)
             {
                 if (!hasLabel || options._LabelSide != side) return;
-                Color fontColor = options._Label.Text.FontColor.Or(options.Text.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-                u16 fs = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
-                Text(S("__label"), *label, TextOptions::Of(options, options._Label).FontColor(fontColor).FontSize(fs));
+                TextOptions part = options._Label;
+                part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), (u16)Theme::FontSize());
+                Text(S("__label"), *label, part);
             };
             buildLabel(ToggleLabelSide::Left);
 

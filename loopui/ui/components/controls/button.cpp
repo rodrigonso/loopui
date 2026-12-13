@@ -53,6 +53,25 @@ namespace UI
             return bindings.Items[0].Chord;
         }
 
+        bool CanInlineLabel(const TextOptions& o)
+        {
+            // The inline path has no child to own interaction, layout or renderer overrides.
+            if (o._Selectable || o._Size) return false;
+            const ElementLayout& l = o.Layout;
+            const ElementStyleOptions& s = o.Style;
+            const ElementBehaviorOptions& b = o.Behavior;
+            const bool layout = l.Margin || l.Padding || l.Border || l.Width || l.Height || l.MaxWidth || l.MaxHeight || l.MinWidth || l.MinHeight ||
+                                l.RowGap || l.ColumnGap || l.Inset || l.FlexGrow || l.FlexShrink || l.Direction || l.JustifyContent || l.AlignItems ||
+                                l.AlignSelf || l.AlignContent || l.Overflow || l.Position || l.Wrap || l.Reverse;
+            const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
+                               s.BorderRadius || s.Opacity || s.PixelSnapping || s.Material || s.Shadow;
+            const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
+                                  b.KeyboardActivatable || b.ArrowNav || b.FocusScope || b.Disabled ||
+                                  b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.CaptureTab ||
+                                  b.TouchAction;
+            return !layout && !style && !behavior;
+        }
+
         Size32 MeasureLabelButton(LayoutNode* node, Constraints constraints)
         {
             constraints.MaxWidth = SizeUnbounded;
@@ -164,13 +183,10 @@ namespace UI
         data.Label = CopyFrameString(label);
 
         const Color partColor = options.Text.FontColor.Or(paint.Content);
-        ElementText labelText = options._Label.Text.WithDefaults(options.Text);
-        labelText.Wrapping = labelText.Wrapping.Or(TextWrap::NoWrap);
-        labelText.FontColor = options._Label.Text.FontColor.Or(partColor);
-        labelText.FontSize = options._Label.Text.FontSize.Or(fontSize);
+        const ElementText labelText = ResolveLabelText(options.Text, options._Label, partColor, fontSize);
 
         const LayoutSpec& layout = button.Layout;
-        const bool loneLabel = !options._Loading && !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && OnlyText(options._Label) &&
+        const bool loneLabel = !options._Loading && !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && CanInlineLabel(options._Label) &&
                                labelText.Overflow.Or(Renderer::TextOverflow::Hidden) == Renderer::TextOverflow::Hidden;
         const bool simpleLayout = layout.Direction == FlexDirection::Row && !layout.Reverse && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center &&
                                   layout.AlignContent == AlignContent::Stretch && (layout.Overflow == Overflow::Visible || layout.Overflow == Overflow::Hidden);
@@ -215,23 +231,18 @@ namespace UI
 
     Padding ResolveIconButtonPadding(Icons::Icon icon, const ButtonOptions& options)
     {
-        const ComponentSize specSize = EffectiveComponentSize(options._Size);
-        const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        const Renderer::InlineMetrics iconMetrics = Renderer::MeasureIcon(icon, fontSize);
-
+        u16 inset = 0;
         if (options.Layout.Padding)
         {
             const Padding p = *options.Layout.Padding;
             const bool uniform = p.Top == p.Bottom && p.Left == p.Right && p.Top == p.Left;
-            if (uniform && !options.Layout.Width.Set && !options.Layout.Height.Set)
-            {
-                return SquareIconPadding(iconMetrics.Natural.Width, iconMetrics.LineBox.Height, p.Top);
-            }
-            return p;
+            if (!uniform || options.Layout.Width || options.Layout.Height) return p;
+            inset = p.Top;
         }
+        else inset = ComponentPadding(EffectiveComponentSize(options._Size)).Top;
 
-        const u16 padV = ComponentPadding(specSize).Top;
-        return SquareIconPadding(iconMetrics.Natural.Width, iconMetrics.LineBox.Height, padV);
+        const auto metrics = Renderer::MeasureIcon(icon, options.Text.FontSize.Or((u16)Theme::FontSize()));
+        return SquareIconPadding(metrics.Natural.Width, metrics.LineBox.Height, inset);
     }
 
     u16 IconButtonExtent(Icons::Icon icon, const ButtonOptions& options)

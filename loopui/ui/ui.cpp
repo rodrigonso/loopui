@@ -1255,7 +1255,9 @@ namespace UI
 
     ElementOptions ElementOptionsData::WithDefaults(const ElementOptionsData& defaults) const
     {
-        ElementOptions result = *this;
+        ElementOptions result = {};
+        result._Size = _Size.Or(defaults._Size);
+        result.Text = Text.WithDefaults(defaults.Text);
 
         result.Layout.Margin = Layout.Margin.Or(defaults.Layout.Margin);
         result.Layout.Padding = Layout.Padding.Or(defaults.Layout.Padding);
@@ -1283,6 +1285,8 @@ namespace UI
 
         result.Style.RenderBackground = Style.RenderBackground ? Style.RenderBackground : defaults.Style.RenderBackground;
         result.Style.RenderForeground = Style.RenderForeground ? Style.RenderForeground : defaults.Style.RenderForeground;
+        result.Style.Cursor = Style.Cursor.Or(defaults.Style.Cursor);
+        result.Style.Layer = Style.Layer.Or(defaults.Style.Layer);
         result.Style.MeasureContent = Style.MeasureContent ? Style.MeasureContent : defaults.Style.MeasureContent;
         result.Style.BackgroundColor = Style.BackgroundColor.Or(defaults.Style.BackgroundColor);
         result.Style.BorderColor = Style.BorderColor.Or(defaults.Style.BorderColor);
@@ -1290,11 +1294,9 @@ namespace UI
         result.Style.Opacity = Style.Opacity.Or(defaults.Style.Opacity);
         result.Style.PixelSnapping = Style.PixelSnapping.Or(defaults.Style.PixelSnapping);
         result.Style.Material = Style.Material.Or(defaults.Style.Material);
-        const bool castsDefaultShadow = (result.Style.Material.Set && result.Style.Material.Value == Material::Frost)
-            || result.Style.BackgroundColor.Or(Color{}).A == 255;
-        result.Style.Shadow = Style.Shadow.Set ? Style.Shadow : (castsDefaultShadow ? defaults.Style.Shadow : Opt<Theme::ElevationShadow>{});
-
-        if (!defaults.Text.IsEmpty()) result.Text = Text.WithDefaults(defaults.Text);
+        // Explicit shadows always win. Only a solid fill or frosted surface inherits one.
+        const bool castsShadow = result.Style.Material.Or(Material::Solid) == Material::Frost || result.Style.BackgroundColor.Or(Color{}).A == 255;
+        result.Style.Shadow = castsShadow ? Style.Shadow.Or(defaults.Style.Shadow) : Style.Shadow;
 
         result.Behavior.Hoverable = Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
         result.Behavior.Draggable = Behavior.Draggable.Or(defaults.Behavior.Draggable);
@@ -1302,12 +1304,9 @@ namespace UI
         result.Behavior.MouseClickable = Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
         result.Behavior.DropKinds = Behavior.DropKinds.Or(defaults.Behavior.DropKinds);
         result.Behavior.KeyboardFocusable = Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
-        result.Behavior.KeyboardActivatable = Behavior.KeyboardActivatable.Or(defaults.Behavior.KeyboardActivatable);
-        if (Behavior.KeyboardFocusable.Set && !Behavior.KeyboardFocusable.Value
-            && !(Behavior.KeyboardActivatable.Set && Behavior.KeyboardActivatable.Value))
-        {
-            result.Behavior.KeyboardActivatable = false;
-        }
+        // Opting out of focus also opts out of default activation, not explicit activation.
+        result.Behavior.KeyboardActivatable = Behavior.KeyboardActivatable.Or(
+            Behavior.KeyboardFocusable.Or(true) ? defaults.Behavior.KeyboardActivatable : Opt<bool>(false));
         result.Behavior.ArrowNav = Behavior.ArrowNav.Or(defaults.Behavior.ArrowNav);
         result.Behavior.FocusScope = Behavior.FocusScope.Or(defaults.Behavior.FocusScope);
         result.Behavior.Disabled = Behavior.Disabled.Or(defaults.Behavior.Disabled);
@@ -1318,10 +1317,6 @@ namespace UI
         result.Behavior.SkipTabOrder = Behavior.SkipTabOrder.Or(defaults.Behavior.SkipTabOrder);
         result.Behavior.CaptureTab = Behavior.CaptureTab.Or(defaults.Behavior.CaptureTab);
         result.Behavior.TouchAction = Behavior.TouchAction.Or(defaults.Behavior.TouchAction);
-
-        result.Style.Cursor = Style.Cursor.Or(defaults.Style.Cursor);
-        result._Size = _Size.Or(defaults._Size);
-        result.Style.Layer = Style.Layer.Or(defaults.Style.Layer);
 
         return result;
     }
