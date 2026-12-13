@@ -27,12 +27,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `Binding::ForbiddenModifiers` is removed: omit a modifier from both required and optional sets
   to disallow it. Actions support up to eight bindings.
 - **Breaking:** `TakeKeyboardInput(element)` now returns an ordered `KeyboardOps`
-  (`SpanView<KeyboardOp>`) for every focused control in a single frame, removing
-  `ElementBehavior::OrderedEditing` and the duplicated flat keyboard fields on `ElementResult`
-  (`Navigate`, `Edit`, `Text`, `TabDirection`, `Submitted`, `SubmitModifiers`, `SpacePressed`,
-  `Cancelled`, `DeletePressed()`). Widget results such as `TextInput::Result`, `NumberField::Result`,
-  `Calendar::Result`, `ListView::Result`, `CommandPalette::Result`, and `FilterableListView::Result`
-  keep their relevant `Submitted` / `SubmitModifiers` / `Cancelled` fields directly.
+  (`SpanView<KeyboardOp>`) for every focused control in a single frame, replacing `KeyboardInput`
+  and removing the duplicated flat keyboard fields on `ElementResult` (`Navigate`, `Edit`, `Text`,
+  `TabDirection`, `Submitted`, `SubmitModifiers`, `SpacePressed`, `Cancelled`, `DeletePressed()`).
+  Widget results such as `TextInput::Result`, `NumberField::Result`, `Calendar::Result`,
+  `ListView::Result`, `CommandPalette::Result`, and `FilterableListView::Result` keep their
+  relevant `Submitted` / `SubmitModifiers` / `Cancelled` fields directly.
 - Every active control now processes ordered bursts of typing, editing, and navigation in one
   frame, preserving order across submit, cancel, and focus changes.
 

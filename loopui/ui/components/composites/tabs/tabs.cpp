@@ -802,10 +802,7 @@ namespace UI::Tabs
             out.MiddleClicked = !item.Disabled && res.MouseClicked(::Input::PointerButton::Middle);
             out.DragStarted = !item.Disabled && res.DragStarted();
             out.DragEnded = res.DragEnded();
-            bool removeKey = false;
-            if (options._ShowCloseButtons && IsClosable(item) && !m.Disabled)
-                for (const KeyboardOp& op : TakeKeyboardInput(res.Box)) removeKey |= op.DeletePressed();
-            out.RemoveKey = removeKey;
+            out.RemoveKey = options._ShowCloseButtons && IsClosable(item) && !m.Disabled && TakeKeyboardInput(res.Box).HasDelete();
             return out;
         }
 

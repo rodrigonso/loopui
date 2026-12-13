@@ -270,7 +270,6 @@ namespace UI
 
     struct Event : ::Input::Event
     {
-        // A matched shortcut annotates the original key. Consuming it removes both.
         Input::ActionHandle Action = {};
         ElementID TargetID = {};
 
@@ -354,7 +353,22 @@ namespace UI
         bool DeletePressed() const { return Kind == KeyboardOpKind::Edit && Edit.Op == Input::EditOp::Delete; }
     };
 
-    using KeyboardOps = Input::SpanView<KeyboardOp>;
+    struct KeyboardOps : Input::SpanView<KeyboardOp>
+    {
+        using SpanView::SpanView;
+
+        bool Has(KeyboardOpKind kind) const
+        {
+            for (const KeyboardOp& op : *this) if (op.Kind == kind) return true;
+            return false;
+        }
+
+        bool HasDelete() const
+        {
+            for (const KeyboardOp& op : *this) if (op.DeletePressed()) return true;
+            return false;
+        }
+    };
 
     struct ElementResult
     {

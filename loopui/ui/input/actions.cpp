@@ -33,7 +33,6 @@ namespace UI::Input
         constexpr Internal::Command nav(Unit unit, i8 x, i8 y) { return { .Navigate = { true, unit, x, y } }; }
         constexpr Internal::Command edit(EditOp op, Unit unit = Unit::Char, i8 x = 0) { return { .Edit = { true, op, unit, x } }; }
 
-        // One catalog for dispatch, conflict checks, shortcut labels and the harness.
         struct CommandDefinition
         {
             ActionHandle Handle;
@@ -514,7 +513,6 @@ namespace UI::Input
             while (v) { v &= (u16)(v - 1); n++; }
             return n;
         }
-
     }
 
     ActionHandle RegisterAction(const SChar* id, const ActionOptions& options)
@@ -718,7 +716,6 @@ namespace UI::Input
             using ::Input::KeyPhase;
             auto& held = g_state->CapturedKey;
             const bool waiting = g_state->Capture.State == CaptureState::Waiting;
-            // The result is available on press, but text and repeats can follow in later frames.
             if (event.Kind == EventKind::InputReset) held = {};
             if (event.Kind == EventKind::Text) return waiting || held.Value != 0;
             if (event.Kind != EventKind::Key) return false;

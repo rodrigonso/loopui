@@ -56,8 +56,6 @@ namespace UI::Input
         constexpr SpanView(const T* items, u32 count) : Items(items), Count(count) {}
         template <u32 N> constexpr SpanView(const T (&arr)[N]) : Items(arr), Count(N) {}
 
-        constexpr bool Empty() const { return Count == 0; }
-        constexpr const T& operator[](u32 index) const { return Items[index]; }
         constexpr const T* begin() const { return Items; }
         constexpr const T* end() const { return Items + Count; }
     };

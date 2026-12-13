@@ -4304,7 +4304,6 @@ namespace UI::TextCore
             for (const KeyboardOp& op : TakeKeyboardInput(result.Box))
             {
                 if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;
-                // Shaped caret stops and wrapped lines must describe the buffer *after* prior edits.
                 if (outcome.Changed && (op.Kind == KeyboardOpKind::Navigate || op.DeletePressed()))
                 {
                     const auto& flow = edit->Flow;

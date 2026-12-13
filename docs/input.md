@@ -199,7 +199,7 @@ Every action declares an `ActionScope`, and the frame runs the scopes in order:
 
 | Scope | Consumed by | When |
 |---|---|---|
-| `ActiveElement` | the element that owns keyboard input, via `ElementResult` | first |
+| `ActiveElement` | the element that owns keyboard input, via `TakeKeyboardInput` | first |
 | `NavRoot` | focus navigation and scoped components such as `UI::Tabs` | only in the active keyboard scope |
 | `Global` | `Use()` callers, when they run | application fallback |
 

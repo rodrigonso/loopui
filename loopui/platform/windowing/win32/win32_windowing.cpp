@@ -1080,7 +1080,6 @@ namespace
                 }
             }
 
-            // Some layouts emit a literal space for Ctrl+Space. Keep AltGr (Ctrl+Alt).
             if (unit == u' ' && (Input::Internal::QueryNativeModifiers() & (Input::Modifier::Control | Input::Modifier::Alt)) == Input::Modifier::Control)
                 return 0;
             EventQueue::PostText(Events(), (u32)unit);

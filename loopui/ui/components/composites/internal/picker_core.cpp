@@ -208,10 +208,7 @@ namespace UI::PickerCore
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
     {
-        if (required || !hasValue) return false;
-        for (const KeyboardOp& op : TakeKeyboardInput(trigger.Box))
-            if (op.DeletePressed()) return true;
-        return false;
+        return !required && hasValue && TakeKeyboardInput(trigger.Box).HasDelete();
     }
 
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)

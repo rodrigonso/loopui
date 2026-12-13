@@ -599,12 +599,10 @@ namespace UI::Calendar
             root.DataAs<Result>() = { state->Month, chosen.Start, chosen.End, bounds.Min, bounds.Max };
             const ElementResult rootResult = EndContainer();
 
-            bool cancelled = false;
-            for (const KeyboardOp& op : TakeKeyboardInput(rootResult.Box)) cancelled |= op.Kind == KeyboardOpKind::Cancel;
-            for (const KeyboardOp& op : TakeKeyboardInput(gridResult.Box)) cancelled |= op.Kind == KeyboardOpKind::Cancel;
             *outRange = chosen;
             *outChanged = changed;
-            *outCancelled = cancelled;
+            *outCancelled = TakeKeyboardInput(rootResult.Box).Has(KeyboardOpKind::Cancel)
+                || TakeKeyboardInput(gridResult.Box).Has(KeyboardOpKind::Cancel);
             return rootResult;
         }
     }

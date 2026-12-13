@@ -836,7 +836,7 @@ namespace UI
             const bool captureTab = keyboardActive && element->Behavior.CaptureTab;
             u32 capacity = 0;
             for (Event* evt = nullptr; NextEvent(&evt);)
-                if (evt->Kind == EventKind::Text || (evt->Kind == EventKind::Key && evt->Action)) capacity++;
+                if (evt->Kind == EventKind::Text || evt->Action) capacity++;
 
             KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
             u32 count = 0;
@@ -867,8 +867,6 @@ namespace UI
                 const bool tab = captureTab && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
                 if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
-                // Keep submit, cancellation and focus changes isolated: the next operation may
-                // belong to a different control. A run of typed scalars is one Text op.
                 const bool append = text && count > 0 && ops[count - 1].Kind == KeyboardOpKind::Text;
                 const bool boundary = submit || cancel || tab;
                 if (deferring || (count > 0 && !append && boundary))
@@ -912,7 +910,7 @@ namespace UI
                     }
                     else if (submit) op.Kind = KeyboardOpKind::Submit;
                     else if (cancel) op.Kind = KeyboardOpKind::Cancel;
-                    else if (tab)
+                    else
                     {
                         op.Kind = KeyboardOpKind::Tab;
                         op.TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
@@ -1373,8 +1371,7 @@ namespace UI
 
         void ResolveKeyEvents()
         {
-            const auto focus = GetKeyboardFocus();
-            const bool active = focus.State == KeyboardFocusState::Active;
+            const bool active = GetKeyboardFocus().State == KeyboardFocusState::Active;
             bool priorWork = false, defer = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
@@ -1388,8 +1385,6 @@ namespace UI
                     evt->Action = action;
                 }
                 if (!active) continue;
-                // Focus navigation runs before controls build. Don't let a boundary action redirect
-                // preceding input to a new target; replay the boundary and its tail together.
                 const auto a = evt->Action;
                 const bool boundary = a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious
                     || a == Input::Builtins::Cancel || a == Input::Builtins::ReleaseKeyboardCapture

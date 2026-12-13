@@ -1041,7 +1041,6 @@ namespace
 
         DO(app->Engine, "type capture_field a");
         EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
-        // Holding Escape past capture cancellation must not leak a repeat as Cancel.
         CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
         EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
@@ -1063,7 +1062,6 @@ namespace
         EventQueue::PostText(queue, u'b');
         DO(app->Engine, "wait");
         DO(app->Engine, "assert capture_field.value == ab");
-        // An unclaimed shortcut between two scalars must not truncate the text run.
         EventQueue::PostText(queue, u'c');
         EventQueue::PostKey(queue, Input::Keys::Character(u't'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
         EventQueue::PostText(queue, u'd');
@@ -1093,7 +1091,6 @@ namespace
         DO(app->Engine, "assert finds.text == 1");
         HotkeyApp::s_disableFindFirst = false;
 
-        // Deferred shortcuts clear prior resolution so capture on the next frame intercepts them.
         for (u32 i = 0; i < 2; i++)
         {
             EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
@@ -1272,7 +1269,6 @@ namespace
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
 
-        // A burst beyond the old deferral limit is processed in one frame.
         EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         for (u32 i = 0; i < 300; ++i) EventQueue::PostKey(queue, Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
@@ -1293,7 +1289,6 @@ namespace
         DO(app->Engine, "key numpad-equals --wait");
         DO(app->Engine, "assert name.value == q7=");
 
-        // Text separated by a Space key press in one frame still stays ordered and coalesces for undo.
         DO(app->Engine, "wait --frames 130");
         EventQueue::PostText(queue, u'h');
         EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
@@ -1304,7 +1299,6 @@ namespace
         DO(app->Engine, "key --action edit.undo --wait");
         DO(app->Engine, "assert name.value == q7=");
 
-        // Tab must move focus only after the earlier edit has reached the original field.
         EventQueue::PostText(queue, u'a');
         EventQueue::PostText(queue, u'b');
         EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
@@ -7053,7 +7047,6 @@ namespace
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 5);
 
-        // Non-editor active controls process multi-op bursts in one frame.
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
         EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
@@ -7062,7 +7055,6 @@ namespace
         DO(engine, "wait --frames 1");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 3);
 
-        // Non-editor active controls must also process prior navigation before a Tab boundary moves focus.
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
         EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);

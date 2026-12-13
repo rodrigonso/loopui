@@ -487,12 +487,11 @@ namespace UI::TextInput
             cleared = true;
         }
         const bool changed = outcome.Changed || cleared;
-        const KeyboardOps ops = TakeKeyboardInput(containerResult.Box);
         bool backspaceAtStart = false;
         bool submitted = false;
         bool cancelled = false;
         u16 submitModifiers = 0;
-        for (const KeyboardOp& op : ops)
+        for (const KeyboardOp& op : TakeKeyboardInput(containerResult.Box))
         {
             if (caretAtStart && op.DeletePressed() && op.Edit.DeltaX < 0) backspaceAtStart = true;
             else if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))
