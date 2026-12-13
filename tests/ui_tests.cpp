@@ -3171,6 +3171,9 @@ namespace
         DO(engine, "click combo --wait");
         DO(engine, "wait --frames 4");
         DO(engine, "assert combo missing");
+        CHECK(UI::ComboBox::FilteredCount(HiddenTriggerApp::Combo) == 0);
+        CHECK(UI::ComboBox::ItemIndex(HiddenTriggerApp::Combo, 0) == -1);
+        CHECK(UI::ComboBox::CursorIndex(HiddenTriggerApp::Combo) == -1);
         DO(engine, "query --type flyout");
         Close(app);
     }
@@ -3976,6 +3979,73 @@ namespace
         CHECK(App::Engaged > 0.0f && App::Engaged < 1.0f);
         DO(app->Engine, "wait");
         CHECK(App::Engaged == 0.0f);
+        Close(app);
+    }
+
+    struct TextPartsApp
+    {
+        static inline bool Selectable = false;
+        static inline u32 Clicks = 0;
+
+        static void Build()
+        {
+            using namespace UI;
+            const SString label = SString_Literal(GetArena(), S("Example"));
+            const TextOptions part = TextOptions{}.Selectable().FontSize(17);
+            BeginContainer(S("parts"), ElementOptions{}.Column().Gap(6));
+            CardHeader(S("card"), label, {}, CardHeaderOptions{}.Title(part));
+            Checkbox(S("check"), false, label, CheckboxOptions{}.Label(part));
+            Toggle(S("toggle"), false, label, ToggleOptions{}.Label(part));
+            Button(S("snap"), label, ButtonOptions{}.Label(TextOptions{}.PixelSnapping(false)));
+            Button(S("padded"), label, ButtonOptions{}.Label(TextOptions(part).Padding(Padding(2))));
+            if (Button(S("button"), label, ButtonOptions{}.FontSize(21).Bold().Label(TextOptions(part).Selectable(Selectable))).Activated()) ++Clicks;
+            EndContainer();
+        }
+    };
+
+    void TextPartOptions()
+    {
+        const auto defaults = UI::ElementOptions{}.KeyboardActivatable().PixelSnapping(true).Opacity(1.0f);
+        const auto part = UI::ElementOptions{}.KeyboardFocusable(false).PixelSnapping(false).Opacity(0.0f).WithDefaults(defaults);
+        CHECK(part.Style.PixelSnapping.Set && !part.Style.PixelSnapping.Value);
+        CHECK(part.Style.Opacity.Set && part.Style.Opacity.Value == 0.0f);
+        CHECK(part.Behavior.KeyboardActivatable.Set && !part.Behavior.KeyboardActivatable.Value);
+        CHECK(UI::ElementOptions{}.KeyboardFocusable(false).KeyboardActivatable().WithDefaults(defaults).Behavior.KeyboardActivatable.Or(false));
+
+        TextPartsApp::Clicks = 0;
+        TextPartsApp::Selectable = false;
+        Session* app = OpenFor<TextPartsApp>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert --path parts/card/__title .data.selectable == true");
+        DO(engine, "assert --path parts/check/__label .data.selectable == true");
+        DO(engine, "assert --path parts/toggle/__label .data.selectable == true");
+        DO(engine, "assert --path parts/padded/__label .data.selectable == true");
+        const auto* parts = UI::FindChild(UI::GetRootElement(), S("parts"));
+        const auto* snap = UI::FindChild(UI::FindChild(parts, S("snap")), S("__label"));
+        CHECK(snap && snap->Style.PixelSnapping == 1);
+        // A plain label stays inline, and label text overrides and owner font style work in both paths.
+        const auto* button = UI::FindChild(parts, S("button"));
+        CHECK(button && !UI::FirstChildOf(button));
+        if (button)
+        {
+            const auto& font = button->DataAs<UI::ButtonResult>().LabelText.Font;
+            CHECK(font.Size == 17 && font.IsBold());
+        }
+        DO(engine, "click button --wait");
+        CHECK(TextPartsApp::Clicks == 1);
+        TextPartsApp::Selectable = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert --path parts/button/__label .data.selectable == true");
+        DO(engine, "assert --path parts/button/__label .fontSize == 17");
+        DO(engine, "assert --path parts/button/__label .data.style contains bold");
+        DO(engine, "click --path parts/button/__label --wait");
+        DO(engine, "key --action edit.selectAll");
+        DO(engine, "assert --path parts/button/__label .data.selectionEnd == 7");
+        CHECK(TextPartsApp::Clicks == 1);
+        TextPartsApp::Selectable = false;
+        DO(engine, "wait --frames 2");
+        CHECK(QueryCount(engine, S("query __label --in button")) == 0);
         Close(app);
     }
 
@@ -5746,6 +5816,7 @@ namespace
     {
         static inline UI::Tabs::State* Strip = nullptr;
         static inline UI::Tabs::BarDrag Drag = {};
+        static inline bool PinFirst = false;
         static inline bool Reordered = false;
         static inline bool Clicked = false;
 
@@ -5753,7 +5824,7 @@ namespace
         {
             Strip = UI::Tabs::MakeState();
             Drag = {};
-            Reordered = Clicked = false;
+            PinFirst = Reordered = Clicked = false;
         }
 
         static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
@@ -5766,6 +5837,7 @@ namespace
                 items[i].Label = SString_Literal(UI::GetArena(), S("Tab"));
                 items[i].StableID = i + 1;
             }
+            items[0].Pinned = PinFirst;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().AllowTearOut());
             UI::Tabs::BeginBar(Strip, items, 3, 0);
@@ -5779,6 +5851,21 @@ namespace
             UI::EndContainer();
         }
     };
+
+    void TabReorderUsesCurrentItems()
+    {
+        using App = TearOutApp<85>;
+        Session* app = OpenFor<App>();
+        App::PinFirst = true;
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
+        CHECK(!App::Reordered);
+        App::PinFirst = false;
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
+        CHECK(App::Reordered);
+        Close(app);
+    }
 
     void TabTearOutReportsOutside()
     {
@@ -10394,6 +10481,8 @@ namespace
         DO(engine, "type __cb_search blu --wait");
         CHECK(Phase2PickersApp::ComboLastFiltered == 1);
         CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 1);
+        CHECK(UI::ComboBox::ItemIndex(Phase2PickersApp::Combo, 0) == 3);
+        CHECK(UI::ComboBox::ItemIndex(Phase2PickersApp::Combo, 1) == -1);
         DO(engine, "key enter --wait");
         DO(engine, "assert cb.expanded == false");
         DO(engine, "assert cb.selectedIndex == 3");
@@ -10409,6 +10498,8 @@ namespace
         DO(engine, "click cb --wait");
         DO(engine, "type __cb_search zzz --wait");
         DO(engine, "assert __cb_empty");
+        CHECK(UI::ComboBox::FilteredCount(Phase2PickersApp::Combo) == 0);
+        CHECK(UI::ComboBox::ItemIndex(Phase2PickersApp::Combo, 0) == -1);
         DO(engine, "key escape --wait");
 
         // Calendar::BuildRange: 2-click reversed selection normalizes and marks inRange days
@@ -11339,7 +11430,10 @@ namespace
         CHECK(QueryNumber(engine, S("query fruits --fields geometry.border"), { S("geometry"), S("border"), S("height") }) == fruitsHeightEmpty);
 
         // Search inside MultiSelect and toggle filtered item via Enter.
+        const auto* popupHeight = S("query fruits_flyout --fields geometry.border");
+        const u64 height = QueryNumber(engine, popupHeight, { S("geometry"), S("border"), S("height") });
         DO(engine, "type __ms_search Date --wait");
+        CHECK(height != UINT64_MAX && QueryNumber(engine, popupHeight, { S("geometry"), S("border"), S("height") }) == height);
         DO(engine, "key Enter --wait");
         CHECK(UI::MultiSelect::IsSelected(MultiAndTreeSelectApp::Multi, 4));
         CHECK(UI::MultiSelect::SelectionCount(MultiAndTreeSelectApp::Multi) == 4);
@@ -12133,6 +12227,7 @@ namespace
         { "TaskCompletion", TaskCompletion },
         { "CssFlexLayout", CssFlexLayout },
         { "TextStyleInherits", TextStyleInherits },
+        { "TextPartOptions", TextPartOptions },
         { "FontWeights", FontWeights },
         { "MaxLinesAndMultilineEllipsis", MaxLinesAndMultilineEllipsis },
         { "TypographyExtendedFeatures", TypographyExtendedFeatures },
@@ -12199,6 +12294,7 @@ namespace
         { "PointerGestures", PointerGestures },
         { "NewTabFollowsTabs", NewTabFollowsTabs },
         { "TabTearOutReportsOutside", TabTearOutReportsOutside },
+        { "TabReorderUsesCurrentItems", TabReorderUsesCurrentItems },
         { "DraggedTabKeepsContentWhileScrolling", DraggedTabKeepsContentWhileScrolling },
         { "FocusScrollsIntoView", FocusScrollsIntoView },
         { "EmptyFocusScopeTabTerminates", EmptyFocusScopeTabTerminates },

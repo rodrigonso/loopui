@@ -198,26 +198,22 @@ namespace UI
 
     inline TextOptions MergeTextOptions(const TextOptions& caller, const TextOptions& defaults)
     {
-        TextOptions result(MergeElementOptions(caller, defaults));
+        // Apply box defaults to the base only; constructing from ElementOptions would lose selection.
+        TextOptions result = caller;
+        static_cast<ElementOptionsData&>(result) = caller.WithDefaults(defaults);
         if (caller.Layout.AlignSelf && !caller.Layout.Width && result.Layout.Width.Or(SizeFit()).Kind == SizeKind::Fill) result.Layout.Width = SizeFit();
         return result;
     }
 
-    inline bool OnlyText(const ElementOptionsData& o)
+    // A label inherits its owner's text, not its box or interaction options. Inline labels
+    // use the same resolution as child Text elements without copying the whole options object.
+    inline ElementText ResolveLabelText(const ElementText& owner, const TextOptions& label, Color fallbackColor, u16 fallbackSize)
     {
-        const ElementLayout& l = o.Layout;
-        const ElementStyleOptions& s = o.Style;
-        const ElementBehaviorOptions& b = o.Behavior;
-        const bool layout = l.Margin || l.Padding || l.Border || l.Width || l.Height || l.MaxWidth || l.MaxHeight || l.MinWidth || l.MinHeight ||
-                            l.RowGap || l.ColumnGap || l.Inset || l.FlexGrow || l.FlexShrink || l.Direction || l.JustifyContent || l.AlignItems ||
-                            l.AlignSelf || l.AlignContent || l.Overflow || l.Position || l.Wrap || l.Reverse;
-        const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
-                           s.BorderRadius || s.Opacity || s.Material || s.Shadow;
-        const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
-                              b.KeyboardActivatable || b.ArrowNav || b.FocusScope || b.Disabled ||
-                              b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.CaptureTab ||
-                              b.TouchAction;
-        return !layout && !style && !behavior;
+        ElementText text = label.Text.WithDefaults(owner);
+        text.Wrapping = text.Wrapping.Or(TextWrap::NoWrap);
+        text.FontColor = text.FontColor.Or(fallbackColor);
+        text.FontSize = text.FontSize.Or(fallbackSize);
+        return text;
     }
 
     template <typename T> inline T MakeResult(const ElementResult& base, const Element* root)

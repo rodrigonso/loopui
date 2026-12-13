@@ -60,8 +60,8 @@ namespace UI
             Color uncheckedColor = options._UncheckedColor.Or(framed ? Color{} : Chrome::FieldSurface());
 
             ComponentSize size = EffectiveComponentSize(options._Size);
-            u16 fontSize = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
-            CheckboxMetrics metrics = GetCheckboxMetrics(size, fontSize);
+            const u16 fontSize = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
+            const CheckboxMetrics metrics = GetCheckboxMetrics(size, fontSize);
 
             const bool hasLabel = label && label->Data && label->Data->Length > 0;
             const bool labelLeft = hasLabel && options._LabelSide == CheckboxLabelSide::Left;
@@ -126,8 +126,13 @@ namespace UI
             data.Label = label ? CopyFrameString(*label) : SString{};
             data.LabelSide = options._LabelSide;
 
-            Color fontColor = options._Label.Text.FontColor.Or(options.Text.FontColor).Or(Theme::GetColor(Theme::ColorToken::Text));
-            if (labelLeft) Text(S("__label"), *label, TextOptions::Of(options, options._Label).FontColor(fontColor).FontSize(fontSize));
+            auto buildLabel = [&]()
+            {
+                TextOptions part = options._Label;
+                part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), fontSize);
+                Text(S("__label"), *label, part);
+            };
+            if (labelLeft) buildLabel();
 
             if (!folded)
             {
@@ -140,7 +145,7 @@ namespace UI
                 MakeElement(S("__checkbox_box"), boxOpts);
             }
 
-            if (hasLabel && !labelLeft) Text(S("__label"), *label, TextOptions::Of(options, options._Label).FontColor(fontColor).FontSize(fontSize));
+            if (hasLabel && !labelLeft) buildLabel();
 
             ElementResult baseResult = EndContainer();
 

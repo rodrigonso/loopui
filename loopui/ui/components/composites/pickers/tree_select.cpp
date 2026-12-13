@@ -1,9 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/tree_select.h"
-#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
 #include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -15,8 +13,7 @@ namespace UI::TreeSelect
     {
         Overlay::FlyoutState Core = {};
         TreeView::State* Tree = nullptr;
-        TextInput::State* Search = nullptr;
-        FilterCore::Session SearchSession = {};
+        PickerCore::SearchField Search;
         u64 SelectedNodeID = 0;
     };
 
@@ -28,7 +25,7 @@ namespace UI::TreeSelect
         {
             Overlay::Reset(&state->Core);
             TreeView::ReleaseState(state->Tree);
-            if (state->Search) TextInput::ReleaseState(state->Search);
+            state->Search.Release();
         }
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TreeSelect::State");
@@ -192,8 +189,7 @@ namespace UI::TreeSelect
     {
         if (!state) return;
         Overlay::Close(&state->Core);
-        state->SearchSession = {};
-        if (state->Search) TextInput::Clear(state->Search);
+        state->Search.Reset();
     }
 
     bool IsExpanded(const State* state, u64 nodeID) { return state && TreeView::IsExpanded(state->Tree, nodeID); }
@@ -213,11 +209,11 @@ namespace UI::TreeSelect
         if (state) TreeView::CollapseAll(state->Tree);
     }
 
-    SString SearchText(const State* state) { return state && state->Search ? TextInput::Text(state->Search) : SString{}; }
+    SString SearchText(const State* state) { return state ? state->Search.Text() : SString{}; }
 
     void ClearSearch(State* state)
     {
-        if (state && state->Search) TextInput::Clear(state->Search);
+        if (state) state->Search.Clear();
     }
 
     Result Build(const SChar* id, State* state, const Params& params, const Options& options)
@@ -273,76 +269,30 @@ namespace UI::TreeSelect
         }
 
         const bool searchable = options._Searchable && params.LabelAt != nullptr;
-        Overlay::FlyoutParams coreParams = PickerCore::FlyoutParams(triggerResult, options._Anchor);
-        const Rect32 screenAnchor = coreParams.AnchorRect;
-        const u16 flyoutW = (u16)max(1, screenAnchor.Right - screenAnchor.Left);
-
-        i64 visibleRows = params.NodeCount < (i64)params.PopupMaxRows ? params.NodeCount : (i64)params.PopupMaxRows;
-        if (visibleRows < 1) visibleRows = 1;
-        const i32 listInset = 2 * (i32)CollectionSurfaceInset(size);
-
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
-        const Edges surfaceBorder = flyoutOptions.Layout.Border.Or(Border(0));
-        const Edges surfacePadding = flyoutOptions.Layout.Padding.Or(Padding(0));
-        const i32 surfaceFrame = (i32)surfaceBorder.Top + (i32)surfaceBorder.Bottom + (i32)surfacePadding.Top + (i32)surfacePadding.Bottom;
-        const i32 searchHeight = searchable ? (i32)ControlMinHeight(size).Value + 1 : 0;
-        const i32 desiredH = max(1, (i32)(visibleRows * rowHeight) + listInset + surfaceFrame + searchHeight);
-
-        coreParams.Width = flyoutW;
-        coreParams.MinWidth = Overlay::DefaultMinWidth();
-        coreParams.Height = (u16)min(desiredH, (i32)UINT16_MAX);
-
-        SString searchText = {};
-
+        const auto coreParams = PickerCore::ListFlyoutParams(triggerResult.Box, options._Anchor, flyoutOptions, size,
+            { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .RowHeight = rowHeight, .Searchable = searchable, .ReserveEmptyRow = true });
+        PickerCore::SearchResult search = {};
         Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), &state->Core, coreParams, flyoutOptions);
         if (Overlay::AcceptsContent(&state->Core))
         {
-            bool searchActive = false;
-            bool searchSubmitted = false;
-            Input::NavigateInfo searchNavigate = {};
+            if (searchable) search = state->Search.Build(S("__ts_search"), state->Core, size, options._SearchPlaceholder);
+            const bool searchActive = !SString_IsEmpty(search.Query);
             FilteredTree filtered = {};
             FilteredLabelCtx filteredCtx = {};
-
-            if (searchable)
+            if (searchActive)
             {
-                if (!state->Search) state->Search = TextInput::MakeState(128);
-                if (Overlay::IsFreshOpen(&state->Core)) state->SearchSession.FocusRequested = true;
-
-                const FilterCore::Result bar = FilterCore::Build(S("__ts_search"), state->Search, &state->SearchSession,
-                    {
-                        .Size = size,
-                        .Placeholder = options._SearchPlaceholder ? options._SearchPlaceholder : S("Search..."),
-                        .LeadingIcon = IconId::Search,
-                        .Radius = BorderRadius(0),
-                        .Clearable = true,
-                        .AutoFocus = true,
-                        .SuppressKeyboardFocusRing = true,
-                    });
-
-                const SString query = TextInput::Text(state->Search);
-                searchText = CopyFrameString(query);
-                if (!SString_IsEmpty(query))
-                {
-                    searchActive = true;
-                    filtered = FilterNodes(params, query);
-                    filteredCtx = { params.LabelAt, params.LabelContext, filtered.OriginalIndices };
-                }
-
-                if (bar.Input.Cancelled) Close(state);
-                searchNavigate = bar.Navigate;
-                if (bar.Input.Submitted) searchSubmitted = true;
+                filtered = FilterNodes(params, search.Query);
+                filteredCtx = { params.LabelAt, params.LabelContext, filtered.OriginalIndices };
             }
+            if (search.Cancelled) Close(state);
 
             const Node* activeNodes = searchActive ? filtered.Nodes : params.Nodes;
             const i64 activeCount = searchActive ? filtered.Count : params.NodeCount;
 
             if (activeCount == 0)
             {
-                BeginContainer(S("__ts_empty"),
-                    ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).AlignItems(AlignItems::Center).JustifyContent(JustifyContent::Center));
-                Text(S("__label"), SString_Literal(GetArena(), S("No matches")),
-                    TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::TextMuted)).TextWrap(TextWrap::NoWrap));
-                EndContainer();
+                PickerCore::NoMatches(S("__ts_empty"), true);
             }
             else
             {
@@ -367,7 +317,7 @@ namespace UI::TreeSelect
                         .Size(size));
 
                 if (!searchable && Overlay::IsFreshOpen(&state->Core)) TreeView::RequestFocus(state->Tree);
-                if (searchNavigate.Valid) TreeView::Navigate(state->Tree, searchNavigate);
+                if (search.Navigate.Valid) TreeView::Navigate(state->Tree, search.Navigate);
 
                 const i64 firstRow = TreeView::FirstVisibleRow(state->Tree);
                 const i64 lastRow = TreeView::LastVisibleRow(state->Tree);
@@ -417,7 +367,7 @@ namespace UI::TreeSelect
                             commitNodeID = activatedNodeID;
                         }
                     }
-                    else if (searchSubmitted || treeResult.Activated())
+                    else if (search.Submitted || treeResult.Activated())
                     {
                         const u64 cursorID = TreeView::CursorNodeID(state->Tree);
                         if (cursorID != 0)
@@ -449,14 +399,10 @@ namespace UI::TreeSelect
             }
         }
         const Overlay::FlyoutResult flyoutResult = Overlay::EndFlyout(&state->Core);
-        if (flyoutResult.Closed)
-        {
-            state->SearchSession = {};
-            if (state->Search) TextInput::Clear(state->Search);
-        }
+        if (flyoutResult.Closed) state->Search.Reset();
 
         result.Closed = flyoutResult.Closed;
-        triggerElement.DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), selectedLabel, options._Status, searchText };
+        triggerElement.DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), selectedLabel, options._Status, search.Query };
         static_cast<ElementResult&>(result) = triggerResult;
         return result;
     }

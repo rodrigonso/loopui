@@ -15,6 +15,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Updated the macOS installer (`tools/install.sh`) to automatically and idempotently add
   `$LOOPUI_HOME/bin` to the user's shell profile (`~/.zshrc`, `~/.bash_profile`,
   `~/.config/fish/conf.d/loopui.fish`, or `~/.profile`), matching the Windows installer.
+- Nested text options now preserve `Selectable()` on control labels, titles and messages. Button labels also respect explicit `PixelSnapping()` without needing extra padding.
+- Tree view rows reserve enough space for either expand icon so wider system symbols no longer overflow the button.
+- Dragging tabs now checks the current items before allowing a reorder across the pinned boundary.
 
 ## [0.6.7] - 2026-12-12
 

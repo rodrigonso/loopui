@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/composites/overlays/overlay.h"
 
@@ -20,6 +21,50 @@ namespace UI::PickerCore
     Overlay::FlyoutParams FlyoutParams(const Element* trigger, Overlay::Anchor anchor);
     inline Overlay::FlyoutParams FlyoutParams(const ElementResult& trigger, Overlay::Anchor anchor) { return FlyoutParams(trigger.Box, anchor); }
     void BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding);
+
+    struct ListLayout
+    {
+        i64 Count;
+        f32 MaxRows;
+        f32 RowHeight;
+        bool Searchable;
+        i32 ExtraHeight = 0;
+        bool ReserveEmptyRow = false;
+    };
+    Overlay::FlyoutParams ListFlyoutParams(const Element* trigger, Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface,
+        ComponentSize size, const ListLayout& layout);
+
+    struct SearchResult
+    {
+        SString Query = {};
+        Input::NavigateInfo Navigate = {};
+        bool Changed = false;
+        bool Submitted = false;
+        bool Cancelled = false;
+    };
+
+    struct SearchField
+    {
+        TextInput::State* Input = nullptr;
+        FilterCore::Session Session = {};
+
+        SearchResult Build(const SChar* id, const Overlay::FlyoutState& core, ComponentSize size, const SChar* placeholder,
+            bool suppressFocusRing = true);
+        SString Text() const { return Input ? TextInput::Text(Input) : SString{}; }
+        void Clear() { if (Input) TextInput::Clear(Input); }
+        void Reset() { Session = {}; Clear(); }
+        void Release() { if (Input) TextInput::ReleaseState(Input); }
+    };
+
+    // Display rows map to the original items. A null map is the unfiltered list.
+    struct ListRows
+    {
+        i64 Count = 0;
+        const i64* Indices = nullptr;
+        i64 ItemIndex(i64 row) const { return row < 0 || row >= Count ? -1 : (Indices ? Indices[row] : row); }
+    };
+    ListRows FilterRows(i64 count, ListView::LabelFn labelAt, void* context, SString query);
+    void NoMatches(const SChar* id, bool grow);
 
     enum class Toggle : u8
     {

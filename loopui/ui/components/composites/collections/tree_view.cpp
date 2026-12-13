@@ -325,17 +325,7 @@ namespace UI::TreeView
         u64 PendingRevealNodeID = 0;
         u8 PendingRevealBuilds = 0;
 
-        Element* _FrameOuter = nullptr;
-        Params _FrameParams = {};
-        i64 _FrameCurrentRow = -1;
-        i32 _FrameCurrentColumn = -1;
-        bool _FocusRequested = false;
-        u8 _FrameBodyStarted : 1 = false;
-        Padding _FrameTreePadding = {};
-        ComponentSize _FrameSize = ComponentSize::Medium;
-        u8 _FrameKeyboardFocusable : 1 = true;
-        u8 _FrameChevronClicked : 1 = false;
-        u16 _FrameChevronModifiers = 0;
+        bool FocusRequested = false;
 
         // Holds only the flattened rows, which stay valid until the next build (SelectAll reads them between builds).
         SArray<VisibleRow> Rows = {};
@@ -345,7 +335,22 @@ namespace UI::TreeView
         u64 FlattenedNodesRevision = 0;
         u32 FlattenedExpansion = 0;
         u8 FlattenedForceExpanded : 1 = false;
-        f32 _FrameIndentWidth = 0.0f;
+
+        struct BuildFrame
+        {
+            Element* Outer = nullptr;
+            Params Tree = {};
+            i64 CurrentRow = -1;
+            i32 CurrentColumn = -1;
+            Padding TreePadding = {};
+            ComponentSize Size = ComponentSize::Medium;
+            f32 IndentWidth = 0.0f;
+            u16 ChevronWidth = 0;
+            u8 KeyboardFocusable : 1 = true;
+            u8 BodyStarted : 1 = false;
+            u8 ChevronClicked : 1 = false;
+            u16 ChevronModifiers = 0;
+        } Frame;
     };
 
     static const VisibleRow* VisibleRowAt(const State* state, i64 index)
@@ -421,7 +426,7 @@ namespace UI::TreeView
 
     void RequestFocus(State* state)
     {
-        if (state) state->_FocusRequested = true;
+        if (state) state->FocusRequested = true;
     }
 
     i64 SelectionCount(const State* state) { return state ? SelectionCore::Count(&state->Sel) : 0; }
@@ -523,7 +528,7 @@ namespace UI::TreeView
         {
             if (!state || state->Rows.Count == 0 || !nav.Valid) return;
 
-            const Params& params = state->_FrameParams;
+            const Params& params = state->Frame.Tree;
             const i64 visibleCount = (i64)state->Rows.Count;
             i64 cursor = ResolveCursorIndex(state, params);
 
@@ -569,9 +574,9 @@ namespace UI::TreeView
                 if (event->Key != ::Input::Keys::ArrowRight && event->Key != ::Input::Keys::ArrowLeft) continue;
                 if (event->KeyPhase != ::Input::KeyPhase::Release)
                 {
-                    if (const VisibleRow* row = VisibleRowAt(state, ResolveCursorIndex(state, state->_FrameParams)))
+                    if (const VisibleRow* row = VisibleRowAt(state, ResolveCursorIndex(state, state->Frame.Tree)))
                     {
-                        ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &row->NodeID, 1,
+                        ExpandMapSetSubtrees(&state->ExpandState, state->Frame.Tree.Nodes, state->Frame.Tree.NodeCount, &row->NodeID, 1,
                             event->Key == ::Input::Keys::ArrowRight);
                     }
                 }
@@ -584,9 +589,9 @@ namespace UI::TreeView
                 const u64 previous = state->Sel.Cursor;
                 TreeViewNavigate(state, kb.Navigate);
                 if (state->Sel.Cursor != previous)
-                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, kb.Modifiers, state->_FrameParams.MultiSelect);
+                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, kb.Modifiers, state->Frame.Tree.MultiSelect);
             }
-            else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && state->_FrameParams.MultiSelect)
+            else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && state->Frame.Tree.MultiSelect)
             {
                 SelectAll(state);
             }
@@ -606,7 +611,7 @@ namespace UI::TreeView
     void RevealNode(State* state, u64 nodeID, bool select)
     {
         if (!state || nodeID == 0) return;
-        if (state->_FrameOuter && ExpandAncestors(state, state->_FrameParams, nodeID))
+        if (state->Frame.Outer && ExpandAncestors(state, state->Frame.Tree, nodeID))
         {
             state->PendingRevealNodeID = 0;
             state->PendingRevealBuilds = 0;
@@ -624,25 +629,25 @@ namespace UI::TreeView
 
     static void EmitTreeBody(State* state)
     {
-        if (state->_FrameBodyStarted) return;
-        const Params& params = state->_FrameParams;
+        if (state->Frame.BodyStarted) return;
+        const Params& params = state->Frame.Tree;
         const bool hasColumns = params.ColumnCount > 0;
 
         GridCore::BodyParams body = {};
         body.ListParams = GridCore::ListParamsOf(params, (i64)state->Rows.Count);
         body.Rows = RowsOf(state);
-        body.BodyPadding = params.BodyPadding ? params.BodyPadding : (!hasColumns ? Opt<Padding>(state->_FrameTreePadding) : Opt<Padding>{});
+        body.BodyPadding = params.BodyPadding ? params.BodyPadding : (!hasColumns ? Opt<Padding>(state->Frame.TreePadding) : Opt<Padding>{});
         body.HandleKeyboard = HandleCoreKeyboard;
         body.KeyboardContext = state;
         body.WrapperID = S("__tree_body");
         body.HasColumns = hasColumns;
         body.MultiSelect = params.MultiSelect;
-        body.KeyboardFocusable = state->_FrameKeyboardFocusable;
-        body.SuppressKeyboardFocusRing = state->_FrameOuter && state->_FrameOuter->Behavior.SuppressKeyboardFocusRing;
+        body.KeyboardFocusable = state->Frame.KeyboardFocusable;
+        body.SuppressKeyboardFocusRing = state->Frame.Outer && state->Frame.Outer->Behavior.SuppressKeyboardFocusRing;
 
-        GridCore::BeginBody(state->GridState, state->Core, &state->Sel, body, &state->_FocusRequested);
-        state->_FrameCurrentRow = ListCore::FirstVisibleRow(state->Core);
-        state->_FrameBodyStarted = true;
+        GridCore::BeginBody(state->GridState, state->Core, &state->Sel, body, &state->FocusRequested);
+        state->Frame.CurrentRow = ListCore::FirstVisibleRow(state->Core);
+        state->Frame.BodyStarted = true;
     }
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
@@ -664,10 +669,15 @@ namespace UI::TreeView
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
 
-        state->_FrameParams = params;
-        if (state->_FrameParams.RowHeight <= 0.0f) state->_FrameParams.RowHeight = DefaultRowHeight(treeSize);
-        state->_FrameOuter = &outer;
-        state->_FrameBodyStarted = false;
+        state->Frame = {
+            .Outer = &outer,
+            .Tree = params,
+            .TreePadding = hasColumns ? Padding{} : treePadding,
+            .Size = treeSize,
+            .IndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S),
+            .KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true),
+        };
+        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = DefaultRowHeight(treeSize);
 
         if (state->PendingRevealNodeID != 0)
         {
@@ -681,8 +691,6 @@ namespace UI::TreeView
                 --state->PendingRevealBuilds;
             }
         }
-
-        state->_FrameIndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S);
 
         const bool unchanged = params.NodesRevision != 0 && params.NodesRevision == state->FlattenedNodesRevision
             && params.Nodes == state->FlattenedNodes && params.NodeCount == state->FlattenedNodeCount
@@ -699,9 +707,6 @@ namespace UI::TreeView
             state->FlattenedForceExpanded = params.ForceExpanded;
         }
 
-        state->_FrameTreePadding = hasColumns ? Padding{} : treePadding;
-        state->_FrameSize = treeSize;
-        state->_FrameKeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
         if (hasColumns)
         {
             f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
@@ -721,17 +726,22 @@ namespace UI::TreeView
 
     static void EmitIndentAndChevron(State* state)
     {
-        const VisibleRow* vr = VisibleRowAt(state, state->_FrameCurrentRow);
+        const VisibleRow* vr = VisibleRowAt(state, state->Frame.CurrentRow);
         if (!vr) return;
 
-        state->_FrameChevronClicked = false;
-        state->_FrameChevronModifiers = 0;
-
-        const u16 indentPx = (u16)max(0.0f, (f32)vr->IndentLevel * state->_FrameIndentWidth);
+        const u16 indentPx = (u16)max(0.0f, (f32)vr->IndentLevel * state->Frame.IndentWidth);
         if (indentPx > 0) MakeElement(S("__tv_indent"), ElementOptions{}.Width(SizePixels(indentPx)).Height(SizePixels(0)));
-        if (!state->_FrameParams.ShowExpandIcons) return;
+        if (!state->Frame.Tree.ShowExpandIcons) return;
 
-        const f32 chevronWidth = (f32)Sp(Theme::Spacing::L);
+        // Reserve the same slot for leaves and either icon, including wider system symbols.
+        const u16 fontSize = Em(Theme::Type::Caption);
+        if (!state->Frame.ChevronWidth)
+        {
+            const u16 down = Renderer::MeasureIcon(IconId::ChevronDown, fontSize).LineBox.Width;
+            const u16 right = Renderer::MeasureIcon(IconId::ChevronRight, fontSize).LineBox.Width;
+            state->Frame.ChevronWidth = max(Sp(Theme::Spacing::L), max(down, right));
+        }
+        const u16 chevronWidth = state->Frame.ChevronWidth;
         if (vr->HasChildren)
         {
             const f32 rowHeight = ListCore::RowHeight(state->Core);
@@ -741,50 +751,50 @@ namespace UI::TreeView
                     .Ghost()
                     .SuppressInteractionOverlays()
                     .KeyboardFocusable(false)
-                    .Width(SizePixels((u16)chevronWidth))
+                    .Width(SizePixels(chevronWidth))
                     .Height(SizeFill())
                     .Padding(Padding(0))
                     .Border(Border(0))
                     .BorderRadius(BorderRadius(ClampCornerRadius(rowCR, chevronWidth, rowHeight)))
                     .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
-                    .FontSize(Em(Theme::Type::Caption)));
+                    .FontSize(fontSize));
 
-            state->_FrameChevronClicked = chevron.Activated();
-            if (state->_FrameChevronClicked) state->_FrameChevronModifiers = chevron.Modifiers;
+            state->Frame.ChevronClicked = chevron.Activated();
+            if (state->Frame.ChevronClicked) state->Frame.ChevronModifiers = chevron.Modifiers;
         }
-        else if (const u16 chevronPx = (u16)max(0.0f, chevronWidth); chevronPx > 0)
+        else
         {
-            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronPx)).Height(SizePixels(0)));
+            MakeElement(S("__tv_leaf_spacer"), ElementOptions{}.Width(SizePixels(chevronWidth)).Height(SizePixels(0)));
         }
 
-        if (const u16 gap = ComponentGap(state->_FrameSize); gap > 0)
+        if (const u16 gap = ComponentGap(state->Frame.Size); gap > 0)
             MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)).Height(SizePixels(0)));
     }
 
     Element& BeginRow(State* state, const ElementOptions& options)
     {
-        const VisibleRow* visibleRow = VisibleRowAt(state, state->_FrameCurrentRow);
+        const VisibleRow* visibleRow = VisibleRowAt(state, state->Frame.CurrentRow);
         S_FAIL_IF(!visibleRow, S("Tree row must have a model key"));
 
-        const bool hasColumns = state->_FrameParams.ColumnCount > 0;
+        const bool hasColumns = state->Frame.Tree.ColumnCount > 0;
         const bool isSelected = visibleRow->NodeID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, visibleRow->NodeID);
-        state->_FrameChevronClicked = false;
-        state->_FrameChevronModifiers = 0;
+        state->Frame.ChevronClicked = false;
+        state->Frame.ChevronModifiers = 0;
 
         Element& row = GridCore::BeginRow(state->GridState, state->Core,
             {
                 .Key = visibleRow->NodeID,
-                .Index = state->_FrameCurrentRow,
-                .OuterBackground = state->_FrameOuter ? state->_FrameOuter->Style.BackgroundColor : Color{},
+                .Index = state->Frame.CurrentRow,
+                .OuterBackground = state->Frame.Outer ? state->Frame.Outer->Style.BackgroundColor : Color{},
                 .Depth = visibleRow->IndentLevel,
                 .Selected = isSelected,
                 .Selectable = true,
                 .Expanded = visibleRow->IsExpanded != 0,
-                .AlternatingRows = state->_FrameParams.AlternatingRows,
+                .AlternatingRows = state->Frame.Tree.AlternatingRows,
                 .HasColumns = hasColumns,
             },
             options);
-        state->_FrameCurrentColumn = hasColumns ? 0 : -1;
+        state->Frame.CurrentColumn = hasColumns ? 0 : -1;
 
         if (!hasColumns) EmitIndentAndChevron(state);
         return row;
@@ -792,37 +802,37 @@ namespace UI::TreeView
 
     ElementResult EndRow(State* state)
     {
-        const i64 visibleIndex = state->_FrameCurrentRow;
+        const i64 visibleIndex = state->Frame.CurrentRow;
         const VisibleRow* visibleRow = VisibleRowAt(state, visibleIndex);
-        state->_FrameCurrentRow++;
-        state->_FrameCurrentColumn = -1;
+        state->Frame.CurrentRow++;
+        state->Frame.CurrentColumn = -1;
         const ElementResult result = GridCore::EndRow();
         if (!visibleRow) return result;
 
-        if (state->_FrameChevronClicked)
+        if (state->Frame.ChevronClicked)
         {
             const bool expanded = !visibleRow->IsExpanded;
-            if ((state->_FrameChevronModifiers & ::Input::Modifier::Alt) != 0)
-                ExpandMapSetSubtrees(&state->ExpandState, state->_FrameParams.Nodes, state->_FrameParams.NodeCount, &visibleRow->NodeID, 1, expanded);
+            if ((state->Frame.ChevronModifiers & ::Input::Modifier::Alt) != 0)
+                ExpandMapSetSubtrees(&state->ExpandState, state->Frame.Tree.Nodes, state->Frame.Tree.NodeCount, &visibleRow->NodeID, 1, expanded);
             Toggle(state, visibleRow->NodeID, expanded);
             return result;
         }
 
-        SelectionCore::HandleRowResult(&state->Sel, RowsOf(state), visibleIndex, result, state->_FrameParams.MultiSelect);
+        SelectionCore::HandleRowResult(&state->Sel, RowsOf(state), visibleIndex, result, state->Frame.Tree.MultiSelect);
         if (result.MouseDoubleClicked(::Input::PointerButton::Left) && visibleRow->HasChildren) Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
         return result;
     }
 
     Element& BeginCell(State* state, const ElementOptions& options)
     {
-        const i32 col = state->_FrameCurrentColumn;
+        const i32 col = state->Frame.CurrentColumn;
         Element& cell = GridCore::BeginCell(state->GridState, col, options, col == 0);
         if (col == 0) EmitIndentAndChevron(state);
-        state->_FrameCurrentColumn = col + 1;
+        state->Frame.CurrentColumn = col + 1;
         return cell;
     }
 
-    ElementResult EndCell(State* state) { return GridCore::EndCell(state->GridState, state->_FrameCurrentColumn - 1); }
+    ElementResult EndCell(State* state) { return GridCore::EndCell(state->GridState, state->Frame.CurrentColumn - 1); }
 
     Element& BeginHeader(State* state) { return GridCore::BeginHeader(state->GridState); }
 
@@ -845,17 +855,17 @@ namespace UI::TreeView
         SString VisibleLabelAt(i64 visibleRow, void* context)
         {
             const State* state = static_cast<const State*>(context);
-            return state->_FrameParams.LabelAt(state->Rows.Data[visibleRow].OriginalIndex, state->_FrameParams.LabelContext);
+            return state->Frame.Tree.LabelAt(state->Rows.Data[visibleRow].OriginalIndex, state->Frame.Tree.LabelContext);
         }
 
         void ApplyTypeAhead(State* state, SString typed)
         {
-            if (!state->_FrameParams.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
+            if (!state->Frame.Tree.LabelAt || !TypeAhead::Feed(&state->TypeAhead, typed)) return;
             const u64 previous = state->Sel.Cursor;
             const i64 found = TypeAhead::Find(state->TypeAhead, (i64)state->Rows.Count, FindVisibleIndexForNodeID(state, previous), VisibleLabelAt, state);
             if (found < 0) return;
             state->Sel.Cursor = state->Rows.Data[found].NodeID;
-            SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, 0, state->_FrameParams.MultiSelect);
+            SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, 0, state->Frame.Tree.MultiSelect);
             ListCore::EnsureRowVisible(state->Core, found);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
@@ -863,18 +873,17 @@ namespace UI::TreeView
 
     Result End(State* state)
     {
-        ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->_FrameParams.ColumnCount > 0, S("__tree_hscrollbar"));
+        ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->Frame.Tree.ColumnCount > 0, S("__tree_hscrollbar"));
         ApplyTypeAhead(state, coreResult.Text);
 
         EndParent();
-        ResultFromElement(state->_FrameOuter);
+        ResultFromElement(state->Frame.Outer);
 
-        state->_FrameOuter->DataAs<Result>() = { (i64)state->Rows.Count, FirstVisibleRow(state), LastVisibleRow(state),
+        state->Frame.Outer->DataAs<Result>() = { (i64)state->Rows.Count, FirstVisibleRow(state), LastVisibleRow(state),
             state->Sel.Cursor, SelectionCount(state) };
-        Result result = MakeResult<Result>(coreResult, state->_FrameOuter);
+        Result result = MakeResult<Result>(coreResult, state->Frame.Outer);
         GridCore::ApplyHeaderEvent(state->GridState, &result);
-        state->_FrameOuter = nullptr;
-        state->_FrameParams = {};
+        state->Frame = {};
         if (state->ToggledNodeID != 0)
         {
             result.Toggled = true;
