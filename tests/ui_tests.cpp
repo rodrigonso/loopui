@@ -1,4 +1,5 @@
 #include "tests/test_common.h"
+#include "loopui/platform/clipboard/clipboard.h"
 #include "loopui/core/types/arena_internal.h"
 #include "harness/automation/automation.h"
 #include "harness/diagnostics.h"
@@ -8489,7 +8490,7 @@ namespace
         {
             SArena* scratch = SArena_Create({ .Name = "clip" });
             u32 clipLen = 0;
-            const SChar* clip = UI::Clipboard::GetText(scratch, &clipLen);
+            const SChar* clip = Clipboard::GetText(scratch, &clipLen);
             CHECK(clip && clipLen == 4 && SStr_Compare(clip, S("Open")) == 0);
             SArena_Release(scratch);
         }
@@ -8795,6 +8796,74 @@ namespace
         Close(app);
     }
 
+    void DesktopRequests()
+    {
+        Host::Config config = {};
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        SArena* arena = SArena_Create();
+        CHECK(Clipboard::GetText(arena) == nullptr);
+        CHECK(Clipboard::SetText(S("copy"), 4));
+        CHECK(SStr_Compare(Clipboard::GetText(arena), S("copy")) == 0);
+        CHECK(FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary) != nullptr);
+        CHECK(SStr_Compare(FileSystem::GetParent(arena, S("/project/files/")), S("/project")) == 0);
+        CHECK(SStr_Compare(FileSystem::GetParent(arena, S("/file")), S("/")) == 0);
+        CHECK(SStr_Compare(FileSystem::GetExtension(S("/dir.v1/file.tar.gz")), S("gz")) == 0);
+        CHECK(FileSystem::GetExtension(S("/dir.v1/.hidden")) == nullptr);
+        CHECK(SStr_Compare(FileSystem::GetFileName(FileSystem::JoinPath(arena, S("/dir"), S("file"))), S("file")) == 0);
+        SArena_Release(arena);
+
+        u32 calls = 0;
+        auto callback = [](const Desktop::Result& result)
+        {
+            auto* counter = (u32*)result.UserData;
+            switch (++*counter)
+            {
+            case 1:
+                CHECK(result.Accepted() && result.PathCount == 2);
+                CHECK(SStr_Compare(result.Paths[1], S("image.png")) == 0);
+                break;
+            case 2: CHECK(result.Outcome == Desktop::Status::Cancelled); break;
+            case 3: CHECK(result.Outcome == Desktop::Status::Unsupported); break;
+            case 4: CHECK(result.Outcome == Desktop::Status::Cancelled && result.ButtonIndex == 1); break;
+            default: CHECK(false);
+            }
+        };
+        DO(app->Engine, "desktop files first.png,image.png");
+        CHECK(Desktop::OpenFile({ .Multiple = true }, callback, &calls).IsValid());
+        auto cancel = Desktop::PickFolder({}, callback, &calls);
+        CHECK(Desktop::Cancel(cancel));
+        CHECK(!Desktop::Cancel(cancel));
+        CHECK(Desktop::OpenUrl(S("https://example.org"), callback, &calls).IsValid());
+        CHECK(!Desktop::OpenUrl(S("not a URL")).IsValid());
+        CHECK(calls == 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(calls == 1);
+        DO(app->Engine, "wait --frames 2");
+        CHECK(calls == 3);
+        const Desktop::MessageButton buttons[] = { { S("Okay") }, { S("Cancel"), Desktop::ButtonRole::Cancel } };
+        DO(app->Engine, "desktop button 1");
+        CHECK(Desktop::ShowMessage({ .Message = S("Confirm?"), .Buttons = buttons, .ButtonCount = 2 }, callback, &calls).IsValid());
+        DO(app->Engine, "wait --frames 1");
+        CHECK(calls == 4);
+
+        Host::Offscreen::SetDesktopResponder(app->Host, [](void*, const Desktop::Internal::Options& o, SArena*, Desktop::Result*)
+        {
+            CHECK(SStr_Compare(o.Title, S("Title")) == 0);
+            CHECK(SStr_Compare(o.Filters[0].Extensions[0], S("png")) == 0);
+        }, nullptr);
+        SChar title[] = S("Title");
+        SChar ext[] = S("png");
+        const SChar* extensions[] = { ext };
+        const Desktop::FileFilter filter = { S("Images"), extensions, 1 };
+        CHECK(Desktop::OpenFile({ .Title = title, .Filters = &filter, .FilterCount = 1 }, nullptr).IsValid());
+        title[0] = ext[0] = 0;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(Desktop::SaveFile({}, callback, &calls).IsValid());
+        Close(app);
+        CHECK(calls == 4);
+    }
+
     struct OverlayPrimitivesApp
     {
         static inline UI::Overlay::State State = {};
@@ -8883,8 +8952,9 @@ namespace
         desc.App = &config;
         desc.Events = events;
         desc.Headless = true;
-        desc.Services.NativeWindowHandle = &dummyWindow;
+        desc.Services.Window = { &dummyWindow };
         Host::Context* ctx = Host::CreateContext(desc);
+        CHECK(Clipboard::GetText(arena) == nullptr);
         CHECK(s_seenHandle == &dummyWindow);
         CHECK(Host::GetNativeWindowHandle() == &dummyWindow);
         Host::DestroyContext(ctx);
@@ -12436,6 +12506,7 @@ namespace
         { "RichTextComponent", RichTextComponent },
         { "RichTextViewportCullingAndCaching", RichTextViewportCullingAndCaching },
         { "LiveFrameTransport", LiveFrameTransport },
+        { "DesktopRequests", DesktopRequests },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },

@@ -338,6 +338,28 @@ namespace Harness::Automation
                 return Invalid(usage);
             }
 
+            bool DesktopResponse()
+            {
+                const SChar* action = Positionals[0];
+                auto& answer = Out->DesktopAnswer;
+                answer.Outcome = Desktop::Status::Accepted;
+                i64 button = 0;
+                if (PositionalCount == 2 && Is(action, S("files")))
+                {
+                    Json::Value paths;
+                    if (!SplitText(Positionals[1], ',', &paths)) return Invalid(S("Expected comma-separated paths."));
+                    answer.PathCount = paths.ArrayValue.Count;
+                    auto** files = SArena_PushArray<const SChar*>(Arena, answer.PathCount);
+                    for (u32 i = 0; i < answer.PathCount; ++i) files[i] = Json::AsString(&paths.ArrayValue.Items[i]);
+                    answer.Paths = files;
+                }
+                else if (PositionalCount == 2 && Is(action, S("button")) && ParseInteger(Positionals[1], 0, 31, &button)) answer.ButtonIndex = (u32)button;
+                else if (PositionalCount == 1 && Is(action, S("cancel"))) answer.Outcome = Desktop::Status::Cancelled;
+                else if (PositionalCount == 1 && Is(action, S("fail"))) answer.Outcome = Desktop::Status::Failed;
+                else if (PositionalCount != 1 || !Is(action, S("accept"))) return Invalid(S("Expected files PATH[,PATH...], button INDEX, cancel, fail or accept."));
+                return true;
+            }
+
             bool Clock()
             {
                 if (PositionalCount == 0) return true;
@@ -734,6 +756,7 @@ namespace Harness::Automation
             { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
             { S("perf"), Verb::Perf, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
             { S("prefer"), Verb::Prefer, &Parser::Prefer, c_frame | Bit(OWait), 0, 2 },
+            { S("desktop"), Verb::Desktop, &Parser::DesktopResponse, c_frame, 1, 2 },
             { S("clock"), Verb::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2 },
         };
 

@@ -501,7 +501,7 @@ namespace Harness::Cli::GalleryApp
                     g->SelectedIcon = id;
                     SChar clip[96];
                     SStr_Format(clip, S("UI::IconId::%s"), name);
-                    UI::Clipboard::SetText(clip, SStr_Length(clip));
+                    Clipboard::SetText(clip, SStr_Length(clip));
                     SChar toastMsg[128];
                     SStr_Format(toastMsg, S("Copied %s"), clip);
                     UI::Toast::Show(g->Host->Toasts, { .Title = Label(toastMsg), .Kind = UI::Toast::Kind::Info });

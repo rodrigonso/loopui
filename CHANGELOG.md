@@ -10,8 +10,24 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- Added a Desktop page to Gallery for trying native dialogs, shell actions, clipboard and standard directories.
+- `Desktop` opens native file, folder, save and message dialogs, opens URLs and paths, and reveals
+  files in Explorer or Finder. The harness `desktop` command scripts the next response offscreen.
+- `Host::Config::CloseRequested` lets apps ask before quitting. `FileSystem` now resolves standard
+  user directories and handles arena-backed path joins, parent paths, filenames and extensions.
+
+### Changed
+
+- **Breaking:** `UI::Clipboard` moved to `Clipboard`. Custom Windows manifests must include the
+  Common Controls v6 dependency from `cmake/windows/LoopUIApp.manifest` for native dialogs.
+
 ### Fixed
 
+- `FileSystem::GetParent` respects Windows UNC shares and extended-length volume roots.
+- Bounded desktop request reservations and made failed cancellation dispatch retryable. Native
+  shutdown now waits for outstanding dialog work, including macOS sheet completions.
 - Updated the macOS installer (`tools/install.sh`) to automatically and idempotently add
   `$LOOPUI_HOME/bin` to the user's shell profile (`~/.zshrc`, `~/.bash_profile`,
   `~/.config/fish/conf.d/loopui.fish`, or `~/.profile`), matching the Windows installer.

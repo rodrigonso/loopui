@@ -15,6 +15,16 @@ namespace Windowing
         bool operator!=(const Handle& other) const { return Value != other.Value; }
     };
 
+    // Intrusive work item. Storage must survive until Run; posted only by the frame thread.
+    struct NativeWork
+    {
+        void (*Run)(void*) = nullptr;
+        void* Data = nullptr;
+        NativeWork* Next = nullptr;
+    };
+
+    bool Post(Handle window, NativeWork* work);
+
     struct LaunchConfig
     {
         const SChar* AppName = nullptr;

@@ -1,4 +1,5 @@
 #include "loopui/pch_platform.h"
+#include "loopui/macos.h"
 
 #import <AppKit/AppKit.h>
 #import <IOSurface/IOSurface.h>
@@ -94,6 +95,7 @@ namespace
     constexpr u32 c_resizeSyncTimeoutMs = 50;
 
     State* g_state = nullptr;
+    dispatch_group_t g_sheets = nullptr; // Main thread only.
 
     void OnDisplayLinkTick(f64 targetTimestamp, f64 duration);
     void WakeDisplayPacing();
@@ -682,12 +684,6 @@ namespace
 
 namespace
 {
-    NSString* StringFromSChar(const SChar* value)
-    {
-        if (!value) return @"LoopUI";
-        return [[NSString alloc] initWithCharacters:(const unichar*)value length:SStr_Length(value)];
-    }
-
     NSWindow* MainWindow() { return (__bridge NSWindow*)g_state->MainWindow; }
 
     LoopUIContentView* ContentView() { return (__bridge LoopUIContentView*)g_state->ContentView; }
@@ -1238,7 +1234,10 @@ namespace
         if (!SAtomicCompareExchange(&g_state->DestroyScheduled, 0, 1)) return;
         WakeDisplayPacing();
         OnMainThreadAsync(^{
-            DestroyWindowOnMain();
+            // Ending a sheet can deliver its completion after the dismissal animation.
+            // Keep the run loop alive until that callback releases its presentation.
+            if (g_sheets) dispatch_group_notify(g_sheets, dispatch_get_main_queue(), ^{ DestroyWindowOnMain(); });
+            else DestroyWindowOnMain();
         });
     }
 
@@ -1327,6 +1326,20 @@ void Windowing::Initialize(SArena* permanentArena)
     (void)Input::GetDoubleClickTimeMs();
 }
 
+void Windowing::Internal::SheetBegan()
+{
+    if (!g_sheets) g_sheets = dispatch_group_create();
+    dispatch_group_enter(g_sheets);
+}
+
+void Windowing::Internal::SheetEnded() { dispatch_group_leave(g_sheets); }
+
+bool Windowing::Post(Handle, NativeWork* work)
+{
+    dispatch_async(dispatch_get_main_queue(), ^{ work->Run(work->Data); });
+    return true;
+}
+
 int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user)
 {
     S_FAIL_IF(![NSThread isMainThread], S("macOS Windowing::Run must execute on the process main thread"));
@@ -1368,7 +1381,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
             if (iconImage) [application setApplicationIconImage:iconImage];
         }
 
-        NSString* appName = StringFromSChar(config.AppName);
+        NSString* appName = config.AppName ? MacOS::String(config.AppName) : @"LoopUI";
         LoopUIApplicationDelegate* delegate = [[LoopUIApplicationDelegate alloc] init];
         application.delegate = delegate;
         StartObserving(application, delegate);

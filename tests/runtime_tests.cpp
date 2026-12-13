@@ -1,6 +1,7 @@
 #include "tests/test_common.h"
 #include "loopui/core/json.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/desktop/desktop_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
@@ -257,6 +258,90 @@ namespace
         const char* after = ReadFile(arena, S("config.json"));
         Expect(after && strcmp(after, saved) == 0, "a file that can't be read isn't overwritten");
         SArena_Release(arena);
+    }
+
+    void PathRoots()
+    {
+        const auto scratch = SArena_BeginScratch();
+        auto parent = [&](const SChar* path, const SChar* expected)
+        {
+            const SChar* value = FileSystem::GetParent(scratch.Arena, path);
+            Expect(expected ? value && SStr_Compare(value, expected) == 0 : !value, "parent respects filesystem root");
+        };
+        parent(S("/"), nullptr);
+        parent(S("/file"), S("/"));
+        parent(S("relative/path/"), S("relative"));
+#if S_PLATFORM_WINDOWS
+        parent(S("C:/file"), S("C:/"));
+        parent(S("//server/share"), nullptr);
+        parent(S("//server/share/"), nullptr);
+        parent(S("//server/share/file"), S("//server/share"));
+        parent(S("//?/C:/"), nullptr);
+        parent(S("//?/C:/file"), S("//?/C:/"));
+        parent(S("//?/UNC/server/share"), nullptr);
+        parent(S("//?/unc/server/share/file"), S("//?/unc/server/share"));
+        parent(S("\\\\?\\UNC\\server\\share\\dir\\file"), S("\\\\?\\UNC\\server\\share\\dir"));
+        parent(S("\\\\?\\C:\\file"), S("\\\\?\\C:\\"));
+        parent(S("\\\\server\\share\\"), nullptr);
+        parent(S("//?/Volume{1234}/file"), S("//?/Volume{1234}/"));
+#endif
+        SArena_EndScratch(scratch);
+    }
+
+    void DesktopLimitsAndCancellation()
+    {
+        namespace Service = Desktop::Internal;
+        Service::Context context = {};
+        Service::Bind(&context);
+        const auto scratch = SArena_BeginScratch();
+        const u32 length = Service::MaxInputBytes / sizeof(SChar);
+        auto* large = SArena_PushArray<SChar>(scratch.Arena, length + 1);
+        for (u32 i = 0; i < length; ++i) large[i] = 'x';
+        Expect(!Desktop::ShowMessage({ .Message = large }).IsValid(), "oversized message rejected");
+        large[length / 2] = 0;
+        Expect(!Desktop::SaveFile({ .Title = large, .SuggestedName = large }, nullptr).IsValid(), "aggregate input bound");
+        const SChar* extensions[] = { large, large };
+        const Desktop::FileFilter filter = { S("filter"), extensions, 2 };
+        Expect(!Desktop::OpenFile({ .Filters = &filter, .FilterCount = 1 }, nullptr).IsValid(), "nested input bound");
+        SArena_EndScratch(scratch);
+        Expect(!context.Count, "rejections do not consume slots");
+        for (u32 i = 0; i < 16; ++i)
+        {
+            const bool multiple = i % 2 != 0;
+            const auto id = Desktop::OpenFile({ .Multiple = multiple }, nullptr);
+            Expect(id.IsValid(), "queue capacity");
+            auto* arena = context.Last->Arena;
+            Expect(arena->Reserved == (multiple ? Service::MultipleReserve : Service::RequestReserve), "bounded desktop arena");
+            Expect(!Service::AllocatePath(arena, arena->Reserved / sizeof(SChar)), "result cannot overrun the request arena");
+        }
+        Expect(!Desktop::OpenFile({}, nullptr).IsValid(), "full queue rejects a request");
+        Service::Shutdown();
+
+        // Simulate a native owner without opening a window. Reject a cancellation, then accept its retry.
+        Windowing::NativeWork* pending = nullptr;
+        context = {};
+        context.Window = { &pending };
+        context.Post = [](Windowing::Handle owner, Windowing::NativeWork* work)
+        {
+            auto** slot = (Windowing::NativeWork**)owner.Value;
+            if (*slot) return false;
+            *slot = work;
+            return true;
+        };
+        Service::Bind(&context);
+        Desktop::Status outcome = Desktop::Status::Failed;
+        auto id = Desktop::OpenFile({}, [](const Desktop::Result& r) { *(Desktop::Status*)r.UserData = r.Outcome; }, &outcome);
+        Service::PresentNext();
+        auto* show = pending;
+        Expect(!Desktop::Cancel(id), "a failed post does not report cancellation");
+        Expect(!context.First->Cancelled && context.First->References == 2, "failed cancellation retains no ownership");
+        pending = nullptr;
+        Expect(Desktop::Cancel(id), "failed native dismissal can be retried");
+        show->Run(show->Data);
+        Service::Dispatch();
+        Expect(outcome == Desktop::Status::Cancelled, "cancelled callback delivered");
+        pending->Run(pending->Data);
+        Service::Shutdown();
     }
 
     void FilesReadEmpty()
@@ -868,6 +953,8 @@ void RunRuntimeTests()
     SettingsEmpty();
     SettingsByteOrderMark();
     SettingsUnreadableFileIsKept();
+    PathRoots();
+    DesktopLimitsAndCancellation();
     FilesReadEmpty();
     QueueStall();
     QueueShort();

@@ -13,7 +13,9 @@
 │   │   ├── logging/                    #     Log levels, file, and platform sink
 │   │   ├── crash/                      #     Crash handler, faults, and the crash report
 │   │   ├── event_queue/                #     Thread-safe per-context event & callback queue
-│   │   ├── input/                      #     Keys, chords, bindings and the system clipboard
+│   │   ├── input/                      #     Keys, chords, bindings and drop events
+│   │   ├── clipboard/                  #     System text clipboard or per-context offscreen storage
+│   │   ├── desktop/                    #     Owner-bound native dialogs and external actions
 │   │   ├── resources/                  #     Packaged app files and native lookup
 │   │   ├── windowing/                  #     Window contract and native message loop
 │   │   ├── tasks/                      #     Asynchronous and periodic work

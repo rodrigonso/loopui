@@ -22,6 +22,8 @@ namespace Host
         void (*Begin)() = nullptr;
         void (*Build)() = nullptr;
         void (*End)() = nullptr;
+        // Overrides native close requests. Call Host::RequestShutdown() to confirm, now or later.
+        void (*CloseRequested)() = nullptr;
         void (*Shutdown)() = nullptr;
     };
 }

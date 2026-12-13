@@ -117,7 +117,7 @@ count a context's outstanding work for hosts and the harness, and destroying a c
 work without running the completions, so the queue is never touched after it goes. [Services](services.md)
 covers Tasks, HTTP and the other services in full.
 
-The host also provides the clipboard: app and UI code use `UI::Clipboard::SetText` and
+App and UI code use `Clipboard::SetText` and
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own
 offscreen.
 

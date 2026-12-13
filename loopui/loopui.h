@@ -20,6 +20,8 @@
 #include "loopui/core/utils.h"
 
 // Platform services
+#include "loopui/platform/clipboard/clipboard.h"
+#include "loopui/platform/desktop/desktop.h"
 #include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"

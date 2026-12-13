@@ -8,6 +8,14 @@ namespace FileSystem
 {
     inline constexpr u32 MaxPathLength = 1024;
 
+    enum class Directory : u8 { Home, Desktop, Documents, Downloads, Pictures, Music, Videos, AppData, Cache, Temporary };
+
+    const SChar* GetDirectory(SArena* arena, Directory directory);
+    const SChar* GetParent(SArena* arena, const SChar* path);
+    const SChar* GetFileName(const SChar* path);
+    const SChar* GetExtension(const SChar* path);
+    const SChar* JoinPath(SArena* arena, const SChar* directory, const SChar* child);
+
     bool ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u32 capacity);
     bool JoinPath(const SChar* directory, const SChar* child, SChar* outPath, u32 capacity);
 

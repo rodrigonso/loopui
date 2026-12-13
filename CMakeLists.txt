@@ -152,6 +152,8 @@ set(LOOPUI_PLATFORM_SOURCES
     loopui/platform/crash/crash.cpp
     loopui/platform/event_queue/event_queue.cpp
     loopui/platform/filesystem/filesystem.cpp
+    loopui/platform/clipboard/clipboard.cpp
+    loopui/platform/desktop/desktop.cpp
     loopui/platform/resources/resources.cpp
     loopui/platform/http/http.cpp
     loopui/platform/icons/icons.cpp
@@ -256,6 +258,8 @@ set(LOOPUI_UI_SOURCES
 set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/crash/win32/win32_crash.cpp
     loopui/platform/filesystem/win32/win32_filesystem.cpp
+    loopui/platform/clipboard/win32/win32_clipboard.cpp
+    loopui/platform/desktop/win32/win32_desktop.cpp
     loopui/platform/http/winhttp/winhttp_http.cpp
     loopui/platform/resources/win32/win32_resources.cpp
     loopui/platform/image/wic/wic_image.cpp
@@ -299,6 +303,8 @@ if(APPLE)
     set(LOOPUI_MACOS_BACKEND_SOURCES
         loopui/platform/crash/macos/macos_crash.cpp
         loopui/platform/filesystem/macos/macos_filesystem.mm
+        loopui/platform/clipboard/macos/macos_clipboard.mm
+        loopui/platform/desktop/macos/macos_desktop.mm
         loopui/platform/http/nsurlsession/nsurlsession_http.mm
         loopui/platform/resources/macos/macos_resources.mm
         loopui/platform/icons/macos/macos_icons.cpp
@@ -495,10 +501,12 @@ if(WIN32)
         dxguid.lib
         imm32.lib
         dwmapi.lib
+        comctl32.lib
         winhttp.lib
         windowscodecs.lib
         delayimp.lib)
     target_link_options(LoopUI PUBLIC
+        /DELAYLOAD:comctl32.dll
         /DELAYLOAD:winhttp.dll
         /DELAYLOAD:d2d1.dll
         /DELAYLOAD:ole32.dll
@@ -526,7 +534,7 @@ if(WIN32)
     target_link_libraries(LoopUI PRIVATE LoopUIWin32)
 elseif(APPLE)
     foreach(_framework IN ITEMS
-            AppKit Foundation QuartzCore Metal IOSurface CoreText CoreGraphics ImageIO)
+            AppKit Foundation UniformTypeIdentifiers QuartzCore Metal IOSurface CoreText CoreGraphics ImageIO)
         find_library(LOOPUI_${_framework}_LIBRARY "${_framework}" REQUIRED)
         list(APPEND LOOPUI_MACOS_LIBRARIES "${LOOPUI_${_framework}_LIBRARY}")
     endforeach()

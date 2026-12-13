@@ -2,6 +2,7 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/core/types/arena.h"
+#include <shlobj.h>
 
 namespace
 {
@@ -10,17 +11,30 @@ namespace
 
 SChar FileSystem::Internal::PathSeparator() { return u'\\'; }
 
-bool FileSystem::ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u32 capacity)
+u32 FileSystem::Internal::RootLength(const SChar* path, u32 length)
 {
-    if (!Internal::IsSinglePathComponent(appName) || !outPath || capacity == 0) return false;
+    auto slash = [](SChar c) { return c == '/' || c == '\\'; };
+    auto componentEnd = [&](u32 start)
+    {
+        while (start < length && !slash(path[start])) ++start;
+        return start;
+    };
+    if (length >= 3 && path[1] == ':' && slash(path[2])) return 3;
+    if (!slash(path[0])) return 0;
+    if (length < 2 || !slash(path[1])) return 1;
 
-    wchar_t appDataPath[FileSystem::MaxPathLength];
-    DWORD len = ::GetEnvironmentVariableW(L"APPDATA", appDataPath, FileSystem::MaxPathLength);
-    if (len == 0 || len >= FileSystem::MaxPathLength) return false;
-
-    if (swprintf_s(ToWide(outPath), capacity, L"%s\\%s", appDataPath, ToWide(appName)) < 0) return false;
-
-    return MakeDirectory(outPath);
+    // UNC roots include both the server and share. Device paths instead begin with
+    // a volume (including its trailing separator), unless explicitly marked UNC.
+    u32 server = 2;
+    if (length >= 4 && (path[2] == '?' || path[2] == '.') && slash(path[3]))
+    {
+        const u32 volumeEnd = componentEnd(4);
+        if (volumeEnd == length) return length;
+        if (!SStr_EqualsCountedIgnoreCaseAscii(path + 4, volumeEnd - 4, S("UNC"), 3)) return volumeEnd + 1;
+        server = volumeEnd + 1;
+    }
+    const u32 serverEnd = componentEnd(server);
+    return serverEnd == length ? length : componentEnd(serverEnd + 1);
 }
 
 bool FileSystem::MakeDirectory(const SChar* path)
@@ -112,13 +126,9 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     return true;
 }
 
-bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+static bool WriteAndReplace(const SChar* path, const void* data, u64 size, u32 seq, wchar_t* tempPath, size_t capacity)
 {
-    if (!path || (size > 0 && !data)) return false;
-
-    const u32 seq = SAtomicFetchAdd(&g_atomicTempCounter, 1);
-    wchar_t tempPath[FileSystem::MaxPathLength + 32];
-    if (swprintf_s(tempPath, L"%s.%lu.%u.tmp", ToWide(path), ::GetCurrentProcessId(), seq) < 0) return false;
+    if (swprintf_s(tempPath, capacity, L"%s.%lu.%u.tmp", ToWide(path), ::GetCurrentProcessId(), seq) < 0) return false;
 
     HANDLE file = ::CreateFileW(tempPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return false;
@@ -152,6 +162,19 @@ bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 
     return false;
 }
 
+bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+{
+    if (!path || (size > 0 && !data)) return false;
+
+    const u32 seq = SAtomicFetchAdd(&g_atomicTempCounter, 1);
+    const size_t capacity = (size_t)SStr_Length(path) + 32;
+    const SArenaTemp scratch = SArena_BeginScratch();
+    auto* tempPath = SArena_PushArrayRaw<wchar_t>(scratch.Arena, capacity);
+    const bool written = WriteAndReplace(path, data, size, seq, tempPath, capacity);
+    SArena_EndScratch(scratch);
+    return written;
+}
+
 FileSystem::File FileSystem::CreateForWrite(const SChar* path)
 {
     File result = {};
@@ -181,4 +204,39 @@ void FileSystem::Close(File* file)
     if (!file || !file->IsValid()) return;
     ::CloseHandle((HANDLE)file->Value);
     file->Value = nullptr;
+}
+
+const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
+{
+    if (!arena) return nullptr;
+    const KNOWNFOLDERID* id = nullptr;
+    switch (directory)
+    {
+    case Directory::Home: id = &FOLDERID_Profile; break;
+    case Directory::Desktop: id = &FOLDERID_Desktop; break;
+    case Directory::Documents: id = &FOLDERID_Documents; break;
+    case Directory::Downloads: id = &FOLDERID_Downloads; break;
+    case Directory::Pictures: id = &FOLDERID_Pictures; break;
+    case Directory::Music: id = &FOLDERID_Music; break;
+    case Directory::Videos: id = &FOLDERID_Videos; break;
+    case Directory::Cache: id = &FOLDERID_LocalAppData; break;
+    case Directory::AppData:
+    case Directory::Temporary:
+    {
+        auto resolve = [directory](DWORD size, wchar_t* path)
+        {
+            return directory == Directory::AppData ? ::GetEnvironmentVariableW(L"APPDATA", path, size) : ::GetTempPathW(size, path);
+        };
+        const DWORD capacity = resolve(0, nullptr);
+        if (!capacity) return nullptr;
+        auto* path = SArena_PushArrayRaw<SChar>(arena, capacity);
+        const DWORD length = resolve(capacity, ToWide(path));
+        return length && length < capacity ? path : nullptr;
+    }
+    }
+    PWSTR path = nullptr;
+    const HRESULT hr = ::SHGetKnownFolderPath(*id, KF_FLAG_DONT_VERIFY, nullptr, &path);
+    const SChar* result = SUCCEEDED(hr) ? SArena_PushCopy(arena, (const SChar*)path, wcslen(path) + 1) : nullptr;
+    ::CoTaskMemFree(path);
+    return result;
 }

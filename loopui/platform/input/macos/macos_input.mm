@@ -5,20 +5,10 @@
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
-#include "loopui/core/types/arena.h"
+#include "loopui/macos.h"
 
 namespace
 {
-    void OnMainThreadSync(dispatch_block_t block)
-    {
-        if ([NSThread isMainThread])
-        {
-            block();
-            return;
-        }
-        dispatch_sync(dispatch_get_main_queue(), block);
-    }
-
     u32 TopRowDigitForKeyCode(u16 keyCode)
     {
         switch (keyCode)
@@ -218,7 +208,7 @@ u32 Input::GetDoubleClickTimeMs()
     __block u32 result = SAtomicLoad(&cached);
     if (result != 0) return result;
 
-    OnMainThreadSync(^{
+    MacOS::OnMainThreadSync(^{
         f64 intervalMs = [NSEvent doubleClickInterval] * 1000.0;
         if (intervalMs < 1.0) intervalMs = 1.0;
         if (intervalMs > (f64)UINT32_MAX) intervalMs = (f64)UINT32_MAX;
@@ -252,36 +242,4 @@ u32 Input::GetModifierDisplayOrder(const u16** outOrder)
     static constexpr u16 c_order[] = { Modifier::Control, Modifier::Alt, Modifier::Shift, Modifier::Primary, Modifier::Super };
     *outOrder = c_order;
     return (u32)(sizeof(c_order) / sizeof(c_order[0]));
-}
-
-bool Input::Internal::Clipboard::SetText(const SChar* text, u32 length)
-{
-    if (!text || length == 0) return false;
-    __block bool success = false;
-    OnMainThreadSync(^{
-        NSString* value = [[NSString alloc] initWithCharacters:(const unichar*)text length:(NSUInteger)length];
-        NSPasteboard* pasteboard = [NSPasteboard generalPasteboard];
-        [pasteboard clearContents];
-        success = [pasteboard setString:value forType:NSPasteboardTypeString];
-    });
-    return success;
-}
-
-SChar* Input::Internal::Clipboard::GetText(SArena* arena, u32* outLength)
-{
-    if (outLength) *outLength = 0;
-    if (!arena) return nullptr;
-    __block NSString* pasteboardText = nil;
-    OnMainThreadSync(^{
-        pasteboardText = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-        pasteboardText = [pasteboardText copy];
-    });
-    if (!pasteboardText || pasteboardText.length == 0) return nullptr;
-
-    const NSUInteger nativeLength = pasteboardText.length;
-    SChar* result = SArena_PushArrayRaw<SChar>(arena, (size_t)nativeLength + 1);
-    [pasteboardText getCharacters:(unichar*)result range:NSMakeRange(0, nativeLength)];
-    result[nativeLength] = 0;
-    if (outLength) *outLength = (u32)nativeLength;
-    return result;
 }

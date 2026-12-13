@@ -24,6 +24,7 @@ namespace
     constexpr u32 c_maxPressedNativeKeys = 64;
     constexpr u32 c_maxTouchContacts = 8;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
+    constexpr UINT c_msgWork = WM_APP + 5;
     constexpr UINT c_msgDestroyWindow = WM_APP;
     constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
     constexpr UINT c_msgShowAndFocus = WM_APP + 2;
@@ -56,6 +57,11 @@ namespace
         bool WaitingForResize = false;
         bool WasMinimized = false;
         bool RenderThreadActive = false;
+        SLock WorkLock = {};
+        Windowing::NativeWork* First = nullptr;
+        Windowing::NativeWork* Last = nullptr;
+        u32 WorkDepth = 0;
+        bool DestroyPending = false;
         bool OleInitialized = false;
         bool PostShowInitialized = false;
         HANDLE ResizePresentedEvent = nullptr;
@@ -488,12 +494,18 @@ void Windowing::Close(Handle window)
     ::PostMessageW((HWND)window.Value, WM_SYSCOMMAND, SC_CLOSE, 0);
 }
 
+// The frame thread never waits for the window thread. If its posted-message queue
+// is full, a cross-thread notification still reaches the owner's modal message loop.
+static bool NotifyOwner(HWND window, UINT message)
+{
+    return ::PostMessageW(window, message, 0, 0) || ::SendNotifyMessageW(window, message, 0, 0);
+}
+
 void Windowing::Destroy(Handle window)
 {
     if (!window.IsValid()) return;
     SetRenderThreadActive(false);
-    // Posted rather than sent because the caller is the render thread, not the UI thread.
-    ::PostMessageW((HWND)window.Value, c_msgDestroyWindow, 0, 0);
+    NotifyOwner((HWND)window.Value, c_msgDestroyWindow);
 }
 
 bool Windowing::IsMaximized(Handle window)
@@ -514,6 +526,21 @@ void Windowing::SetCursor(Cursor cursor) { SAtomicStore(&g_state->CurrentCursor,
 
 Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
 
+bool Windowing::Post(Handle window, NativeWork* work)
+{
+    // Only a wake signal crosses the message boundary, never an executable pointer.
+    SLockAcquire(&g_state->WorkLock);
+    const bool posted = NotifyOwner((HWND)window.Value, c_msgWork);
+    if (posted)
+    {
+        if (g_state->Last) g_state->Last->Next = work;
+        else g_state->First = work;
+        g_state->Last = work;
+    }
+    SLockRelease(&g_state->WorkLock);
+    return posted;
+}
+
 int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user)
 {
     S_FAIL_IF(!config.Events, S("A window needs an event queue"));
@@ -526,10 +553,12 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     g_state->ResizePresentedEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
     HWND mainWindow = CreateMainWindow();
+    g_state->OleInitialized = SUCCEEDED(::OleInitialize(nullptr));
     HANDLE renderThread = mainWindow ? ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0) : nullptr;
     if (!renderThread)
     {
         if (mainWindow) ::DestroyWindow(mainWindow);
+        if (g_state->OleInitialized) ::OleUninitialize();
         CloseResizeEvent();
         return 1;
     }
@@ -627,6 +656,17 @@ namespace
         }
 
         EventQueue::PostPointerButton(Events(), button, isDown, Input::Internal::QueryNativeModifiers());
+    }
+
+    void FinishDestroy(HWND hwnd)
+    {
+        // A modal loop may still be running, or a notification may have overtaken
+        // posted work. Drain the frame thread's final requests before dropping the HWND.
+        if (g_state->WorkDepth) return;
+        SLockAcquire(&g_state->WorkLock);
+        const bool empty = !g_state->First;
+        SLockRelease(&g_state->WorkLock);
+        if (empty) ::DestroyWindow(hwnd);
     }
 
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -768,9 +808,23 @@ namespace
             EventQueue::Call(Events(), RequestShutdown, nullptr);
             return 0;
         }
+        case c_msgWork:
+        {
+            SLockAcquire(&g_state->WorkLock);
+            auto* work = g_state->First;
+            if (work && !(g_state->First = work->Next)) g_state->Last = nullptr;
+            SLockRelease(&g_state->WorkLock);
+            if (!work) return 0;
+            ++g_state->WorkDepth;
+            work->Run(work->Data);
+            --g_state->WorkDepth;
+            if (g_state->DestroyPending) FinishDestroy(hwnd);
+            return 0;
+        }
         case c_msgDestroyWindow:
         {
-            ::DestroyWindow(hwnd);
+            g_state->DestroyPending = true;
+            FinishDestroy(hwnd);
             return 0;
         }
         case c_msgRefreshAppearance:
@@ -792,17 +846,15 @@ namespace
         case c_msgPostShowInit:
         {
             ::ImmDisableIME(-1);
-            const HRESULT ole = ::OleInitialize(nullptr);
-            if (SUCCEEDED(ole))
+            if (g_state->OleInitialized)
             {
-                g_state->OleInitialized = true;
                 Windowing::Internal::RegisterDropTarget(hwnd, Events());
                 Windowing::Internal::InitializeDirectManipulation(
                     hwnd, Events(), c_msgUpdateDirectManipulation, c_directManipulationTimerId);
             }
             else
             {
-                Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed, 0x%08X)"), (u32)ole);
+                Log::Warn(S("Windowing: the window takes no drops from other apps (OleInitialize failed)"));
             }
             ::SetProcessWorkingSetSize(::GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
             return 0;

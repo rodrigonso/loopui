@@ -344,14 +344,17 @@ namespace Harness::Cli::GalleryApp
                         .Description(Label(S("PNG, SVG, or ZIP up to 25 MB")))
                         .BrowseLabel(Label(S("Browse files")))
                         .Disabled(g->DropDisabled));
-                if (r.FileCount > 0 || r.BrowseClicked)
+                if (r.FileCount > 0) g->DroppedCount += r.FileCount;
+                if (r.BrowseClicked)
                 {
-                    g->DroppedCount++;
-                    UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("File picker triggered")), .Kind = UI::Toast::Kind::Info });
+                    const SChar* extensions[] = { S("png"), S("svg"), S("zip") };
+                    const Desktop::FileFilter assets = { S("Release assets"), extensions, 3 };
+                    Desktop::OpenFile({ .Filters = &assets, .FilterCount = 1, .Multiple = true },
+                        [](const Desktop::Result& result) { if (result.Accepted()) g->DroppedCount += result.PathCount; });
                 }
                 UI::EndContainer();
                 if (g->DroppedCount > 0)
-                    UI::Text(S("drop_cnt"), FormatU32(S("Triggered %u time(s)"), g->DroppedCount), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
+                    UI::Text(S("drop_cnt"), FormatU32(S("Selected %u file(s)"), g->DroppedCount), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
             EndStage();
 

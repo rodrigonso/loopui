@@ -9,7 +9,7 @@
 #include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/input/input_internal.h"
+#include "loopui/platform/clipboard/clipboard_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
@@ -241,6 +241,8 @@ namespace Host
     {
         Config App = {};
         Services HostServices = {};
+        Desktop::Internal::Context DesktopState = {};
+        Clipboard::Internal::Context ClipboardState = {};
         EventQueue::Queue* Events = nullptr;
         SChar AppDataDirectory[FileSystem::MaxPathLength] = {};
         bool HasAppDataDirectory = false;
@@ -290,8 +292,15 @@ namespace Host
             context->FrameOpen = false;
         }
 
+        void RequestClose()
+        {
+            if (Current()->App.CloseRequested) Current()->App.CloseRequested();
+            else RequestShutdown();
+        }
+
         void Dispatch(Context* context)
         {
+            Desktop::Internal::Dispatch();
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
@@ -317,6 +326,7 @@ namespace Host
             for (u32 i = 0; i < context->FrameRequesterCount; ++i) output.Requesters[i] = context->FrameRequesters[i];
             output.WakeAtUs = context->HasDeadline ? context->DeadlineUs : 0;
             output.ShutdownRequested = context->ShutdownRequested;
+            if (!context->DesktopState.Window.IsValid() && context->DesktopState.First) output.Reasons |= UI::FrameReason::Input;
             return output;
         }
 
@@ -377,13 +387,6 @@ namespace Host
             Windowing::Handle Window = {};
         };
 
-        bool SetWindowClipboardText(void*, const SChar* text, u32 length) { return Input::Internal::Clipboard::SetText(text, length); }
-
-        SChar* GetWindowClipboardText(void*, SArena* arena, u32* outLength)
-        {
-            return Input::Internal::Clipboard::GetText(arena, outLength);
-        }
-
         void RunNativeWindowCommand(void* user, UI::WindowCommand command)
         {
             const Windowing::Handle window = ((WindowHost*)user)->Window;
@@ -425,7 +428,7 @@ namespace Host
             desc.App = host->App;
             desc.AppDataDirectory = host->AppDataDirectory;
             desc.Events = host->Events;
-            desc.Services = { host, SetWindowClipboardText, GetWindowClipboardText, RunNativeWindowCommand, host->Window.Value };
+            desc.Services = { host, RunNativeWindowCommand, host->Window };
             desc.Environment = ReadEnvironment(host);
             Context* context = CreateContext(desc);
 
@@ -469,6 +472,7 @@ namespace Host
                     Windowing::ShowAndFocus(host->Window);
                     Log::Internal::FlushDeferred();
                 }
+                Desktop::Internal::PresentNext();
             }
 
             BeginProcessShutdown();
@@ -487,6 +491,8 @@ namespace Host
     void BindContext(Context* context)
     {
         g_current = context;
+        Desktop::Internal::Bind(context ? &context->DesktopState : nullptr);
+        Clipboard::Internal::Bind(context && !context->Headless ? &context->ClipboardState : nullptr);
         EventQueue::Bind(context ? context->Events : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
         Icons::Internal::Bind(context ? context->Icons : nullptr);
@@ -509,6 +515,8 @@ namespace Host
             .TrimMinimum = 1024 * 1024, .GuardResets = Host::Internal::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;
+        context->DesktopState = { desc.Services.Window, desc.Events };
+        context->ClipboardState.Window = desc.Services.Window.Value;
         context->Events = desc.Events;
         context->Env = desc.Environment;
         context->Headless = desc.Headless;
@@ -561,23 +569,6 @@ namespace Host
                     const Services& services = ((Context*)user)->HostServices;
                     if (services.WindowCommand) services.WindowCommand(services.UserData, cmd);
                 },
-            .SetClipboardText =
-                [](void* user, const SChar* text, u32 len)
-                {
-                    const Services& services = ((Context*)user)->HostServices;
-                    return services.SetClipboardText && services.SetClipboardText(services.UserData, text, len);
-                },
-            .GetClipboardText =
-                [](void* user, SArena* a, u32* outLen)
-                {
-                    const Services& services = ((Context*)user)->HostServices;
-                    if (!services.GetClipboardText)
-                    {
-                        *outLen = 0;
-                        return (SChar*)nullptr;
-                    }
-                    return services.GetClipboardText(services.UserData, a, outLen);
-                },
             .SaveSettings = [](void*) { Settings::Save(); },
             .RequestSaveSettings = [](void*) { Settings::RequestSaveAfterInitialization(); },
         };
@@ -610,11 +601,13 @@ namespace Host
         CloseFrame(context);
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
+        Desktop::Internal::Shutdown();
         Crash::NotePhase(Crash::Phase::Shutdown);
         if (context->App.Shutdown) context->App.Shutdown();
         Crash::NotePhase(Crash::Phase::None);
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
+        Clipboard::Internal::Shutdown();
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         Image::Internal::ReleaseOwnedBy(context);
         BindContext(nullptr);
@@ -708,7 +701,7 @@ namespace Host
 
     void* GetAppData() { return Current()->AppData; }
 
-    void* GetNativeWindowHandle() { return Current()->HostServices.NativeWindowHandle; }
+    void* GetNativeWindowHandle() { return Current()->HostServices.Window.Value; }
 
     int RunWindow(const Config& config)
     {
@@ -726,7 +719,7 @@ namespace Host
             .AppIconPng = config.AppIconPng,
             .AppIconPngSize = config.AppIconPngSize,
             .Events = host->Events,
-            .OnShutdownRequested = [](void*) { RequestShutdown(); },
+            .OnShutdownRequested = [](void*) { RequestClose(); },
             .OnTextRenderingChanged = [](void*)
             {
                 Renderer::InvalidateTextRenderingParameters();
@@ -797,9 +790,6 @@ namespace Host
         struct Instance
         {
             SArena* Arena = nullptr;
-            SArena* ClipboardArena = nullptr;
-            SChar* ClipboardText = nullptr;
-            u32 ClipboardLength = 0;
             EventQueue::Queue* Events = nullptr;
             Renderer::Target* Target = nullptr;
             Host::Context* Context = nullptr;
@@ -821,29 +811,10 @@ namespace Host
 
             void OffscreenWake(void*) {}
 
-            bool SetOffscreenClipboardText(void* userData, const SChar* text, u32 length)
-            {
-                Instance* instance = (Instance*)userData;
-                SArena_Reset(instance->ClipboardArena);
-                instance->ClipboardText = SArena_PushArrayRaw<SChar>(instance->ClipboardArena, (size_t)length + 1);
-                memcpy(instance->ClipboardText, text, (size_t)length * sizeof(SChar));
-                instance->ClipboardText[length] = 0;
-                instance->ClipboardLength = length;
-                return true;
-            }
-
-            SChar* GetOffscreenClipboardText(void* userData, SArena* arena, u32* outLength)
-            {
-                const Instance* instance = (const Instance*)userData;
-                *outLength = instance->ClipboardLength;
-                if (!instance->ClipboardText) return nullptr;
-                return SArena_PushCopy<SChar>(arena, instance->ClipboardText, (size_t)instance->ClipboardLength + 1);
-            }
-
             void RunOffscreenWindowCommand(void* userData, UI::WindowCommand command)
             {
                 Instance* instance = (Instance*)userData;
-                if (command == UI::WindowCommand::Close) RequestShutdown();
+                if (command == UI::WindowCommand::Close) RequestClose();
                 else if (command == UI::WindowCommand::ToggleMaximize) instance->Environment.Maximized = !instance->Environment.Maximized;
             }
 
@@ -855,7 +826,7 @@ namespace Host
                 context.App = app;
                 context.AppDataDirectory = appDataDirectory;
                 context.Events = instance->Events;
-                context.Services = { instance, SetOffscreenClipboardText, GetOffscreenClipboardText, RunOffscreenWindowCommand };
+                context.Services = { instance, RunOffscreenWindowCommand };
                 context.Environment = instance->Environment;
                 return CreateContext(context);
             }
@@ -867,7 +838,6 @@ namespace Host
             SArena* arena = SArena_Create({ .Name = "offscreen host" });
             Instance* instance = SArena_Push<Instance>(arena);
             instance->Arena = arena;
-            instance->ClipboardArena = SArena_Create({ .Name = "clipboard", .Trim = SArenaTrim::Decommit });
             instance->Events = EventQueue::Create(
                 arena, { .User = instance, .Clock = OffscreenClock, .Wake = OffscreenWake, .VirtualTime = true });
             instance->Target = Renderer::CreateTextureTarget();
@@ -905,9 +875,6 @@ namespace Host
                 EventQueue::Clear(instance->Events);
             }
             instance->Last = {};
-            instance->ClipboardText = nullptr;
-            instance->ClipboardLength = 0;
-            if (instance->ClipboardArena) SArena_Reset(instance->ClipboardArena);
         }
 
         void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory)
@@ -926,9 +893,14 @@ namespace Host
             DestroyApp(instance);
             EventQueue::Destroy(instance->Events);
             Renderer::DestroyTarget(instance->Target);
-            SArena_Release(instance->ClipboardArena);
             SArena_Release(instance->Arena);
             Time::Internal::ClearLocalClock();
+        }
+
+        void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user)
+        {
+            instance->Context->DesktopState.Respond = respond;
+            instance->Context->DesktopState.User = user;
         }
 
         EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }

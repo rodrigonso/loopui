@@ -3,6 +3,7 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/host/app.h"
+#include "loopui/platform/desktop/desktop_internal.h"
 #include "loopui/host/host.h"
 #include "loopui/host/settings.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
@@ -29,10 +30,8 @@ namespace Host
     struct Services
     {
         void* UserData = nullptr;
-        bool (*SetClipboardText)(void* userData, const SChar* text, u32 length) = nullptr;
-        SChar* (*GetClipboardText)(void* userData, SArena* arena, u32* outLength) = nullptr;
         void (*WindowCommand)(void* userData, UI::WindowCommand command) = nullptr;
-        void* NativeWindowHandle = nullptr;
+        Windowing::Handle Window = {};
     };
 
     struct ContextDesc
@@ -123,6 +122,7 @@ namespace Host::Offscreen
     void DestroyApp(Instance* instance, const void* unloadingModuleBase = nullptr, u64 unloadingModuleSize = 0);
     void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory);
 
+    void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 

@@ -9,6 +9,7 @@
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/input/input.h"
+#include "loopui/platform/clipboard/clipboard.h"
 
 #include <float.h>
 
@@ -3154,7 +3155,7 @@ namespace UI::TextCore
         if (selection.IsEmpty() || text.Masked || !text.Text) return;
         const u32 start = min(selection.Low(), text.Length);
         const u32 end = min(selection.High(), text.Length);
-        if (end > start) UI::Clipboard::SetText(text.Text + start, end - start);
+        if (end > start) Clipboard::SetText(text.Text + start, end - start);
     }
 
     namespace
@@ -3501,7 +3502,7 @@ namespace UI::TextCore
                     {
                         u32 start = state->Sel.Low();
                         u32 end = state->Sel.High();
-                        UI::Clipboard::SetText(buffer.Data->Base + start, end - start);
+                        Clipboard::SetText(buffer.Data->Base + start, end - start);
 
                         if (edit.Op == Input::EditOp::Cut)
                         {
@@ -3513,7 +3514,7 @@ namespace UI::TextCore
                 case Input::EditOp::Paste:
                 {
                     u32 clipboardLength = 0;
-                    SChar* clipboardText = UI::Clipboard::GetText(scratch, &clipboardLength);
+                    SChar* clipboardText = Clipboard::GetText(scratch, &clipboardLength);
                     if (clipboardText && clipboardLength > 0)
                     {
                         changed = ApplyInput(state, clipboardText, clipboardLength, false, scratch) || changed;

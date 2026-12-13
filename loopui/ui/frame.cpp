@@ -69,21 +69,6 @@ namespace UI
         if (g_frame && g_frame->Host.RequestWindowCommand) g_frame->Host.RequestWindowCommand(g_frame->Host.User, command);
     }
 
-    bool Clipboard::SetText(const SChar* text, u32 length)
-    {
-        return g_frame && g_frame->Host.SetClipboardText && g_frame->Host.SetClipboardText(g_frame->Host.User, text, length);
-    }
-
-    SChar* Clipboard::GetText(SArena* arena, u32* outLength)
-    {
-        if (!g_frame || !g_frame->Host.GetClipboardText)
-        {
-            if (outLength) *outLength = 0;
-            return nullptr;
-        }
-        return g_frame->Host.GetClipboardText(g_frame->Host.User, arena, outLength);
-    }
-
     void Internal::SaveSettings()
     {
         if (g_frame && g_frame->Host.SaveSettings) g_frame->Host.SaveSettings(g_frame->Host.User);

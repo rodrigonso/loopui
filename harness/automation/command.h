@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/json.h"
+#include "loopui/platform/desktop/desktop.h"
 #include "loopui/core/time.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/input/input.h"
@@ -29,6 +30,7 @@ namespace Harness::Automation
         Perf,
         Prefer,
         Clock,
+        Desktop,
     };
 
     // A system setting `prefer` changes in the running app, as a person would in the OS's settings.
@@ -110,6 +112,7 @@ namespace Harness::Automation
         bool Light = false;
         bool Reduced = false;
         f32 Scale = 1.0f;
+        Desktop::Result DesktopAnswer = {};
         bool SetClock = false;
         Time::DateTime Clock = {};
         const SChar* Files = nullptr;
