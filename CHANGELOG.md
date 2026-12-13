@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-12
+
 ### Added
 
 - Added `UI::TextLineGap` (`UI::TextEditor::LineGap`) and `Options::LineGaps` to insert visual
