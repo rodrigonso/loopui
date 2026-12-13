@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- `.Clickable().Draggable(UI::DragMode::Threshold)` starts an item drag after pointer movement
+  exceeds the drag tolerance, suppressing the release click even after returning to the source.
+  `.Draggable()` still starts immediately for direct manipulation. (#91)
 - Added a Desktop page to Gallery for trying native dialogs, shell actions, clipboard and standard directories.
 - `Desktop` opens native file, folder, save and message dialogs, opens URLs and paths, and reveals
   files in Explorer or Finder. The harness `desktop` command scripts the next response offscreen.

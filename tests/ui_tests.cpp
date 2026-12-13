@@ -1335,6 +1335,7 @@ namespace
         static inline UI::ElementResult Result = {};
         static inline UI::DragState Drag = {};
         static inline bool Disabled = false, Visible = true;
+        static inline bool Threshold = false;
 
         static void Build()
         {
@@ -1343,7 +1344,8 @@ namespace
             if (Visible)
             {
                 auto options = UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(80)).Clickable().Disabled(Disabled);
-                options.Draggable();
+                if (Threshold) options.KeyboardFocusable().Draggable(UI::DragMode::Threshold);
+                else options.Draggable();
                 Result = UI::ResultFromElement(&UI::MakeElement(S("source"), options));
             }
             UI::EndContainer();
@@ -1368,6 +1370,91 @@ namespace
         DO(app->Engine, "wait --frames 1");
         CHECK(DragApp::Result.DragEnded() && DragApp::Drag.Released && DragApp::Result.Activated());
         Close(app);
+    }
+
+    void ThresholdDrag()
+    {
+        using App = DragApp;
+        constexpr auto left = Input::PointerButton::Left;
+        App::Threshold = true;
+        Session* app = OpenFor<App>();
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto step = [&] { DO(app->Engine, "wait --frames 1"); };
+        auto move = [&](i32 x, i32 y = 20) { EventQueue::PostPointerMove(queue, x, y); };
+        auto down = [&] { move(20); EventQueue::PostPointerButton(queue, left, true, 0); };
+        auto up = [&] { EventQueue::PostPointerButton(queue, left, false, 0); };
+        auto escape = [&] { EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0); };
+        DO(app->Engine, "wait");
+        down(); step();
+        CHECK(UI::GetActiveID(left) == App::Result.Box->ID && App::Result.MousePressed(left));
+        CHECK(!App::Drag.SourceID.IsValid() && !App::Result.DragStarted() && !App::Result.MouseDragging(left));
+        move(24, 16); step(); // Exactly at the edge of the logical tolerance rectangle.
+        CHECK(!App::Result.DragStarted() && !App::Drag.SourceID.IsValid());
+        up(); step();
+        CHECK(App::Result.Activated() && !App::Result.DragEnded());
+        down(); up(); step();
+        CHECK(App::Result.MouseDoubleClicked(left));
+
+        down(); move(18); move(15); step();
+        CHECK(App::Result.DragStarted() && App::Result.MouseDragging(left));
+        CHECK(App::Drag.PressPosition.X == 20 && App::Drag.Position.X == 15);
+        CHECK(App::Drag.Samples && App::Drag.Samples->Position.X == 15 && !App::Drag.Samples->Next);
+        move(20); step();
+        CHECK(!App::Result.DragStarted() && App::Drag.DragID.IsValid());
+        up(); step();
+        CHECK(App::Result.MouseReleased(left) && !App::Result.Activated() && !App::Result.MouseDoubleClicked(left));
+        CHECK(App::Result.DragEnded() && App::Drag.Released && !App::Drag.Cancelled);
+        down(); up(); step();
+        CHECK(App::Result.Activated() && !App::Result.MouseDoubleClicked(left));
+
+        // A complete drag and return can fit between frames. Suppress only its own release.
+        down(); move(20, 25); move(20); up(); step();
+        CHECK(App::Result.DragStarted() && App::Result.DragEnded() && !App::Result.Activated());
+        down(); move(35); up(); down(); up(); step();
+        CHECK(App::Result.DragEnded() && App::Result.Activated());
+        down(); move(35); step();
+        up();
+        EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+        step();
+        CHECK(!App::Result.MouseClicked(left) && App::Result.Activated() && (App::Result.Flags & UI::KeyboardPressed));
+        down(); move(250); up(); step();
+        CHECK(App::Result.DragEnded() && !App::Result.Activated() && App::Drag.Position.X == 250);
+
+        down(); escape(); up(); step();
+        CHECK(!App::Result.Activated() && !App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        down(); step();
+        escape(); step();
+        CHECK(!App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        up(); step();
+        CHECK(!App::Result.Activated());
+        down(); move(30); escape(); step();
+        CHECK(App::Result.DragEnded() && App::Drag.Cancelled && !App::Drag.Released);
+        up(); step();
+        CHECK(!App::Result.Activated());
+        down(); move(30); step();
+        EventQueue::PostInputReset(queue); step();
+        CHECK(App::Drag.Cancelled && !UI::GetActiveID(left).IsValid());
+        down(); step();
+        App::Disabled = true; step();
+        CHECK(!App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        App::Disabled = false; up(); step();
+        CHECK(!App::Result.Activated());
+        down(); move(30); step();
+        App::Visible = false; step(); step();
+        CHECK(!UI::GetActiveID(left).IsValid() && !App::Drag.DragID.IsValid());
+        App::Visible = true; up(); step();
+        CHECK(!App::Result.Activated());
+
+        DO(app->Engine, "prefer scale 2");
+        DO(app->Engine, "wait");
+        down(); move(28); step();
+        CHECK(!App::Result.DragStarted());
+        move(30); step();
+        CHECK(App::Result.DragStarted() && App::Drag.PressPosition.X == 10 && App::Drag.Position.X == 15);
+        up(); step();
+        CHECK(!App::Result.Activated());
+        Close(app);
+        App::Threshold = false;
     }
 
     void PointerLeavesWindow()
@@ -12602,6 +12689,7 @@ namespace
         { "KeyBursts", KeyBursts },
         { "SpaceBurstStorage", SpaceBurstStorage },
         { "ImmediateDrag", ImmediateDrag },
+        { "ThresholdDrag", ThresholdDrag },
         { "PointerLeavesWindow", PointerLeavesWindow },
         { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
         { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },

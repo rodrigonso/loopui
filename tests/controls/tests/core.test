@@ -14,7 +14,9 @@ assert btn_disabled.behavior.disabled == true
 assert spinner
 click btn_toggled --wait
 assert btn_toggled.toggled == true
-click custom_button --wait
+drag custom_button --by 12,0 --wait
+assert --in custom_button --id count .label == "0"
+drag custom_button --by 2,0 --wait
 assert --in custom_button --id count .label == "1"
 click picker --wait
 assert picker_popup.expanded == true
