@@ -451,6 +451,7 @@ namespace
 
     struct HotkeyApp
     {
+        static inline UI::TextInput::State* field = nullptr;
         static inline bool s_withLater = false;
         static inline bool s_disableFindFirst = false;
         static inline UI::Input::ActionHandle s_save = {}, s_find = {}, s_later = {};
@@ -458,6 +459,7 @@ namespace
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
+            field = UI::TextInput::MakeState(64);
             s_saves = s_finds = s_laters = 0;
             s_save = UI::Input::RegisterAction(S("hk.save"), UI::Input::ActionOptions{}.Label(S("Save")).Default(Input::PrimaryChord(Input::Keys::Character(u'j'))));
             s_find = UI::Input::RegisterAction(S("hk.find"), UI::Input::ActionOptions{}.Label(S("Find")).Default(Input::PrimaryChord(Input::Keys::Character(u'k'))));
@@ -483,6 +485,7 @@ namespace
             Count(S("saves"), s_saves);
             Count(S("finds"), s_finds);
             Count(S("laters"), s_laters);
+            UI::TextInput::Build(S("capture_field"), field, UI::TextInput::Options{}.Width(UI::SizePixels(180)));
             UI::EndContainer();
         }
 
@@ -491,6 +494,7 @@ namespace
             Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
+            config.Shutdown = [] { UI::TextInput::ReleaseState(field); };
             config.Build = Build;
             return config;
         }
@@ -1030,6 +1034,21 @@ namespace
         bindings = UI::Input::GetBindings(HotkeyApp::s_save);
         CHECK(bindings.Count == 2 && bindings.Items[0].Chord == Primary(u'u') && bindings.Items[1].Chord == Primary(u'm'));
         CHECK(!UI::Input::BeginCapture(HotkeyApp::s_save, 3));
+
+        DO(app->Engine, "type capture_field a");
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        const Input::Key key = Input::Keys::Character(u'x');
+        EventQueue::PostKey(queue, key, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Applied);
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, key, Input::KeyPhase::Repeat, 0);
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, key, Input::KeyPhase::Release, 0);
+        EventQueue::PostText(queue, u'b');
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert capture_field.value == ab");
         Close(app);
     }
 
@@ -1217,6 +1236,20 @@ namespace
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
+
+        // Once the second edit is deferred, the entire tail must survive replay, even past 256 events.
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 300; ++i) EventQueue::PostKey(queue, Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'q');
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert name.value == q");
+        CHECK(Input::IsTextKey(Input::Keys::Space, Input::Modifier::Shift));
+        CHECK(!Input::IsTextKey(Input::Keys::Space, Input::Modifier::Control));
+        CHECK(!Input::IsTextKey(Input::Key::FromCode(Input::KeyCode::NumpadEnter), 0));
+        DO(app->Engine, "key numpad-7 --wait");
+        DO(app->Engine, "key numpad-equals --wait");
+        DO(app->Engine, "assert name.value == q7=");
         Close(app);
     }
 

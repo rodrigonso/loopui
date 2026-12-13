@@ -3,6 +3,7 @@
 #include "loopui/core/utils.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/input/drop_internal.h"
+#include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace EventQueue
@@ -238,19 +239,13 @@ namespace EventQueue
 
     void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers)
     {
-        ProduceInput(queue, {
-            .Kind = Input::EventKind::Key,
-            .Modifiers = modifiers,
-            .Key = key,
-            .IsText = phase != Input::KeyPhase::Release && Input::IsTextKey(key, modifiers),
-            .KeyPhase = phase,
-        });
+        ProduceInput(queue, Input::Internal::KeyEvent(key, phase, modifiers));
     }
 
     void PostText(Queue* queue, u32 codePoint)
     {
         if (!Input::IsUnicodeScalar(codePoint)) return;
-        ProduceInput(queue, { .Kind = Input::EventKind::Text, .CodePoint = codePoint });
+        ProduceInput(queue, Input::Internal::TextEvent(codePoint));
     }
 
     void PostInputReset(Queue* queue) { ProduceInput(queue, { .Kind = Input::EventKind::InputReset }); }

@@ -25,6 +25,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Space and printable keypad keys count as text keys. Modified Space and Escape no longer trigger
+  activation or cancellation, and Windows Ctrl+Space no longer inserts a stray space.
+- Shortcut capture suppresses text from the captured key. Deferred keyboard input no longer
+  silently drops events after the first 256.
+
 - `FileSystem::GetParent` respects Windows UNC shares and extended-length volume roots.
 - Bounded desktop request reservations and made failed cancellation dispatch retryable. Native
   shutdown now waits for outstanding dialog work, including macOS sheet completions.

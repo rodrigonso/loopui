@@ -1,5 +1,6 @@
 #pragma once
 
+#include "loopui/core/types/sarray.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/ui/frame_internal.h"
@@ -212,7 +213,6 @@ namespace UI::Internal
     {
         static constexpr u32 MOUSE_BUTTON_COUNT = 3; // Left, Middle, Right
         static constexpr u32 PRESS_HISTORY_DEPTH = 3;
-        static constexpr u32 MAX_DEFERRED_EVENTS = 256;
 
         struct GestureLatch
         {
@@ -248,8 +248,7 @@ namespace UI::Internal
         u16 FrameModifiers = 0;
 
         EventQueue Events = {};
-        Event DeferredEvents[MAX_DEFERRED_EVENTS] = {};
-        u32 DeferredEventCount = 0;
+        SArray<Event> DeferredEvents = {};
 
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };

@@ -1302,14 +1302,14 @@ namespace UI
 
         void DeferEvent(Event* evt)
         {
-            auto& input = g_Context->Input;
-            if (input.DeferredEventCount < PointerState::MAX_DEFERRED_EVENTS) input.DeferredEvents[input.DeferredEventCount++] = *evt;
+            SArray_Push(&g_Context->Input.DeferredEvents, *evt);
             ConsumeEvent(evt);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void InitInput(SArena* permanentArena)
         {
+            g_Context->Input.DeferredEvents = SArray_Make<Event>(permanentArena);
             g_Context->Input.Touch = SArena_Push<TouchState>(permanentArena);
         }
 
@@ -1327,9 +1327,8 @@ namespace UI
 
             input.DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
             input.Events = {};
-            const u32 deferredCount = input.DeferredEventCount;
-            input.DeferredEventCount = 0;
-            for (u32 i = 0; i < deferredCount; i++) PushEvent(input.DeferredEvents[i]);
+            for (u32 i = 0; i < input.DeferredEvents.Count; i++) PushEvent(input.DeferredEvents.Data[i]);
+            input.DeferredEvents.Count = 0;
 
             input.HotID = {};
             ctx->FrameCursor = Cursor::Arrow;
@@ -1357,14 +1356,9 @@ namespace UI
             const bool textFocusActive = GetKeyboardFocus().State == KeyboardFocusState::Active;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (Input::Internal::IsCapturing())
+                if (Input::Internal::CaptureEvent(*evt))
                 {
-                    if (evt->Kind == EventKind::Key)
-                    {
-                        if (evt->KeyPhase == ::Input::KeyPhase::Press) Input::Internal::ApplyCapture(evt->Key, evt->Modifiers, evt->KeyPhase);
-                        ConsumeEvent(evt);
-                    }
-                    else if (evt->Kind == EventKind::Text) ConsumeEvent(evt);
+                    ConsumeEvent(evt);
                     continue;
                 }
                 if (evt->Kind != EventKind::Key || evt->KeyPhase == ::Input::KeyPhase::Release) continue;

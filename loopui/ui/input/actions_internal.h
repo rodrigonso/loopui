@@ -25,6 +25,5 @@ namespace UI::Input::Internal
     void BeginFrame();
 
     ActionHandle ResolveAction(::Input::Key key, u16 modifiers, ::Input::KeyPhase phase);
-    bool IsCapturing();
-    bool ApplyCapture(::Input::Key key, u16 modifiers, ::Input::KeyPhase phase);
+    bool CaptureEvent(const ::Input::Event& event);
 }

@@ -54,6 +54,7 @@ namespace UI::Input
         bool CatalogClosed = false;
         CaptureResult Capture = {};
         u32 CaptureSlot = CaptureAllSlots;
+        ::Input::Key CapturedKey = {};
     };
 
     namespace
@@ -141,16 +142,20 @@ namespace UI::Input
             return (u16)((mods & ~primary) | ::Input::Modifier::Primary);
         }
 
+        bool MatchesModifiers(const Binding& binding, u16 mods)
+        {
+            const u16 required = ExpandPrimary(binding.Chord.Modifiers);
+            const u16 allowed = (required | ExpandPrimary(binding.OptionalModifiers)) & ~ExpandPrimary(binding.ForbiddenModifiers);
+            return (mods & required) == required && !(mods & ~allowed);
+        }
+
         bool BindingsCollide(const Binding& a, bool lockedA, const Binding& b, bool lockedB)
         {
             if (a.Chord.Key != b.Chord.Key) return false;
             const u16 reqA = ExpandPrimary(a.Chord.Modifiers), reqB = ExpandPrimary(b.Chord.Modifiers);
             if (lockedA && lockedB) return reqA == reqB;
             const u16 cand = (u16)(reqA | reqB);
-            if ((cand & a.ForbiddenModifiers) || (cand & b.ForbiddenModifiers)) return false;
-            const u16 allowA = (u16)(reqA | ExpandPrimary(a.OptionalModifiers));
-            const u16 allowB = (u16)(reqB | ExpandPrimary(b.OptionalModifiers));
-            return (cand & ~allowA) == 0 && (cand & ~allowB) == 0;
+            return MatchesModifiers(a, cand) && MatchesModifiers(b, cand);
         }
 
         BindingChangeResult FindConflict(const Action* skip, const Binding* bindings, u32 count, bool locked, bool againstDefaults, u32* outIndex = nullptr)
@@ -447,10 +452,7 @@ namespace UI::Input
 
         bool Matches(const Binding& b, ::Input::Key key, u16 mods)
         {
-            if (b.Chord.Key != key || (mods & b.ForbiddenModifiers)) return false;
-            const u16 req = ExpandPrimary(b.Chord.Modifiers);
-            const u16 opt = ExpandPrimary(b.OptionalModifiers);
-            return (mods & req) == req && ((u16)(mods & ~req) & ~opt) == 0;
+            return b.Chord.Key == key && MatchesModifiers(b, mods);
         }
     }
 
@@ -653,15 +655,29 @@ namespace UI::Input
             return best;
         }
 
-        bool IsCapturing() { return g_state && g_state->Capture.State == CaptureState::Waiting; }
-
-        bool ApplyCapture(::Input::Key key, u16 modifiers, ::Input::KeyPhase phase)
+        bool CaptureEvent(const ::Input::Event& event)
         {
-            if (!IsCapturing() || phase != ::Input::KeyPhase::Press || !::Input::IsValidKey(key)) return false;
+            if (!g_state) return false;
+            using ::Input::EventKind;
+            using ::Input::KeyPhase;
+            auto& held = g_state->CapturedKey;
+            const bool waiting = g_state->Capture.State == CaptureState::Waiting;
+            // The result is available on press, but text and repeats can follow in later frames.
+            if (event.Kind == EventKind::InputReset) held = {};
+            if (event.Kind == EventKind::Text) return waiting || held.Value != 0;
+            if (event.Kind != EventKind::Key) return false;
+            const auto key = event.Key;
+            if (event.KeyPhase != KeyPhase::Press)
+            {
+                if (!held.Value || key != held) return waiting;
+                if (event.KeyPhase == KeyPhase::Release) held = {};
+                return true;
+            }
+            held = {};
+            if (!waiting || !::Input::IsValidKey(key) || IsModifierKey(key)) return waiting;
             if (key == ::Input::Keys::Escape) { g_state->Capture.State = CaptureState::Cancelled; return true; }
-            if (IsModifierKey(key)) return false;
-
-            const ::Input::KeyChord chord = { key, CollapsePrimary(modifiers) };
+            held = key;
+            const ::Input::KeyChord chord = { key, CollapsePrimary(event.Modifiers) };
             const u32 slot = g_state->CaptureSlot;
             Action* a = GetAction(g_state->Capture.Handle);
             BindingChangeResult change = { BindingChangeStatus::UnknownAction };
@@ -687,12 +703,9 @@ namespace UI::Input
             namespace Mod = ::Input::Modifier;
             namespace Keys = ::Input::Keys;
 
-            constexpr u16 c_plainOpt = Mod::Shift | Mod::Primary;
-            constexpr u16 c_plainForb = Mod::Alt | (S_PLATFORM_WINDOWS ? Mod::Super : 0);
+            constexpr u16 c_navOpt = Mod::Shift | Mod::Primary;
             constexpr u16 c_wordMod = S_PLATFORM_WINDOWS ? Mod::Primary : Mod::Alt;
-            constexpr u16 c_tabForb = Mod::Control | Mod::Alt | Mod::Super;
 
-            auto plain = [&](::Input::Key k) { return Binding{ { k, 0 }, c_plainOpt, c_plainForb }; };
             auto chord = [](::Input::Key k, u16 m, u16 opt = 0) { return Binding{ { k, m }, opt, 0 }; };
             auto nav = [](Unit u, i8 dx, i8 dy) { return ActionSemantics{ Semantic::Navigate, EditOp::None, u, dx, dy }; };
             auto edit = [](EditOp op, Unit u = Unit::Char, i8 dx = 0) { return ActionSemantics{ Semantic::Edit, op, u, dx, 0 }; };
@@ -713,12 +726,12 @@ namespace UI::Input
                 reg(e, id, ActionOptions{}.Label(label).Scope(ActionScope::NavRoot).AllowRepeat().Locked(locked).Default(b));
             };
 
-            act(Builtins::MoveCharacterPrevious, S("edit.moveCharacterPrevious"), S("Move left"), plain(Keys::ArrowLeft), nav(Unit::Char, -1, 0));
-            act(Builtins::MoveCharacterNext, S("edit.moveCharacterNext"), S("Move right"), plain(Keys::ArrowRight), nav(Unit::Char, 1, 0));
-            act(Builtins::MoveUp, S("edit.moveUp"), S("Move up"), plain(Keys::ArrowUp), nav(Unit::Char, 0, -1));
-            act(Builtins::MoveDown, S("edit.moveDown"), S("Move down"), plain(Keys::ArrowDown), nav(Unit::Char, 0, 1));
-            act(Builtins::MovePageUp, S("edit.movePageUp"), S("Move up one page"), plain(Keys::PageUp), nav(Unit::Page, 0, -1));
-            act(Builtins::MovePageDown, S("edit.movePageDown"), S("Move down one page"), plain(Keys::PageDown), nav(Unit::Page, 0, 1));
+            act(Builtins::MoveCharacterPrevious, S("edit.moveCharacterPrevious"), S("Move left"), chord(Keys::ArrowLeft, 0, c_navOpt), nav(Unit::Char, -1, 0));
+            act(Builtins::MoveCharacterNext, S("edit.moveCharacterNext"), S("Move right"), chord(Keys::ArrowRight, 0, c_navOpt), nav(Unit::Char, 1, 0));
+            act(Builtins::MoveUp, S("edit.moveUp"), S("Move up"), chord(Keys::ArrowUp, 0, c_navOpt), nav(Unit::Char, 0, -1));
+            act(Builtins::MoveDown, S("edit.moveDown"), S("Move down"), chord(Keys::ArrowDown, 0, c_navOpt), nav(Unit::Char, 0, 1));
+            act(Builtins::MovePageUp, S("edit.movePageUp"), S("Move up one page"), chord(Keys::PageUp, 0, c_navOpt), nav(Unit::Page, 0, -1));
+            act(Builtins::MovePageDown, S("edit.movePageDown"), S("Move down one page"), chord(Keys::PageDown, 0, c_navOpt), nav(Unit::Page, 0, 1));
             act(Builtins::MoveWordPrevious, S("edit.moveWordPrevious"), S("Move to previous word"), chord(Keys::ArrowLeft, c_wordMod, Mod::Shift), nav(Unit::Word, -1, 0));
             act(Builtins::MoveWordNext, S("edit.moveWordNext"), S("Move to next word"), chord(Keys::ArrowRight, c_wordMod, Mod::Shift), nav(Unit::Word, 1, 0));
 #if S_PLATFORM_WINDOWS
@@ -734,8 +747,8 @@ namespace UI::Input
             act2(Builtins::MoveDocumentStart, S("edit.moveDocumentStart"), S("Move to start"), docStart, nav(Unit::Document, -1, 0));
             act2(Builtins::MoveDocumentEnd, S("edit.moveDocumentEnd"), S("Move to end"), docEnd, nav(Unit::Document, 1, 0));
 #endif
-            act(Builtins::DeleteCharacterPrevious, S("edit.deleteCharacterPrevious"), S("Delete backwards"), plain(Keys::Backspace), edit(EditOp::Delete, Unit::Char, -1));
-            act(Builtins::DeleteCharacterNext, S("edit.deleteCharacterNext"), S("Delete forwards"), plain(Keys::Delete), edit(EditOp::Delete, Unit::Char, 1));
+            act(Builtins::DeleteCharacterPrevious, S("edit.deleteCharacterPrevious"), S("Delete backwards"), chord(Keys::Backspace, 0, Mod::Shift), edit(EditOp::Delete, Unit::Char, -1));
+            act(Builtins::DeleteCharacterNext, S("edit.deleteCharacterNext"), S("Delete forwards"), chord(Keys::Delete, 0, Mod::Shift), edit(EditOp::Delete, Unit::Char, 1));
             act(Builtins::DeleteWordPrevious, S("edit.deleteWordPrevious"), S("Delete previous word"), chord(Keys::Backspace, c_wordMod), edit(EditOp::Delete, Unit::Word, -1));
             act(Builtins::DeleteWordNext, S("edit.deleteWordNext"), S("Delete next word"), chord(Keys::Delete, c_wordMod), edit(EditOp::Delete, Unit::Word, 1));
             act(Builtins::Copy, S("edit.copy"), S("Copy"), chord(Keys::Character(u'c'), Mod::Primary), edit(EditOp::Copy));
@@ -749,13 +762,13 @@ namespace UI::Input
 #else
             act(Builtins::Redo, S("edit.redo"), S("Redo"), chord(Keys::Character(u'z'), Mod::Primary | Mod::Shift), edit(EditOp::Redo));
 #endif
-            const Binding accept[2] = { plain(Keys::Enter), plain(::Input::Key::FromCode(::Input::KeyCode::NumpadEnter)) };
+            const Binding accept[2] = { chord(Keys::Enter, 0, c_navOpt), chord(::Input::Key::FromCode(::Input::KeyCode::NumpadEnter), 0, c_navOpt) };
             act2(Builtins::Accept, S("edit.accept"), S("Confirm"), accept, { Semantic::Accept });
-            act(Builtins::Cancel, S("edit.cancel"), S("Cancel"), plain(Keys::Escape), { Semantic::Cancel });
+            act(Builtins::Cancel, S("edit.cancel"), S("Cancel"), chord(Keys::Escape, 0), { Semantic::Cancel });
 
-            navAct(Builtins::FocusNext, S("nav.focusNext"), S("Focus next"), Binding{ { Keys::Tab, 0 }, 0, c_tabForb });
-            navAct(Builtins::FocusPrevious, S("nav.focusPrevious"), S("Focus previous"), Binding{ { Keys::Tab, Mod::Shift }, 0, c_tabForb });
-            navAct(Builtins::Activate, S("nav.activate"), S("Activate"), plain(Keys::Space));
+            navAct(Builtins::FocusNext, S("nav.focusNext"), S("Focus next"), chord(Keys::Tab, 0));
+            navAct(Builtins::FocusPrevious, S("nav.focusPrevious"), S("Focus previous"), chord(Keys::Tab, Mod::Shift));
+            navAct(Builtins::Activate, S("nav.activate"), S("Activate"), chord(Keys::Space, 0));
             navAct(Builtins::ReleaseKeyboardCapture, S("nav.releaseKeyboardCapture"), S("Release keyboard capture"), chord(::Input::Key::FromCode(::Input::KeyCode::F6), 0), false);
 
             reg(Builtins::ReorderPrevious, S("item.reorderPrevious"), ActionOptions{}.Label(S("Move item up")).Scope(ActionScope::ActiveElement).AllowRepeat().Default(chord(Keys::ArrowUp, Mod::Alt)));
