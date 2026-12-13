@@ -29,7 +29,6 @@ namespace UI::FilterCore
     struct Result
     {
         TextInput::Result Input = {};
-        Input::NavigateInfo Navigate = {};
         i8 TabDirection = 0;
     };
 

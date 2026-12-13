@@ -34,6 +34,7 @@ namespace UI::ListView
             TypeAhead::LabelFn LabelAt = nullptr;
             void* LabelContext = nullptr;
             Input::NavigateInfo InitialNavigation = {};
+            KeyboardOps FilterKeyboard = {};
             i64 CurrentRow = -1;
             ReorderCore::Model ReorderModel = {};
             ReorderCore::Move Move = {};
@@ -310,10 +311,9 @@ namespace UI::ListView
                 }
             }
             if (state->Frame.ReorderActive) return;
-            if (state->Frame.InitialNavigation.Valid)
-            {
-                Navigate(state, state->Frame.InitialNavigation);
-            }
+            if (state->Frame.InitialNavigation.Valid) Navigate(state, state->Frame.InitialNavigation);
+            for (const KeyboardOp& op : state->Frame.FilterKeyboard)
+                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) Navigate(state, op.Navigate);
 
             if (!state->Frame.RevealCursor) return;
             if (state->CursorIndex < 0)
@@ -466,6 +466,7 @@ namespace UI::ListView
             .LabelAt = params.LabelAt,
             .LabelContext = params.LabelContext,
             .InitialNavigation = params.InitialNavigation,
+            .FilterKeyboard = params.FilterKeyboard,
             .Active = true,
             .RevealCursor = params.RevealCursor || state->RevealCursorPending,
             .Submit = params.Submit,

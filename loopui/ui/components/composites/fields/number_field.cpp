@@ -298,32 +298,31 @@ namespace UI::NumberField
         f64 delta = state->_FrameWheelDelta;
         if (decrement) delta -= step;
         if (increment) delta += step;
-        if (!disabled)
-        {
-            for (const KeyboardOp& op : field.Keyboard)
-            {
-                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
-                {
-                    delta -= (f64)op.Navigate.DeltaY * (op.Navigate.DeltaUnit == Input::Unit::Page ? state->_FramePageStep : step);
-                }
-            }
-        }
 
         f64 next = value;
-        const bool blurred = state->_FrameWasFocused && !TextInput::IsFocused(state->Field);
-        if (state->Dirty && (field.Submitted || blurred || delta != 0.0))
+        auto commitText = [&]()
         {
+            if (!state->Dirty) return;
             f64 typed = 0.0;
             if (Parse(TextInput::Text(state->Field), &typed)) next = Normalize(typed, lo, hi, decimals);
             state->Dirty = false;
             state->HasShown = false;
             UI::RequestNextFrame(UI::FrameReason::Input);
-        }
-        if (delta != 0.0)
+        };
+        const bool blurred = state->_FrameWasFocused && !TextInput::IsFocused(state->Field);
+        if (field.Submitted || blurred || delta != 0.0) commitText();
+        if (delta != 0.0) next = Normalize(next + delta, lo, hi, decimals);
+        if (!disabled)
         {
-            next = Normalize(next + delta, lo, hi, decimals);
-            UI::RequestNextFrame(UI::FrameReason::Input);
+            for (const KeyboardOp& op : field.Keyboard)
+            {
+                if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaY) continue;
+                commitText();
+                const f64 amount = op.Navigate.DeltaUnit == Input::Unit::Page ? state->_FramePageStep : step;
+                next = Normalize(next - op.Navigate.DeltaY * amount, lo, hi, decimals);
+            }
         }
+        if (next != value) UI::RequestNextFrame(UI::FrameReason::Input);
 
         Result::Data& data = root.DataAs<Result>();
         data.Value = next;

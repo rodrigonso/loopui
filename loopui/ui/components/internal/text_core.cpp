@@ -4304,6 +4304,8 @@ namespace UI::TextCore
             for (const KeyboardOp& op : result.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;
+                if (op.DeletePressed() && op.Edit.DeltaX < 0 && edit->Sel.Cursor == 0 && edit->Sel.Mark == 0)
+                    outcome.BackspaceAtStart = true;
                 if (outcome.Changed && (op.Kind == KeyboardOpKind::Navigate || op.DeletePressed()))
                 {
                     const auto& flow = edit->Flow;

@@ -1309,6 +1309,27 @@ namespace
         Close(app);
     }
 
+    void SpaceBurstStorage()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "type name a");
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto burst = [&](u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+                EventQueue::PostText(queue, u' ');
+            }
+            DO(app->Engine, "wait --frames 1");
+            return UI::GetArena()->Used;
+        };
+        const size_t small = burst(1024);
+        const size_t large = burst(2048);
+        CHECK(large < 3 * small);
+        Close(app);
+    }
+
     void PointerLeavesWindow()
     {
         Session* app = Open<0>();
@@ -7984,6 +8005,15 @@ namespace
 
         DO(engine, "click open_palette --wait");
         DO(engine, "assert __cp_content.cursorIndex == 0");
+        auto downTwice = [&]
+        {
+            auto* queue = Host::Offscreen::GetEvents(app->Host);
+            EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+            EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Repeat, 0);
+            DO(engine, "wait --frames 1");
+        };
+        downTwice();
+        DO(engine, "assert __cp_content.cursorIndex == 2");
         DO(engine, "type zzz --wait");
         DO(engine, "assert __cp_content.count == 0");
         DO(engine, "assert __cp_content.cursorIndex == -1");
@@ -8006,6 +8036,8 @@ namespace
         DO(engine, "assert flv.cursorIndex == 0");
         DO(engine, "key enter --wait");
         CHECK(BeginInputAndPaletteApp::s_listPicked == 0);
+        downTwice();
+        DO(engine, "assert flv.cursorIndex == 2");
 
         Close(app);
     }
@@ -10324,10 +10356,25 @@ namespace
         DO(engine, "scroll nf --by 0,3 --wait");
         DO(engine, "assert nf.value == 10");
 
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        for (int i = 0; i < 5; ++i) DO(engine, "key arrow-down --wait");
+        DO(engine, "assert nf.value == 0");
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::ArrowUp, Input::KeyPhase::Press, 0);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert nf.value == 2");
+
         // TagInput status, custom delimiters, and growable capacity (maxTags == 0)
         DO(engine, "assert tags.status == success");
         DO(engine, "type --in tags __tag_input_field 'alpha;beta,' --wait");
         DO(engine, "assert tags.count == 2");
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert tags.count == 2");
+        DO(engine, "key backspace --wait");
+        DO(engine, "assert tags.count == 1");
+        DO(engine, "type --in tags __tag_input_field 'beta,' --wait");
         for (u32 i = 0; i < 20; ++i)
         {
             SChar buf[16];
@@ -12513,6 +12560,7 @@ namespace
         { "InvalidAppThemes", InvalidAppThemes },
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
+        { "SpaceBurstStorage", SpaceBurstStorage },
         { "PointerLeavesWindow", PointerLeavesWindow },
         { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
         { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },

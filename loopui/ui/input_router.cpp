@@ -838,6 +838,10 @@ namespace UI
             for (Event* evt = nullptr; NextEvent(&evt);)
                 if (evt->Kind == EventKind::Text || evt->Action) capacity++;
 
+            auto emitsSpace = [activates](const Event* e)
+            {
+                return activates && e->Action == Input::Builtins::Activate && e->KeyPhase == ::Input::KeyPhase::Press;
+            };
             KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
             u32 count = 0;
             bool deferring = false;
@@ -847,7 +851,7 @@ namespace UI
                 if (keyboardActive && ((!action && evt->IsTextKey()) || (activates && action == Input::Builtins::Activate)))
                 {
                     if (deferring) { Internal::DeferEvent(evt); continue; }
-                    if (action && evt->KeyPhase == ::Input::KeyPhase::Press)
+                    if (emitsSpace(evt))
                     {
                         KeyboardOp& op = ops[count++];
                         op.Kind = KeyboardOpKind::Space;
@@ -882,7 +886,7 @@ namespace UI
                         u32 textCap = 1;
                         for (Event* e = evt; e; e = e->Next)
                         {
-                            if (e->Action && Input::Internal::GetCommand(e->Action).IsEditing()) break;
+                            if (emitsSpace(e) || (e->Action && Input::Internal::GetCommand(e->Action).IsEditing())) break;
                             if (e->Kind == EventKind::Text) textCap += e->CodePoint >= 0x10000 ? 2 : 1;
                         }
                         KeyboardOp& op = ops[count++];

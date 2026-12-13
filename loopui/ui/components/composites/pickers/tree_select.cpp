@@ -331,7 +331,8 @@ namespace UI::TreeSelect
                         .Size(size));
 
                 if (!searchable && Overlay::IsFreshOpen(&state->Core)) TreeView::RequestFocus(state->Tree);
-                if (search.Navigate.Valid) TreeView::Navigate(state->Tree, search.Navigate);
+                for (const KeyboardOp& op : search.Keyboard)
+                    if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) TreeView::Navigate(state->Tree, op.Navigate);
 
                 const i64 firstRow = TreeView::FirstVisibleRow(state->Tree);
                 const i64 lastRow = TreeView::LastVisibleRow(state->Tree);

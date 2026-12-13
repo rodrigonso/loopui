@@ -239,7 +239,7 @@ namespace UI::CommandPalette
         listParams.Rows = params.Rows;
         listParams.DividerThickness = params.DividerThickness;
         listParams.DividerColor = params.DividerColor;
-        listParams.InitialNavigation = bar.Navigate;
+        listParams.FilterKeyboard = bar.Input.Keyboard;
         listParams.RevealCursor = reseeded;
         listParams.Submit = state->_FrameResult.Submitted;
 

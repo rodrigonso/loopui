@@ -109,7 +109,7 @@ namespace UI::PickerCore
             .SuppressKeyboardFocusRing = suppressFocusRing,
         });
         // Close can clear the input before the trigger's snapshot is published.
-        return { CopyFrameString(Text()), bar.Navigate, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
+        return { CopyFrameString(Text()), bar.Input.Keyboard, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
@@ -163,10 +163,10 @@ namespace UI::PickerCore
         // The search field owns typing even when the query is empty. Otherwise use list type-ahead.
         ListView::Begin(id, list,
             ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
-                .InitialNavigation = search.Navigate,
                 .LabelAt = setup.Searchable ? nullptr : setup.LabelAt,
                 .LabelContext = setup.Searchable ? nullptr : setup.LabelContext,
-                .RevealCursor = opening || search.Changed },
+                .RevealCursor = opening || search.Changed,
+                .FilterKeyboard = search.Keyboard },
             ListView::Options{}
                 .Width(SizeFill())
                 .Height(SizeFill())

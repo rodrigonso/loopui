@@ -476,7 +476,6 @@ namespace UI::TextInput
         view.ScrollOffsetY = ScrollCore::Displayed(state->ScrollY);
         view.ViewportHeight = contentHeight;
         view.SelectLineOnTripleClick = multiline;
-        const bool caretAtStart = TextCore::GetCursor(edit) == 0 && TextCore::GetMark(edit) == 0;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, edit, containerResult, view);
         bool cleared = false;
         if (frame.ClearClicked && !TextCore::GetConfig(edit).ReadOnly)
@@ -487,14 +486,12 @@ namespace UI::TextInput
             cleared = true;
         }
         const bool changed = outcome.Changed || cleared;
-        bool backspaceAtStart = false;
         bool submitted = false;
         bool cancelled = false;
         u16 submitModifiers = 0;
         for (const KeyboardOp& op : containerResult.Keyboard)
         {
-            if (caretAtStart && op.DeletePressed() && op.Edit.DeltaX < 0) backspaceAtStart = true;
-            else if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))
+            if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))
             {
                 submitted = true;
                 submitModifiers = op.Modifiers;
@@ -547,7 +544,7 @@ namespace UI::TextInput
         result.Cleared = cleared;
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
-        result.BackspaceAtStart = backspaceAtStart;
+        result.BackspaceAtStart = outcome.BackspaceAtStart;
         result.Submitted = submitted;
         result.SubmitModifiers = submitModifiers;
         result.Cancelled = cancelled;

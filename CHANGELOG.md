@@ -41,6 +41,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Keyboard bursts now preserve repeated filter navigation and clamp number fields after each
+  step. Typing and deleting a character in one frame no longer removes an existing tag. Repeated
+  spaces use linear frame storage.
 - Space and printable keypad keys count as text keys. Modified Space and Escape no longer trigger
   activation or cancellation, and Windows Ctrl+Space no longer inserts a stray space.
 - Shortcut capture suppresses text from the captured key. Deferred keyboard input no longer
