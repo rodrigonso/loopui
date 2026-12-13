@@ -34,7 +34,7 @@ namespace UI::ReorderCore
         u8 Valid : 1 = false;
     };
 
-    enum class Phase : u8 { Idle, Pressed, Dragging, Settling };
+    enum class Phase : u8 { Idle, Dragging, Settling };
 
     struct State
     {
@@ -49,33 +49,18 @@ namespace UI::ReorderCore
         i64 SourceIndex = -1;
         i64 DropIndex = -1;
 
-        bool Active() const { return Phase == Phase::Pressed || Phase == Phase::Dragging; }
+        bool Active() const { return Phase == Phase::Dragging; }
         bool Arranged() const { return Phase != Phase::Idle; }
     };
 
     struct Input
     {
         f32 Pointer = 0;
-        f32 Threshold = 4;
         f32 Hysteresis = 4;
         f32 MinOffset = -3.402823466e+38F;
         f32 MaxOffset = 3.402823466e+38F;
-        u8 Enabled : 1 = true;
         u8 AllowDrop : 1 = true;
         u8 Released : 1 = false;
-        u8 Cancel : 1 = false;
-        u8 ForceDrag : 1 = false;
-        u8 OverrideDestination : 1 = false;
-        Destination Drop = {};
-    };
-
-    struct Result
-    {
-        Move Reorder = {};
-        u8 Active : 1 = false;
-        u8 Dragging : 1 = false;
-        u8 Released : 1 = false;
-        u8 Cancelled : 1 = false;
     };
 
     struct Arrangement
@@ -93,7 +78,7 @@ namespace UI::ReorderCore
     void Cancel(State* state);
     bool Sync(State* state, const Model& model, bool enabled = true);
     bool Begin(State* state, const Model& model, u64 sourceKey, f32 pointer, u64 lastSourceKey = 0);
-    Result Update(State* state, const Model& model, const Input& input);
+    Move Update(State* state, const Model& model, const Input& input);
     Arrangement Arrange(const State& state, const Model& model);
     f32 DisplacementAt(const Arrangement& arrangement, i64 index);
     void Displacements(const State& state, const Model& model, f32* offsets);

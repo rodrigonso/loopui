@@ -17,7 +17,6 @@ namespace UI::ListView
         i64 CursorIndex = -1;
         ReorderCore::State Reorder = {};
         ElementID SourceElementID = {};
-        u64 CapturedKey = 0;
         ElementID ScrollElementID = {};
         const RowInfo* RevisedRows = nullptr;
         TypeAhead::State TypeAhead = {};
@@ -46,7 +45,7 @@ namespace UI::ListView
             u8 AnchorScroll : 1 = false;
             u8 AllowReorder : 1 = false;
             u8 ReorderActive : 1 = false;
-            u8 Dragging : 1 = false;
+            i64 Pinned = -1;
             u8 Cancelled : 1 = false;
             u8 SourceBuilt : 1 = false;
             u8 SnapOffsets : 1 = false;
@@ -119,11 +118,28 @@ namespace UI::ListView
             state->Frame.SnapOffsets = ReorderCore::Sync(&state->Reorder, model, state->Frame.AllowReorder);
             if (active && !state->Reorder.Active()) CancelReorder(state);
 
-            state->Frame.Drag = GetDragState();
-            const auto& drag = state->Frame.Drag;
             if (!state->Reorder.Active()) return;
-            state->Frame.ReorderActive = true;
-            if (drag.SourceID != state->SourceElementID || drag.Cancelled) CancelReorder(state);
+            state->Frame.Pinned = state->Reorder.SourceIndex;
+            state->Frame.Drag = GetDragState(state->SourceElementID);
+            if (!state->Frame.Drag.SourceID.IsValid() || state->Frame.Drag.Cancelled) CancelReorder(state);
+        }
+
+        // Use current row metrics for both ongoing drags and a complete gesture between builds.
+        void UpdateReorder(State* state)
+        {
+            const auto& model = ReorderModel(state);
+            auto* items = const_cast<ReorderCore::Item*>(model.Items);
+            f32 start = 0.0f;
+            for (i64 i = 0; i < model.Count; ++i)
+            {
+                items[i].Start = start + ListCore::RowSpacingBefore(state->Core, i);
+                items[i].Extent = ListCore::RowHeightAt(state->Core, i);
+                start = items[i].Start + items[i].Extent;
+            }
+            const auto& drag = state->Frame.Drag;
+            state->Frame.Move = ReorderCore::Update(&state->Reorder, model, {
+                .Pointer = PointerInContent(state, drag.Position), .Hysteresis = (f32)Sp(Theme::Spacing::XS), .Released = drag.Released });
+            if (drag.Released) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         bool IsSelectable(const Model& model, i64 rowIndex)
@@ -274,40 +290,18 @@ namespace UI::ListView
         void BeforeCoreResolve(ListCore::State*, void* context)
         {
             State* state = (State*)context;
-            if (state->Frame.AllowReorder && state->Reorder.Active())
+            if (state->Reorder.Active() && !state->Frame.Drag.Released)
             {
-                const ReorderCore::Model& model = ReorderModel(state);
-                auto* items = const_cast<ReorderCore::Item*>(model.Items);
-                f32 start = 0.0f;
-                for (i64 i = 0; i < model.Count; ++i)
+                Element* scroll = ListCore::ScrollElement(state->Core);
+                const f32 top = (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY;
+                const f32 height = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
+                const f32 edge = min(height * 0.25f, (f32)Sp(Theme::Spacing::L));
+                const f32 y = (f32)state->Frame.Drag.Position.Y - top;
+                const f32 direction = y < edge ? -min(1.0f, (edge - y) / max(1.0f, edge)) : y > height - edge ? min(1.0f, (y - height + edge) / max(1.0f, edge)) : 0.0f;
+                if (height > 0 && direction != 0)
                 {
-                    const f32 spacing = ListCore::RowSpacingBefore(state->Core, i);
-                    items[i].Start = start + spacing;
-                    items[i].Extent = ListCore::RowHeightAt(state->Core, i);
-                    start = items[i].Start + items[i].Extent;
-                }
-                ReorderCore::Input input = {};
-                input.Threshold = input.Hysteresis = (f32)Sp(Theme::Spacing::XS);
-                for (const DragSample* sample = state->Frame.Drag.Samples; sample; sample = sample->Next)
-                {
-                    input.Pointer = PointerInContent(state, sample->Position);
-                    ReorderCore::Update(&state->Reorder, model, input);
-                }
-                input.Pointer = PointerInContent(state, state->Frame.Drag.Position);
-                ReorderCore::Update(&state->Reorder, model, input);
-                if (state->Reorder.Phase == ReorderCore::Phase::Dragging && !state->Frame.Drag.Released)
-                {
-                    Element* scroll = ListCore::ScrollElement(state->Core);
-                    const f32 top = (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY;
-                    const f32 height = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
-                    const f32 edge = min(height * 0.25f, (f32)Sp(Theme::Spacing::L));
-                    const f32 y = (f32)state->Frame.Drag.Position.Y - top;
-                    const f32 direction = y < edge ? -min(1.0f, (edge - y) / max(1.0f, edge)) : y > height - edge ? min(1.0f, (y - height + edge) / max(1.0f, edge)) : 0.0f;
-                    if (height > 0 && direction != 0)
-                    {
-                        ListCore::ScrollBy(state->Core, FlexDirection::Column, direction * max(1.0f, edge) * 12.0f * min(UI::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
-                        UI::RequestNextFrame(UI::FrameReason::Animation);
-                    }
+                    ListCore::ScrollBy(state->Core, FlexDirection::Column, direction * max(1.0f, edge) * 12.0f * min(UI::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
                 }
             }
             if (state->Frame.ReorderActive) return;
@@ -331,30 +325,13 @@ namespace UI::ListView
             }
         }
 
-        i64 CapturedIndex(const State* state)
-        {
-            const i64 hint = state->Reorder.SourceIndex;
-            if (hint >= 0 && hint < state->Frame.Rows.Count && RowKeyAt(state->Frame.Rows, hint) == state->CapturedKey) return hint;
-            return FindRow(state->Frame.Rows, state->CapturedKey);
-        }
-
         ListCore::Projection ProjectRows(ListCore::State*, void* context)
         {
             State* state = (State*)context;
-            if (state->Reorder.Active())
-            {
-                ReorderCore::Input input = {};
-                input.Pointer = PointerInContent(state, state->Frame.Drag.Position);
-                input.Threshold = input.Hysteresis = (f32)Sp(Theme::Spacing::XS);
-                input.Released = state->Frame.Drag.Released;
-                const auto result = ReorderCore::Update(&state->Reorder, state->Frame.ReorderModel, input);
-                state->Frame.Dragging = result.Dragging;
-                state->Frame.Move = result.Reorder;
-                if (result.Released) UI::RequestNextFrame(UI::FrameReason::Input);
-            }
+            if (state->Reorder.Active()) UpdateReorder(state);
             ListCore::Projection projection = {};
             if (state->Reorder.Arranged()) projection.Arrangement = ReorderCore::Arrange(state->Reorder, state->Frame.ReorderModel);
-            if (state->Frame.ReorderActive && state->CapturedKey) projection.Pinned = CapturedIndex(state);
+            projection.Pinned = state->Frame.Pinned;
             state->Frame.Arrangement = projection.Arrangement;
             return projection;
         }
@@ -474,7 +451,7 @@ namespace UI::ListView
             .AllowReorder = params.AllowReorder && !outer.Behavior.Disabled,
             .ReorderActive = state->Reorder.Active(),
         };
-        if (!state->Frame.ReorderActive) state->CapturedKey = 0;
+        if (!state->Frame.ReorderActive) state->SourceElementID = {};
         if (state->LastBuiltFrame + 1 < GetCurrentFrame()) TypeAhead::Reset(&state->TypeAhead);
         state->LastBuiltFrame = GetCurrentFrame();
         ResolveCursor(state);
@@ -555,9 +532,9 @@ namespace UI::ListView
         merged.Layout.Margin = margin;
         merged.Behavior.Hoverable = info.Selectable;
         merged.Behavior.MouseClickable = true;
-        merged.Behavior.Draggable = state->Frame.AllowReorder && info.Reorderable;
+        if (state->Frame.AllowReorder && info.Reorderable && options.Behavior.Draggable.Or(true)) merged.Draggable(DragMode::Threshold);
         const bool source = state->Reorder.Arranged() && info.Key == state->Reorder.SourceKey;
-        if (source && state->Frame.Dragging)
+        if (source)
         {
             merged.Style.Layer = Layer::Drag;
             merged.Behavior.SuppressHoverOverlay = true;
@@ -566,14 +543,6 @@ namespace UI::ListView
 
         Element& row = MakeElement<Collections::RowResult>(S("__row"), info.Key, merged);
         row.DataAs<Collections::RowResult>() = { info.Key, rowIndex, info.Selectable && rowIndex == state->CursorIndex };
-        const DragState& drag = state->Frame.Drag;
-        if (drag.Started && !drag.Released && !drag.Cancelled && row.ID == drag.SourceID && merged.Behavior.Draggable && !row.Behavior.Disabled
-            && !state->Frame.Cancelled && ReorderCore::Begin(&state->Reorder, ReorderModel(state), info.Key, PointerInContent(state, drag.PressPosition)))
-        {
-            state->SourceElementID = row.ID;
-            state->CapturedKey = info.Key;
-            state->Frame.ReorderActive = true;
-        }
         BeginParent(&row);
         if (state->Frame.AllowReorder)
         {
@@ -593,10 +562,18 @@ namespace UI::ListView
         i64 rowIndex = state->Frame.CurrentRow++;
         EndParent();
         ElementResult result = ResultFromElement(row);
-        if (row->ID == state->SourceElementID && GetDragState(row->ID).Cancelled) CancelReorder(state);
-        if (row->ID == state->SourceElementID && (state->Frame.Dragging || state->Frame.Cancelled))
+        if (result.DragStarted() && state->Frame.AllowReorder && !state->Frame.Cancelled)
         {
-            result.Flags &= ~(ElementResultFlag::LeftClicked | ElementResultFlag::LeftDoubleClicked | ElementResultFlag::LeftTripleClicked | ElementResultFlag::KeyboardPressed);
+            const auto drag = GetDragState(row->ID);
+            const auto info = RowAt(state->Frame.Rows, rowIndex);
+            if (info.Reorderable && !drag.Cancelled && ReorderCore::Begin(&state->Reorder, ReorderModel(state), info.Key, PointerInContent(state, drag.PressPosition)))
+            {
+                state->SourceElementID = row->ID;
+                state->Frame.Drag = drag;
+                state->Frame.ReorderActive = true;
+                if (drag.Released) UpdateReorder(state);
+                else UI::RequestNextFrame(UI::FrameReason::Input);
+            }
         }
         if (result.Activated()) SetCursorIndex(state, rowIndex);
         return result;
@@ -628,8 +605,7 @@ namespace UI::ListView
 
     Result End(State* state)
     {
-        if (state->Frame.ReorderActive && state->CapturedKey && (!state->Frame.SourceBuilt || GetDragState(state->SourceElementID).Cancelled)) CancelReorder(state);
-        if (state->Frame.Drag.Released || state->Frame.Cancelled) CancelDrag(state->SourceElementID);
+        if (state->Frame.Pinned >= 0 && (!state->Frame.SourceBuilt || GetDragState(state->SourceElementID).Cancelled)) CancelReorder(state);
         ElementResult coreResult = ListCore::End(state->Core, S("__lv_scrollbar"));
         const f32 scrollPx = ListCore::ScrollPixels(state->Core, FlexDirection::Column);
         state->AnchorKey = InvalidRowKey;

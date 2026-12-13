@@ -78,7 +78,6 @@ namespace UI::GridCore
         i32 _FrameHeaderColumn = -1;
         ElementID* _FrameResizeHandles = nullptr;
         f32* _FrameColumnShift = nullptr;
-        ReorderCore::Model _FrameReorderModel = {};
 
         ReorderCore::State ColumnDrag = {};
         ElementID ColumnDragElemID = {};
@@ -507,27 +506,20 @@ namespace UI::GridCore
         state->ContentWidth = boundaryX;
     }
 
-    static void UpdateColumnReorder(State* state, SArena* frameArena, const Params& params)
+    static void UpdateColumnReorder(State* state, i32 sourceCol, ElementID id)
     {
-        state->_FrameReorderModel = {};
-        state->_FrameColumnShift = nullptr;
-        state->_FrameColumnsReordered = false;
-        state->_FrameReorderFrom = -1;
-        state->_FrameReorderTo = -1;
-
-        if (!params.AllowColumnReorder || params.ColumnCount < 2 || state->ResizeDragCol >= 0)
+        const auto& params = state->_FrameParams;
+        const auto drag = GetDragState(id);
+        if (!params.AllowColumnReorder || params.ColumnCount < 2 || state->ResizeDragCol >= 0 || sourceCol < 0
+            || (u32)sourceCol >= params.ColumnCount || params.Columns[sourceCol].Hidden || drag.Cancelled || !drag.SourceID.IsValid())
         {
             ReorderCore::Cancel(&state->ColumnDrag);
             state->ColumnDragElemID = {};
             return;
         }
-
-        auto* items = SArena_PushArray<ReorderCore::Item>(frameArena, params.ColumnCount);
-        const u32 frozenCount = min(params.FrozenColumnCount, params.ColumnCount);
-        const auto isFrozen = [&](i32 col) { return col >= 0 && (u32)col < frozenCount; };
-        const i32 sourceCol = state->ColumnDrag.SourceKey > 0 ? (i32)state->ColumnDrag.SourceKey - 1 : -1;
-        const bool hasSource = state->ColumnDrag.Active() && sourceCol >= 0 && (u32)sourceCol < params.ColumnCount;
-        const bool sourceFrozen = hasSource && isFrozen(sourceCol);
+        auto* frameArena = GetArena();
+        auto* items = SArena_PushArrayRaw<ReorderCore::Item>(frameArena, params.ColumnCount);
+        const auto isFrozen = [&](i32 col) { return (u32)col < params.FrozenColumnCount; };
         for (u32 i = 0; i < params.ColumnCount; i++)
         {
             const bool hidden = params.Columns[i].Hidden;
@@ -538,45 +530,40 @@ namespace UI::GridCore
                 .Start = start,
                 .Extent = width,
                 .Reorderable = !hidden,
-                .DropTarget = !hidden && (!hasSource || isFrozen((i32)i) == sourceFrozen),
+                .DropTarget = !hidden && isFrozen((i32)i) == isFrozen(sourceCol),
             };
         }
-        state->_FrameReorderModel = { items, (i64)params.ColumnCount };
-        ReorderCore::Sync(&state->ColumnDrag, state->_FrameReorderModel, true);
-
-        if (state->ColumnDrag.Active())
+        const ReorderCore::Model model = { items, (i64)params.ColumnCount };
+        if (!state->ColumnDrag.Active())
         {
-            const DragState drag = GetDragState(state->ColumnDragElemID);
-            const bool stillDragging = drag.DragID.IsValid() && drag.DragID == state->ColumnDragElemID;
-            ReorderCore::Input input = {};
-            input.Pointer = (f32)GetMousePosition().X;
-            input.Enabled = true;
-            input.AllowDrop = true;
-            input.Released = !stillDragging;
-            input.Cancel = drag.Cancelled;
-            const ReorderCore::Result res = ReorderCore::Update(&state->ColumnDrag, state->_FrameReorderModel, input);
-            if (res.Reorder.Valid)
+            if (!ReorderCore::Begin(&state->ColumnDrag, model, (u64)sourceCol + 1, (f32)drag.PressPosition.X)) return;
+            state->ColumnDragElemID = drag.SourceID;
+            // Recognition happens while building the source header. Project all columns
+            // together on the next build, but commit an already-released drag now.
+            if (!drag.Released)
             {
-                const i32 from = (i32)res.Reorder.SourceKey - 1;
-                const i32 anchor = (i32)res.Reorder.AnchorKey - 1;
-                const i32 insertion = anchor + (res.Reorder.After ? 1 : 0);
-                const i32 to = insertion > from ? insertion - 1 : insertion;
-                if (from >= 0 && to >= 0 && (u32)from < params.ColumnCount && (u32)to < params.ColumnCount && from != to
-                    && isFrozen(from) == isFrozen(to))
-                {
-                    state->_FrameColumnsReordered = true;
-                    state->_FrameReorderFrom = from;
-                    state->_FrameReorderTo = to;
-                }
-                ReorderCore::Cancel(&state->ColumnDrag);
+                UI::RequestNextFrame(UI::FrameReason::Input);
+                return;
             }
-            if (!state->ColumnDrag.Active()) state->ColumnDragElemID = {};
         }
-
+        const auto move = ReorderCore::Update(&state->ColumnDrag, model, { .Pointer = (f32)drag.Position.X, .Released = drag.Released });
+        if (move.Valid)
+        {
+            const i32 insertion = (i32)move.AnchorKey - 1 + (move.After ? 1 : 0);
+            const i32 to = insertion > sourceCol ? insertion - 1 : insertion;
+            if (isFrozen(sourceCol) == isFrozen(to))
+            {
+                state->_FrameColumnsReordered = true;
+                state->_FrameReorderFrom = sourceCol;
+                state->_FrameReorderTo = to;
+            }
+            ReorderCore::Cancel(&state->ColumnDrag);
+        }
+        if (!state->ColumnDrag.Active()) state->ColumnDragElemID = {};
         if (state->ColumnDrag.Arranged())
         {
             state->_FrameColumnShift = SArena_PushArray<f32>(frameArena, params.ColumnCount);
-            ReorderCore::Displacements(state->ColumnDrag, state->_FrameReorderModel, state->_FrameColumnShift);
+            ReorderCore::Displacements(state->ColumnDrag, model, state->_FrameColumnShift);
         }
     }
 
@@ -612,7 +599,10 @@ namespace UI::GridCore
         if (params.ColumnCount > 0) ResolveColumnWidths(state, frameParams, availableWidth, cellPadH);
         else state->ContentWidth = 0.0f;
         ResolveFrozenColumns(state, frameParams);
-        UpdateColumnReorder(state, frameArena, frameParams);
+        state->_FrameColumnShift = nullptr;
+        state->_FrameColumnsReordered = false;
+        state->_FrameReorderFrom = state->_FrameReorderTo = -1;
+        if (state->ColumnDrag.Active()) UpdateColumnReorder(state, (i32)state->ColumnDrag.SourceIndex, state->ColumnDragElemID);
 
         state->_FrameMaxContentWidth = params.ColumnCount > 0 ? SArena_PushArray<f32>(frameArena, params.ColumnCount) : nullptr;
         state->_FrameResizeHandles = params.ColumnCount > 0 ? SArena_PushArray<ElementID>(frameArena, params.ColumnCount) : nullptr;
@@ -634,7 +624,6 @@ namespace UI::GridCore
         state->_FrameMaxContentWidth = nullptr;
         state->_FrameResizeHandles = nullptr;
         state->_FrameColumnShift = nullptr;
-        state->_FrameReorderModel = {};
         state->_FrameColumnCount = 0;
         state->_FrameFixedColumns = false;
         state->_FrameFrozenCount = 0;
@@ -943,23 +932,17 @@ namespace UI::GridCore
             cellDefaults.Style.Cursor = Cursor::Hand;
         }
         const bool reorderable = params.AllowColumnReorder && col < params.ColumnCount && !params.Columns[col].Hidden;
-        if (reorderable)
-        {
-            cellDefaults.Behavior.Draggable = true;
-            cellDefaults.Behavior.TouchAction = TouchAction::None;
-        }
+        if (reorderable) cellDefaults.Behavior.TouchAction = TouchAction::None;
 
         ElementOptions merged = MergeElementOptions(options, cellDefaults);
+        if (reorderable && options.Behavior.Draggable.Or(true)) merged.Draggable(DragMode::Threshold);
         ApplyCellColumnLayout(merged, state, (i32)col, state->_FrameHeaderBackground);
         const bool isDragged = state->ColumnDrag.Active() && state->ColumnDrag.SourceKey == (u64)col + 1;
         if (isDragged) merged.Style.Layer = Layer::Drag;
 
         Element& cell = MakeElement<CellResult>(KeyedID(S("__col_hdr"), col), merged);
         cell.DataAs<CellResult>() = { (i32)col, col < params.ColumnCount ? params.Columns[col].ColumnKey : 0, true };
-        if (state->_FrameColumnShift && col < params.ColumnCount)
-        {
-            cell.VisualTransform.TranslateX = state->_FrameColumnShift[col];
-        }
+        if (state->_FrameColumnShift && col < params.ColumnCount) cell.VisualTransform.TranslateX = state->_FrameColumnShift[col];
         BeginParent(&cell);
 
         state->_FrameHeaderColumn = (i32)col;
@@ -977,17 +960,8 @@ namespace UI::GridCore
         ElementResult cellResult = ResultFromElement(cell);
 
         auto& params = state->_FrameParams;
-        if (params.AllowColumnReorder && col >= 0 && col < (i32)params.ColumnCount && !params.Columns[col].Hidden && state->ResizeDragCol < 0
-            && cellResult.DragStarted())
-        {
-            const DragState drag = GetDragState(cell->ID);
-            if (!drag.Cancelled && ReorderCore::Begin(&state->ColumnDrag, state->_FrameReorderModel, (u64)col + 1, (f32)drag.PressPosition.X))
-            {
-                state->ColumnDragElemID = cell->ID;
-            }
-        }
-        if (col >= 0 && col < (i32)params.ColumnCount && !params.Columns[col].Hidden && params.Columns[col].Sortable
-            && !state->ColumnDrag.Active() && !cellResult.DragEnded() && cellResult.Activated())
+        if (params.AllowColumnReorder && cellResult.DragStarted()) UpdateColumnReorder(state, col, cell->ID);
+        if (col >= 0 && col < (i32)params.ColumnCount && !params.Columns[col].Hidden && params.Columns[col].Sortable && cellResult.Activated())
         {
             state->_FrameSortChanged = true;
             state->_FrameSortClickedColumn = col;
