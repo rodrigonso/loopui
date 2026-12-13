@@ -11339,6 +11339,73 @@ namespace
         Close(app);
     }
 
+    struct LargePickerApp
+    {
+        static inline UI::MultiSelect::State* Multi;
+        static inline UI::TreeSelect::State* Tree;
+        static inline UI::TreeSelect::Node Nodes[70];
+        static inline u64 Labels;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Multi = UI::MultiSelect::MakeState();
+            Tree = UI::TreeSelect::MakeState();
+            // Child before parent, with the only match more than 64 ancestors from the root.
+            for (u64 id = 1; id <= 70; ++id) Nodes[70 - id] = { id, id - 1, id < 70 };
+            UI::TreeSelect::ExpandAll(Tree);
+        }
+
+        static void Shutdown()
+        {
+            UI::MultiSelect::ReleaseState(Multi);
+            UI::TreeSelect::ReleaseState(Tree);
+        }
+
+        static SString LabelAt(i64 i, void*)
+        {
+            ++Labels;
+            return i == 0 ? SString_Literal(UI::GetArena(), S("Leaf")) : SString_Literal(UI::GetArena(), S("Entry"));
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            Labels = 0;
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()));
+            MultiSelect::Build(S("multi"), Multi, { .ItemCount = 10000, .PopupMaxRows = 5, .LabelAt = LabelAt }, MultiSelect::Options{}.Searchable());
+            TreeSelect::Build(S("tree"), Tree, { .Nodes = Nodes, .NodeCount = 70, .PopupMaxRows = 5, .LabelAt = LabelAt }, TreeSelect::Options{}.Searchable());
+            EndContainer();
+        }
+    };
+
+    void PickerVisibleRows()
+    {
+        Session* app = OpenFor<LargePickerApp>();
+        auto* engine = app->Engine;
+        auto checkRange = [&](const SChar* query, bool scrolled) {
+            const u64 first = QueryNumber(engine, query, { S("data"), S("firstVisibleRow") });
+            const u64 last = QueryNumber(engine, query, { S("data"), S("lastVisibleRow") });
+            CHECK((scrolled ? first > 0 : first == 0) && first < last && last < 70);
+            CHECK(LargePickerApp::Labels == last - first);
+        };
+        DO(engine, "wait");
+        DO(engine, "click multi --wait");
+        checkRange(S("query __ms_list --fields data"), false);
+        DO(engine, "scroll __ms_list --by 0,500 --wait");
+        checkRange(S("query __ms_list --fields data"), true);
+        DO(engine, "key Escape --wait");
+        DO(engine, "click tree --wait");
+        checkRange(S("query __ts_tree --fields data"), false);
+        DO(engine, "type __ts_search Leaf --wait");
+        DO(engine, "assert __ts_tree.count == 70");
+        DO(engine, "type __ts_search Missing --wait");
+        DO(engine, "assert __ts_empty");
+        UI::TreeSelect::ClearSearch(LargePickerApp::Tree);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __ts_tree.count == 70");
+        Close(app);
+    }
+
     struct MultiAndTreeSelectApp
     {
         static constexpr const SChar* c_fruits[5] = { S("Apple"), S("Apricot"), S("Banana"), S("Cherry"), S("Date") };
@@ -12352,6 +12419,7 @@ namespace
         { "MidFrameStateRelease", MidFrameStateRelease },
         { "FormFieldAndFileDropZone", FormFieldAndFileDropZone },
         { "PaginationAndStepper", PaginationAndStepper },
+        { "PickerVisibleRows", PickerVisibleRows },
         { "MultiSelectAndTreeSelect", MultiSelectAndTreeSelect },
         { "CommandPaletteFilterHeightStable", CommandPaletteFilterHeightStable },
         { "PopupFocusRingsSuppressedByDefault", PopupFocusRingsSuppressedByDefault },

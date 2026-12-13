@@ -74,12 +74,10 @@ namespace UI::ComboBox
 
     namespace
     {
-        u64 RowKey(i64 index) { return index >= 0 ? (u64)index + 1 : ListView::InvalidRowKey; }
-
         void CommitSelection(State* state, Result& result)
         {
             i64 cursor = ListView::CursorIndex(state->List);
-            if (cursor < 0 && state->Frame.Rows.Indices) cursor = 0;
+            if (cursor < 0 && state->Frame.SearchSubmitted) cursor = 0;
             const i64 realIndex = ItemIndex(state, cursor);
             if (realIndex >= 0)
             {
@@ -102,9 +100,7 @@ namespace UI::ComboBox
 
     void Open(State* state)
     {
-        if (!state || Overlay::IsShowing(&state->Core)) return;
-        Overlay::Open(&state->Core);
-        ListView::SetCursorKey(state->List, RowKey(max(state->SelectedIndex, 0LL)));
+        if (state) PickerCore::OpenList(&state->Core, state->List, state->SelectedIndex);
     }
 
     void Close(State* state)
@@ -175,16 +171,7 @@ namespace UI::ComboBox
         }
         else
         {
-            if (PickerCore::TakeToggle(trigger, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
-
-            if (!Overlay::IsShowing(&state->Core) && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
-            {
-                Open(state);
-                i64 startCursor = state->SelectedIndex >= 0
-                                      ? state->SelectedIndex
-                                      : (trigger.Navigate.DeltaY > 0 ? 0 : (params.ItemCount > 0 ? params.ItemCount - 1 : 0));
-                ListView::SetCursorKey(state->List, RowKey(startCursor));
-            }
+            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, disabled, params.ItemCount, state->SelectedIndex);
         }
 
         triggerElement.DataAs<Result>() = { state->SelectedIndex, params.ItemCount, IsOpen(state), state->Frame.SelectedLabel,
@@ -223,7 +210,6 @@ namespace UI::ComboBox
 
         const bool suppressFocusRing = options.Behavior.SuppressKeyboardFocusRing.Or(true);
         PickerCore::SearchResult search = {};
-        bool revealCursor = Overlay::IsFreshOpen(&state->Core);
         if (searchable)
         {
             search = state->Search.Build(S("__cb_search"), state->Core, state->Frame.Size, options._SearchPlaceholder, suppressFocusRing);
@@ -235,34 +221,12 @@ namespace UI::ComboBox
                 PickerCore::NoMatches(S("__cb_empty"), false);
                 return flyout;
             }
-            if (search.Changed)
-            {
-                ListView::SetCursorKey(state->List, RowKey(0));
-                revealCursor = true;
-            }
             state->Frame.SearchSubmitted = search.Submitted;
         }
 
-        ListView::Begin(S("__cb_list"), state->List,
-            ListView::Params{ .Rows = { .Count = state->Frame.Rows.Count, .UniformRowHeight = state->Frame.RowHeight },
-                .InitialNavigation = search.Navigate,
-                .LabelAt = searchable ? nullptr : params.LabelAt,
-                .LabelContext = searchable ? nullptr : params.LabelContext,
-                .RevealCursor = revealCursor },
-            ListView::Options{}
-                .Width(SizeFill())
-                .Height(SizeFill())
-                .FlexGrow(1)
-                .Border(Border(0))
-                .BackgroundColor(Color{})
-                .BorderRadius(BorderRadius(0))
-                .SuppressKeyboardFocusRing(suppressFocusRing)
-                .Size(state->Frame.Size));
-
-        if (!searchable && Overlay::IsFreshOpen(&state->Core))
-        {
-            SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
-        }
+        PickerCore::BeginList(S("__cb_list"), state->List, state->Core, search,
+            { state->Frame.Rows.Count, state->Frame.RowHeight, state->Frame.Size,
+                params.LabelAt, params.LabelContext, searchable, suppressFocusRing });
 
         state->Frame.ListViewStarted = true;
         state->Frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);

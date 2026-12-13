@@ -118,11 +118,55 @@ namespace UI::PickerCore
 
     ListRows FilterRows(i64 count, ListView::LabelFn labelAt, void* context, SString query)
     {
-        i64* indices = count > 0 ? SArena_PushArray<i64>(GetArena(), (u64)count) : nullptr;
+        if (count <= 0) return {};
+        if (SString_IsEmpty(query)) return { count };
+        i64* indices = SArena_PushArrayRaw<i64>(GetArena(), (u64)count);
         i64 matches = 0;
         for (i64 i = 0; i < count; ++i)
             if (SString_ContainsIgnoreCaseAscii(labelAt(i, context), query)) indices[matches++] = i;
         return { matches, indices };
+    }
+
+    void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected)
+    {
+        if (Overlay::IsShowing(core)) return;
+        Overlay::Open(core);
+        ListView::SetCursorKey(list, selected >= 0 ? (u64)selected + 1 : 1);
+    }
+
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected)
+    {
+        const Toggle toggle = TakeToggle(trigger, core, disabled);
+        if (toggle == Toggle::Opened) OpenList(core, list, selected);
+        else if (toggle == Toggle::None && !disabled && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
+        {
+            // Without a selection, opening with Up starts at the end instead of the first row.
+            if (selected < 0 && trigger.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
+            OpenList(core, list, selected);
+        }
+    }
+
+    void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
+    {
+        const bool opening = Overlay::IsFreshOpen(&core);
+        if (search.Changed) ListView::SetCursorKey(list, 1);
+        // The search field owns typing even when the query is empty. Otherwise use list type-ahead.
+        ListView::Begin(id, list,
+            ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
+                .InitialNavigation = search.Navigate,
+                .LabelAt = setup.Searchable ? nullptr : setup.LabelAt,
+                .LabelContext = setup.Searchable ? nullptr : setup.LabelContext,
+                .RevealCursor = opening || search.Changed },
+            ListView::Options{}
+                .Width(SizeFill())
+                .Height(SizeFill())
+                .FlexGrow(1)
+                .Border(Border(0))
+                .BackgroundColor(Color{})
+                .BorderRadius(BorderRadius(0))
+                .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
+                .Size(setup.Size));
+        if (!setup.Searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
     }
 
     void NoMatches(const SChar* id, bool grow)

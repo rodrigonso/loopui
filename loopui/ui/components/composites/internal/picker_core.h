@@ -66,6 +66,20 @@ namespace UI::PickerCore
         i64 ItemIndex(i64 row) const { return row < 0 || row >= Count ? -1 : (Indices ? Indices[row] : row); }
     };
     ListRows FilterRows(i64 count, ListView::LabelFn labelAt, void* context, SString query);
+
+    struct ListSetup
+    {
+        i64 Count;
+        f32 RowHeight;
+        ComponentSize Size;
+        ListView::LabelFn LabelAt;
+        void* LabelContext;
+        bool Searchable;
+        bool SuppressFocusRing = true;
+    };
+    void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected = -1);
+    void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
     void NoMatches(const SChar* id, bool grow);
 
     enum class Toggle : u8

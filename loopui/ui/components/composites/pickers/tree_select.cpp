@@ -1,11 +1,11 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/pickers/tree_select.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
+#include "loopui/ui/components/composites/collections/tree_view_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text.h"
 
 namespace UI::TreeSelect
 {
@@ -30,21 +30,11 @@ namespace UI::TreeSelect
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TreeSelect::State");
 
-        i64 FindNodeIndex(const Params& params, u64 nodeID)
-        {
-            if (nodeID == 0 || !params.Nodes) return -1;
-            for (i64 i = 0; i < params.NodeCount; ++i)
-            {
-                if (params.Nodes[i].ID == nodeID) return i;
-            }
-            return -1;
-        }
-
         SString ResolveTriggerLabel(const Params& params, u64 selectedID, bool showPath)
         {
             if (selectedID == 0 || !params.LabelAt || !params.Nodes || params.NodeCount <= 0) return {};
 
-            const i64 idx = FindNodeIndex(params, selectedID);
+            const i64 idx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, selectedID);
             if (idx < 0) return {};
             if (!showPath) return CopyFrameString(params.LabelAt(idx, params.LabelContext));
 
@@ -57,7 +47,7 @@ namespace UI::TreeSelect
                 chain[depth++] = cur;
                 const u64 parentID = params.Nodes[cur].ParentID;
                 if (parentID == 0) break;
-                const i64 parentIdx = FindNodeIndex(params, parentID);
+                const i64 parentIdx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, parentID);
                 if (parentIdx == cur) break;
                 cur = parentIdx;
             }
@@ -91,43 +81,49 @@ namespace UI::TreeSelect
             FilteredTree out = {};
             if (!params.Nodes || params.NodeCount <= 0 || !params.LabelAt) return out;
 
-            u8* keep = SArena_PushArray<u8>(GetArena(), (u64)params.NodeCount);
+            const SArenaTemp scratch = SArena_BeginScratch(GetArena());
+            u8* keep = nullptr;
+            // A few scans cost less than indexing the whole tree. Bound them by parent lookups,
+            // not matches: even a single match can have a long ancestor chain.
+            TreeView::TreeIndex index = {};
+            i64 lookups = 0;
+            auto parentIndex = [&](u64 id) -> i64 {
+                if (!id) return -1;
+                if (++lookups <= 4) return TreeView::FindNodeIndex(params.Nodes, params.NodeCount, id);
+                if (!index.Slots) index = TreeView::BuildTreeIndex(scratch.Arena, params.Nodes, params.NodeCount);
+                return index.Find(id);
+            };
+
+            i64 count = 0;
+            i64 first = params.NodeCount;
+            i64 last = -1;
             for (i64 i = 0; i < params.NodeCount; ++i)
             {
                 if (!SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query)) continue;
-                keep[i] = 1;
-                u64 parentID = params.Nodes[i].ParentID;
-                u32 hops = 0;
-                while (parentID != 0 && hops < 64)
+                if (!keep) keep = SArena_PushArray<u8>(scratch.Arena, (u64)params.NodeCount);
+                // Each ancestor is marked once, even for shared paths or malformed cycles.
+                for (i64 node = i; node >= 0 && !keep[node]; node = parentIndex(params.Nodes[node].ParentID))
                 {
-                    const i64 parentIdx = FindNodeIndex(params, parentID);
-                    if (parentIdx < 0 || keep[parentIdx]) break;
-                    keep[parentIdx] = 1;
-                    parentID = params.Nodes[parentIdx].ParentID;
-                    ++hops;
+                    keep[node] = 1;
+                    first = min(first, node);
+                    last = max(last, node);
+                    ++count;
                 }
             }
-
-            i64 count = 0;
-            for (i64 i = 0; i < params.NodeCount; ++i)
+            if (count > 0)
             {
-                if (keep[i]) ++count;
+                Node* nodes = SArena_PushArrayRaw<Node>(GetArena(), (u64)count);
+                i64* orig = SArena_PushArrayRaw<i64>(GetArena(), (u64)count);
+                i64 pos = 0;
+                for (i64 i = first; i <= last; ++i)
+                {
+                    if (!keep[i]) continue;
+                    nodes[pos] = params.Nodes[i];
+                    orig[pos++] = i;
+                }
+                out = { nodes, orig, count };
             }
-            if (count == 0) return out;
-
-            Node* nodes = SArena_PushArrayRaw<Node>(GetArena(), (u64)count);
-            i64* orig = SArena_PushArrayRaw<i64>(GetArena(), (u64)count);
-            i64 pos = 0;
-            for (i64 i = 0; i < params.NodeCount; ++i)
-            {
-                if (!keep[i]) continue;
-                nodes[pos] = params.Nodes[i];
-                orig[pos] = i;
-                ++pos;
-            }
-            out.Nodes = nodes;
-            out.OriginalIndices = orig;
-            out.Count = count;
+            SArena_EndScratch(scratch);
             return out;
         }
 
@@ -325,7 +321,7 @@ namespace UI::TreeSelect
                 bool activatedHasChildren = false;
                 bool activatedIsExpanded = false;
 
-                for (i64 row = firstRow; row <= lastRow; ++row)
+                for (i64 row = firstRow; row < lastRow; ++row)
                 {
                     const TreeView::RowInfo info = TreeView::Row(state->Tree, row);
                     if (info.NodeID == 0) break;
@@ -334,14 +330,7 @@ namespace UI::TreeSelect
                     const SString label = params.LabelAt ? CopyFrameString(params.LabelAt(origIdx, params.LabelContext)) : SString{};
 
                     TreeView::BeginRow(state->Tree);
-                    Text(S("__label"), label,
-                        TextOptions{}
-                            .Width(SizeFill())
-                            .FlexGrow(1)
-                            .FontSize(fontSize)
-                            .FontColor(Theme::GetColor(Theme::ColorToken::Text))
-                            .TextOverflow(Renderer::TextOverflow::Ellipsis)
-                            .TextWrap(TextWrap::NoWrap));
+                    PickerCore::Label(label, fontSize, Theme::GetColor(Theme::ColorToken::Text));
                     const ElementResult rowRes = TreeView::EndRow(state->Tree);
                     if (rowRes.Activated() && activatedNodeID == 0)
                     {
@@ -372,7 +361,7 @@ namespace UI::TreeSelect
                         const u64 cursorID = TreeView::CursorNodeID(state->Tree);
                         if (cursorID != 0)
                         {
-                            const i64 cIdx = FindNodeIndex(params, cursorID);
+                            const i64 cIdx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, cursorID);
                             const bool isParent = cIdx >= 0 && params.Nodes[cIdx].HasChildren != 0;
                             if (!options._SelectParents && isParent)
                             {

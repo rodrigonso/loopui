@@ -10,7 +10,6 @@
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
-#include "loopui/ui/components/primitives/text.h"
 
 namespace UI::MultiSelect
 {
@@ -27,8 +26,6 @@ namespace UI::MultiSelect
     {
         constexpr f32 c_defaultWidthEm = 16.0f;
         constexpr u16 c_maxChipWidthDesign = 140;
-
-        u64 RowKey(i64 index) { return index >= 0 ? (u64)index + 1 : ListView::InvalidRowKey; }
 
         void DestroyState(State* state)
         {
@@ -173,9 +170,7 @@ namespace UI::MultiSelect
 
     void Open(State* state)
     {
-        if (!state || Overlay::IsShowing(&state->Core)) return;
-        Overlay::Open(&state->Core);
-        ListView::SetCursorKey(state->List, RowKey(0));
+        if (state) PickerCore::OpenList(&state->Core, state->List);
     }
 
     void Close(State* state)
@@ -299,14 +294,7 @@ namespace UI::MultiSelect
         }
         else
         {
-            if (PickerCore::TakeToggle(triggerResult, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
-
-            if (!Overlay::IsShowing(&state->Core) && !disabled && triggerResult.Navigate.Valid && triggerResult.Navigate.DeltaY != 0)
-            {
-                Open(state);
-                const i64 startCursor = triggerResult.Navigate.DeltaY > 0 ? 0 : (params.ItemCount > 0 ? params.ItemCount - 1 : 0);
-                ListView::SetCursorKey(state->List, RowKey(startCursor));
-            }
+            PickerCore::HandleListTrigger(triggerResult, &state->Core, state->List, disabled, params.ItemCount);
         }
 
         const bool searchable = options._Searchable && params.LabelAt != nullptr;
@@ -321,17 +309,11 @@ namespace UI::MultiSelect
         if (Overlay::AcceptsContent(&state->Core))
         {
             PickerCore::ListRows rows = { params.ItemCount };
-            bool revealCursor = Overlay::IsFreshOpen(&state->Core);
             if (searchable)
             {
                 search = state->Search.Build(S("__ms_search"), state->Core, size, options._SearchPlaceholder);
                 rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, search.Query);
                 if (search.Cancelled) Close(state);
-                if (search.Changed && rows.Count > 0)
-                {
-                    ListView::SetCursorKey(state->List, RowKey(0));
-                    revealCursor = true;
-                }
             }
 
             if (showActions)
@@ -375,32 +357,14 @@ namespace UI::MultiSelect
             }
             else
             {
-                ListView::Begin(S("__ms_list"), state->List,
-                    ListView::Params{ .Rows = { .Count = rows.Count, .UniformRowHeight = rowHeight },
-                        .InitialNavigation = search.Navigate,
-                        .LabelAt = searchable ? nullptr : params.LabelAt,
-                        .LabelContext = searchable ? nullptr : params.LabelContext,
-                        .RevealCursor = revealCursor },
-                    ListView::Options{}
-                        .Width(SizeFill())
-                        .Height(SizeFill())
-                        .FlexGrow(1)
-                        .Border(Border(0))
-                        .BackgroundColor(Color{})
-                        .BorderRadius(BorderRadius(0))
-                        .SuppressKeyboardFocusRing()
-                        .Size(size));
-
-                if (!searchable && Overlay::IsFreshOpen(&state->Core))
-                {
-                    SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
-                }
+                PickerCore::BeginList(S("__ms_list"), state->List, state->Core, search,
+                    { rows.Count, rowHeight, size, params.LabelAt, params.LabelContext, searchable });
 
                 const i64 firstRow = ListView::FirstVisibleRow(state->List);
                 const i64 lastRow = ListView::LastVisibleRow(state->List);
                 i64 clickedRealIndex = -1;
 
-                for (i64 row = firstRow; row <= lastRow && row < rows.Count; ++row)
+                for (i64 row = firstRow; row < lastRow; ++row)
                 {
                     const i64 realIndex = rows.ItemIndex(row);
                     const bool checked = IsSelected(state, realIndex);
@@ -409,14 +373,7 @@ namespace UI::MultiSelect
 
                     ListView::BeginRow(state->List, ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center));
                     EmitCheckIndicator(checked, size, fontSize);
-                    Text(S("__label"), label,
-                        TextOptions{}
-                            .Width(SizeFill())
-                            .FlexGrow(1)
-                            .FontSize(fontSize)
-                            .FontColor(Theme::GetColor(Theme::ColorToken::Text))
-                            .TextOverflow(Renderer::TextOverflow::Ellipsis)
-                            .TextWrap(TextWrap::NoWrap));
+                    PickerCore::Label(label, fontSize, Theme::GetColor(Theme::ColorToken::Text));
                     const ElementResult rowRes = ListView::EndRow(state->List);
                     if (rowRes.Activated() && clickedRealIndex < 0) clickedRealIndex = realIndex;
                 }

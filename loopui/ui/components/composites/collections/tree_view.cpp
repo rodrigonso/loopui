@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
+#include "loopui/ui/components/composites/collections/tree_view_internal.h"
 #include "loopui/ui/components/internal/id_table.h"
 #include "loopui/ui/components/internal/type_ahead.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
@@ -66,58 +67,24 @@ namespace UI::TreeView
 
         struct TreeAdjacency
         {
-            struct Slot
-            {
-                u64 ID;
-                i32 Index;
-            };
-
-            Slot* Table = nullptr;
-            u32 TableMask = 0;
+            TreeIndex Index;
             i32* FirstChild = nullptr;
             i32* NextSibling = nullptr;
             i32 FirstRoot = -1;
-
-            Slot* Probe(u64 id) const
-            {
-                u32 slot = UI::Internal::IdTableHome(id, TableMask);
-                while (Table[slot].ID != 0 && Table[slot].ID != id) slot = (slot + 1) & TableMask;
-                return &Table[slot];
-            }
-
-            i32 FindIndex(u64 id) const
-            {
-                if (id == 0 || !Table) return -1;
-                const Slot* slot = Probe(id);
-                return slot->ID == id ? slot->Index : -1;
-            }
         };
 
         TreeAdjacency BuildTreeAdjacency(SArena* scratch, const Node* nodes, i64 nodeCount)
         {
             TreeAdjacency adj = {};
             if (!nodes || nodeCount <= 0) return adj;
-            S_FAIL_IF(nodeCount > (1 << 30), S("UI::TreeView: node count exceeds maximum supported size"));
+            adj.Index = BuildTreeIndex(scratch, nodes, nodeCount);
             const i32 count = (i32)nodeCount;
-
-            u32 capacity = 16;
-            while ((u64)capacity < (u64)count * 2) capacity <<= 1;
-            adj.TableMask = capacity - 1;
-            adj.Table = SArena_PushArray<TreeAdjacency::Slot>(scratch, capacity);
             adj.FirstChild = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
             adj.NextSibling = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
             i32* lastChild = SArena_PushArrayRaw<i32>(scratch, (size_t)count);
             memset(adj.FirstChild, 0xFF, sizeof(i32) * (size_t)count);
             memset(adj.NextSibling, 0xFF, sizeof(i32) * (size_t)count);
             memset(lastChild, 0xFF, sizeof(i32) * (size_t)count);
-
-            for (i32 i = 0; i < count; ++i)
-            {
-                const u64 id = nodes[i].ID;
-                if (id == 0) continue;
-                TreeAdjacency::Slot* slot = adj.Probe(id);
-                if (slot->ID == 0) *slot = { id, i };
-            }
 
             i32 lastRoot = -1;
             for (i32 i = 0; i < count; ++i)
@@ -129,7 +96,7 @@ namespace UI::TreeView
                     lastRoot = i;
                     continue;
                 }
-                const i32 parentIdx = adj.FindIndex(parentID);
+                const i32 parentIdx = adj.Index.Find(parentID);
                 if (parentIdx < 0 || parentIdx == i) continue;
                 (lastChild[parentIdx] < 0 ? adj.FirstChild[parentIdx] : adj.NextSibling[lastChild[parentIdx]]) = i;
                 lastChild[parentIdx] = i;
@@ -182,7 +149,7 @@ namespace UI::TreeView
                     stack[stackDepth++] = idx;
                 }
             };
-            for (i64 r = 0; r < rootCount; ++r) push(adj.FindIndex(rootIDs[r]));
+            for (i64 r = 0; r < rootCount; ++r) push(adj.Index.Find(rootIDs[r]));
             while (stackDepth > 0)
             {
                 const i32 idx = stack[--stackDepth];
@@ -487,27 +454,18 @@ namespace UI::TreeView
 
     namespace
     {
-        i64 FindNodeIndexForID(const Params& params, u64 nodeID)
-        {
-            for (i64 i = 0; i < params.NodeCount; ++i)
-            {
-                if (params.Nodes[i].ID == nodeID) return i;
-            }
-            return -1;
-        }
-
         template <typename Fn>
         bool WalkAncestors(const Params& params, u64 nodeID, Fn&& visit)
         {
             if (!params.Nodes || params.NodeCount <= 0 || nodeID == 0) return false;
-            i64 index = FindNodeIndexForID(params, nodeID);
+            i64 index = FindNodeIndex(params.Nodes, params.NodeCount, nodeID);
             if (index < 0) return false;
             for (i64 hops = 0; hops < params.NodeCount; ++hops)
             {
                 const u64 parentID = params.Nodes[index].ParentID;
                 if (parentID == 0 || parentID == nodeID) break;
                 if (!visit(parentID)) break;
-                index = FindNodeIndexForID(params, parentID);
+                index = FindNodeIndex(params.Nodes, params.NodeCount, parentID);
                 if (index < 0 || params.Nodes[index].ParentID == parentID) break;
             }
             return true;
