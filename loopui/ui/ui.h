@@ -139,6 +139,7 @@ namespace UI
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
         u32 CaptureTab : 1 = false;
+        u32 OrderedEditing : 1 = false;
         u32 TouchActionNone : 1 = false;
 
         inline bool HasArrowNav(UI::ArrowNav axis) const { return (ArrowNav & (u32)axis) != 0; }
@@ -329,6 +330,8 @@ namespace UI
 
     struct KeyboardInput
     {
+        // Frame-owned continuation for editors. Other controls take one operation per frame.
+        KeyboardInput* Next = nullptr;
         Input::NavigateInfo Navigate = {};
         Input::EditInfo Edit = {};
         SString Text = {};

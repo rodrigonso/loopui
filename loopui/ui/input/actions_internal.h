@@ -24,6 +24,7 @@ namespace UI::Input::Internal
     {
         NavigateInfo Navigate = {};
         EditInfo Edit = {};
+        bool IsEditing() const { return Navigate.Valid || Edit.Valid; }
     };
     Command GetCommand(ActionHandle handle);
     void RegisterBuiltins();

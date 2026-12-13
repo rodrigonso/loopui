@@ -834,75 +834,75 @@ namespace UI
         {
             const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
             const bool captureTab = keyboardActive && element->Behavior.CaptureTab;
-            u32 textCapacity = 0;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-                if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0) textCapacity += evt->CodePoint >= 0x10000 ? 2 : 1;
-
-            SString textRun = textCapacity > 0 ? SString_MakeEmpty(GetArena(), textCapacity + 1) : SString{};
-            // An element takes one keyboard operation a frame (a run of typed text counts as one);
-            // later events are held back in order for the next frame so fast bursts never reorder.
-            bool tookOperation = false, tookText = false, deferring = false;
+            const bool ordered = keyboardActive && element->Behavior.OrderedEditing;
+            KeyboardInput* tail = nullptr;
+            bool deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (keyboardActive && !evt->Action && evt->IsTextKey())
+                const auto action = evt->Action;
+                if (keyboardActive && ((!action && evt->IsTextKey()) || (activates && action == Input::Builtins::Activate)))
                 {
-                    if (deferring) Internal::DeferEvent(evt);
-                    else ConsumeEvent(evt);
-                    continue;
-                }
-                if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0)
-                {
-                    if (deferring || (tookOperation && !tookText)) { deferring = true; Internal::DeferEvent(evt); continue; }
-                    SChar units[2];
-                    const u32 unitCount = SChar_EncodeUtf16(evt->CodePoint, units);
-                    SStringInternal::AppendCounted(textRun, units, unitCount);
-                    tookOperation = tookText = true;
+                    if (deferring) { Internal::DeferEvent(evt); continue; }
+                    if (action && evt->KeyPhase == ::Input::KeyPhase::Press) out.SpacePressed = true;
                     ConsumeEvent(evt);
                     continue;
                 }
-                if (!evt->Action) continue;
-
-                if (keyboardActive && activates && evt->Action == Input::Builtins::Activate)
-                {
-                    if (deferring) Internal::DeferEvent(evt);
-                    else
-                    {
-                        if (evt->KeyPhase == ::Input::KeyPhase::Press) out.SpacePressed = true;
-                        ConsumeEvent(evt);
-                    }
-                    continue;
-                }
-                if (captureTab && (evt->Action == Input::Builtins::FocusNext || evt->Action == Input::Builtins::FocusPrevious))
-                {
-                    if (deferring || tookOperation) { deferring = true; Internal::DeferEvent(evt); continue; }
-                    tookOperation = true;
-                    out.TabDirection = evt->Action == Input::Builtins::FocusNext ? 1 : -1;
-                    ConsumeEvent(evt);
-                    continue;
-                }
-                const auto command = Input::Internal::GetCommand(evt->Action);
-                const bool navigates = keyboardActive && command.Navigate.Valid;
-                const bool edits = command.Edit.Valid && (keyboardActive || (activates && keyboardFocus == KeyboardFocusState::Hot
+                const bool text = keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint;
+                if (!text && !action) continue;
+                const auto command = Input::Internal::GetCommand(action);
+                const bool navigate = keyboardActive && command.Navigate.Valid;
+                const bool edit = command.Edit.Valid && (keyboardActive || (activates && keyboardFocus == KeyboardFocusState::Hot
                     && command.Edit.Op == Input::EditOp::Delete));
-                const bool submits = keyboardActive && activates && evt->Action == Input::Builtins::Accept;
-                const bool cancels = evt->Action == Input::Builtins::Cancel;
-                if (!navigates && !edits && !submits && !cancels) continue;
+                const bool submit = keyboardActive && activates && action == Input::Builtins::Accept;
+                const bool cancel = action == Input::Builtins::Cancel;
+                const bool tab = captureTab && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
+                if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
-                if (deferring || tookOperation) { deferring = true; Internal::DeferEvent(evt); continue; }
-                tookOperation = true;
-
-                if (navigates)
+                // Keep submit, cancellation and focus changes isolated: the next operation may
+                // belong to a different control. A run of typed scalars is one undo operation.
+                const bool append = text && tail && tail->Text.Data;
+                const bool boundary = submit || cancel || tab;
+                if (deferring || (tail && !append && (!ordered || boundary)))
                 {
-                    out.Navigate = command.Navigate;
-                    out.Navigate.KeepMark = (evt->Modifiers & ::Input::Modifier::Shift) != 0;
-                    out.Modifiers = evt->Modifiers;
+                    deferring = true;
+                    Internal::DeferEvent(evt);
+                    continue;
                 }
-                else if (edits) out.Edit = command.Edit;
-                else if (submits) { out.Submitted = true; out.Modifiers = evt->Modifiers; }
-                else out.Cancelled = true;
+                if (!tail) tail = &out;
+                else if (!append)
+                {
+                    tail->Next = SArena_Push<KeyboardInput>(GetArena());
+                    tail = tail->Next;
+                }
+                if (text)
+                {
+                    if (!append)
+                    {
+                        u32 capacity = 1;
+                        for (Event* e = evt; e; e = e->Next)
+                        {
+                            if (e->Action && Input::Internal::GetCommand(e->Action).IsEditing()) break;
+                            if (e->Kind == EventKind::Text) capacity += e->CodePoint >= 0x10000 ? 2 : 1;
+                        }
+                        tail->Text = SString_MakeEmpty(GetArena(), capacity);
+                    }
+                    SChar units[2];
+                    const u32 count = SChar_EncodeUtf16(evt->CodePoint, units);
+                    SStringInternal::AppendCounted(tail->Text, units, count);
+                }
+                else
+                {
+                    tail->Modifiers = evt->Modifiers;
+                    tail->Navigate = command.Navigate;
+                    tail->Navigate.KeepMark = navigate && (evt->Modifiers & ::Input::Modifier::Shift);
+                    tail->Edit = command.Edit;
+                    tail->Submitted = submit;
+                    tail->Cancelled = cancel;
+                    if (tab) tail->TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
+                    deferring = boundary;
+                }
                 ConsumeEvent(evt);
             }
-            out.Text = textRun;
         }
     }
 
@@ -1351,15 +1351,33 @@ namespace UI
 
         void ResolveKeyEvents()
         {
-            const bool textFocusActive = GetKeyboardFocus().State == KeyboardFocusState::Active;
+            const auto focus = GetKeyboardFocus();
+            const bool active = focus.State == KeyboardFocusState::Active;
+            const Element* target = active ? GetElement(focus.TargetID) : nullptr;
+            const bool editor = target && target->Behavior.OrderedEditing;
+            bool editing = false, defer = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Action) continue; // A deferred command has already been resolved.
-                if (Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
-                if (evt->Kind != EventKind::Key || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                const auto action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
-                if (action && textFocusActive && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
-                evt->Action = action;
+                if (evt->Kind != EventKind::Key && evt->Kind != EventKind::Text && evt->Kind != EventKind::InputReset) continue;
+                if (defer && evt->Kind != EventKind::InputReset) { DeferEvent(evt); continue; }
+                if (!evt->Action && Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
+                if (!evt->Action && evt->Kind == EventKind::Key && evt->KeyPhase != ::Input::KeyPhase::Release)
+                {
+                    const auto action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
+                    if (action && active && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
+                    evt->Action = action;
+                }
+                if (!editor) continue;
+                // Focus navigation runs before controls build. Don't let Tab or Escape redirect
+                // the preceding edit to the new target. Replay the boundary and its tail together.
+                const auto a = evt->Action;
+                if (evt->Kind == EventKind::Text || (a && Input::Internal::GetCommand(a).IsEditing())) editing = true;
+                if (a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious || a == Input::Builtins::Cancel
+                    || a == Input::Builtins::ReleaseKeyboardCapture || a == Input::Builtins::Accept)
+                {
+                    defer = true;
+                    if (editing) DeferEvent(evt);
+                }
             }
         }
 

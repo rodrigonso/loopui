@@ -3448,7 +3448,7 @@ namespace UI::TextCore
     {
         struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
 
-        bool ProcessKeyboard(State* state, const ElementResult& result, const LineContext& lines, SArena* scratch, bool insertLineBreak)
+        bool ProcessKeyboard(State* state, const KeyboardInput& result, const LineContext& lines, SArena* scratch, bool insertLineBreak)
         {
             S_FAIL_IF(!state);
             S_FAIL_IF(!scratch);
@@ -4290,7 +4290,18 @@ namespace UI::TextCore
             lines.Layout = view.Layout;
             lines.ViewportHeight = view.ViewportHeight;
             const bool insertLineBreak = result.Submitted && !SubmitSurfaces(GetConfig(edit), result.SubmitModifiers);
-            outcome.Changed = ProcessKeyboard(edit, result, lines, GetArena(), insertLineBreak);
+            const KeyboardInput first = TakeKeyboardInput(result.Box);
+            for (const KeyboardInput* op = &first; op; op = op->Next)
+            {
+                // Shaped caret stops and wrapped lines must describe the buffer *after* prior edits.
+                if (outcome.Changed && (op->Navigate.Valid || op->DeletePressed()))
+                {
+                    const auto& flow = edit->Flow;
+                    lines.Layout = edit->Configuration.Masked ? nullptr
+                        : ResolveLayout(edit, GetArena(), flow.WrapWidth, flow.Font, nullptr, 0, flow.LineHeightOverride);
+                }
+                outcome.Changed |= ProcessKeyboard(edit, *op, lines, GetArena(), insertLineBreak);
+            }
         }
 
         outcome.CaretMoved = outcome.Changed || GetCursor(edit) != previousCursor || GetMark(edit) != previousMark;

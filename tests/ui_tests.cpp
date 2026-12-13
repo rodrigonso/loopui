@@ -1225,37 +1225,54 @@ namespace
     {
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
         for (u32 i = 0; i < 3; i++) EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.caret == 0");
 
         DO(app->Engine, "key end --wait");
         EventQueue::PostText(queue, u'x');
         EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::PostText(queue, u'y');
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == abcy");
 
         for (u32 i = 0; i < 2; i++) EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
 
-        // Once the second edit is deferred, the entire tail must survive replay, even past 256 events.
+        // A burst beyond the old deferral limit is processed in one frame.
         EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         for (u32 i = 0; i < 300; ++i) EventQueue::PostKey(queue, Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
         EventQueue::PostText(queue, u'q');
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == q");
+        EventQueue::PostText(queue, 0x1f600);
+        EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, Input::Keys::Delete, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert name.value == qx");
+        DO(app->Engine, "key backspace --wait");
         CHECK(Input::IsTextKey(Input::Keys::Space, Input::Modifier::Shift));
         CHECK(!Input::IsTextKey(Input::Keys::Space, Input::Modifier::Control));
         CHECK(!Input::IsTextKey(Input::Key::FromCode(Input::KeyCode::NumpadEnter), 0));
         DO(app->Engine, "key numpad-7 --wait");
         DO(app->Engine, "key numpad-equals --wait");
         DO(app->Engine, "assert name.value == q7=");
+
+        // The global shortcut between two scalars must not shorten the editor's text run.
+        EventQueue::PostText(queue, u'a');
+        EventQueue::PostKey(queue, Input::Keys::Character(u'l'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+        EventQueue::PostText(queue, u'b');
+        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'c');
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert name.value == q7=ab");
+        DO(app->Engine, "assert copy.value == c");
         Close(app);
     }
 

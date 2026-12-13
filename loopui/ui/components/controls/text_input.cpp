@@ -315,6 +315,7 @@ namespace UI::TextInput
         co.Style.Cursor = Cursor::IBeam;
 
         Element& container = BeginContainer<Result>(id, co);
+        container.Behavior.OrderedEditing = true;
 
         const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, font);
         state->_Frame.Layout = layout;
