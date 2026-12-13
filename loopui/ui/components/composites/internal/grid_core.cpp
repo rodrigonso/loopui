@@ -992,6 +992,7 @@ namespace UI::GridCore
             state->_FrameSortChanged = true;
             state->_FrameSortClickedColumn = col;
             state->_FrameSortClickedDirection = NextSortDirection(col, params.SortColumnIndex, params.SortDirection);
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         if (cellResult.MouseClicked(::Input::PointerButton::Right))

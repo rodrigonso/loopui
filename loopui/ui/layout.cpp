@@ -325,8 +325,6 @@ namespace UI
             const u16 gap = element->Layout.Gap;
             const bool reverse = element->Layout.Reverse != 0;
             const JustifyContent justify = element->Layout.JustifyContent;
-            const bool distributed = justify == JustifyContent::SpaceBetween || justify == JustifyContent::SpaceAround
-                                     || justify == JustifyContent::SpaceEvenly;
 
             AxisSpacing crossDist = {};
             if (!element->Layout.Wrap)
@@ -402,7 +400,7 @@ namespace UI
                         child->Geometry.Origin = origin;
 
                         const u32 advance = childMain + (reverse ? autoBefore : autoAfter) + mainDist.Between
-                                            + ((!distributed && ci < line.ChildCount - 1) ? gap : 0);
+                                            + (ci < line.ChildCount - 1 ? gap : 0);
                         mainOffset = reverse ? (mainOffset - advance) : (mainOffset + advance);
                     });
 

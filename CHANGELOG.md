@@ -19,9 +19,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Added `UI::TextEditor::SetScroll`, `SetScrollY`, `SetScrollX`, `Options::HideScrollbar`, and
   extended `UI::TextEditor::ViewportInfo` (`ScrollY`, `ScrollX`, `ContentHeight`, `ViewportHeight`,
   `TotalVisualRows`) for programmatic and synchronized scrolling.
-- Added `loopui gallery` to launch the interactive component gallery directly from the `loopui` CLI,
-  and moved the component and packaging QA fixture into `tests/controls` (`Controls` /
-  `LoopUIControlsTests`).
+- Built the interactive `loopui gallery` showcase app (`LoopUIGallery` / `LoopUIGalleryTests`) with
+  an Overview landing page, live Theme Studio, quick appearance popover, dedicated Text & Typography
+  and searchable Icons pages, and one-component-per-page stories across all LoopUI controls, inputs,
+  pickers, layouts, feedback widgets, overlays, and collections, and moved the component and
+  packaging QA fixture into `tests/controls` (`Controls` / `LoopUIControlsTests`).
+- `UI::HotKeyBadge` now defaults to `ComponentSize::Small` when no explicit size is specified.
 - `loopui view` and `loopui gallery` now launch detached by default (pass `--foreground` to keep the
   window attached to the calling terminal), with separate per-command window icons (amber for
   `LoopUI View`, blue-purple for `LoopUI Gallery`) and distinct Windows taskbar grouping.
@@ -38,6 +41,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   estimates with a fast-attack / slow-decay EWMA, tracked target display-link ticks across
   back-to-back input bursts, and deduplicated companion pointer moves without waking before
   `scrollWheel:` / mouse button / magnify events.
+- Fixed flexbox `JustifyContent::SpaceBetween` / `SpaceAround` / `SpaceEvenly` combined with a non-zero
+  `Gap` leaving `(ChildCount - 1) * Gap` of unused trailing space instead of aligning the last child to
+  the trailing edge.
+- Fixed `UI::TreeView` expand/collapse (`SetExpanded`, chevron clicks, double-click, keyboard arrows)
+  and sortable `GridCore` column header clicks not requesting a follow-up frame when expansion or sort
+  state changed mid-frame.
 - Fixed `LoopUI View` 1:1 preview jumpiness during window resizing by deriving the canvas viewport
   from the current window size and measured chrome size instead of a one-frame-lagged rect.
 - Moved `LoopUI View` session discovery and metadata polling off the render thread onto the

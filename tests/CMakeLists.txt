@@ -1,6 +1,10 @@
 loopui_add_test(LoopUIUnitTests SOURCES unit_tests.cpp core_tests.cpp runtime_tests.cpp headless_tests.cpp http_tests.cpp)
 loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp options_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
+if(TARGET LoopUIGallery)
+    loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp)
+    target_link_libraries(LoopUIGalleryTests PRIVATE LoopUIGallery)
+endif()
 
 if(TARGET loopui_check)
     add_test(NAME LoopUICheckTests
@@ -85,6 +89,9 @@ endif()
 
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
 set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
+if(TARGET LoopUIGalleryTests)
+    list(APPEND _gpu_tests LoopUIGalleryTests)
+endif()
 if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     list(APPEND _gpu_tests LoopUIHotReloadTests)
 endif()

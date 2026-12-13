@@ -43,7 +43,11 @@ namespace UI::TreeView
         {
             const bool was = ExpandMapGet(map, id);
             IdTableSet(&map->Table, id, (u8)(ExpandStateOccupied | (expanded ? ExpandStateExpanded : 0)));
-            if (was != expanded) map->Revision++;
+            if (was != expanded)
+            {
+                map->Revision++;
+                UI::RequestNextFrame(UI::FrameReason::Input);
+            }
         }
 
         void ExpandMapSetAll(ExpandMap* map, bool expanded)
@@ -52,6 +56,7 @@ namespace UI::TreeView
             IdTableClear(&map->Table);
             map->DefaultExpanded = expanded;
             map->Revision++;
+            UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void ExpandMapRelease(ExpandMap* map)
