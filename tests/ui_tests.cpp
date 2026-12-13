@@ -1330,6 +1330,46 @@ namespace
         Close(app);
     }
 
+    struct DragApp
+    {
+        static inline UI::ElementResult Result = {};
+        static inline UI::DragState Drag = {};
+        static inline bool Disabled = false, Visible = true;
+
+        static void Build()
+        {
+            Result = {};
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            if (Visible)
+            {
+                auto options = UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(80)).Clickable().Disabled(Disabled);
+                options.Draggable();
+                Result = UI::ResultFromElement(&UI::MakeElement(S("source"), options));
+            }
+            UI::EndContainer();
+            Drag = UI::GetDragState();
+        }
+    };
+
+    void ImmediateDrag()
+    {
+        Session* app = OpenFor<DragApp>();
+        DO(app->Engine, "wait");
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostPointerMove(queue, 20, 20);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(DragApp::Result.DragStarted() && DragApp::Drag.DragID.IsValid());
+        CHECK(DragApp::Drag.PressPosition.X == 20 && DragApp::Drag.Position.X == 20);
+        EventQueue::PostPointerMove(queue, 40, 20);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(!DragApp::Result.DragStarted() && DragApp::Drag.Position.X == 40);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(DragApp::Result.DragEnded() && DragApp::Drag.Released && DragApp::Result.Activated());
+        Close(app);
+    }
+
     void PointerLeavesWindow()
     {
         Session* app = Open<0>();
@@ -12561,6 +12601,7 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "SpaceBurstStorage", SpaceBurstStorage },
+        { "ImmediateDrag", ImmediateDrag },
         { "PointerLeavesWindow", PointerLeavesWindow },
         { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
         { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },
