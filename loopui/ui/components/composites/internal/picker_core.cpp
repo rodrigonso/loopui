@@ -109,7 +109,7 @@ namespace UI::PickerCore
             .SuppressKeyboardFocusRing = suppressFocusRing,
         });
         // Close can clear the input before the trigger's snapshot is published.
-        return { CopyFrameString(Text()), bar.Navigate, bar.Input.Changed, bar.Input.Submitted, bar.Input.Cancelled };
+        return { CopyFrameString(Text()), bar.Navigate, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
