@@ -1300,7 +1300,9 @@ namespace UI
 
         void DeferEvent(Event* evt)
         {
-            SArray_Push(&g_Context->Nav.DeferredEvents, *evt);
+            Event deferred = *evt;
+            deferred.Action = {};
+            SArray_Push(&g_Context->Nav.DeferredEvents, deferred);
             ConsumeEvent(evt);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
@@ -1354,30 +1356,34 @@ namespace UI
         {
             const auto focus = GetKeyboardFocus();
             const bool active = focus.State == KeyboardFocusState::Active;
-            const Element* target = active ? GetElement(focus.TargetID) : nullptr;
-            const bool editor = target && target->Behavior.OrderedEditing;
-            bool editing = false, defer = false;
+            bool priorWork = false, defer = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (evt->Kind != EventKind::Key && evt->Kind != EventKind::Text && evt->Kind != EventKind::InputReset) continue;
                 if (defer && evt->Kind != EventKind::InputReset) { DeferEvent(evt); continue; }
-                if (!evt->Action && Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
-                if (!evt->Action && evt->Kind == EventKind::Key && evt->KeyPhase != ::Input::KeyPhase::Release)
+                if (Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
+                if (evt->Kind == EventKind::Key && evt->KeyPhase != ::Input::KeyPhase::Release)
                 {
                     const auto action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
                     if (action && active && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
                     evt->Action = action;
                 }
-                if (!editor) continue;
-                // Focus navigation runs before controls build. Don't let Tab or Escape redirect
-                // the preceding edit to the new target. Replay the boundary and its tail together.
+                if (!active) continue;
+                // Focus navigation runs before controls build. Don't let a boundary action redirect
+                // preceding input to a new target; replay the boundary and its tail together.
                 const auto a = evt->Action;
-                if (evt->Kind == EventKind::Text || (a && Input::Internal::GetCommand(a).IsEditing())) editing = true;
-                if (a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious || a == Input::Builtins::Cancel
-                    || a == Input::Builtins::ReleaseKeyboardCapture || a == Input::Builtins::Accept)
+                const bool boundary = a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious
+                    || a == Input::Builtins::Cancel || a == Input::Builtins::ReleaseKeyboardCapture
+                    || a == Input::Builtins::Accept;
+                if (boundary)
                 {
                     defer = true;
-                    if (editing) DeferEvent(evt);
+                    if (priorWork) DeferEvent(evt);
+                }
+                else if (evt->Kind == EventKind::Text
+                    || (a && (Input::GetScope(a) == Input::ActionScope::ActiveElement || a == Input::Builtins::Activate)))
+                {
+                    priorWork = true;
                 }
             }
         }

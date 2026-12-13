@@ -4289,7 +4289,6 @@ namespace UI::TextCore
             LineContext lines = {};
             lines.Layout = view.Layout;
             lines.ViewportHeight = view.ViewportHeight;
-            const bool insertLineBreak = result.Submitted && !SubmitSurfaces(GetConfig(edit), result.SubmitModifiers);
             const KeyboardInput first = TakeKeyboardInput(result.Box);
             for (const KeyboardInput* op = &first; op; op = op->Next)
             {
@@ -4300,6 +4299,7 @@ namespace UI::TextCore
                     lines.Layout = edit->Configuration.Masked ? nullptr
                         : ResolveLayout(edit, GetArena(), flow.WrapWidth, flow.Font, nullptr, 0, flow.LineHeightOverride);
                 }
+                const bool insertLineBreak = op->Submitted && !SubmitSurfaces(GetConfig(edit), op->Modifiers);
                 outcome.Changed |= ProcessKeyboard(edit, *op, lines, GetArena(), insertLineBreak);
             }
         }

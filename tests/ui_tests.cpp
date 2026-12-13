@@ -1040,8 +1040,18 @@ namespace
         CHECK(!UI::Input::BeginCapture(HotkeyApp::s_save, 3));
 
         DO(app->Engine, "type capture_field a");
-        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
         EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        // Holding Escape past capture cancellation must not leak a repeat as Cancel.
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled);
+        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Repeat, 0);
+        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Release, 0);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert capture_field.state.keyboardFocus == active");
+
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
         const Input::Key key = Input::Keys::Character(u'x');
         EventQueue::PostKey(queue, key, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
@@ -1082,6 +1092,19 @@ namespace
         DO(app->Engine, "key Primary+k --wait");
         DO(app->Engine, "assert finds.text == 1");
         HotkeyApp::s_disableFindFirst = false;
+
+        // Deferred shortcuts clear prior resolution so capture on the next frame intercepts them.
+        for (u32 i = 0; i < 2; i++)
+        {
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+        }
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert saves.text == 4");
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_find));
+        DO(app->Engine, "wait");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Rejected);
+        DO(app->Engine, "assert saves.text == 4");
         Close(app);
     }
 
@@ -7018,6 +7041,16 @@ namespace
         DO(engine, "wait --frames 70");
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 5);
+
+        // Non-editor active controls must also process prior navigation before a Tab boundary moves focus.
+        DO(engine, "click --text Apple --in list --wait");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        DO(engine, "wait");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 2);
+        DO(engine, "assert list.state.keyboardFocus != active");
         Close(app);
     }
 

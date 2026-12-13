@@ -731,8 +731,8 @@ namespace UI::Input
             }
             held = {};
             if (!waiting || !::Input::IsValidKey(key) || IsModifierKey(key)) return waiting;
-            if (key == ::Input::Keys::Escape) { g_state->Capture.State = CaptureState::Cancelled; return true; }
             held = key;
+            if (key == ::Input::Keys::Escape) { g_state->Capture.State = CaptureState::Cancelled; return true; }
             const ::Input::KeyChord chord = { key, CollapsePrimary(event.Modifiers) };
             const u32 slot = g_state->CaptureSlot;
             Action* a = GetAction(g_state->Capture.Handle);
