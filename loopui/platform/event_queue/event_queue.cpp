@@ -247,10 +247,10 @@ namespace EventQueue
         });
     }
 
-    void PostText(Queue* queue, u32 codePoint)
+    void PostText(Queue* queue, u32 codePoint, u16 modifiers)
     {
-        if (!Input::IsUnicodeScalar(codePoint)) return;
-        ProduceInput(queue, { .Kind = Input::EventKind::Text, .CodePoint = codePoint });
+        if (!Input::IsPrintableText(codePoint, modifiers)) return;
+        ProduceInput(queue, { .Kind = Input::EventKind::Text, .Modifiers = modifiers, .CodePoint = codePoint });
     }
 
     void PostInputReset(Queue* queue) { ProduceInput(queue, { .Kind = Input::EventKind::InputReset }); }

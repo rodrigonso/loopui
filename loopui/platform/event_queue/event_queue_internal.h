@@ -46,7 +46,7 @@ namespace EventQueue
     void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers);
     void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers);
     void PostKey(Queue* queue, Input::Key key, Input::KeyPhase phase, u16 modifiers);
-    void PostText(Queue* queue, u32 codePoint);
+    void PostText(Queue* queue, u32 codePoint, u16 modifiers = 0);
     void PostInputReset(Queue* queue);
 
     bool PostDropEnter(Queue* queue, i32 x, i32 y, const Input::DropSummary& summary);

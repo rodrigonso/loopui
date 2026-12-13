@@ -569,19 +569,11 @@ namespace Harness::Automation
             }
             else
             {
-                const auto code = event->Key.AsKeyCode();
-                if (code == Input::KeyCode::Space) text = u' ';
-                else if (code >= Input::KeyCode::Numpad0 && code <= Input::KeyCode::Numpad9)
-                    text = u'0' + ((u32)code - (u32)Input::KeyCode::Numpad0);
-                else if (code == Input::KeyCode::NumpadAdd) text = u'+';
-                else if (code == Input::KeyCode::NumpadSubtract) text = u'-';
-                else if (code == Input::KeyCode::NumpadMultiply) text = u'*';
-                else if (code == Input::KeyCode::NumpadDivide) text = u'/';
-                else if (code == Input::KeyCode::NumpadDecimal) text = u'.';
+                text = Input::KeyCodeCharacter(event->Key.AsKeyCode());
             }
             if (event->KeyPhase == Input::KeyPhase::Release) return 0;
             event->IsText = Input::IsTextKey(event->Key, event->Modifiers);
-            return (event->Modifiers & ~Input::Modifier::Shift) ? 0 : text;
+            return event->IsText ? text : 0;
         }
 
         Event TextEvent(u32 codePoint)

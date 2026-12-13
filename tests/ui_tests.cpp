@@ -11855,6 +11855,149 @@ namespace
         Close(app);
     }
 
+    struct ModifierChordsApp
+    {
+        static inline UI::TextInput::State* Field = nullptr;
+        static inline UI::Input::ActionHandle s_primarySpace = {};
+        static inline UI::Input::ActionHandle s_shiftSpace = {};
+        static inline UI::Input::ActionHandle s_primaryShiftSpace = {};
+        static inline UI::Input::ActionHandle s_shiftEscape = {};
+        static inline UI::Input::ActionHandle s_primaryEscape = {};
+        static inline UI::Input::ActionHandle s_numpad5 = {};
+        static inline u32 PrimarySpaceCount = 0;
+        static inline u32 ShiftSpaceCount = 0;
+        static inline u32 PrimaryShiftSpaceCount = 0;
+        static inline u32 ShiftEscapeCount = 0;
+        static inline u32 PrimaryEscapeCount = 0;
+        static inline u32 Numpad5Count = 0;
+        static inline u32 ButtonCount = 0;
+        static inline u32 RawNumpadTextKeyCount = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            namespace Mod = Input::Modifier;
+            namespace Keys = Input::Keys;
+            Field = UI::TextInput::MakeState();
+            PrimarySpaceCount = ShiftSpaceCount = PrimaryShiftSpaceCount = 0;
+            ShiftEscapeCount = PrimaryEscapeCount = Numpad5Count = ButtonCount = RawNumpadTextKeyCount = 0;
+
+            auto reg = [](const SChar* id, Input::Key key, u16 mods)
+            {
+                return UI::Input::RegisterAction(
+                    id, UI::Input::ActionOptions{}.Label(id).Scope(UI::Input::ActionScope::Global).Default({ { key, mods }, 0, 0 }));
+            };
+            s_primarySpace = reg(S("test.primarySpace"), Keys::Space, Mod::Primary);
+            s_shiftSpace = reg(S("test.shiftSpace"), Keys::Space, Mod::Shift);
+            s_primaryShiftSpace = reg(S("test.primaryShiftSpace"), Keys::Space, Mod::Primary | Mod::Shift);
+            s_shiftEscape = reg(S("test.shiftEscape"), Keys::Escape, Mod::Shift);
+            s_primaryEscape = reg(S("test.primaryEscape"), Keys::Escape, Mod::Primary);
+            s_numpad5 = reg(S("test.numpad5"), Input::Key::FromCode(Input::KeyCode::Numpad5), 0);
+        }
+
+        static void Shutdown() { UI::TextInput::ReleaseState(Field); Field = nullptr; }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            if (UI::Input::Use(s_primarySpace)) ++PrimarySpaceCount;
+            if (UI::Input::Use(s_shiftSpace)) ++ShiftSpaceCount;
+            if (UI::Input::Use(s_primaryShiftSpace)) ++PrimaryShiftSpaceCount;
+            if (UI::Input::Use(s_shiftEscape)) ++ShiftEscapeCount;
+            if (UI::Input::Use(s_primaryEscape)) ++PrimaryEscapeCount;
+            if (UI::Input::Use(s_numpad5)) ++Numpad5Count;
+
+            UI::BeginContainer(S("scroller"),
+                UI::ElementOptions{}.Width(UI::SizePixels(320)).Height(UI::SizePixels(180)).Column().Overflow(UI::Overflow::Scroll).Gap(8));
+            UI::TextInput::Build(S("field"), Field, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
+            if (UI::Button(S("btn"), SString_Literal(frame, S("Press"))).Activated()) ++ButtonCount;
+            UI::Element& raw = UI::MakeElement(S("raw"), UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(32)).FlexShrink(0).Clickable().KeyboardActivatable());
+            if (UI::GetKeyboardFocus().TargetID == raw.ID)
+            {
+                for (UI::Event* evt = nullptr; UI::NextEvent(&evt);)
+                {
+                    if (evt->Kind == UI::EventKind::Key && evt->KeyPhase == Input::KeyPhase::Press
+                        && evt->Key == Input::Key::FromCode(Input::KeyCode::NumpadAdd) && evt->IsText)
+                    {
+                        ++RawNumpadTextKeyCount;
+                        UI::ConsumeEvent(evt);
+                    }
+                }
+            }
+            if (UI::ResultFromElement(&raw).Activated()) UI::SetKeyboardFocus(raw.ID, UI::KeyboardFocusState::Active);
+            UI::MakeElement(S("tall"), UI::ElementOptions{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(800)).FlexShrink(0));
+            UI::EndContainer();
+        }
+    };
+
+    void InputModifierChordsAndTextKeys()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = ModifierChordsApp::Initialize;
+        config.Shutdown = ModifierChordsApp::Shutdown;
+        config.Build = ModifierChordsApp::Build;
+        Session* app = OpenApp(config, { 400, 260 });
+        Automation::Engine* engine = app->Engine;
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+
+        DO(engine, "click field --wait");
+        DO(engine, "key Primary+space --wait");
+        DO(engine, "key Primary+Shift+space --wait");
+        // Simulate Win32 WM_CHAR(0x20) arriving with Control held (must be dropped) vs AltGr (Control|Alt, preserved).
+        EventQueue::PostText(queue, u' ', Input::Modifier::Control);
+        EventQueue::PostText(queue, u'@', Input::Modifier::Control | Input::Modifier::Alt);
+        DO(engine, "wait --frames 2");
+        CHECK(ModifierChordsApp::PrimarySpaceCount == 1);
+        CHECK(ModifierChordsApp::PrimaryShiftSpaceCount == 1);
+        DO(engine, "assert field.value == @");
+        DO(engine, "assert scroller.scroll.y == 0");
+
+        // Numpad5 is a text key: typing it into a focused TextInput inserts '5' and suppresses the Global shortcut.
+        EventQueue::PostKey(queue, Input::Key::FromCode(Input::KeyCode::Numpad5), Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'5', 0);
+        EventQueue::PostKey(queue, Input::Key::FromCode(Input::KeyCode::Numpad5), Input::KeyPhase::Release, 0);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert field.value == @5");
+        CHECK(ModifierChordsApp::Numpad5Count == 0);
+
+        // Move focus to the button: modified Space/Escape chords fire custom actions, do not activate or scroll.
+        DO(engine, "key tab --wait");
+        DO(engine, "key Shift+space --wait");
+        DO(engine, "key Primary+space --wait");
+        DO(engine, "key Primary+Shift+space --wait");
+        DO(engine, "key Shift+escape --wait");
+        DO(engine, "key Primary+escape --wait");
+        CHECK(ModifierChordsApp::ShiftSpaceCount == 1);
+        CHECK(ModifierChordsApp::PrimarySpaceCount == 2);
+        CHECK(ModifierChordsApp::PrimaryShiftSpaceCount == 2);
+        CHECK(ModifierChordsApp::ShiftEscapeCount == 1);
+        CHECK(ModifierChordsApp::PrimaryEscapeCount == 1);
+        CHECK(ModifierChordsApp::ButtonCount == 0);
+        DO(engine, "assert scroller.scroll.y == 0");
+
+        // Unmodified Space still activates the focused button.
+        DO(engine, "key space --wait");
+        CHECK(ModifierChordsApp::ButtonCount == 1);
+        DO(engine, "assert scroller.scroll.y == 0");
+
+        // Modified navigation chords (Ctrl+PageDown) do not hijack fallback ancestor scrolling; plain PageDown still scrolls.
+        DO(engine, "key Ctrl+page-down --wait");
+        DO(engine, "assert scroller.scroll.y == 0");
+        DO(engine, "key page-down --wait");
+        DO(engine, "assert scroller.scroll.y > 0");
+        DO(engine, "key page-up --wait");
+        DO(engine, "assert scroller.scroll.y == 0");
+
+        // Raw event consumer sees IsText == true for printable Numpad keys.
+        DO(engine, "click raw --wait");
+        EventQueue::PostKey(queue, Input::Key::FromCode(Input::KeyCode::NumpadAdd), Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Key::FromCode(Input::KeyCode::NumpadAdd), Input::KeyPhase::Release, 0);
+        DO(engine, "wait --frames 2");
+        CHECK(ModifierChordsApp::RawNumpadTextKeyCount == 1);
+
+        Close(app);
+    }
+
     constexpr LoopTest::Case c_tests[] = {
         { "ClickAndActions", ClickAndActions },
         { "TypingAndClipboard", TypingAndClipboard },
@@ -12003,6 +12146,7 @@ namespace
         { "PopupFocusRingsSuppressedByDefault", PopupFocusRingsSuppressedByDefault },
         { "FieldSurfaceBareAndShadowCutout", FieldSurfaceBareAndShadowCutout },
         { "EmphasizedControlChrome", EmphasizedControlChrome },
+        { "InputModifierChordsAndTextKeys", InputModifierChordsAndTextKeys },
         { "Options", RunOptionsTests },
     };
 }

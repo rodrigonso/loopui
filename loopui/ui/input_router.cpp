@@ -1430,6 +1430,8 @@ namespace UI
                 const bool line = a == Input::Builtins::MoveUp || a == Input::Builtins::MoveDown;
                 const bool sideways = a == Input::Builtins::MoveCharacterPrevious || a == Input::Builtins::MoveCharacterNext;
                 if (!page && !edge && !line && !sideways) continue;
+                constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
+                if (!edge && (evt->Modifiers & c_blocking) != 0) continue;
 
                 if (!resolved)
                 {

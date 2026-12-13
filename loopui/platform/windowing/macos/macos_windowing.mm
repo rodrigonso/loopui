@@ -112,7 +112,7 @@ namespace
     NSCursor* CursorForKind(Windowing::Cursor cursor);
     f32 BackingScaleForView(NSView* view);
     Point32 BackingPointForEvent(NSView* view, NSEvent* event);
-    bool PushText(NSString* text);
+    void PushText(NSString* text);
     void PushMouseMove(NSView* view, NSEvent* event);
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event);
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber);
@@ -1007,11 +1007,12 @@ namespace
         }
     }
 
-    bool PushText(NSString* text)
+    void PushText(NSString* text)
     {
-        if (!text || text.length == 0) return false;
+        if (!text || text.length == 0) return;
 
-        bool pushed = false;
+        const u16 modifiers = Input::Internal::TranslateModifierFlags(
+            (u64)([NSEvent modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask));
         for (NSUInteger i = 0; i < text.length;)
         {
             const SChar unit = (SChar)[text characterAtIndex:i];
@@ -1043,11 +1044,9 @@ namespace
                 codePoint = 0xFFFD;
             }
 
-            EventQueue::PostText(Events(), codePoint);
-            pushed = true;
+            EventQueue::PostText(Events(), codePoint, modifiers);
             i += consumedUnits;
         }
-        return pushed;
     }
 
     Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info)

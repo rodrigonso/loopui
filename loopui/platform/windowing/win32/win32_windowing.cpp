@@ -997,6 +997,7 @@ namespace
         }
         case WM_CHAR:
         {
+            const u16 modifiers = Input::Internal::QueryNativeModifiers();
             SChar unit = (SChar)wParam;
 
             if (SChar_IsHighSurrogate(unit))
@@ -1012,12 +1013,12 @@ namespace
 
                 if (SChar_IsLowSurrogate(unit))
                 {
-                    EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit));
+                    EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit), modifiers);
                     return 0;
                 }
             }
 
-            EventQueue::PostText(Events(), (u32)unit);
+            EventQueue::PostText(Events(), (u32)unit, modifiers);
             return 0;
         }
         case WM_INPUTLANGCHANGE:

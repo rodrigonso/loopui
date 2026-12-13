@@ -12,6 +12,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Unified printable-key classification (`Input::KeyCodeCharacter` / `Input::IsTextKey`) so `Space`
+  and printable `Numpad*` keys (`Numpad0..9`, `NumpadAdd..NumpadEquals`) are recognized as text keys
+  for raw-event consumers and text-input shortcut suppression.
+- Filtered non-printable `Ctrl`/`Super` text events (such as Win32 `WM_CHAR(0x20)` from `Ctrl+Space`)
+  at the `EventQueue::PostText` / platform boundary via `Input::IsPrintableText` while preserving
+  AltGr (`Ctrl+Alt`) and macOS `Option` text input.
+- Tightened builtin modifier bindings in `UI::Input` so `Builtins::Activate` (`Space`) and
+  `Builtins::Cancel` (`Escape`) only match unmodified keys (and `DeleteCharacterPrevious/Next` only
+  accept optional `Shift`), freeing `Shift+Space`, `Primary+Space`, `Primary+Shift+Space`, and
+  modified `Escape` chords for app bindings and guarding fallback container scrolling against
+  `Control`/`Alt`/`Super` chords.
 - Fixed `LoopUI View` 1:1 preview jumpiness during window resizing by deriving the canvas viewport
   from the current window size and measured chrome size instead of a one-frame-lagged rect.
 - Moved `LoopUI View` session discovery and metadata polling off the render thread onto the

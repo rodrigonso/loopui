@@ -305,7 +305,7 @@ namespace Host
                     Input::Internal::Drop::Release(evt.Input.DropPayload);
                     continue;
                 }
-                if (evt.Input.Kind == Input::EventKind::Text && (evt.Input.CodePoint < 32 || evt.Input.CodePoint == 0x7F)) continue;
+                if (evt.Input.Kind == Input::EventKind::Text && !Input::IsPrintableText(evt.Input.CodePoint, evt.Input.Modifiers)) continue;
                 UI::Internal::PushEvent(evt.Input);
             }
         }

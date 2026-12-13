@@ -124,6 +124,32 @@ namespace Input
 
     constexpr bool IsUnicodeScalar(u32 value) { return value <= 0x10FFFF && !(value >= 0xD800 && value <= 0xDFFF); }
 
+    constexpr u32 KeyCodeCharacter(KeyCode code)
+    {
+        if (code == KeyCode::Space) return u' ';
+        if (code >= KeyCode::Numpad0 && code <= KeyCode::Numpad9) return u'0' + ((u32)code - (u32)KeyCode::Numpad0);
+        switch (code)
+        {
+        case KeyCode::NumpadAdd:      return u'+';
+        case KeyCode::NumpadSubtract: return u'-';
+        case KeyCode::NumpadMultiply: return u'*';
+        case KeyCode::NumpadDivide:   return u'/';
+        case KeyCode::NumpadDecimal:  return u'.';
+        case KeyCode::NumpadEquals:   return u'=';
+        default:                      return 0;
+        }
+    }
+
+    constexpr bool IsPrintableText(u32 codePoint, u16 modifiers = 0)
+    {
+        if (!IsUnicodeScalar(codePoint) || codePoint < 32 || codePoint == 0x7F) return false;
+        // Preserve AltGr (Ctrl+Alt on Windows) and macOS Option; drop Ctrl/Super chords like Win32 Ctrl+Space -> ' '.
+        const bool hasControl = (modifiers & Modifier::Control) != 0;
+        const bool hasAlt = (modifiers & Modifier::Alt) != 0;
+        const bool hasSuper = (modifiers & Modifier::Super) != 0;
+        return !((hasControl && !hasAlt) || hasSuper);
+    }
+
     constexpr bool IsValidKey(Key key)
     {
         if (key.IsKeyCode())

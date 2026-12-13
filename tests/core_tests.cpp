@@ -9,6 +9,8 @@
 #include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/layout.h"
 #include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/input/input.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -952,6 +954,61 @@ namespace
             "LayoutArrange preserves fractional CumulativeVisualTransform");
         Expect(child.Internal.Visible, "child with 0.5px fractional overlap inside clip stays visible");
     }
+
+    void InputTextClassificationAndQueue()
+    {
+        namespace Mod = Input::Modifier;
+        using Input::Key;
+        using Input::KeyCode;
+
+        Expect(Input::KeyCodeCharacter(KeyCode::Space) == u' ', "Space maps to ' '");
+        Expect(Input::KeyCodeCharacter(KeyCode::Numpad0) == u'0', "Numpad0 maps to '0'");
+        Expect(Input::KeyCodeCharacter(KeyCode::Numpad9) == u'9', "Numpad9 maps to '9'");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadAdd) == u'+', "NumpadAdd maps to '+'");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadSubtract) == u'-', "NumpadSubtract maps to '-'");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadMultiply) == u'*', "NumpadMultiply maps to '*'");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadDivide) == u'/', "NumpadDivide maps to '/'");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadDecimal) == u'.', "NumpadDecimal maps to '.'");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadEquals) == u'=', "NumpadEquals maps to '='");
+        Expect(Input::KeyCodeCharacter(KeyCode::NumpadEnter) == 0, "NumpadEnter is not a printable character");
+        Expect(Input::KeyCodeCharacter(KeyCode::Escape) == 0, "Escape is not a printable character");
+
+        Expect(Input::IsTextKey(Key::FromCode(KeyCode::Space), 0), "unmodified Space is a text key");
+        Expect(Input::IsTextKey(Key::FromCode(KeyCode::Space), Mod::Shift), "Shift+Space is a text key");
+        Expect(!Input::IsTextKey(Key::FromCode(KeyCode::Space), Mod::Control), "Ctrl+Space is not a text key");
+        Expect(Input::IsTextKey(Key::FromCode(KeyCode::Numpad5), 0), "Numpad5 is a text key");
+        Expect(Input::IsTextKey(Key::FromCode(KeyCode::NumpadEquals), Mod::Shift), "Shift+NumpadEquals is a text key");
+        Expect(!Input::IsTextKey(Key::FromCode(KeyCode::Numpad5), Mod::Control), "Ctrl+Numpad5 is not a text key");
+        Expect(!Input::IsTextKey(Key::FromCode(KeyCode::NumpadEnter), 0), "NumpadEnter is not a text key");
+
+        Expect(Input::IsPrintableText(u' ', 0), "plain space is printable text");
+        Expect(Input::IsPrintableText(u' ', Mod::Shift), "Shift+space is printable text");
+        Expect(!Input::IsPrintableText(u' ', Mod::Control), "Ctrl+space is not printable text");
+        Expect(!Input::IsPrintableText(u' ', Mod::Control | Mod::Shift), "Ctrl+Shift+space is not printable text");
+        Expect(!Input::IsPrintableText(u' ', Mod::Super), "Super+space is not printable text");
+        Expect(Input::IsPrintableText(u'@', Mod::Control | Mod::Alt), "AltGr (Ctrl+Alt) printable text is preserved");
+        Expect(Input::IsPrintableText(u'e', Mod::Alt), "Alt/Option printable text is preserved");
+        Expect(!Input::IsPrintableText(0x0D, 0) && !Input::IsPrintableText(0x7F, 0), "ASCII control chars are rejected");
+        Expect(!Input::IsPrintableText(0xD800, 0), "surrogates are rejected");
+
+        EventQueue::Queue* queue = EventQueue::Create(g_arena);
+        EventQueue::PostText(queue, u' ', Mod::Control);
+        EventQueue::PostText(queue, u' ', Mod::Control | Mod::Shift);
+        EventQueue::PostText(queue, u' ', Mod::Super);
+        EventQueue::PostText(queue, 0x1B, 0);
+        EventQueue::PostText(queue, 0x7F, 0);
+        EventQueue::PostText(queue, u' ', 0);
+        EventQueue::PostText(queue, u'@', Mod::Control | Mod::Alt);
+
+        EventQueue::Event evt = {};
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Text && evt.Input.CodePoint == u' ' && evt.Input.Modifiers == 0,
+            "PostText keeps plain space and drops non-text control chords");
+        Expect(EventQueue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::Text && evt.Input.CodePoint == u'@'
+                   && evt.Input.Modifiers == (Mod::Control | Mod::Alt),
+            "PostText preserves AltGr text and its modifiers");
+        Expect(!EventQueue::Pop(queue, &evt), "no extra text events queued");
+        EventQueue::Destroy(queue);
+    }
 }
 
 void RunCoreTests()
@@ -965,6 +1022,7 @@ void RunCoreTests()
     PathStrokeAA();
     PathOscillatingTessellation();
     Transform32FloatTranslation();
+    InputTextClassificationAndQueue();
     JsonNumbers();
     FloatingPointKeepsNaN();
     JsonDepth();
