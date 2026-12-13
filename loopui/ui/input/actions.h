@@ -19,18 +19,8 @@ namespace UI::Input
     static_assert(sizeof(ActionHandle) == 4);
 
     enum class ActionScope : u8 { ActiveElement, NavRoot, Global };
-    enum class Semantic : u8 { None, Navigate, Edit, Accept, Cancel };
     enum class Unit : u8 { Char, Word, Line, Page, Document };
     enum class EditOp : u8 { None, Delete, Copy, Cut, Paste, SelectAll, Undo, Redo };
-
-    struct ActionSemantics
-    {
-        Semantic Kind = Semantic::None;
-        EditOp Op = EditOp::None;
-        Unit DeltaUnit = Unit::Char;
-        i8 DeltaX = 0;
-        i8 DeltaY = 0;
-    };
 
     struct NavigateInfo
     {
@@ -53,7 +43,6 @@ namespace UI::Input
     {
         ::Input::KeyChord Chord = {};
         u16 OptionalModifiers = 0;
-        u16 ForbiddenModifiers = 0;
 
         constexpr bool operator==(const Binding&) const = default;
     };
@@ -79,7 +68,6 @@ namespace UI::Input
         const Binding* _DefaultItems = nullptr;
         u32 _DefaultCount = 0;
         ActionScope _Scope = ActionScope::Global;
-        ActionSemantics _Semantics = {};
         bool _HasInlineDefault = false;
         bool _AllowRepeat = false;
         bool _Locked = false;
@@ -91,7 +79,6 @@ namespace UI::Input
         ActionOptions& Defaults(BindingView v) { _DefaultItems = v.Items; _DefaultCount = v.Count; _HasInlineDefault = false; return *this; }
         template <u32 N> ActionOptions& Defaults(const Binding (&arr)[N]) { return Defaults(BindingView(arr)); }
         ActionOptions& Scope(ActionScope s) { _Scope = s; return *this; }
-        ActionOptions& Semantics(ActionSemantics s) { _Semantics = s; return *this; }
         ActionOptions& Locked(bool v = true) { _Locked = v; return *this; }
         ActionOptions& AllowRepeat(bool v = true) { _AllowRepeat = v; return *this; }
     };
@@ -138,7 +125,6 @@ namespace UI::Input
         BindingView DefaultBindings = {};
         BindingView Bindings = {};
         ActionScope Scope = ActionScope::Global;
-        ActionSemantics Semantics = {};
         bool AllowRepeat = false;
         bool Locked = false;
         bool Active = false;
@@ -146,7 +132,6 @@ namespace UI::Input
     };
 
     u32 GetActions(SArena* arena, ActionInfo** outActions);
-    ActionSemantics GetSemantics(ActionHandle handle);
     ActionScope GetScope(ActionHandle handle);
 
     enum class CaptureState : u8 { Idle, Waiting, Applied, Cancelled, Rejected };

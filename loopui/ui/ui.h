@@ -271,8 +271,6 @@ namespace UI
     struct Event : ::Input::Event
     {
         Input::ActionHandle Action = {};
-        Input::ActionScope ActionScope = Input::ActionScope::Global;
-        Input::ActionSemantics Semantics = {};
         ElementID TargetID = {};
 
         Event* Next = nullptr;

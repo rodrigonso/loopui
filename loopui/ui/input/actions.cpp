@@ -25,16 +25,75 @@ namespace UI::Input
             bool Malformed = false;
         };
 
+        namespace Mod = ::Input::Modifier;
+        namespace Keys = ::Input::Keys;
+        constexpr u16 c_navOpt = Mod::Shift | Mod::Primary;
+        constexpr u16 c_wordMod = S_PLATFORM_WINDOWS ? Mod::Primary : Mod::Alt;
+        constexpr Binding chord(::Input::Key key, u16 mods, u16 optional = 0) { return { { key, mods }, optional }; }
+        constexpr Internal::Command nav(Unit unit, i8 x, i8 y) { return { .Navigate = { true, unit, x, y } }; }
+        constexpr Internal::Command edit(EditOp op, Unit unit = Unit::Char, i8 x = 0) { return { .Edit = { true, op, unit, x } }; }
+
+        // Locked commands share the same handles and matcher as rebindable actions. Their
+        // definitions and bindings live once in read-only storage, not in each UI arena.
+        struct CommandDefinition
+        {
+            ActionHandle Handle;
+            const SChar* Id;
+            const SChar* Label;
+            Binding Keys[2];
+            Internal::Command Operation = {};
+        };
+        constexpr CommandDefinition c_commands[] = {
+            { Builtins::MoveCharacterPrevious, S("edit.moveCharacterPrevious"), S("Move left"), { chord(Keys::ArrowLeft, 0, c_navOpt) }, nav(Unit::Char, -1, 0) },
+            { Builtins::MoveCharacterNext, S("edit.moveCharacterNext"), S("Move right"), { chord(Keys::ArrowRight, 0, c_navOpt) }, nav(Unit::Char, 1, 0) },
+            { Builtins::MoveUp, S("edit.moveUp"), S("Move up"), { chord(Keys::ArrowUp, 0, c_navOpt) }, nav(Unit::Char, 0, -1) },
+            { Builtins::MoveDown, S("edit.moveDown"), S("Move down"), { chord(Keys::ArrowDown, 0, c_navOpt) }, nav(Unit::Char, 0, 1) },
+            { Builtins::MovePageUp, S("edit.movePageUp"), S("Move up one page"), { chord(Keys::PageUp, 0, c_navOpt) }, nav(Unit::Page, 0, -1) },
+            { Builtins::MovePageDown, S("edit.movePageDown"), S("Move down one page"), { chord(Keys::PageDown, 0, c_navOpt) }, nav(Unit::Page, 0, 1) },
+            { Builtins::MoveWordPrevious, S("edit.moveWordPrevious"), S("Move to previous word"), { chord(Keys::ArrowLeft, c_wordMod, Mod::Shift) }, nav(Unit::Word, -1, 0) },
+            { Builtins::MoveWordNext, S("edit.moveWordNext"), S("Move to next word"), { chord(Keys::ArrowRight, c_wordMod, Mod::Shift) }, nav(Unit::Word, 1, 0) },
+#if S_PLATFORM_WINDOWS
+            { Builtins::MoveLineStart, S("edit.moveLineStart"), S("Move to line start"), { chord(Keys::Home, 0, Mod::Shift) }, nav(Unit::Line, -1, 0) },
+            { Builtins::MoveLineEnd, S("edit.moveLineEnd"), S("Move to line end"), { chord(Keys::End, 0, Mod::Shift) }, nav(Unit::Line, 1, 0) },
+            { Builtins::MoveDocumentStart, S("edit.moveDocumentStart"), S("Move to start"), { chord(Keys::Home, Mod::Primary, Mod::Shift) }, nav(Unit::Document, -1, 0) },
+            { Builtins::MoveDocumentEnd, S("edit.moveDocumentEnd"), S("Move to end"), { chord(Keys::End, Mod::Primary, Mod::Shift) }, nav(Unit::Document, 1, 0) },
+#else
+            { Builtins::MoveLineStart, S("edit.moveLineStart"), S("Move to line start"), { chord(Keys::ArrowLeft, Mod::Primary, Mod::Shift) }, nav(Unit::Line, -1, 0) },
+            { Builtins::MoveLineEnd, S("edit.moveLineEnd"), S("Move to line end"), { chord(Keys::ArrowRight, Mod::Primary, Mod::Shift) }, nav(Unit::Line, 1, 0) },
+            { Builtins::MoveDocumentStart, S("edit.moveDocumentStart"), S("Move to start"), { chord(Keys::ArrowUp, Mod::Primary, Mod::Shift), chord(Keys::Home, 0, Mod::Shift) }, nav(Unit::Document, -1, 0) },
+            { Builtins::MoveDocumentEnd, S("edit.moveDocumentEnd"), S("Move to end"), { chord(Keys::ArrowDown, Mod::Primary, Mod::Shift), chord(Keys::End, 0, Mod::Shift) }, nav(Unit::Document, 1, 0) },
+#endif
+            { Builtins::DeleteCharacterPrevious, S("edit.deleteCharacterPrevious"), S("Delete backwards"), { chord(Keys::Backspace, 0, Mod::Shift) }, edit(EditOp::Delete, Unit::Char, -1) },
+            { Builtins::DeleteCharacterNext, S("edit.deleteCharacterNext"), S("Delete forwards"), { chord(Keys::Delete, 0, Mod::Shift) }, edit(EditOp::Delete, Unit::Char, 1) },
+            { Builtins::DeleteWordPrevious, S("edit.deleteWordPrevious"), S("Delete previous word"), { chord(Keys::Backspace, c_wordMod) }, edit(EditOp::Delete, Unit::Word, -1) },
+            { Builtins::DeleteWordNext, S("edit.deleteWordNext"), S("Delete next word"), { chord(Keys::Delete, c_wordMod) }, edit(EditOp::Delete, Unit::Word, 1) },
+            { Builtins::Copy, S("edit.copy"), S("Copy"), { chord(Keys::Character(u'c'), Mod::Primary) }, edit(EditOp::Copy) },
+            { Builtins::Cut, S("edit.cut"), S("Cut"), { chord(Keys::Character(u'x'), Mod::Primary) }, edit(EditOp::Cut) },
+            { Builtins::Paste, S("edit.paste"), S("Paste"), { chord(Keys::Character(u'v'), Mod::Primary) }, edit(EditOp::Paste) },
+            { Builtins::SelectAll, S("edit.selectAll"), S("Select all"), { chord(Keys::Character(u'a'), Mod::Primary) }, edit(EditOp::SelectAll) },
+            { Builtins::Undo, S("edit.undo"), S("Undo"), { chord(Keys::Character(u'z'), Mod::Primary) }, edit(EditOp::Undo) },
+#if S_PLATFORM_WINDOWS
+            { Builtins::Redo, S("edit.redo"), S("Redo"), { chord(Keys::Character(u'y'), Mod::Primary), chord(Keys::Character(u'z'), Mod::Primary | Mod::Shift) }, edit(EditOp::Redo) },
+#else
+            { Builtins::Redo, S("edit.redo"), S("Redo"), { chord(Keys::Character(u'z'), Mod::Primary | Mod::Shift) }, edit(EditOp::Redo) },
+#endif
+            { Builtins::Accept, S("edit.accept"), S("Confirm"), { chord(Keys::Enter, 0, c_navOpt), chord(::Input::Key::FromCode(::Input::KeyCode::NumpadEnter), 0, c_navOpt) } },
+            { Builtins::Cancel, S("edit.cancel"), S("Cancel"), { chord(Keys::Escape, 0) } },
+            { Builtins::FocusNext, S("nav.focusNext"), S("Focus next"), { chord(Keys::Tab, 0) } },
+            { Builtins::FocusPrevious, S("nav.focusPrevious"), S("Focus previous"), { chord(Keys::Tab, Mod::Shift) } },
+            { Builtins::Activate, S("nav.activate"), S("Activate"), { chord(Keys::Space, 0) } },
+        };
+        static_assert(sizeof(c_commands) / sizeof(*c_commands) == Builtins::Activate.Value);
+
         struct Action
         {
             const SChar* Id = nullptr;
             const SChar* Label = nullptr;
             const SChar* Description = nullptr;
-            Binding* Defaults = nullptr;
-            u32 DefaultCount = 0;
-            SArray<Binding> Bindings = {};
+            BindingView Defaults = {};
+            BindingView Bindings = {};
+            Binding* OverrideStorage = nullptr;
             ActionScope Scope = ActionScope::Global;
-            ActionSemantics Semantics = {};
             u32 LastUseFrame = 0;
             bool AllowRepeat = false;
             bool Locked = false;
@@ -121,12 +180,14 @@ namespace UI::Input
 
         void ReplaceBindings(Action& action, const Binding* bindings, u32 count)
         {
-            SArray_Clear(&action.Bindings);
-            SArray_Reserve(&action.Bindings, max(1u, count));
-            for (u32 i = 0; i < count; i++) SArray_Push(&action.Bindings, bindings[i]);
-            bool same = count == action.DefaultCount;
-            for (u32 i = 0; same && i < count; i++) same = bindings[i] == action.Defaults[i];
+            bool same = count == action.Defaults.Count;
+            for (u32 i = 0; same && i < count; i++) same = bindings[i] == action.Defaults.Items[i];
             action.HasOverride = !same;
+            if (same) { action.Bindings = action.Defaults; return; }
+            S_FAIL_IF(count > c_maxBindings);
+            if (count && !action.OverrideStorage) action.OverrideStorage = SArena_PushArrayRaw<Binding>(g_state->Arena, c_maxBindings);
+            for (u32 i = 0; i < count; i++) action.OverrideStorage[i] = bindings[i];
+            action.Bindings = { action.OverrideStorage, count };
         }
 
         u16 ExpandPrimary(u16 mods)
@@ -145,7 +206,7 @@ namespace UI::Input
         bool MatchesModifiers(const Binding& binding, u16 mods)
         {
             const u16 required = ExpandPrimary(binding.Chord.Modifiers);
-            const u16 allowed = (required | ExpandPrimary(binding.OptionalModifiers)) & ~ExpandPrimary(binding.ForbiddenModifiers);
+            const u16 allowed = required | ExpandPrimary(binding.OptionalModifiers);
             return (mods & required) == required && !(mods & ~allowed);
         }
 
@@ -164,13 +225,12 @@ namespace UI::Input
             {
                 const Action& existing = g_state->Actions.Data[a];
                 if (&existing == skip) continue;
-                const Binding* list = againstDefaults ? existing.Defaults : existing.Bindings.Data;
-                const u32 listCount = againstDefaults ? existing.DefaultCount : existing.Bindings.Count;
+                const BindingView list = againstDefaults ? existing.Defaults : existing.Bindings;
                 for (u32 i = 0; i < count; i++)
                 {
-                    for (u32 j = 0; j < listCount; j++)
+                    for (u32 j = 0; j < list.Count; j++)
                     {
-                        if (!BindingsCollide(bindings[i], locked, list[j], existing.Locked)) continue;
+                        if (!BindingsCollide(bindings[i], locked, list.Items[j], existing.Locked)) continue;
                         if (outIndex) *outIndex = i;
                         return { BindingChangeStatus::Conflict, { MakeHandle(a), existing.Id, bindings[i].Chord } };
                     }
@@ -375,7 +435,7 @@ namespace UI::Input
                 const Action& a = g_state->Actions.Data[i];
                 if (!a.HasOverride) continue;
                 Json::Value list = Json::MakeArray(arena, max(1u, a.Bindings.Count));
-                for (u32 b = 0; b < a.Bindings.Count; b++) Json::ArrayPush(arena, &list, SaveBinding(arena, a.Bindings.Data[b].Chord));
+                for (u32 b = 0; b < a.Bindings.Count; b++) Json::ArrayPush(arena, &list, SaveBinding(arena, a.Bindings.Items[b].Chord));
                 Json::ObjectSet(arena, &out, a.Id, list);
             }
             return out;
@@ -410,12 +470,12 @@ namespace UI::Input
         {
             Binding kept[c_maxBindings] = {};
             u32 keptCount = 0;
-            for (u32 i = 0; i < action.DefaultCount && keptCount < c_maxBindings; i++)
+            for (u32 i = 0; i < action.Defaults.Count && keptCount < c_maxBindings; i++)
             {
-                const BindingChangeResult res = ValidateChange(action, &action.Defaults[i], 1);
-                if (res.Applied()) { kept[keptCount++] = action.Defaults[i]; continue; }
+                const BindingChangeResult res = ValidateChange(action, &action.Defaults.Items[i], 1);
+                if (res.Applied()) { kept[keptCount++] = action.Defaults.Items[i]; continue; }
                 SChar described[64];
-                DescribeChord(action.Defaults[i].Chord, described, 64);
+                DescribeChord(action.Defaults.Items[i].Chord, described, 64);
                 Log::Warn(S("Input: '%s' leaves its default %s unbound; '%s' was rebound to it"), action.Id, described, res.Conflict.ExistingActionId);
             }
             ReplaceBindings(action, kept, keptCount);
@@ -486,15 +546,10 @@ namespace UI::Input
         action.Label = CopyString(options._Label);
         action.Description = CopyString(options._Description);
         action.Scope = options._Scope;
-        action.Semantics = options._Semantics;
         action.Locked = options._Locked;
         action.AllowRepeat = options._AllowRepeat;
-        action.DefaultCount = defaultCount;
-        if (defaultCount > 0)
-        {
-            action.Defaults = SArena_PushCopy<Binding>(g_state->Arena, defaultItems, defaultCount);
-        }
-        action.Bindings = SArray_Make<Binding>(g_state->Arena, max(1u, defaultCount));
+        if (defaultCount > c_maxBindings) FailRegistration(id, S("too many default bindings"));
+        if (defaultCount) action.Defaults = { SArena_PushCopy<Binding>(g_state->Arena, defaultItems, defaultCount), defaultCount };
         if (!ApplyPendingOverride(action)) ApplyDefaults(action);
         SArray_Push(&g_state->Actions, action);
         return MakeHandle(g_state->Actions.Count - 1);
@@ -508,9 +563,8 @@ namespace UI::Input
         if (!action) FailClearDefaults(nullptr, S("unknown action handle"));
         if (action->Locked) FailClearDefaults(action->Id, S("locked action defaults cannot be cleared"));
 
-        action->Defaults = nullptr;
-        action->DefaultCount = 0;
-        if (!action->HasOverride) SArray_Clear(&action->Bindings);
+        action->Defaults = {};
+        if (!action->HasOverride) action->Bindings = {};
         else action->HasOverride = action->Bindings.Count != 0;
     }
 
@@ -543,14 +597,14 @@ namespace UI::Input
         Action* action = GetAction(handle);
         if (!action) return { BindingChangeStatus::UnknownAction };
         if (action->Locked) return { BindingChangeStatus::Locked };
-        return ApplyBindings(action, action->Defaults, action->DefaultCount);
+        return ApplyBindings(action, action->Defaults.Items, action->Defaults.Count);
     }
 
     void ResetAllBindings()
     {
         for (u32 i = 0; i < g_state->Actions.Count; i++)
             if (!g_state->Actions.Data[i].Locked)
-                ReplaceBindings(g_state->Actions.Data[i], g_state->Actions.Data[i].Defaults, g_state->Actions.Data[i].DefaultCount);
+                ReplaceBindings(g_state->Actions.Data[i], g_state->Actions.Data[i].Defaults.Items, g_state->Actions.Data[i].Defaults.Count);
         PersistNow();
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
@@ -558,13 +612,13 @@ namespace UI::Input
     BindingView GetBindings(ActionHandle handle)
     {
         const Action* a = GetAction(handle);
-        return a ? BindingView{ a->Bindings.Data, a->Bindings.Count } : BindingView{};
+        return a ? a->Bindings : BindingView{};
     }
 
     BindingView GetDefaultBindings(ActionHandle handle)
     {
         const Action* a = GetAction(handle);
-        return a ? BindingView{ a->Defaults, a->DefaultCount } : BindingView{};
+        return a ? a->Defaults : BindingView{};
     }
 
     const SChar* GetBindingLabel(SArena* arena, ActionHandle handle, u32 index)
@@ -573,7 +627,6 @@ namespace UI::Input
         return index < b.Count ? ::Input::GetKeyChordDisplayName(arena, b.Items[index].Chord) : nullptr;
     }
 
-    ActionSemantics GetSemantics(ActionHandle handle) { const Action* a = GetAction(handle); return a ? a->Semantics : ActionSemantics{}; }
     ActionScope GetScope(ActionHandle handle) { const Action* a = GetAction(handle); return a ? a->Scope : ActionScope::Global; }
 
     u32 GetActions(SArena* arena, ActionInfo** outActions)
@@ -590,8 +643,8 @@ namespace UI::Input
             const bool active = a.LastUseFrame == frame;
             items[i] = {
                 MakeHandle(i), a.Id, a.Label, a.Description,
-                { a.Defaults, a.DefaultCount }, { a.Bindings.Data, a.Bindings.Count },
-                a.Scope, a.Semantics, a.AllowRepeat, a.Locked, active, active && a.Enabled,
+                a.Defaults, a.Bindings,
+                a.Scope, a.AllowRepeat, a.Locked, active, active && a.Enabled,
             };
         }
         *outActions = items;
@@ -647,8 +700,8 @@ namespace UI::Input
                 if (phase == ::Input::KeyPhase::Repeat && !a.AllowRepeat) continue;
                 for (u32 b = 0; b < a.Bindings.Count; b++)
                 {
-                    if (!Matches(a.Bindings.Data[b], key, modifiers)) continue;
-                    const i32 spec = (i32)PopCount16(ExpandPrimary(a.Bindings.Data[b].Chord.Modifiers));
+                    if (!Matches(a.Bindings.Items[b], key, modifiers)) continue;
+                    const i32 spec = (i32)PopCount16(ExpandPrimary(a.Bindings.Items[b].Chord.Modifiers));
                     if (spec > bestSpec) { bestSpec = spec; best = MakeHandle(i); }
                 }
             }
@@ -687,7 +740,7 @@ namespace UI::Input
             {
                 Binding list[c_maxBindings] = {};
                 u32 count = min(a->Bindings.Count, c_maxBindings);
-                for (u32 i = 0; i < count; i++) list[i] = a->Bindings.Data[i];
+                for (u32 i = 0; i < count; i++) list[i] = a->Bindings.Items[i];
                 if (slot < count) { list[slot] = Binding{ chord }; change = ApplyBindings(a, list, count); }
                 else if (count < c_maxBindings) { list[count++] = Binding{ chord }; change = ApplyBindings(a, list, count); }
                 else change = { BindingChangeStatus::InvalidBinding };
@@ -698,88 +751,44 @@ namespace UI::Input
             return true;
         }
 
+        Command GetCommand(ActionHandle handle)
+        {
+            return handle && handle.Value <= Builtins::Activate.Value ? c_commands[handle.Value - 1].Operation : Command{};
+        }
+
         void RegisterBuiltins()
         {
-            namespace Mod = ::Input::Modifier;
-            namespace Keys = ::Input::Keys;
-
-            constexpr u16 c_navOpt = Mod::Shift | Mod::Primary;
-            constexpr u16 c_wordMod = S_PLATFORM_WINDOWS ? Mod::Primary : Mod::Alt;
-
-            auto chord = [](::Input::Key k, u16 m, u16 opt = 0) { return Binding{ { k, m }, opt, 0 }; };
-            auto nav = [](Unit u, i8 dx, i8 dy) { return ActionSemantics{ Semantic::Navigate, EditOp::None, u, dx, dy }; };
-            auto edit = [](EditOp op, Unit u = Unit::Char, i8 dx = 0) { return ActionSemantics{ Semantic::Edit, op, u, dx, 0 }; };
+            for (const auto& def : c_commands)
+            {
+                Action& action = *SArray_Push(&g_state->Actions, Action{});
+                S_FAIL_IF(g_state->Actions.Count != def.Handle.Value);
+                action.Id = def.Id;
+                action.Label = def.Label;
+                action.Defaults = action.Bindings = { def.Keys, def.Keys[1].Chord.Key.Value ? 2u : 1u };
+                action.Scope = def.Handle.Value < Builtins::FocusNext.Value ? ActionScope::ActiveElement : ActionScope::NavRoot;
+                action.AllowRepeat = action.Locked = true;
+                if (FindPending(action.Id)) RequestRepairSave();
+            }
             auto reg = [](ActionHandle expected, const SChar* id, const ActionOptions& opt)
             {
                 S_FAIL_IF(RegisterAction(id, opt) != expected, S("Builtin action handle order mismatch"));
             };
-            auto act = [&](ActionHandle e, const SChar* id, const SChar* label, Binding b, ActionSemantics s)
+            auto navAct = [&](ActionHandle e, const SChar* id, const SChar* label, Binding b)
             {
-                reg(e, id, ActionOptions{}.Label(label).Scope(ActionScope::ActiveElement).Semantics(s).AllowRepeat().Locked().Default(b));
-            };
-            auto act2 = [&](ActionHandle e, const SChar* id, const SChar* label, const Binding (&bs)[2], ActionSemantics s)
-            {
-                reg(e, id, ActionOptions{}.Label(label).Scope(ActionScope::ActiveElement).Semantics(s).AllowRepeat().Locked().Defaults(bs));
-            };
-            auto navAct = [&](ActionHandle e, const SChar* id, const SChar* label, Binding b, bool locked = true)
-            {
-                reg(e, id, ActionOptions{}.Label(label).Scope(ActionScope::NavRoot).AllowRepeat().Locked(locked).Default(b));
+                reg(e, id, ActionOptions{}.Label(label).Scope(ActionScope::NavRoot).AllowRepeat().Default(b));
             };
 
-            act(Builtins::MoveCharacterPrevious, S("edit.moveCharacterPrevious"), S("Move left"), chord(Keys::ArrowLeft, 0, c_navOpt), nav(Unit::Char, -1, 0));
-            act(Builtins::MoveCharacterNext, S("edit.moveCharacterNext"), S("Move right"), chord(Keys::ArrowRight, 0, c_navOpt), nav(Unit::Char, 1, 0));
-            act(Builtins::MoveUp, S("edit.moveUp"), S("Move up"), chord(Keys::ArrowUp, 0, c_navOpt), nav(Unit::Char, 0, -1));
-            act(Builtins::MoveDown, S("edit.moveDown"), S("Move down"), chord(Keys::ArrowDown, 0, c_navOpt), nav(Unit::Char, 0, 1));
-            act(Builtins::MovePageUp, S("edit.movePageUp"), S("Move up one page"), chord(Keys::PageUp, 0, c_navOpt), nav(Unit::Page, 0, -1));
-            act(Builtins::MovePageDown, S("edit.movePageDown"), S("Move down one page"), chord(Keys::PageDown, 0, c_navOpt), nav(Unit::Page, 0, 1));
-            act(Builtins::MoveWordPrevious, S("edit.moveWordPrevious"), S("Move to previous word"), chord(Keys::ArrowLeft, c_wordMod, Mod::Shift), nav(Unit::Word, -1, 0));
-            act(Builtins::MoveWordNext, S("edit.moveWordNext"), S("Move to next word"), chord(Keys::ArrowRight, c_wordMod, Mod::Shift), nav(Unit::Word, 1, 0));
-#if S_PLATFORM_WINDOWS
-            act(Builtins::MoveLineStart, S("edit.moveLineStart"), S("Move to line start"), chord(Keys::Home, 0, Mod::Shift), nav(Unit::Line, -1, 0));
-            act(Builtins::MoveLineEnd, S("edit.moveLineEnd"), S("Move to line end"), chord(Keys::End, 0, Mod::Shift), nav(Unit::Line, 1, 0));
-            act(Builtins::MoveDocumentStart, S("edit.moveDocumentStart"), S("Move to start"), chord(Keys::Home, Mod::Primary, Mod::Shift), nav(Unit::Document, -1, 0));
-            act(Builtins::MoveDocumentEnd, S("edit.moveDocumentEnd"), S("Move to end"), chord(Keys::End, Mod::Primary, Mod::Shift), nav(Unit::Document, 1, 0));
-#else
-            act(Builtins::MoveLineStart, S("edit.moveLineStart"), S("Move to line start"), chord(Keys::ArrowLeft, Mod::Primary, Mod::Shift), nav(Unit::Line, -1, 0));
-            act(Builtins::MoveLineEnd, S("edit.moveLineEnd"), S("Move to line end"), chord(Keys::ArrowRight, Mod::Primary, Mod::Shift), nav(Unit::Line, 1, 0));
-            const Binding docStart[2] = { chord(Keys::ArrowUp, Mod::Primary, Mod::Shift), chord(Keys::Home, 0, Mod::Shift) };
-            const Binding docEnd[2] = { chord(Keys::ArrowDown, Mod::Primary, Mod::Shift), chord(Keys::End, 0, Mod::Shift) };
-            act2(Builtins::MoveDocumentStart, S("edit.moveDocumentStart"), S("Move to start"), docStart, nav(Unit::Document, -1, 0));
-            act2(Builtins::MoveDocumentEnd, S("edit.moveDocumentEnd"), S("Move to end"), docEnd, nav(Unit::Document, 1, 0));
-#endif
-            act(Builtins::DeleteCharacterPrevious, S("edit.deleteCharacterPrevious"), S("Delete backwards"), chord(Keys::Backspace, 0, Mod::Shift), edit(EditOp::Delete, Unit::Char, -1));
-            act(Builtins::DeleteCharacterNext, S("edit.deleteCharacterNext"), S("Delete forwards"), chord(Keys::Delete, 0, Mod::Shift), edit(EditOp::Delete, Unit::Char, 1));
-            act(Builtins::DeleteWordPrevious, S("edit.deleteWordPrevious"), S("Delete previous word"), chord(Keys::Backspace, c_wordMod), edit(EditOp::Delete, Unit::Word, -1));
-            act(Builtins::DeleteWordNext, S("edit.deleteWordNext"), S("Delete next word"), chord(Keys::Delete, c_wordMod), edit(EditOp::Delete, Unit::Word, 1));
-            act(Builtins::Copy, S("edit.copy"), S("Copy"), chord(Keys::Character(u'c'), Mod::Primary), edit(EditOp::Copy));
-            act(Builtins::Cut, S("edit.cut"), S("Cut"), chord(Keys::Character(u'x'), Mod::Primary), edit(EditOp::Cut));
-            act(Builtins::Paste, S("edit.paste"), S("Paste"), chord(Keys::Character(u'v'), Mod::Primary), edit(EditOp::Paste));
-            act(Builtins::SelectAll, S("edit.selectAll"), S("Select all"), chord(Keys::Character(u'a'), Mod::Primary), edit(EditOp::SelectAll));
-            act(Builtins::Undo, S("edit.undo"), S("Undo"), chord(Keys::Character(u'z'), Mod::Primary), edit(EditOp::Undo));
-#if S_PLATFORM_WINDOWS
-            const Binding redo[2] = { chord(Keys::Character(u'y'), Mod::Primary), chord(Keys::Character(u'z'), Mod::Primary | Mod::Shift) };
-            act2(Builtins::Redo, S("edit.redo"), S("Redo"), redo, edit(EditOp::Redo));
-#else
-            act(Builtins::Redo, S("edit.redo"), S("Redo"), chord(Keys::Character(u'z'), Mod::Primary | Mod::Shift), edit(EditOp::Redo));
-#endif
-            const Binding accept[2] = { chord(Keys::Enter, 0, c_navOpt), chord(::Input::Key::FromCode(::Input::KeyCode::NumpadEnter), 0, c_navOpt) };
-            act2(Builtins::Accept, S("edit.accept"), S("Confirm"), accept, { Semantic::Accept });
-            act(Builtins::Cancel, S("edit.cancel"), S("Cancel"), chord(Keys::Escape, 0), { Semantic::Cancel });
-
-            navAct(Builtins::FocusNext, S("nav.focusNext"), S("Focus next"), chord(Keys::Tab, 0));
-            navAct(Builtins::FocusPrevious, S("nav.focusPrevious"), S("Focus previous"), chord(Keys::Tab, Mod::Shift));
-            navAct(Builtins::Activate, S("nav.activate"), S("Activate"), chord(Keys::Space, 0));
-            navAct(Builtins::ReleaseKeyboardCapture, S("nav.releaseKeyboardCapture"), S("Release keyboard capture"), chord(::Input::Key::FromCode(::Input::KeyCode::F6), 0), false);
+            navAct(Builtins::ReleaseKeyboardCapture, S("nav.releaseKeyboardCapture"), S("Release keyboard capture"), chord(::Input::Key::FromCode(::Input::KeyCode::F6), 0));
 
             reg(Builtins::ReorderPrevious, S("item.reorderPrevious"), ActionOptions{}.Label(S("Move item up")).Scope(ActionScope::ActiveElement).AllowRepeat().Default(chord(Keys::ArrowUp, Mod::Alt)));
             reg(Builtins::ReorderNext, S("item.reorderNext"), ActionOptions{}.Label(S("Move item down")).Scope(ActionScope::ActiveElement).AllowRepeat().Default(chord(Keys::ArrowDown, Mod::Alt)));
             reg(Builtins::FocusMenuBar, S("nav.focusMenuBar"), ActionOptions{}.Label(S("Focus the menu bar")).Scope(ActionScope::Global).AllowRepeat()
                 .Default(S_PLATFORM_WINDOWS ? chord(::Input::Key::FromCode(::Input::KeyCode::F10), 0) : chord(::Input::Key::FromCode(::Input::KeyCode::F2), Mod::Control)));
 
-            navAct(Builtins::NewTab, S("tabs.new"), S("New tab"), chord(Keys::Character(u't'), Mod::Primary), false);
-            navAct(Builtins::CloseTab, S("tabs.close"), S("Close tab"), chord(Keys::Character(u'w'), Mod::Primary), false);
-            navAct(Builtins::NextTab, S("tabs.next"), S("Next tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary) : chord(Keys::Character(u']'), Mod::Primary | Mod::Shift), false);
-            navAct(Builtins::PreviousTab, S("tabs.previous"), S("Previous tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary | Mod::Shift) : chord(Keys::Character(u'['), Mod::Primary | Mod::Shift), false);
+            navAct(Builtins::NewTab, S("tabs.new"), S("New tab"), chord(Keys::Character(u't'), Mod::Primary));
+            navAct(Builtins::CloseTab, S("tabs.close"), S("Close tab"), chord(Keys::Character(u'w'), Mod::Primary));
+            navAct(Builtins::NextTab, S("tabs.next"), S("Next tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary) : chord(Keys::Character(u']'), Mod::Primary | Mod::Shift));
+            navAct(Builtins::PreviousTab, S("tabs.previous"), S("Previous tab"), S_PLATFORM_WINDOWS ? chord(Keys::Tab, Mod::Primary | Mod::Shift) : chord(Keys::Character(u'['), Mod::Primary | Mod::Shift));
 
             static constexpr const SChar* c_tabIds[Builtins::SelectTabCount] = { S("tabs.select1"), S("tabs.select2"), S("tabs.select3"), S("tabs.select4"), S("tabs.select5"), S("tabs.select6"), S("tabs.select7"), S("tabs.select8"), S("tabs.select9") };
             static constexpr const SChar* c_tabLabels[Builtins::SelectTabCount] = { S("Select tab 1"), S("Select tab 2"), S("Select tab 3"), S("Select tab 4"), S("Select tab 5"), S("Select tab 6"), S("Select tab 7"), S("Select tab 8"), S("Select last tab") };

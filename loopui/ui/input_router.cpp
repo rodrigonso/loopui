@@ -393,7 +393,7 @@ namespace UI
                     last = sample;
                     if (evt->Kind == EventKind::PointerUp) { drag.Released = true; drag.DragID = {}; }
                 }
-                if (evt->Kind == EventKind::InputReset || (evt->Kind == EventKind::Action && evt->Semantics.Kind == Input::Semantic::Cancel))
+                if (evt->Kind == EventKind::InputReset || evt->Action == Input::Builtins::Cancel)
                 {
                     drag.Cancelled = true;
                     drag.DragID = {};
@@ -880,15 +880,12 @@ namespace UI
                     ConsumeEvent(evt);
                     continue;
                 }
-                if (evt->ActionScope != Input::ActionScope::ActiveElement) continue;
-
-                const auto& sem = evt->Semantics;
-                const bool navigates = keyboardActive && sem.Kind == Input::Semantic::Navigate;
-                const bool edits = (keyboardActive && sem.Kind == Input::Semantic::Edit)
-                                   || (keyboardFocus == KeyboardFocusState::Hot && activates && sem.Kind == Input::Semantic::Edit
-                                       && sem.Op == Input::EditOp::Delete);
-                const bool submits = keyboardActive && activates && sem.Kind == Input::Semantic::Accept;
-                const bool cancels = sem.Kind == Input::Semantic::Cancel;
+                const auto command = Input::Internal::GetCommand(evt->Action);
+                const bool navigates = keyboardActive && command.Navigate.Valid;
+                const bool edits = command.Edit.Valid && (keyboardActive || (activates && keyboardFocus == KeyboardFocusState::Hot
+                    && command.Edit.Op == Input::EditOp::Delete));
+                const bool submits = keyboardActive && activates && evt->Action == Input::Builtins::Accept;
+                const bool cancels = evt->Action == Input::Builtins::Cancel;
                 if (!navigates && !edits && !submits && !cancels) continue;
 
                 if (deferring || tookOperation) { deferring = true; Internal::DeferEvent(evt); continue; }
@@ -896,10 +893,11 @@ namespace UI
 
                 if (navigates)
                 {
-                    out.Navigate = { true, sem.DeltaUnit, sem.DeltaX, sem.DeltaY, (evt->Modifiers & ::Input::Modifier::Shift) != 0 };
+                    out.Navigate = command.Navigate;
+                    out.Navigate.KeepMark = (evt->Modifiers & ::Input::Modifier::Shift) != 0;
                     out.Modifiers = evt->Modifiers;
                 }
-                else if (edits) out.Edit = { true, sem.Op, sem.DeltaUnit, sem.DeltaX };
+                else if (edits) out.Edit = command.Edit;
                 else if (submits) { out.Submitted = true; out.Modifiers = evt->Modifiers; }
                 else out.Cancelled = true;
                 ConsumeEvent(evt);
@@ -1368,8 +1366,6 @@ namespace UI
                 if (scope == Input::ActionScope::Global && evt->IsText && textFocusActive) continue;
                 evt->Kind = EventKind::Action;
                 evt->Action = action;
-                evt->ActionScope = scope;
-                evt->Semantics = Input::GetSemantics(action);
             }
         }
 

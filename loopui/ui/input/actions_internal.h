@@ -20,6 +20,12 @@ namespace UI::Input::Internal
     void LoadBindings(const Json::Value* section, void* userData);
     Json::Value SaveBindings(SArena* arena, void* userData);
 
+    struct Command
+    {
+        NavigateInfo Navigate = {};
+        EditInfo Edit = {};
+    };
+    Command GetCommand(ActionHandle handle);
     void RegisterBuiltins();
     void CompleteRegistration();
     void BeginFrame();
