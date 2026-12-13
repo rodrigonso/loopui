@@ -79,8 +79,11 @@ namespace UI::CommandPalette
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         i64 ActivatedIndex = -1;
+        u16 SubmitModifiers = 0;
         u8 FilterChanged : 1 = false;
         u8 CompletionRequested : 1 = false;
+        u8 Submitted : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     ListView::State* Begin(const SChar* id, State* state, const Params& params, const Options& options = {});

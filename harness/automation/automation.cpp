@@ -9,7 +9,7 @@
 #include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/input/input.h"
+#include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
@@ -541,57 +541,39 @@ namespace Harness::Automation
 
         constexpr char c_shiftPairs[] = "`~1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:'\",<.>/?";
 
-        u32 Translate(Event* event)
+        u32 Translate(Input::Key& key, u16& modifiers)
         {
             u32 text = 0;
-            if (event->Key.IsCharacter())
+            if (key.IsCharacter())
             {
-                u32 c = event->Key.AsCharacter();
+                u32 c = key.AsCharacter();
                 if (c >= u'A' && c <= u'Z')
                 {
                     c += u'a' - u'A';
-                    event->Modifiers |= Input::Modifier::Shift;
+                    modifiers |= Input::Modifier::Shift;
                 }
-                text = c >= u'a' && c <= u'z' && (event->Modifiers & Input::Modifier::Shift) ? c - (u'a' - u'A') : c;
+                text = c >= u'a' && c <= u'z' && (modifiers & Input::Modifier::Shift) ? c - (u'a' - u'A') : c;
                 for (u32 i = 0; i + 1 < sizeof(c_shiftPairs) - 1; i += 2)
                 {
                     if (c == (u32)c_shiftPairs[i + 1])
                     {
-                        event->Modifiers |= Input::Modifier::Shift;
+                        modifiers |= Input::Modifier::Shift;
                         c = (u32)c_shiftPairs[i];
                         break;
                     }
-                    if (c == (u32)c_shiftPairs[i] && (event->Modifiers & Input::Modifier::Shift))
+                    if (c == (u32)c_shiftPairs[i] && (modifiers & Input::Modifier::Shift))
                     {
                         text = (u32)c_shiftPairs[i + 1];
                         break;
                     }
                 }
-                event->Key = Input::Keys::Character(c);
+                key = Input::Keys::Character(c);
             }
             else
             {
-                const auto code = event->Key.AsKeyCode();
-                if (code == Input::KeyCode::Space) text = u' ';
-                else if (code >= Input::KeyCode::Numpad0 && code <= Input::KeyCode::Numpad9)
-                    text = u'0' + ((u32)code - (u32)Input::KeyCode::Numpad0);
-                else if (code == Input::KeyCode::NumpadAdd) text = u'+';
-                else if (code == Input::KeyCode::NumpadSubtract) text = u'-';
-                else if (code == Input::KeyCode::NumpadMultiply) text = u'*';
-                else if (code == Input::KeyCode::NumpadDivide) text = u'/';
-                else if (code == Input::KeyCode::NumpadDecimal) text = u'.';
+                text = Input::Internal::KeyCodeCharacter(key.AsKeyCode());
             }
-            if (event->KeyPhase == Input::KeyPhase::Release) return 0;
-            event->IsText = Input::IsTextKey(event->Key, event->Modifiers);
-            return (event->Modifiers & ~Input::Modifier::Shift) ? 0 : text;
-        }
-
-        Event TextEvent(u32 codePoint)
-        {
-            Event event = {};
-            event.Kind = EventKind::Text;
-            event.CodePoint = codePoint;
-            return event;
+            return text;
         }
 
         bool PointerReleased()
@@ -1039,16 +1021,11 @@ namespace Harness::Automation
 
         bool Key(Input::Key key, u16 modifiers)
         {
-            Event press = {};
-            press.Kind = EventKind::Key;
-            press.Key = key;
-            press.KeyPhase = Input::KeyPhase::Press;
-            press.Modifiers = modifiers;
-            Event release = press;
-            release.KeyPhase = Input::KeyPhase::Release;
-            const u32 text = Translate(&press);
-            Translate(&release);
-            return Push(press) && (!text || Push(TextEvent(text))) && Step() && Push(release) && Step() && Step() && Follow();
+            const u32 text = Translate(key, modifiers);
+            const Event press = Input::Internal::KeyEvent(key, Input::KeyPhase::Press, modifiers);
+            const Event release = Input::Internal::KeyEvent(key, Input::KeyPhase::Release, modifiers);
+            return Push(press) && (!text || !press.IsTextKey() || Push(Input::Internal::TextEvent(text)))
+                && Step() && Push(release) && Step() && Step() && Follow();
         }
         bool Type(const Json::Value* selector, const SChar* text)
         {
@@ -1122,7 +1099,7 @@ namespace Harness::Automation
                 else
                 {
                     if (!pending && !stillFocused()) return false;
-                    if (!Push(TextEvent(scalar))) return false;
+                    if (!Push(Input::Internal::TextEvent(scalar))) return false;
                     if (++pending == 64)
                     {
                         if (!Step()) return false;

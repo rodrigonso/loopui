@@ -369,6 +369,7 @@ namespace UI::TextCore
     {
         bool Changed = false;
         bool CaretMoved = false;
+        bool BackspaceAtStart = false;
     };
     EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view);
 }

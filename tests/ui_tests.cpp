@@ -451,14 +451,17 @@ namespace
 
     struct HotkeyApp
     {
+        static inline UI::TextInput::State* field = nullptr;
         static inline bool s_withLater = false;
         static inline bool s_disableFindFirst = false;
         static inline UI::Input::ActionHandle s_save = {}, s_find = {}, s_later = {};
+        static inline u32 s_rawSaves = 0;
         static inline u32 s_saves = 0, s_finds = 0, s_laters = 0;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
-            s_saves = s_finds = s_laters = 0;
+            field = UI::TextInput::MakeState(64);
+            s_rawSaves = s_saves = s_finds = s_laters = 0;
             s_save = UI::Input::RegisterAction(S("hk.save"), UI::Input::ActionOptions{}.Label(S("Save")).Default(Input::PrimaryChord(Input::Keys::Character(u'j'))));
             s_find = UI::Input::RegisterAction(S("hk.find"), UI::Input::ActionOptions{}.Label(S("Find")).Default(Input::PrimaryChord(Input::Keys::Character(u'k'))));
             s_later = s_withLater ? UI::Input::RegisterAction(S("hk.later"),
@@ -475,6 +478,9 @@ namespace
 
         static void Build()
         {
+            for (UI::Event* event = nullptr; UI::NextEvent(&event);)
+                if (event->Kind == Input::EventKind::Key && event->Action == s_save && event->Key == Input::Keys::Character(u'j')
+                    && event->Modifiers == Input::GetPrimaryModifier() && event->KeyPhase == Input::KeyPhase::Press) ++s_rawSaves;
             if (UI::Input::Use(s_save)) ++s_saves;
             if (s_disableFindFirst) UI::Input::Use(s_find, false);
             if (UI::Input::Use(s_find)) ++s_finds;
@@ -483,6 +489,7 @@ namespace
             Count(S("saves"), s_saves);
             Count(S("finds"), s_finds);
             Count(S("laters"), s_laters);
+            UI::TextInput::Build(S("capture_field"), field, UI::TextInput::Options{}.Width(UI::SizePixels(180)));
             UI::EndContainer();
         }
 
@@ -491,6 +498,7 @@ namespace
             Host::Config config = {};
             config.AppName = S("LoopUIUiTests");
             config.Initialize = Initialize;
+            config.Shutdown = [] { UI::TextInput::ReleaseState(field); };
             config.Build = Build;
             return config;
         }
@@ -1030,6 +1038,35 @@ namespace
         bindings = UI::Input::GetBindings(HotkeyApp::s_save);
         CHECK(bindings.Count == 2 && bindings.Items[0].Chord == Primary(u'u') && bindings.Items[1].Chord == Primary(u'm'));
         CHECK(!UI::Input::BeginCapture(HotkeyApp::s_save, 3));
+
+        DO(app->Engine, "type capture_field a");
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled);
+        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Repeat, 0);
+        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Release, 0);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert capture_field.state.keyboardFocus == active");
+
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_save));
+        const Input::Key key = Input::Keys::Character(u'x');
+        EventQueue::PostKey(queue, key, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Applied);
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, key, Input::KeyPhase::Repeat, 0);
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, key, Input::KeyPhase::Release, 0);
+        EventQueue::PostText(queue, u'b');
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert capture_field.value == ab");
+        EventQueue::PostText(queue, u'c');
+        EventQueue::PostKey(queue, Input::Keys::Character(u't'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+        EventQueue::PostText(queue, u'd');
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert capture_field.value == abcd");
         Close(app);
     }
 
@@ -1044,13 +1081,27 @@ namespace
             EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
             EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
-        DO(app->Engine, "wait --frames 6");
+        DO(app->Engine, "wait --frames 1");
+        CHECK(HotkeyApp::s_rawSaves == 3);
+        DO(app->Engine, "wait --frames 5");
         DO(app->Engine, "assert saves.text == 3");
 
         HotkeyApp::s_disableFindFirst = true;
         DO(app->Engine, "key Primary+k --wait");
         DO(app->Engine, "assert finds.text == 1");
         HotkeyApp::s_disableFindFirst = false;
+
+        for (u32 i = 0; i < 2; i++)
+        {
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+        }
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert saves.text == 4");
+        CHECK(UI::Input::BeginCapture(HotkeyApp::s_find));
+        DO(app->Engine, "wait");
+        CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Rejected);
+        DO(app->Engine, "assert saves.text == 4");
         Close(app);
     }
 
@@ -1200,23 +1251,82 @@ namespace
     {
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
         for (u32 i = 0; i < 3; i++) EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.caret == 0");
 
         DO(app->Engine, "key end --wait");
         EventQueue::PostText(queue, u'x');
         EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::PostText(queue, u'y');
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == abcy");
 
         for (u32 i = 0; i < 2; i++) EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait");
+        DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
+
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 300; ++i) EventQueue::PostKey(queue, Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'q');
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert name.value == q");
+        EventQueue::PostText(queue, 0x1f600);
+        EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, Input::Keys::Delete, Input::KeyPhase::Press, 0);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert name.value == qx");
+        DO(app->Engine, "key backspace --wait");
+        CHECK(Input::IsTextKey(Input::Keys::Space, Input::Modifier::Shift));
+        CHECK(!Input::IsTextKey(Input::Keys::Space, Input::Modifier::Control));
+        CHECK(!Input::IsTextKey(Input::Key::FromCode(Input::KeyCode::NumpadEnter), 0));
+        DO(app->Engine, "key numpad-7 --wait");
+        DO(app->Engine, "key numpad-equals --wait");
+        DO(app->Engine, "assert name.value == q7=");
+
+        DO(app->Engine, "wait --frames 130");
+        EventQueue::PostText(queue, u'h');
+        EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u' ');
+        EventQueue::PostText(queue, u'i');
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert name.value == \"q7=h i\"");
+        DO(app->Engine, "key --action edit.undo --wait");
+        DO(app->Engine, "assert name.value == q7=");
+
+        EventQueue::PostText(queue, u'a');
+        EventQueue::PostText(queue, u'b');
+        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'c');
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert name.value == q7=ab");
+        DO(app->Engine, "assert copy.value == c");
+        Close(app);
+    }
+
+    void SpaceBurstStorage()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "type name a");
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto burst = [&](u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+                EventQueue::PostText(queue, u' ');
+            }
+            DO(app->Engine, "wait --frames 1");
+            return UI::GetArena()->Used;
+        };
+        const size_t small = burst(1024);
+        const size_t large = burst(2048);
+        CHECK(large < 3 * small);
         Close(app);
     }
 
@@ -5238,8 +5348,9 @@ namespace
     {
         static inline UI::TableView::State* Table = nullptr;
         static inline const u64 RowID = 7;
+        static inline u32 Submits = 0, Copies = 0, Typed = 0;
 
-        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); Submits = Copies = Typed = 0; }
         static void Shutdown() { UI::TableView::ReleaseState(Table); }
 
         static void Build()
@@ -5267,7 +5378,13 @@ namespace
                 UI::TableView::EndCell(Table);
                 UI::TableView::EndRow(Table);
             }
-            UI::TableView::End(Table);
+            const UI::TableView::Result tableResult = UI::TableView::End(Table);
+            for (const UI::KeyboardOp& op : tableResult.Keyboard)
+            {
+                if (op.Kind == UI::KeyboardOpKind::Submit) ++Submits;
+                else if (op.Kind == UI::KeyboardOpKind::Edit && op.Edit.Op == UI::Input::EditOp::Copy) ++Copies;
+                else if (op.Kind == UI::KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) ++Typed;
+            }
             UI::Text(S("after"), SString_Literal(frame, S("After the table")));
         }
     };
@@ -5294,6 +5411,11 @@ namespace
         DO(engine, "wait --frames 5");
         const u64 fitted = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
         CHECK(fitted != UINT64_MAX && fitted > dragged);
+        DO(engine, "click description --wait");
+        DO(engine, "key --action edit.copy --wait");
+        DO(engine, "key enter --wait");
+        DO(engine, "key a --wait");
+        CHECK(GridCellApp::Copies == 1 && GridCellApp::Submits == 1 && GridCellApp::Typed == 1);
         Close(app);
     }
 
@@ -6957,6 +7079,22 @@ namespace
         DO(engine, "wait --frames 70");
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 5);
+
+        DO(engine, "click --text Apple --in list --wait");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
+        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        DO(engine, "wait --frames 1");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 3);
+
+        DO(engine, "click --text Apple --in list --wait");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        DO(engine, "wait");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 2);
+        DO(engine, "assert list.state.keyboardFocus != active");
         Close(app);
     }
 
@@ -7867,6 +8005,15 @@ namespace
 
         DO(engine, "click open_palette --wait");
         DO(engine, "assert __cp_content.cursorIndex == 0");
+        auto downTwice = [&]
+        {
+            auto* queue = Host::Offscreen::GetEvents(app->Host);
+            EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+            EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Repeat, 0);
+            DO(engine, "wait --frames 1");
+        };
+        downTwice();
+        DO(engine, "assert __cp_content.cursorIndex == 2");
         DO(engine, "type zzz --wait");
         DO(engine, "assert __cp_content.count == 0");
         DO(engine, "assert __cp_content.cursorIndex == -1");
@@ -7889,6 +8036,8 @@ namespace
         DO(engine, "assert flv.cursorIndex == 0");
         DO(engine, "key enter --wait");
         CHECK(BeginInputAndPaletteApp::s_listPicked == 0);
+        downTwice();
+        DO(engine, "assert flv.cursorIndex == 2");
 
         Close(app);
     }
@@ -10207,10 +10356,25 @@ namespace
         DO(engine, "scroll nf --by 0,3 --wait");
         DO(engine, "assert nf.value == 10");
 
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        for (int i = 0; i < 5; ++i) DO(engine, "key arrow-down --wait");
+        DO(engine, "assert nf.value == 0");
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::ArrowUp, Input::KeyPhase::Press, 0);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert nf.value == 2");
+
         // TagInput status, custom delimiters, and growable capacity (maxTags == 0)
         DO(engine, "assert tags.status == success");
         DO(engine, "type --in tags __tag_input_field 'alpha;beta,' --wait");
         DO(engine, "assert tags.count == 2");
+        EventQueue::PostText(queue, u'x');
+        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert tags.count == 2");
+        DO(engine, "key backspace --wait");
+        DO(engine, "assert tags.count == 1");
+        DO(engine, "type --in tags __tag_input_field 'beta,' --wait");
         for (u32 i = 0; i < 20; ++i)
         {
             SChar buf[16];
@@ -12396,6 +12560,7 @@ namespace
         { "InvalidAppThemes", InvalidAppThemes },
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
+        { "SpaceBurstStorage", SpaceBurstStorage },
         { "PointerLeavesWindow", PointerLeavesWindow },
         { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
         { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },

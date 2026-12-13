@@ -221,7 +221,7 @@ namespace UI::CommandPalette
                 .SuppressKeyboardFocusRing = suppressFocusRing,
                 .CaptureTab = options.Behavior.CaptureTab.Or(false),
             });
-        state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.Input.TabDirection > 0;
+        state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.TabDirection > 0;
         state->_FrameBackspaceOnEmpty = bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter));
         state->_FrameBackRequested = bar.Input.LeadingButtonClicked;
         state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
@@ -239,7 +239,7 @@ namespace UI::CommandPalette
         listParams.Rows = params.Rows;
         listParams.DividerThickness = params.DividerThickness;
         listParams.DividerColor = params.DividerColor;
-        listParams.InitialNavigation = bar.Navigate;
+        listParams.FilterKeyboard = bar.Input.Keyboard;
         listParams.RevealCursor = reseeded;
         listParams.Submit = state->_FrameResult.Submitted;
 
@@ -276,9 +276,6 @@ namespace UI::CommandPalette
         data.Open = IsOpen(state);
 
         Result result = state->_FrameResult;
-        content.Submitted = result.Submitted;
-        content.SubmitModifiers = result.SubmitModifiers;
-        content.Cancelled = result.Cancelled;
         static_cast<ElementResult&>(result) = content;
         result.ActivatedIndex = listResult.ActivatedIndex;
         result.CompletionRequested = state->_FrameCompletionRequested;

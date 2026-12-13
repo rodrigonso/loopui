@@ -246,8 +246,7 @@ namespace UI::MenuBar
         {
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->Semantics.Kind != Input::Semantic::Navigate) continue;
-                if (evt->Semantics.DeltaY <= 0 || evt->Semantics.DeltaUnit != Input::Unit::Char) continue;
+                if (evt->Action != Input::Builtins::MoveDown) continue;
                 openDown = true;
                 ConsumeEvent(evt);
             }

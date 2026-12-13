@@ -59,7 +59,8 @@ namespace Input
 
     bool IsTextKey(Key key, u16 modifiers)
     {
-        return key.IsCharacter() && (modifiers & ~Modifier::Shift) == 0;
+        if ((modifiers & ~Modifier::Shift) != 0) return false;
+        return key.IsCharacter() || Internal::KeyCodeCharacter(key.AsKeyCode()) != 0;
     }
 
     const SChar* GetKeyCodeStableName(KeyCode code)

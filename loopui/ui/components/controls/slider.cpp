@@ -486,7 +486,9 @@ namespace UI
                 following = moved != 0;
             }
 
-            if (base.IsKeyboardActive()) next = NavigatedValue(range, options, next, base.Navigate);
+            if (base.IsKeyboardActive())
+                for (const KeyboardOp& op : base.Keyboard)
+                    if (op.Kind == KeyboardOpKind::Navigate) next = NavigatedValue(range, options, next, op.Navigate);
         }
 
         data.Value = next;
@@ -567,7 +569,9 @@ namespace UI
                 following = true;
                 if (thumbResult.DragEnded()) dragThumb = -1;
             }
-            else if (thumbResult.IsKeyboardActive()) MoveThumb(values, i, NavigatedValue(range, options, values[i], thumbResult.Navigate));
+            else if (thumbResult.IsKeyboardActive())
+                for (const KeyboardOp& op : thumbResult.Keyboard)
+                    if (op.Kind == KeyboardOpKind::Navigate) MoveThumb(values, i, NavigatedValue(range, options, values[i], op.Navigate));
         }
 
         const ElementResult base = EndContainer();

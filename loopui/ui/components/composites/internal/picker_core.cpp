@@ -109,7 +109,7 @@ namespace UI::PickerCore
             .SuppressKeyboardFocusRing = suppressFocusRing,
         });
         // Close can clear the input before the trigger's snapshot is published.
-        return { CopyFrameString(Text()), bar.Navigate, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
+        return { CopyFrameString(Text()), bar.Input.Keyboard, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
@@ -142,11 +142,17 @@ namespace UI::PickerCore
     {
         const Toggle toggle = TakeToggle(trigger, core, disabled);
         if (toggle == Toggle::Opened) OpenList(core, list, selected);
-        else if (toggle == Toggle::None && !disabled && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
+        else if (toggle == Toggle::None && !disabled)
         {
-            // Without a selection, opening with Up starts at the end instead of the first row.
-            if (selected < 0 && trigger.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
-            OpenList(core, list, selected);
+            for (const KeyboardOp& op : trigger.Keyboard)
+            {
+                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
+                {
+                    if (selected < 0 && op.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
+                    OpenList(core, list, selected);
+                    break;
+                }
+            }
         }
     }
 
@@ -157,10 +163,10 @@ namespace UI::PickerCore
         // The search field owns typing even when the query is empty. Otherwise use list type-ahead.
         ListView::Begin(id, list,
             ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
-                .InitialNavigation = search.Navigate,
                 .LabelAt = setup.Searchable ? nullptr : setup.LabelAt,
                 .LabelContext = setup.Searchable ? nullptr : setup.LabelContext,
-                .RevealCursor = opening || search.Changed },
+                .RevealCursor = opening || search.Changed,
+                .FilterKeyboard = search.Keyboard },
             ListView::Options{}
                 .Width(SizeFill())
                 .Height(SizeFill())
@@ -202,7 +208,7 @@ namespace UI::PickerCore
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
     {
-        return !required && hasValue && trigger.DeletePressed();
+        return !required && hasValue && trigger.Keyboard.HasDelete();
     }
 
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)

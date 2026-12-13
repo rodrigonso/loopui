@@ -23,9 +23,15 @@ key escape --wait
 assert picker_popup.expanded == false
 click open_dialog --wait
 assert dialog
+key Shift+Escape --wait
+assert dialog
 key escape --wait
 assert dialog missing
 click toggle --wait
+assert toggle.on == false
+key Shift+Space --wait
+assert toggle.on == false
+key Primary+Space --wait
 assert toggle.on == false
 assert toggle_disabled.behavior.disabled == true
 click checkbox --wait

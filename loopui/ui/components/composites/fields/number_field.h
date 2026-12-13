@@ -88,6 +88,7 @@ namespace UI::NumberField
 
         f64 Value = 0.0;
         u8 Changed : 1 = false;
+        u8 Submitted : 1 = false;
     };
 
     struct State;

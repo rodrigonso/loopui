@@ -43,7 +43,7 @@ namespace UI
             constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->Action != action) continue;
+                if (evt->Action != action) continue;
                 if (requireUnmodified && (evt->Modifiers & c_blocking) != 0) continue;
                 SetInputModality(InputModality::Keyboard);
                 ConsumeEvent(evt);
@@ -55,7 +55,7 @@ namespace UI
         S_FORCEINLINE bool HasRootNavAction(Input::ActionHandle action)
         {
             for (Event* evt = nullptr; NextEvent(&evt);)
-                if (evt->Kind == EventKind::Action && evt->Action == action) return true;
+                if (evt->Action == action) return true;
             return false;
         }
 
@@ -393,7 +393,7 @@ namespace UI
                     last = sample;
                     if (evt->Kind == EventKind::PointerUp) { drag.Released = true; drag.DragID = {}; }
                 }
-                if (evt->Kind == EventKind::InputReset || (evt->Kind == EventKind::Action && evt->Semantics.Kind == Input::Semantic::Cancel))
+                if (evt->Kind == EventKind::InputReset || evt->Action == Input::Builtins::Cancel)
                 {
                     drag.Cancelled = true;
                     drag.DragID = {};
@@ -699,7 +699,7 @@ namespace UI
                 if (focusBox && !restoreActiveFocus && focusBox->Behavior.KeyboardActivatable)
                 {
                     for (Event* evt = nullptr; NextEvent(&evt);)
-                        if (evt->Kind == EventKind::Action && evt->KeyPhase == ::Input::KeyPhase::Press
+                        if (evt->KeyPhase == ::Input::KeyPhase::Press
                             && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
                         {
                             activation = evt->Action;
@@ -810,7 +810,7 @@ namespace UI
                 }
 
                 if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot
-                    && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Kind == EventKind::Action
+                    && evt->KeyPhase == ::Input::KeyPhase::Press
                     && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
                 {
                     SetInputModality(InputModality::Keyboard);
@@ -830,81 +830,100 @@ namespace UI
             }
         }
 
-        S_NOINLINE void ProcessKeyboardResultEvents(KeyboardInput& out, Element* element, KeyboardFocusState keyboardFocus, bool activates)
+        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(Element* element, KeyboardFocusState keyboardFocus, bool activates)
         {
             const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
             const bool captureTab = keyboardActive && element->Behavior.CaptureTab;
-            u32 textCapacity = 0;
+            u32 capacity = 0;
             for (Event* evt = nullptr; NextEvent(&evt);)
-                if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0) textCapacity += evt->CodePoint >= 0x10000 ? 2 : 1;
+                if (evt->Kind == EventKind::Text || evt->Action) capacity++;
 
-            SString textRun = textCapacity > 0 ? SString_MakeEmpty(GetArena(), textCapacity + 1) : SString{};
-            // An element takes one keyboard operation a frame (a run of typed text counts as one);
-            // later events are held back in order for the next frame so fast bursts never reorder.
-            bool tookOperation = false, tookText = false, deferring = false;
+            auto emitsSpace = [activates](const Event* e)
+            {
+                return activates && e->Action == Input::Builtins::Activate && e->KeyPhase == ::Input::KeyPhase::Press;
+            };
+            KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
+            u32 count = 0;
+            bool deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (keyboardActive && evt->Kind == EventKind::Key && evt->IsText)
+                const auto action = evt->Action;
+                if (keyboardActive && ((!action && evt->IsTextKey()) || (activates && action == Input::Builtins::Activate)))
                 {
-                    if (deferring) Internal::DeferEvent(evt);
-                    else ConsumeEvent(evt);
-                    continue;
-                }
-                if (keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint != 0)
-                {
-                    if (deferring || (tookOperation && !tookText)) { deferring = true; Internal::DeferEvent(evt); continue; }
-                    SChar units[2];
-                    const u32 unitCount = SChar_EncodeUtf16(evt->CodePoint, units);
-                    SStringInternal::AppendCounted(textRun, units, unitCount);
-                    tookOperation = tookText = true;
+                    if (deferring) { Internal::DeferEvent(evt); continue; }
+                    if (emitsSpace(evt))
+                    {
+                        KeyboardOp& op = ops[count++];
+                        op.Kind = KeyboardOpKind::Space;
+                        op.Modifiers = evt->Modifiers;
+                    }
                     ConsumeEvent(evt);
                     continue;
                 }
-                if (evt->Kind != EventKind::Action) continue;
+                const bool text = keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint;
+                if (!text && !action) continue;
+                const auto command = Input::Internal::GetCommand(action);
+                const bool navigate = keyboardActive && command.Navigate.Valid;
+                const bool edit = command.Edit.Valid && (keyboardActive || (activates && keyboardFocus == KeyboardFocusState::Hot
+                    && command.Edit.Op == Input::EditOp::Delete));
+                const bool submit = keyboardActive && activates && action == Input::Builtins::Accept;
+                const bool cancel = action == Input::Builtins::Cancel;
+                const bool tab = captureTab && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
+                if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
-                if (keyboardActive && activates && evt->Action == Input::Builtins::Activate)
+                const bool append = text && count > 0 && ops[count - 1].Kind == KeyboardOpKind::Text;
+                const bool boundary = submit || cancel || tab;
+                if (deferring || (count > 0 && !append && boundary))
                 {
-                    if (deferring) Internal::DeferEvent(evt);
+                    deferring = true;
+                    Internal::DeferEvent(evt);
+                    continue;
+                }
+                if (text)
+                {
+                    if (!append)
+                    {
+                        u32 textCap = 1;
+                        for (Event* e = evt; e; e = e->Next)
+                        {
+                            if (emitsSpace(e) || (e->Action && Input::Internal::GetCommand(e->Action).IsEditing())) break;
+                            if (e->Kind == EventKind::Text) textCap += e->CodePoint >= 0x10000 ? 2 : 1;
+                        }
+                        KeyboardOp& op = ops[count++];
+                        op.Kind = KeyboardOpKind::Text;
+                        op.Text = SString_MakeEmpty(GetArena(), textCap);
+                    }
+                    SChar units[2];
+                    const u32 encoded = SChar_EncodeUtf16(evt->CodePoint, units);
+                    SStringInternal::AppendCounted(ops[count - 1].Text, units, encoded);
+                }
+                else
+                {
+                    KeyboardOp& op = ops[count++];
+                    op.Modifiers = evt->Modifiers;
+                    if (navigate)
+                    {
+                        op.Kind = KeyboardOpKind::Navigate;
+                        op.Navigate = command.Navigate;
+                        op.Navigate.KeepMark = (evt->Modifiers & ::Input::Modifier::Shift) != 0;
+                    }
+                    else if (edit)
+                    {
+                        op.Kind = KeyboardOpKind::Edit;
+                        op.Edit = command.Edit;
+                    }
+                    else if (submit) op.Kind = KeyboardOpKind::Submit;
+                    else if (cancel) op.Kind = KeyboardOpKind::Cancel;
                     else
                     {
-                        if (evt->KeyPhase == ::Input::KeyPhase::Press) out.SpacePressed = true;
-                        ConsumeEvent(evt);
+                        op.Kind = KeyboardOpKind::Tab;
+                        op.TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
                     }
-                    continue;
+                    deferring = boundary;
                 }
-                if (captureTab && (evt->Action == Input::Builtins::FocusNext || evt->Action == Input::Builtins::FocusPrevious))
-                {
-                    if (deferring || tookOperation) { deferring = true; Internal::DeferEvent(evt); continue; }
-                    tookOperation = true;
-                    out.TabDirection = evt->Action == Input::Builtins::FocusNext ? 1 : -1;
-                    ConsumeEvent(evt);
-                    continue;
-                }
-                if (evt->ActionScope != Input::ActionScope::ActiveElement) continue;
-
-                const auto& sem = evt->Semantics;
-                const bool navigates = keyboardActive && sem.Kind == Input::Semantic::Navigate;
-                const bool edits = (keyboardActive && sem.Kind == Input::Semantic::Edit)
-                                   || (keyboardFocus == KeyboardFocusState::Hot && activates && sem.Kind == Input::Semantic::Edit
-                                       && sem.Op == Input::EditOp::Delete);
-                const bool submits = keyboardActive && activates && sem.Kind == Input::Semantic::Accept;
-                const bool cancels = sem.Kind == Input::Semantic::Cancel;
-                if (!navigates && !edits && !submits && !cancels) continue;
-
-                if (deferring || tookOperation) { deferring = true; Internal::DeferEvent(evt); continue; }
-                tookOperation = true;
-
-                if (navigates)
-                {
-                    out.Navigate = { true, sem.DeltaUnit, sem.DeltaX, sem.DeltaY, (evt->Modifiers & ::Input::Modifier::Shift) != 0 };
-                    out.Modifiers = evt->Modifiers;
-                }
-                else if (edits) out.Edit = { true, sem.Op, sem.DeltaUnit, sem.DeltaX };
-                else if (submits) { out.Submitted = true; out.Modifiers = evt->Modifiers; }
-                else out.Cancelled = true;
                 ConsumeEvent(evt);
             }
-            out.Text = textRun;
+            return { ops, count };
         }
     }
 
@@ -1302,14 +1321,16 @@ namespace UI
 
         void DeferEvent(Event* evt)
         {
-            auto& input = g_Context->Input;
-            if (input.DeferredEventCount < PointerState::MAX_DEFERRED_EVENTS) input.DeferredEvents[input.DeferredEventCount++] = *evt;
+            Event deferred = *evt;
+            deferred.Action = {};
+            SArray_Push(&g_Context->Nav.DeferredEvents, deferred);
             ConsumeEvent(evt);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void InitInput(SArena* permanentArena)
         {
+            g_Context->Nav.DeferredEvents = SArray_Make<Event>(permanentArena);
             g_Context->Input.Touch = SArena_Push<TouchState>(permanentArena);
         }
 
@@ -1327,9 +1348,9 @@ namespace UI
 
             input.DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
             input.Events = {};
-            const u32 deferredCount = input.DeferredEventCount;
-            input.DeferredEventCount = 0;
-            for (u32 i = 0; i < deferredCount; i++) PushEvent(input.DeferredEvents[i]);
+            auto& deferred = ctx->Nav.DeferredEvents;
+            for (u32 i = 0; i < deferred.Count; i++) PushEvent(deferred.Data[i]);
+            deferred.Count = 0;
 
             input.HotID = {};
             ctx->FrameCursor = Cursor::Arrow;
@@ -1354,28 +1375,34 @@ namespace UI
 
         void ResolveKeyEvents()
         {
-            const bool textFocusActive = GetKeyboardFocus().State == KeyboardFocusState::Active;
+            const bool active = GetKeyboardFocus().State == KeyboardFocusState::Active;
+            bool priorWork = false, defer = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (Input::Internal::IsCapturing())
+                if (evt->Kind != EventKind::Key && evt->Kind != EventKind::Text && evt->Kind != EventKind::InputReset) continue;
+                if (defer && evt->Kind != EventKind::InputReset) { DeferEvent(evt); continue; }
+                if (Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
+                if (evt->Kind == EventKind::Key && evt->KeyPhase != ::Input::KeyPhase::Release)
                 {
-                    if (evt->Kind == EventKind::Key)
-                    {
-                        if (evt->KeyPhase == ::Input::KeyPhase::Press) Input::Internal::ApplyCapture(evt->Key, evt->Modifiers, evt->KeyPhase);
-                        ConsumeEvent(evt);
-                    }
-                    else if (evt->Kind == EventKind::Text) ConsumeEvent(evt);
-                    continue;
+                    const auto action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
+                    if (action && active && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
+                    evt->Action = action;
                 }
-                if (evt->Kind != EventKind::Key || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                const Input::ActionHandle action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
-                if (!action.IsValid()) continue;
-                const Input::ActionScope scope = Input::GetScope(action);
-                if (scope == Input::ActionScope::Global && evt->IsText && textFocusActive) continue;
-                evt->Kind = EventKind::Action;
-                evt->Action = action;
-                evt->ActionScope = scope;
-                evt->Semantics = Input::GetSemantics(action);
+                if (!active) continue;
+                const auto a = evt->Action;
+                const bool boundary = a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious
+                    || a == Input::Builtins::Cancel || a == Input::Builtins::ReleaseKeyboardCapture
+                    || a == Input::Builtins::Accept;
+                if (boundary)
+                {
+                    defer = true;
+                    if (priorWork) DeferEvent(evt);
+                }
+                else if (evt->Kind == EventKind::Text
+                    || (a && (Input::GetScope(a) == Input::ActionScope::ActiveElement || a == Input::Builtins::Activate)))
+                {
+                    priorWork = true;
+                }
             }
         }
 
@@ -1423,13 +1450,12 @@ namespace UI
             bool resolved = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                const Input::ActionHandle a = evt->Action;
-                const bool page = a == Input::Builtins::MovePageUp || a == Input::Builtins::MovePageDown || a == Input::Builtins::Activate;
-                const bool edge = a == Input::Builtins::MoveDocumentStart || a == Input::Builtins::MoveDocumentEnd || a == Input::Builtins::MoveLineStart || a == Input::Builtins::MoveLineEnd;
-                const bool line = a == Input::Builtins::MoveUp || a == Input::Builtins::MoveDown;
-                const bool sideways = a == Input::Builtins::MoveCharacterPrevious || a == Input::Builtins::MoveCharacterNext;
-                if (!page && !edge && !line && !sideways) continue;
+                if (!evt->Action) continue;
+                auto move = Input::Internal::GetCommand(evt->Action).Navigate;
+                if (evt->Action == Input::Builtins::Activate) move = { true, Input::Unit::Page, 0, 1 };
+                if (!move.Valid || move.DeltaUnit == Input::Unit::Word) continue;
+                const bool edge = move.DeltaUnit == Input::Unit::Line || move.DeltaUnit == Input::Unit::Document;
+                if (!edge && (evt->Modifiers & ~::Input::Modifier::Shift)) continue;
 
                 if (!resolved)
                 {
@@ -1444,12 +1470,10 @@ namespace UI
 
                 const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
                 const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
-                const bool back = a == Input::Builtins::MovePageUp || a == Input::Builtins::MoveDocumentStart || a == Input::Builtins::MoveLineStart || a == Input::Builtins::MoveUp || a == Input::Builtins::MoveCharacterPrevious;
                 f32 x = target->Scroll.TargetX, y = target->Scroll.TargetY;
-                if (page) y += (back ? -1.0f : 1.0f) * max(view * 0.875f, step);
-                else if (edge) y = back ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
-                else if (line) y += back ? -step : step;
-                else x += back ? -step : step;
+                if (edge) y = move.DeltaX < 0 ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
+                else if (move.DeltaUnit == Input::Unit::Page) y += move.DeltaY * max(view * 0.875f, step);
+                else { x += move.DeltaX * step; y += move.DeltaY * step; }
                 ScrollTo(target->ID, { (i32)x, (i32)y });
                 ConsumeEvent(evt);
             }
@@ -1508,17 +1532,17 @@ namespace UI
         }
     }
 
-    KeyboardInput TakeKeyboardInput(Element* element)
+    KeyboardOps TakeKeyboardInput(Element* element)
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};
         auto& nav = g_Context->Nav;
         if (nav.FocusID != element->ID || nav.FocusState == KeyboardFocusState::None) return {};
         if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
-        KeyboardInput out = {};
-        const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action);
+        KeyboardOps out = {};
+        const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
-            ProcessKeyboardResultEvents(out, element, nav.FocusState, !element->Behavior.Disabled);
+            out = ProcessKeyboardResultEvents(element, nav.FocusState, !element->Behavior.Disabled);
 
         nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;
@@ -1576,7 +1600,7 @@ namespace UI
             if (isClickable) wanted |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
             if (element->Internal.Scrollable) wanted |= (1u << (u8)EventKind::Scroll);
             if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
-                wanted |= (1u << (u8)EventKind::Action);
+                wanted |= (1u << (u8)EventKind::Key);
 
             if ((input.UnconsumedEventMask & wanted) != 0)
                 ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
@@ -1584,17 +1608,7 @@ namespace UI
                 result.Modifiers |= input.FrameModifiers;
 
             if (keyboardFocus != KeyboardFocusState::None)
-            {
-                const KeyboardInput kb = TakeKeyboardInput(element);
-                result.Navigate = kb.Navigate;
-                result.Edit = kb.Edit;
-                result.Text = kb.Text;
-                result.Submitted = kb.Submitted;
-                if (kb.Submitted) result.SubmitModifiers = kb.Modifiers;
-                result.SpacePressed = kb.SpacePressed;
-                result.TabDirection = kb.TabDirection;
-                result.Cancelled = kb.Cancelled;
-            }
+                result.Keyboard = TakeKeyboardInput(element);
         }
 
         if (isClickable && activates)
@@ -1817,7 +1831,7 @@ namespace UI
         bool fired = false;
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
-            if (evt->Kind != EventKind::Action || evt->Action != handle) continue;
+            if (evt->Action != handle) continue;
             if (!fired) { ConsumeEvent(evt); fired = true; }
             else DeferEvent(evt);
         }

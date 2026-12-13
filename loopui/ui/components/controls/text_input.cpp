@@ -476,7 +476,6 @@ namespace UI::TextInput
         view.ScrollOffsetY = ScrollCore::Displayed(state->ScrollY);
         view.ViewportHeight = contentHeight;
         view.SelectLineOnTripleClick = multiline;
-        const bool caretAtStart = TextCore::GetCursor(edit) == 0 && TextCore::GetMark(edit) == 0;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, edit, containerResult, view);
         bool cleared = false;
         if (frame.ClearClicked && !TextCore::GetConfig(edit).ReadOnly)
@@ -487,8 +486,18 @@ namespace UI::TextInput
             cleared = true;
         }
         const bool changed = outcome.Changed || cleared;
-        const bool backspaceAtStart = caretAtStart && containerResult.Edit.Valid
-            && containerResult.Edit.Op == Input::EditOp::Delete && containerResult.Edit.DeltaX < 0;
+        bool submitted = false;
+        bool cancelled = false;
+        u16 submitModifiers = 0;
+        for (const KeyboardOp& op : containerResult.Keyboard)
+        {
+            if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))
+            {
+                submitted = true;
+                submitModifiers = op.Modifiers;
+            }
+            else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;
+        }
 
         if (changed) layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
 
@@ -535,10 +544,10 @@ namespace UI::TextInput
         result.Cleared = cleared;
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
-        result.BackspaceAtStart = backspaceAtStart;
-        result.Submitted = containerResult.Submitted
-            && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
-        result.SubmitModifiers = result.Submitted ? containerResult.SubmitModifiers : (u16)0;
+        result.BackspaceAtStart = outcome.BackspaceAtStart;
+        result.Submitted = submitted;
+        result.SubmitModifiers = submitModifiers;
+        result.Cancelled = cancelled;
         return result;
     }
 

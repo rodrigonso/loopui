@@ -37,7 +37,7 @@ namespace UI::PickerCore
     struct SearchResult
     {
         SString Query = {};
-        Input::NavigateInfo Navigate = {};
+        KeyboardOps Keyboard = {};
         bool Changed = false;
         bool Submitted = false;
         bool Cancelled = false;

@@ -46,7 +46,10 @@ namespace UI::FilterCore
         }
 
         if (firstAppearance || out.Input.Changed) session->ReseedPending = true;
-        out.Navigate = out.Input.Navigate.DeltaY != 0 ? out.Input.Navigate : Input::NavigateInfo{};
+        for (const KeyboardOp& op : out.Input.Keyboard)
+        {
+            if (op.Kind == KeyboardOpKind::Tab) out.TabDirection = op.TabDirection;
+        }
         return out;
     }
 

@@ -3448,7 +3448,7 @@ namespace UI::TextCore
     {
         struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
 
-        bool ProcessKeyboard(State* state, const ElementResult& result, const LineContext& lines, SArena* scratch, bool insertLineBreak)
+        bool ProcessKeyboard(State* state, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
         {
             S_FAIL_IF(!state);
             S_FAIL_IF(!scratch);
@@ -3460,11 +3460,14 @@ namespace UI::TextCore
             bool masked = state->Configuration.Masked;
             SString buffer = state->Buffer;
 
-            if (result.Navigate.Valid) Navigate(&state->Sel, result.Navigate, TextOf(state, lines.Layout, lines.ViewportHeight));
-
-            if (result.Edit.Valid)
+            switch (op.Kind)
             {
-                const Input::EditInfo& edit = result.Edit;
+            case KeyboardOpKind::Navigate:
+                Navigate(&state->Sel, op.Navigate, TextOf(state, lines.Layout, lines.ViewportHeight));
+                break;
+            case KeyboardOpKind::Edit:
+            {
+                const Input::EditInfo& edit = op.Edit;
 
                 switch (edit.Op)
                 {
@@ -3533,17 +3536,25 @@ namespace UI::TextCore
                 case Input::EditOp::None:
                     break;
                 }
+                break;
             }
-
-            if (insertLineBreak && multiline)
-            {
-                const SChar newline[1] = { u'\n' };
-                changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch) || changed;
-            }
-
-            if (!SString_IsEmpty(result.Text))
-            {
-                changed = ApplyInput(state, result.Text.Data->Base, result.Text.Data->Length, true, scratch) || changed;
+            case KeyboardOpKind::Submit:
+                if (insertLineBreak && multiline)
+                {
+                    const SChar newline[1] = { u'\n' };
+                    changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch) || changed;
+                }
+                break;
+            case KeyboardOpKind::Text:
+                if (!SString_IsEmpty(op.Text))
+                {
+                    changed = ApplyInput(state, op.Text.Data->Base, op.Text.Data->Length, true, scratch) || changed;
+                }
+                break;
+            case KeyboardOpKind::Cancel:
+            case KeyboardOpKind::Space:
+            case KeyboardOpKind::Tab:
+                break;
             }
 
             ClampSelection(state);
@@ -4284,18 +4295,31 @@ namespace UI::TextCore
                 view.SelectLineOnTripleClick, view.Map);
         }
 
+        bool hadText = false;
         if (result.IsKeyboardActive())
         {
             LineContext lines = {};
             lines.Layout = view.Layout;
             lines.ViewportHeight = view.ViewportHeight;
-            const bool insertLineBreak = result.Submitted && !SubmitSurfaces(GetConfig(edit), result.SubmitModifiers);
-            outcome.Changed = ProcessKeyboard(edit, result, lines, GetArena(), insertLineBreak);
+            for (const KeyboardOp& op : result.Keyboard)
+            {
+                if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;
+                if (op.DeletePressed() && op.Edit.DeltaX < 0 && edit->Sel.Cursor == 0 && edit->Sel.Mark == 0)
+                    outcome.BackspaceAtStart = true;
+                if (outcome.Changed && (op.Kind == KeyboardOpKind::Navigate || op.DeletePressed()))
+                {
+                    const auto& flow = edit->Flow;
+                    lines.Layout = edit->Configuration.Masked ? nullptr
+                        : ResolveLayout(edit, GetArena(), flow.WrapWidth, flow.Font, nullptr, 0, flow.LineHeightOverride);
+                }
+                const bool insertLineBreak = op.Kind == KeyboardOpKind::Submit && !SubmitSurfaces(GetConfig(edit), op.Modifiers);
+                outcome.Changed |= ProcessKeyboard(edit, op, lines, GetArena(), insertLineBreak);
+            }
         }
 
         outcome.CaretMoved = outcome.Changed || GetCursor(edit) != previousCursor || GetMark(edit) != previousMark;
         const bool active = IsEditorActive(view.FocusTarget);
-        if (outcome.CaretMoved || !SString_IsEmpty(result.Text) || (active && !session->WasKeyboardActive))
+        if (outcome.CaretMoved || hadText || (active && !session->WasKeyboardActive))
         {
             session->LastActivityTimeUs = now;
         }

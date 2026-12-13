@@ -99,6 +99,7 @@ namespace UI::Calendar
 
         Date Selected = {};
         u8 Changed : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     struct RangeResult : ElementResult
@@ -106,6 +107,7 @@ namespace UI::Calendar
         DateRange Range = {};
         u8 Changed : 1 = false;
         u8 Complete : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     struct DayResult : ElementResult

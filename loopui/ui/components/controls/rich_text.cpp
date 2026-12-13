@@ -276,29 +276,32 @@ namespace UI::RichText
             if (!disabled && hasLinks && result.KeyboardFocus != KeyboardFocusState::None)
             {
                 if (data.FocusedLinkIndex < 0 || (u32)data.FocusedLinkIndex >= data.Spans.LinkCount) data.FocusedLinkIndex = 0;
-                if (result.Navigate.Valid)
+                for (const KeyboardOp& op : result.Keyboard)
                 {
-                    const i32 dir = result.Navigate.DeltaX != 0 ? result.Navigate.DeltaX : result.Navigate.DeltaY;
-                    if (dir != 0)
+                    if (op.Kind == KeyboardOpKind::Navigate)
                     {
-                        const u32 curId = data.Spans.Links[data.FocusedLinkIndex].LinkId;
-                        const u32 count = data.Spans.LinkCount;
-                        for (u32 step = 1; step <= count; ++step)
+                        const i32 dir = op.Navigate.DeltaX != 0 ? op.Navigate.DeltaX : op.Navigate.DeltaY;
+                        if (dir != 0)
                         {
-                            const i32 next = (i32)(((i32)data.FocusedLinkIndex + (dir > 0 ? (i32)step : -(i32)step) + (i32)count * 2) % (i32)count);
-                            if (data.Spans.Links[next].LinkId != curId)
+                            const u32 curId = data.Spans.Links[data.FocusedLinkIndex].LinkId;
+                            const u32 count = data.Spans.LinkCount;
+                            for (u32 step = 1; step <= count; ++step)
                             {
-                                data.FocusedLinkIndex = next;
-                                break;
+                                const i32 next = (i32)(((i32)data.FocusedLinkIndex + (dir > 0 ? (i32)step : -(i32)step) + (i32)count * 2) % (i32)count);
+                                if (data.Spans.Links[next].LinkId != curId)
+                                {
+                                    data.FocusedLinkIndex = next;
+                                    break;
+                                }
                             }
                         }
                     }
+                    else if ((op.Kind == KeyboardOpKind::Submit || op.Kind == KeyboardOpKind::Space) && !result.ClickedLink)
+                    {
+                        result.ClickedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;
+                    }
                 }
                 data.FocusedLink = data.Spans.Links[data.FocusedLinkIndex].LinkId;
-                if ((result.Submitted || result.SpacePressed) && !result.ClickedLink)
-                {
-                    result.ClickedLink = data.FocusedLink;
-                }
             }
             else
             {

@@ -541,17 +541,19 @@ namespace UI::TreeView
                 ConsumeEvent(event);
             }
 
-            const KeyboardInput kb = TakeKeyboardInput(scroll);
-            if (kb.Navigate.Valid)
+            for (const KeyboardOp& op : TakeKeyboardInput(scroll))
             {
-                const u64 previous = state->Sel.Cursor;
-                TreeViewNavigate(state, kb.Navigate);
-                if (state->Sel.Cursor != previous)
-                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, kb.Modifiers, state->Frame.Tree.MultiSelect);
-            }
-            else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && state->Frame.Tree.MultiSelect)
-            {
-                SelectAll(state);
+                if (op.Kind == KeyboardOpKind::Navigate)
+                {
+                    const u64 previous = state->Sel.Cursor;
+                    TreeViewNavigate(state, op.Navigate);
+                    if (state->Sel.Cursor != previous)
+                        SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, op.Modifiers, state->Frame.Tree.MultiSelect);
+                }
+                else if (op.Kind == KeyboardOpKind::Edit && op.Edit.Op == Input::EditOp::SelectAll && state->Frame.Tree.MultiSelect)
+                {
+                    SelectAll(state);
+                }
             }
         }
 
@@ -832,7 +834,8 @@ namespace UI::TreeView
     Result End(State* state)
     {
         ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->Frame.Tree.ColumnCount > 0, S("__tree_hscrollbar"));
-        ApplyTypeAhead(state, coreResult.Text);
+        for (const KeyboardOp& op : coreResult.Keyboard)
+            if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
 
         EndParent();
         ResultFromElement(state->Frame.Outer);

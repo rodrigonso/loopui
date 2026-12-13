@@ -34,6 +34,7 @@ namespace UI::ListView
             TypeAhead::LabelFn LabelAt = nullptr;
             void* LabelContext = nullptr;
             Input::NavigateInfo InitialNavigation = {};
+            KeyboardOps FilterKeyboard = {};
             i64 CurrentRow = -1;
             ReorderCore::Model ReorderModel = {};
             ReorderCore::Move Move = {};
@@ -231,7 +232,6 @@ namespace UI::ListView
             {
                 for (Event* event = nullptr; NextEvent(&event);)
                 {
-                    if (event->Kind != EventKind::Action) continue;
                     if (event->Action != Input::Builtins::ReorderPrevious && event->Action != Input::Builtins::ReorderNext) continue;
                     ConsumeEvent(event);
                     if (state->Frame.ReorderActive) continue;
@@ -252,8 +252,10 @@ namespace UI::ListView
                 }
             }
 
-            const KeyboardInput kb = TakeKeyboardInput(scroll);
-            if (!state->Frame.ReorderActive && kb.Navigate.Valid) Navigate(state, kb.Navigate);
+            for (const KeyboardOp& op : TakeKeyboardInput(scroll))
+            {
+                if (!state->Frame.ReorderActive && op.Kind == KeyboardOpKind::Navigate) Navigate(state, op.Navigate);
+            }
         }
 
         void BeforeCoreScroll(ListCore::State* core, void* context)
@@ -309,10 +311,9 @@ namespace UI::ListView
                 }
             }
             if (state->Frame.ReorderActive) return;
-            if (state->Frame.InitialNavigation.Valid)
-            {
-                Navigate(state, state->Frame.InitialNavigation);
-            }
+            if (state->Frame.InitialNavigation.Valid) Navigate(state, state->Frame.InitialNavigation);
+            for (const KeyboardOp& op : state->Frame.FilterKeyboard)
+                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) Navigate(state, op.Navigate);
 
             if (!state->Frame.RevealCursor) return;
             if (state->CursorIndex < 0)
@@ -465,6 +466,7 @@ namespace UI::ListView
             .LabelAt = params.LabelAt,
             .LabelContext = params.LabelContext,
             .InitialNavigation = params.InitialNavigation,
+            .FilterKeyboard = params.FilterKeyboard,
             .Active = true,
             .RevealCursor = params.RevealCursor || state->RevealCursorPending,
             .Submit = params.Submit,
@@ -646,17 +648,24 @@ namespace UI::ListView
         result.Reorder = { state->Frame.Move.SourceKey, state->Frame.Move.LastSourceKey, state->Frame.Move.AnchorKey,
             state->Frame.Move.After, state->Frame.Move.Valid };
         result.ReorderActive = state->Frame.ReorderActive;
-        if (!result.ReorderActive && (coreResult.Submitted || state->Frame.Submit) && state->CursorIndex >= 0)
+        bool submitted = false;
+        bool cancelled = false;
+        for (const KeyboardOp& op : coreResult.Keyboard)
+        {
+            if (op.Kind == KeyboardOpKind::Submit) submitted = true;
+            else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;
+            else if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
+        }
+        result.Cancelled = cancelled;
+        if (!result.ReorderActive && (submitted || state->Frame.Submit) && state->CursorIndex >= 0)
         {
             result.ActivatedIndex = state->CursorIndex;
         }
 
-        ApplyTypeAhead(state, coreResult.Text);
-
         if (state->CursorIndex >= 0 && !result.ReorderActive)
         {
             bool plainEmptyClick = coreResult.Activated() && !::Input::HasMultiSelectModifier(coreResult.Modifiers) && !(coreResult.Modifiers & ::Input::Modifier::Shift);
-            if (coreResult.Cancelled || plainEmptyClick) ClearCursor(state);
+            if (cancelled || plainEmptyClick) ClearCursor(state);
         }
 
         outer->DataAs<Result>() = { state->Frame.Rows.Count, FirstVisibleRow(state), LastVisibleRow(state),

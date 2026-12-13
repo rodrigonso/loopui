@@ -237,23 +237,25 @@ namespace UI::TimePicker
         {
             Outcome outcome = {};
             if (!element.State.IsKeyboardActive() || GetKeyboardFocus().TargetID != element.ID) return outcome;
-            const KeyboardInput kb = TakeKeyboardInput(&element);
-            if (kb.Submitted) outcome.Commit = true;
-            if (kb.Navigate.Valid)
+            for (const KeyboardOp& op : TakeKeyboardInput(&element))
             {
-                state->Keyed = true;
-                if (kb.Navigate.DeltaUnit == Input::Unit::Char && kb.Navigate.DeltaY == 0 && kb.Navigate.DeltaX != 0)
+                if (op.Kind == KeyboardOpKind::Submit) outcome.Commit = true;
+                else if (op.Kind == KeyboardOpKind::Navigate)
                 {
-                    outcome.FocusNeighbour = kb.Navigate.DeltaX;
-                }
-                else
-                {
-                    const i32 row = SteppedRow(kb.Navigate, column, state->Pending, clock);
-                    if (row >= 0)
+                    state->Keyed = true;
+                    if (op.Navigate.DeltaUnit == Input::Unit::Char && op.Navigate.DeltaY == 0 && op.Navigate.DeltaX != 0)
                     {
-                        state->Pending = WithRow(column, row, state->Pending, clock);
-                        state->Reveal[(u32)column] = true;
-                        state->Touched = true;
+                        outcome.FocusNeighbour = op.Navigate.DeltaX;
+                    }
+                    else
+                    {
+                        const i32 row = SteppedRow(op.Navigate, column, state->Pending, clock);
+                        if (row >= 0)
+                        {
+                            state->Pending = WithRow(column, row, state->Pending, clock);
+                            state->Reveal[(u32)column] = true;
+                            state->Touched = true;
+                        }
                     }
                 }
             }
@@ -350,7 +352,7 @@ namespace UI::TimePicker
             }
 
             element.DataAs<ColumnResult>() = { pickedLabel, (bool)state->Keyed };
-            outcome.Cancel = EndContainer().Cancelled;
+            outcome.Cancel = EndContainer().Keyboard.Has(KeyboardOpKind::Cancel);
             return outcome;
         }
 

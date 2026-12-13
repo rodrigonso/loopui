@@ -686,18 +686,26 @@ namespace UI
     void Internal::HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, u32 textLength)
     {
-        if (result.Cancelled) selection->Mark = selection->Cursor;
-        if (!result.IsKeyboardActive() || !result.Edit.Valid) return;
-        if (result.Edit.Op == Input::EditOp::SelectAll)
+        for (const KeyboardOp& op : result.Keyboard)
         {
-            TextCore::Select(selection, textLength, 0, textLength);
-        }
-        else if (result.Edit.Op == Input::EditOp::Copy)
-        {
-            const SChar* base = nullptr;
-            u32 len = 0;
-            TextSliceOf(data, &base, &len);
-            TextCore::CopySelection(*selection, { base, len, nullptr, 0.0f, true, false });
+            if (op.Kind == KeyboardOpKind::Cancel)
+            {
+                selection->Mark = selection->Cursor;
+            }
+            else if (result.IsKeyboardActive() && op.Kind == KeyboardOpKind::Edit)
+            {
+                if (op.Edit.Op == Input::EditOp::SelectAll)
+                {
+                    TextCore::Select(selection, textLength, 0, textLength);
+                }
+                else if (op.Edit.Op == Input::EditOp::Copy)
+                {
+                    const SChar* base = nullptr;
+                    u32 len = 0;
+                    TextSliceOf(data, &base, &len);
+                    TextCore::CopySelection(*selection, { base, len, nullptr, 0.0f, true, false });
+                }
+            }
         }
     }
 

@@ -20,11 +20,17 @@ namespace UI::Input::Internal
     void LoadBindings(const Json::Value* section, void* userData);
     Json::Value SaveBindings(SArena* arena, void* userData);
 
+    struct Command
+    {
+        NavigateInfo Navigate = {};
+        EditInfo Edit = {};
+        bool IsEditing() const { return Navigate.Valid || Edit.Valid; }
+    };
+    Command GetCommand(ActionHandle handle);
     void RegisterBuiltins();
     void CompleteRegistration();
     void BeginFrame();
 
     ActionHandle ResolveAction(::Input::Key key, u16 modifiers, ::Input::KeyPhase phase);
-    bool IsCapturing();
-    bool ApplyCapture(::Input::Key key, u16 modifiers, ::Input::KeyPhase phase);
+    bool CaptureEvent(const ::Input::Event& event);
 }

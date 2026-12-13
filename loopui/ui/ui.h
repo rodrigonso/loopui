@@ -271,8 +271,6 @@ namespace UI
     struct Event : ::Input::Event
     {
         Input::ActionHandle Action = {};
-        Input::ActionScope ActionScope = Input::ActionScope::Global;
-        Input::ActionSemantics Semantics = {};
         ElementID TargetID = {};
 
         Event* Next = nullptr;
@@ -328,18 +326,48 @@ namespace UI
         Activated = LeftClicked | KeyboardPressed,
     };
 
-    struct KeyboardInput
+    enum class KeyboardOpKind : u8
     {
-        Input::NavigateInfo Navigate = {};
-        Input::EditInfo Edit = {};
-        SString Text = {};
-        u16 Modifiers = 0;
-        i8 TabDirection = 0;
-        u8 Submitted : 1 = false;
-        u8 SpacePressed : 1 = false;
-        u8 Cancelled : 1 = false;
+        Text,
+        Navigate,
+        Edit,
+        Submit,
+        Cancel,
+        Space,
+        Tab,
+    };
 
-        bool DeletePressed() const { return Edit.Valid && Edit.Op == Input::EditOp::Delete; }
+    struct KeyboardOp
+    {
+        KeyboardOpKind Kind = KeyboardOpKind::Text;
+        i8 TabDirection = 0;
+        u16 Modifiers = 0;
+        union
+        {
+            SString Text;
+            Input::NavigateInfo Navigate;
+            Input::EditInfo Edit;
+        };
+
+        constexpr KeyboardOp() : Text{} {}
+        bool DeletePressed() const { return Kind == KeyboardOpKind::Edit && Edit.Op == Input::EditOp::Delete; }
+    };
+
+    struct KeyboardOps : Input::SpanView<KeyboardOp>
+    {
+        using SpanView::SpanView;
+
+        bool Has(KeyboardOpKind kind) const
+        {
+            for (const KeyboardOp& op : *this) if (op.Kind == kind) return true;
+            return false;
+        }
+
+        bool HasDelete() const
+        {
+            for (const KeyboardOp& op : *this) if (op.DeletePressed()) return true;
+            return false;
+        }
     };
 
     struct ElementResult
@@ -350,22 +378,11 @@ namespace UI
         Element* Box = nullptr;
         u32 Flags = 0;
         u16 Modifiers = 0;
-        // The modifiers held on the key that set Submitted: physical, so test Ctrl/Cmd with Input::HasPrimaryModifier.
-        u16 SubmitModifiers = 0;
         Point32 PressPosition = {};
         f32 ScrollX = 0;
         f32 ScrollY = 0;
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
-
-        Input::NavigateInfo Navigate = {};
-        Input::EditInfo Edit = {};
-        SString Text = {};
-        i8 TabDirection = 0;
-        u8 Submitted : 1 = false;
-        u8 SpacePressed : 1 = false;
-        u8 Cancelled : 1 = false;
-
-        bool DeletePressed() const { return Edit.Valid && Edit.Op == Input::EditOp::Delete; }
+        KeyboardOps Keyboard = {};
 
         inline bool Activated() const { return !!(Flags & ElementResultFlag::Activated); }
         inline bool Activating() const { return !!(Flags & ElementResultFlag::Activating); }
@@ -882,7 +899,7 @@ namespace UI
     Element* GetElement(ElementID ID);
     const SChar* GetElementIDText(ElementID ID);
     ElementResult ResultFromElement(Element* element);
-    KeyboardInput TakeKeyboardInput(Element* element);
+    KeyboardOps TakeKeyboardInput(Element* element);
 
     const Element* GetRootElement();
     const Element* FindChild(const Element* parent, const SChar* id);

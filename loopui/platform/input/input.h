@@ -234,7 +234,6 @@ namespace Input
         TouchCancel,
         Text,
         Key,
-        Action,
         InputReset,
         DropEnter,
         DropMove,
@@ -242,12 +241,13 @@ namespace Input
         Drop,
     };
 
+    bool IsTextKey(Key key, u16 modifiers);
+
     struct Event
     {
         EventKind Kind = EventKind::None;
         u16 Modifiers = 0;
         Key Key = {};
-        u8 IsText : 1 = false;
         KeyPhase KeyPhase = KeyPhase::Press;
         PointerButton PointerButton = PointerButton::None;
         Point32 Position = {};
@@ -262,6 +262,7 @@ namespace Input
         DropSummary DropSummary = {};
         DropPayload* DropPayload = nullptr;
 
+        bool IsTextKey() const { return Kind == EventKind::Key && KeyPhase != Input::KeyPhase::Release && Input::IsTextKey(Key, Modifiers); }
         bool IsPreciseScroll() const { return ScrollUnit == ScrollUnit::Pixel; }
         bool IsMomentum() const { return GesturePhase == GesturePhase::Momentum; }
     };
@@ -279,8 +280,6 @@ namespace Input
         if (scalar >= 0xE0 && scalar <= 0xFE && scalar != 0xF7) return scalar - 0x20;
         return scalar;
     }
-
-    bool IsTextKey(Key key, u16 modifiers);
 
     u32 GetDoubleClickTimeMs();
 

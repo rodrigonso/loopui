@@ -20,10 +20,34 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** matched shortcuts stay `EventKind::Key`; check `UI::Event::Action` instead of
+  `EventKind::Action`, use `GetScope(event->Action)` instead of `event->ActionScope`, and use
+  `event->IsTextKey()` instead of `event->IsText`. Editing semantics are internal; use the
+  built-in handles instead of `ActionSemantics`, `Semantic`, `.Semantics()` or `GetSemantics()`.
+  `Binding::ForbiddenModifiers` is removed: omit a modifier from both required and optional sets
+  to disallow it. Actions support up to eight bindings.
+- **Breaking:** `ElementResult::Keyboard` and `TakeKeyboardInput(element)` now return an ordered
+  `KeyboardOps` (`SpanView<KeyboardOp>`) for every focused control in a single frame, replacing
+  `KeyboardInput` and the flat keyboard fields on `ElementResult` (`Navigate`, `Edit`, `Text`,
+  `TabDirection`, `Submitted`, `SubmitModifiers`, `SpacePressed`, `Cancelled`, `DeletePressed()`).
+  Widget results such as `TextInput::Result`, `NumberField::Result`, `Calendar::Result`,
+  `ListView::Result`, `CommandPalette::Result`, and `FilterableListView::Result` keep their
+  relevant `Submitted` / `SubmitModifiers` / `Cancelled` fields directly.
+- Every active control now processes ordered bursts of typing, editing, and navigation in one
+  frame, preserving order across submit, cancel, and focus changes.
+
 - **Breaking:** `UI::Clipboard` moved to `Clipboard`. Custom Windows manifests must include the
   Common Controls v6 dependency from `cmake/windows/LoopUIApp.manifest` for native dialogs.
 
 ### Fixed
+
+- Keyboard bursts now preserve repeated filter navigation and clamp number fields after each
+  step. Typing and deleting a character in one frame no longer removes an existing tag. Repeated
+  spaces use linear frame storage.
+- Space and printable keypad keys count as text keys. Modified Space and Escape no longer trigger
+  activation or cancellation, and Windows Ctrl+Space no longer inserts a stray space.
+- Shortcut capture suppresses text from the captured key. Deferred keyboard input no longer
+  silently drops events after the first 256.
 
 - `FileSystem::GetParent` respects Windows UNC shares and extended-length volume roots.
 - Bounded desktop request reservations and made failed cancellation dispatch retryable. Native

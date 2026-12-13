@@ -473,36 +473,47 @@ namespace UI::DropdownMenu
 
             if (focusContent && content.State.IsKeyboardActive())
             {
-                const KeyboardInput kb = TakeKeyboardInput(&content);
-                if (kb.Navigate.Valid)
+                bool sawText = false;
+                for (const KeyboardOp& op : TakeKeyboardInput(&content))
                 {
-                    const Input::NavigateInfo& nav = kb.Navigate;
-                    if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
+                    if (op.Kind == KeyboardOpKind::Navigate)
                     {
-                        menu->PendingSteps += nav.DeltaY > 0 ? 1 : -1;
-                    }
-                    else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
-                    {
-                        if (nav.DeltaX > 0)
+                        const Input::NavigateInfo& nav = op.Navigate;
+                        if (nav.DeltaY != 0 && nav.DeltaUnit == Input::Unit::Char)
                         {
-                            menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
-                            menu->_FrameRightPressed = true;
+                            menu->PendingSteps += nav.DeltaY > 0 ? 1 : -1;
                         }
-                        else if (menu->Parent) menu->_FrameCloseSelf = true;
-                        else menu->_FrameNavigateOut = -1;
+                        else if (nav.DeltaX != 0 && nav.DeltaUnit == Input::Unit::Char)
+                        {
+                            if (nav.DeltaX > 0)
+                            {
+                                menu->_FrameKeyboardOpenIndex = menu->CursorIndex;
+                                menu->_FrameRightPressed = true;
+                            }
+                            else if (menu->Parent) menu->_FrameCloseSelf = true;
+                            else menu->_FrameNavigateOut = -1;
+                        }
+                        else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
+                        {
+                            menu->PendingJump = (i8)(((nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
+                            menu->PendingSteps = 0;
+                        }
                     }
-                    else if (nav.DeltaUnit == Input::Unit::Document || (nav.DeltaUnit == Input::Unit::Line && nav.DeltaX != 0))
+                    else if (op.Kind == KeyboardOpKind::Text)
                     {
-                        menu->PendingJump = (i8)(((nav.DeltaY != 0) ? nav.DeltaY : nav.DeltaX) < 0 ? -1 : 1);
-                        menu->PendingSteps = 0;
+                        sawText = true;
+                    }
+                    else if (menu->CursorIndex >= 0
+                        && (op.Kind == KeyboardOpKind::Submit
+                            || (op.Kind == KeyboardOpKind::Space && !sawText && !TypeAhead::IsActive(menu->TypeAhead))))
+                    {
+                        menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
+                    }
+                    else if (op.Kind == KeyboardOpKind::Tab)
+                    {
+                        Close(RootOf(menu));
                     }
                 }
-                if (menu->CursorIndex >= 0
-                    && (kb.Submitted || (kb.SpacePressed && !TypeAhead::IsActive(menu->TypeAhead))))
-                {
-                    menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
-                }
-                if (kb.TabDirection != 0) Close(RootOf(menu));
             }
 
             menu->_FrameResult.CursorIndex = menu->CursorIndex;
@@ -609,9 +620,8 @@ namespace UI::DropdownMenu
             return rows.Indices[rows.Count - 1];
         }
 
-        void ResolveCursor(State* menu, SString typed)
+        void ResolveCursor(State* menu, bool typedText)
         {
-            const bool typedText = TypeAhead::Feed(&menu->TypeAhead, typed);
             const bool seed = menu->SeedFirst && menu->CursorIndex < 0;
             if (!typedText && !seed && menu->PendingSteps == 0 && menu->PendingJump == 0) return;
 
@@ -646,8 +656,13 @@ namespace UI::DropdownMenu
             {
                 EndParent();
                 const ElementResult contentResult = ResultFromElement(menu->_FrameContent);
-                if (contentResult.Cancelled) menu->_FrameCloseSelf = true;
-                ResolveCursor(menu, contentResult.Text);
+                bool typedText = false;
+                for (const KeyboardOp& op : contentResult.Keyboard)
+                {
+                    if (op.Kind == KeyboardOpKind::Cancel) menu->_FrameCloseSelf = true;
+                    else if (op.Kind == KeyboardOpKind::Text) typedText |= TypeAhead::Feed(&menu->TypeAhead, op.Text);
+                }
+                ResolveCursor(menu, typedText);
 
                 if (menu->OpenChild && !menu->OpenChild->_FrameEmitted) CloseOpenChild(menu);
 

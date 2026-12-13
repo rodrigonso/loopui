@@ -343,37 +343,39 @@ namespace UI::ColorPicker
 
         bool ApplyKeyNav(const ElementResult& result, f32* x, f32 xMax, f32* y, bool* done)
         {
-            if (result.Submitted) *done = true;
-            if (!result.Navigate.Valid) return false;
-            const Input::NavigateInfo& nav = result.Navigate;
-
             const f32 fromX = *x;
             const f32 fromY = y ? *y : 0.0f;
-            if (nav.DeltaUnit == Input::Unit::Line || nav.DeltaUnit == Input::Unit::Document)
+            for (const KeyboardOp& op : result.Keyboard)
             {
-                if (nav.DeltaX != 0) *x = nav.DeltaX < 0 ? 0.0f : xMax;
-                else if (y && nav.DeltaY != 0) *y = nav.DeltaY < 0 ? 1.0f : 0.0f;
-            }
-            else if (nav.DeltaUnit == Input::Unit::Page)
-            {
-                const f32 step = KeyStep(nav) * (nav.DeltaY < 0 || nav.DeltaX > 0 ? 1.0f : -1.0f);
-                if (y) *y = Clamp01(*y + step);
-                else *x = *x + step * xMax;
-            }
-            else
-            {
-                const f32 step = KeyStep(nav);
-                if (y)
+                if (op.Kind == KeyboardOpKind::Submit) { *done = true; continue; }
+                if (op.Kind != KeyboardOpKind::Navigate) continue;
+                const Input::NavigateInfo& nav = op.Navigate;
+                if (nav.DeltaUnit == Input::Unit::Line || nav.DeltaUnit == Input::Unit::Document)
                 {
-                    *x = *x + (f32)nav.DeltaX * step * xMax;
-                    *y = Clamp01(*y - (f32)nav.DeltaY * step);
+                    if (nav.DeltaX != 0) *x = nav.DeltaX < 0 ? 0.0f : xMax;
+                    else if (y && nav.DeltaY != 0) *y = nav.DeltaY < 0 ? 1.0f : 0.0f;
+                }
+                else if (nav.DeltaUnit == Input::Unit::Page)
+                {
+                    const f32 step = KeyStep(nav) * (nav.DeltaY < 0 || nav.DeltaX > 0 ? 1.0f : -1.0f);
+                    if (y) *y = Clamp01(*y + step);
+                    else *x = *x + step * xMax;
                 }
                 else
                 {
-                    *x = *x + (f32)(nav.DeltaX - nav.DeltaY) * step * xMax;
+                    const f32 step = KeyStep(nav);
+                    if (y)
+                    {
+                        *x = *x + (f32)nav.DeltaX * step * xMax;
+                        *y = Clamp01(*y - (f32)nav.DeltaY * step);
+                    }
+                    else
+                    {
+                        *x = *x + (f32)(nav.DeltaX - nav.DeltaY) * step * xMax;
+                    }
                 }
+                *x = *x < 0.0f ? 0.0f : (*x > xMax ? xMax : *x);
             }
-            *x = *x < 0.0f ? 0.0f : (*x > xMax ? xMax : *x);
             return *x != fromX || (y && *y != fromY);
         }
 
@@ -406,7 +408,7 @@ namespace UI::ColorPicker
                 *value = fx * maximum;
                 *edited = true;
             }
-            *cancelled |= result.Cancelled;
+            *cancelled |= result.Keyboard.Has(KeyboardOpKind::Cancel);
             return strip;
         }
 
@@ -524,7 +526,7 @@ namespace UI::ColorPicker
                 hsv.V = 1.0f - fy;
                 edited = true;
             }
-            *cancelled |= areaResult.Cancelled;
+            *cancelled |= areaResult.Keyboard.Has(KeyboardOpKind::Cancel);
 
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =

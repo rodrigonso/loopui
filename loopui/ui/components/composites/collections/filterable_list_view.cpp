@@ -28,7 +28,7 @@ namespace UI::FilterableListView
         Element* _FrameOuter = nullptr;
         Opt<ComponentSize> _FrameSize = {};
         Opt<Padding> _FrameListPadding = {};
-        Input::NavigateInfo _FrameInputNavigate = {};
+        KeyboardOps _FrameFilterKeyboard = {};
         Result _FrameResult = {};
     };
 
@@ -82,7 +82,7 @@ namespace UI::FilterableListView
         state->_FrameSize = options._Size;
         state->_FrameListPadding = options._ListPadding;
         state->_FrameListStarted = false;
-        state->_FrameInputNavigate = {};
+        state->_FrameFilterKeyboard = {};
         state->_FrameResult = {};
 
         ElementOptions outerDefaults = Chrome::Surface(Chrome::SurfaceRole::Panel).SuppressKeyboardFocusRing();
@@ -107,7 +107,7 @@ namespace UI::FilterableListView
                 .SuppressKeyboardFocusRing = suppressKeyboardFocusRing,
             });
         state->_FrameResult.CloseClicked = bar.Input.TrailingButtonClicked;
-        state->_FrameInputNavigate = bar.Navigate;
+        state->_FrameFilterKeyboard = bar.Input.Keyboard;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
@@ -141,7 +141,7 @@ namespace UI::FilterableListView
         }
 
         ListView::Params listParams = params;
-        listParams.InitialNavigation = state->_FrameInputNavigate;
+        listParams.FilterKeyboard = state->_FrameFilterKeyboard;
         listParams.RevealCursor = reseeded;
         listParams.Submit = state->_FrameResult.Submitted;
         ListView::Begin(S("__flv_list"), state->InnerList, listParams, listOpts);
@@ -175,9 +175,6 @@ namespace UI::FilterableListView
         Result result = state->_FrameResult;
         ElementResult base = EndContainer();
         base.Box->DataAs<Result>().Filter = CopyFrameString(FilterText(state));
-        base.Submitted = result.Submitted;
-        base.SubmitModifiers = result.SubmitModifiers;
-        base.Cancelled = result.Cancelled;
         static_cast<ElementResult&>(result) = base;
         return result;
     }

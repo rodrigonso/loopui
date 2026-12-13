@@ -62,6 +62,7 @@ namespace UI::ListView
         u8 RowSnap : 1 = false;
         u8 AllowReorder : 1 = false;
         u8 AnchorScroll : 1 = false;
+        KeyboardOps FilterKeyboard = {};
     };
 
     struct Options : OptionsBase<Options, OptionCap::Control>
@@ -76,6 +77,7 @@ namespace UI::ListView
         i64 ActivatedIndex = -1;
         ReorderMove Reorder = {};
         u8 ReorderActive : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});

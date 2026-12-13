@@ -48,12 +48,30 @@ Tabbing to another activatable control activates it immediately. Clicking a focu
 one of its descendants, focuses it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for
 programmatic focus and `ClearKeyboardFocus()` to clear it.
 
-An element's result holds one keyboard operation a frame: a caret move, an edit, a submit, a cancel
-or a run of typed text. Containers that need keyboard input before emitting their children can call
-`TakeKeyboardInput(element)` during `Begin*`; it is idempotent within a frame, so `ResultFromElement`
-reuses the same result without double-consuming events. Keys that arrive faster than frames, as on a
-slow frame or with a held key, are held back and applied in order over the next frames, so none is
-dropped and typing, Backspace and typing again lands as typed.
+Focused controls expose ordered keyboard operations for the current frame on
+`ElementResult::Keyboard` (`KeyboardOps`, a frame-owned `SpanView<KeyboardOp>`). Containers that
+need keyboard input before emitting their children can call `TakeKeyboardInput(element)` during
+`Begin*`; it is idempotent within that frame and returns the same `KeyboardOps`. Every active
+control receives bursts of text, edits, and navigation in order in a single frame. A submit,
+cancel, or focus change separates runs: if you type `a`, Tab, `b` in one burst, `a` reaches the
+original field before focus moves and `b` reaches the next field.
+
+### Raw keys and shortcuts
+
+A shortcut annotates a `Key` event instead of replacing it. Inspect unconsumed events in `App::Begin`
+before normal UI dispatch. Reading an event doesn't claim it; `UI::ConsumeEvent` removes the key
+and its action together. Shortcut capture runs before `App::Begin`.
+
+```cpp
+for (UI::Event* event = nullptr; UI::NextEvent(&event);)
+{
+    if (event->Kind != UI::EventKind::Key) continue;
+    if (event->Action == UI::Input::Builtins::Copy) { /* inspect event->Key and event->Modifiers */ }
+}
+```
+
+`event->IsTextKey()` is a classification, not proof of text delivery. Use `Text` events for
+committed Unicode scalars. A key can produce no text or several scalars; text can arrive without a key.
 
 A newly entered focus scope focuses its first focusable child, which for a modal is usually a header
 close button rather than the action the dialog is asking about. `Overlay::SetDefaultFocus(state, id)`
@@ -115,11 +133,11 @@ returns `InvalidBinding`): bind `z` with Shift instead of `Z`. Non-printable key
 
 ### Built-in actions
 
-The framework registers its own actions first, as compile-time handles in `UI::Input::Builtins`
+The framework defines built-ins in a static table, with handles in `UI::Input::Builtins`
 (such as `UI::Input::Builtins::Copy`): caret movement,
 word and document navigation, delete, clipboard, undo and redo, confirm and cancel, and focus
 navigation. It also owns browser-style tab management: next/previous, select tab 1 through 9,
-new tab and close tab. Their default chords come from the platform backend, so
+new tab and close tab. Their default chords depend on the platform, so
 `edit.moveLineStart` is `Home` on Windows and `Cmd+Left` on macOS, where `Home` and `End` go to
 the start and end of the document, as Cocoa has them. Either way, `Home` and `End` send a slider,
 a split view or a list to its ends.
@@ -182,22 +200,22 @@ Every action declares an `ActionScope`, and the frame runs the scopes in order:
 
 | Scope | Consumed by | When |
 |---|---|---|
-| `ActiveElement` | the element that owns keyboard input, via `ElementResult` | first |
+| `ActiveElement` | the element that owns keyboard input, via `ElementResult::Keyboard` / `TakeKeyboardInput` | first |
 | `NavRoot` | focus navigation and scoped components such as `UI::Tabs` | only in the active keyboard scope |
-| `Global` | `Use()` callers, after the tree is built | last |
+| `Global` | `Use()` callers, when they run | application fallback |
 
 A bare arrow is a single `ActiveElement` action. Focus navigation consumes it when nothing is
 active, which is how the same key moves focus in one context and the caret in another.
 
 | Concern | Rule |
 |---|---|
-| **Resolution** | Keys enter the frame unresolved. One pass at the top of the build matches each against the catalog and rewrites it into an action carrying its handle, scope and declared semantics. An action event does not carry the key that produced it. |
-| **Precedence** | The scope ladder, run in order. `Input` reports only whether a key produced text; what a key *means* is decided by the catalog, once, where focus is known. |
+| **Resolution** | Before `App::Begin`, one pass matches key presses and repeats against the catalog and sets `UI::Event::Action`. An empty handle means no match. |
+| **Precedence** | The scope ladder governs ownership. Global shortcuts on text-capable keys are suppressed while keyboard focus is active. |
 | **Eligibility** | Global app actions are fallbacks. Register them once, then call `Use` on every frame where each action should be eligible to fire. Framework-scoped actions are consumed by their owning UI component instead. |
 | **Suppression** | A modal is a focus boundary, not an input sink: it scopes focus navigation and `NavRoot` actions, and a `Global` action behind it stays eligible. Withdraw it for the frame with `UI::Input::Use(action, false)`, or stop building the component that calls `Use` at all. When several places call `Use` on one action in a frame, it is eligible if any of them enables it. |
 | **Uniqueness** | Bindings are globally unique across the catalog, built-ins included. Registering or rebinding onto a chord another action already owns is rejected; UI position and current eligibility do not create exceptions. |
 | **Repeat** | App actions fire once by default. Register with `.AllowRepeat()` only when holding the shortcut should repeat it. Built-ins repeat. |
-| **Bindings** | An action has any number of alternate chords. `GetBindings`, `GetDefaultBindings` and `GetBindingLabel` read the effective catalog state used for dispatch by `ActionHandle`. |
+| **Bindings** | An action supports up to eight chords. Modifiers match exactly except those in `Binding::OptionalModifiers`. `GetBindings`, `GetDefaultBindings` and `GetBindingLabel` read the effective catalog state used for dispatch by `ActionHandle`. |
 | **Persistence** | `SetBindings`, `ClearBindings`, `ResetBindings` and `ResetAllBindings` persist through LoopUI's `hotkeys` settings section, which maps each rebound action's id to its chords. Locked actions never write an override, and a saved rebind for an id nothing registers is dropped once `App::Initialize` returns. |
 
 Saved bindings never stop an app from starting. A saved set that is malformed, or collides with
@@ -216,7 +234,7 @@ chord replaces all of the action's bindings; `BeginCapture(action, slot)` replac
 the complete catalog, including each action's handle, scope, lock state and persistence id, for a
 shortcut settings UI.
 
-`Use(action)` consumes a matching `Global` action event directly from the frame's event queue.
+`Use(action)` consumes a matching key from the frame's event queue.
 Presses that arrive in the same frame aren't merged: `Use` consumes one and defers any extras to
 subsequent frames so each press is reported cleanly. The runtime debug overlay is a normal catalog
 action under `runtime.toggleDebugOverlay`, bound by default to Primary+Alt+` (Ctrl+Alt+` on Windows,
