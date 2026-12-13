@@ -468,16 +468,21 @@ namespace UI::Calendar
             bool pickedAny = false;
             const bool gridFocused = !disabled && grid.State.IsKeyboardActive() && GetKeyboardFocus().TargetID == grid.ID;
             if (!gridFocused) state->Keyed = false;
-            const KeyboardInput kb = gridFocused ? TakeKeyboardInput(&grid) : KeyboardInput{};
-            if (kb.Navigate.Valid)
+            if (gridFocused)
             {
-                MoveCursor(state, kb.Navigate, options._FirstDayOfWeek, bounds);
-                state->Keyed = true;
-            }
-            if ((kb.Submitted || kb.SpacePressed) && InRange(state->Cursor, bounds))
-            {
-                updated = ApplyPick(updated, state->Cursor, rangeMode);
-                pickedAny = true;
+                for (const KeyboardOp& op : TakeKeyboardInput(&grid))
+                {
+                    if (op.Kind == KeyboardOpKind::Navigate)
+                    {
+                        MoveCursor(state, op.Navigate, options._FirstDayOfWeek, bounds);
+                        state->Keyed = true;
+                    }
+                    else if ((op.Kind == KeyboardOpKind::Submit || op.Kind == KeyboardOpKind::Space) && InRange(state->Cursor, bounds))
+                    {
+                        updated = ApplyPick(updated, state->Cursor, rangeMode);
+                        pickedAny = true;
+                    }
+                }
             }
 
             DateRange span = {};
@@ -594,9 +599,12 @@ namespace UI::Calendar
             root.DataAs<Result>() = { state->Month, chosen.Start, chosen.End, bounds.Min, bounds.Max };
             const ElementResult rootResult = EndContainer();
 
+            bool cancelled = false;
+            for (const KeyboardOp& op : TakeKeyboardInput(rootResult.Box)) cancelled |= op.Kind == KeyboardOpKind::Cancel;
+            for (const KeyboardOp& op : TakeKeyboardInput(gridResult.Box)) cancelled |= op.Kind == KeyboardOpKind::Cancel;
             *outRange = chosen;
             *outChanged = changed;
-            *outCancelled = rootResult.Cancelled || gridResult.Cancelled;
+            *outCancelled = cancelled;
             return rootResult;
         }
     }

@@ -298,9 +298,15 @@ namespace UI::NumberField
         f64 delta = state->_FrameWheelDelta;
         if (decrement) delta -= step;
         if (increment) delta += step;
-        if (!disabled && field.Navigate.Valid && field.Navigate.DeltaY != 0)
+        if (!disabled)
         {
-            delta -= (f64)field.Navigate.DeltaY * (field.Navigate.DeltaUnit == Input::Unit::Page ? state->_FramePageStep : step);
+            for (const KeyboardOp& op : TakeKeyboardInput(field.Box))
+            {
+                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
+                {
+                    delta -= (f64)op.Navigate.DeltaY * (op.Navigate.DeltaUnit == Input::Unit::Page ? state->_FramePageStep : step);
+                }
+            }
         }
 
         f64 next = value;

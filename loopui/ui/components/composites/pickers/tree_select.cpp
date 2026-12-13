@@ -273,9 +273,12 @@ namespace UI::TreeSelect
         {
             if (PickerCore::TakeToggle(triggerResult, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
 
-            if (!Overlay::IsShowing(&state->Core) && !disabled && triggerResult.Navigate.Valid && triggerResult.Navigate.DeltaY != 0)
+            if (!Overlay::IsShowing(&state->Core) && !disabled)
             {
-                Open(state);
+                for (const KeyboardOp& op : TakeKeyboardInput(triggerResult.Box))
+                {
+                    if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0) { Open(state); break; }
+                }
             }
         }
 

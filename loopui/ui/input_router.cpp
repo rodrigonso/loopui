@@ -830,12 +830,16 @@ namespace UI
             }
         }
 
-        S_NOINLINE void ProcessKeyboardResultEvents(KeyboardInput& out, Element* element, KeyboardFocusState keyboardFocus, bool activates)
+        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(Element* element, KeyboardFocusState keyboardFocus, bool activates)
         {
             const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
             const bool captureTab = keyboardActive && element->Behavior.CaptureTab;
-            const bool ordered = keyboardActive && element->Behavior.OrderedEditing;
-            KeyboardInput* tail = nullptr;
+            u32 capacity = 0;
+            for (Event* evt = nullptr; NextEvent(&evt);)
+                if (evt->Kind == EventKind::Text || (evt->Kind == EventKind::Key && evt->Action)) capacity++;
+
+            KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
+            u32 count = 0;
             bool deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
@@ -843,7 +847,12 @@ namespace UI
                 if (keyboardActive && ((!action && evt->IsTextKey()) || (activates && action == Input::Builtins::Activate)))
                 {
                     if (deferring) { Internal::DeferEvent(evt); continue; }
-                    if (action && evt->KeyPhase == ::Input::KeyPhase::Press) out.SpacePressed = true;
+                    if (action && evt->KeyPhase == ::Input::KeyPhase::Press)
+                    {
+                        KeyboardOp& op = ops[count++];
+                        op.Kind = KeyboardOpKind::Space;
+                        op.Modifiers = evt->Modifiers;
+                    }
                     ConsumeEvent(evt);
                     continue;
                 }
@@ -859,50 +868,60 @@ namespace UI
                 if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
                 // Keep submit, cancellation and focus changes isolated: the next operation may
-                // belong to a different control. A run of typed scalars is one undo operation.
-                const bool append = text && tail && tail->Text.Data;
+                // belong to a different control. A run of typed scalars is one Text op.
+                const bool append = text && count > 0 && ops[count - 1].Kind == KeyboardOpKind::Text;
                 const bool boundary = submit || cancel || tab;
-                if (deferring || (tail && !append && (!ordered || boundary)))
+                if (deferring || (count > 0 && !append && boundary))
                 {
                     deferring = true;
                     Internal::DeferEvent(evt);
                     continue;
                 }
-                if (!tail) tail = &out;
-                else if (!append)
-                {
-                    tail->Next = SArena_Push<KeyboardInput>(GetArena());
-                    tail = tail->Next;
-                }
                 if (text)
                 {
                     if (!append)
                     {
-                        u32 capacity = 1;
+                        u32 textCap = 1;
                         for (Event* e = evt; e; e = e->Next)
                         {
                             if (e->Action && Input::Internal::GetCommand(e->Action).IsEditing()) break;
-                            if (e->Kind == EventKind::Text) capacity += e->CodePoint >= 0x10000 ? 2 : 1;
+                            if (e->Kind == EventKind::Text) textCap += e->CodePoint >= 0x10000 ? 2 : 1;
                         }
-                        tail->Text = SString_MakeEmpty(GetArena(), capacity);
+                        KeyboardOp& op = ops[count++];
+                        op.Kind = KeyboardOpKind::Text;
+                        op.Text = SString_MakeEmpty(GetArena(), textCap);
                     }
                     SChar units[2];
-                    const u32 count = SChar_EncodeUtf16(evt->CodePoint, units);
-                    SStringInternal::AppendCounted(tail->Text, units, count);
+                    const u32 encoded = SChar_EncodeUtf16(evt->CodePoint, units);
+                    SStringInternal::AppendCounted(ops[count - 1].Text, units, encoded);
                 }
                 else
                 {
-                    tail->Modifiers = evt->Modifiers;
-                    tail->Navigate = command.Navigate;
-                    tail->Navigate.KeepMark = navigate && (evt->Modifiers & ::Input::Modifier::Shift);
-                    tail->Edit = command.Edit;
-                    tail->Submitted = submit;
-                    tail->Cancelled = cancel;
-                    if (tab) tail->TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
+                    KeyboardOp& op = ops[count++];
+                    op.Modifiers = evt->Modifiers;
+                    if (navigate)
+                    {
+                        op.Kind = KeyboardOpKind::Navigate;
+                        op.Navigate = command.Navigate;
+                        op.Navigate.KeepMark = (evt->Modifiers & ::Input::Modifier::Shift) != 0;
+                    }
+                    else if (edit)
+                    {
+                        op.Kind = KeyboardOpKind::Edit;
+                        op.Edit = command.Edit;
+                    }
+                    else if (submit) op.Kind = KeyboardOpKind::Submit;
+                    else if (cancel) op.Kind = KeyboardOpKind::Cancel;
+                    else if (tab)
+                    {
+                        op.Kind = KeyboardOpKind::Tab;
+                        op.TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
+                    }
                     deferring = boundary;
                 }
                 ConsumeEvent(evt);
             }
+            return { ops, count };
         }
     }
 
@@ -1514,17 +1533,17 @@ namespace UI
         }
     }
 
-    KeyboardInput TakeKeyboardInput(Element* element)
+    KeyboardOps TakeKeyboardInput(Element* element)
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};
         auto& nav = g_Context->Nav;
         if (nav.FocusID != element->ID || nav.FocusState == KeyboardFocusState::None) return {};
         if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
-        KeyboardInput out = {};
+        KeyboardOps out = {};
         const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
-            ProcessKeyboardResultEvents(out, element, nav.FocusState, !element->Behavior.Disabled);
+            out = ProcessKeyboardResultEvents(element, nav.FocusState, !element->Behavior.Disabled);
 
         nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;
@@ -1588,19 +1607,6 @@ namespace UI
                 ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
             else
                 result.Modifiers |= input.FrameModifiers;
-
-            if (keyboardFocus != KeyboardFocusState::None)
-            {
-                const KeyboardInput kb = TakeKeyboardInput(element);
-                result.Navigate = kb.Navigate;
-                result.Edit = kb.Edit;
-                result.Text = kb.Text;
-                result.Submitted = kb.Submitted;
-                if (kb.Submitted) result.SubmitModifiers = kb.Modifiers;
-                result.SpacePressed = kb.SpacePressed;
-                result.TabDirection = kb.TabDirection;
-                result.Cancelled = kb.Cancelled;
-            }
         }
 
         if (isClickable && activates)

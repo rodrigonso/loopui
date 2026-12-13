@@ -315,7 +315,6 @@ namespace UI::TextInput
         co.Style.Cursor = Cursor::IBeam;
 
         Element& container = BeginContainer<Result>(id, co);
-        container.Behavior.OrderedEditing = true;
 
         const TextCore::Layout* layout = ResolveDisplayLayout(state, masked, wrapWidth, font);
         state->_Frame.Layout = layout;
@@ -488,8 +487,21 @@ namespace UI::TextInput
             cleared = true;
         }
         const bool changed = outcome.Changed || cleared;
-        const bool backspaceAtStart = caretAtStart && containerResult.Edit.Valid
-            && containerResult.Edit.Op == Input::EditOp::Delete && containerResult.Edit.DeltaX < 0;
+        const KeyboardOps ops = TakeKeyboardInput(containerResult.Box);
+        bool backspaceAtStart = false;
+        bool submitted = false;
+        bool cancelled = false;
+        u16 submitModifiers = 0;
+        for (const KeyboardOp& op : ops)
+        {
+            if (caretAtStart && op.DeletePressed() && op.Edit.DeltaX < 0) backspaceAtStart = true;
+            else if (op.Kind == KeyboardOpKind::Submit && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), op.Modifiers))
+            {
+                submitted = true;
+                submitModifiers = op.Modifiers;
+            }
+            else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;
+        }
 
         if (changed) layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
 
@@ -537,9 +549,9 @@ namespace UI::TextInput
         result.LeadingButtonClicked = frame.LeadingButtonClicked;
         result.TrailingButtonClicked = frame.TrailingButtonClicked;
         result.BackspaceAtStart = backspaceAtStart;
-        result.Submitted = containerResult.Submitted
-            && TextCore::SubmitSurfaces(TextCore::GetConfig(edit), containerResult.SubmitModifiers);
-        result.SubmitModifiers = result.Submitted ? containerResult.SubmitModifiers : (u16)0;
+        result.Submitted = submitted;
+        result.SubmitModifiers = submitModifiers;
+        result.Cancelled = cancelled;
         return result;
     }
 

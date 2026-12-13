@@ -146,11 +146,14 @@ namespace UI::TextInput
         struct Data;
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
+        u16 SubmitModifiers = 0;
         u8 Changed : 1 = false;
         u8 Cleared : 1 = false;
         u8 LeadingButtonClicked : 1 = false;
         u8 TrailingButtonClicked : 1 = false;
         u8 BackspaceAtStart : 1 = false;
+        u8 Submitted : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     f32 ComputeHeightNoBorder(ComponentSize size, bool hasButtonAffordance);

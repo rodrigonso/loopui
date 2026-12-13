@@ -1293,6 +1293,17 @@ namespace
         DO(app->Engine, "key numpad-equals --wait");
         DO(app->Engine, "assert name.value == q7=");
 
+        // Text separated by a Space key press in one frame still stays ordered and coalesces for undo.
+        DO(app->Engine, "wait --frames 130");
+        EventQueue::PostText(queue, u'h');
+        EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u' ');
+        EventQueue::PostText(queue, u'i');
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert name.value == \"q7=h i\"");
+        DO(app->Engine, "key --action edit.undo --wait");
+        DO(app->Engine, "assert name.value == q7=");
+
         // Tab must move focus only after the earlier edit has reached the original field.
         EventQueue::PostText(queue, u'a');
         EventQueue::PostText(queue, u'b');
@@ -7042,10 +7053,18 @@ namespace
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::CursorNodeID(TypeAheadApp::Tree) == 5);
 
-        // Non-editor active controls must also process prior navigation before a Tab boundary moves focus.
+        // Non-editor active controls process multi-op bursts in one frame.
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
         EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        DO(engine, "wait --frames 1");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 3);
+
+        // Non-editor active controls must also process prior navigation before a Tab boundary moves focus.
+        DO(engine, "click --text Apple --in list --wait");
+        CHECK(UI::ListView::CursorIndex(TypeAheadApp::List) == 0);
         EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
         EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
         DO(engine, "wait");

@@ -206,7 +206,7 @@ namespace UI::Internal
         u32 ScopeCount = 0;
 
         ElementID KeyboardInputTargetID = {};
-        KeyboardInput CachedKeyboardInput = {};
+        KeyboardOps CachedKeyboardInput = {};
         SArray<Event> DeferredEvents = {};
     };
 

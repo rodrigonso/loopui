@@ -336,7 +336,16 @@ namespace UI::SplitView
             position = drag.DragStartValue;
         }
 
-        if (resolved && handleResult.Navigate.Valid) position = NavigatedPosition(state, handleResult.Navigate, position);
+        bool navigated = false;
+        if (resolved)
+        {
+            for (const KeyboardOp& op : TakeKeyboardInput(handleResult.Box))
+            {
+                if (op.Kind != KeyboardOpKind::Navigate) continue;
+                position = NavigatedPosition(state, op.Navigate, position);
+                navigated = true;
+            }
+        }
 
         if (resolved && handleResult.MouseDoubleClicked(::Input::PointerButton::Left))
         {
@@ -354,7 +363,7 @@ namespace UI::SplitView
 
         if (resolved)
         {
-            if (state->Collapsible && (dragging || handleResult.Navigate.Valid))
+            if (state->Collapsible && (dragging || navigated))
             {
                 const f32 firstThresh = state->MinFirst > 0.0f ? state->MinFirst * 0.5f : 0.0f;
                 const f32 secondThresh = state->MinSecond > 0.0f ? state->Available - state->MinSecond * 0.5f : state->Available;

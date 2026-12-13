@@ -175,9 +175,6 @@ namespace UI::FilterableListView
         Result result = state->_FrameResult;
         ElementResult base = EndContainer();
         base.Box->DataAs<Result>().Filter = CopyFrameString(FilterText(state));
-        base.Submitted = result.Submitted;
-        base.SubmitModifiers = result.SubmitModifiers;
-        base.Cancelled = result.Cancelled;
         static_cast<ElementResult&>(result) = base;
         return result;
     }

@@ -32,8 +32,11 @@ namespace UI::FilterableListView
         i64 ActivatedIndex = -1;
         ListView::ReorderMove Reorder = {};
         u8 ReorderActive : 1 = false;
+        u16 SubmitModifiers = 0;
         u8 FilterChanged : 1 = false;
         u8 CloseClicked : 1 = false;
+        u8 Submitted : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     struct Options : OptionsBase<Options, OptionCap::Control>

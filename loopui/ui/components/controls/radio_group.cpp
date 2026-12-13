@@ -201,13 +201,22 @@ namespace UI
 
         if (!groupDisabled && base.IsKeyboardActive())
         {
-            const i32 moved = NavigatedCursor(items, count, cursor, base.Navigate);
-            if (moved != cursor && IsSelectable(items, count, moved))
+            for (const KeyboardOp& op : TakeKeyboardInput(base.Box))
             {
-                cursor = moved;
-                next = moved;
+                if (op.Kind == KeyboardOpKind::Navigate)
+                {
+                    const i32 moved = NavigatedCursor(items, count, cursor, op.Navigate);
+                    if (moved != cursor && IsSelectable(items, count, moved))
+                    {
+                        cursor = moved;
+                        next = moved;
+                    }
+                }
+                else if ((op.Kind == KeyboardOpKind::Space || op.Kind == KeyboardOpKind::Submit) && IsSelectable(items, count, cursor))
+                {
+                    next = cursor;
+                }
             }
-            if ((base.SpacePressed || base.Submitted) && IsSelectable(items, count, cursor)) next = cursor;
         }
 
         for (u32 i = 0; i < count; ++i)

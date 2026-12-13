@@ -76,6 +76,7 @@ namespace UI::ListView
         i64 ActivatedIndex = -1;
         ReorderMove Reorder = {};
         u8 ReorderActive : 1 = false;
+        u8 Cancelled : 1 = false;
     };
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});

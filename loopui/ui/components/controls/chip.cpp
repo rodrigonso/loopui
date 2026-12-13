@@ -112,7 +112,9 @@ namespace UI
         }
 
         ChipResult result = MakeResult<ChipResult>(EndContainer());
-        const bool removeKey = options._Removable && !disabled && result.DeletePressed();
+        bool removeKey = false;
+        if (options._Removable && !disabled)
+            for (const KeyboardOp& op : TakeKeyboardInput(result.Box)) removeKey |= op.DeletePressed();
         result.Removed = removeClicked || removeKey;
         result.Toggled = selectable && result.Activated();
         result.Selected = result.Toggled ? !selected : selected;

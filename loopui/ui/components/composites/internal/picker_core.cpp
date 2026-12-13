@@ -142,11 +142,17 @@ namespace UI::PickerCore
     {
         const Toggle toggle = TakeToggle(trigger, core, disabled);
         if (toggle == Toggle::Opened) OpenList(core, list, selected);
-        else if (toggle == Toggle::None && !disabled && trigger.Navigate.Valid && trigger.Navigate.DeltaY != 0)
+        else if (toggle == Toggle::None && !disabled)
         {
-            // Without a selection, opening with Up starts at the end instead of the first row.
-            if (selected < 0 && trigger.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
-            OpenList(core, list, selected);
+            for (const KeyboardOp& op : TakeKeyboardInput(trigger.Box))
+            {
+                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
+                {
+                    if (selected < 0 && op.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
+                    OpenList(core, list, selected);
+                    break;
+                }
+            }
         }
     }
 
@@ -202,7 +208,10 @@ namespace UI::PickerCore
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)
     {
-        return !required && hasValue && trigger.DeletePressed();
+        if (required || !hasValue) return false;
+        for (const KeyboardOp& op : TakeKeyboardInput(trigger.Box))
+            if (op.DeletePressed()) return true;
+        return false;
     }
 
     Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel)

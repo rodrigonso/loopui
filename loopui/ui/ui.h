@@ -139,7 +139,6 @@ namespace UI
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
         u32 CaptureTab : 1 = false;
-        u32 OrderedEditing : 1 = false;
         u32 TouchActionNone : 1 = false;
 
         inline bool HasArrowNav(UI::ArrowNav axis) const { return (ArrowNav & (u32)axis) != 0; }
@@ -328,21 +327,34 @@ namespace UI
         Activated = LeftClicked | KeyboardPressed,
     };
 
-    struct KeyboardInput
+    enum class KeyboardOpKind : u8
     {
-        // Frame-owned continuation for editors. Other controls take one operation per frame.
-        KeyboardInput* Next = nullptr;
-        Input::NavigateInfo Navigate = {};
-        Input::EditInfo Edit = {};
-        SString Text = {};
-        u16 Modifiers = 0;
-        i8 TabDirection = 0;
-        u8 Submitted : 1 = false;
-        u8 SpacePressed : 1 = false;
-        u8 Cancelled : 1 = false;
-
-        bool DeletePressed() const { return Edit.Valid && Edit.Op == Input::EditOp::Delete; }
+        Text,
+        Navigate,
+        Edit,
+        Submit,
+        Cancel,
+        Space,
+        Tab,
     };
+
+    struct KeyboardOp
+    {
+        KeyboardOpKind Kind = KeyboardOpKind::Text;
+        i8 TabDirection = 0;
+        u16 Modifiers = 0;
+        union
+        {
+            SString Text;
+            Input::NavigateInfo Navigate;
+            Input::EditInfo Edit;
+        };
+
+        constexpr KeyboardOp() : Text{} {}
+        bool DeletePressed() const { return Kind == KeyboardOpKind::Edit && Edit.Op == Input::EditOp::Delete; }
+    };
+
+    using KeyboardOps = Input::SpanView<KeyboardOp>;
 
     struct ElementResult
     {
@@ -352,22 +364,10 @@ namespace UI
         Element* Box = nullptr;
         u32 Flags = 0;
         u16 Modifiers = 0;
-        // The modifiers held on the key that set Submitted: physical, so test Ctrl/Cmd with Input::HasPrimaryModifier.
-        u16 SubmitModifiers = 0;
         Point32 PressPosition = {};
         f32 ScrollX = 0;
         f32 ScrollY = 0;
         KeyboardFocusState KeyboardFocus = KeyboardFocusState::None;
-
-        Input::NavigateInfo Navigate = {};
-        Input::EditInfo Edit = {};
-        SString Text = {};
-        i8 TabDirection = 0;
-        u8 Submitted : 1 = false;
-        u8 SpacePressed : 1 = false;
-        u8 Cancelled : 1 = false;
-
-        bool DeletePressed() const { return Edit.Valid && Edit.Op == Input::EditOp::Delete; }
 
         inline bool Activated() const { return !!(Flags & ElementResultFlag::Activated); }
         inline bool Activating() const { return !!(Flags & ElementResultFlag::Activating); }
@@ -884,7 +884,7 @@ namespace UI
     Element* GetElement(ElementID ID);
     const SChar* GetElementIDText(ElementID ID);
     ElementResult ResultFromElement(Element* element);
-    KeyboardInput TakeKeyboardInput(Element* element);
+    KeyboardOps TakeKeyboardInput(Element* element);
 
     const Element* GetRootElement();
     const Element* FindChild(const Element* parent, const SChar* id);

@@ -251,8 +251,10 @@ namespace UI::ListView
                 }
             }
 
-            const KeyboardInput kb = TakeKeyboardInput(scroll);
-            if (!state->Frame.ReorderActive && kb.Navigate.Valid) Navigate(state, kb.Navigate);
+            for (const KeyboardOp& op : TakeKeyboardInput(scroll))
+            {
+                if (!state->Frame.ReorderActive && op.Kind == KeyboardOpKind::Navigate) Navigate(state, op.Navigate);
+            }
         }
 
         void BeforeCoreScroll(ListCore::State* core, void* context)
@@ -645,17 +647,24 @@ namespace UI::ListView
         result.Reorder = { state->Frame.Move.SourceKey, state->Frame.Move.LastSourceKey, state->Frame.Move.AnchorKey,
             state->Frame.Move.After, state->Frame.Move.Valid };
         result.ReorderActive = state->Frame.ReorderActive;
-        if (!result.ReorderActive && (coreResult.Submitted || state->Frame.Submit) && state->CursorIndex >= 0)
+        bool submitted = false;
+        bool cancelled = false;
+        for (const KeyboardOp& op : TakeKeyboardInput(coreResult.Box))
+        {
+            if (op.Kind == KeyboardOpKind::Submit) submitted = true;
+            else if (op.Kind == KeyboardOpKind::Cancel) cancelled = true;
+            else if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
+        }
+        result.Cancelled = cancelled;
+        if (!result.ReorderActive && (submitted || state->Frame.Submit) && state->CursorIndex >= 0)
         {
             result.ActivatedIndex = state->CursorIndex;
         }
 
-        ApplyTypeAhead(state, coreResult.Text);
-
         if (state->CursorIndex >= 0 && !result.ReorderActive)
         {
             bool plainEmptyClick = coreResult.Activated() && !::Input::HasMultiSelectModifier(coreResult.Modifiers) && !(coreResult.Modifiers & ::Input::Modifier::Shift);
-            if (coreResult.Cancelled || plainEmptyClick) ClearCursor(state);
+            if (cancelled || plainEmptyClick) ClearCursor(state);
         }
 
         outer->DataAs<Result>() = { state->Frame.Rows.Count, FirstVisibleRow(state), LastVisibleRow(state),

@@ -269,17 +269,19 @@ namespace UI::TableView
         auto& params = state->_FrameParams;
         if (!scroll || !scroll->State.IsKeyboardActive() || params.ItemCount <= 0) return;
 
-        const KeyboardInput kb = TakeKeyboardInput(scroll);
-        if (kb.Navigate.Valid)
+        for (const KeyboardOp& op : TakeKeyboardInput(scroll))
         {
-            const u64 previous = state->Sel.Cursor;
-            Navigate(state, params.ItemCount, kb.Navigate);
-            if (state->Sel.Cursor != previous)
-                SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, kb.Modifiers, params.MultiSelect);
-        }
-        else if (kb.Edit.Valid && kb.Edit.Op == Input::EditOp::SelectAll && params.MultiSelect)
-        {
-            SelectAll(state);
+            if (op.Kind == KeyboardOpKind::Navigate)
+            {
+                const u64 previous = state->Sel.Cursor;
+                Navigate(state, params.ItemCount, op.Navigate);
+                if (state->Sel.Cursor != previous)
+                    SelectionCore::CursorMoved(&state->Sel, RowsOf(state), previous, op.Modifiers, params.MultiSelect);
+            }
+            else if (op.Kind == KeyboardOpKind::Edit && op.Edit.Op == Input::EditOp::SelectAll && params.MultiSelect)
+            {
+                SelectAll(state);
+            }
         }
     }
 

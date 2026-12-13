@@ -824,7 +824,6 @@ namespace UI::TextEditor
         contentOpts.Style.Cursor = Cursor::IBeam;
         contentOpts.Style.RenderBackground = RenderEditor;
         Element& content = MakeElement<ViewportResult>(S("__te_content"), contentOpts);
-        content.Behavior.OrderedEditing = true;
         content.DataAs<ViewportResult>().Owner = outer.ID;
 
         ConsumeScrollEvents(content.ID, scrollAxes, [&](const Event& evt, WheelDelta delta)
