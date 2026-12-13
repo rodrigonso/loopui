@@ -6118,10 +6118,29 @@ namespace
         }
     };
 
+    // Send the entire gesture before the next frame, without intermediate builds.
+    void DragBurst(Session* app, const SChar* id, i32 dx, i32 dy, bool returnToOrigin = false)
+    {
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        const i32 x = (i32)(QueryBorderDim(app->Engine, id, S("x")) + QueryBorderDim(app->Engine, id, S("width")) / 2);
+        const i32 y = (i32)(QueryBorderDim(app->Engine, id, S("y")) + QueryBorderDim(app->Engine, id, S("height")) / 2);
+        EventQueue::PostPointerMove(queue, x, y);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        EventQueue::PostPointerMove(queue, x + dx, y + dy);
+        if (returnToOrigin) EventQueue::PostPointerMove(queue, x, y);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        DO(app->Engine, "wait --frames 1");
+    }
+
     void TabReorderUsesCurrentItems()
     {
         using App = TearOutApp<85>;
         Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DragBurst(app, S("__tabs_item:2"), 30, 0, true);
+        CHECK(!App::Clicked && !App::Reordered);
+        DragBurst(app, S("__tabs_item:2"), 2, 0);
+        CHECK(App::Clicked && !App::Reordered);
         App::PinFirst = true;
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
@@ -6443,6 +6462,9 @@ namespace
             u64 TableIDs[c_tableRows] = {};
             i64 TableCount = c_tableRows;
             u32 Moves = 0;
+            u32 RowDrags = 0;
+            u32 RowClicks = 0;
+            bool CustomDrag = false;
         };
         static inline State* g = nullptr;
 
@@ -6517,9 +6539,11 @@ namespace
             UI::TreeView::Begin(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
             for (i64 row = UI::TreeView::FirstVisibleRow(tree); row < UI::TreeView::LastVisibleRow(tree); ++row)
             {
-                UI::TreeView::BeginRow(tree);
+                UI::TreeView::BeginRow(tree, UI::ElementOptions{}.Draggable(g->CustomDrag ? UI::DragMode::Threshold : UI::DragMode::None));
                 Label(frame, UI::TreeView::Row(tree, row).NodeID);
-                UI::TreeView::EndRow(tree);
+                const auto result = UI::TreeView::EndRow(tree);
+                if (result.DragStarted()) ++g->RowDrags;
+                if (result.Activated()) ++g->RowClicks;
             }
             UI::TreeView::End(tree);
         }
@@ -6536,15 +6560,19 @@ namespace
                 }
                 UI::ListView::Params listParams = {};
                 listParams.Rows = { g->Rows, c_listRows };
-                listParams.AllowReorder = true;
+                listParams.AllowReorder = !g->CustomDrag;
                 UI::ListView::Begin(S("list"), g->List, listParams, UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)));
                 const i64 count = UI::ListView::BuildRowCount(g->List);
                 for (i64 i = 0; i < count; ++i)
                 {
                     const i64 row = UI::ListView::BuildRowIndex(g->List, i);
-                    UI::ListView::BeginRow(g->List, row);
+                    UI::ElementOptions options = {};
+                    if (g->CustomDrag) options.Draggable(UI::DragMode::Threshold);
+                    UI::ListView::BeginRow(g->List, row, options);
                     Label(frame, g->Rows[row].Key);
-                    UI::ListView::EndRow(g->List);
+                    const auto result = UI::ListView::EndRow(g->List);
+                    if (result.DragStarted()) ++g->RowDrags;
+                    if (result.Activated()) ++g->RowClicks;
                 }
                 const UI::ListView::Result list = UI::ListView::End(g->List);
                 if (list.Reorder.Valid) Apply(list.Reorder);
@@ -6631,6 +6659,29 @@ namespace
         SStr_Format(line, S("pointer up %d,%d"), cx, cy + dy);
         Do(engine, line, __LINE__);
         DO(engine, "wait");
+    }
+
+    void CollectionDragBursts()
+    {
+        using App = CollectionsTestApp<81>;
+        Session* app = App::Open();
+        DO(app->Engine, "wait");
+        DragBurst(app, S("__row:2"), 0, 2);
+        CHECK(UI::ListView::CursorIndex(App::g->List) == 1 && !App::g->Moves);
+        DragBurst(app, S("__row:3"), 0, 40, true);
+        CHECK(UI::ListView::CursorIndex(App::g->List) == 1 && !App::g->Moves);
+        DragBurst(app, S("__row:2"), 0, 40);
+        CHECK(App::g->Moves == 1 && App::IndexOf(2) == 2);
+        App::g->CustomDrag = true;
+        App::g->RowDrags = App::g->RowClicks = 0;
+        DO(app->Engine, "wait");
+        for (const auto* row : { S("__row:2"), S("__row:3002") })
+        {
+            DragBurst(app, row, 2, 0);
+            DragBurst(app, row, 24, 0, true);
+        }
+        CHECK(App::g->Moves == 1 && App::g->RowClicks == 2 && App::g->RowDrags == 2);
+        Close(app);
     }
 
     void Collections()
@@ -11090,7 +11141,7 @@ namespace
         static inline bool HideSecond = true;
         static inline i32 LastReorderFrom = -1;
         static inline i32 LastReorderTo = -1;
-        static inline u32 ReorderCount = 0;
+        static inline u32 ReorderCount = 0, SortCount = 0;
 
         static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
         static void Shutdown()
@@ -11109,6 +11160,7 @@ namespace
             {
                 const u32 id = Order[i];
                 cols[i].Header = names[id];
+                cols[i].Sortable = true;
                 cols[i].ColumnKey = id + 1;
                 cols[i].SizeKind = Collections::ColumnSizeKind::Pixels;
                 cols[i].PixelWidth = 120;
@@ -11147,6 +11199,7 @@ namespace
                 TableView::EndRow(Table);
             }
             const TableView::Result endRes = TableView::End(Table);
+            if (endRes.SortChanged) SortCount++;
             if (endRes.ColumnsReordered && endRes.ReorderFromColumn >= 0 && endRes.ReorderToColumn >= 0)
             {
                 LastReorderFrom = endRes.ReorderFromColumn;
@@ -11179,7 +11232,7 @@ namespace
         Phase3GridTableApp::HideSecond = true;
         Phase3GridTableApp::LastReorderFrom = -1;
         Phase3GridTableApp::LastReorderTo = -1;
-        Phase3GridTableApp::ReorderCount = 0;
+        Phase3GridTableApp::ReorderCount = Phase3GridTableApp::SortCount = 0;
 
         Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
@@ -11202,6 +11255,11 @@ namespace
         DO(engine, "click clear_sel");
         CHECK(UI::TableView::SelectionCount(Phase3GridTableApp::Table) == 0);
 
+        DragBurst(app, S("__col_hdr:2"), 2, 0);
+        CHECK(Phase3GridTableApp::SortCount == 1);
+        DragBurst(app, S("__col_hdr:2"), 20, 0, true);
+        CHECK(Phase3GridTableApp::SortCount == 1 && !Phase3GridTableApp::ReorderCount);
+
         // Dragging unfrozen header 2 onto unfrozen header 3 reorders columns 2 <-> 3.
         DO(engine, "drag __col_hdr:2 --to __col_hdr:3");
         CHECK(Phase3GridTableApp::ReorderCount == 1);
@@ -11214,6 +11272,8 @@ namespace
         DO(engine, "drag __col_hdr:0 --to __col_hdr:2");
         CHECK(Phase3GridTableApp::ReorderCount == 1);
         CHECK(Phase3GridTableApp::Order[0] == 0);
+        DragBurst(app, S("__col_hdr:3"), -120, 0);
+        CHECK(Phase3GridTableApp::ReorderCount == 2 && Phase3GridTableApp::SortCount == 1);
 
         // Unhiding column 1 makes its header appear.
         DO(engine, "click toggle_hide");
@@ -12785,6 +12845,7 @@ namespace
         { "CollectionTypeAhead", CollectionTypeAhead },
         { "CustomScrollbar", CustomScrollbar },
         { "ScrollbarIgnoresPadding", ScrollbarIgnoresPadding },
+        { "CollectionDragBursts", CollectionDragBursts },
         { "Collections", Collections },
         { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },

@@ -23,6 +23,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Reorderable list rows, column headers and draggable tabs now use the shared drag threshold.
+  Small movements still click or sort. List rows also honor custom drag options when built-in
+  reordering is off.
 - **Breaking:** matched shortcuts stay `EventKind::Key`; check `UI::Event::Action` instead of
   `EventKind::Action`, use `GetScope(event->Action)` instead of `event->ActionScope`, and use
   `event->IsTextKey()` instead of `event->IsText`. Editing semantics are internal; use the

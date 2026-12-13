@@ -284,6 +284,15 @@ if (result.DragEnded()) { /* remove preview; commit only if drag.Released */ }
   clicking. Only a recognized drag reports an end; check `drag.Cancelled` before committing.
   Keyboard activation is independent. Internal drags don't automatically deliver OS drop payloads.
 
+Reorderable list rows, grid column headers, and tabs with reorder or tear-out enabled use
+threshold recognition. Small movements still select or sort. Crossing the threshold suppresses
+that click even if the item ends up in its original slot. The threshold recognizes the gesture;
+passing a neighboring item's midpoint determines the reorder destination.
+
+For application-owned drags, pass `.Draggable(UI::DragMode::Threshold)` in the options to
+`ListView::BeginRow` or `TreeView::BeginRow`, and read the result from `EndRow`. Leave built-in
+list reordering off to handle row movement yourself.
+
 ## Touch input
 
 Touch contacts (`Input::EventKind::TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` on Windows
