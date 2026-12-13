@@ -20,6 +20,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** matched shortcuts stay `EventKind::Key`; check `UI::Event::Action` instead of
+  `EventKind::Action`, use `GetScope(event->Action)` instead of `event->ActionScope`, and use
+  `event->IsTextKey()` instead of `event->IsText`. Editing semantics are internal; use the
+  built-in handles instead of `ActionSemantics`, `Semantic`, `.Semantics()` or `GetSemantics()`.
+  `Binding::ForbiddenModifiers` is removed: omit a modifier from both required and optional sets
+  to disallow it. Actions support up to eight bindings.
+- Text fields and editors now process ordinary mixed typing, editing and caret movement in one
+  frame, preserving order across submit and focus changes.
+
 - **Breaking:** `UI::Clipboard` moved to `Clipboard`. Custom Windows manifests must include the
   Common Controls v6 dependency from `cmake/windows/LoopUIApp.manifest` for native dialogs.
 
