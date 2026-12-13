@@ -618,6 +618,7 @@ namespace UI
             flags = {
                 .Hoverable = bo.Hoverable.Or(false),
                 .Draggable = bo.Draggable.Or(false),
+                .DragThreshold = bo.DragThreshold,
                 .HideScrollbar = bo.HideScrollbar.Or(false),
                 .MouseClickable = bo.MouseClickable.Or(false),
                 .Droppable = dropKinds != 0,
@@ -1300,6 +1301,7 @@ namespace UI
 
         result.Behavior.Hoverable = Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
         result.Behavior.Draggable = Behavior.Draggable.Or(defaults.Behavior.Draggable);
+        result.Behavior.DragThreshold = Behavior.Draggable ? Behavior.DragThreshold : defaults.Behavior.DragThreshold;
         result.Behavior.HideScrollbar = Behavior.HideScrollbar.Or(defaults.Behavior.HideScrollbar);
         result.Behavior.MouseClickable = Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
         result.Behavior.DropKinds = Behavior.DropKinds.Or(defaults.Behavior.DropKinds);

@@ -210,6 +210,35 @@ namespace UI::Internal
         SArray<Event> DeferredEvents = {};
     };
 
+    // One left-button gesture; a press owns capture before it owns a drag. Public DragState
+    // is a snapshot, not another capture ID or an independent set of lifecycle flags.
+    struct PointerDrag
+    {
+        enum class Phase : u8 { Idle, Pressed, Dragging, Released, Cancelled };
+        ElementID SourceID = {};
+        Point32 PressPosition = {}, Position = {};
+        f32 StartValue = 0;
+        Phase State = Phase::Idle;
+        bool Threshold = false;
+
+        // Frame-local. Only retain a previous result when multiple gestures share a frame.
+        bool Started = false;
+        Event* PressEvent = nullptr;
+        DragSample* Samples = nullptr;
+        PointerDrag* Earlier = nullptr;
+
+        bool Held() const { return State == Phase::Pressed || State == Phase::Dragging; }
+        bool Ended() const { return State == Phase::Released || State == Phase::Cancelled; }
+        void BeginFrame()
+        {
+            if (Ended()) *this = {};
+            Started = false;
+            PressEvent = nullptr;
+            Samples = nullptr;
+            Earlier = nullptr;
+        }
+    };
+
     struct PointerState
     {
         static constexpr u32 MOUSE_BUTTON_COUNT = 3; // Left, Middle, Right
@@ -242,7 +271,7 @@ namespace UI::Internal
         u64 PressTimestampHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
         Point32 PressPositionHistory[MOUSE_BUTTON_COUNT][PRESS_HISTORY_DEPTH] = {};
 
-        DragState Drag = {};
+        PointerDrag Drag = {};
         InputModality Modality = InputModality::Pointer;
         u64 DoubleClickTimeUs = 0;
         u32 UnconsumedEventMask = 0;

@@ -202,6 +202,9 @@ Input::ScrollDelta Input::Internal::TranslateScrollDelta(f64 deltaX, f64 deltaY,
     return { (f32)deltaX, (f32)-deltaY, precise ? ScrollUnit::Pixel : ScrollUnit::Line, phase };
 }
 
+// AppKit has no public system drag distance. Match the offscreen default in points.
+Size32 Input::GetDragThreshold() { return { 4, 4 }; }
+
 u32 Input::GetDoubleClickTimeMs()
 {
     static u32 cached = 0;

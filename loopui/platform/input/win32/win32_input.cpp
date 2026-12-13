@@ -185,6 +185,12 @@ Input::ScrollDelta Input::Internal::TranslateWheelDelta(i32 nativeDelta, bool ho
 
 u32 Input::GetDoubleClickTimeMs() { return ::GetDoubleClickTime(); }
 
+Size32 Input::GetDragThreshold()
+{
+    // The UI router measures travel in logical (96 DPI) coordinates.
+    return { (u32)::GetSystemMetricsForDpi(SM_CXDRAG, 96), (u32)::GetSystemMetricsForDpi(SM_CYDRAG, 96) };
+}
+
 u16 Input::GetPrimaryModifier() { return Modifier::Control; }
 
 u16 Input::GetMultiSelectModifier() { return Modifier::Control; }
