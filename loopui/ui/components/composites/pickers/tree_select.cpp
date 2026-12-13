@@ -83,14 +83,28 @@ namespace UI::TreeSelect
 
             const SArenaTemp scratch = SArena_BeginScratch(GetArena());
             u8* keep = nullptr;
-            // A few scans cost less than indexing the whole tree. Bound them by parent lookups,
-            // not matches: even a single match can have a long ancestor chain.
+
+            // Follow parent IDs with at most one pass in each direction. Siblings reuse the
+            // cursor; only a second reversal (or a missing parent) needs the full index.
             TreeView::TreeIndex index = {};
-            i64 lookups = 0;
+            i64 cursor = 0;
+            bool backwards = false;
             auto parentIndex = [&](u64 id) -> i64 {
                 if (!id) return -1;
-                if (++lookups <= 4) return TreeView::FindNodeIndex(params.Nodes, params.NodeCount, id);
-                if (!index.Slots) index = TreeView::BuildTreeIndex(scratch.Arena, params.Nodes, params.NodeCount);
+                if (index.Slots) return index.Find(id);
+                if (!backwards)
+                {
+                    const i64 offset = TreeView::FindNodeIndex(params.Nodes + cursor, params.NodeCount - cursor, id);
+                    if (offset >= 0)
+                    {
+                        cursor += offset;
+                        return cursor;
+                    }
+                    backwards = true;
+                }
+                while (cursor >= 0 && params.Nodes[cursor].ID != id) --cursor;
+                if (cursor >= 0) return cursor;
+                index = TreeView::BuildTreeIndex(scratch.Arena, params.Nodes, params.NodeCount);
                 return index.Find(id);
             };
 

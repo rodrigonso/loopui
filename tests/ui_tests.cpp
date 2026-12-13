@@ -11398,6 +11398,13 @@ namespace
         checkRange(S("query __ts_tree --fields data"), false);
         DO(engine, "type __ts_search Leaf --wait");
         DO(engine, "assert __ts_tree.count == 70");
+        // Keep the same query but interleave ancestors: the path now visits indices 0, 2, 1, 3, ...
+        auto* nodes = LargePickerApp::Nodes;
+        const auto parent = nodes[1];
+        nodes[1] = nodes[2];
+        nodes[2] = parent;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __ts_tree.count == 70");
         DO(engine, "type __ts_search Missing --wait");
         DO(engine, "assert __ts_empty");
         UI::TreeSelect::ClearSearch(LargePickerApp::Tree);
