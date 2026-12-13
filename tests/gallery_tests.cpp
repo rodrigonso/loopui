@@ -151,6 +151,40 @@ namespace
         DO(engine, "assert __row:21");
         MaybeCapture(engine, shotDir, S("13_tree_view.png"));
 
+        LoopTest::g_currentCase = "Desktop page";
+        DO(engine, "scroll --into-view nav_item:42 --wait");
+        DO(engine, "click nav_item:42 --wait");
+        DO(engine, "desktop files photo.png");
+        DO(engine, "click open_image --wait");
+        DO(engine, "assert native_selection.text == photo.png");
+        DO(engine, "desktop files one.txt,two.txt");
+        DO(engine, "click open_many --wait");
+        DO(engine, "assert selected_1.text == two.txt");
+        DO(engine, "desktop accept");
+        DO(engine, "click reveal_path --wait");
+        DO(engine, "assert shell_result.text == Accepted");
+        DO(engine, "desktop cancel");
+        DO(engine, "click save_file --wait");
+        DO(engine, "assert native_selection.text == Cancelled");
+        DO(engine, "desktop files Documents");
+        DO(engine, "click pick_folder --wait");
+        DO(engine, "assert native_selection.text == Documents");
+        DO(engine, "desktop fail");
+        DO(engine, "click open_file --wait");
+        DO(engine, "assert native_selection.text == Failed");
+        DO(engine, "desktop button 1");
+        DO(engine, "click unsaved --wait");
+        DO(engine, "assert message_result.text == Discard");
+        DO(engine, "desktop button 1");
+        DO(engine, "click confirm_delete --wait");
+        DO(engine, "assert message_result.text == Cancel");
+        DO(engine, "scroll --into-view copy_text --wait");
+        DO(engine, "click copy_text --wait");
+        DO(engine, "assert clipboard_result.text == Copied");
+        DO(engine, "type clipboard_text replaced");
+        DO(engine, "click paste_text --wait");
+        DO(engine, "assert clipboard_text.value == \"Hello from LoopUI!\"");
+
         Automation::Destroy(engine);
         Host::Offscreen::Destroy(host);
     }

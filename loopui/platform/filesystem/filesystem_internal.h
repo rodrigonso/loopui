@@ -4,5 +4,6 @@
 namespace FileSystem::Internal
 {
     SChar PathSeparator();
+    u32 RootLength(const SChar* path, u32 length);
     bool IsSinglePathComponent(const SChar* name);
 }

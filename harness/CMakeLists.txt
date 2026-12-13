@@ -53,6 +53,7 @@ option(LOOPUI_BUILD_CLI "Build the loopui CLI executable" ${PROJECT_IS_TOP_LEVEL
 if(LOOPUI_BUILD_CLI)
     add_library(LoopUIGallery STATIC
         cli/gallery/app.cpp
+        cli/gallery/desktop.cpp
         cli/gallery/foundations.cpp
         cli/gallery/controls.cpp
         cli/gallery/feedback.cpp

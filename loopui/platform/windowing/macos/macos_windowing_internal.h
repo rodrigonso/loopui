@@ -15,4 +15,6 @@ namespace Windowing::Internal
     bool PresentResizeSurface(Handle window, void* ioSurface, Size32 size, Color clearColor);
     void WaitForDisplayPacing(f32 estimatedWorkMs);
     void NoteFrameCommitted();
+    void SheetBegan();
+    void SheetEnded();
 }

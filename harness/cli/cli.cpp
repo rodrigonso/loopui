@@ -103,6 +103,7 @@ namespace Harness::Cli
             "                                                report them all (systemTheme vs effectiveTheme,\n"
             "                                                themeOverridden, scale, motion). Pass --wait to\n"
             "                                                settle theme crossfades.\n"
+            "  desktop files PATH[,PATH...] | button INDEX | cancel | fail | accept     Answer the next desktop request.\n"
             "  clock [set TIME] [--wait]                     The app's local time, or set it: clock set\n"
             "                                                2026-01-15T09:30. It moves with frame time.\n"
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"

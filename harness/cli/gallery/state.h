@@ -173,6 +173,7 @@ namespace Harness::Cli::GalleryApp
         ListView,
         TreeView,
         TableView,
+        Desktop,
 
         Count,
     };
@@ -199,6 +200,7 @@ namespace Harness::Cli::GalleryApp
         void (*Shutdown)() = nullptr;
     };
 
+    extern const DomainModule DesktopModule;
     extern const DomainModule OverviewModule;
     extern const DomainModule FoundationsModule;
     extern const DomainModule ControlsModule;

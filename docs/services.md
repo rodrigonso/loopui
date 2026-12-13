@@ -180,11 +180,51 @@ child arrays/objects fully before adding them to a parent.
 Numbers preserve round-trip double precision; NaN and infinities serialize as `null`. Convert with
 `SStr_ToUtf8` before writing to a file.
 
+## Desktop and clipboard
+
+`Desktop::OpenFile`, `SaveFile`, `PickFolder` and `ShowMessage` present native dialogs owned by
+this window. `OpenUrl`, `OpenPath` and `RevealPath` hand a target to the system; success means the
+system accepted it, not that the other app finished. Use trusted destinations: opening a path can
+launch a program. A save dialog selects a destination; it never writes the file.
+
+```cpp
+const SChar* extensions[] = { S("png"), S("jpg") };
+const Desktop::FileFilter images = { S("Images"), extensions, 2 };
+Desktop::OpenFile({ .Filters = &images, .FilterCount = 1 }, [](const Desktop::Result& result)
+{
+    if (result.Accepted()) Log::Info(S("Selected %s"), result.Paths[0]);
+});
+```
+
+Submit from the context's frame thread. The service copies all options except `userData` and
+serializes requests. An invalid ID means rejected (invalid options, no live context or 16 requests
+already queued); no callback follows. Each accepted request completes once on a later frame before
+`App::Begin`, unless the context is destroyed. Copy paths you keep **before the callback returns**.
+`Desktop::Cancel(id)` returns false if the ID is unknown, already cancelled, completed, or the
+native dismissal could not be queued. A dispatch failure leaves the request retryable. Cancellation
+cannot undo an external action already dispatched.
+
+Copied options, including filter and button arrays, are limited to 256 KiB. Each request reserves
+1 MiB of address space (8 MiB for multiple selection), committed on demand. Native selections over
+4096 paths or too large to fit in the request return `Failed`, never a truncated list.
+
+Check `result.Outcome`: `Accepted`, `Cancelled`, `Failed` or `Unsupported`. A message returns the
+zero-based `ButtonIndex` or `UINT32_MAX` for dismissal. A button with role `Cancel` returns its
+index and `Cancelled`. Set `Host::Config::CloseRequested` to handle a window close instead of
+quitting immediately; call `Host::RequestShutdown()` to confirm. Headless desktop requests return
+`Unsupported`; offscreen tests can [script responses](harness.md) with `desktop`.
+
+`Clipboard::SetText(text, length)` and `Clipboard::GetText(arena, &length)` use the system clipboard
+in a window, isolated text storage offscreen and no clipboard headless. The length output is optional.
+
 ## Files
 
 See `loopui docs api FileSystem --raw` for all `FileSystem::*` signatures. Paths are terminated
-`SChar` strings no longer than `FileSystem::MaxPathLength` (1024), absolute or relative to the
-working directory. Every call returns false, 0 or an invalid `File` on failure and never stops the
+`SChar` strings, absolute or relative to the working directory. `GetDirectory`, `GetParent` and
+`JoinPath(arena, directory, child)` allocate in the supplied arena. `GetFileName` and `GetExtension`
+return pointers into the path; a missing extension returns null. `GetParent` returns null for a
+root, including a Windows UNC share or extended-length volume root. Native filesystem limits apply.
+`FileSystem::MaxPathLength` is the buffer size used for framework paths, not a picker limit. Every call returns false, 0 or an invalid `File` on failure and never stops the
 process:
 
 - `ReadEntireFile` allocates into the caller's arena and appends two zero bytes so the buffer can
@@ -252,7 +292,7 @@ Host::Settings::Save();
 `Host::SetAppData(pointer)` and `Host::GetAppData<T>()` keep one pointer of the app's own on the
 current context, for code that has no other way to reach the app's state.
 `Host::GetNativeWindowHandle()` returns the native OS window handle (`HWND` on Windows, `NSWindow*`
-on macOS) for platform interop such as native file dialogs or shell operations, or `nullptr` when
+on macOS) for custom platform interop, or `nullptr` when
 running headless or under the offscreen harness.
 
 ## Logging

@@ -3,7 +3,7 @@
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/core/types/arena.h"
 
-#import <Foundation/Foundation.h>
+#include "loopui/macos.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -35,47 +35,6 @@ namespace
         if (SStr_ToUtf8(path, sourceLength, outPath->Bytes, required) != required) return false;
 
         outPath->Bytes[required] = '\0';
-        return true;
-    }
-
-    NSString* ToNSString(const SChar* text)
-    {
-        if (!text) return nil;
-        u32 length = SStr_Length(text);
-        return [NSString stringWithCharacters:reinterpret_cast<const unichar*>(text) length:length];
-    }
-
-    bool CopyFileSystemPath(NSURL* url, SChar* outPath, u32 capacity)
-    {
-        if (!url || !outPath || capacity == 0) return false;
-
-        const char* utf8 = [url fileSystemRepresentation];
-        if (!utf8)
-        {
-            outPath[0] = 0;
-            return false;
-        }
-
-        size_t byteLength = ::strlen(utf8);
-        if (byteLength > UINT32_MAX)
-        {
-            outPath[0] = 0;
-            return false;
-        }
-
-        u32 required = SStr_FromUtf8(utf8, (u32)byteLength, nullptr, 0);
-        if (required == 0 || required >= capacity)
-        {
-            outPath[0] = 0;
-            return false;
-        }
-
-        if (SStr_FromUtf8(utf8, (u32)byteLength, outPath, required) != required)
-        {
-            outPath[0] = 0;
-            return false;
-        }
-        outPath[required] = 0;
         return true;
     }
 
@@ -161,29 +120,7 @@ namespace
 
 SChar FileSystem::Internal::PathSeparator() { return u'/'; }
 
-bool FileSystem::ResolveAppDataDirectory(const SChar* appName, SChar* outPath, u32 capacity)
-{
-    if (outPath && capacity > 0) outPath[0] = 0;
-    if (!Internal::IsSinglePathComponent(appName) || !outPath || capacity == 0) return false;
-
-    @autoreleasepool
-    {
-        NSFileManager* manager = [NSFileManager defaultManager];
-        NSArray<NSURL*>* roots = [manager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask];
-        NSURL* root = [roots firstObject];
-        NSString* component = ToNSString(appName);
-        if (!root || !component) return false;
-
-        NSURL* directory = [root URLByAppendingPathComponent:component isDirectory:YES];
-        NSError* error = nil;
-        if (![manager createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&error])
-        {
-            return false;
-        }
-
-        return CopyFileSystemPath(directory, outPath, capacity);
-    }
-}
+u32 FileSystem::Internal::RootLength(const SChar* path, u32) { return path[0] == '/' ? 1 : 0; }
 
 bool FileSystem::MakeDirectory(const SChar* path)
 {
@@ -191,7 +128,7 @@ bool FileSystem::MakeDirectory(const SChar* path)
 
     @autoreleasepool
     {
-        NSString* native = ToNSString(path);
+        NSString* native = MacOS::String(path);
         if (!native) return false;
 
         NSError* error = nil;
@@ -206,7 +143,7 @@ bool FileSystem::RemoveFile(const SChar* path)
 
     @autoreleasepool
     {
-        NSString* native = ToNSString(path);
+        NSString* native = MacOS::String(path);
         if (!native) return false;
 
         NSFileManager* manager = [NSFileManager defaultManager];
@@ -409,4 +346,30 @@ void FileSystem::Close(File* file)
     int fd = DecodeFile(*file);
     if (fd >= 0) ::close(fd);
     file->Value = nullptr;
+}
+
+const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
+{
+    if (!arena) return nullptr;
+    @autoreleasepool
+    {
+        NSFileManager* manager = NSFileManager.defaultManager;
+        NSSearchPathDirectory key = NSDocumentDirectory;
+        NSURL* url = nil;
+        switch (directory)
+        {
+        case Directory::Home: url = manager.homeDirectoryForCurrentUser; break;
+        case Directory::Desktop: key = NSDesktopDirectory; break;
+        case Directory::Documents: key = NSDocumentDirectory; break;
+        case Directory::Downloads: key = NSDownloadsDirectory; break;
+        case Directory::Pictures: key = NSPicturesDirectory; break;
+        case Directory::Music: key = NSMusicDirectory; break;
+        case Directory::Videos: key = NSMoviesDirectory; break;
+        case Directory::AppData: key = NSApplicationSupportDirectory; break;
+        case Directory::Cache: key = NSCachesDirectory; break;
+        case Directory::Temporary: url = manager.temporaryDirectory; break;
+        }
+        if (!url) url = [manager URLsForDirectory:key inDomains:NSUserDomainMask].firstObject;
+        return MacOS::CopyString(arena, url.path);
+    }
 }

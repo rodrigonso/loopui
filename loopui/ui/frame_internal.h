@@ -9,8 +9,6 @@ namespace UI::Internal
         void (*RequestNextFrame)(void* user, u32 reason) = nullptr;
         void (*RequestFrameAfter)(void* user, u64 delayUs) = nullptr;
         void (*RequestWindowCommand)(void* user, WindowCommand command) = nullptr;
-        bool (*SetClipboardText)(void* user, const SChar* text, u32 length) = nullptr;
-        SChar* (*GetClipboardText)(void* user, SArena* arena, u32* outLength) = nullptr;
         void (*SaveSettings)(void* user) = nullptr;
         void (*RequestSaveSettings)(void* user) = nullptr;
     };

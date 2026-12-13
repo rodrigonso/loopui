@@ -58,6 +58,7 @@ namespace Harness::Cli::GalleryApp
             { PageId::ListView,        S("ListView"),          S("Collections")  },
             { PageId::TreeView,        S("TreeView"),          S("Collections")  },
             { PageId::TableView,       S("TableView"),         S("Collections")  },
+            { PageId::Desktop,         S("Desktop"),           S("Platform")    },
         };
 
         const DomainModule* ModuleFor(PageId page)
@@ -114,6 +115,7 @@ namespace Harness::Cli::GalleryApp
                 case PageId::TreeView:
                 case PageId::TableView:
                     return &OverlaysModule;
+                case PageId::Desktop: return &DesktopModule;
                 case PageId::Count:
                     break;
             }
@@ -129,6 +131,7 @@ namespace Harness::Cli::GalleryApp
             &LayoutModule,
             &FeedbackModule,
             &OverlaysModule,
+            &DesktopModule,
         };
 
         struct ShellState

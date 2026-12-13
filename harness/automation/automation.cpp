@@ -43,6 +43,8 @@ namespace Harness::Automation
         SArena* LineArena = nullptr;
         SArena* SnapshotArena = nullptr;
         SArena* PixelArena = nullptr;
+        SArena* DesktopArena = nullptr;
+        Desktop::Result DesktopAnswer = { .Outcome = Desktop::Status::Unsupported };
 
         const SChar* Error = nullptr;
         bool Fatal = false;
@@ -1955,6 +1957,35 @@ namespace Harness::Automation
             Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
         }
 
+        void DesktopCommand(const Command& c)
+        {
+            auto& answer = g->DesktopAnswer;
+            answer = c.DesktopAnswer;
+            SArena_Reset(g->DesktopArena);
+            if (!answer.PathCount) return;
+            auto** paths = SArena_PushArray<const SChar*>(g->DesktopArena, answer.PathCount);
+            for (u32 i = 0; i < answer.PathCount; ++i)
+                paths[i] = SArena_PushCopy(g->DesktopArena, answer.Paths[i], (size_t)SStr_Length(answer.Paths[i]) + 1);
+            answer.Paths = paths;
+        }
+
+        void AnswerDesktop(void* user, const Desktop::Internal::Options& options, SArena*, Desktop::Result* result)
+        {
+            auto& answer = ((Engine*)user)->DesktopAnswer;
+            result->Outcome = answer.Outcome;
+            answer.Outcome = Desktop::Status::Unsupported;
+            if (!result->Accepted()) return;
+            if (options.Target && !answer.PathCount && answer.ButtonIndex == UINT32_MAX) return;
+            if (options.Op == Desktop::Internal::Operation::Message && answer.ButtonIndex < LoopUI::Max(1u, options.Message.ButtonCount))
+                result->ButtonIndex = answer.ButtonIndex;
+            else if (!options.Target && options.Op != Desktop::Internal::Operation::Message && answer.PathCount && (options.Multiple || answer.PathCount == 1))
+            {
+                result->PathCount = answer.PathCount;
+                result->Paths = answer.Paths;
+            }
+            else result->Outcome = Desktop::Status::Failed;
+        }
+
         void ClockCommand(const Command& c)
         {
             if (c.SetClock)
@@ -2567,7 +2598,7 @@ namespace Harness::Automation
 
         void ExcludeArenas(Engine* engine, bool exclude)
         {
-            for (const SArena* arena : { engine->Permanent, engine->Arena, engine->LineArena, engine->SnapshotArena, engine->PixelArena })
+            for (const SArena* arena : { engine->Permanent, engine->Arena, engine->LineArena, engine->SnapshotArena, engine->PixelArena, engine->DesktopArena })
             {
                 if (exclude) Perf::ExcludeArena(arena);
                 else Perf::IncludeArena(arena);
@@ -2607,6 +2638,7 @@ namespace Harness::Automation
             case Verb::Perf: PerfCommand(c); break;
             case Verb::Prefer: PreferCommand(c); break;
             case Verb::Clock: ClockCommand(c); break;
+            case Verb::Desktop: DesktopCommand(c); break;
             }
         }
 
@@ -2662,6 +2694,8 @@ namespace Harness::Automation
         engine->LineArena = SArena_Create();
         engine->SnapshotArena = SArena_Create();
         engine->PixelArena = SArena_Create();
+        engine->DesktopArena = SArena_Create({ .Name = "desktop script" });
+        Host::Offscreen::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
         engine->EmptyRoot = Json::MakeObject(engine->Permanent, 1);
         Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
@@ -2683,6 +2717,8 @@ namespace Harness::Automation
         SArena_Release(engine->Arena);
         SArena_Release(engine->LineArena);
         SArena_Release(engine->SnapshotArena);
+        Host::Offscreen::SetDesktopResponder(engine->Host, nullptr, nullptr);
+        SArena_Release(engine->DesktopArena);
         SArena_Release(engine->PixelArena);
         SArena* permanent = engine->Permanent;
         SArena_Release(permanent);
