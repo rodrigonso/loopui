@@ -1123,7 +1123,7 @@ namespace UI::Tabs
         {
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->Action != action) continue;
+                if (evt->Action != action) continue;
                 ConsumeEvent(evt);
                 return true;
             }
@@ -1596,7 +1596,7 @@ namespace UI::Tabs
     {
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
-            if (evt->Kind == EventKind::Action && IsTabAction(evt->Action)) return true;
+            if (IsTabAction(evt->Action)) return true;
         }
         return false;
     }

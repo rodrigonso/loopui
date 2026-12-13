@@ -43,7 +43,7 @@ namespace UI
             constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->Action != action) continue;
+                if (evt->Action != action) continue;
                 if (requireUnmodified && (evt->Modifiers & c_blocking) != 0) continue;
                 SetInputModality(InputModality::Keyboard);
                 ConsumeEvent(evt);
@@ -55,7 +55,7 @@ namespace UI
         S_FORCEINLINE bool HasRootNavAction(Input::ActionHandle action)
         {
             for (Event* evt = nullptr; NextEvent(&evt);)
-                if (evt->Kind == EventKind::Action && evt->Action == action) return true;
+                if (evt->Action == action) return true;
             return false;
         }
 
@@ -699,7 +699,7 @@ namespace UI
                 if (focusBox && !restoreActiveFocus && focusBox->Behavior.KeyboardActivatable)
                 {
                     for (Event* evt = nullptr; NextEvent(&evt);)
-                        if (evt->Kind == EventKind::Action && evt->KeyPhase == ::Input::KeyPhase::Press
+                        if (evt->KeyPhase == ::Input::KeyPhase::Press
                             && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
                         {
                             activation = evt->Action;
@@ -810,7 +810,7 @@ namespace UI
                 }
 
                 if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot
-                    && evt->KeyPhase == ::Input::KeyPhase::Press && evt->Kind == EventKind::Action
+                    && evt->KeyPhase == ::Input::KeyPhase::Press
                     && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
                 {
                     SetInputModality(InputModality::Keyboard);
@@ -844,7 +844,7 @@ namespace UI
             bool tookOperation = false, tookText = false, deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (keyboardActive && evt->Kind == EventKind::Key && evt->IsText)
+                if (keyboardActive && !evt->Action && evt->IsTextKey())
                 {
                     if (deferring) Internal::DeferEvent(evt);
                     else ConsumeEvent(evt);
@@ -860,7 +860,7 @@ namespace UI
                     ConsumeEvent(evt);
                     continue;
                 }
-                if (evt->Kind != EventKind::Action) continue;
+                if (!evt->Action) continue;
 
                 if (keyboardActive && activates && evt->Action == Input::Builtins::Activate)
                 {
@@ -1354,17 +1354,11 @@ namespace UI
             const bool textFocusActive = GetKeyboardFocus().State == KeyboardFocusState::Active;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (Input::Internal::CaptureEvent(*evt))
-                {
-                    ConsumeEvent(evt);
-                    continue;
-                }
+                if (evt->Action) continue; // A deferred command has already been resolved.
+                if (Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
                 if (evt->Kind != EventKind::Key || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
-                const Input::ActionHandle action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
-                if (!action.IsValid()) continue;
-                const Input::ActionScope scope = Input::GetScope(action);
-                if (scope == Input::ActionScope::Global && evt->IsText && textFocusActive) continue;
-                evt->Kind = EventKind::Action;
+                const auto action = Input::Internal::ResolveAction(evt->Key, evt->Modifiers, evt->KeyPhase);
+                if (action && textFocusActive && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
                 evt->Action = action;
             }
         }
@@ -1413,7 +1407,7 @@ namespace UI
             bool resolved = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (evt->Kind != EventKind::Action || evt->KeyPhase == ::Input::KeyPhase::Release) continue;
+                if (!evt->Action) continue;
                 const Input::ActionHandle a = evt->Action;
                 const bool page = a == Input::Builtins::MovePageUp || a == Input::Builtins::MovePageDown || a == Input::Builtins::Activate;
                 const bool edge = a == Input::Builtins::MoveDocumentStart || a == Input::Builtins::MoveDocumentEnd || a == Input::Builtins::MoveLineStart || a == Input::Builtins::MoveLineEnd;
@@ -1506,7 +1500,7 @@ namespace UI
         if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
         KeyboardInput out = {};
-        const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key) | (1u << (u8)EventKind::Action);
+        const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
             ProcessKeyboardResultEvents(out, element, nav.FocusState, !element->Behavior.Disabled);
 
@@ -1566,7 +1560,7 @@ namespace UI
             if (isClickable) wanted |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
             if (element->Internal.Scrollable) wanted |= (1u << (u8)EventKind::Scroll);
             if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
-                wanted |= (1u << (u8)EventKind::Action);
+                wanted |= (1u << (u8)EventKind::Key);
 
             if ((input.UnconsumedEventMask & wanted) != 0)
                 ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
@@ -1807,7 +1801,7 @@ namespace UI
         bool fired = false;
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
-            if (evt->Kind != EventKind::Action || evt->Action != handle) continue;
+            if (evt->Action != handle) continue;
             if (!fired) { ConsumeEvent(evt); fired = true; }
             else DeferEvent(evt);
         }

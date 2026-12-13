@@ -270,6 +270,7 @@ namespace UI
 
     struct Event : ::Input::Event
     {
+        // A matched shortcut annotates the original key. Consuming it removes both.
         Input::ActionHandle Action = {};
         ElementID TargetID = {};
 

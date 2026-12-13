@@ -21,8 +21,7 @@ namespace Input::Internal
 
     inline Event KeyEvent(Key key, KeyPhase phase, u16 modifiers)
     {
-        return { .Kind = EventKind::Key, .Modifiers = modifiers, .Key = key,
-            .IsText = phase != KeyPhase::Release && IsTextKey(key, modifiers), .KeyPhase = phase };
+        return { .Kind = EventKind::Key, .Modifiers = modifiers, .Key = key, .KeyPhase = phase };
     }
 
     inline Event TextEvent(u32 scalar) { return { .Kind = EventKind::Text, .CodePoint = scalar }; }

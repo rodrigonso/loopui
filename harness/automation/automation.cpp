@@ -1024,7 +1024,7 @@ namespace Harness::Automation
             const u32 text = Translate(key, modifiers);
             const Event press = Input::Internal::KeyEvent(key, Input::KeyPhase::Press, modifiers);
             const Event release = Input::Internal::KeyEvent(key, Input::KeyPhase::Release, modifiers);
-            return Push(press) && (!press.IsText || !text || Push(Input::Internal::TextEvent(text)))
+            return Push(press) && (!text || !press.IsTextKey() || Push(Input::Internal::TextEvent(text)))
                 && Step() && Push(release) && Step() && Step() && Follow();
         }
         bool Type(const Json::Value* selector, const SChar* text)

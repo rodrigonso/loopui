@@ -231,7 +231,6 @@ namespace UI::ListView
             {
                 for (Event* event = nullptr; NextEvent(&event);)
                 {
-                    if (event->Kind != EventKind::Action) continue;
                     if (event->Action != Input::Builtins::ReorderPrevious && event->Action != Input::Builtins::ReorderNext) continue;
                     ConsumeEvent(event);
                     if (state->Frame.ReorderActive) continue;

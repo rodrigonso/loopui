@@ -455,12 +455,13 @@ namespace
         static inline bool s_withLater = false;
         static inline bool s_disableFindFirst = false;
         static inline UI::Input::ActionHandle s_save = {}, s_find = {}, s_later = {};
+        static inline u32 s_rawSaves = 0;
         static inline u32 s_saves = 0, s_finds = 0, s_laters = 0;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             field = UI::TextInput::MakeState(64);
-            s_saves = s_finds = s_laters = 0;
+            s_rawSaves = s_saves = s_finds = s_laters = 0;
             s_save = UI::Input::RegisterAction(S("hk.save"), UI::Input::ActionOptions{}.Label(S("Save")).Default(Input::PrimaryChord(Input::Keys::Character(u'j'))));
             s_find = UI::Input::RegisterAction(S("hk.find"), UI::Input::ActionOptions{}.Label(S("Find")).Default(Input::PrimaryChord(Input::Keys::Character(u'k'))));
             s_later = s_withLater ? UI::Input::RegisterAction(S("hk.later"),
@@ -477,6 +478,9 @@ namespace
 
         static void Build()
         {
+            for (UI::Event* event = nullptr; UI::NextEvent(&event);)
+                if (event->Kind == Input::EventKind::Key && event->Action == s_save && event->Key == Input::Keys::Character(u'j')
+                    && event->Modifiers == Input::GetPrimaryModifier() && event->KeyPhase == Input::KeyPhase::Press) ++s_rawSaves;
             if (UI::Input::Use(s_save)) ++s_saves;
             if (s_disableFindFirst) UI::Input::Use(s_find, false);
             if (UI::Input::Use(s_find)) ++s_finds;
@@ -1063,7 +1067,9 @@ namespace
             EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
             EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
-        DO(app->Engine, "wait --frames 6");
+        DO(app->Engine, "wait --frames 1");
+        CHECK(HotkeyApp::s_rawSaves == 3);
+        DO(app->Engine, "wait --frames 5");
         DO(app->Engine, "assert saves.text == 3");
 
         HotkeyApp::s_disableFindFirst = true;
