@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/breadcrumb.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/item_scope.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -50,7 +51,16 @@ namespace UI::Breadcrumb
         return value;
     }
 
-    Result Build(const SChar* id, const Item* items, u32 count, const Options& options)
+    struct BuildFrame : Internal::ItemScope<Item>
+    {
+        Icons::Icon Separator = {};
+        u32 Hidden = 0;
+        f32 Lit = 0;
+        i32 Clicked = -1;
+        bool OverflowClicked = false;
+    };
+
+    Element& Begin(const SChar* id, const Item* items, u32 count, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -64,76 +74,105 @@ namespace UI::Breadcrumb
 
         const bool collapse = options._MaxItems >= 2 && count > options._MaxItems;
         const u32 collapsedCount = collapse ? (count - options._MaxItems) : 0;
-        const u32 tailStart = collapse ? (1 + collapsedCount) : 0;
-        const Icons::Icon separatorIcon = options._Separator ? options._Separator : Icons::Icon(Icons::Id::ChevronRight);
-
         Element& element = BeginContainer<Result>(id, root);
-        element.DataAs<Result>().Count = count;
+        auto& f = Internal::BeginItems<Result, BuildFrame>(element, items, count, options.Text, size);
+        f.Hidden = collapsedCount;
+        f.Separator = options._Separator ? options._Separator : Icons::Icon(Icons::Id::ChevronRight);
         element.DataAs<Result>().CollapsedCount = collapsedCount;
+        return element;
+    }
 
-        i32 clicked = -1;
-        bool overflowClicked = false;
-        const Color separatorColor = Chrome::FieldAffixColor();
-        const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
+    u32 VisibleItemCount()
+    {
+        const auto& f = Internal::Items<Result>();
+        return f.Count - f.Hidden;
+    }
 
-        auto emitItem = [&](const SChar* itemID, SString label, Icons::Icon icon, u32 index, bool current, bool renderLabel) -> bool
+    u32 VisibleItemIndex(u32 visibleIndex)
+    {
+        const auto& f = Internal::Items<Result>();
+        S_FAIL_IF(visibleIndex >= f.Count - f.Hidden);
+        return visibleIndex ? visibleIndex + f.Hidden : 0;
+    }
+
+    namespace
+    {
+        Color LabelColor(const BuildFrame& f)
         {
-            Element& crumbElement = BeginContainer<ItemResult>(itemID, CrumbOptions(size, current));
-            auto& data = crumbElement.DataAs<ItemResult>();
-            data.Label = CopyFrameString(label);
-            data.Icon = icon;
-            data.Index = index;
-            data.Current = current;
-
-            const f32 lit = current ? 1.0f : crumbElement.State.EngagedT();
-            const Color color = options.Text.FontColor.Or(
-                Color::Lerp(Theme::GetColor(Theme::ColorToken::TextSecondary), Theme::GetColor(Theme::ColorToken::Text), lit));
-            if (icon) Icon(S("__icon"), icon, IconOptions{}.FontColor(color).FontSize(fontSize));
-            if (renderLabel && !SString_IsEmpty(label))
-            {
-                Text(S("__label"), label,
-                    TextOptions::Of(options).FontColor(color).FontSize(fontSize).TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
-            }
-
-            const ElementResult crumbResult = EndContainer();
-            if (!current && crumbElement.State.EngagedT() != lit) UI::RequestNextFrame(UI::FrameReason::Animation);
-            return !current && crumbResult.Activated();
-        };
-
-        auto emitCrumb = [&](u32 i)
-        {
-            if (emitItem(KeyedID(S("__crumb"), i), items[i].Label, items[i].Icon, i, i + 1 == count, true)) clicked = (i32)i;
-        };
-
-        auto emitSeparator = [&](u32 sepIndex)
-        {
-            Icon(KeyedID(S("__sep"), sepIndex), separatorIcon,
-                IconOptions{}.FontColor(separatorColor).FontSize(Em(Theme::Type::Caption)));
-        };
-
-        if (collapse)
-        {
-            emitCrumb(0);
-            emitSeparator(1);
-            overflowClicked = emitItem(S("__ellipsis"), SString_Literal(GetArena(), S("\u2026")), Icons::Id::More, 1, false, false);
-            for (u32 i = tailStart; i < count; ++i)
-            {
-                emitSeparator(i + 1);
-                emitCrumb(i);
-            }
-        }
-        else
-        {
-            for (u32 i = 0; i < count; ++i)
-            {
-                if (i > 0) emitSeparator(i);
-                emitCrumb(i);
-            }
+            return f.Text.FontColor.Or(Color::Lerp(Theme::GetColor(Theme::ColorToken::TextSecondary), Theme::GetColor(Theme::ColorToken::Text), f.Lit));
         }
 
-        Result result = MakeResult<Result>(EndContainer());
-        result.Clicked = clicked;
-        result.OverflowClicked = overflowClicked;
+        void Separator(const BuildFrame& f, u32 index)
+        {
+            Icon(KeyedID(S("__sep"), index), f.Separator, IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(Em(Theme::Type::Caption)));
+        }
+
+        Element& BeginCrumb(BuildFrame& f, const SChar* id, const Item& item, u32 index, bool current)
+        {
+            Element& crumb = BeginContainer<ItemResult>(id, CrumbOptions(f.Size, current));
+            crumb.DataAs<ItemResult>() = { CopyFrameString(item.Label), item.Icon, index, current };
+            f.Lit = current ? 1.0f : crumb.State.EngagedT();
+            return crumb;
+        }
+
+        ItemResult EndCrumb()
+        {
+            auto result = MakeResult<ItemResult>(EndContainer());
+            const auto& f = Internal::Items<Result>();
+            if (!result.Box->DataAs<ItemResult>().Current && result.Box->State.EngagedT() != f.Lit) UI::RequestNextFrame(UI::FrameReason::Animation);
+            return result;
+        }
+    }
+
+    Element& BeginItem(u32 index)
+    {
+        auto& f = Internal::Items<Result>();
+        const Item& item = f.At(index);
+        if (index) Separator(f, f.Hidden ? index + 1 : index);
+        return BeginCrumb(f, KeyedID(S("__crumb"), index), item, index, index + 1 == f.Count);
+    }
+
+    ItemResult EndItem()
+    {
+        ItemResult result = EndCrumb();
+        auto& f = Internal::Items<Result>();
+        if (f.Next + 1 < f.Count && result.Activated()) f.Clicked = (i32)f.Next;
+        if (++f.Next == 1 && f.Hidden)
+        {
+            Separator(f, 1);
+            BeginCrumb(f, S("__ellipsis"), { SString_Literal(GetArena(), S("\u2026")), Icons::Id::More }, 1, false);
+            Icon(S("__icon"), Icons::Id::More, IconOptions{}.FontColor(LabelColor(f)).FontSize(f.Text.FontSize.Or((u16)Theme::FontSize())));
+            f.OverflowClicked = EndCrumb().Activated();
+            f.Next += f.Hidden;
+        }
         return result;
+    }
+
+    ItemResult BuildItem(u32 index)
+    {
+        const auto& f = Internal::Items<Result>();
+        const auto& item = BeginItem(index).DataAs<ItemResult>();
+        const Color color = LabelColor(f);
+        const u16 size = f.Text.FontSize.Or((u16)Theme::FontSize());
+        if (item.Icon) Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(color).FontSize(size));
+        if (!SString_IsEmpty(item.Label))
+            Text(S("__label"), item.Label, f.LabelOptions().FontColor(color).FontSize(size).TextOverflow(f.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+        return EndItem();
+    }
+
+    Result End()
+    {
+        const auto& f = Internal::FinishItems<Result>();
+        Result result = MakeResult<Result>(EndContainer());
+        result.Clicked = f.Clicked;
+        result.OverflowClicked = f.OverflowClicked;
+        return result;
+    }
+
+    Result Build(const SChar* id, const Item* items, u32 count, const Options& options)
+    {
+        Begin(id, items, count, options);
+        for (u32 i = 0, n = VisibleItemCount(); i < n; ++i) BuildItem(VisibleItemIndex(i));
+        return End();
     }
 }

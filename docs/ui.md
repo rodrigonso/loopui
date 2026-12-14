@@ -157,6 +157,57 @@ for an outer element closes the innermost one open, so the name left over is the
 The missing End is somewhere inside the element named. An End that returns early, from a branch
 taken only in some frames, is the usual cause.
 
+## Custom item content
+
+For a default tab bar, use `UI::Tabs::BuildBar(state, items, count, activeIndex)` inside
+`Tabs::Begin` / `End`. To customise individual tabs, open the bar and emit each index
+once in order. The model still supplies the label, stable ID, icon and behaviour flags.
+For example, `tints` below is an application-owned array of `Color` values:
+
+```cpp
+UI::Tabs::BeginBar(state, items, count, activeIndex);
+for (u32 i = 0; i < count; ++i)
+{
+    if (!items[i].Icon)
+    {
+        UI::Tabs::BuildItem(state, i);
+        continue;
+    }
+    UI::Tabs::BeginItem(state, i);
+    const auto& ctx = UI::Tabs::GetItemContext(state);
+    UI::Icon(S("file"), items[i].Icon,
+        UI::IconOptions{}.FontColor(tints[i]).FontSize(ctx.IconSize).FlexShrink(0));
+    if (!ctx.IconOnly)
+        UI::Text(S("name"), items[i].Label, UI::TextOptions{}.FontColor(ctx.TextColor));
+    UI::Tabs::EndItem(state);
+}
+const auto bar = UI::Tabs::EndBar(state);
+```
+
+`GetItemContext` is valid only inside the item. `IconOnly` covers both collapsed rails
+and compact pinned tabs. The bar still owns the close button, selection, drag and drop,
+scrolling and transitions. Handle those results on `bar` as with `BuildBar`.
+
+SegmentedButton, RadioGroup, Stepper and Breadcrumb have the same shape without a state
+parameter. Pass the same arguments to `Begin` as to `Build` (`BeginMulti` for multi-select
+segments). Mix `BuildItem(i)` with `BeginItem(i)` / `EndItem()`, then read the group result
+from `End()`. Keep the model and selection arrays valid until `End()`.
+
+```cpp
+UI::SegmentedButton::Begin(S("modes"), modes, 2, selected);
+UI::SegmentedButton::BuildItem(0);
+UI::SegmentedButton::BeginItem(1);
+UI::Icon(S("preview"), UI::IconId::Search);
+UI::Text(S("name"), modes[1].Label);
+UI::SegmentedButton::EndItem();
+const auto modesResult = UI::SegmentedButton::End();
+```
+
+- For Breadcrumb, loop over `VisibleItemCount()` and pass `VisibleItemIndex(i)` to `BeginItem`
+  or `BuildItem`. Hidden crumbs are skipped; the control inserts separators and overflow.
+- RadioGroup retains its indicator and keyboard navigation. Stepper retains the native
+  step indicator and connectors. Supply the label area, including any description.
+
 ## Scope migration
 
 `Begin*` returns an element when one always exists, otherwise `void`. Read interaction

@@ -79,11 +79,11 @@ boundaries change.
 | MenuBar, DropdownMenu, ComboBox | Menu contents and individual menu or picker items |
 | Modal, Sheet, Popover, Overlay flyout | Body; footer for Modal and Sheet |
 | Toast | Notification content |
-| Tabs | Bar and page regions |
+| Tabs | Bar, individual tab content and page regions |
+| SegmentedButton (single and multi), Breadcrumb, Stepper, RadioGroup | [Individual segment, crumb, step or option content](ui.md#custom-item-content) |
 
 | Boundaries to add or refine | Caller owns |
 |---|---|
-| Tabs, SegmentedButton (single and multi), Breadcrumb, Stepper, RadioGroup | Individual tab, segment, crumb, step or option content |
 | Chip, Badge, Link, StatusBar items | Content, excluding native actions such as chip removal |
 | Checkbox, Toggle | Label, not the indicator |
 | Alert, Banner, EmptyState | Body and actions |

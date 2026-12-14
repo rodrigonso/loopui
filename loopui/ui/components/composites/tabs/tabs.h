@@ -49,7 +49,17 @@ namespace UI::Tabs
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct TabResult : ElementResult
+    struct ItemContext
+    {
+        Color TextColor = {};
+        Color IconColor = {};
+        u16 IconSize = 0;
+        bool Active = false;
+        bool Disabled = false;
+        bool IconOnly = false;
+    };
+
+    struct ItemResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("tab");
         struct Data
@@ -258,7 +268,12 @@ namespace UI::Tabs
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
 
+    BarResult BuildBar(State* state, const Item* tabs, u32 count, i32 activeIndex);
     Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex);
+    Element& BeginItem(State* state, u32 index);
+    const ItemContext& GetItemContext(const State* state);
+    ItemResult EndItem(State* state);
+    ItemResult BuildItem(State* state, u32 index);
     BarResult EndBar(State* state);
     Result End(State* state);
 

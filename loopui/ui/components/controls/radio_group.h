@@ -41,6 +41,8 @@ namespace UI::RadioGroup
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
+    struct BuildFrame;
+
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("radioGroup");
@@ -50,11 +52,18 @@ namespace UI::RadioGroup
             i32 Selected = -1;
             i32 Cursor = -1;
             u32 Count = 0;
+            BuildFrame* Frame = nullptr;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
         i32 Selected = -1;
         u8 Changed : 1 = false;
     };
+
+    Element& Begin(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options = {});
+    Element& BeginItem(u32 index);
+    ItemResult EndItem();
+    ItemResult BuildItem(u32 index);
+    Result End();
 
     Result Build(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options = {});
 }

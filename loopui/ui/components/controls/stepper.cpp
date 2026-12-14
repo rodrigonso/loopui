@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/stepper.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/item_scope.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -136,13 +137,19 @@ namespace UI::Stepper
         return value;
     }
 
-    Result Build(const SChar* id, const Item* items, u32 count, u32 activeStep, const Options& options)
+    struct BuildFrame : Internal::ItemScope<Item>
+    {
+        bool Vertical = false;
+        bool AllowFuture = false;
+        bool CanClick = false;
+        i32 Clicked = -1;
+    };
+
+    Element& Begin(const SChar* id, const Item* items, u32 count, u32 activeStep, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const bool disabled = options.Behavior.Disabled.Or(false);
         const bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
         const bool interactive = options._Interactive != 0;
-        const u16 circlePx = Sp(c_circleSize[(u32)size]);
 
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
@@ -156,147 +163,157 @@ namespace UI::Stepper
         root.Text = {};
 
         Element& element = BeginContainer<Result>(id, root);
-        element.DataAs<Result>() = { count, activeStep, vertical, interactive };
+        auto& f = Internal::BeginItems<Result, BuildFrame>(element, items, count, options.Text, size);
+        f.Vertical = vertical;
+        f.AllowFuture = options._AllowFutureNavigation;
+        auto& data = element.DataAs<Result>();
+        data.ActiveStep = activeStep;
+        data.Vertical = vertical;
+        data.Interactive = interactive;
+        return element;
+    }
 
-        i32 clicked = -1;
-        const u16 labelSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-        const u16 descSize = size == ComponentSize::Large ? Em(Theme::Type::Small) : Em(Theme::Type::Caption);
-
-        for (u32 i = 0; i < count; ++i)
+    Element& BeginItem(u32 i)
+    {
+        auto& f = Internal::Items<Result>();
+        const auto& data = GetCurrentParent()->DataAs<Result>();
+        const Item& item = f.At(i);
+        const StepState state = ResolveState(item, i, data.ActiveStep);
+        const bool stepDisabled = GetCurrentParent()->Behavior.Disabled || item.Disabled;
+        f.CanClick = data.Interactive && !stepDisabled && (f.AllowFuture || state != StepState::Pending);
+        const bool isLast = i + 1 == f.Count;
+        const u16 circlePx = Sp(c_circleSize[(u32)f.Size]);
+        ElementOptions stepOpts = ElementOptions{}
+                                      .Row()
+                                      .Width(f.Vertical ? SizeFill() : SizeFit())
+                                      .Height(SizeFit())
+                                      .AlignItems(f.Vertical ? AlignItems::Stretch : AlignItems::Center)
+                                      .Gap(Sp(Theme::Spacing::S))
+                                      .Padding(f.Vertical ? Padding(0, Sp(Theme::Spacing::XXS)) : Padding(Sp(Theme::Spacing::XXS)))
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(f.Size)));
+        if (stepDisabled) stepOpts.Disabled(true);
+        if (f.CanClick)
         {
-            const Item& item = items[i];
-            const Stepper::StepState state = ResolveState(item, i, activeStep);
-            const bool stepDisabled = disabled || item.Disabled != 0;
-            const bool canClick = interactive && !stepDisabled && (options._AllowFutureNavigation || state != Stepper::StepState::Pending);
-            const bool isLast = (i + 1u == count);
+            stepOpts.Behavior.MouseClickable = true;
+            stepOpts.Behavior.Hoverable = true;
+            stepOpts.Behavior.KeyboardFocusable = true;
+            stepOpts.Style.Cursor = Cursor::Hand;
+        }
 
-            const Color defaultLabelColor =
-                state == Stepper::StepState::Error
-                    ? Theme::GetColor(Theme::ColorToken::Danger)
-                    : (state == Stepper::StepState::Pending ? Theme::GetColor(Theme::ColorToken::TextSecondary) : Theme::GetColor(Theme::ColorToken::Text));
-            const Color labelColor = options.Text.FontColor.Or(defaultLabelColor);
+        Element& stepEl = BeginContainer<ItemResult>(KeyedID(S("__step"), i), stepOpts);
+        stepEl.DataAs<ItemResult>() = {
+            CopyFrameString(item.Label),
+            CopyFrameString(item.Description),
+            i,
+            state,
+            stepDisabled,
+        };
 
-            ElementOptions stepOpts = ElementOptions{}
-                                          .Row()
-                                          .Width(vertical ? SizeFill() : SizeFit())
-                                          .Height(SizeFit())
-                                          .AlignItems(vertical ? AlignItems::Stretch : AlignItems::Center)
-                                          .Gap(Sp(Theme::Spacing::S))
-                                          .Padding(vertical ? Padding(0, Sp(Theme::Spacing::XXS)) : Padding(Sp(Theme::Spacing::XXS)))
-                                          .BorderRadius(BorderRadius(ControlCornerRadius(size)));
-            if (stepDisabled) stepOpts.Disabled(true);
-            if (canClick)
-            {
-                stepOpts.Behavior.MouseClickable = true;
-                stepOpts.Behavior.Hoverable = true;
-                stepOpts.Behavior.KeyboardFocusable = true;
-                stepOpts.Style.Cursor = Cursor::Hand;
-            }
-
-            Element& stepEl = BeginContainer<ItemResult>(KeyedID(S("__step"), i), stepOpts);
-            stepEl.DataAs<ItemResult>() = {
-                CopyFrameString(item.Label),
-                CopyFrameString(item.Description),
-                i,
-                state,
-                stepDisabled,
-            };
-
-            if (vertical)
-            {
-                BeginContainer(S("__rail"),
-                    ElementOptions{}
-                        .Column()
-                        .Width(SizePixels(circlePx))
-                        .Height(SizeFill())
-                        .AlignItems(AlignItems::Center)
-                        .Gap(Sp(Theme::Spacing::XS))
-                        .Padding(Padding(0, 0, isLast ? 0 : Sp(Theme::Spacing::XS), 0)));
-                EmitStepCircle(i, state, item.Icon, size, circlePx);
-                if (!isLast)
-                {
-                    const Color connColor = state == Stepper::StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
-                    BeginContainer(S("__connector"),
-                        ElementOptions{}
-                            .Width(SizePixels(Sp(c_connectorThickness)))
-                            .Height(SizeFill())
-                            .FlexGrow(1)
-                            .MinHeight(SizePixels(Sp(Theme::Spacing::M)))
-                            .BackgroundColor(connColor)
-                            .BorderRadius(BorderRadius(1)));
-                    EndContainer();
-                }
-                EndContainer();
-
-                BeginContainer(S("__content"),
-                    ElementOptions{}
-                        .Column()
-                        .Width(SizeFill())
-                        .FlexGrow(1)
-                        .Height(SizeFit())
-                        .Padding(Padding(Sp(Theme::Spacing::XXS), 0, isLast ? 0 : Sp(Theme::Spacing::L), 0))
-                        .Gap(Sp(Theme::Spacing::XXS)));
-                TextOptions titleOpts = TextOptions::Of(options)
-                                            .Width(SizeFill())
-                                            .FontSize(labelSize)
-                                            .FontColor(labelColor)
-                                            .TextWrap(options.Text.Wrapping.Or(TextWrap::NoWrap))
-                                            .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis));
-                Text(S("__label"), CopyFrameString(item.Label), titleOpts);
-                if (!SString_IsEmpty(item.Description))
-                {
-                    Text(S("__description"), CopyFrameString(item.Description),
-                        TextOptions{}
-                            .Width(SizeFill())
-                            .FontSize(descSize)
-                            .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
-                            .TextWrap(TextWrap::Wrap));
-                }
-                EndContainer();
-            }
-            else
-            {
-                EmitStepCircle(i, state, item.Icon, size, circlePx);
-
-                BeginContainer(S("__content"),
-                    ElementOptions{}.Column().Width(SizeFit()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
-                TextOptions titleOpts = TextOptions::Of(options)
-                                            .FontSize(labelSize)
-                                            .FontColor(labelColor)
-                                            .TextWrap(options.Text.Wrapping.Or(TextWrap::NoWrap))
-                                            .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis));
-                Text(S("__label"), CopyFrameString(item.Label), titleOpts);
-                if (!SString_IsEmpty(item.Description))
-                {
-                    Text(S("__description"), CopyFrameString(item.Description),
-                        TextOptions{}
-                            .FontSize(descSize)
-                            .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
-                            .TextWrap(TextWrap::NoWrap));
-                }
-                EndContainer();
-            }
-
-            const ElementResult stepRes = EndContainer();
-            if (canClick && stepRes.Activated()) clicked = (i32)i;
-
-            if (!vertical && !isLast)
+        if (f.Vertical)
+        {
+            BeginContainer(S("__rail"),
+                ElementOptions{}
+                    .Column()
+                    .Width(SizePixels(circlePx))
+                    .Height(SizeFill())
+                    .AlignItems(AlignItems::Center)
+                    .Gap(Sp(Theme::Spacing::XS))
+                    .Padding(Padding(0, 0, isLast ? 0 : Sp(Theme::Spacing::XS), 0)));
+            EmitStepCircle(i, state, item.Icon, f.Size, circlePx);
+            if (!isLast)
             {
                 const Color connColor = state == Stepper::StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
-                BeginContainer(KeyedID(S("__connector"), i),
+                BeginContainer(S("__connector"),
                     ElementOptions{}
-                        .Width(SizeFill())
+                        .Width(SizePixels(Sp(c_connectorThickness)))
+                        .Height(SizeFill())
                         .FlexGrow(1)
-                        .MinWidth(SizePixels(Sp(Theme::Spacing::M)))
-                        .Height(SizePixels(Sp(c_connectorThickness)))
+                        .MinHeight(SizePixels(Sp(Theme::Spacing::M)))
                         .BackgroundColor(connColor)
                         .BorderRadius(BorderRadius(1)));
                 EndContainer();
             }
-        }
+            EndContainer();
 
+            BeginContainer(S("__content"),
+                ElementOptions{}
+                    .Column()
+                    .Width(SizeFill())
+                    .FlexGrow(1)
+                    .Height(SizeFit())
+                    .Padding(Padding(Sp(Theme::Spacing::XXS), 0, isLast ? 0 : Sp(Theme::Spacing::L), 0))
+                    .Gap(Sp(Theme::Spacing::XXS)));
+        }
+        else
+        {
+            EmitStepCircle(i, state, item.Icon, f.Size, circlePx);
+            BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizeFit()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
+        }
+        return stepEl;
+    }
+
+    ItemResult EndItem()
+    {
+        Element* stepEl = LogicalParentOf(GetCurrentParent());
+        Element* root = stepEl ? LogicalParentOf(stepEl) : nullptr;
+        S_FAIL_IF(!stepEl || !stepEl->Is<ItemResult>() || !root || !root->Is<Result>(), S("No active Stepper item"));
+        EndContainer();
+        const auto step = MakeResult<ItemResult>(EndContainer());
+        auto& f = Internal::Items<Result>();
+        const u32 i = f.Next++;
+        if (f.CanClick && step.Activated()) f.Clicked = (i32)i;
+        if (!f.Vertical && f.Next < f.Count)
+        {
+            const Color connColor = step.Box->DataAs<ItemResult>().State == StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
+            BeginContainer(KeyedID(S("__connector"), i),
+                ElementOptions{}
+                    .Width(SizeFill())
+                    .FlexGrow(1)
+                    .MinWidth(SizePixels(Sp(Theme::Spacing::M)))
+                    .Height(SizePixels(Sp(c_connectorThickness)))
+                    .BackgroundColor(connColor)
+                    .BorderRadius(BorderRadius(1)));
+            EndContainer();
+        }
+        return step;
+    }
+
+    ItemResult BuildItem(u32 index)
+    {
+        const auto& f = Internal::Items<Result>();
+        const auto& item = BeginItem(index).DataAs<ItemResult>();
+        const auto token = item.State == StepState::Error ? Theme::ColorToken::Danger
+                         : item.State == StepState::Pending ? Theme::ColorToken::TextSecondary : Theme::ColorToken::Text;
+        TextOptions title = f.LabelOptions()
+            .FontSize(f.Text.FontSize.Or((u16)Theme::FontSize()))
+            .FontColor(f.Text.FontColor.Or(Theme::GetColor(token)))
+            .TextOverflow(f.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis));
+        if (f.Vertical) title.Width(SizeFill());
+        Text(S("__label"), item.Label, title);
+        if (!SString_IsEmpty(item.Description))
+        {
+            TextOptions description = TextOptions{}
+                .FontSize(f.Size == ComponentSize::Large ? Em(Theme::Type::Small) : Em(Theme::Type::Caption))
+                .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
+                .TextWrap(f.Vertical ? TextWrap::Wrap : TextWrap::NoWrap);
+            if (f.Vertical) description.Width(SizeFill());
+            Text(S("__description"), item.Description, description);
+        }
+        return EndItem();
+    }
+
+    Result End()
+    {
+        const i32 clicked = Internal::FinishItems<Result>().Clicked;
         Result result = MakeResult<Result>(EndContainer());
         result.Clicked = clicked;
         return result;
+    }
+
+    Result Build(const SChar* id, const Item* items, u32 count, u32 activeStep, const Options& options)
+    {
+        Begin(id, items, count, activeStep, options);
+        for (u32 i = 0; i < count; ++i) BuildItem(i);
+        return End();
     }
 }

@@ -127,6 +127,20 @@ namespace Harness::Cli::GalleryApp
                             .AllowTearOut(g->TabsAllowTearOut)
                             .Width(UI::SizeFill()));
                     UI::Tabs::BeginBar(g->DocTabs, items, g->DocCount, g->ActiveDoc);
+                    for (u32 i = 0; i < g->DocCount; ++i)
+                    {
+                        if (g->DocOrder[i] != 1)
+                        {
+                            UI::Tabs::BuildItem(g->DocTabs, i);
+                            continue;
+                        }
+                        UI::Tabs::BeginItem(g->DocTabs, i);
+                        const auto& ctx = UI::Tabs::GetItemContext(g->DocTabs);
+                        UI::Icon(S("activity"), UI::IconId::Checkmark,
+                            UI::IconOptions{}.FontSize(ctx.IconSize).FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Success)));
+                        UI::Text(S("title"), items[i].Label, UI::TextOptions{}.FontColor(ctx.TextColor));
+                        UI::Tabs::EndItem(g->DocTabs);
+                    }
                     const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->DocTabs);
                     if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->DocCount) g->ActiveDoc = bar.ClickedIndex;
                     if (bar.TabsReordered) MoveTabOrder(g->DocOrder, g->DocCount, &g->ActiveDoc, bar.ReorderFromIndex, bar.ReorderToIndex, titles);
@@ -160,8 +174,7 @@ namespace Harness::Cli::GalleryApp
                             .AutoExpandOnHover()
                             .Width(UI::SizeFill())
                             .Height(UI::SizePixels(UI::Sp(180))));
-                    UI::Tabs::BeginBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
-                    const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->RailTabs);
+                    const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
                     if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->RailCount) g->ActiveRail = bar.ClickedIndex;
                     if (bar.TabsReordered) MoveTabOrder(g->RailOrder, g->RailCount, &g->ActiveRail, bar.ReorderFromIndex, bar.ReorderToIndex, labels);
                     if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 10 && bar.Drag.StableID < 14)

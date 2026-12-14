@@ -4,6 +4,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/item_scope.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI::RadioGroup
@@ -130,14 +131,23 @@ namespace UI::RadioGroup
         return value;
     }
 
-    Result Build(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options)
+    struct BuildFrame : Internal::ItemScope<Item>
     {
+        Color SelectedColor = {};
+        u16 Circle = 0;
+        u16 FontSize = 0;
+        i32 Selected = -1;
+        i32 Value = -1;
+        i32 Cursor = -1;
+    };
+
+    Element& Begin(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options)
+    {
+        S_FAIL_IF(count && !items);
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         const CheckboxMetrics metrics = GetCheckboxMetrics(size, fontSize);
         const Color selectedColor = options._SelectedColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
-        const Color fontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
-        const u16 itemGap = ComponentGap(size);
 
         const bool horizontal = options.Layout.Direction.Or(FlexDirection::Column) == FlexDirection::Row;
         ElementOptions defaults = ElementOptions{}
@@ -152,56 +162,82 @@ namespace UI::RadioGroup
 
         Element& root = BeginContainer<Result>(id, rootOpts);
         auto& data = root.DataAs<Result>();
-        const bool groupDisabled = root.Behavior.Disabled;
         const bool focused = root.State.KeyboardFocus != KeyboardFocusState::None;
 
         i32 next = selected >= 0 && selected < (i32)count ? selected : -1;
         i32 cursor = next;
         if (!IsSelectable(items, count, cursor)) cursor = focused && IsSelectable(items, count, data.Cursor) ? data.Cursor : EdgeCursor(items, count, false);
 
-        Element** built = count ? SArena_PushArrayRaw<Element*>(GetArena(), count) : nullptr;
-        for (u32 i = 0; i < count; ++i)
-        {
-            const bool itemDisabled = groupDisabled || items[i].Disabled;
-            const bool hasDescription = !SString_IsEmpty(items[i].Description);
-            Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), i),
-                ItemOptions(size, metrics.Box, itemGap, itemDisabled, groupDisabled, hasDescription));
-            item.ContentMinHeightIsNatural = 1;
-            auto& itemData = item.DataAs<ItemResult>();
-            itemData.Label = CopyFrameString(items[i].Label);
-            itemData.Description = CopyFrameString(items[i].Description);
-            itemData.SelectedColor = selectedColor;
-            itemData.Group = root.ID;
-            itemData.CircleSize = metrics.Box;
-            if (hasDescription)
-            {
-                BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizeFit()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
-                if (!SString_IsEmpty(items[i].Label)) Text(S("__label"), items[i].Label, TextOptions::Of(options).FontColor(fontColor).FontSize(fontSize));
-                Text(S("__description"), items[i].Description,
-                    TextOptions::Of(options)
-                        .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
-                        .FontSize((u16)max(10.0f, floorf((f32)fontSize * Theme::Type::Caption))));
-                EndContainer();
-            }
-            else if (!SString_IsEmpty(items[i].Label))
-            {
-                Text(S("__label"), items[i].Label, TextOptions::Of(options).FontColor(fontColor).FontSize(fontSize));
-            }
-            const ElementResult itemResult = EndContainer();
-            built[i] = &item;
+        auto& f = Internal::BeginItems<Result, BuildFrame>(root, items, count, options.Text, size);
+        f.SelectedColor = selectedColor;
+        f.Circle = metrics.Box;
+        f.FontSize = fontSize;
+        f.Selected = selected;
+        f.Value = next;
+        f.Cursor = cursor;
+        return root;
+    }
 
-            if (!itemDisabled && itemResult.Activated())
-            {
-                next = (i32)i;
-                cursor = (i32)i;
-            }
+    Element& BeginItem(u32 index)
+    {
+        auto& f = Internal::Items<Result>();
+        const Item& model = f.At(index);
+        const Element& root = *GetCurrentParent();
+        const bool disabled = root.Behavior.Disabled || model.Disabled;
+        Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), index),
+            ItemOptions(f.Size, f.Circle, ComponentGap(f.Size), disabled, root.Behavior.Disabled, !SString_IsEmpty(model.Description)));
+        item.ContentMinHeightIsNatural = 1;
+        auto& data = item.DataAs<ItemResult>();
+        data.Label = CopyFrameString(model.Label);
+        data.Description = CopyFrameString(model.Description);
+        data.SelectedColor = f.SelectedColor;
+        data.Group = root.ID;
+        data.CircleSize = f.Circle;
+        data.Selected = item.Behavior.Selected = (i32)index == f.Selected;
+        data.Cursor = (i32)index == f.Cursor;
+        return item;
+    }
+
+    ItemResult EndItem()
+    {
+        const auto item = MakeResult<ItemResult>(EndContainer());
+        auto& f = Internal::Items<Result>();
+        if (!item.Box->Behavior.Disabled && item.Activated()) f.Value = f.Cursor = (i32)f.Next;
+        ++f.Next;
+        return item;
+    }
+
+    ItemResult BuildItem(u32 index)
+    {
+        const auto& f = Internal::Items<Result>();
+        const auto& data = BeginItem(index).DataAs<ItemResult>();
+        const bool description = !SString_IsEmpty(data.Description);
+        if (description) BeginContainer(S("__content"), ElementOptions{}.Column().Width(SizeFit()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
+        if (!SString_IsEmpty(data.Label))
+            Text(S("__label"), data.Label, f.LabelOptions().FontColor(f.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text))).FontSize(f.FontSize));
+        if (description)
+        {
+            Text(S("__description"), data.Description, f.LabelOptions()
+                .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
+                .FontSize((u16)max(10.0f, floorf((f32)f.FontSize * Theme::Type::Caption))));
+            EndContainer();
         }
+        return EndItem();
+    }
 
-        const ElementResult base = EndContainer();
-
-        if (!groupDisabled && base.IsKeyboardActive())
+    Result End()
+    {
+        const auto& f = Internal::FinishItems<Result>();
+        const Item* items = f.Items;
+        const u32 count = f.Count;
+        i32 next = f.Value;
+        i32 cursor = f.Cursor;
+        const bool groupDisabled = GetCurrentParent()->Behavior.Disabled;
+        auto& data = GetCurrentParent()->DataAs<Result>();
+        Result result = MakeResult<Result>(EndContainer());
+        if (!groupDisabled && result.IsKeyboardActive())
         {
-            for (const KeyboardOp& op : base.Keyboard)
+            for (const KeyboardOp& op : result.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Navigate)
                 {
@@ -219,22 +255,29 @@ namespace UI::RadioGroup
             }
         }
 
-        for (u32 i = 0; i < count; ++i)
+        i32 index = 0;
+        for (Element* item = FirstChildOf(result.Box); item; item = NextSiblingOf(item))
         {
-            auto& itemData = built[i]->DataAs<ItemResult>();
-            itemData.Selected = (i32)i == next;
-            itemData.Cursor = (i32)i == cursor;
-            built[i]->Behavior.Selected = (i32)i == next;
+            if (!item->Is<ItemResult>()) continue;
+            auto& itemData = item->DataAs<ItemResult>();
+            itemData.Selected = item->Behavior.Selected = index == next;
+            itemData.Cursor = index == cursor;
+            ++index;
         }
 
         data.Selected = next;
         data.Cursor = cursor;
-        data.Count = count;
         data.Value = next >= 0 ? CopyFrameString(items[next].Label) : SString{};
 
-        Result result = MakeResult<Result>(base);
         result.Selected = next;
-        result.Changed = next != selected;
+        result.Changed = next != f.Selected;
         return result;
+    }
+
+    Result Build(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options)
+    {
+        Begin(id, items, count, selected, options);
+        for (u32 i = 0; i < count; ++i) BuildItem(i);
+        return End();
     }
 }

@@ -14,6 +14,11 @@
 
 namespace UI::Tabs
 {
+    namespace
+    {
+        struct BarBuild;
+    }
+
     struct State
     {
         struct DragMachine
@@ -46,15 +51,7 @@ namespace UI::Tabs
             ElementID RootID = {};
             Options Style = {};
 
-            // Items are borrowed only between BeginBar and EndBar, not through BeginContent.
-            struct BarFrame
-            {
-                const Item* Tabs = nullptr;
-                u32 Count = 0;
-                i32 ActiveIndex = -1;
-                bool Snap = false;
-                BarResult Result = {};
-            } Bar = {};
+            BarBuild* Bar = nullptr;
         } Frame = {};
 
         // HitTestBar can run outside Begin/End.
@@ -74,7 +71,7 @@ namespace UI::Tabs
         return value;
     }
 
-    Json::Value TabResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 6);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -149,18 +146,6 @@ namespace UI::Tabs
 
             u16 RailWidth = 0;
             u8 RenderCollapsed : 1 = false;
-        };
-
-        struct TabBuildResult
-        {
-            ElementID ID = {};
-            u8 Clicked : 1 = false;
-            u8 RightClicked : 1 = false;
-            u8 MiddleClicked : 1 = false;
-            u8 CloseClicked : 1 = false;
-            u8 RemoveKey : 1 = false;
-            u8 DragStarted : 1 = false;
-            u8 Fresh : 1 = false;
         };
 
         constexpr i32 c_coverStripOverlapPx = 1;
@@ -474,7 +459,7 @@ namespace UI::Tabs
 
         void RenderTabBackground(Element* element)
         {
-            auto* rd = &element->DataAs<TabResult>();
+            auto* rd = &element->DataAs<ItemResult>();
 
             const BorderRadius cr = element->Style.BorderRadius;
             auto fill = [&](Color color)
@@ -485,7 +470,7 @@ namespace UI::Tabs
             if (rd->IsLifted) fill(Theme::GetColor(Theme::ColorToken::Hover));
         }
 
-        Color ResolveTabBackground(const Options& options, bool isActive, bool isLifted, TabResult::Data* rd)
+        Color ResolveTabBackground(const Options& options, bool isActive, bool isLifted, ItemResult::Data* rd)
         {
             Color bg = isActive ? options.Tab.ActiveBackgroundColor.Or(DefaultTabContentBackground()) : options.Tab.BackgroundColor.Or(Color{});
 
@@ -574,32 +559,9 @@ namespace UI::Tabs
             Text(S("__glyph"), SString_Make(GetArena(), 2, glyph, 1), TextOptions{}.Width(SizeFit()).Height(SizeFit()).FontSize(m.TabIconSize).FontColor(iconColor).TextWrap(TextWrap::NoWrap));
         }
 
-        void BuildExpandedTabBody(const Options& options, const BarMetrics& m, const Item& item, Color labelColor, Color iconColor, TabBuildResult* out)
+        bool BuildCloseButton(const Options& options, const BarMetrics& m, const Item& item)
         {
-            const bool hasIcon = (bool)item.Icon;
-
-            BeginContainer(S("__tabs_lbl"), ElementOptions{}
-                                                .Width(SizePixels(0))
-                                                .Height(SizeFit())
-                                                .MaxWidth(SizePixels(m.MaxLabelWidth))
-                                                .FlexGrow(1)
-                                                .FlexDirection(FlexDirection::Row)
-                                                .AlignItems(AlignItems::Center)
-                                                .Gap(hasIcon ? m.LabelGap : (u16)0)
-                                                .Overflow(Overflow::Hidden));
-            {
-                if (hasIcon)
-                {
-                    Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(iconColor).FontSize(m.TabIconSize).FlexShrink(0));
-                }
-                Text(S("__label"), item.Label, TextOptions{}
-                                     .Height(SizeFit())
-                                     .TextOverflow(options.Tab.TextOverflow.Or(Renderer::TextOverflow::Ellipsis))
-                                     .FontColor(labelColor).TextWrap(TextWrap::NoWrap));
-            }
-            EndContainer();
-
-            if (!options._ShowCloseButtons || !IsClosable(item)) return;
+            if (!options._ShowCloseButtons || !IsClosable(item)) return false;
 
             UI::Button::Options closeOpts =
                 UI::Button::Options{}
@@ -612,8 +574,8 @@ namespace UI::Tabs
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
                     .FontSize(m.CloseIconSize)
                     .KeyboardFocusable(false)
-                    .Disabled(m.Disabled);
-            out->CloseClicked = Button::BuildIcon(S("__tabs_close"), IconId::Close, closeOpts).Activated();
+                    .Disabled(m.Disabled || item.Disabled);
+            return Button::BuildIcon(S("__tabs_close"), IconId::Close, closeOpts).Activated();
         }
 
         void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, bool attached, bool hasCustomBarPad, Padding* barPad, Padding* tabPad)
@@ -756,53 +718,6 @@ namespace UI::Tabs
             return BeginContainer(S("__tabs_scroll"), o.Padding(listPad).Gap(m.Gap).FlexGrow(m.TabAxis.Vertical ? 1 : 0));
         }
 
-        TabBuildResult BuildTab(const Options& options, const BarMetrics& m, const Item& item, bool isActive, bool isTabStop, bool isLifted, f32 opacity)
-        {
-            TabResult::Data frame = {};
-
-            TabBuildResult out;
-            Color tabBg = ResolveTabBackground(options, isActive, isLifted, &frame);
-            BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
-
-            ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, isTabStop, isLifted, tabBg, radius);
-            const f32 effectiveOpacity = (!m.Disabled && item.Disabled) ? opacity * Theme::DisabledOpacity : opacity;
-            if (effectiveOpacity < 1.0f) tabOpts.Style.Opacity = effectiveOpacity;
-
-            Element& tabElement = BeginContainer<TabResult>(KeyedID(S("__tabs_item"), item.StableID), tabOpts);
-            auto& data = tabElement.DataAs<TabResult>();
-            out.Fresh = !data.Built;
-            data.Built = true;
-            data.Label = CopyFrameString(item.Label);
-            data.Key = item.StableID;
-            data.Selected = isActive;
-            data.Closable = IsClosable(item);
-            data.Disabled = m.Disabled || item.Disabled;
-            data.Pinned = item.Pinned;
-            data.IsLifted = frame.IsLifted;
-            {
-                Color labelColor = isActive ? options.Tab.ActiveTextColor.Or(Theme::GetColor(Theme::ColorToken::Text)) : options.Tab.TextColor.Or(Theme::GetColor(Theme::ColorToken::Text));
-                Color iconColor = isActive ? options.Tab.ActiveIconColor.Or(options.Tab.IconColor.Or(labelColor)) : options.Tab.IconColor.Or(labelColor);
-
-                if (m.RenderCollapsed || IsCompactPinned(m, item))
-                {
-                    BuildCollapsedTabBody(item, m, iconColor);
-                }
-                else
-                {
-                    BuildExpandedTabBody(options, m, item, labelColor, iconColor, &out);
-                }
-            }
-            ElementResult res = EndContainer();
-
-            out.ID = tabElement.ID;
-            out.Clicked = !item.Disabled && res.Activated();
-            out.RightClicked = !item.Disabled && res.MouseClicked(::Input::PointerButton::Right);
-            out.MiddleClicked = !item.Disabled && res.MouseClicked(::Input::PointerButton::Middle);
-            out.DragStarted = !item.Disabled && res.DragStarted();
-            out.RemoveKey = options._ShowCloseButtons && IsClosable(item) && !m.Disabled && res.Keyboard.HasDelete();
-            return out;
-        }
-
         ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m)
         {
             UI::Button::Options o = UI::Button::Options{}
@@ -839,6 +754,30 @@ namespace UI::Tabs
             ReorderCore::Item* Items = nullptr;
             ReorderCore::Model Model = {};
             ReorderCore::Move Move = {};
+        };
+
+        struct BarBuild
+        {
+            const Item* Tabs = nullptr;
+            u32 Count = 0;
+            i32 ActiveIndex = -1;
+            ElementID* TabElements = nullptr;
+            DragFrame Drag = {};
+            f32 HideT = 0.0f;
+            u8 Snap : 1 = false;
+            u8 ActiveFresh : 1 = false;
+            u8 DragAllowed : 1 = false;
+            u8 ReorderAllowed : 1 = false;
+
+            BarMetrics Metrics = {};
+            BarResult Result = {};
+            ItemContext Context = {};
+            i32 TabStop = -1;
+            u32 Next = 0;
+            Element* Body = nullptr;
+
+            bool HasActive() const { return ActiveIndex >= 0 && (u32)ActiveIndex < Count; }
+            ElementID ActiveTab() const { return HasActive() ? TabElements[ActiveIndex] : ElementID{}; }
         };
 
         bool PointerOutsideBar(const State* state, bool wasOutside, Point32 pointer)
@@ -998,7 +937,7 @@ namespace UI::Tabs
                 const i32 from = (i32)ReorderCore::Find(frame->Model, move.SourceKey);
                 const i32 insertion = (i32)ReorderCore::Find(frame->Model, move.AnchorKey) + (move.After ? 1 : 0);
                 const i32 to = insertion > from ? insertion - 1 : insertion;
-                const auto& bar = state->Frame.Bar;
+                const auto& bar = *state->Frame.Bar;
                 const bool crossesPinned = from >= 0 && to >= 0 && (u32)from < bar.Count && (u32)to < bar.Count
                                            && bar.Tabs[from].Pinned != bar.Tabs[to].Pinned;
                 if (!crossesPinned)
@@ -1032,7 +971,7 @@ namespace UI::Tabs
             {
                 Element* tab = GetElement(tabElements[i]);
                 if (!tab) continue;
-                auto* anim = &tab->DataAs<TabResult>();
+                auto* anim = &tab->DataAs<ItemResult>();
                 if (!arranged && (!anim->OffsetAnim.Initialized || (anim->OffsetAnim.Finished && anim->OffsetAnim.Value == 0.0f && anim->OffsetAnim.Target == 0.0f)))
                     continue;
                 f32 offset = arranged ? offsets[i] : 0;
@@ -1059,7 +998,7 @@ namespace UI::Tabs
             {
                 if (Element* tab = GetElement(tabElements[i]))
                 {
-                    Snap(&tab->DataAs<TabResult>().OffsetAnim, 0.0f);
+                    Snap(&tab->DataAs<ItemResult>().OffsetAnim, 0.0f);
                     tab->State.HotT = tab->State.ActiveT = 0.0f;
                     tab->State.HotSettling = tab->State.ActiveSettling = false;
                 }
@@ -1180,9 +1119,9 @@ namespace UI::Tabs
                 result->NewTabClicked = true;
             }
 
-            const u32 count = state->Frame.Bar.Count;
-            const i32 activeIndex = state->Frame.Bar.ActiveIndex;
-            const Item* tabs = state->Frame.Bar.Tabs;
+            const u32 count = state->Frame.Bar->Count;
+            const i32 activeIndex = state->Frame.Bar->ActiveIndex;
+            const Item* tabs = state->Frame.Bar->Tabs;
             if (count == 0) return;
 
             const i32 selected = ConsumeHotkeysImpl(tabs, count, activeIndex, options.HotKeys);
@@ -1227,10 +1166,10 @@ namespace UI::Tabs
             const u32 seeded = state->ContentSeededStableID;
             state->ContentSeededStableID = 0;
 
-            const Item* tabs = state->Frame.Bar.Tabs;
-            const u32 count = state->Frame.Bar.Count;
-            const i32 activeIndex = state->Frame.Bar.ActiveIndex;
-            if (!options._AnimateTransitions || state->Frame.Bar.Snap || !tabs || count == 0) return;
+            const Item* tabs = state->Frame.Bar->Tabs;
+            const u32 count = state->Frame.Bar->Count;
+            const i32 activeIndex = state->Frame.Bar->ActiveIndex;
+            if (!options._AnimateTransitions || state->Frame.Bar->Snap || !tabs || count == 0) return;
 
             if (activeIndex >= 0 && (u32)activeIndex < count)
             {
@@ -1250,21 +1189,6 @@ namespace UI::Tabs
             }
         }
 
-        struct BarBuild
-        {
-            const Item* Tabs = nullptr;
-            u32 Count = 0;
-            i32 ActiveIndex = -1;
-            ElementID* TabElements = nullptr;
-            DragFrame Drag = {};
-            f32 HideT = 0.0f;
-            u8 Snap : 1 = false;
-            u8 ActiveFresh : 1 = false;
-
-            bool HasActive() const { return ActiveIndex >= 0 && (u32)ActiveIndex < Count; }
-            ElementID ActiveTab() const { return HasActive() ? TabElements[ActiveIndex] : ElementID{}; }
-        };
-
         Result::Data& PublishRootData(State* state, const BarBuild& b)
         {
             auto& data = GetElement(state->Frame.RootID)->DataAs<Result>();
@@ -1274,44 +1198,12 @@ namespace UI::Tabs
             return data;
         }
 
-        void BuildTabs(State* state, const BarMetrics& m, BarBuild* b, Result::Data* strip, bool dragAllowed, BarResult* result)
+        i32 TabStop(const BarBuild& bar)
         {
-            const Options& options = state->Frame.Style;
-            i32 tabStop = b->HasActive() && !b->Tabs[b->ActiveIndex].Disabled ? b->ActiveIndex : -1;
-            if (tabStop < 0)
-            {
-                for (u32 i = 0; i < b->Count; ++i)
-                {
-                    if (!b->Tabs[i].Disabled)
-                    {
-                        tabStop = (i32)i;
-                        break;
-                    }
-                }
-            }
-            for (u32 index = 0; index < b->Count; index++)
-            {
-                const Item& item = b->Tabs[index];
-                S_FAIL_IF(item.StableID == 0, S("Tabs::Item::StableID must be non-zero"));
-                const bool isActive = b->ActiveIndex == (i32)index;
-                const bool isLifted = b->Drag.DragIndex == (i32)index && state->Drag.Core.Arranged();
-
-                const TabBuildResult tab = BuildTab(options, m, item, isActive, (i32)index == tabStop, isLifted, isLifted ? 1.0f - b->HideT : 1.0f);
-                b->TabElements[index] = tab.ID;
-                if (isActive) b->ActiveFresh = tab.Fresh;
-                if (strip && isLifted && !isActive && b->HideT < 1.0f) strip->LiftedTabElementID = tab.ID;
-
-                if (IsClosable(item) && (tab.CloseClicked || tab.RemoveKey || (tab.MiddleClicked && options._CloseOnMiddleClick)))
-                {
-                    result->ClosedIndex = (i32)index;
-                    CancelDrag(state->Drag.ElemID);
-                    state->Drag = {};
-                    b->Drag.DragIndex = -1;
-                }
-                if (dragAllowed && !item.Disabled && tab.DragStarted) DragBegin(state, b->Tabs, b->Count, &b->Drag, tab.ID, index, item.StableID);
-                if (tab.Clicked) result->ClickedIndex = (i32)index;
-                if (tab.RightClicked) result->RightClickedIndex = (i32)index;
-            }
+            if (bar.HasActive() && !bar.Tabs[bar.ActiveIndex].Disabled) return bar.ActiveIndex;
+            for (u32 i = 0; i < bar.Count; ++i)
+                if (!bar.Tabs[i].Disabled) return (i32)i;
+            return -1;
         }
 
         void PublishActiveTab(Result::Data* strip, const BarBuild& b)
@@ -1458,6 +1350,7 @@ namespace UI::Tabs
 
     Element& Begin(const SChar* id, State* state, const Options& options)
     {
+        S_FAIL_IF(!state || state->Frame.RootID.IsValid(), S("Tabs: missing End"));
         const bool isVertical = (options._Orientation == Orientation::Vertical);
 
         ElementOptions rootOpts = {};
@@ -1480,45 +1373,151 @@ namespace UI::Tabs
     Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex)
     {
         const Options& options = state->Frame.Style;
+        S_FAIL_IF(!state->Frame.RootID.IsValid() || state->Frame.Bar, S("Tabs: BeginBar requires an open tab group"));
+        S_FAIL_IF(count && !tabs);
+        BarBuild& b = *SArena_Push<BarBuild>(GetArena());
+        state->Frame.Bar = &b;
+        b.Tabs = tabs;
+        b.Count = count;
+        b.ActiveIndex = activeIndex;
+        b.TabStop = TabStop(b);
         const bool enabled = !options.Behavior.Disabled.Or(false);
-        const bool reorderAllowed = enabled && options._AllowReorder;
-        const bool dragAllowed = enabled && (options._AllowReorder || options._AllowTearOut);
-
-        auto& bar = state->Frame.Bar;
-        bar = { .Tabs = tabs, .Count = count, .ActiveIndex = activeIndex };
-        BarResult& result = bar.Result;
-        BarBuild b = { tabs, count, activeIndex };
-        b.TabElements = count > 0 ? SArena_PushArray<ElementID>(GetArena(), count) : nullptr;
-        b.Snap = DragSync(state, tabs, count, &b.Drag, dragAllowed);
-
-        const BarMetrics m = ResolveBarMetrics(state, options);
-        Result::Data& rootData = PublishRootData(state, b);
-        Result::Data* strip = m.ShowCoverStrip ? &rootData : nullptr;
-
-        const ElementID barID = OpenBar(options, m).ID;
-        state->BarElementID = barID;
-        if (strip) strip->BarElementID = barID;
+        b.ReorderAllowed = enabled && options._AllowReorder;
+        b.DragAllowed = enabled && (options._AllowReorder || options._AllowTearOut);
+        b.TabElements = count ? SArena_PushArray<ElementID>(GetArena(), count) : nullptr;
+        b.Snap = DragSync(state, tabs, count, &b.Drag, b.DragAllowed);
+        b.Metrics = ResolveBarMetrics(state, options);
+        Result::Data& root = PublishRootData(state, b);
+        Element& bar = OpenBar(options, b.Metrics);
+        state->BarElementID = bar.ID;
+        if (b.Metrics.ShowCoverStrip) root.BarElementID = bar.ID;
         b.HideT = DragUpdateTearOut(state, options);
+        state->ListElementID = OpenList(b.Metrics).ID;
+        return bar;
+    }
 
-        const ElementID listID = OpenList(m).ID;
-        state->ListElementID = listID;
-        BuildTabs(state, m, &b, strip, dragAllowed, &result);
-        PublishActiveTab(strip, b);
-        FinishDrag(state, m, &b, listID, dragAllowed, reorderAllowed, &result);
-        RevealActiveTab(state, b, listID);
-        EndContainer();
+    Element& BeginItem(State* state, u32 index)
+    {
+        S_FAIL_IF(!state->Frame.Bar, S("Tabs: BeginItem without BeginBar"));
+        BarBuild& b = *state->Frame.Bar;
+        S_FAIL_IF(GetCurrentParent()->ID != state->ListElementID || b.Body || index != b.Next || index >= b.Count, S("Tabs: emit each tab once in order"));
+        const Options& options = state->Frame.Style;
+        const BarMetrics& m = b.Metrics;
+        const Item& item = b.Tabs[index];
+        S_FAIL_IF(!item.StableID, S("Tabs::Item::StableID must be non-zero"));
+        const bool isActive = b.ActiveIndex == (i32)index;
+        const bool isLifted = b.Drag.DragIndex == (i32)index && state->Drag.Core.Arranged();
+        const f32 opacity = isLifted ? 1.0f - b.HideT : 1.0f;
+        ItemResult::Data frame = {};
+        Color tabBg = ResolveTabBackground(options, isActive, isLifted, &frame);
+        BorderRadius radius = ResolveTabCornerRadius(options, m, isActive);
 
-        if (BuildNewTabArea(state, m, b).Activated()) result.NewTabClicked = true;
+        ElementOptions tabOpts = ResolveTabElementOptions(options, m, item, isActive, (i32)index == b.TabStop, isLifted, tabBg, radius);
+        const f32 effectiveOpacity = (!m.Disabled && item.Disabled) ? opacity * Theme::DisabledOpacity : opacity;
+        if (effectiveOpacity < 1.0f) tabOpts.Style.Opacity = effectiveOpacity;
 
-        bar.Snap = b.Snap;
-        return *GetElement(barID);
+        Element& tabElement = BeginContainer<ItemResult>(KeyedID(S("__tabs_item"), item.StableID), tabOpts);
+        auto& data = tabElement.DataAs<ItemResult>();
+        if (isActive) b.ActiveFresh = !data.Built;
+        data.Built = true;
+        data.Label = CopyFrameString(item.Label);
+        data.Key = item.StableID;
+        data.Selected = isActive;
+        data.Closable = IsClosable(item);
+        data.Disabled = m.Disabled || item.Disabled;
+        data.Pinned = item.Pinned;
+        data.IsLifted = frame.IsLifted;
+        b.TabElements[index] = tabElement.ID;
+        if (m.ShowCoverStrip && isLifted && !isActive && b.HideT < 1.0f)
+            GetElement(state->Frame.RootID)->DataAs<Result>().LiftedTabElementID = tabElement.ID;
+
+        const Color text = Theme::GetColor(Theme::ColorToken::Text);
+        const Color label = isActive ? options.Tab.ActiveTextColor.Or(text) : options.Tab.TextColor.Or(text);
+        const Color icon = options.Tab.IconColor.Or(label);
+        b.Context = { label, isActive ? options.Tab.ActiveIconColor.Or(icon) : icon, m.TabIconSize,
+            isActive, data.Disabled, m.RenderCollapsed || IsCompactPinned(m, item) };
+        b.Body = &tabElement;
+        if (!b.Context.IconOnly)
+        {
+            b.Body = &BeginContainer(S("__tabs_lbl"), ElementOptions{}
+                .Width(SizePixels(0)).Height(SizeFit()).MaxWidth(SizePixels(m.MaxLabelWidth)).FlexGrow(1)
+                .Row().AlignItems(AlignItems::Center).Gap(m.LabelGap).Overflow(Overflow::Hidden));
+        }
+        return tabElement;
+    }
+
+    const ItemContext& GetItemContext(const State* state)
+    {
+        S_FAIL_IF(!state->Frame.Bar || !state->Frame.Bar->Body, S("Tabs: no active item"));
+        return state->Frame.Bar->Context;
+    }
+
+    ItemResult EndItem(State* state)
+    {
+        const ItemContext& context = GetItemContext(state);
+        BarBuild& b = *state->Frame.Bar;
+        S_FAIL_IF(GetCurrentParent() != b.Body, S("Tabs: unclosed item content"));
+        const Options& options = state->Frame.Style;
+        const u32 index = b.Next;
+        const Item& item = b.Tabs[index];
+        if (!context.IconOnly) EndContainer();
+        const bool close = !context.IconOnly && BuildCloseButton(options, b.Metrics, item);
+        const ItemResult tab = MakeResult<ItemResult>(EndContainer());
+        b.Body = nullptr;
+        ++b.Next;
+        if (context.Disabled) return tab;
+
+        const bool remove = options._ShowCloseButtons && tab.Keyboard.HasDelete();
+        if (IsClosable(item) && (close || remove || (options._CloseOnMiddleClick && tab.MouseClicked(::Input::PointerButton::Middle))))
+        {
+            b.Result.ClosedIndex = (i32)index;
+            CancelDrag(state->Drag.ElemID);
+            state->Drag = {};
+            b.Drag.DragIndex = -1;
+        }
+        if (b.DragAllowed && tab.DragStarted()) DragBegin(state, b.Tabs, b.Count, &b.Drag, tab.Box->ID, index, item.StableID);
+        if (tab.Activated()) b.Result.ClickedIndex = (i32)index;
+        if (tab.MouseClicked(::Input::PointerButton::Right)) b.Result.RightClickedIndex = (i32)index;
+        return tab;
+    }
+
+    ItemResult BuildItem(State* state, u32 index)
+    {
+        BeginItem(state, index);
+        const BarBuild& b = *state->Frame.Bar;
+        const Item& item = b.Tabs[index];
+        const ItemContext& ctx = b.Context;
+        if (ctx.IconOnly) BuildCollapsedTabBody(item, b.Metrics, ctx.IconColor);
+        else
+        {
+            if (item.Icon) Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(ctx.IconColor).FontSize(ctx.IconSize).FlexShrink(0));
+            Text(S("__label"), item.Label, TextOptions{}.Height(SizeFit())
+                .TextOverflow(state->Frame.Style.Tab.TextOverflow.Or(Renderer::TextOverflow::Ellipsis))
+                .FontColor(ctx.TextColor).TextWrap(TextWrap::NoWrap));
+        }
+        return EndItem(state);
+    }
+
+    BarResult BuildBar(State* state, const Item* tabs, u32 count, i32 activeIndex)
+    {
+        BeginBar(state, tabs, count, activeIndex);
+        for (u32 i = 0; i < count; ++i) BuildItem(state, i);
+        return EndBar(state);
     }
 
     BarResult EndBar(State* state)
     {
+        S_FAIL_IF(!state->Frame.Bar, S("Tabs: EndBar without BeginBar"));
+        BarBuild& b = *state->Frame.Bar;
+        S_FAIL_IF(b.Body || b.Next != b.Count || GetCurrentParent()->ID != state->ListElementID, S("Tabs: incomplete bar"));
         const Options& options = state->Frame.Style;
-        const bool isVertical = (options._Orientation == Orientation::Vertical);
-        BarResult result = state->Frame.Bar.Result;
+        const bool isVertical = options._Orientation == Orientation::Vertical;
+        BarResult result = b.Result;
+        if (b.Metrics.ShowCoverStrip) PublishActiveTab(&GetElement(state->Frame.RootID)->DataAs<Result>(), b);
+        FinishDrag(state, b.Metrics, &b, state->ListElementID, b.DragAllowed, b.ReorderAllowed, &result);
+        RevealActiveTab(state, b, state->ListElementID);
+        EndContainer();
+        if (BuildNewTabArea(state, b.Metrics, b).Activated()) result.NewTabClicked = true;
 
         ElementResult barResult = EndContainer();
         state->BarWasMouseOver = (isVertical && barResult.MouseOver()) ? 1 : 0;
@@ -1529,7 +1528,7 @@ namespace UI::Tabs
         ResolveBarGeometry(state, &result);
         SeedContentTransition(state, options, result.ClickedIndex);
 
-        state->Frame.Bar = {};
+        state->Frame.Bar = nullptr;
         return result;
     }
 
@@ -1560,7 +1559,7 @@ namespace UI::Tabs
     Result End(State* state)
     {
         S_FAIL_IF(!state);
-        S_FAIL_IF(!state->Frame.RootID.IsValid());
+        S_FAIL_IF(!state->Frame.RootID.IsValid() || state->Frame.Bar);
 
         state->Frame = {};
 
