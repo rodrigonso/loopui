@@ -608,15 +608,15 @@ namespace UI::TextInput
             ? frame.Layout
             : ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
 
+        const auto textFrame = [&]() -> TextCore::Frame {
+            return { .Layout = layout, .ScrollX = state->ScrollX, .ScrollOffsetY = ScrollCore::Displayed(state->ScrollY), .Multiline = multiline };
+        };
         TextCore::EditView view = {};
         view.FocusTarget = container.ID;
         view.TextElement = &textArea;
-        view.Layout = layout;
+        view.Frame = textFrame();
         view.TextRect = textArea.Geometry.ContentRect;
-        view.ScrollX = state->ScrollX;
-        view.ScrollOffsetY = ScrollCore::Displayed(state->ScrollY);
         view.ViewportHeight = contentHeight;
-        view.SelectLineOnTripleClick = multiline;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, edit, containerResult, view);
         bool cleared = false;
         if (frame.ClearClicked && !TextCore::GetConfig(edit).ReadOnly)
@@ -663,18 +663,18 @@ namespace UI::TextInput
             ScrollCore::SnapTo(&state->ScrollY, RevealCaretY(layout, cursor, ScrollCore::Displayed(state->ScrollY), contentHeight, maxScrollY));
         }
         ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
-        const f32 scrollY = ScrollCore::Displayed(state->ScrollY);
+        const TextCore::Frame display = textFrame();
         if (frame.Scrollbar)
         {
             ScrollbarParams& bar = frame.Scrollbar->DataAs<ScrollbarResult>().Params;
             bar.ViewportExtent = contentHeight;
             bar.ContentExtent = contentHeight + maxScrollY;
-            bar.ScrollPixels = scrollY;
+            bar.ScrollPixels = display.ScrollOffsetY;
         }
 
         Result::Data* renderData = &container.DataAs<Result>();
         renderData->Masked = masked;
-        TextCore::CommitEditFrame(&renderData->Edit, edit, layout, frame.Placeholder, state->ScrollX, 0, scrollY, state->Session, multiline);
+        TextCore::CommitEditFrame(&renderData->Edit, edit, display, frame.Placeholder, state->Session);
         if (!masked && frame.Highlights)
         {
             TextCore::CollectEditHighlights(&renderData->Edit, edit, contentHeight, frame.Highlights, frame.HighlightsUserData);

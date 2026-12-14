@@ -52,6 +52,19 @@ namespace UI::TextCore
     bool TryReuseLabelRun(Run* run, u32 epoch, const SChar* text, u32 length, LabelMetrics* outMetrics);
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
 
+    struct EditLog
+    {
+        void Reset() { Count = 0; }
+        void Record(const State* state, u32 start, u32 end, const SChar* text, u32 length);
+        Opt<u32> Since(u64 sinceRevision, u64 current, TextEditDelta* out, u32 capacity) const;
+
+    private:
+        u32 StartLine(const State* state, u32 start) const;
+        static constexpr u32 Capacity = 64;
+        TextEditDelta Records[Capacity] = {};
+        u32 Count = 0;
+    };
+
     struct Config
     {
         u8 Editable : 1 = false;
@@ -62,6 +75,7 @@ namespace UI::TextCore
         u32 InitialCapacity = 64;
         size_t BufferReserve = DocumentBufferReserve;
         size_t UndoBudgetBytes = DocumentUndoBudget;
+        EditLog* Edits = nullptr;
     };
 
     State* MakeState(const Config& config = {});
@@ -254,10 +268,12 @@ namespace UI::TextCore
     Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
         const Rect32* viewport = nullptr, u32 maxLines = 0);
     Rect32 LineRect(const Block& block, u32 lineIndex);
+    Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared = nullptr);
     f32 LineLeft(const Block& block, const ShapedRange& range);
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
+    Opt<u32> OffsetAtPoint(const Block& block, Point32 point, bool clamp = false);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const PaintLayers& layers = {}, u8 decorations = Renderer::TextDecoration_None);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
@@ -307,7 +323,6 @@ namespace UI::TextCore
         f32 ScrollOffsetY = 0.0f;
         u64 LastActivityTimeUs = 0;
         u8 Multiline : 1 = false;
-        u8 Focused : 1 = false;
         LineMap Map = {};
     };
     struct EditRenderData
@@ -345,8 +360,7 @@ namespace UI::TextCore
     void BeginEditFrame(EditSession* session, State* edit, bool multiline, bool readOnly, bool masked, u32 maxLength);
     void RequestEditFocus(EditSession* session, bool selectAll);
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus);
-    void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
-        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline, const LineMap& map = {});
+    void CommitEditFrame(EditRenderData* data, State* edit, const Frame& frame, const SChar* placeholder, const EditSession& session);
     void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
         TextHighlightCallback callback, void* userData);
 
@@ -354,14 +368,9 @@ namespace UI::TextCore
     {
         ElementID FocusTarget = {};
         Element* TextElement = nullptr;
-        const Layout* Layout = nullptr;
+        Frame Frame = {};
         Rect32 TextRect = {};
-        f32 ScrollX = 0.0f;
-        u32 ScrollLine = 0;
-        f32 ScrollOffsetY = 0.0f;
         f32 ViewportHeight = 0.0f;
-        bool SelectLineOnTripleClick = false;
-        LineMap Map = {};
     };
     struct EditOutcome
     {
