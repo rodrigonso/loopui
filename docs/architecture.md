@@ -47,8 +47,8 @@ Dependencies flow strictly downward: `apps / harness / tests` → `host/` → `u
 | `ui/` | The immediate-mode toolkit, presentation settings, themes, actions, and components | None |
 | `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay, entry point | A native entry point only |
 
-Within `ui/components/`, primitives stay flat; controls and composites are moving to their
-own namespaces. The [composition contract](composition.md) defines which regions callers
+Within `ui/components/`, primitives stay flat; controls and composites use their own
+namespaces. The [composition contract](composition.md) defines which regions callers
 can replace while the component retains layout and interaction behaviour.
 
 Every capability under `platform/` keeps its contract at its own top level and its native

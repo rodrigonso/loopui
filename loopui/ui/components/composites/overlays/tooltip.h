@@ -3,9 +3,9 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/ui/animations.h"
 
-namespace UI
+namespace UI::Tooltip
 {
-    enum class TooltipPlacement : u8
+    enum class Placement : u8
     {
         Bottom = 0,
         Top,
@@ -15,34 +15,34 @@ namespace UI
 
     inline constexpr u32 TooltipDelayMs = 500;
 
-    struct TooltipOptions : OptionsBase<TooltipOptions, OptionCap::Text | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction>
+    struct Options : OptionsBase<Options, OptionCap::Text | OptionCap::Box | OptionCap::Surface | OptionCap::Interaction>
     {
-        TooltipPlacement _Placement = TooltipPlacement::Bottom;
+        Tooltip::Placement _Placement = Tooltip::Placement::Bottom;
         Opt<u32> _DelayMs = {};
 
-        TooltipOptions& Placement(TooltipPlacement p)
+        Options& Placement(Tooltip::Placement p)
         {
             _Placement = p;
             return *this;
         }
-        TooltipOptions& Top() { return Placement(TooltipPlacement::Top); }
-        TooltipOptions& Bottom() { return Placement(TooltipPlacement::Bottom); }
-        TooltipOptions& Left() { return Placement(TooltipPlacement::Left); }
-        TooltipOptions& Right() { return Placement(TooltipPlacement::Right); }
-        TooltipOptions& Delay(u32 ms)
+        Options& Top() { return Placement(Tooltip::Placement::Top); }
+        Options& Bottom() { return Placement(Tooltip::Placement::Bottom); }
+        Options& Left() { return Placement(Tooltip::Placement::Left); }
+        Options& Right() { return Placement(Tooltip::Placement::Right); }
+        Options& Delay(u32 ms)
         {
             _DelayMs = ms;
             return *this;
         }
     };
 
-    struct TooltipResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("tooltip");
         struct Data
         {
             SString Text = {};
-            TooltipPlacement Placement = TooltipPlacement::Bottom;
+            Tooltip::Placement Placement = Tooltip::Placement::Bottom;
             bool Open = false;
 
             u64 EngagedAtUs = 0;
@@ -58,5 +58,5 @@ namespace UI
         u8 Open : 1 = false;
     };
 
-    TooltipResult Tooltip(const SChar* id, const ElementResult& anchor, SString text, const TooltipOptions& options = {});
+    Result Build(const SChar* id, const ElementResult& anchor, SString text, const Options& options = {});
 }

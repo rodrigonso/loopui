@@ -4,44 +4,44 @@
 #include "loopui/ui/theme.h"
 #include "loopui/ui/animations.h"
 
-namespace UI
+namespace UI::Toggle
 {
-    enum class ToggleLabelSide : u8
+    enum class LabelSide : u8
     {
         Left = 0,
         Right
     };
 
-    struct ToggleOptions : OptionsBase<ToggleOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         Opt<Color> _OnColor = {};
         Opt<Color> _OffColor = {};
-        ToggleLabelSide _LabelSide = ToggleLabelSide::Right;
+        Toggle::LabelSide _LabelSide = Toggle::LabelSide::Right;
         TextOptions _Label;
 
-        ToggleOptions& OnColor(Color c)
+        Options& OnColor(Color c)
         {
             _OnColor = c;
             return *this;
         }
-        ToggleOptions& OffColor(Color c)
+        Options& OffColor(Color c)
         {
             _OffColor = c;
             return *this;
         }
-        ToggleOptions& LabelSide(ToggleLabelSide s)
+        Options& LabelSide(Toggle::LabelSide s)
         {
             _LabelSide = s;
             return *this;
         }
-        ToggleOptions& Label(TextOptions l)
+        Options& Label(TextOptions l)
         {
             _Label = l;
             return *this;
         }
     };
 
-    struct ToggleResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("toggle");
         struct Data
@@ -53,7 +53,7 @@ namespace UI
             u16 KnobDiameter = 0;
             bool IsOn = false;
             SString Label = {};
-            ToggleLabelSide LabelSide = ToggleLabelSide::Right;
+            Toggle::LabelSide LabelSide = Toggle::LabelSide::Right;
             AnimColor TrackColor = {};
             AnimFloat KnobT = {};
         };
@@ -61,6 +61,6 @@ namespace UI
         u8 Toggled : 1 = false;
     };
 
-    ToggleResult Toggle(const SChar* id, bool isOn, const ToggleOptions& options = {});
-    ToggleResult Toggle(const SChar* id, bool isOn, SString label, const ToggleOptions& options = {});
+    Result Build(const SChar* id, bool isOn, const Options& options = {});
+    Result Build(const SChar* id, bool isOn, SString label, const Options& options = {});
 }

@@ -105,8 +105,8 @@ namespace App
             UI::Icon(S("custom_icon"), Icons::InCatalog(Icons::FirstAppCatalog, 1));
             UI::Image(S("auto_image"), g->AutoImage, UI::ImageOptions{}.Width(UI::SizePixels(16)).Height(UI::SizePixels(16)));
 
-            if (UI::Button(S("leak_arena"), SString_Literal(arena, S("Leak Arena"))).Activated()) g->LeakArena = true;
-            if (UI::Button(S("dangling_call"), SString_Literal(arena, S("Dangling Call"))).Activated()) g->DanglingCall = true;
+            if (UI::Button::Build(S("leak_arena"), SString_Literal(arena, S("Leak Arena"))).Activated()) g->LeakArena = true;
+            if (UI::Button::Build(S("dangling_call"), SString_Literal(arena, S("Dangling Call"))).Activated()) g->DanglingCall = true;
         }
         UI::EndContainer();
     }

@@ -155,7 +155,7 @@ namespace UI::DropdownMenu
         i32 Index = -1;
     };
 
-    ItemResult Item(const SChar* id, State* state, SString label, const ItemOptions& options = {});
+    ItemResult BuildItem(const SChar* id, State* state, SString label, const ItemOptions& options = {});
 
     Element& BeginItem(const SChar* id, State* state, const ItemOptions& options = {});
     ItemResult EndItem(State* state);

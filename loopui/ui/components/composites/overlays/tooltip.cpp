@@ -5,9 +5,9 @@
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Tooltip
 {
-    Json::Value TooltipResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
         constexpr const SChar* names[] = { S("bottom"), S("top"), S("right"), S("left") };
@@ -28,7 +28,7 @@ namespace UI
 
         constexpr u16 c_maxWidthDesign = 280;
 
-        Inset PlaceBubble(Rect32 anchor, Size32 size, TooltipPlacement preferred, TooltipPlacement* resolved)
+        Inset PlaceBubble(Rect32 anchor, Size32 size, Tooltip::Placement preferred, Tooltip::Placement* resolved)
         {
             constexpr Overlay::Anchor c_sides[] = { Overlay::Anchor::Bottom, Overlay::Anchor::Top, Overlay::Anchor::Right, Overlay::Anchor::Left };
             Overlay::FlyoutParams params = {};
@@ -41,7 +41,7 @@ namespace UI
             const Overlay::Placement placement = Overlay::ResolvePlacement(params, size);
             for (u8 side = 0; side < 4; side++)
             {
-                if (c_sides[side] == placement.Side) *resolved = (TooltipPlacement)side;
+                if (c_sides[side] == placement.Side) *resolved = (Tooltip::Placement)side;
             }
             return placement.PanelOffset;
         }
@@ -56,7 +56,7 @@ namespace UI
             return pointerOver || keyboardFocus;
         }
 
-        ElementOptions ResolveBubbleOptions(const TooltipOptions& options, Inset offset)
+        ElementOptions ResolveBubbleOptions(const Options& options, Inset offset)
         {
             const i32 inset = Sp(Theme::Spacing::S);
             const u16 maxWidth = (u16)max(1, min((i32)Sp(c_maxWidthDesign), (i32)GetWindowSize().Width - 2 * inset));
@@ -79,11 +79,11 @@ namespace UI
         }
     }
 
-    TooltipResult Tooltip(const SChar* id, const ElementResult& anchor, SString text, const TooltipOptions& options)
+    Result Build(const SChar* id, const ElementResult& anchor, SString text, const Options& options)
     {
-        Element& sink = MakeElement<TooltipResult>(id,
+        Element& sink = MakeElement<Result>(id,
             ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden));
-        TooltipResult::Data& data = sink.DataAs<TooltipResult>();
+        Result::Data& data = sink.DataAs<Result>();
         data.Text = CopyFrameString(text);
 
         const Element* anchorBox = anchor.Box;
@@ -122,7 +122,7 @@ namespace UI
         {
             const Element* measured = GetElement(data.BubbleID);
             const Size32 size = measured ? measured->Geometry.DesiredSize : Size32{};
-            TooltipPlacement placement = options._Placement;
+            Tooltip::Placement placement = options._Placement;
             const ElementOptions bubbleOptions =
                 ResolveBubbleOptions(options, PlaceBubble(Overlay::ScreenRect(anchorBox), size, options._Placement, &placement));
 
@@ -167,7 +167,7 @@ namespace UI
         data.Open = visible && data.Phase == c_phaseShown && !data.FreshOpen;
         if (data.Phase == c_phaseHidden) data.Placement = options._Placement;
 
-        TooltipResult result = MakeResult<TooltipResult>(ResultFromElement(&sink));
+        Result result = MakeResult<Result>(ResultFromElement(&sink));
         result.Open = data.Open;
         return result;
     }

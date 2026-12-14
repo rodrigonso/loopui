@@ -5,21 +5,21 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI
+namespace UI::Badge
 {
     namespace
     {
         constexpr u16 c_dotDiameterDesign[(u32)ComponentSize::Count] = { 6, 8, 10 };
 
-        Color ResolveDotColor(BadgeVariant variant)
+        Color ResolveDotColor(Badge::Variant variant)
         {
             switch (variant)
             {
-            case BadgeVariant::Accent: return Theme::GetColor(Theme::ColorToken::Accent);
-            case BadgeVariant::Danger: return Theme::GetColor(Theme::ColorToken::Danger);
-            case BadgeVariant::Success: return Theme::GetColor(Theme::ColorToken::Success);
-            case BadgeVariant::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
-            case BadgeVariant::Info: return Theme::GetColor(Theme::ColorToken::Info);
+            case Badge::Variant::Accent: return Theme::GetColor(Theme::ColorToken::Accent);
+            case Badge::Variant::Danger: return Theme::GetColor(Theme::ColorToken::Danger);
+            case Badge::Variant::Success: return Theme::GetColor(Theme::ColorToken::Success);
+            case Badge::Variant::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
+            case Badge::Variant::Info: return Theme::GetColor(Theme::ColorToken::Info);
             default: return Theme::GetColor(Theme::ColorToken::TextSecondary);
             }
         }
@@ -32,25 +32,25 @@ namespace UI
             return { subtle, content, outline };
         }
 
-        Chrome::Paint ResolveBadgePaint(const BadgeOptions& options)
+        Chrome::Paint ResolveBadgePaint(const Options& options)
         {
             Chrome::Paint paint = {};
             bool neutral = false;
             switch (options._Variant)
             {
-            case BadgeVariant::Accent:
+            case Badge::Variant::Accent:
                 paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Accent), Theme::GetColor(Theme::ColorToken::AccentSubtle));
                 break;
-            case BadgeVariant::Danger:
+            case Badge::Variant::Danger:
                 paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Danger), Theme::GetColor(Theme::ColorToken::DangerSubtle));
                 break;
-            case BadgeVariant::Success:
+            case Badge::Variant::Success:
                 paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Success), Theme::GetColor(Theme::ColorToken::SuccessSubtle));
                 break;
-            case BadgeVariant::Warning:
+            case Badge::Variant::Warning:
                 paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Warning), Theme::GetColor(Theme::ColorToken::WarningSubtle));
                 break;
-            case BadgeVariant::Info:
+            case Badge::Variant::Info:
                 paint = ResolveTintedBadgePaint(Theme::GetColor(Theme::ColorToken::Info), Theme::GetColor(Theme::ColorToken::InfoSubtle));
                 break;
             default:
@@ -70,7 +70,7 @@ namespace UI
         }
     }
 
-    Json::Value BadgeResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -81,7 +81,7 @@ namespace UI
     }
 
     template <typename TResult>
-    static TResult BadgeImpl(const SChar* id, SString label, const BadgeOptions& options)
+    static TResult BadgeImpl(const SChar* id, SString label, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -145,17 +145,17 @@ namespace UI
         return MakeResult<TResult>(EndContainer());
     }
 
-    BadgeResult Badge(const SChar* id, SString label, const BadgeOptions& options)
+    Result Build(const SChar* id, SString label, const Options& options)
     {
-        return BadgeImpl<BadgeResult>(id, label, options);
+        return BadgeImpl<Result>(id, label, options);
     }
 
-    BadgeResult BadgeCount(const SChar* id, u32 count, u32 maxCount, const BadgeOptions& options)
+    Result BuildCount(const SChar* id, u32 count, u32 maxCount, const Options& options)
     {
         SChar buf[24];
         const bool capped = maxCount > 0 && count > maxCount;
         SStr_Format(buf, capped ? S("%u+") : S("%u"), capped ? maxCount : count);
-        return Badge(id, SString_FromCStr(GetArena(), buf), options);
+        return Build(id, SString_FromCStr(GetArena(), buf), options);
     }
 
     namespace
@@ -204,17 +204,17 @@ namespace UI
             if (len > 0) out[len - 1] = 0;
         }
 
-        HotKeyBadgeResult HotKeyBadgeImpl(const SChar* id, const SChar* prefix, IconId keyIcon, const SChar* keyLabel,
-            const BadgeOptions& options)
+        HotKeyResult HotKeyBadgeImpl(const SChar* id, const SChar* prefix, IconId keyIcon, const SChar* keyLabel,
+            const Options& options)
         {
             SArena* frame = GetArena();
-            BadgeOptions bo = options;
+            Options bo = options;
             if (!bo._Size) bo.Small();
 
             if (keyIcon != IconId::None)
             {
                 bo.TrailingIcon(keyIcon);
-                return BadgeImpl<HotKeyBadgeResult>(id, SString_FromCStr(frame, prefix), bo);
+                return BadgeImpl<HotKeyResult>(id, SString_FromCStr(frame, prefix), bo);
             }
 
             u32 prefixLen = (u32)SStr_Length(prefix);
@@ -228,11 +228,11 @@ namespace UI
             }
             SStr_Append(combined, combinedCapacity, keyLabel);
 
-            return BadgeImpl<HotKeyBadgeResult>(id, SString_FromCStr(frame, combined), bo);
+            return BadgeImpl<HotKeyResult>(id, SString_FromCStr(frame, combined), bo);
         }
     }
 
-    HotKeyBadgeResult HotKeyBadge(const SChar* id, ::Input::KeyChord hotkey, const BadgeOptions& options)
+    HotKeyResult BuildHotKey(const SChar* id, ::Input::KeyChord hotkey, const Options& options)
     {
         SChar prefix[32];
         BuildModifierPrefix(hotkey.Modifiers, prefix);
@@ -244,7 +244,7 @@ namespace UI
         return HotKeyBadgeImpl(id, prefix, keyIcon, keyLabel, options);
     }
 
-    HotKeyBadgeResult HotKeyBadge(const SChar* id, u16 modifiers, const SChar* keyLabel, const BadgeOptions& options)
+    HotKeyResult BuildHotKey(const SChar* id, u16 modifiers, const SChar* keyLabel, const Options& options)
     {
         SChar prefix[32];
         BuildModifierPrefix(modifiers, prefix);

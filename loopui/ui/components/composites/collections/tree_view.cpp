@@ -706,8 +706,8 @@ namespace UI::TreeView
         {
             const f32 rowHeight = ListCore::RowHeight(state->Core);
             const u16 rowCR = CornerRadiusForHeight(rowHeight);
-            const ElementResult chevron = IconButton(S("__tv_chevron"), vr->IsExpanded ? IconId::ChevronDown : IconId::ChevronRight,
-                ButtonOptions{}
+            const ElementResult chevron = Button::BuildIcon(S("__tv_chevron"), vr->IsExpanded ? IconId::ChevronDown : IconId::ChevronRight,
+                Button::Options{}
                     .Ghost()
                     .SuppressInteractionOverlays()
                     .KeyboardFocusable(false)

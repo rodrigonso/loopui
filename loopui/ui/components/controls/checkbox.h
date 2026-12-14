@@ -4,7 +4,7 @@
 #include "loopui/ui/theme.h"
 #include "loopui/ui/animations.h"
 
-namespace UI
+namespace UI::Checkbox
 {
     enum class CheckState : u8
     {
@@ -13,48 +13,48 @@ namespace UI
         Indeterminate,
     };
 
-    enum class CheckboxLabelSide : u8
+    enum class LabelSide : u8
     {
         Left = 0,
         Right
     };
 
-    struct CheckboxOptions : OptionsBase<CheckboxOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         Opt<Color> _CheckedColor = {};
         Opt<Color> _UncheckedColor = {};
-        CheckboxLabelSide _LabelSide = CheckboxLabelSide::Right;
+        Checkbox::LabelSide _LabelSide = Checkbox::LabelSide::Right;
         TextOptions _Label;
         u8 _Framed : 1 = false;
 
-        CheckboxOptions& CheckedColor(Color c)
+        Options& CheckedColor(Color c)
         {
             _CheckedColor = c;
             return *this;
         }
-        CheckboxOptions& UncheckedColor(Color c)
+        Options& UncheckedColor(Color c)
         {
             _UncheckedColor = c;
             return *this;
         }
-        CheckboxOptions& LabelSide(CheckboxLabelSide s)
+        Options& LabelSide(Checkbox::LabelSide s)
         {
             _LabelSide = s;
             return *this;
         }
-        CheckboxOptions& Label(TextOptions l)
+        Options& Label(TextOptions l)
         {
             _Label = l;
             return *this;
         }
-        CheckboxOptions& Framed(bool v = true)
+        Options& Framed(bool v = true)
         {
             _Framed = v;
             return *this;
         }
     };
 
-    struct CheckboxResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("checkbox");
         struct Data
@@ -63,9 +63,9 @@ namespace UI
             Color UncheckedColor = {};
             u16 BoxSize = 0;
             u16 IconSize = 0;
-            CheckState State = CheckState::Unchecked;
+            Checkbox::CheckState State = Checkbox::CheckState::Unchecked;
             SString Label = {};
-            CheckboxLabelSide LabelSide = CheckboxLabelSide::Right;
+            Checkbox::LabelSide LabelSide = Checkbox::LabelSide::Right;
             AnimColor BackgroundColor = {};
             AnimFloat CheckOpacity = {};
         };
@@ -73,8 +73,8 @@ namespace UI
         u8 Toggled : 1 = false;
     };
 
-    CheckboxResult Checkbox(const SChar* id, bool isChecked, const CheckboxOptions& options = {});
-    CheckboxResult Checkbox(const SChar* id, bool isChecked, SString label, const CheckboxOptions& options = {});
-    CheckboxResult Checkbox(const SChar* id, CheckState state, const CheckboxOptions& options = {});
-    CheckboxResult Checkbox(const SChar* id, CheckState state, SString label, const CheckboxOptions& options = {});
+    Result Build(const SChar* id, bool isChecked, const Options& options = {});
+    Result Build(const SChar* id, bool isChecked, SString label, const Options& options = {});
+    Result Build(const SChar* id, Checkbox::CheckState state, const Options& options = {});
+    Result Build(const SChar* id, Checkbox::CheckState state, SString label, const Options& options = {});
 }

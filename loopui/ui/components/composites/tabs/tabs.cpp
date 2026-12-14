@@ -601,8 +601,8 @@ namespace UI::Tabs
 
             if (!options._ShowCloseButtons || !IsClosable(item)) return;
 
-            UI::ButtonOptions closeOpts =
-                UI::ButtonOptions{}
+            UI::Button::Options closeOpts =
+                UI::Button::Options{}
                     .Ghost()
                     .Padding(m.ClosePad)
                     .Margin(Margin(0, 0, 0, m.TabPad.Right))
@@ -613,7 +613,7 @@ namespace UI::Tabs
                     .FontSize(m.CloseIconSize)
                     .KeyboardFocusable(false)
                     .Disabled(m.Disabled);
-            out->CloseClicked = IconButton(S("__tabs_close"), IconId::Close, closeOpts).Activated();
+            out->CloseClicked = Button::BuildIcon(S("__tabs_close"), IconId::Close, closeOpts).Activated();
         }
 
         void FitTabsToPinnedHeight(u16 barHeight, u16 contentMinHeight, bool attached, bool hasCustomBarPad, Padding* barPad, Padding* tabPad)
@@ -805,7 +805,7 @@ namespace UI::Tabs
 
         ElementResult BuildNewTabButton(const Options& options, const BarMetrics& m)
         {
-            UI::ButtonOptions o = UI::ButtonOptions{}
+            UI::Button::Options o = UI::Button::Options{}
                                       .Ghost()
                                       .BorderRadius(options.NewTabButton.BorderRadius.Or(BorderRadius(m.BorderRadius)))
                                       .FontColor(options.NewTabButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
@@ -828,7 +828,7 @@ namespace UI::Tabs
                     .AlignSelf(collapsed ? AlignSelf::Center : AlignSelf::Auto)
                     .JustifyContent(collapsed ? JustifyContent::Center : JustifyContent::Start);
             }
-            return IconButton(S("__tabs_newtab"), options.NewTabButton.Icon, o);
+            return Button::BuildIcon(S("__tabs_newtab"), options.NewTabButton.Icon, o);
         }
 
         Axis AxisOf(const State* state) { return Axis(state->Frame.Style._Orientation); }

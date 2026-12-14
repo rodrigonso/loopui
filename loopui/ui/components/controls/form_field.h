@@ -2,9 +2,9 @@
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::FormField
 {
-    struct FormFieldOptions : OptionsBase<FormFieldOptions, OptionCap::Control>
+    struct Options : OptionsBase<Options, OptionCap::Control>
     {
         SString _Label = {};
         SString _HelperText = {};
@@ -14,44 +14,44 @@ namespace UI
         u8 _Required : 1 = false;
         u8 _Horizontal : 1 = false;
 
-        FormFieldOptions& Label(SString label)
+        Options& Label(SString label)
         {
             _Label = label;
             return *this;
         }
-        FormFieldOptions& HelperText(SString text)
+        Options& HelperText(SString text)
         {
             _HelperText = text;
             return *this;
         }
-        FormFieldOptions& Message(SString text)
+        Options& Message(SString text)
         {
             _Message = text;
             return *this;
         }
-        FormFieldOptions& Status(ValidationState status)
+        Options& Status(ValidationState status)
         {
             _Status = status;
             return *this;
         }
-        FormFieldOptions& Required(bool v = true)
+        Options& Required(bool v = true)
         {
             _Required = v;
             return *this;
         }
-        FormFieldOptions& Horizontal(bool v = true)
+        Options& Horizontal(bool v = true)
         {
             _Horizontal = v;
             return *this;
         }
-        FormFieldOptions& LabelWidth(UI::Size width)
+        Options& LabelWidth(UI::Size width)
         {
             _LabelWidth = width;
             return *this;
         }
     };
 
-    struct FormFieldResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("formField");
         struct Data
@@ -65,6 +65,6 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    Element& BeginFormField(const SChar* id, const FormFieldOptions& options = {});
-    FormFieldResult EndFormField();
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 }

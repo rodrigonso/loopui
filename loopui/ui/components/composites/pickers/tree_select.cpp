@@ -240,8 +240,8 @@ namespace UI::TreeSelect
                                     ? CopyFrameString(options._SelectedLabel)
                                     : ResolveTriggerLabel(params, state->SelectedNodeID, options._ShowPath != 0);
 
-        const ButtonOptions btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
-        Element& triggerElement = BeginButton<Result>(id, btnOpts);
+        const Button::Options btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
+        Element& triggerElement = Button::Begin<Result>(id, btnOpts);
         const u16 fontSize = PickerCore::FontSize(btnOpts);
         if (SString_IsEmpty(selectedLabel) && !SString_IsEmpty(options._Placeholder))
         {
@@ -254,7 +254,7 @@ namespace UI::TreeSelect
         bool clearClicked = false;
         if (options._Clearable && !disabled && state->SelectedNodeID != 0) clearClicked = PickerCore::ClearButton(fontSize);
         if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
-        const ElementResult triggerResult = EndButton();
+        const ElementResult triggerResult = Button::End();
 
         Result result = {};
         result.SelectedNodeID = state->SelectedNodeID;

@@ -3,9 +3,9 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/image/image.h"
 
-namespace UI
+namespace UI::Avatar
 {
-    enum class AvatarPresence : u8
+    enum class Presence : u8
     {
         None = 0,
         Online,
@@ -14,50 +14,50 @@ namespace UI
         Offline,
     };
 
-    struct AvatarOptions : OptionsBase<AvatarOptions, OptionCap::Control | OptionCap::Glyph>
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Glyph>
     {
         ::Image::Handle _Image = {};
-        AvatarPresence _Presence = AvatarPresence::None;
+        Avatar::Presence _Presence = Avatar::Presence::None;
         u16 _Diameter = 0;
         u8 _Square : 1 = false;
 
-        AvatarOptions& Image(::Image::Handle image)
+        Options& Image(::Image::Handle image)
         {
             _Image = image;
             return *this;
         }
-        AvatarOptions& Presence(AvatarPresence presence)
+        Options& Presence(Avatar::Presence presence)
         {
             _Presence = presence;
             return *this;
         }
-        AvatarOptions& Diameter(u16 px)
+        Options& Diameter(u16 px)
         {
             _Diameter = px;
             return *this;
         }
-        AvatarOptions& Square(bool v = true)
+        Options& Square(bool v = true)
         {
             _Square = v;
             return *this;
         }
     };
 
-    struct AvatarResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("avatar");
         struct Data
         {
             SString Name = {};
             SChar Initials[5] = {};
-            AvatarPresence Presence = AvatarPresence::None;
+            Avatar::Presence Presence = Avatar::Presence::None;
             bool HasImage = false;
             bool Square = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    AvatarResult Avatar(const SChar* id, SString name, const AvatarOptions& options = {});
+    Result Build(const SChar* id, SString name, const Options& options = {});
 
-    u32 AvatarInitials(SString name, SChar (&out)[5]);
+    u32 Initials(SString name, SChar (&out)[5]);
 }

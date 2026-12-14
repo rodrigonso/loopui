@@ -7,12 +7,12 @@
 
 namespace UI::PickerCore
 {
-    ButtonOptions TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth, ValidationState status)
+    Button::Options TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth, ValidationState status)
     {
-        ButtonOptions trigger = {};
+        Button::Options trigger = {};
         static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style, status));
         trigger.Layout.Width = options.Layout.Width.Or(defaultWidth);
-        trigger._Variant = ButtonVariant::Ghost;
+        trigger._Variant = Button::Variant::Ghost;
         return trigger;
     }
 
@@ -44,8 +44,8 @@ namespace UI::PickerCore
 
     bool ClearButton(u16 fontSize)
     {
-        return IconButton(S("__clear"), IconId::Clear,
-            ButtonOptions{}
+        return Button::BuildIcon(S("__clear"), IconId::Clear,
+            Button::Options{}
                 .Ghost()
                 .Padding(Padding(0))
                 .Border(Border(0))

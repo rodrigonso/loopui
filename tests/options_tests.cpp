@@ -194,116 +194,116 @@ namespace
                 UI::Text(S("b"), Label(S("Two")));
                 UI::EndContainer();
             } },
-        { "Button", [] { UI::Button(S("c"), Label(S("Button")), Options<UI::ButtonOptions>().Leading(UI::ButtonAffix{}.Icon(UI::IconId::Save))); } },
-        { "IconButton", [] { UI::IconButton(S("c"), UI::IconId::Save, Options<UI::ButtonOptions>()); } },
+        { "Button", [] { UI::Button::Build(S("c"), Label(S("Button")), Options<UI::Button::Options>().Leading(UI::Button::Affix{}.Icon(UI::IconId::Save))); } },
+        { "IconButton", [] { UI::Button::BuildIcon(S("c"), UI::IconId::Save, Options<UI::Button::Options>()); } },
         { "BeginButton",
             []
             {
-                UI::BeginButton(S("c"), Options<UI::ButtonOptions>());
+                UI::Button::Begin(S("c"), Options<UI::Button::Options>());
                 UI::Text(S("a"), Label(S("One")));
                 UI::Text(S("b"), Label(S("Two")));
-                UI::EndButton();
+                UI::Button::End();
             } },
-        { "Checkbox", [] { UI::Checkbox(S("c"), true, Label(S("Checkbox")), Options<UI::CheckboxOptions>()); } },
-        { "CheckboxFramed", [] { UI::Checkbox(S("c"), true, Label(S("Checkbox")), Options<UI::CheckboxOptions>().Framed()); } },
-        { "Toggle", [] { UI::Toggle(S("c"), true, Label(S("Toggle")), Options<UI::ToggleOptions>()); } },
-        { "Chip", [] { UI::Chip(S("c"), Label(S("Chip")), Options<UI::ChipOptions>()); } },
-        { "Badge", [] { UI::Badge(S("c"), Label(S("Badge")), Options<UI::BadgeOptions>()); } },
-        { "Avatar", [] { UI::Avatar(S("c"), Label(S("Ada Lovelace")), Options<UI::AvatarOptions>()); } },
-        { "Alert", [] { UI::Alert(S("c"), Label(S("Title")), Label(S("A message.")), Options<UI::AlertOptions>()); } },
-        { "Link", [] { UI::Link(S("c"), Label(S("A link")), Options<UI::LinkOptions>()); } },
+        { "Checkbox", [] { UI::Checkbox::Build(S("c"), true, Label(S("Checkbox")), Options<UI::Checkbox::Options>()); } },
+        { "CheckboxFramed", [] { UI::Checkbox::Build(S("c"), true, Label(S("Checkbox")), Options<UI::Checkbox::Options>().Framed()); } },
+        { "Toggle", [] { UI::Toggle::Build(S("c"), true, Label(S("Toggle")), Options<UI::Toggle::Options>()); } },
+        { "Chip", [] { UI::Chip::Build(S("c"), Label(S("Chip")), Options<UI::Chip::Options>()); } },
+        { "Badge", [] { UI::Badge::Build(S("c"), Label(S("Badge")), Options<UI::Badge::Options>()); } },
+        { "Avatar", [] { UI::Avatar::Build(S("c"), Label(S("Ada Lovelace")), Options<UI::Avatar::Options>()); } },
+        { "Alert", [] { UI::Alert::Build(S("c"), Label(S("Title")), Label(S("A message.")), Options<UI::Alert::Options>()); } },
+        { "Link", [] { UI::Link::Build(S("c"), Label(S("A link")), Options<UI::Link::Options>()); } },
         { "ProgressBar", [] { UI::ProgressBar(S("c"), 0.4f, Options<UI::ProgressOptions>()); } },
         { "ProgressRing", [] { UI::ProgressRing(S("c"), 0.4f, Options<UI::ProgressOptions>()); } },
         { "Spinner", [] { UI::Spinner(S("c"), Options<UI::SpinnerOptions>()); } },
-        { "Slider", [] { UI::Slider(S("c"), 40.0f, Options<UI::SliderOptions>().ShowValue()); } },
-        { "RangeSlider", [] { UI::RangeSlider(S("c"), 20.0f, 60.0f, Options<UI::SliderOptions>().ShowValue()); } },
+        { "Slider", [] { UI::Slider::Build(S("c"), 40.0f, Options<UI::Slider::Options>().ShowValue()); } },
+        { "RangeSlider", [] { UI::Slider::BuildRange(S("c"), 20.0f, 60.0f, Options<UI::Slider::Options>().ShowValue()); } },
         { "RadioGroup",
             []
             {
-                const UI::RadioGroupItem items[] = { { Label(S("One")) }, { Label(S("Two")) }, { Label(S("Three")) } };
-                UI::RadioGroup(S("c"), items, 3, 1, Options<UI::RadioGroupOptions>());
+                const UI::RadioGroup::Item items[] = { { Label(S("One")) }, { Label(S("Two")) }, { Label(S("Three")) } };
+                UI::RadioGroup::Build(S("c"), items, 3, 1, Options<UI::RadioGroup::Options>());
             } },
         { "SegmentedButton",
             []
             {
-                UI::SegmentedButtonItem items[3] = {};
+                UI::SegmentedButton::Item items[3] = {};
                 items[0].Label = Label(S("One"));
                 items[1].Label = Label(S("Two"));
                 items[2].Label = Label(S("Three"));
-                UI::SegmentedButton(S("c"), items, 3, 1, Options<UI::SegmentedButtonOptions>());
+                UI::SegmentedButton::Build(S("c"), items, 3, 1, Options<UI::SegmentedButton::Options>());
             } },
         { "Breadcrumb",
             []
             {
-                const UI::BreadcrumbItem items[] = { { Label(S("Home")) }, { Label(S("Projects")) }, { Label(S("LoopUI")) } };
-                UI::Breadcrumb(S("c"), items, 3, Options<UI::BreadcrumbOptions>());
+                const UI::Breadcrumb::Item items[] = { { Label(S("Home")) }, { Label(S("Projects")) }, { Label(S("LoopUI")) } };
+                UI::Breadcrumb::Build(S("c"), items, 3, Options<UI::Breadcrumb::Options>());
             } },
         { "EmptyState",
-            [] { UI::EmptyState(S("c"), Label(S("Nothing here")), Label(S("There is nothing to show yet.")), Options<UI::EmptyStateOptions>()); } },
+            [] { UI::EmptyState::Build(S("c"), Label(S("Nothing here")), Label(S("There is nothing to show yet.")), Options<UI::EmptyState::Options>()); } },
         { "Card",
             []
             {
-                UI::BeginCard(S("c"), Options<UI::CardOptions>());
-                UI::CardHeader(S("h"), Label(S("Title")), Label(S("Subtitle")));
+                UI::Card::Begin(S("c"), Options<UI::Card::Options>());
+                UI::Card::BuildHeader(S("h"), Label(S("Title")), Label(S("Subtitle")));
                 UI::Text(S("a"), Label(S("Body")));
-                UI::EndCard();
+                UI::Card::End();
             } },
-        { "CardHeader", [] { UI::CardHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), Options<UI::CardHeaderOptions>()); } },
-        { "ButtonLabel", [] { UI::Button(S("c"), Label(S("Button")), UI::ButtonOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
-        { "CheckboxLabel", [] { UI::Checkbox(S("c"), true, Label(S("Checkbox")), UI::CheckboxOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
-        { "ToggleLabel", [] { UI::Toggle(S("c"), true, Label(S("Toggle")), UI::ToggleOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
+        { "CardHeader", [] { UI::Card::BuildHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), Options<UI::Card::HeaderOptions>()); } },
+        { "ButtonLabel", [] { UI::Button::Build(S("c"), Label(S("Button")), UI::Button::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
+        { "CheckboxLabel", [] { UI::Checkbox::Build(S("c"), true, Label(S("Checkbox")), UI::Checkbox::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
+        { "ToggleLabel", [] { UI::Toggle::Build(S("c"), true, Label(S("Toggle")), UI::Toggle::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(80)).Label(Options<UI::TextOptions>())); } },
         { "AlertTitle",
-            [] { UI::Alert(S("c"), Label(S("Title")), Label(S("A message.")), UI::AlertOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(160)).Title(Options<UI::TextOptions>())); } },
+            [] { UI::Alert::Build(S("c"), Label(S("Title")), Label(S("A message.")), UI::Alert::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(160)).Title(Options<UI::TextOptions>())); } },
         { "AlertMessage",
-            [] { UI::Alert(S("c"), Label(S("Title")), Label(S("A message.")), UI::AlertOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(160)).Message(Options<UI::TextOptions>())); } },
+            [] { UI::Alert::Build(S("c"), Label(S("Title")), Label(S("A message.")), UI::Alert::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(160)).Message(Options<UI::TextOptions>())); } },
         { "EmptyStateTitle",
             []
             {
-                UI::EmptyState(
-                    S("c"), Label(S("Nothing here")), Label(S("There is nothing to show yet.")), UI::EmptyStateOptions{}.Height(UI::SizePixels(360)).Title(Options<UI::TextOptions>()));
+                UI::EmptyState::Build(
+                    S("c"), Label(S("Nothing here")), Label(S("There is nothing to show yet.")), UI::EmptyState::Options{}.Height(UI::SizePixels(360)).Title(Options<UI::TextOptions>()));
             } },
         { "EmptyStateDescription",
             []
             {
-                UI::EmptyState(S("c"), Label(S("Nothing here")), Label(S("There is nothing to show yet.")),
-                    UI::EmptyStateOptions{}.Height(UI::SizePixels(360)).Description(Options<UI::TextOptions>()));
+                UI::EmptyState::Build(S("c"), Label(S("Nothing here")), Label(S("There is nothing to show yet.")),
+                    UI::EmptyState::Options{}.Height(UI::SizePixels(360)).Description(Options<UI::TextOptions>()));
             } },
         { "CardHeaderTitle",
-            [] { UI::CardHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), UI::CardHeaderOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(120)).Title(Options<UI::TextOptions>())); } },
+            [] { UI::Card::BuildHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), UI::Card::HeaderOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(120)).Title(Options<UI::TextOptions>())); } },
         { "CardHeaderSubtitle",
             []
             {
-                UI::CardHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), UI::CardHeaderOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(120)).Subtitle(Options<UI::TextOptions>()));
+                UI::Card::BuildHeader(S("c"), Label(S("Title")), Label(S("Subtitle")), UI::Card::HeaderOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(120)).Subtitle(Options<UI::TextOptions>()));
             } },
         { "Toolbar",
             []
             {
-                UI::BeginToolbar(S("c"), Options<UI::ToolbarOptions>());
-                UI::IconButton(S("a"), UI::IconId::Save, UI::ButtonOptions{}.Ghost());
-                UI::IconButton(S("b"), UI::IconId::Save, UI::ButtonOptions{}.Ghost());
-                UI::EndToolbar();
+                UI::Toolbar::Begin(S("c"), Options<UI::Toolbar::Options>());
+                UI::Button::BuildIcon(S("a"), UI::IconId::Save, UI::Button::Options{}.Ghost());
+                UI::Button::BuildIcon(S("b"), UI::IconId::Save, UI::Button::Options{}.Ghost());
+                UI::Toolbar::End();
             } },
         { "StatusBar",
             []
             {
-                UI::BeginStatusBar(S("c"), Options<UI::StatusBarOptions>());
-                UI::StatusBarText(S("a"), Label(S("Ready")));
-                UI::StatusBarItem(S("b"), Label(S("main")));
-                UI::EndStatusBar();
+                UI::StatusBar::Begin(S("c"), Options<UI::StatusBar::Options>());
+                UI::StatusBar::Text(S("a"), Label(S("Ready")));
+                UI::StatusBar::BuildItem(S("b"), Label(S("main")));
+                UI::StatusBar::End();
             } },
         { "StatusBarText",
             []
             {
-                UI::BeginStatusBar(S("bar"));
-                UI::StatusBarText(S("c"), Label(S("Some status text")), Options<UI::TextOptions>());
-                UI::EndStatusBar();
+                UI::StatusBar::Begin(S("bar"));
+                UI::StatusBar::Text(S("c"), Label(S("Some status text")), Options<UI::TextOptions>());
+                UI::StatusBar::End();
             } },
         { "StatusBarItem",
             []
             {
-                UI::BeginStatusBar(S("bar"));
-                UI::StatusBarItem(S("c"), Label(S("main")), UI::IconId::Save, Options<UI::StatusBarItemOptions>());
-                UI::EndStatusBar();
+                UI::StatusBar::Begin(S("bar"));
+                UI::StatusBar::BuildItem(S("c"), Label(S("main")), UI::IconId::Save, Options<UI::StatusBar::ItemOptions>());
+                UI::StatusBar::End();
             } },
         { "Grid",
             []
@@ -455,7 +455,7 @@ namespace
                 while (UI::Toast::BeginItem(state))
                 {
                     UI::Text(S("a"), Label(S("One")));
-                    UI::Button(S("b"), Label(S("Two")));
+                    UI::Button::Build(S("b"), Label(S("Two")));
                     UI::Toast::EndItem(state);
                 }
                 UI::Toast::End(state);
@@ -482,29 +482,29 @@ namespace
                 }
                 UI::ListView::End(state);
             } },
-        { "AppBar", [] { UI::AppBar(S("c"), Label(S("A title")), Options<UI::AppBarOptions>()); } },
+        { "AppBar", [] { UI::AppBar::Build(S("c"), Label(S("A title")), Options<UI::AppBar::Options>()); } },
         { "FormField",
             []
             {
-                UI::BeginFormField(S("c"), Options<UI::FormFieldOptions>().Label(Label(S("Email"))).HelperText(Label(S("We will not share it"))));
+                UI::FormField::Begin(S("c"), Options<UI::FormField::Options>().Label(Label(S("Email"))).HelperText(Label(S("We will not share it"))));
                 UI::Text(S("a"), Label(S("Input")));
-                UI::EndFormField();
+                UI::FormField::End();
             } },
         { "FileDropZone",
             []
             {
-                UI::FileDropZone(S("c"), Options<UI::FileDropZoneOptions>().Title(Label(S("Drop files"))).Description(Label(S("PNG or JPG"))));
+                UI::FileDropZone::Build(S("c"), Options<UI::FileDropZone::Options>().Title(Label(S("Drop files"))).Description(Label(S("PNG or JPG"))));
             } },
-        { "Pagination", [] { UI::Pagination(S("c"), 3, 10, Options<UI::PaginationOptions>()); } },
+        { "Pagination", [] { UI::Pagination::Build(S("c"), 3, 10, Options<UI::Pagination::Options>()); } },
         { "Stepper",
             []
             {
-                const UI::StepperItem items[3] = {
+                const UI::Stepper::Item items[3] = {
                     { .Label = Label(S("Details")), .Description = Label(S("Enter info")) },
                     { .Label = Label(S("Review")), .Description = Label(S("Check data")) },
                     { .Label = Label(S("Finish")), .Description = Label(S("Confirm")) },
                 };
-                UI::Stepper(S("c"), items, 3, 1, Options<UI::StepperOptions>());
+                UI::Stepper::Build(S("c"), items, 3, 1, Options<UI::Stepper::Options>());
             } },
         { "MultiSelect",
             []
@@ -558,9 +558,9 @@ namespace
     constexpr Exemption c_exemptions[] = {
         { "Divider", "Height MaxHeight", "A rule owns its thin axis. Height is a vertical rule's length." },
         { "IconButton", "Gap Direction Wrap Reverse FontFamily TextOverflow TextAlign TextWrap MaxLines LineHeight LetterSpacing Bold FontWeight Italic Underline WavyUnderline DashedUnderline Strikethrough DecorationColor DecorationThickness",
-            "ButtonOptions is Button's and BeginButton's too. An icon button has one part, and an icon only a colour and a size." },
+            "Button::Options also serves Build and Begin. An icon button has one part, and an icon only a colour and a size." },
         { "BeginButton", "TextOverflow MaxLines Underline WavyUnderline DashedUnderline Strikethrough DecorationColor DecorationThickness",
-            "ButtonOptions is Button's too, whose label these style. The content the caller builds takes the inherited text style, which these are not part of." },
+            "These options style the label in Button::Build. The content the caller builds takes the inherited text style, which these are not part of." },
         { "Sheet", "MinHeight", "A side sheet runs the height of the window." },
         { "Modal", "JustifyContent", "A dialog is as tall as its content, so its body has no free space to distribute." },
         { "AppBar", "MinWidth", "The bar spans the window." },

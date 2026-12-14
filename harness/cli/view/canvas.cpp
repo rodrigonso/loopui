@@ -26,7 +26,7 @@ namespace Harness::Cli::ViewApp
 
             const Rect32 pr = canvas.Geometry.PaddingRect;
             const f32 centerX = (pr.Right > pr.Left ? (f32)pr.Left : 0.0f) + (f32)viewW * 0.5f;
-            const f32 centerY = (pr.Bottom > pr.Top ? (f32)pr.Top : (f32)UI::AppBarHeight() + 1.0f) + (f32)viewH * 0.5f;
+            const f32 centerY = (pr.Bottom > pr.Top ? (f32)pr.Top : (f32)UI::AppBar::Height() + 1.0f) + (f32)viewH * 0.5f;
 
             if (UI::Input::Use(g_view->ActionZoomIn))
             {
@@ -195,8 +195,8 @@ namespace Harness::Cli::ViewApp
                     SChar shortScope[128];
                     FormatShortScope(s.Scope, shortScope, 128);
 
-                    UI::BeginButton(UI::KeyedID(S("pick_session"), i),
-                        UI::ButtonOptions{}
+                    UI::Button::Begin(UI::KeyedID(S("pick_session"), i),
+                        UI::Button::Options{}
                             .Outline()
                             .Width(UI::SizeFill())
                             .Height(UI::SizeFit())
@@ -226,9 +226,9 @@ namespace Harness::Cli::ViewApp
 
                         SChar pidText[32];
                         SStr_Format(pidText, S("PID %llu"), (unsigned long long)s.Pid);
-                        UI::Badge(S("pick_pid"), Label(pidText), UI::BadgeOptions{}.Neutral().Small().FlexShrink(0));
+                        UI::Badge::Build(S("pick_pid"), Label(pidText), UI::Badge::Options{}.Neutral().Small().FlexShrink(0));
                     }
-                    if (UI::EndButton().Activated())
+                    if (UI::Button::End().Activated())
                     {
                         AttachSession(g_view, s);
                         break;
@@ -364,7 +364,7 @@ namespace Harness::Cli::ViewApp
             const u32 chromeW = g_view->ChromeSize.Width ? g_view->ChromeSize.Width : (c_sidebarWidth + 1u);
             const u32 chromeH = g_view->ChromeSize.Height
                 ? g_view->ChromeSize.Height
-                : ((u32)UI::AppBarHeight() + (u32)UI::Sp(28) + 2u);
+                : ((u32)UI::AppBar::Height() + (u32)UI::Sp(28) + 2u);
             const u32 viewW = win.Width > chromeW ? win.Width - chromeW : 1u;
             const u32 viewH = win.Height > chromeH ? win.Height - chromeH : 1u;
             g_view->LastWindowSize = win;

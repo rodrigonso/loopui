@@ -47,7 +47,7 @@ advance time → dispatch queued events → App::Begin → App::Build → layout
 
 `Begin` runs before any UI is built for the frame, so it is the place to mutate app state: a
 change made there is seen by the whole frame. Actions (`UI::Input::Use`) are available in both
-`Begin` and `Build`; widget results such as `Button(...).Activated()` exist only in `Build`.
+`Begin` and `Build`; widget results such as `Button::Build(...).Activated()` exist only in `Build`.
 `End` sees the completed frame: `UI::GetRootElement`, `UI::FindChild` and `UI::CaptureFrame`
 describe what was just laid out and presented. Frame time comes from `UI::GetFrameTimeUs` and
 `UI::GetFrameDeltaMs`.
@@ -65,7 +65,7 @@ void App::Configure(Host::Config& config)
 
 void App::Build()
 {
-    UI::AppBar(S("app_bar"), SString_Literal(UI::GetArena(), S("MyApp")));
+    UI::AppBar::Build(S("app_bar"), SString_Literal(UI::GetArena(), S("MyApp")));
     UI::Text(S("greeting"), SString_Literal(UI::GetArena(), S("Hello!")));
 }
 

@@ -51,7 +51,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("btn_stage"));
             {
-                UI::ButtonOptions opts = UI::ButtonOptions{}.Size((UI::ComponentSize)g->BtnSize).Disabled(g->BtnDisabled).Loading(g->BtnLoading);
+                UI::Button::Options opts = UI::Button::Options{}.Size((UI::ComponentSize)g->BtnSize).Disabled(g->BtnDisabled).Loading(g->BtnLoading);
                 switch (g->BtnVariant)
                 {
                     case 0: opts = opts.Primary(); break;
@@ -60,9 +60,9 @@ namespace Harness::Cli::GalleryApp
                     case 3: opts = opts.Ghost(); break;
                     case 4: opts = opts.Danger(); break;
                 }
-                if (g->BtnIcon) opts = opts.Leading(UI::ButtonAffix{}.Icon(UI::IconId::Send));
+                if (g->BtnIcon) opts = opts.Leading(UI::Button::Affix{}.Icon(UI::IconId::Send));
 
-                if (UI::Button(S("stage_btn"), Label(S("Deploy Release")), opts).Activated())
+                if (UI::Button::Build(S("stage_btn"), Label(S("Deploy Release")), opts).Activated())
                 {
                     g->BtnClicks++;
                     UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Release deployed")), .Kind = UI::Toast::Kind::Success });
@@ -70,11 +70,11 @@ namespace Harness::Cli::GalleryApp
 
                 UI::BeginContainer(S("btn_icons_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(8), 0, 0, 0)));
                 {
-                    UI::ButtonOptions iconOpts = UI::ButtonOptions{}.Size((UI::ComponentSize)g->BtnSize).Disabled(g->BtnDisabled);
-                    UI::IconButton(S("ic_add"), UI::IconId::Add, iconOpts.Primary());
-                    UI::IconButton(S("ic_edit"), UI::IconId::Edit, iconOpts.Secondary());
-                    UI::IconButton(S("ic_copy"), UI::IconId::Copy, iconOpts.Outline());
-                    UI::IconButton(S("ic_del"), UI::IconId::Delete, iconOpts.Danger());
+                    UI::Button::Options iconOpts = UI::Button::Options{}.Size((UI::ComponentSize)g->BtnSize).Disabled(g->BtnDisabled);
+                    UI::Button::BuildIcon(S("ic_add"), UI::IconId::Add, iconOpts.Primary());
+                    UI::Button::BuildIcon(S("ic_edit"), UI::IconId::Edit, iconOpts.Secondary());
+                    UI::Button::BuildIcon(S("ic_copy"), UI::IconId::Copy, iconOpts.Outline());
+                    UI::Button::BuildIcon(S("ic_del"), UI::IconId::Delete, iconOpts.Danger());
                 }
                 UI::EndContainer();
 
@@ -99,9 +99,9 @@ namespace Harness::Cli::GalleryApp
 
                 UI::BeginContainer(S("c_row2"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    if (UI::Toggle(S("ctrl_btn_ic"), g->BtnIcon, Label(S("Leading icon"))).Toggled) g->BtnIcon = !g->BtnIcon;
-                    if (UI::Toggle(S("ctrl_btn_ld"), g->BtnLoading, Label(S("Loading"))).Toggled) g->BtnLoading = !g->BtnLoading;
-                    if (UI::Toggle(S("ctrl_btn_dis"), g->BtnDisabled, Label(S("Disabled"))).Toggled) g->BtnDisabled = !g->BtnDisabled;
+                    if (UI::Toggle::Build(S("ctrl_btn_ic"), g->BtnIcon, Label(S("Leading icon"))).Toggled) g->BtnIcon = !g->BtnIcon;
+                    if (UI::Toggle::Build(S("ctrl_btn_ld"), g->BtnLoading, Label(S("Loading"))).Toggled) g->BtnLoading = !g->BtnLoading;
+                    if (UI::Toggle::Build(S("ctrl_btn_dis"), g->BtnDisabled, Label(S("Disabled"))).Toggled) g->BtnDisabled = !g->BtnDisabled;
                 }
                 UI::EndContainer();
             }
@@ -116,7 +116,7 @@ namespace Harness::Cli::GalleryApp
             BeginStage(S("seg_stage"));
             {
                 const SChar* labels[] = { S("Day"), S("Week"), S("Month"), S("Quarter") };
-                UI::SegmentedButtonOptions opts = UI::SegmentedButtonOptions{}.Size((UI::ComponentSize)g->SegSize).Disabled(g->SegDisabled);
+                UI::SegmentedButton::Options opts = UI::SegmentedButton::Options{}.Size((UI::ComponentSize)g->SegSize).Disabled(g->SegDisabled);
                 const i32 picked = Segmented(S("stage_seg"), labels, g->SegAlign, opts);
                 if (picked >= 0) g->SegAlign = picked;
 
@@ -131,7 +131,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
                     const i32 ps = Segmented(S("ctrl_seg_sz"), sizes, g->SegSize);
                     if (ps >= 0) g->SegSize = ps;
-                    if (UI::Toggle(S("ctrl_seg_dis"), g->SegDisabled, Label(S("Disabled"))).Toggled) g->SegDisabled = !g->SegDisabled;
+                    if (UI::Toggle::Build(S("ctrl_seg_dis"), g->SegDisabled, Label(S("Disabled"))).Toggled) g->SegDisabled = !g->SegDisabled;
                 }
                 UI::EndContainer();
             }
@@ -147,10 +147,10 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("lnk_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::L)));
                 {
-                    UI::LinkOptions opts = UI::LinkOptions{}.Disabled(g->LinkDisabled);
-                    if (UI::Link(S("stage_link"), Label(S("Read the LoopUI documentation")), opts).Activated())
+                    UI::Link::Options opts = UI::Link::Options{}.Disabled(g->LinkDisabled);
+                    if (UI::Link::Build(S("stage_link"), Label(S("Read the LoopUI documentation")), opts).Activated())
                         UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Documentation link activated")), .Kind = UI::Toast::Kind::Info });
-                    if (UI::Link(S("stage_link_ext"), Label(S("Release notes")), opts.Underline()).Activated())
+                    if (UI::Link::Build(S("stage_link_ext"), Label(S("Release notes")), opts.Underline()).Activated())
                         UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Release notes link activated")), .Kind = UI::Toast::Kind::Info });
                 }
                 UI::EndContainer();
@@ -158,9 +158,9 @@ namespace Harness::Cli::GalleryApp
                 UI::BeginContainer(S("hk_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::M)).Padding(UI::Padding(UI::Sp(8), 0, 0, 0)));
                 {
                     UI::Text(S("hk_lbl"), Label(S("Shortcuts")), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Small)));
-                    UI::HotKeyBadge(S("hk_1"), ::Input::PrimaryChord(::Input::Keys::Character(u'k')));
-                    UI::HotKeyBadge(S("hk_2"), ::Input::PrimaryChord(::Input::Keys::Character(u's')));
-                    UI::HotKeyBadge(S("hk_3"), ::Input::PrimaryChord(::Input::Keys::Character(u'p')));
+                    UI::Badge::BuildHotKey(S("hk_1"), ::Input::PrimaryChord(::Input::Keys::Character(u'k')));
+                    UI::Badge::BuildHotKey(S("hk_2"), ::Input::PrimaryChord(::Input::Keys::Character(u's')));
+                    UI::Badge::BuildHotKey(S("hk_3"), ::Input::PrimaryChord(::Input::Keys::Character(u'p')));
                 }
                 UI::EndContainer();
             }
@@ -168,7 +168,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_lnk_dis"), g->LinkDisabled, Label(S("Disabled"))).Toggled) g->LinkDisabled = !g->LinkDisabled;
+                if (UI::Toggle::Build(S("ctrl_lnk_dis"), g->LinkDisabled, Label(S("Disabled"))).Toggled) g->LinkDisabled = !g->LinkDisabled;
             }
             EndControls();
         }
@@ -180,11 +180,11 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("chk_stage"));
             {
-                UI::CheckboxOptions opts = UI::CheckboxOptions{}.Disabled(g->ChkDisabled);
+                UI::Checkbox::Options opts = UI::Checkbox::Options{}.Disabled(g->ChkDisabled);
                 if (g->ChkCard) opts = opts.Framed();
-                const UI::CheckState st = g->ChkMixed ? UI::CheckState::Indeterminate
-                                                      : (g->ChkChecked ? UI::CheckState::Checked : UI::CheckState::Unchecked);
-                if (UI::Checkbox(S("stage_chk"), st, Label(S("Enable automatic release snapshots")), opts).Toggled)
+                const UI::Checkbox::CheckState st = g->ChkMixed ? UI::Checkbox::CheckState::Indeterminate
+                                                      : (g->ChkChecked ? UI::Checkbox::CheckState::Checked : UI::Checkbox::CheckState::Unchecked);
+                if (UI::Checkbox::Build(S("stage_chk"), st, Label(S("Enable automatic release snapshots")), opts).Toggled)
                 {
                     g->ChkMixed = false;
                     g->ChkChecked = !g->ChkChecked;
@@ -198,9 +198,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    if (UI::Toggle(S("ctrl_chk_mix"), g->ChkMixed, Label(S("Indeterminate"))).Toggled) g->ChkMixed = !g->ChkMixed;
-                    if (UI::Toggle(S("ctrl_chk_card"), g->ChkCard, Label(S("Framed style"))).Toggled) g->ChkCard = !g->ChkCard;
-                    if (UI::Toggle(S("ctrl_chk_dis"), g->ChkDisabled, Label(S("Disabled"))).Toggled) g->ChkDisabled = !g->ChkDisabled;
+                    if (UI::Toggle::Build(S("ctrl_chk_mix"), g->ChkMixed, Label(S("Indeterminate"))).Toggled) g->ChkMixed = !g->ChkMixed;
+                    if (UI::Toggle::Build(S("ctrl_chk_card"), g->ChkCard, Label(S("Framed style"))).Toggled) g->ChkCard = !g->ChkCard;
+                    if (UI::Toggle::Build(S("ctrl_chk_dis"), g->ChkDisabled, Label(S("Disabled"))).Toggled) g->ChkDisabled = !g->ChkDisabled;
                 }
                 UI::EndContainer();
             }
@@ -214,8 +214,8 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("sw_stage"));
             {
-                UI::ToggleOptions opts = UI::ToggleOptions{}.Size((UI::ComponentSize)g->SwSize).Disabled(g->SwDisabled);
-                if (UI::Toggle(S("stage_sw"), g->SwOn, Label(S("Instant hot reload on save")), opts).Toggled)
+                UI::Toggle::Options opts = UI::Toggle::Options{}.Size((UI::ComponentSize)g->SwSize).Disabled(g->SwDisabled);
+                if (UI::Toggle::Build(S("stage_sw"), g->SwOn, Label(S("Instant hot reload on save")), opts).Toggled)
                     g->SwOn = !g->SwOn;
                 UI::Text(S("sw_state"), Label(g->SwOn ? S("Enabled") : S("Disabled")), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
@@ -228,7 +228,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
                     const i32 ps = Segmented(S("ctrl_sw_sz"), sizes, g->SwSize);
                     if (ps >= 0) g->SwSize = ps;
-                    if (UI::Toggle(S("ctrl_sw_dis"), g->SwDisabled, Label(S("Disabled"))).Toggled) g->SwDisabled = !g->SwDisabled;
+                    if (UI::Toggle::Build(S("ctrl_sw_dis"), g->SwDisabled, Label(S("Disabled"))).Toggled) g->SwDisabled = !g->SwDisabled;
                 }
                 UI::EndContainer();
             }
@@ -242,14 +242,14 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("rad_stage"));
             {
-                const UI::RadioGroupItem options[] = {
+                const UI::RadioGroup::Item options[] = {
                     { Label(S("Stable channel")) },
                     { Label(S("Beta channel")) },
                     { Label(S("Nightly channel")) },
                 };
-                UI::RadioGroupOptions opts = UI::RadioGroupOptions{}.Disabled(g->RadioDisabled);
+                UI::RadioGroup::Options opts = UI::RadioGroup::Options{}.Disabled(g->RadioDisabled);
                 if (g->RadioLayout == 1) opts = opts.Row();
-                const UI::RadioGroupResult rr = UI::RadioGroup(S("stage_radio"), options, 3, g->RadioVal, opts);
+                const UI::RadioGroup::Result rr = UI::RadioGroup::Build(S("stage_radio"), options, 3, g->RadioVal, opts);
                 if (rr.Changed) g->RadioVal = rr.Selected;
             }
             EndStage();
@@ -261,7 +261,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* dirs[] = { S("Vertical"), S("Horizontal") };
                     const i32 pd = Segmented(S("ctrl_rad_dir"), dirs, g->RadioLayout);
                     if (pd >= 0) g->RadioLayout = pd;
-                    if (UI::Toggle(S("ctrl_rad_dis"), g->RadioDisabled, Label(S("Disabled"))).Toggled) g->RadioDisabled = !g->RadioDisabled;
+                    if (UI::Toggle::Build(S("ctrl_rad_dis"), g->RadioDisabled, Label(S("Disabled"))).Toggled) g->RadioDisabled = !g->RadioDisabled;
                 }
                 UI::EndContainer();
             }

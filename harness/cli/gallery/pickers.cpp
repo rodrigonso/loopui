@@ -92,7 +92,7 @@ namespace Harness::Cli::GalleryApp
                 const auto labelAt = [](i64 idx, void* ctx) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)ctx)[idx]); };
                 UI::BeginContainer(S("cb_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(280))));
                 UI::ComboBox::SetSelectedIndex(g->Combo, g->ComboSelected);
-                UI::ComboBox::Trigger(S("stage_cb"), g->Combo,
+                UI::ComboBox::BuildTrigger(S("stage_cb"), g->Combo,
                     { .ItemCount = count, .LabelAt = labelAt, .LabelContext = (void*)items },
                     UI::ComboBox::TriggerOptions{}
                         .Width(UI::SizeFill())
@@ -104,7 +104,7 @@ namespace Harness::Cli::GalleryApp
                 {
                     const i64 last = UI::ComboBox::LastVisibleRow(g->Combo);
                     for (i64 i = UI::ComboBox::FirstVisibleRow(g->Combo); i < last && i < (i64)count; i++)
-                        UI::ComboBox::Item(g->Combo, i, Label(items[i]));
+                        UI::ComboBox::BuildItem(g->Combo, i, Label(items[i]));
                 }
                 const UI::ComboBox::Result res = UI::ComboBox::End(g->Combo);
                 if (res.SelectionChanged && res.SelectedIndex >= 0) g->ComboSelected = res.SelectedIndex;
@@ -115,7 +115,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_cb_dis"), g->ComboDisabled, Label(S("Disabled"))).Toggled) g->ComboDisabled = !g->ComboDisabled;
+                if (UI::Toggle::Build(S("ctrl_cb_dis"), g->ComboDisabled, Label(S("Disabled"))).Toggled) g->ComboDisabled = !g->ComboDisabled;
             }
             EndControls();
         }
@@ -144,7 +144,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_ms_dis"), g->MultiDisabled, Label(S("Disabled"))).Toggled) g->MultiDisabled = !g->MultiDisabled;
+                if (UI::Toggle::Build(S("ctrl_ms_dis"), g->MultiDisabled, Label(S("Disabled"))).Toggled) g->MultiDisabled = !g->MultiDisabled;
             }
             EndControls();
         }
@@ -179,8 +179,8 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    if (UI::Toggle(S("ctrl_ts_leaf"), g->TreeLeafOnly, Label(S("Leaf nodes only"))).Toggled) g->TreeLeafOnly = !g->TreeLeafOnly;
-                    if (UI::Toggle(S("ctrl_ts_dis"), g->TreeDisabled, Label(S("Disabled"))).Toggled) g->TreeDisabled = !g->TreeDisabled;
+                    if (UI::Toggle::Build(S("ctrl_ts_leaf"), g->TreeLeafOnly, Label(S("Leaf nodes only"))).Toggled) g->TreeLeafOnly = !g->TreeLeafOnly;
+                    if (UI::Toggle::Build(S("ctrl_ts_dis"), g->TreeDisabled, Label(S("Disabled"))).Toggled) g->TreeDisabled = !g->TreeDisabled;
                 }
                 UI::EndContainer();
             }
@@ -241,7 +241,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_tp_12"), g->Time12h, Label(S("12-hour clock"))).Toggled) g->Time12h = !g->Time12h;
+                if (UI::Toggle::Build(S("ctrl_tp_12"), g->Time12h, Label(S("12-hour clock"))).Toggled) g->Time12h = !g->Time12h;
             }
             EndControls();
         }
@@ -268,8 +268,8 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    if (UI::Toggle(S("ctrl_cp_alpha"), g->ColorAlpha, Label(S("Alpha channel"))).Toggled) g->ColorAlpha = !g->ColorAlpha;
-                    if (UI::Toggle(S("ctrl_cp_sw"), g->ColorSwatches, Label(S("Preset swatches"))).Toggled) g->ColorSwatches = !g->ColorSwatches;
+                    if (UI::Toggle::Build(S("ctrl_cp_alpha"), g->ColorAlpha, Label(S("Alpha channel"))).Toggled) g->ColorAlpha = !g->ColorAlpha;
+                    if (UI::Toggle::Build(S("ctrl_cp_sw"), g->ColorSwatches, Label(S("Preset swatches"))).Toggled) g->ColorSwatches = !g->ColorSwatches;
                 }
                 UI::EndContainer();
             }

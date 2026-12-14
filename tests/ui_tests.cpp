@@ -249,29 +249,29 @@ namespace
             UI::ElementResult openMenu = {};
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
             {
-                if (UI::Button(S("increment"), SString_Literal(frame, S("Increment"))).Activated()) ++g->Clicks;
-                if (UI::Button(S("submit_task"), SString_Literal(frame, S("Submit task"))).Activated())
+                if (UI::Button::Build(S("increment"), SString_Literal(frame, S("Increment"))).Activated()) ++g->Clicks;
+                if (UI::Button::Build(S("submit_task"), SString_Literal(frame, S("Submit task"))).Activated())
                     g->TaskSubmitted = Tasks::IsValid(Tasks::Submit(Work, Completed, nullptr));
-                if (UI::Button(S("submit_slow_task"), SString_Literal(frame, S("Submit slow task"))).Activated())
+                if (UI::Button::Build(S("submit_slow_task"), SString_Literal(frame, S("Submit slow task"))).Activated())
                     g->TaskSubmitted = Tasks::IsValid(Tasks::Submit(SlowWork, Completed, nullptr));
-                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button::Build(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 Text(S("count"), g->Clicks);
                 Text(S("completions"), g->Completions);
                 Text(S("time"), UI::GetFrameTimeUs());
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 UI::TextInput::Build(S("copy"), g->Copy, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
-                openMenu = UI::Button(S("open_menu"), SString_Literal(frame, S("Open menu")));
+                openMenu = UI::Button::Build(S("open_menu"), SString_Literal(frame, S("Open menu")));
                 if (openMenu.Activated()) UI::DropdownMenu::Open(g->Menu);
-                if (UI::Button(S("submit_spinning_task"), SString_Literal(frame, S("Submit spinning task"))).Activated())
+                if (UI::Button::Build(S("submit_spinning_task"), SString_Literal(frame, S("Submit spinning task"))).Activated())
                     g->SpinningTask = Tasks::IsValid(Tasks::Submit(VerySlowWork, SpinningCompleted, nullptr));
                 if (g->SpinningTask) UI::Spinner(S("busy"));
             }
             UI::EndContainer();
             UI::DropdownMenu::Begin(S("menu"), g->Menu, UI::DropdownMenu::Params::FromResult(openMenu));
             {
-                UI::DropdownMenu::Item(S("menu_item"), g->Menu, SString_Literal(frame, S("Item")));
+                UI::DropdownMenu::BuildItem(S("menu_item"), g->Menu, SString_Literal(frame, S("Item")));
                 UI::DropdownMenu::BeginSubmenu(S("menu_more"), g->Menu, SString_Literal(frame, S("More")));
-                UI::DropdownMenu::Item(S("menu_more_item"), g->Menu, SString_Literal(frame, S("Nested item")));
+                UI::DropdownMenu::BuildItem(S("menu_more_item"), g->Menu, SString_Literal(frame, S("Nested item")));
                 UI::DropdownMenu::EndSubmenu(g->Menu);
             }
             UI::DropdownMenu::End(g->Menu);
@@ -321,10 +321,10 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
-            if (UI::Button(S("delay"), SString_Literal(frame, S("In 5 s"))).Activated()) g->Delayed = Tasks::SubmitDelayed(nullptr, Done, nullptr, 5000);
-            if (UI::Button(S("cancel_delay"), SString_Literal(frame, S("Cancel"))).Activated()) Tasks::Cancel(g->Delayed);
-            if (UI::Button(S("periodic"), SString_Literal(frame, S("Every 1 s"))).Activated()) g->Periodic = Tasks::SubmitPeriodic(nullptr, Tick, nullptr, 1000);
-            if (UI::Button(S("stop_periodic"), SString_Literal(frame, S("Stop"))).Activated()) Tasks::Cancel(g->Periodic);
+            if (UI::Button::Build(S("delay"), SString_Literal(frame, S("In 5 s"))).Activated()) g->Delayed = Tasks::SubmitDelayed(nullptr, Done, nullptr, 5000);
+            if (UI::Button::Build(S("cancel_delay"), SString_Literal(frame, S("Cancel"))).Activated()) Tasks::Cancel(g->Delayed);
+            if (UI::Button::Build(S("periodic"), SString_Literal(frame, S("Every 1 s"))).Activated()) g->Periodic = Tasks::SubmitPeriodic(nullptr, Tick, nullptr, 1000);
+            if (UI::Button::Build(S("stop_periodic"), SString_Literal(frame, S("Stop"))).Activated()) Tasks::Cancel(g->Periodic);
             Number(S("done"), g->Done);
             Number(S("ticks"), g->Ticks);
             SChar today[16];
@@ -541,7 +541,7 @@ namespace
             {
                 UI::BeginContainer(S("zone"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Padding(UI::Padding(16)).Gap(8).Droppable());
                 {
-                    UI::Button(S("zone_button"), SString_Literal(frame, S("Inside")));
+                    UI::Button::Build(S("zone_button"), SString_Literal(frame, S("Inside")));
                     UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(60)).Droppable());
                     UI::Text(S("inner_label"), SString_Literal(frame, S("Inner")));
                     const UI::ElementResult inner = UI::EndContainer();
@@ -571,7 +571,7 @@ namespace
                 Record(S("dynamic_text"), dynamicText);
                 if (dynamicText.DropHovering()) UI::Text(S("hovering"), SString_Literal(frame, S("dynamic_text")));
 
-                if (UI::Button(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button::Build(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
                 UI::Text(S("plain"), SString_Literal(frame, S("Not a drop target")));
                 UI::Text(S("last"), SString_FromCStr(frame, g->Last));
                 SChar dragging[64] = {};
@@ -731,7 +731,7 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::ButtonResult trigger = UI::Button(S("trigger"), SString_Literal(frame, S("Open")));
+            UI::Button::Result trigger = UI::Button::Build(S("trigger"), SString_Literal(frame, S("Open")));
             if (trigger.Activated()) UI::Popover::Toggle(Pop);
             if (UI::Popover::Begin(S("pop"), Pop, trigger)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
             UI::Popover::End(Pop);
@@ -1803,7 +1803,7 @@ namespace
         config.AppName = S("LoopUIUiTests");
         config.Build = []()
         {
-            if (UI::Button(S("pulse"), SString_Literal(UI::GetArena(), S("Pulse"))).Activated()) s_finiteFrames = 3;
+            if (UI::Button::Build(S("pulse"), SString_Literal(UI::GetArena(), S("Pulse"))).Activated()) s_finiteFrames = 3;
             if (s_finiteFrames > 0 && --s_finiteFrames >= 0) UI::RequestNextFrame(UI::FrameReason::Animation);
             UI::Spinner(S("busy_spinner"));
             UI::ProgressBar(S("busy_progress"), 0.0f, UI::ProgressOptions{}.Indeterminate());
@@ -2208,7 +2208,7 @@ namespace
         auto initials = [&](const SChar* name, const SChar* expected)
         {
             SChar out[5];
-            const u32 count = UI::AvatarInitials(SString_FromCStr(arena.Arena, name), out);
+            const u32 count = UI::Avatar::Initials(SString_FromCStr(arena.Arena, name), out);
             return count == SStr_Length(expected) && !SStr_Compare(out, expected);
         };
         CHECK(initials(S("Ada Lovelace"), S("AL")));
@@ -2334,10 +2334,10 @@ namespace
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8));
             UI::TextInput::Begin(S("field"), Field, UI::TextInput::Options{}.Width(UI::SizePixels(200)));
-            if (UI::Button(S("clear_field"), SString_Literal(UI::GetArena(), S("Clear"))).Activated()) UI::TextInput::Clear(Field);
+            if (UI::Button::Build(S("clear_field"), SString_Literal(UI::GetArena(), S("Clear"))).Activated()) UI::TextInput::Clear(Field);
             UI::TextInput::End(Field);
             UI::TextInput::Begin(S("secret"), Secret, UI::TextInput::Options{}.Password().Width(UI::SizePixels(200)));
-            if (UI::Button(S("replace_secret"), SString_Literal(UI::GetArena(), S("Replace"))).Activated()) UI::TextInput::SetText(Secret, S("ab"), 2);
+            if (UI::Button::Build(S("replace_secret"), SString_Literal(UI::GetArena(), S("Replace"))).Activated()) UI::TextInput::SetText(Secret, S("ab"), 2);
             UI::TextInput::End(Secret);
             UI::EndContainer();
         }
@@ -2838,15 +2838,15 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            if (UI::Button(S("expand"), SString_Literal(frame, S("Expand"))).Activated()) UI::TreeView::ExpandAll(Tree);
-            if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) UI::TreeView::CollapseAll(Tree);
-            if (UI::Button(S("close_two"), SString_Literal(frame, S("Close 2"))).Activated()) UI::TreeView::SetExpanded(Tree, 2, false);
+            if (UI::Button::Build(S("expand"), SString_Literal(frame, S("Expand"))).Activated()) UI::TreeView::ExpandAll(Tree);
+            if (UI::Button::Build(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) UI::TreeView::CollapseAll(Tree);
+            if (UI::Button::Build(S("close_two"), SString_Literal(frame, S("Close 2"))).Activated()) UI::TreeView::SetExpanded(Tree, 2, false);
             static const u64 s_first = 1;
-            if (UI::Button(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated())
+            if (UI::Button::Build(S("open_first"), SString_Literal(frame, S("Open 1"))).Activated())
                 UI::TreeView::SetSubtreesExpanded(Tree, Nodes, NodeCount, &s_first, 1, true);
-            if (UI::Button(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated())
+            if (UI::Button::Build(S("close_first"), SString_Literal(frame, S("Close 1"))).Activated())
                 UI::TreeView::SetSubtreesExpanded(Tree, Nodes, NodeCount, &s_first, 1, false);
-            if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal 3"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
+            if (UI::Button::Build(S("reveal"), SString_Literal(frame, S("Reveal 3"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
             UI::TreeView::Params params = {};
             params.Nodes = Nodes;
             params.NodeCount = NodeCount;
@@ -2965,7 +2965,7 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            if (UI::Button(S("drop_columns"), SString_Literal(frame, S("Drop columns"))).Activated()) Columns = false;
+            if (UI::Button::Build(S("drop_columns"), SString_Literal(frame, S("Drop columns"))).Activated()) Columns = false;
             UI::TreeView::Column columns[2] = {};
             columns[0].Header = S("Name");
             columns[1].Header = S("Size");
@@ -3083,7 +3083,7 @@ namespace
 
         static void Build()
         {
-            if (UI::Button(S("narrow"), SString_Literal(UI::GetArena(), S("Narrow"))).Activated()) Narrow = !Narrow;
+            if (UI::Button::Build(S("narrow"), SString_Literal(UI::GetArena(), S("Narrow"))).Activated()) Narrow = !Narrow;
             UI::TextEditor::Build(S("editor"), Editor,
                 UI::TextEditor::Options{}.Width(UI::SizePixels(Narrow ? 160 : 400)).Height(UI::SizePixels(300)).FontFamily(S("Consolas")));
         }
@@ -3350,7 +3350,7 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("labels"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().FlexWrap());
-            if (UI::Button(S("toggle"), SString_Literal(frame, S("Toggle"))).MouseClicked(Input::PointerButton::Left)) Show = !Show;
+            if (UI::Button::Build(S("toggle"), SString_Literal(frame, S("Toggle"))).MouseClicked(Input::PointerButton::Left)) Show = !Show;
             if (Show)
             {
                 for (u32 i = 0; i < 6000; i++)
@@ -3399,7 +3399,7 @@ namespace
             SArena* frame = UI::GetArena();
             if (OpenFrames < 2)
             {
-                UI::ComboBox::Trigger(S("combo"), Combo, { .ItemCount = 3 },
+                UI::ComboBox::BuildTrigger(S("combo"), Combo, { .ItemCount = 3 },
                     UI::ComboBox::TriggerOptions{}.SelectedLabel(SString_Literal(frame, S("Apple"))));
             }
             if (UI::ComboBox::IsOpen(Combo)) OpenFrames++;
@@ -3407,7 +3407,7 @@ namespace
             if (UI::ComboBox::AcceptsContent(Combo))
             {
                 for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo) && i < 3; i++)
-                    UI::ComboBox::Item(Combo, i, SString_Literal(frame, S("Fruit")));
+                    UI::ComboBox::BuildItem(Combo, i, SString_Literal(frame, S("Fruit")));
             }
             UI::ComboBox::End(Combo);
         }
@@ -3464,7 +3464,7 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
             {
-                if (UI::Button(S("show"), SString_Literal(frame, S("Show toast"))).Activated())
+                if (UI::Button::Build(S("show"), SString_Literal(frame, S("Show toast"))).Activated())
                 {
                     SChar title[160];
                     u32 length = SStr_Format(title, S("Toast %u"), ++g->Shown);
@@ -3478,12 +3478,12 @@ namespace
                     params.DurationMs = 0;
                     UI::Toast::Show(g->Toasts, params);
                 }
-                if (UI::Button(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Sheet::Open(g->Locked);
+                if (UI::Button::Build(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Sheet::Open(g->Locked);
             }
             UI::EndContainer();
             if (UI::Sheet::Begin(S("locked"), g->Locked, UI::Sheet::Options{}.Title(S("Locked")).Dismissable(false)))
             {
-                if (UI::Button(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Sheet::Close(g->Locked);
+                if (UI::Button::Build(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Sheet::Close(g->Locked);
             }
             UI::Sheet::End(g->Locked);
             UI::Toast::Build(S("toasts"), g->Toasts);
@@ -3563,15 +3563,15 @@ namespace
                 BuildAccordion(S("multi"), Multi, 1, UI::Accordion::Options{}.AllowMultiple());
                 BuildAccordion(S("single"), Single, 3, {});
 
-                UI::BeginStatusBar(S("small_bar"));
-                UI::StatusBarItem(S("small_item"), SString_Literal(frame, S("Item")));
-                UI::StatusBarText(S("ellipsized"), SString_Literal(frame, S("Status")));
-                UI::StatusBarText(S("clipped"), SString_Literal(frame, S("Status")), UI::TextOptions{}.TextOverflow(Renderer::TextOverflow::Hidden));
-                UI::EndStatusBar();
+                UI::StatusBar::Begin(S("small_bar"));
+                UI::StatusBar::BuildItem(S("small_item"), SString_Literal(frame, S("Item")));
+                UI::StatusBar::Text(S("ellipsized"), SString_Literal(frame, S("Status")));
+                UI::StatusBar::Text(S("clipped"), SString_Literal(frame, S("Status")), UI::TextOptions{}.TextOverflow(Renderer::TextOverflow::Hidden));
+                UI::StatusBar::End();
 
-                UI::BeginStatusBar(S("large_bar"), UI::StatusBarOptions{}.Size(UI::ComponentSize::Large));
-                UI::StatusBarItem(S("large_item"), SString_Literal(frame, S("Item")));
-                UI::EndStatusBar();
+                UI::StatusBar::Begin(S("large_bar"), UI::StatusBar::Options{}.Size(UI::ComponentSize::Large));
+                UI::StatusBar::BuildItem(S("large_item"), SString_Literal(frame, S("Item")));
+                UI::StatusBar::End();
 
                 UI::BeginContainer(S("tall_view"), UI::ElementOptions{}.Width(UI::SizePixels(100)).Height(UI::SizePixels(40)).FlexShrink(0).Overflow(UI::Overflow::Scroll));
                 UI::BeginContainer(S("tall"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit()).Column().Reverse());
@@ -3641,7 +3641,7 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(16)));
-            if (UI::Button(S("show"), SString_Literal(frame, S("Show"))).Activated())
+            if (UI::Button::Build(S("show"), SString_Literal(frame, S("Show"))).Activated())
             {
                 UI::Toast::Params params = {};
                 params.Title = SString_Literal(frame, S("Copied"));
@@ -3661,7 +3661,7 @@ namespace
             while (UI::Toast::BeginItem(g->Toasts, &item))
             {
                 UI::Text(S("custom_title"), item.Title);
-                if (UI::Button(UI::KeyedID(S("custom_close"), item.Handle.Value), SString_Literal(frame, S("OK")), UI::ButtonOptions{}.Ghost().Small())
+                if (UI::Button::Build(UI::KeyedID(S("custom_close"), item.Handle.Value), SString_Literal(frame, S("OK")), UI::Button::Options{}.Ghost().Small())
                         .Activated()
                     && !item.Leaving)
                 {
@@ -3761,9 +3761,9 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(8));
-            if (UI::Button(S("add"), SString_Literal(frame, S("Add"))).Activated() && !Owned)
+            if (UI::Button::Build(S("add"), SString_Literal(frame, S("Add"))).Activated() && !Owned)
                 Owned = UI::Accordion::MakeState();
-            if (UI::Button(S("remove"), SString_Literal(frame, S("Remove"))).Activated() && Owned)
+            if (UI::Button::Build(S("remove"), SString_Literal(frame, S("Remove"))).Activated() && Owned)
             {
                 UI::Accordion::ReleaseState(Owned);
                 Owned = nullptr;
@@ -4008,7 +4008,7 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
             {
-                if (UI::Button(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) Collapsed = !Collapsed;
+                if (UI::Button::Build(S("collapse"), SString_Literal(frame, S("Collapse"))).Activated()) Collapsed = !Collapsed;
                 UI::Tabs::Item items[2] = {};
                 items[0].Label = SString_Literal(frame, S("Home"));
                 items[0].StableID = 1;
@@ -4129,7 +4129,7 @@ namespace
         static void Build()
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(16)).Gap(16));
-            const UI::ButtonResult target = UI::Button(S("target"), SString_Literal(UI::GetArena(), S("Target")));
+            const UI::Button::Result target = UI::Button::Build(S("target"), SString_Literal(UI::GetArena(), S("Target")));
             Left += target.MouseClicked(Input::PointerButton::Left);
             Right += target.MouseClicked(Input::PointerButton::Right);
             Middle += target.MouseClicked(Input::PointerButton::Middle);
@@ -4137,7 +4137,7 @@ namespace
             Triple += target.MouseTripleClicked(Input::PointerButton::Left);
             Shifted += target.MouseClicked(Input::PointerButton::Left) && (target.Modifiers & ::Input::Modifier::Shift);
             Hovered = target.Hovering();
-            Value = UI::Slider(S("slider"), Value, UI::SliderOptions{}.Width(UI::SizePixels(200))).Value;
+            Value = UI::Slider::Build(S("slider"), Value, UI::Slider::Options{}.Width(UI::SizePixels(200))).Value;
             UI::BeginContainer(S("marker"), UI::ElementOptions{}.Width(UI::SizePixels(10)).Height(UI::SizePixels(10)).Margin(UI::Margin(0, 0, 0, 145)));
             UI::EndContainer();
             UI::EndContainer();
@@ -4196,7 +4196,7 @@ namespace
         static void Build()
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))));
-            Engaged = UI::Button(S("target"), SString_Literal(UI::GetArena(), S("Target"))).Box->State.EngagedT();
+            Engaged = UI::Button::Build(S("target"), SString_Literal(UI::GetArena(), S("Target"))).Box->State.EngagedT();
             UI::EndContainer();
         }
     };
@@ -4250,12 +4250,12 @@ namespace
             const SString label = SString_Literal(GetArena(), S("Example"));
             const TextOptions part = TextOptions{}.Selectable().FontSize(17);
             BeginContainer(S("parts"), ElementOptions{}.Column().Gap(6));
-            CardHeader(S("card"), label, {}, CardHeaderOptions{}.Title(part));
-            Checkbox(S("check"), false, label, CheckboxOptions{}.Label(part));
-            Toggle(S("toggle"), false, label, ToggleOptions{}.Label(part));
-            Button(S("snap"), label, ButtonOptions{}.Label(TextOptions{}.PixelSnapping(false)));
-            Button(S("padded"), label, ButtonOptions{}.Label(TextOptions(part).Padding(Padding(2))));
-            if (Button(S("button"), label, ButtonOptions{}.FontSize(21).Bold().Label(TextOptions(part).Selectable(Selectable))).Activated()) ++Clicks;
+            Card::BuildHeader(S("card"), label, {}, Card::HeaderOptions{}.Title(part));
+            Checkbox::Build(S("check"), false, label, Checkbox::Options{}.Label(part));
+            Toggle::Build(S("toggle"), false, label, Toggle::Options{}.Label(part));
+            Button::Build(S("snap"), label, Button::Options{}.Label(TextOptions{}.PixelSnapping(false)));
+            Button::Build(S("padded"), label, Button::Options{}.Label(TextOptions(part).Padding(Padding(2))));
+            if (Button::Build(S("button"), label, Button::Options{}.FontSize(21).Bold().Label(TextOptions(part).Selectable(Selectable))).Activated()) ++Clicks;
             EndContainer();
         }
     };
@@ -4286,7 +4286,7 @@ namespace
         CHECK(button && !UI::FirstChildOf(button));
         if (button)
         {
-            const auto& font = button->DataAs<UI::ButtonResult>().LabelText.Font;
+            const auto& font = button->DataAs<UI::Button::Result>().LabelText.Font;
             CHECK(font.Size == 17 && font.IsBold());
         }
         DO(engine, "click button --wait");
@@ -4323,10 +4323,10 @@ namespace
                 UI::Text(S("nested"), SString_Literal(frame, S("Nested")));
                 UI::EndContainer();
                 UI::Icon(S("glyph"), Icons::Icon(Icons::Id::Save));
-                UI::Badge(S("badge"), SString_Literal(frame, S("Badge")));
-                UI::BeginCard(S("card"), UI::CardOptions{}.FontColor(Color(0x00FF00)));
+                UI::Badge::Build(S("badge"), SString_Literal(frame, S("Badge")));
+                UI::Card::Begin(S("card"), UI::Card::Options{}.FontColor(Color(0x00FF00)));
                 UI::Text(S("in_card"), SString_Literal(frame, S("In card")));
-                UI::EndCard();
+                UI::Card::End();
                 UI::EndContainer();
 
                 UI::Text(S("outside"), SString_Literal(frame, S("Outside")));
@@ -5664,7 +5664,7 @@ namespace
                     g->SubmitModifiers = field.SubmitModifiers;
                 }
                 UI::TextInput::Build(S("bare"), g->Bare, UI::TextInput::Options{}.Bare().Width(UI::SizePixels(200)));
-                if (UI::Button(S("arm"), SString_Literal(frame, S("Arm"))).Activated()) g->Armed = true;
+                if (UI::Button::Build(S("arm"), SString_Literal(frame, S("Arm"))).Activated()) g->Armed = true;
                 // Content that arrives as the next press lands, as a completion's would.
                 if (g->Armed && !g->Shifted && UI::IsMouseButtonDown()) g->Shifted = true;
                 if (g->Shifted)
@@ -5672,9 +5672,9 @@ namespace
                     UI::BeginContainer(S("late"), UI::ElementOptions{}.Height(UI::SizePixels(60)));
                     UI::EndContainer();
                 }
-                if (UI::Button(S("jump"), SString_Literal(frame, S("Jump"))).Activated()) ++g->Jumps;
-                if (UI::Button(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(g->Dialog);
-                if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(g->Tree, 102);
+                if (UI::Button::Build(S("jump"), SString_Literal(frame, S("Jump"))).Activated()) ++g->Jumps;
+                if (UI::Button::Build(S("confirm"), SString_Literal(frame, S("Confirm"))).Activated()) UI::Modal::Open(g->Dialog);
+                if (UI::Button::Build(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(g->Tree, 102);
 
                 UI::TreeView::Params params = {};
                 params.Nodes = g->Nodes;
@@ -5810,8 +5810,8 @@ namespace
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             {
                 UI::BeginContainer(S("buttons"), UI::ElementOptions{}.Row().Gap(8));
-                UI::Button(S("one"), SString_Literal(frame, S("One")));
-                UI::Button(S("two"), SString_Literal(frame, S("Two")));
+                UI::Button::Build(S("one"), SString_Literal(frame, S("One")));
+                UI::Button::Build(S("two"), SString_Literal(frame, S("Two")));
                 UI::EndContainer();
 
                 UI::BeginContainer(S("narrow"), UI::ElementOptions{}.Width(UI::SizePixels(300)));
@@ -6274,9 +6274,9 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("outer"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Column().Gap(UI::Sp(40)).Overflow(UI::Overflow::Auto));
-            for (u32 i = 0; i < 6; ++i) UI::Button(c_outer[i], SString_Literal(frame, S("Outer")));
+            for (u32 i = 0; i < 6; ++i) UI::Button::Build(c_outer[i], SString_Literal(frame, S("Outer")));
             UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).FlexShrink(0).Column().Gap(UI::Sp(30)).Overflow(UI::Overflow::Auto));
-            for (u32 i = 0; i < 6; ++i) UI::Button(c_inner[i], SString_Literal(frame, S("Inner")));
+            for (u32 i = 0; i < 6; ++i) UI::Button::Build(c_inner[i], SString_Literal(frame, S("Inner")));
             UI::EndContainer();
             UI::EndContainer();
         }
@@ -6352,7 +6352,7 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::Button(S("bg_btn"), SString_Literal(frame, S("Background")));
+            UI::Button::Build(S("bg_btn"), SString_Literal(frame, S("Background")));
             if (UI::Modal::Begin(S("empty_modal"), Modal, UI::Modal::Options{}.Dismissable(false)))
             {
                 UI::Text(S("line_a"), SString_Literal(frame, S("One")));
@@ -6572,10 +6572,10 @@ namespace
                 listParams.Rows = { g->Rows, c_listRows };
                 listParams.AllowReorder = !g->CustomDrag;
                 UI::ListView::Begin(S("list"), g->List, listParams, UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)));
-                const i64 count = UI::ListView::BuildRowCount(g->List);
+                const i64 count = UI::ListView::VisibleRowCount(g->List);
                 for (i64 i = 0; i < count; ++i)
                 {
-                    const i64 row = UI::ListView::BuildRowIndex(g->List, i);
+                    const i64 row = UI::ListView::VisibleRowIndex(g->List, i);
                     UI::ElementOptions options = {};
                     if (g->CustomDrag) options.Draggable(UI::DragMode::Threshold);
                     UI::ListView::BeginRow(g->List, row, options);
@@ -6590,10 +6590,10 @@ namespace
                 UI::BeginContainer(S("side"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
                 {
                     UI::BeginContainer(S("buttons"), UI::ElementOptions{}.Row().Gap(UI::Sp(4)));
-                    if (UI::Button(S("select_tree"), SString_Literal(frame, S("All"))).Activated()) UI::TreeView::SelectAll(g->Tree);
-                    if (UI::Button(S("drop_rows"), SString_Literal(frame, S("Drop"))).Activated()) g->TableCount = 40;
-                    if (UI::Button(S("restore_rows"), SString_Literal(frame, S("Restore"))).Activated()) g->TableCount = c_tableRows;
-                    if (UI::Button(S("bogus_cursor"), SString_Literal(frame, S("Bogus"))).Activated()) UI::TableView::SetCursorRowID(g->Table, 999);
+                    if (UI::Button::Build(S("select_tree"), SString_Literal(frame, S("All"))).Activated()) UI::TreeView::SelectAll(g->Tree);
+                    if (UI::Button::Build(S("drop_rows"), SString_Literal(frame, S("Drop"))).Activated()) g->TableCount = 40;
+                    if (UI::Button::Build(S("restore_rows"), SString_Literal(frame, S("Restore"))).Activated()) g->TableCount = c_tableRows;
+                    if (UI::Button::Build(S("bogus_cursor"), SString_Literal(frame, S("Bogus"))).Activated()) UI::TableView::SetCursorRowID(g->Table, 999);
                     UI::EndContainer();
 
                     BuildTree(S("tree"), g->Tree, g->Nodes[0], 0.0f);
@@ -6804,7 +6804,7 @@ namespace
 
         static void Build()
         {
-            if (UI::Button(S("grow"), SString_Literal(UI::GetArena(), S("Grow"))).Activated())
+            if (UI::Button::Build(S("grow"), SString_Literal(UI::GetArena(), S("Grow"))).Activated())
             {
                 Rows[0].Height = 90.0f;
                 Revision++;
@@ -6813,9 +6813,9 @@ namespace
             params.Rows = { Rows, 200 };
             params.RowsRevision = Revision;
             UI::ListView::Begin(S("list"), List, params, UI::ListView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(300)));
-            for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
+            for (i64 i = 0; i < UI::ListView::VisibleRowCount(List); i++)
             {
-                UI::ListView::BeginRow(List, UI::ListView::BuildRowIndex(List, i));
+                UI::ListView::BeginRow(List, UI::ListView::VisibleRowIndex(List, i));
                 UI::ListView::EndRow(List);
             }
             UI::ListView::End(List);
@@ -6881,15 +6881,15 @@ namespace
 
         static void Build()
         {
-            if (UI::Button(S("prepend"), SString_Literal(UI::GetArena(), S("Prepend"))).Activated()) Prepend(5);
-            if (UI::Button(S("remove"), SString_Literal(UI::GetArena(), S("Remove"))).Activated()) RemoveTop(3);
+            if (UI::Button::Build(S("prepend"), SString_Literal(UI::GetArena(), S("Prepend"))).Activated()) Prepend(5);
+            if (UI::Button::Build(S("remove"), SString_Literal(UI::GetArena(), S("Remove"))).Activated()) RemoveTop(3);
             UI::ListView::Params params = {};
             params.Rows = { Rows, Count };
             params.AnchorScroll = true;
             UI::ListView::Begin(S("list"), List, params, UI::ListView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
-            for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
+            for (i64 i = 0; i < UI::ListView::VisibleRowCount(List); i++)
             {
-                UI::ListView::BeginRow(List, UI::ListView::BuildRowIndex(List, i));
+                UI::ListView::BeginRow(List, UI::ListView::VisibleRowIndex(List, i));
                 UI::ListView::EndRow(List);
             }
             UI::ListView::End(List);
@@ -6983,30 +6983,30 @@ namespace
             UI::MenuBar::Begin(S("bar"), Bar);
             {
                 State* file = UI::MenuBar::BeginMenu(S("file"), Bar, label(S("File")));
-                Pick(Item(S("f_new"), file, label(S("New"))), S("f_new"));
-                Pick(Item(S("f_open"), file, label(S("Open"))), S("f_open"));
+                Pick(BuildItem(S("f_new"), file, label(S("New"))), S("f_new"));
+                Pick(BuildItem(S("f_open"), file, label(S("Open"))), S("f_open"));
                 BeginSubmenu(S("f_recent"), file, label(S("Recent")));
-                Pick(Item(S("f_r1"), file, label(S("One"))), S("f_r1"));
-                Pick(Item(S("f_r2"), file, label(S("Two"))), S("f_r2"));
+                Pick(BuildItem(S("f_r1"), file, label(S("One"))), S("f_r1"));
+                Pick(BuildItem(S("f_r2"), file, label(S("Two"))), S("f_r2"));
                 EndSubmenu(file);
                 UI::MenuBar::EndMenu(Bar);
                 State* edit = UI::MenuBar::BeginMenu(S("edit"), Bar, label(S("Edit")));
-                Pick(Item(S("e_cut"), edit, label(S("Cut"))), S("e_cut"));
+                Pick(BuildItem(S("e_cut"), edit, label(S("Cut"))), S("e_cut"));
                 UI::MenuBar::EndMenu(Bar);
                 State* view = UI::MenuBar::BeginMenu(S("view"), Bar, label(S("View")));
-                Pick(Item(S("v_zoom"), view, label(S("Zoom"))), S("v_zoom"));
+                Pick(BuildItem(S("v_zoom"), view, label(S("Zoom"))), S("v_zoom"));
                 UI::MenuBar::EndMenu(Bar);
             }
             UI::MenuBar::End(Bar);
-            UI::Button(S("before"), label(S("Before")));
+            UI::Button::Build(S("before"), label(S("Before")));
             UI::BeginContainer(S("area"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(60)).Clickable());
             const UI::ElementResult area = UI::EndContainer();
             if (area.MousePressed(Input::PointerButton::Right)) OpenAtMouse(Context);
             UI::EndContainer();
 
             Begin(S("context"), Context, Params{});
-            Pick(Item(S("c_one"), Context, label(S("One"))), S("c_one"));
-            Pick(Item(S("c_two"), Context, label(S("Two"))), S("c_two"));
+            Pick(BuildItem(S("c_one"), Context, label(S("One"))), S("c_one"));
+            Pick(BuildItem(S("c_two"), Context, label(S("Two"))), S("c_two"));
             End(Context);
         }
     };
@@ -7200,9 +7200,9 @@ namespace
             list.LabelAt = LabelAt;
             list.LabelContext = (void*)c_listLabels;
             UI::ListView::Begin(S("list"), List, list, UI::ListView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
-            for (i64 i = 0; i < UI::ListView::BuildRowCount(List); i++)
+            for (i64 i = 0; i < UI::ListView::VisibleRowCount(List); i++)
             {
-                const i64 row = UI::ListView::BuildRowIndex(List, i);
+                const i64 row = UI::ListView::VisibleRowIndex(List, i);
                 UI::ListView::BeginRow(List, row);
                 UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_listLabels[row]));
                 UI::ListView::EndRow(List);
@@ -7380,27 +7380,27 @@ namespace
             using namespace UI::DropdownMenu;
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            const UI::ButtonResult open = UI::Button(S("open"), SString_Literal(frame, S("Open")));
+            const UI::Button::Result open = UI::Button::Build(S("open"), SString_Literal(frame, S("Open")));
             if (open.Activated()) UI::DropdownMenu::Open(Menu);
-            if (UI::Button(S("next"), SString_Literal(frame, S("Next"))).Activated()) Offset += 4;
+            if (UI::Button::Build(S("next"), SString_Literal(frame, S("Next"))).Activated()) Offset += 4;
             UI::EndContainer();
 
             Begin(S("menu"), Menu, Params::FromResult(open));
             Separator(Menu);
             SectionHeader(Menu, SString_Literal(frame, S("Group")));
-            Item(S("a"), Menu, SString_Literal(frame, S("A")));
+            BuildItem(S("a"), Menu, SString_Literal(frame, S("A")));
             Separator(Menu);
             Separator(Menu);
-            Item(S("b"), Menu, SString_Literal(frame, S("B")));
+            BuildItem(S("b"), Menu, SString_Literal(frame, S("B")));
             SectionHeader(Menu, SString_Literal(frame, S("Group")));
-            Item(S("c"), Menu, SString_Literal(frame, S("C")));
+            BuildItem(S("c"), Menu, SString_Literal(frame, S("C")));
             for (u32 i = 0; i < 4; i++)
             {
                 BeginSubmenu(UI::KeyedID(S("sub"), Offset + i), Menu, SString_Literal(frame, S("Sub")));
-                Item(UI::KeyedID(S("sub_item"), Offset + i), Menu, SString_Literal(frame, S("Inner")));
+                BuildItem(UI::KeyedID(S("sub_item"), Offset + i), Menu, SString_Literal(frame, S("Inner")));
                 EndSubmenu(Menu);
             }
-            for (u32 i = 0; i < 300; i++) Item(UI::KeyedID(S("extra"), i), Menu, SString_Literal(frame, S("Extra")));
+            for (u32 i = 0; i < 300; i++) BuildItem(UI::KeyedID(S("extra"), i), Menu, SString_Literal(frame, S("Extra")));
             Separator(Menu);
             End(Menu);
         }
@@ -7456,15 +7456,15 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::BeginAppBar(S("bar"));
+            UI::AppBar::Begin(S("bar"));
             {
                 UI::Text(S("title"), SString_Literal(frame, S("Title")));
                 UI::Element& drag = UI::MakeElement(S("drag"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-                UI::AppBarDragArea(drag.ID, true);
+                UI::AppBar::DragArea(drag.ID, true);
             }
-            UI::EndAppBar();
+            UI::AppBar::End();
 
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
             {
                 SStr_Copy(Placeholder, S("A placeholder in a buffer"));
                 UI::TextInput::Build(S("from_buffer"), FromBuffer, UI::TextInput::Options{}.Placeholder(Placeholder).Width(UI::SizeFit()));
@@ -7523,28 +7523,28 @@ namespace
         static void Build()
         {
             SArena* frame = UI::GetArena();
-            UI::BeginAppBar(S("bar"), UI::AppBarOptions{}.JustifyContent(UI::JustifyContent::SpaceBetween));
+            UI::AppBar::Begin(S("bar"), UI::AppBar::Options{}.JustifyContent(UI::JustifyContent::SpaceBetween));
             {
                 UI::BeginContainer(S("left_group"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center));
                 UI::Text(S("left_label"), SString_Literal(frame, S("Left")));
                 UI::EndContainer();
 
                 UI::BeginContainer(S("right_group"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center));
-                if (UI::Button(S("right_btn"), SString_Literal(frame, S("Action"))).Activated()) ++RightClicks;
+                if (UI::Button::Build(S("right_btn"), SString_Literal(frame, S("Action"))).Activated()) ++RightClicks;
                 UI::EndContainer();
             }
-            UI::AppBarPlatformControls();
-            UI::EndAppBar();
+            UI::AppBar::PlatformControls();
+            UI::AppBar::End();
 
             UI::BeginContainer(S("root"),
-                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
             {
                 UI::BeginContainer(S("toolbar"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Center));
                 {
                     UI::Text(S("lead"), SString_Literal(frame, S("Lead")));
                     UI::BeginContainer(S("spacer"), UI::ElementOptions{}.FlexGrow(1));
                     UI::EndContainer();
-                    UI::IconButton(S("after_spacer"), Icons::Id::Settings);
+                    UI::Button::BuildIcon(S("after_spacer"), Icons::Id::Settings);
                 }
                 UI::EndContainer();
 
@@ -7638,8 +7638,8 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(UI::Sp(8)));
             {
-                if (UI::Button(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
-                if (UI::Button(S("reveal_cycle"), SString_Literal(frame, S("Cycle"))).Activated())
+                if (UI::Button::Build(S("reveal"), SString_Literal(frame, S("Reveal"))).Activated()) UI::TreeView::RevealNode(Tree, 3);
+                if (UI::Button::Build(S("reveal_cycle"), SString_Literal(frame, S("Cycle"))).Activated())
                 {
                     Cyclic = true;
                     UI::TreeView::RevealNode(Tree, 10);
@@ -7739,8 +7739,8 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
             {
-                const UI::ButtonResult btn = UI::Button(S("action"), SString_Literal(frame, S("Action")));
-                UI::Tooltip(S("action_tip"), btn, SString_Literal(frame, S("Helpful tip")));
+                const UI::Button::Result btn = UI::Button::Build(S("action"), SString_Literal(frame, S("Action")));
+                UI::Tooltip::Build(S("action_tip"), btn, SString_Literal(frame, S("Helpful tip")));
 
                 static UI::TreeView::Node nodes[] = {
                     { 1, 0, true },
@@ -7824,15 +7824,15 @@ namespace
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Gap(8).Padding(UI::Padding(8)));
             {
                 UI::Text(S("plain_label"), SString_Literal(frame, S("Non-interactive heading")));
-                UI::Button(S("nav_tab_0"), SString_Literal(frame, S("Controls")));
-                UI::Button(S("disabled_btn"), SString_Literal(frame, S("Disabled")), UI::ButtonOptions{}.Disabled(true));
-                UI::Button(S("hidden_btn"), SString_Literal(frame, S("Hidden")), UI::ButtonOptions{}.Opacity(0.0f));
-                UI::Toggle(S("toggle_sw"), On, SString_Literal(frame, S("On")));
+                UI::Button::Build(S("nav_tab_0"), SString_Literal(frame, S("Controls")));
+                UI::Button::Build(S("disabled_btn"), SString_Literal(frame, S("Disabled")), UI::Button::Options{}.Disabled(true));
+                UI::Button::Build(S("hidden_btn"), SString_Literal(frame, S("Hidden")), UI::Button::Options{}.Opacity(0.0f));
+                UI::Toggle::Build(S("toggle_sw"), On, SString_Literal(frame, S("On")));
 
                 UI::BeginContainer(S("scroller"),
                     UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).Column().Gap(8).Padding(UI::Padding(12)).Overflow(UI::Overflow::Auto));
                 {
-                    if (UI::Button(S("top_btn"), SString_Literal(frame, S("Top Action"))).Activated()) ++TopClicks;
+                    if (UI::Button::Build(S("top_btn"), SString_Literal(frame, S("Top Action"))).Activated()) ++TopClicks;
                     UI::BeginContainer(S("inner_scroller"),
                         UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).FlexShrink(0.0f).Column().Overflow(UI::Overflow::Auto));
                     {
@@ -7842,7 +7842,7 @@ namespace
                     UI::EndContainer();
                     UI::BeginContainer(S("spacer"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(360)));
                     UI::EndContainer();
-                    if (UI::Button(S("bottom_btn"), SString_Literal(frame, S("Bottom Action"))).Activated()) ++BottomClicks;
+                    if (UI::Button::Build(S("bottom_btn"), SString_Literal(frame, S("Bottom Action"))).Activated()) ++BottomClicks;
                 }
                 UI::EndContainer();
             }
@@ -8136,7 +8136,7 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
             {
-                if (UI::Button(S("open_palette"), SString_Literal(frame, S("Open"))).Activated()) UI::CommandPalette::Open(s_palette);
+                if (UI::Button::Build(S("open_palette"), SString_Literal(frame, S("Open"))).Activated()) UI::CommandPalette::Open(s_palette);
 
                 UI::FilterableListView::Begin(S("flv"), s_list,
                     UI::FilterableListView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(180)));
@@ -8144,9 +8144,9 @@ namespace
                 u32 listShown[c_itemCount] = {};
                 const u32 listCount = FilterRows(UI::FilterableListView::FilterText(s_list), listRows, listShown);
                 UI::ListView::State* lv = UI::FilterableListView::BeginList(s_list, { .Rows = { listRows, listCount } });
-                for (i64 i = 0; i < UI::ListView::BuildRowCount(lv); ++i)
+                for (i64 i = 0; i < UI::ListView::VisibleRowCount(lv); ++i)
                 {
-                    const i64 row = UI::ListView::BuildRowIndex(lv, i);
+                    const i64 row = UI::ListView::VisibleRowIndex(lv, i);
                     UI::ListView::BeginRow(lv, row);
                     UI::Text(S("label"), SString_FromCStr(frame, c_items[listShown[row]]));
                     UI::ListView::EndRow(lv);
@@ -8254,9 +8254,9 @@ namespace
                         UI::BeginContainer(S("tags"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap().AlignItems(UI::AlignItems::Center).Gap(4));
                         UI::Text(S("t0"), SString_Literal(frame, S("one")));
                         UI::Text(S("t1"), SString_Literal(frame, S("two")));
-                        UI::Button(S("btn"), SString_Literal(frame, S("Open")));
+                        UI::Button::Build(S("btn"), SString_Literal(frame, S("Open")));
                         UI::Icon(S("ico"), UI::IconId::Checkmark);
-                        UI::Checkbox(S("chk"), true, SString_Literal(frame, S("Ok")));
+                        UI::Checkbox::Build(S("chk"), true, SString_Literal(frame, S("Ok")));
                         UI::EndContainer();
                     }
                     UI::EndContainer();
@@ -8667,7 +8667,7 @@ namespace
             const bool defaultRowOk = UI::TableView::DefaultRowHeight() == baseMetrics.Height
                 && UI::ListView::DefaultRowHeight() == baseMetrics.Height
                 && UI::TreeView::DefaultRowHeight() == baseMetrics.Height
-                && UI::ChipHeight() == UI::ChipHeight(baseSize)
+                && UI::Chip::Height() == UI::Chip::Height(baseSize)
                 && UI::Overlay::SurfaceDefaults()._Size.Or(UI::ComponentSize::Medium) == baseSize
                 && baseMetrics.CornerRadius == UI::ControlCornerRadius(baseSize)
                 && baseMetrics.BorderWidth == UI::c_controlBorderWidth;
@@ -9223,8 +9223,8 @@ namespace
             PlacementOk = p.Side == UI::Overlay::Anchor::Bottom && p.PanelOffset.Top == 34 && p.PanelOffset.Left == 10;
 
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            if (UI::Button(S("open"), SString_Literal(UI::GetArena(), S("Open"))).Activated()) UI::Overlay::Open(&State);
-            if (UI::Button(S("close"), SString_Literal(UI::GetArena(), S("Close"))).Activated()) UI::Overlay::Close(&State);
+            if (UI::Button::Build(S("open"), SString_Literal(UI::GetArena(), S("Open"))).Activated()) UI::Overlay::Open(&State);
+            if (UI::Button::Build(S("close"), SString_Literal(UI::GetArena(), S("Close"))).Activated()) UI::Overlay::Close(&State);
 
             f32 presence = -1.0f;
             if (!UI::Overlay::StepPresence(&State, &presence))
@@ -9935,14 +9935,14 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column());
             {
-                if (UI::Button(S("replace_btn"), SString_Literal(frame, S("Replace"))).Activated())
+                if (UI::Button::Build(S("replace_btn"), SString_Literal(frame, S("Replace"))).Activated())
                 {
                     UI::TextEditor::ReplaceRange(Editor, 6, 10, S("// beta"), 7);
                     UI::TextEditor::SelectRange(Editor, 6, 13, true);
                 }
                 UI::TextEditor::Build(S("ed"), Editor,
                     UI::TextEditor::Options{}.FontSize(14).LineHeight(LineHeightMult).Width(UI::SizeFill()).Height(UI::SizePixels(200)));
-                if (UI::Button(S("shrink_after_btn"), SString_Literal(frame, S("Shrink"))).Activated())
+                if (UI::Button::Build(S("shrink_after_btn"), SString_Literal(frame, S("Shrink"))).Activated())
                 {
                     UI::TextEditor::ReplaceRange(Editor, 0, 19, S("ok"), 2);
                 }
@@ -10248,11 +10248,11 @@ namespace
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(8)));
             {
-                UI::IconButton(S("default_btn"), UI::IconId::Add, UI::ButtonOptions{}.Ghost());
-                UI::IconButton(S("uniform_pad"), UI::IconId::Search, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(UI::Sp(4))));
-                UI::IconButton(S("zero_pad"), UI::IconId::ArrowLeft, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(0)));
-                UI::IconButton(S("asym_pad"), UI::IconId::Add, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(UI::Sp(2), UI::Sp(16))));
-                UI::IconButton(S("explicit_w"), UI::IconId::Add, UI::ButtonOptions{}.Ghost().Padding(UI::Padding(UI::Sp(4))).Width(UI::SizePixels(60)));
+                UI::Button::BuildIcon(S("default_btn"), UI::IconId::Add, UI::Button::Options{}.Ghost());
+                UI::Button::BuildIcon(S("uniform_pad"), UI::IconId::Search, UI::Button::Options{}.Ghost().Padding(UI::Padding(UI::Sp(4))));
+                UI::Button::BuildIcon(S("zero_pad"), UI::IconId::ArrowLeft, UI::Button::Options{}.Ghost().Padding(UI::Padding(0)));
+                UI::Button::BuildIcon(S("asym_pad"), UI::IconId::Add, UI::Button::Options{}.Ghost().Padding(UI::Padding(UI::Sp(2), UI::Sp(16))));
+                UI::Button::BuildIcon(S("explicit_w"), UI::IconId::Add, UI::Button::Options{}.Ghost().Padding(UI::Padding(UI::Sp(4))).Width(UI::SizePixels(60)));
             }
             UI::EndContainer();
         }
@@ -10389,7 +10389,7 @@ namespace
 
     struct Phase1ControlsApp
     {
-        static inline UI::CheckState Check = UI::CheckState::Indeterminate;
+        static inline UI::Checkbox::CheckState Check = UI::Checkbox::CheckState::Indeterminate;
         static inline bool Toggled = false;
         static inline u32 LoadingClicks = 0;
         static inline bool ClearedFired = false;
@@ -10400,7 +10400,7 @@ namespace
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
-            Check = UI::CheckState::Indeterminate;
+            Check = UI::Checkbox::CheckState::Indeterminate;
             Toggled = false;
             LoadingClicks = 0;
             ClearedFired = false;
@@ -10424,23 +10424,23 @@ namespace
             {
                 UI::BeginContainer(S("row1"), UI::ElementOptions{}.Row().Gap(8).AlignItems(UI::AlignItems::Center));
                 {
-                    const UI::CheckboxResult cb = UI::Checkbox(S("cb_ind"), Check, SString_Literal(frame, S("Select all")));
-                    if (cb.Toggled) Check = (Check == UI::CheckState::Checked) ? UI::CheckState::Unchecked : UI::CheckState::Checked;
+                    const UI::Checkbox::Result cb = UI::Checkbox::Build(S("cb_ind"), Check, SString_Literal(frame, S("Select all")));
+                    if (cb.Toggled) Check = (Check == UI::Checkbox::CheckState::Checked) ? UI::Checkbox::CheckState::Unchecked : UI::Checkbox::CheckState::Checked;
 
-                    UI::Checkbox(S("cb_framed"), false, SString_Literal(frame, S("Starred")), UI::CheckboxOptions{}.Framed());
-                    UI::Checkbox(S("cb_framed_left"), false, SString_Literal(frame, S("Pinned")),
-                        UI::CheckboxOptions{}.Framed().LabelSide(UI::CheckboxLabelSide::Left));
+                    UI::Checkbox::Build(S("cb_framed"), false, SString_Literal(frame, S("Starred")), UI::Checkbox::Options{}.Framed());
+                    UI::Checkbox::Build(S("cb_framed_left"), false, SString_Literal(frame, S("Pinned")),
+                        UI::Checkbox::Options{}.Framed().LabelSide(UI::Checkbox::LabelSide::Left));
 
-                    if (UI::Button(S("btn_load"), SString_Literal(frame, S("Saving")), UI::ButtonOptions{}.Primary().Loading()).Activated())
+                    if (UI::Button::Build(S("btn_load"), SString_Literal(frame, S("Saving")), UI::Button::Options{}.Primary().Loading()).Activated())
                         ++LoadingClicks;
-                    if (UI::Button(S("btn_tog"), SString_Literal(frame, S("Bold")), UI::ButtonOptions{}.Toggled(Toggled)).Activated())
+                    if (UI::Button::Build(S("btn_tog"), SString_Literal(frame, S("Bold")), UI::Button::Options{}.Toggled(Toggled)).Activated())
                         Toggled = !Toggled;
 
-                    UI::Badge(S("bd_ok"), SString_Literal(frame, S("OK")), UI::BadgeOptions{}.Success());
-                    UI::Badge(S("bd_warn"), SString_Literal(frame, S("Warn")), UI::BadgeOptions{}.Warning());
-                    UI::Badge(S("bd_info"), SString_Literal(frame, S("Info")), UI::BadgeOptions{}.Info());
-                    UI::Badge(S("bd_dot"), SString{}, UI::BadgeOptions{}.Danger().Dot());
-                    UI::BadgeCount(S("bd_cnt"), 120, 99, UI::BadgeOptions{}.Accent());
+                    UI::Badge::Build(S("bd_ok"), SString_Literal(frame, S("OK")), UI::Badge::Options{}.Success());
+                    UI::Badge::Build(S("bd_warn"), SString_Literal(frame, S("Warn")), UI::Badge::Options{}.Warning());
+                    UI::Badge::Build(S("bd_info"), SString_Literal(frame, S("Info")), UI::Badge::Options{}.Info());
+                    UI::Badge::Build(S("bd_dot"), SString{}, UI::Badge::Options{}.Danger().Dot());
+                    UI::Badge::BuildCount(S("bd_cnt"), 120, 99, UI::Badge::Options{}.Accent());
                 }
                 UI::EndContainer();
 
@@ -10624,20 +10624,20 @@ namespace
                 // SegmentedButton (disabled item + arrow nav) and SegmentedButtonMulti
                 UI::BeginContainer(S("seg_row"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Center));
                 {
-                    UI::SegmentedButtonItem items[] = {
+                    UI::SegmentedButton::Item items[] = {
                         { SString_Literal(frame, S("Day")), {}, false },
                         { SString_Literal(frame, S("Week")), {}, true },
                         { SString_Literal(frame, S("Month")), {}, false },
                     };
-                    const UI::SegmentedButtonResult sr = UI::SegmentedButton(S("seg_single"), items, 3, SegSingle);
+                    const UI::SegmentedButton::Result sr = UI::SegmentedButton::Build(S("seg_single"), items, 3, SegSingle);
                     if (sr.ClickedIndex >= 0) SegSingle = sr.ClickedIndex;
 
-                    UI::SegmentedButtonItem multiItems[] = {
+                    UI::SegmentedButton::Item multiItems[] = {
                         { SString_Literal(frame, S("B")) },
                         { SString_Literal(frame, S("I")) },
                         { SString_Literal(frame, S("U")) },
                     };
-                    const UI::SegmentedButtonResult mr = UI::SegmentedButtonMulti(S("seg_multi"), multiItems, 3, SegMulti);
+                    const UI::SegmentedButton::Result mr = UI::SegmentedButton::BuildMulti(S("seg_multi"), multiItems, 3, SegMulti);
                     if (mr.ClickedIndex >= 0) SegMulti[mr.ClickedIndex] = !SegMulti[mr.ClickedIndex];
                 }
                 UI::EndContainer();
@@ -10645,20 +10645,20 @@ namespace
                 // Vertical Slider + Vertical RangeSlider + Vertical Toolbar + Image fallback + Avatar fallback
                 UI::BeginContainer(S("mid_row"), UI::ElementOptions{}.Row().Gap(12).AlignItems(UI::AlignItems::Start));
                 {
-                    VertVal = UI::Slider(S("v_slider"), VertVal, UI::SliderOptions{}.Vertical().ShowTicks().TickInterval(20.0f).ShowValue().Height(UI::SizePixels(120))).Value;
-                    const UI::RangeSliderResult vr = UI::RangeSlider(S("v_range"), VertLow, VertHigh, UI::SliderOptions{}.Vertical().ShowValue().Height(UI::SizePixels(120)));
+                    VertVal = UI::Slider::Build(S("v_slider"), VertVal, UI::Slider::Options{}.Vertical().ShowTicks().TickInterval(20.0f).ShowValue().Height(UI::SizePixels(120))).Value;
+                    const UI::Slider::RangeResult vr = UI::Slider::BuildRange(S("v_range"), VertLow, VertHigh, UI::Slider::Options{}.Vertical().ShowValue().Height(UI::SizePixels(120)));
                     VertLow = vr.Low;
                     VertHigh = vr.High;
 
-                    UI::BeginToolbar(S("v_toolbar"), UI::ToolbarOptions{}.Column().Framed().Height(UI::SizePixels(120)));
-                    UI::IconButton(S("tb_a"), Icons::Id::Add);
-                    UI::ToolbarSeparator(S("tb_sep"));
-                    UI::IconButton(S("tb_b"), Icons::Id::Remove);
-                    UI::EndToolbar();
+                    UI::Toolbar::Begin(S("v_toolbar"), UI::Toolbar::Options{}.Column().Framed().Height(UI::SizePixels(120)));
+                    UI::Button::BuildIcon(S("tb_a"), Icons::Id::Add);
+                    UI::Toolbar::Separator(S("tb_sep"));
+                    UI::Button::BuildIcon(S("tb_b"), Icons::Id::Remove);
+                    UI::Toolbar::End();
 
                     UI::Image(S("img_fallback"), ::Image::Handle{},
                         UI::ImageOptions{}.Width(UI::SizePixels(48)).Height(UI::SizePixels(48)).FallbackIcon(Icons::Id::Picture));
-                    UI::Avatar(S("av_fallback"), SString_Literal(frame, S("Ada Lovelace")), UI::AvatarOptions{}.Image(::Image::Handle{}));
+                    UI::Avatar::Build(S("av_fallback"), SString_Literal(frame, S("Ada Lovelace")), UI::Avatar::Options{}.Image(::Image::Handle{}));
 
                     const UI::RichText::Result rr = UI::RichText::Build(S("rt"), Rich, UI::RichText::Options{}.Width(UI::SizePixels(220)));
                     if (rr.ClickedLink) RichClicked = (i32)*rr.ClickedLink;
@@ -10682,15 +10682,15 @@ namespace
                 UI::EndGrid();
 
                 // Collapsible Breadcrumb with custom separator
-                const UI::BreadcrumbItem crumbs[] = {
+                const UI::Breadcrumb::Item crumbs[] = {
                     { SString_Literal(frame, S("Root")) },
                     { SString_Literal(frame, S("A")) },
                     { SString_Literal(frame, S("B")) },
                     { SString_Literal(frame, S("C")) },
                     { SString_Literal(frame, S("Leaf")) },
                 };
-                const UI::BreadcrumbResult bc = UI::Breadcrumb(S("bc"), crumbs, 5,
-                    UI::BreadcrumbOptions{}.MaxItems(3).Separator(Icons::Id::ArrowRight));
+                const UI::Breadcrumb::Result bc = UI::Breadcrumb::Build(S("bc"), crumbs, 5,
+                    UI::Breadcrumb::Options{}.MaxItems(3).Separator(Icons::Id::ArrowRight));
                 if (bc.OverflowClicked) BreadcrumbOverflow = true;
                 if (bc.Clicked >= 0) BreadcrumbClicked = bc.Clicked;
             }
@@ -10839,7 +10839,7 @@ namespace
                     const i64 sel = UI::ComboBox::SelectedIndex(Combo);
                     const SString selLabel = sel >= 0 ? SString_FromCStr(frame, c_fruits[sel]) : SString{};
                     UI::ComboBox::Params cbParams = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
-                    UI::ComboBox::Trigger(S("cb"), Combo, cbParams,
+                    UI::ComboBox::BuildTrigger(S("cb"), Combo, cbParams,
                         UI::ComboBox::TriggerOptions{}
                             .Width(UI::SizePixels(180))
                             .SelectedLabel(selLabel)
@@ -10854,7 +10854,7 @@ namespace
                         for (i64 row = UI::ComboBox::FirstVisibleRow(Combo); row <= UI::ComboBox::LastVisibleRow(Combo); ++row)
                         {
                             const i64 idx = UI::ComboBox::ItemIndex(Combo, row);
-                            if (idx >= 0) UI::ComboBox::Item(Combo, idx, SString_FromCStr(frame, c_fruits[idx]));
+                            if (idx >= 0) UI::ComboBox::BuildItem(Combo, idx, SString_FromCStr(frame, c_fruits[idx]));
                         }
                     }
                     const UI::ComboBox::Result cbRes = UI::ComboBox::End(Combo);
@@ -11043,17 +11043,17 @@ namespace
                 UI::Tabs::End(Tabs);
 
                 UI::BeginContainer(S("toast_btns"), UI::ElementOptions{}.Row().Gap(8));
-                if (UI::Button(S("show_toast"), SString_Literal(frame, S("Show"))).Activated())
+                if (UI::Button::Build(S("show_toast"), SString_Literal(frame, S("Show"))).Activated())
                 {
                     ToastHandle = UI::Toast::Show(Toasts,
                         { .Title = SString_Literal(frame, S("Saving...")), .Message = SString_Literal(frame, S("Working")), .Kind = UI::Toast::Kind::Info, .DurationMs = 5000 });
                 }
-                if (UI::Button(S("update_toast"), SString_Literal(frame, S("Update"))).Activated())
+                if (UI::Button::Build(S("update_toast"), SString_Literal(frame, S("Update"))).Activated())
                 {
                     UpdatedOk = UI::Toast::Update(Toasts, ToastHandle,
                         { .Title = SString_Literal(frame, S("Saved")), .Message = SString_Literal(frame, S("All done")), .Kind = UI::Toast::Kind::Success, .DurationMs = 5000 });
                 }
-                if (UI::Button(S("dismiss_toast"), SString_Literal(frame, S("Dismiss"))).Activated())
+                if (UI::Button::Build(S("dismiss_toast"), SString_Literal(frame, S("Dismiss"))).Activated())
                 {
                     UI::Toast::Dismiss(Toasts, ToastHandle);
                     UpdatedAfterDismiss = UI::Toast::Update(Toasts, ToastHandle, { .Title = SString_Literal(frame, S("Late")) });
@@ -11180,9 +11180,9 @@ namespace
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(8));
 
             BeginContainer(S("actions"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
-            if (Button(S("select_all"), SString_Literal(arena, S("Select All"))).Activated()) TableView::SelectAll(Table);
-            if (Button(S("clear_sel"), SString_Literal(arena, S("Clear"))).Activated()) TableView::ClearSelection(Table);
-            if (Button(S("toggle_hide"), SString_Literal(arena, S("Toggle Hide"))).Activated()) HideSecond = !HideSecond;
+            if (Button::Build(S("select_all"), SString_Literal(arena, S("Select All"))).Activated()) TableView::SelectAll(Table);
+            if (Button::Build(S("clear_sel"), SString_Literal(arena, S("Clear"))).Activated()) TableView::ClearSelection(Table);
+            if (Button::Build(S("toggle_hide"), SString_Literal(arena, S("Toggle Hide"))).Activated()) HideSecond = !HideSecond;
             EndContainer();
 
             TableView::Params params = {};
@@ -11326,16 +11326,16 @@ namespace
             SArena* arena = GetArena();
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(10));
 
-            const RadioGroupItem items[] = {
+            const RadioGroup::Item items[] = {
                 { .Label = SString_Literal(arena, S("Fast")), .Description = SString_Literal(arena, S("Runs locally in milliseconds")) },
                 { .Label = SString_Literal(arena, S("Thorough")), .Description = SString_Literal(arena, S("Full verification suite")) },
             };
-            const RadioGroupResult rr = RadioGroup(S("modes"), items, 2, RadioSel);
+            const RadioGroup::Result rr = RadioGroup::Build(S("modes"), items, 2, RadioSel);
             if (rr.Changed) RadioSel = rr.Selected;
 
             BeginContainer(S("bar_btns"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
-            if (Button(S("open_sheet"), SString_Literal(arena, S("Top Sheet"))).Activated()) Sheet::Open(TopSheet);
-            if (Button(S("open_find"), SString_Literal(arena, S("Find"))).Activated()) TextEditor::OpenFindBar(FindBar, false);
+            if (Button::Build(S("open_sheet"), SString_Literal(arena, S("Top Sheet"))).Activated()) Sheet::Open(TopSheet);
+            if (Button::Build(S("open_find"), SString_Literal(arena, S("Find"))).Activated()) TextEditor::OpenFindBar(FindBar, false);
             EndContainer();
 
             TextEditor::BuildFindBar(S("find_bar"), Editor, FindBar);
@@ -11491,7 +11491,7 @@ namespace
                 UI::MenuBar::Begin(S("bar"), Bar);
                 if (UI::DropdownMenu::State* fileMenu = UI::MenuBar::BeginMenu(S("file"), Bar, SString_Literal(frame, S("File"))))
                 {
-                    UI::DropdownMenu::Item(S("new"), fileMenu, SString_Literal(frame, S("New")));
+                    UI::DropdownMenu::BuildItem(S("new"), fileMenu, SString_Literal(frame, S("New")));
                     UI::MenuBar::EndMenu(Bar);
                 }
                 UI::MenuBar::End(Bar);
@@ -11538,21 +11538,21 @@ namespace
 
                 UI::ColorPicker::Build(S("cp"), PickerColor, Col);
                 UI::ComboBox::Params cbp = { .ItemCount = 2, .LabelAt = ItemAt };
-                UI::ComboBox::Trigger(S("cb_trig"), Combo, cbp);
+                UI::ComboBox::BuildTrigger(S("cb_trig"), Combo, cbp);
                 UI::ComboBox::Begin(S("cb"), Combo, UI::ComboBox::Options{}.Searchable());
                 if (UI::ComboBox::AcceptsContent(Combo))
                 {
                     for (i64 r = UI::ComboBox::FirstVisibleRow(Combo); r < UI::ComboBox::LastVisibleRow(Combo); ++r)
-                        UI::ComboBox::Item(Combo, UI::ComboBox::ItemIndex(Combo, r), ItemAt(UI::ComboBox::ItemIndex(Combo, r), nullptr));
+                        UI::ComboBox::BuildItem(Combo, UI::ComboBox::ItemIndex(Combo, r), ItemAt(UI::ComboBox::ItemIndex(Combo, r), nullptr));
                 }
                 UI::ComboBox::End(Combo);
                 UI::DatePicker::Build(S("dp"), PickerDate, DateVal);
                 UI::TimePicker::Build(S("tp"), PickerTime, TimeVal);
 
                 UI::DropdownMenu::Begin(S("dd"), Menu, {});
-                UI::DropdownMenu::Item(S("dd_a"), Menu, SString_Literal(frame, S("Alpha")));
+                UI::DropdownMenu::BuildItem(S("dd_a"), Menu, SString_Literal(frame, S("Alpha")));
                 UI::DropdownMenu::BeginSubmenu(S("dd_sub"), Menu, SString_Literal(frame, S("More")));
-                UI::DropdownMenu::Item(S("dd_b"), Menu, SString_Literal(frame, S("Beta")));
+                UI::DropdownMenu::BuildItem(S("dd_b"), Menu, SString_Literal(frame, S("Beta")));
                 UI::DropdownMenu::EndSubmenu(Menu);
                 UI::DropdownMenu::End(Menu);
 
@@ -11613,30 +11613,30 @@ namespace
             SArena* arena = GetArena();
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(12));
 
-            if (Button(S("toggle_err"), SString_Literal(arena, S("Toggle Error"))).Activated()) HasError = !HasError;
+            if (Button::Build(S("toggle_err"), SString_Literal(arena, S("Toggle Error"))).Activated()) HasError = !HasError;
 
-            FormFieldOptions fOpts = FormFieldOptions{}
+            FormField::Options fOpts = FormField::Options{}
                                          .Label(SString_Literal(arena, S("Email")))
                                          .HelperText(SString_Literal(arena, S("Work address")))
                                          .Required();
             if (HasError) fOpts.Status(ValidationState::Error).Message(SString_Literal(arena, S("Invalid email")));
 
-            BeginFormField(S("email_field"), fOpts);
+            FormField::Begin(S("email_field"), fOpts);
             TextInput::Build(S("email_input"), Email,
                 TextInput::Options{}.Width(SizeFill()).Status(HasError ? ValidationState::Error : ValidationState::None));
-            EndFormField();
+            FormField::End();
 
-            BeginFormField(S("horiz_field"),
-                FormFieldOptions{}
+            FormField::Begin(S("horiz_field"),
+                FormField::Options{}
                     .Label(SString_Literal(arena, S("Theme")))
                     .Horizontal()
                     .LabelWidth(SizePixels(100))
                     .HelperText(SString_Literal(arena, S("Applied immediately"))));
             Text(S("horiz_val"), SString_Literal(arena, S("Dark")));
-            EndFormField();
+            FormField::End();
 
-            const FileDropZoneResult dz = FileDropZone(S("drop_zone"),
-                FileDropZoneOptions{}
+            const FileDropZone::Result dz = FileDropZone::Build(S("drop_zone"),
+                FileDropZone::Options{}
                     .Title(SString_Literal(arena, S("Drop images")))
                     .Description(SString_Literal(arena, S("PNG or JPG")))
                     .BrowseLabel(SString_Literal(arena, S("Browse...")))
@@ -11649,8 +11649,8 @@ namespace
                 if (dz.FileCount > 0 && dz.Files) SStr_Copy(LastAcceptedFile, dz.Files[0]);
             }
 
-            const FileDropZoneResult direct = FileDropZone(S("direct_zone"),
-                FileDropZoneOptions{}.Title(SString_Literal(arena, S("Click or drop"))));
+            const FileDropZone::Result direct = FileDropZone::Build(S("direct_zone"),
+                FileDropZone::Options{}.Title(SString_Literal(arena, S("Click or drop"))));
             if (direct.BrowseClicked) DirectBrowseClicks++;
 
             EndContainer();
@@ -11710,30 +11710,30 @@ namespace
             SArena* arena = GetArena();
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(14));
 
-            const PaginationResult p = Pagination(S("pager"), Page, 10, PaginationOptions{}.ShowEdges());
+            const Pagination::Result p = Pagination::Build(S("pager"), Page, 10, Pagination::Options{}.ShowEdges());
             if (p.Changed) Page = p.Page;
 
-            const PaginationResult compact = Pagination(S("compact_pager"), Page, 10, PaginationOptions{}.Compact());
+            const Pagination::Result compact = Pagination::Build(S("compact_pager"), Page, 10, Pagination::Options{}.Compact());
             if (compact.Changed) Page = compact.Page;
 
-            const StepperItem steps[3] = {
+            const Stepper::Item steps[3] = {
                 { .Label = SString_Literal(arena, S("Account")), .Description = SString_Literal(arena, S("Create login")) },
                 { .Label = SString_Literal(arena, S("Profile")), .Description = SString_Literal(arena, S("Add details")) },
                 { .Label = SString_Literal(arena, S("Finish")), .Description = SString_Literal(arena, S("Confirm")) },
             };
-            const StepperResult sr = Stepper(S("stepper"), steps, 3, ActiveStep,
-                StepperOptions{}.Interactive().AllowFutureNavigation(AllowFuture));
+            const Stepper::Result sr = Stepper::Build(S("stepper"), steps, 3, ActiveStep,
+                Stepper::Options{}.Interactive().AllowFutureNavigation(AllowFuture));
             if (sr.Clicked >= 0)
             {
                 LastStepClick = sr.Clicked;
                 ActiveStep = (u32)sr.Clicked;
             }
 
-            const StepperItem vSteps[2] = {
-                { .Label = SString_Literal(arena, S("Build")), .State = StepState::Completed },
-                { .Label = SString_Literal(arena, S("Deploy")), .State = StepState::Error },
+            const Stepper::Item vSteps[2] = {
+                { .Label = SString_Literal(arena, S("Build")), .State = Stepper::StepState::Completed },
+                { .Label = SString_Literal(arena, S("Deploy")), .State = Stepper::StepState::Error },
             };
-            Stepper(S("vstepper"), vSteps, 2, 1, StepperOptions{}.Column());
+            Stepper::Build(S("vstepper"), vSteps, 2, 1, Stepper::Options{}.Column());
 
             EndContainer();
         }
@@ -12164,33 +12164,33 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(8));
-            const UI::ButtonResult menuBtn = UI::Button(S("open_menu"), SString_Literal(frame, S("Menu")));
+            const UI::Button::Result menuBtn = UI::Button::Build(S("open_menu"), SString_Literal(frame, S("Menu")));
             if (menuBtn.Activated()) UI::DropdownMenu::Open(Menu);
-            UI::ComboBox::Trigger(S("combo"), Combo, { .ItemCount = 2, .LabelAt = LabelAt }, UI::ComboBox::TriggerOptions{}.Width(UI::SizePixels(180)));
+            UI::ComboBox::BuildTrigger(S("combo"), Combo, { .ItemCount = 2, .LabelAt = LabelAt }, UI::ComboBox::TriggerOptions{}.Width(UI::SizePixels(180)));
             UI::MultiSelect::Build(S("multi"), Multi, { .ItemCount = 2, .LabelAt = LabelAt }, UI::MultiSelect::Options{}.Width(UI::SizePixels(180)));
             UI::TreeSelect::Build(S("tree"), Tree, { .Nodes = Nodes, .NodeCount = 2, .LabelAt = LabelAt }, UI::TreeSelect::Options{}.Width(UI::SizePixels(180)));
-            if (UI::Button(S("open_palette"), SString_Literal(frame, S("Palette"))).Activated()) UI::CommandPalette::Open(Palette);
+            if (UI::Button::Build(S("open_palette"), SString_Literal(frame, S("Palette"))).Activated()) UI::CommandPalette::Open(Palette);
             UI::EndContainer();
 
             UI::DropdownMenu::Options menuOpts = {};
             if (AllowRing) menuOpts.SuppressKeyboardFocusRing(false);
             UI::DropdownMenu::Begin(S("menu"), Menu, UI::DropdownMenu::Params::FromResult(menuBtn), menuOpts);
-            UI::DropdownMenu::Item(S("m1"), Menu, SString_Literal(frame, S("One")));
+            UI::DropdownMenu::BuildItem(S("m1"), Menu, SString_Literal(frame, S("One")));
             UI::DropdownMenu::End(Menu);
 
             UI::ComboBox::Options comboOpts = {};
             if (AllowRing) comboOpts.SuppressKeyboardFocusRing(false);
             UI::ComboBox::Begin(S("combo_flyout"), Combo, comboOpts);
-            for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo); ++i) UI::ComboBox::Item(Combo, i, LabelAt(i, nullptr));
+            for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo); ++i) UI::ComboBox::BuildItem(Combo, i, LabelAt(i, nullptr));
             UI::ComboBox::End(Combo);
 
             UI::CommandPalette::Options paletteOpts = {};
             if (AllowRing) paletteOpts.SuppressKeyboardFocusRing(false);
             if (UI::ListView::State* list = UI::CommandPalette::Begin(S("palette"), Palette, { .Rows = { Rows, 2 } }, paletteOpts))
             {
-                for (i64 i = 0; i < UI::ListView::BuildRowCount(list); ++i)
+                for (i64 i = 0; i < UI::ListView::VisibleRowCount(list); ++i)
                 {
-                    const i64 row = UI::ListView::BuildRowIndex(list, i);
+                    const i64 row = UI::ListView::VisibleRowIndex(list, i);
                     UI::ListView::BeginRow(list, row);
                     UI::Text(S("label"), LabelAt(row, nullptr));
                     UI::ListView::EndRow(list);
@@ -12332,7 +12332,7 @@ namespace
                     .Gap(12)
                     .BackgroundColor(Color(200, 200, 200, 255)));
             {
-                sec = UI::Button(S("sec_btn"), SString_Literal(frame, S("Action")), UI::ButtonOptions{}.Secondary()).Box;
+                sec = UI::Button::Build(S("sec_btn"), SString_Literal(frame, S("Action")), UI::Button::Options{}.Secondary()).Box;
                 outlined = UI::TextInput::Build(S("outlined_input"), OutlinedInput, UI::TextInput::Options{}.Width(UI::SizePixels(180))).Box;
                 transparent = UI::TextInput::Build(S("transparent_input"), TransparentInput,
                     UI::TextInput::Options{}.Width(UI::SizePixels(180)).BackgroundColor(Color{}).Border(UI::Border(0)))
@@ -12414,10 +12414,10 @@ namespace
             UI::BeginContainer(S("root"),
                 UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Padding(UI::Padding(24)).Gap(16));
             {
-                UI::Button(S("primary"), SString_Literal(frame, S("Primary")), UI::ButtonOptions{}.Primary().Width(UI::SizePixels(120)));
-                UI::Button(S("danger"), SString_Literal(frame, S("Delete")), UI::ButtonOptions{}.Danger().Width(UI::SizePixels(120)));
-                UI::Button(S("ghost"), SString_Literal(frame, S("Ghost")), UI::ButtonOptions{}.Ghost().Width(UI::SizePixels(120)));
-                UI::Toggle(S("toggle_on"), true, SString_Literal(frame, S("On")));
+                UI::Button::Build(S("primary"), SString_Literal(frame, S("Primary")), UI::Button::Options{}.Primary().Width(UI::SizePixels(120)));
+                UI::Button::Build(S("danger"), SString_Literal(frame, S("Delete")), UI::Button::Options{}.Danger().Width(UI::SizePixels(120)));
+                UI::Button::Build(S("ghost"), SString_Literal(frame, S("Ghost")), UI::Button::Options{}.Ghost().Width(UI::SizePixels(120)));
+                UI::Toggle::Build(S("toggle_on"), true, SString_Literal(frame, S("On")));
             }
             UI::EndContainer();
         }

@@ -199,16 +199,16 @@ namespace UI::MultiSelect
         i64 removedChipIndex = -1;
         bool clearClicked = false;
 
-        ButtonOptions btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
+        Button::Options btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
         if (!options.Layout.Padding.Set && options._MaxVisibleChips > 0)
         {
             const ComponentMetrics metrics = GetComponentMetrics(size);
-            const u16 chipH = ChipHeight(ComponentSize::Small);
+            const u16 chipH = Chip::Height(ComponentSize::Small);
             const f32 inner = ComputeControlHeightNoBorder(size);
             const u16 padV = inner > (f32)chipH ? (u16)((inner - (f32)chipH) / 2.0f) : (u16)0;
             btnOpts.Layout.Padding = Padding(padV, metrics.Insets.Right, padV, metrics.Insets.Left);
         }
-        Element& triggerElement = BeginButton<Result>(id, btnOpts);
+        Element& triggerElement = Button::Begin<Result>(id, btnOpts);
         const u16 fontSize = PickerCore::FontSize(btnOpts);
 
         const i64 selectedCount = SelectionCount(state);
@@ -236,7 +236,7 @@ namespace UI::MultiSelect
                     .Overflow(Overflow::Hidden));
 
             const i64 showCount = selectedCount < (i64)options._MaxVisibleChips ? selectedCount : (i64)options._MaxVisibleChips;
-            ChipOptions chipOpts = ChipOptions{}
+            Chip::Options chipOpts = Chip::Options{}
                                        .Size(ComponentSize::Small)
                                        .Removable(!disabled)
                                        .Clickable(false)
@@ -253,15 +253,15 @@ namespace UI::MultiSelect
                 const i64 itemIdx = SelectedAt(state, s);
                 if (itemIdx < 0 || itemIdx >= params.ItemCount) continue;
                 const SString label = CopyFrameString(params.LabelAt(itemIdx, params.LabelContext));
-                const ChipResult chip = Chip(KeyedID(S("__chip"), (u64)itemIdx), label, chipOpts);
+                const Chip::Result chip = Chip::Build(KeyedID(S("__chip"), (u64)itemIdx), label, chipOpts);
                 if (chip.Removed && removedChipIndex < 0) removedChipIndex = itemIdx;
             }
             EndContainer();
 
             if (selectedCount > showCount)
             {
-                Badge(S("__more"), FormatCount(GetArena(), selectedCount - showCount, S("+"), nullptr),
-                    BadgeOptions{}.Neutral().Size(ComponentSize::Small).FlexShrink(0));
+                Badge::Build(S("__more"), FormatCount(GetArena(), selectedCount - showCount, S("+"), nullptr),
+                    Badge::Options{}.Neutral().Size(ComponentSize::Small).FlexShrink(0));
             }
         }
         else
@@ -272,7 +272,7 @@ namespace UI::MultiSelect
 
         if (options._Clearable && !disabled && selectedCount > 0) clearClicked = PickerCore::ClearButton(fontSize);
         if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
-        const ElementResult triggerResult = EndButton();
+        const ElementResult triggerResult = Button::End();
 
         Result result = {};
         result.SelectedCount = SelectionCount(state);
@@ -330,8 +330,8 @@ namespace UI::MultiSelect
                         .BorderColor(Chrome::DividerColor()));
 
                 const bool allSelected = SelectionCount(state) >= params.ItemCount;
-                if (Button(S("__select_all"), SString_Literal(GetArena(), S("Select all")),
-                        ButtonOptions{}.Ghost().Size(ComponentSize::Small).Disabled(allSelected))
+                if (Button::Build(S("__select_all"), SString_Literal(GetArena(), S("Select all")),
+                        Button::Options{}.Ghost().Size(ComponentSize::Small).Disabled(allSelected))
                         .Activated())
                 {
                     SelectAll(state, params.ItemCount);
@@ -339,8 +339,8 @@ namespace UI::MultiSelect
                     UI::RequestNextFrame(UI::FrameReason::Input);
                 }
 
-                if (Button(S("__clear_all"), SString_Literal(GetArena(), S("Clear")),
-                        ButtonOptions{}.Ghost().Size(ComponentSize::Small).Disabled(SelectionCount(state) == 0))
+                if (Button::Build(S("__clear_all"), SString_Literal(GetArena(), S("Clear")),
+                        Button::Options{}.Ghost().Size(ComponentSize::Small).Disabled(SelectionCount(state) == 0))
                         .Activated())
                 {
                     ClearSelection(state);

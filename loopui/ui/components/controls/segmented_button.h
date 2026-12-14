@@ -3,49 +3,49 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::SegmentedButton
 {
-    struct SegmentedButtonItem
+    struct Item
     {
         SString Label = {};
         Icons::Icon Icon = {};
         bool Disabled = false;
     };
 
-    struct SegmentedButtonOptions : OptionsBase<SegmentedButtonOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         Opt<Color> _ActiveBgColor = {};
         Opt<Color> _ActiveFontColor = {};
         Opt<Color> _InactiveFontColor = {};
 
-        SegmentedButtonOptions& ActiveBgColor(Color c)
+        Options& ActiveBgColor(Color c)
         {
             _ActiveBgColor = c;
             return *this;
         }
-        SegmentedButtonOptions& ActiveFontColor(Color c)
+        Options& ActiveFontColor(Color c)
         {
             _ActiveFontColor = c;
             return *this;
         }
-        SegmentedButtonOptions& InactiveFontColor(Color c)
+        Options& InactiveFontColor(Color c)
         {
             _InactiveFontColor = c;
             return *this;
         }
     };
 
-    struct SegmentedButtonItemResult : ElementResult
+    struct ItemResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("segmentedItem");
     };
 
-    struct SegmentedButtonResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("segmentedButton");
         struct Data
         {
-            SegmentedButtonItem* Items = nullptr;
+            Item* Items = nullptr;
             u32 Count = 0;
             i32 ActiveIndex = -1;
         };
@@ -53,9 +53,9 @@ namespace UI
         i32 ClickedIndex = -1;
     };
 
-    SegmentedButtonResult SegmentedButton(const SChar* id, SegmentedButtonItem* items, u32 count, i32 activeIndex,
-        const SegmentedButtonOptions& options = {});
+    Result Build(const SChar* id, Item* items, u32 count, i32 activeIndex,
+        const Options& options = {});
 
-    SegmentedButtonResult SegmentedButtonMulti(const SChar* id, SegmentedButtonItem* items, u32 count, const bool* selected,
-        const SegmentedButtonOptions& options = {});
+    Result BuildMulti(const SChar* id, Item* items, u32 count, const bool* selected,
+        const Options& options = {});
 }

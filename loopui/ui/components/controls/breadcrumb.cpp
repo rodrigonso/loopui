@@ -5,7 +5,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Breadcrumb
 {
     namespace
     {
@@ -32,7 +32,7 @@ namespace UI
         }
     }
 
-    Json::Value BreadcrumbResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 2);
         Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber(data.Count));
@@ -40,7 +40,7 @@ namespace UI
         return value;
     }
 
-    Json::Value BreadcrumbItemResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 4);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -50,7 +50,7 @@ namespace UI
         return value;
     }
 
-    BreadcrumbResult Breadcrumb(const SChar* id, const BreadcrumbItem* items, u32 count, const BreadcrumbOptions& options)
+    Result Build(const SChar* id, const Item* items, u32 count, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -67,9 +67,9 @@ namespace UI
         const u32 tailStart = collapse ? (1 + collapsedCount) : 0;
         const Icons::Icon separatorIcon = options._Separator ? options._Separator : Icons::Icon(Icons::Id::ChevronRight);
 
-        Element& element = BeginContainer<BreadcrumbResult>(id, root);
-        element.DataAs<BreadcrumbResult>().Count = count;
-        element.DataAs<BreadcrumbResult>().CollapsedCount = collapsedCount;
+        Element& element = BeginContainer<Result>(id, root);
+        element.DataAs<Result>().Count = count;
+        element.DataAs<Result>().CollapsedCount = collapsedCount;
 
         i32 clicked = -1;
         bool overflowClicked = false;
@@ -78,8 +78,8 @@ namespace UI
 
         auto emitItem = [&](const SChar* itemID, SString label, Icons::Icon icon, u32 index, bool current, bool renderLabel) -> bool
         {
-            Element& crumbElement = BeginContainer<BreadcrumbItemResult>(itemID, CrumbOptions(size, current));
-            auto& data = crumbElement.DataAs<BreadcrumbItemResult>();
+            Element& crumbElement = BeginContainer<ItemResult>(itemID, CrumbOptions(size, current));
+            auto& data = crumbElement.DataAs<ItemResult>();
             data.Label = CopyFrameString(label);
             data.Icon = icon;
             data.Index = index;
@@ -131,7 +131,7 @@ namespace UI
             }
         }
 
-        BreadcrumbResult result = MakeResult<BreadcrumbResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         result.Clicked = clicked;
         result.OverflowClicked = overflowClicked;
         return result;

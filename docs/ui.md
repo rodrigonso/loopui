@@ -6,9 +6,9 @@ frames, and how they are sized and laid out.
 ## Components
 
 Use `Build` for a namespaced component's default presentation, or `Begin` / `End` to
-supply children where supported. Some components offer only one form. Flat APIs such as
-`UI::BeginContainer` and `UI::BeginButton` name the component in the function itself.
-See the [composition contract](composition.md) for the target conventions as controls migrate.
+supply children where supported. Some components offer only one form. Controls and composites use namespaces
+(`UI::Button::Begin`); primitives stay flat (`UI::BeginContainer`). See the
+[composition contract](composition.md) for the scope conventions.
 
 ```cpp
 // One-shot: the common case.
@@ -90,7 +90,7 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 | Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
 | Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
-| Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `BeginButton`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
+| Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` accepts a single family, generic token (`system-ui`, `sans-serif`, `serif`, `monospace`, `emoji`), or comma-separated fallback chain (e.g. `"Inter, Segoe UI, sans-serif"`). Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
 | Size | `Size`, `Small`, `Large` | Components whose metrics follow the component size, or which pass it to what is built inside. |
@@ -111,15 +111,15 @@ UI::Icon(S("state"), UI::IconId::Checkmark, UI::IconOptions{}.FontColor(color));
 UI::EndContainer();
 ```
 
-A component with one text forwards its Text options to it, so `UI::ButtonOptions{}.Bold()` makes
+A component with one text forwards its Text options to it, so `UI::Button::Options{}.Bold()` makes
 the label bold. Those that also take `.Label(UI::TextOptions)` (buttons, checkboxes and toggles)
 apply it over their own, and it can size the label as well. A component with several texts takes
 no Text options of its own, which could only style them all alike, but takes `UI::TextOptions`
 for each text by name, over the component's own styling of it:
 
 ```cpp
-UI::Alert(S("saved"), title, message, UI::AlertOptions{}.Success().Message(UI::TextOptions{}.Italic()));
-UI::CardHeader(S("head"), name, path, UI::CardHeaderOptions{}.Subtitle(UI::TextOptions{}.FontFamily(mono)));
+UI::Alert::Build(S("saved"), title, message, UI::Alert::Options{}.Success().Message(UI::TextOptions{}.Italic()));
+UI::Card::BuildHeader(S("head"), name, path, UI::Card::HeaderOptions{}.Subtitle(UI::TextOptions{}.FontFamily(mono)));
 ```
 
 An alert takes `.Title` and `.Message`, an empty state `.Title` and `.Description`, and a card
@@ -156,6 +156,24 @@ With an End too few, the element named may not be the one whose End is missing: 
 for an outer element closes the innermost one open, so the name left over is the outer one's.
 The missing End is somewhere inside the element named. An End that returns early, from a branch
 taken only in some frames, is the usual cause.
+
+## Namespace migration
+
+Keep the same headers, arguments and element IDs. For previously flat controls and Tooltip,
+move the component name before `::` and use `Build`, `Begin` or `End`. Move related types
+into that namespace too: `UI::SegmentedButtonItem` becomes `UI::SegmentedButton::Item`.
+There are no compatibility aliases. These variants and helpers share their parent's namespace:
+
+| Former name (under `UI::`) | Replacement (under `UI::`) |
+|---|---|
+| `IconButton`, `IconButtonResult`, `ButtonAffix` | `Button::BuildIcon`, `Button::IconResult`, `Button::Affix` |
+| `IconButtonExtent`, `ResolveIconButtonPadding` | `Button::IconExtent`, `Button::ResolveIconPadding` |
+| `Banner`, `BadgeCount`, `HotKeyBadge` | `Alert::BuildBanner`, `Badge::BuildCount`, `Badge::BuildHotKey` |
+| `RangeSlider`, `SegmentedButtonMulti` | `Slider::BuildRange`, `SegmentedButton::BuildMulti` |
+| `CardHeader`, `ToolbarSpacer`, `ToolbarSeparator` | `Card::BuildHeader`, `Toolbar::Spacer`, `Toolbar::Separator` |
+| `StatusBarText`, `StatusBarItem` | `StatusBar::Text`, `StatusBar::BuildItem` |
+| `CheckState`, `StepState`, `RadioItemResult` | `Checkbox::CheckState`, `Stepper::StepState`, `RadioGroup::ItemResult` |
+| `AddAppBarControlArea`, `AddAppBarDragArea` | `AppBar::AddControlArea`, `AppBar::AddDragArea` |
 
 ## Element identity, state, and frame capture
 

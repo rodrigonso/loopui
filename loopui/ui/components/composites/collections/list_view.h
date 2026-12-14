@@ -43,8 +43,8 @@ namespace UI::ListView
 
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
-    i64 BuildRowCount(const State* state);
-    i64 BuildRowIndex(const State* state, i64 buildIndex);
+    i64 VisibleRowCount(const State* state);
+    i64 VisibleRowIndex(const State* state, i64 buildIndex);
     f32 ScrollPixels(const State* state);
 
     struct Params

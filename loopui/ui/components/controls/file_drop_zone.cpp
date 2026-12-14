@@ -6,7 +6,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::FileDropZone
 {
     namespace
     {
@@ -39,7 +39,7 @@ namespace UI
         {
             DefaultRenderBackground(element);
 
-            const auto& data = element->DataAs<FileDropZoneResult>();
+            const auto& data = element->DataAs<Result>();
             if (!data.Dashed || data.DashColor.A == 0) return;
 
             const Rect32 r = element->Geometry.BorderRect;
@@ -164,7 +164,7 @@ namespace UI
         }
     }
 
-    Json::Value FileDropZoneResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
@@ -178,7 +178,7 @@ namespace UI
         return value;
     }
 
-    FileDropZoneResult FileDropZone(const SChar* id, const FileDropZoneOptions& options)
+    Result Build(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool disabled = options.Behavior.Disabled.Or(false);
@@ -222,7 +222,7 @@ namespace UI
         ElementOptions root = MergeElementOptions(options, defaults);
         root.Behavior.DropKinds = disabled ? 0u : dropKinds;
 
-        Element& element = BeginContainer<FileDropZoneResult>(id, root);
+        Element& element = BeginContainer<Result>(id, root);
 
         const bool dragOver = !disabled && element.State.IsDropTarget != 0;
         const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
@@ -258,8 +258,8 @@ namespace UI
         bool browseClicked = false;
         if (hasBrowseButton)
         {
-            ButtonOptions btnOpts = ButtonOptions{}.Outline().Size(size).Disabled(disabled);
-            browseClicked = Button(S("__browse"), options._BrowseLabel, btnOpts).Activated();
+            Button::Options btnOpts = Button::Options{}.Outline().Size(size).Disabled(disabled);
+            browseClicked = Button::Build(S("__browse"), options._BrowseLabel, btnOpts).Activated();
         }
 
         const ElementResult containerResult = EndContainer();
@@ -295,7 +295,7 @@ namespace UI
             }
         }
 
-        auto& data = element.DataAs<FileDropZoneResult>();
+        auto& data = element.DataAs<Result>();
         data = {
             title,
             description,
@@ -309,7 +309,7 @@ namespace UI
             (u8)dragOver,
         };
 
-        FileDropZoneResult result = MakeResult<FileDropZoneResult>(containerResult);
+        Result result = MakeResult<Result>(containerResult);
         result.Payload = payload;
         result.Files = files;
         result.FileCount = fileCount;

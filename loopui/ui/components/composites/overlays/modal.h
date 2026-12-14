@@ -9,14 +9,14 @@ namespace UI::Modal
     struct Button
     {
         const SChar* _Label = nullptr;
-        ButtonVariant _Variant = ButtonVariant::Secondary;
+        UI::Button::Variant _Variant = UI::Button::Variant::Secondary;
 
         Button& Label(const SChar* l)
         {
             _Label = l;
             return *this;
         }
-        Button& Variant(ButtonVariant v)
+        Button& Variant(UI::Button::Variant v)
         {
             _Variant = v;
             return *this;

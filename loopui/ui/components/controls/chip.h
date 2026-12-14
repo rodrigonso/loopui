@@ -3,25 +3,25 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/icons/icons.h"
 
-namespace UI
+namespace UI::Chip
 {
-    struct ChipOptions : OptionsBase<ChipOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         Icons::Icon _Icon = {};
         u8 _Removable : 1 = false;
         u8 _Selectable : 1 = false;
 
-        ChipOptions& Icon(Icons::Icon i)
+        Options& Icon(Icons::Icon i)
         {
             _Icon = i;
             return *this;
         }
-        ChipOptions& Removable(bool v = true)
+        Options& Removable(bool v = true)
         {
             _Removable = v;
             return *this;
         }
-        ChipOptions& Selectable(bool selected)
+        Options& Selectable(bool selected)
         {
             _Selectable = true;
             Behavior.Selected = selected;
@@ -29,7 +29,7 @@ namespace UI
         }
     };
 
-    struct ChipResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("chip");
         struct Data
@@ -47,7 +47,7 @@ namespace UI
         u8 Selected : 1 = false;
     };
 
-    ChipResult Chip(const SChar* id, SString label, const ChipOptions& options = {});
+    Result Build(const SChar* id, SString label, const Options& options = {});
 
-    u16 ChipHeight(Opt<ComponentSize> size = {});
+    u16 Height(Opt<ComponentSize> size = {});
 }

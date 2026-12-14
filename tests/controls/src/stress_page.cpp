@@ -51,9 +51,9 @@ namespace Controls
 
         void Choice(const SChar* prefix, u32 value, u32* current)
         {
-            UI::ButtonOptions options = UI::ButtonOptions{}.Small();
+            UI::Button::Options options = UI::Button::Options{}.Small();
             if (value == *current) options.Primary();
-            if (UI::Button(UI::KeyedID(prefix, value), FormatCount(S("%u"), value), options).Activated()) *current = value;
+            if (UI::Button::Build(UI::KeyedID(prefix, value), FormatCount(S("%u"), value), options).Activated()) *current = value;
         }
 
         void Toolbar()
@@ -124,11 +124,11 @@ namespace Controls
                 {
                     UI::Icon(S("icon"), UI::IconId::Mail);
                     UI::Text(S("title"), FormatCount(S("Card %u"), index), UI::TextOptions{}.Bold());
-                    UI::Badge(S("state"), Label(index % 3 ? S("Open") : S("Closed")), index % 3 ? UI::BadgeOptions{}.Accent() : UI::BadgeOptions{});
+                    UI::Badge::Build(S("state"), Label(index % 3 ? S("Open") : S("Closed")), index % 3 ? UI::Badge::Options{}.Accent() : UI::Badge::Options{});
                     UI::BeginContainer(S("spacer"), UI::ElementOptions{}.Width(UI::SizeFill()));
                     UI::EndContainer();
-                    UI::Button(S("open"), Label(S("Open")), UI::ButtonOptions{}.Small());
-                    UI::Button(S("share"), Label(S("Share")), UI::ButtonOptions{}.Small().Ghost());
+                    UI::Button::Build(S("open"), Label(S("Open")), UI::Button::Options{}.Small());
+                    UI::Button::Build(S("share"), Label(S("Share")), UI::Button::Options{}.Small().Ghost());
                 }
                 UI::EndContainer();
 
@@ -140,7 +140,7 @@ namespace Controls
                 UI::BeginContainer(S("tags"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap().Gap(UI::Sp(UI::Theme::Spacing::XS)));
                 {
                     const SChar* tags[] = { S("design"), S("layout"), S("measure"), S("arrange"), S("render") };
-                    for (u32 t = 0; t < 5; t++) UI::Badge(UI::KeyedID(S("tag"), t), Label(tags[t]));
+                    for (u32 t = 0; t < 5; t++) UI::Badge::Build(UI::KeyedID(S("tag"), t), Label(tags[t]));
                 }
                 UI::EndContainer();
             }
@@ -163,7 +163,7 @@ namespace Controls
                 case 2: UI::Text(id, text); break;
                 case 3: UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizePixels(4)).Height(UI::SizePixels(4))); UI::EndContainer(); break;
                 case 4: UI::Icon(id, UI::IconId::Folder); break;
-                case 5: UI::Button(id, text); break;
+                case 5: UI::Button::Build(id, text); break;
                 }
             }
             UI::EndContainer();
@@ -179,9 +179,9 @@ namespace Controls
                 list.Rows = { g->ListRows, (i64)g->Rows };
                 list.RowsRevision = 1;
                 UI::ListView::Begin(S("list"), g->List, list, UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-                for (i64 i = 0; i < UI::ListView::BuildRowCount(g->List); i++)
+                for (i64 i = 0; i < UI::ListView::VisibleRowCount(g->List); i++)
                 {
-                    const i64 row = UI::ListView::BuildRowIndex(g->List, i);
+                    const i64 row = UI::ListView::VisibleRowIndex(g->List, i);
                     UI::ListView::BeginRow(g->List, row);
                     UI::Text(S("label"), FormatCount(S("Item %u"), (u32)row));
                     UI::ListView::EndRow(g->List);

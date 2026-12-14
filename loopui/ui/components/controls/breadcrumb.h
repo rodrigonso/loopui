@@ -3,32 +3,32 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/icons/icons.h"
 
-namespace UI
+namespace UI::Breadcrumb
 {
-    struct BreadcrumbItem
+    struct Item
     {
         SString Label = {};
         Icons::Icon Icon = {};
     };
 
-    struct BreadcrumbOptions : OptionsBase<BreadcrumbOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         Icons::Icon _Separator = {};
         u32 _MaxItems = 0;
 
-        BreadcrumbOptions& Separator(Icons::Icon icon)
+        Options& Separator(Icons::Icon icon)
         {
             _Separator = icon;
             return *this;
         }
-        BreadcrumbOptions& MaxItems(u32 maxVisible)
+        Options& MaxItems(u32 maxVisible)
         {
             _MaxItems = maxVisible;
             return *this;
         }
     };
 
-    struct BreadcrumbResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("breadcrumb");
         struct Data
@@ -42,7 +42,7 @@ namespace UI
         bool OverflowClicked = false;
     };
 
-    struct BreadcrumbItemResult : ElementResult
+    struct ItemResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("breadcrumbItem");
         struct Data
@@ -55,5 +55,5 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    BreadcrumbResult Breadcrumb(const SChar* id, const BreadcrumbItem* items, u32 count, const BreadcrumbOptions& options = {});
+    Result Build(const SChar* id, const Item* items, u32 count, const Options& options = {});
 }

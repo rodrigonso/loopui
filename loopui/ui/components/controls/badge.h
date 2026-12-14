@@ -3,9 +3,9 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::Badge
 {
-    enum class BadgeVariant : u8
+    enum class Variant : u8
     {
         Neutral = 0,
         Accent,
@@ -15,87 +15,87 @@ namespace UI
         Info,
     };
 
-    struct BadgeOptions : OptionsBase<BadgeOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
-        BadgeVariant _Variant = BadgeVariant::Neutral;
+        Badge::Variant _Variant = Badge::Variant::Neutral;
         Icons::Icon _LeadingIcon = {};
         Icons::Icon _TrailingIcon = {};
         u8 _Dot : 1 = false;
 
-        BadgeOptions& Variant(BadgeVariant v)
+        Options& Variant(Badge::Variant v)
         {
             _Variant = v;
             return *this;
         }
-        BadgeOptions& Neutral()
+        Options& Neutral()
         {
-            _Variant = BadgeVariant::Neutral;
+            _Variant = Badge::Variant::Neutral;
             return *this;
         }
-        BadgeOptions& Accent()
+        Options& Accent()
         {
-            _Variant = BadgeVariant::Accent;
+            _Variant = Badge::Variant::Accent;
             return *this;
         }
-        BadgeOptions& Danger()
+        Options& Danger()
         {
-            _Variant = BadgeVariant::Danger;
+            _Variant = Badge::Variant::Danger;
             return *this;
         }
-        BadgeOptions& Success()
+        Options& Success()
         {
-            _Variant = BadgeVariant::Success;
+            _Variant = Badge::Variant::Success;
             return *this;
         }
-        BadgeOptions& Warning()
+        Options& Warning()
         {
-            _Variant = BadgeVariant::Warning;
+            _Variant = Badge::Variant::Warning;
             return *this;
         }
-        BadgeOptions& Info()
+        Options& Info()
         {
-            _Variant = BadgeVariant::Info;
+            _Variant = Badge::Variant::Info;
             return *this;
         }
-        BadgeOptions& Dot(bool v = true)
+        Options& Dot(bool v = true)
         {
             _Dot = v;
             return *this;
         }
-        BadgeOptions& LeadingIcon(Icons::Icon i)
+        Options& LeadingIcon(Icons::Icon i)
         {
             _LeadingIcon = i;
             return *this;
         }
-        BadgeOptions& TrailingIcon(Icons::Icon i)
+        Options& TrailingIcon(Icons::Icon i)
         {
             _TrailingIcon = i;
             return *this;
         }
     };
 
-    struct BadgeResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("badge");
         struct Data
         {
             SString Label = {};
-            BadgeVariant Variant = BadgeVariant::Neutral;
+            Badge::Variant Variant = Badge::Variant::Neutral;
             bool Dot = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct HotKeyBadgeResult : BadgeResult
+    struct HotKeyResult : Result
     {
         static constexpr const SChar* TypeName = LOOPUI_S("hotKeyBadge");
     };
 
-    BadgeResult Badge(const SChar* id, SString label, const BadgeOptions& options = {});
+    Result Build(const SChar* id, SString label, const Options& options = {});
 
-    BadgeResult BadgeCount(const SChar* id, u32 count, u32 maxCount = 99, const BadgeOptions& options = {});
+    Result BuildCount(const SChar* id, u32 count, u32 maxCount = 99, const Options& options = {});
 
-    HotKeyBadgeResult HotKeyBadge(const SChar* id, ::Input::KeyChord hotkey, const BadgeOptions& options = {});
+    HotKeyResult BuildHotKey(const SChar* id, ::Input::KeyChord hotkey, const Options& options = {});
 
-    HotKeyBadgeResult HotKeyBadge(const SChar* id, u16 modifiers, const SChar* keyLabel, const BadgeOptions& options = {});
+    HotKeyResult BuildHotKey(const SChar* id, u16 modifiers, const SChar* keyLabel, const Options& options = {});
 }

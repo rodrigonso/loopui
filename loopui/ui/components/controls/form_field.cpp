@@ -5,7 +5,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::FormField
 {
     namespace
     {
@@ -68,7 +68,7 @@ namespace UI
         }
     }
 
-    Json::Value FormFieldResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -79,9 +79,9 @@ namespace UI
         return value;
     }
 
-    Element& BeginFormField(const SChar* id, const FormFieldOptions& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
-        S_FAIL_IF(g_depth >= c_maxDepth, S("UI::BeginFormField: maximum nesting depth exceeded"));
+        S_FAIL_IF(g_depth >= c_maxDepth, S("UI::FormField::Begin: maximum nesting depth exceeded"));
 
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool horizontal = options._Horizontal != 0;
@@ -97,8 +97,8 @@ namespace UI
         defaults.Layout.AlignItems = AlignItems::Start;
 
         ElementOptions root = MergeElementOptions(options, defaults);
-        Element& element = BeginContainer<FormFieldResult>(id, root);
-        element.DataAs<FormFieldResult>() = { label, effectiveMessage, options._Status, options._Required != 0, horizontal };
+        Element& element = BeginContainer<Result>(id, root);
+        element.DataAs<Result>() = { label, effectiveMessage, options._Status, options._Required != 0, horizontal };
 
         if (!SString_IsEmpty(label))
         {
@@ -144,15 +144,15 @@ namespace UI
         return element;
     }
 
-    FormFieldResult EndFormField()
+    Result End()
     {
-        S_FAIL_IF(g_depth == 0, S("UI::EndFormField: no matching BeginFormField"));
+        S_FAIL_IF(g_depth == 0, S("UI::FormField::End: no matching BeginFormField"));
         const ActiveField field = g_stack[--g_depth];
 
         EndContainer(); // __control
         EmitMessageRow(field);
         if (field.Horizontal) EndContainer(); // __body
 
-        return MakeResult<FormFieldResult>(EndContainer());
+        return MakeResult<Result>(EndContainer());
     }
 }

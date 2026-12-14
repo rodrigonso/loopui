@@ -406,9 +406,9 @@ namespace UI::ListView
 
     i64 LastVisibleRow(const State* state) { return state ? ListCore::LastVisibleRow(state->Core) : 0; }
 
-    i64 BuildRowCount(const State* state) { return state ? ListCore::BuildRowCount(state->Core) : 0; }
+    i64 VisibleRowCount(const State* state) { return state ? ListCore::VisibleRowCount(state->Core) : 0; }
 
-    i64 BuildRowIndex(const State* state, i64 buildIndex) { return state ? ListCore::BuildRowIndex(state->Core, buildIndex) : -1; }
+    i64 VisibleRowIndex(const State* state, i64 buildIndex) { return state ? ListCore::VisibleRowIndex(state->Core, buildIndex) : -1; }
 
     f32 ScrollPixels(const State* state) { return state ? ListCore::ScrollPixels(state->Core, FlexDirection::Column) : 0.0f; }
 

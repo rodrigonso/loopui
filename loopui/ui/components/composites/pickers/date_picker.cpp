@@ -113,9 +113,9 @@ namespace UI::DatePicker
             bool changed = false;
             bool committed = false;
 
-            const ButtonOptions buttonOptions =
+            const Button::Options buttonOptions =
                 PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(defaultWidthEm)), options._Status);
-            Element& trigger = BeginButton<TResult>(id, buttonOptions);
+            Element& trigger = Button::Begin<TResult>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
                 if (hasValue)
@@ -128,7 +128,7 @@ namespace UI::DatePicker
                 }
                 PickerCore::TrailingIcon(IconId::Calendar, fontSize);
             }
-            const ElementResult triggerResult = EndButton();
+            const ElementResult triggerResult = Button::End();
 
             const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
             if (toggle == PickerCore::Toggle::Opened)

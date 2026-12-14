@@ -2,34 +2,34 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/ui/ui.h"
 
-namespace UI
+namespace UI::AppBar
 {
-    struct AppBarOptions : OptionsBase<AppBarOptions, OptionCap::Box | OptionCap::Surface | OptionCap::Arrange | OptionCap::Interaction | OptionCap::Size>
+    struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Surface | OptionCap::Arrange | OptionCap::Interaction | OptionCap::Size>
     {
-        AppBarOptions() = default;
-        AppBarOptions(const ElementOptionsData& options) : OptionsBase(options) {}
+        Options() = default;
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
 
         ElementOptions Content = {};
         TextOptions Title = {};
 
-        AppBarOptions& ContentPadding(UI::Padding p)
+        Options& ContentPadding(UI::Padding p)
         {
             Content.Layout.Padding = p;
             return *this;
         }
-        AppBarOptions& TitleColor(Color c)
+        Options& TitleColor(Color c)
         {
             Title.Text.FontColor = c;
             return *this;
         }
-        AppBarOptions& TitleSize(u16 s)
+        Options& TitleSize(u16 s)
         {
             Title.Text.FontSize = s;
             return *this;
         }
     };
 
-    struct AppBarResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("appBar");
         struct Data
@@ -45,16 +45,16 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    u16 AppBarHeight();
+    u16 Height();
 
-    AppBarResult AppBar(const SChar* id, SString title = {}, const AppBarOptions& options = {});
-    Element& BeginAppBar(const SChar* id, const AppBarOptions& options = {});
-    AppBarResult EndAppBar();
-    void AppBarPlatformControls();
+    Result Build(const SChar* id, SString title = {}, const Options& options = {});
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
+    void PlatformControls();
 
-    void AppBarDragArea(ElementID id, bool replaceDefault = false);
+    void DragArea(ElementID id, bool replaceDefault = false);
 
-    void AddAppBarControlArea(Rect32 area);
+    void AddControlArea(Rect32 area);
 
-    void AddAppBarDragArea(Rect32 area);
+    void AddDragArea(Rect32 area);
 }

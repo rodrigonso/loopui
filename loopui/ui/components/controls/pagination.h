@@ -2,38 +2,38 @@
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::Pagination
 {
-    struct PaginationOptions : OptionsBase<PaginationOptions, OptionCap::TextControl>
+    struct Options : OptionsBase<Options, OptionCap::TextControl>
     {
         u32 _SiblingCount = 1;
         u32 _BoundaryCount = 1;
         u8 _ShowEdges : 1 = false;
         u8 _Compact : 1 = false;
 
-        PaginationOptions& SiblingCount(u32 count)
+        Options& SiblingCount(u32 count)
         {
             _SiblingCount = count;
             return *this;
         }
-        PaginationOptions& BoundaryCount(u32 count)
+        Options& BoundaryCount(u32 count)
         {
             _BoundaryCount = count;
             return *this;
         }
-        PaginationOptions& ShowEdges(bool v = true)
+        Options& ShowEdges(bool v = true)
         {
             _ShowEdges = v;
             return *this;
         }
-        PaginationOptions& Compact(bool v = true)
+        Options& Compact(bool v = true)
         {
             _Compact = v;
             return *this;
         }
     };
 
-    struct PaginationResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("pagination");
         struct Data
@@ -48,5 +48,5 @@ namespace UI
         u8 Changed : 1 = false;
     };
 
-    PaginationResult Pagination(const SChar* id, u32 currentPage, u32 pageCount, const PaginationOptions& options = {});
+    Result Build(const SChar* id, u32 currentPage, u32 pageCount, const Options& options = {});
 }

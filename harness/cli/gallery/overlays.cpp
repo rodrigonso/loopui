@@ -153,9 +153,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("mod_btns"), UI::ElementOptions{}.Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
                 {
-                    if (UI::Button(S("btn_open_modal"), Label(S("Open Form Modal")), UI::ButtonOptions{}.Primary()).Activated())
+                    if (UI::Button::Build(S("btn_open_modal"), Label(S("Open Form Modal")), UI::Button::Options{}.Primary()).Activated())
                         UI::Modal::Open(g->InfoModal);
-                    if (UI::Button(S("btn_open_confirm"), Label(S("Destructive Confirm")), UI::ButtonOptions{}.Danger()).Activated())
+                    if (UI::Button::Build(S("btn_open_confirm"), Label(S("Destructive Confirm")), UI::Button::Options{}.Danger()).Activated())
                         UI::Modal::Open(g->ConfirmModal);
                 }
                 UI::EndContainer();
@@ -170,7 +170,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("sh_stage"));
             {
-                if (UI::Button(S("btn_open_sheet"), Label(S("Open Slide-in Sheet")), UI::ButtonOptions{}.Primary()).Activated())
+                if (UI::Button::Build(S("btn_open_sheet"), Label(S("Open Slide-in Sheet")), UI::Button::Options{}.Primary()).Activated())
                     UI::Sheet::Open(g->SheetState);
             }
             EndStage();
@@ -191,20 +191,20 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("pt_stage"));
             {
-                const UI::ButtonResult popBtn = UI::Button(S("btn_pop_trigger"), Label(S("Open Anchored Popover")), UI::ButtonOptions{}.Primary());
+                const UI::Button::Result popBtn = UI::Button::Build(S("btn_pop_trigger"), Label(S("Open Anchored Popover")), UI::Button::Options{}.Primary());
                 g->PopAnchor = UI::DropdownMenu::Params::FromResult(popBtn).AnchorRect;
                 if (popBtn.Activated()) UI::Popover::Toggle(g->PopState);
 
                 UI::BeginContainer(S("tip_row"), UI::ElementOptions{}.Row().Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(12), 0, 0, 0)));
                 {
-                    const UI::ButtonResult t1 = UI::Button(S("tip_top"), Label(S("Top")), UI::ButtonOptions{}.Outline().Small());
-                    UI::Tooltip(S("tt_top"), t1, Label(S("Tooltip above")), UI::TooltipOptions{}.Top());
-                    const UI::ButtonResult t2 = UI::Button(S("tip_bot"), Label(S("Bottom")), UI::ButtonOptions{}.Outline().Small());
-                    UI::Tooltip(S("tt_bot"), t2, Label(S("Tooltip below")), UI::TooltipOptions{}.Bottom());
-                    const UI::ButtonResult t3 = UI::Button(S("tip_left"), Label(S("Left")), UI::ButtonOptions{}.Outline().Small());
-                    UI::Tooltip(S("tt_left"), t3, Label(S("Tooltip left")), UI::TooltipOptions{}.Left());
-                    const UI::ButtonResult t4 = UI::Button(S("tip_right"), Label(S("Right")), UI::ButtonOptions{}.Outline().Small());
-                    UI::Tooltip(S("tt_right"), t4, Label(S("Tooltip right")), UI::TooltipOptions{}.Right());
+                    const UI::Button::Result t1 = UI::Button::Build(S("tip_top"), Label(S("Top")), UI::Button::Options{}.Outline().Small());
+                    UI::Tooltip::Build(S("tt_top"), t1, Label(S("Tooltip above")), UI::Tooltip::Options{}.Top());
+                    const UI::Button::Result t2 = UI::Button::Build(S("tip_bot"), Label(S("Bottom")), UI::Button::Options{}.Outline().Small());
+                    UI::Tooltip::Build(S("tt_bot"), t2, Label(S("Tooltip below")), UI::Tooltip::Options{}.Bottom());
+                    const UI::Button::Result t3 = UI::Button::Build(S("tip_left"), Label(S("Left")), UI::Button::Options{}.Outline().Small());
+                    UI::Tooltip::Build(S("tt_left"), t3, Label(S("Tooltip left")), UI::Tooltip::Options{}.Left());
+                    const UI::Button::Result t4 = UI::Button::Build(S("tip_right"), Label(S("Right")), UI::Button::Options{}.Outline().Small());
+                    UI::Tooltip::Build(S("tt_right"), t4, Label(S("Tooltip right")), UI::Tooltip::Options{}.Right());
                 }
                 UI::EndContainer();
             }
@@ -223,10 +223,10 @@ namespace Harness::Cli::GalleryApp
                 {
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
-                        if (UI::DropdownMenu::Item(S("mi_new"), m, Label(S("New Workspace"))).Activated()) g->LastMenuCmd = S("File -> New Workspace");
-                        if (UI::DropdownMenu::Item(S("mi_open"), m, Label(S("Open Project..."))).Activated()) g->LastMenuCmd = S("File -> Open Project");
+                        if (UI::DropdownMenu::BuildItem(S("mi_new"), m, Label(S("New Workspace"))).Activated()) g->LastMenuCmd = S("File -> New Workspace");
+                        if (UI::DropdownMenu::BuildItem(S("mi_open"), m, Label(S("Open Project..."))).Activated()) g->LastMenuCmd = S("File -> Open Project");
                         UI::DropdownMenu::Separator(m);
-                        if (UI::DropdownMenu::Item(S("mi_exp"), m, Label(S("Export Snapshot"))).Activated()) g->LastMenuCmd = S("File -> Export Snapshot");
+                        if (UI::DropdownMenu::BuildItem(S("mi_exp"), m, Label(S("Export Snapshot"))).Activated()) g->LastMenuCmd = S("File -> Export Snapshot");
                     }
                     UI::MenuBar::EndMenu(g->MenuBarState);
                 }
@@ -234,8 +234,8 @@ namespace Harness::Cli::GalleryApp
                 {
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
-                        if (UI::DropdownMenu::Item(S("mi_undo"), m, Label(S("Undo"))).Activated()) g->LastMenuCmd = S("Edit -> Undo");
-                        if (UI::DropdownMenu::Item(S("mi_redo"), m, Label(S("Redo"))).Activated()) g->LastMenuCmd = S("Edit -> Redo");
+                        if (UI::DropdownMenu::BuildItem(S("mi_undo"), m, Label(S("Undo"))).Activated()) g->LastMenuCmd = S("Edit -> Undo");
+                        if (UI::DropdownMenu::BuildItem(S("mi_redo"), m, Label(S("Redo"))).Activated()) g->LastMenuCmd = S("Edit -> Redo");
                     }
                     UI::MenuBar::EndMenu(g->MenuBarState);
                 }
@@ -243,7 +243,7 @@ namespace Harness::Cli::GalleryApp
 
                 UI::BeginContainer(S("mn_mid"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::M)).Padding(UI::Padding(UI::Sp(16), 0)));
                 {
-                    const UI::ButtonResult db = UI::Button(S("btn_drop"), Label(S("Actions Menu")), UI::ButtonOptions{}.Outline());
+                    const UI::Button::Result db = UI::Button::Build(S("btn_drop"), Label(S("Actions Menu")), UI::Button::Options{}.Outline());
                     g->DropAnchor = UI::DropdownMenu::Params::FromResult(db).AnchorRect;
                     if (db.Activated())
                     {
@@ -251,9 +251,9 @@ namespace Harness::Cli::GalleryApp
                         else UI::DropdownMenu::Open(g->DropState);
                     }
 
-                    UI::BeginCard(S("ctx_zone"), UI::CardOptions{}.Clickable().Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))));
+                    UI::Card::Begin(S("ctx_zone"), UI::Card::Options{}.Clickable().Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))));
                     UI::Text(S("ctx_hint"), Label(S("Right-click anywhere in this surface for Context Menu")), SecondaryText());
-                    const UI::CardResult area = UI::EndCard();
+                    const UI::Card::Result area = UI::Card::End();
                     if (area.MouseClicked(::Input::PointerButton::Right)) UI::DropdownMenu::OpenAtMouse(g->CtxState);
                 }
                 UI::EndContainer();
@@ -272,13 +272,13 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("tst_row"), WrapRowOptions().JustifyContent(UI::JustifyContent::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
                 {
-                    if (UI::Button(S("tst_info"), Label(S("Info Toast")), UI::ButtonOptions{}.Outline()).Activated())
+                    if (UI::Button::Build(S("tst_info"), Label(S("Info Toast")), UI::Button::Options{}.Outline()).Activated())
                         UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Sync complete")), .Message = Label(S("All workspace preferences are up to date.")), .Kind = UI::Toast::Kind::Info });
-                    if (UI::Button(S("tst_ok"), Label(S("Success Toast")), UI::ButtonOptions{}.Primary()).Activated())
+                    if (UI::Button::Build(S("tst_ok"), Label(S("Success Toast")), UI::Button::Options{}.Primary()).Activated())
                         UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Build passed")), .Message = Label(S("0 errors, 0 warnings in Release mode.")), .Kind = UI::Toast::Kind::Success });
-                    if (UI::Button(S("tst_wrn"), Label(S("Warning Toast")), UI::ButtonOptions{}.Secondary()).Activated())
+                    if (UI::Button::Build(S("tst_wrn"), Label(S("Warning Toast")), UI::Button::Options{}.Secondary()).Activated())
                         UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Cache cold")), .Message = Label(S("Rebuilding shader cache on first launch.")), .Kind = UI::Toast::Kind::Warning });
-                    if (UI::Button(S("tst_err"), Label(S("Danger Toast")), UI::ButtonOptions{}.Danger()).Activated())
+                    if (UI::Button::Build(S("tst_err"), Label(S("Danger Toast")), UI::Button::Options{}.Danger()).Activated())
                         UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Deploy failed")), .Message = Label(S("Signing certificate has expired.")), .Kind = UI::Toast::Kind::Danger });
                 }
                 UI::EndContainer();
@@ -315,16 +315,16 @@ namespace Harness::Cli::GalleryApp
                 p.Rows = { .Rows = rows, .Count = (i64)mCount, .UniformRowHeight = rowH };
                 UI::ListView::Begin(S("stage_listview"), g->List, p,
                     UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(230))));
-                for (i64 b = 0; b < UI::ListView::BuildRowCount(g->List); b++)
+                for (i64 b = 0; b < UI::ListView::VisibleRowCount(g->List); b++)
                 {
-                    const i64 r = UI::ListView::BuildRowIndex(g->List, b);
+                    const i64 r = UI::ListView::VisibleRowIndex(g->List, b);
                     const ListItem& item = g->ListItems[matched[r]];
                     UI::ListView::BeginRow(g->List, r);
                     UI::BeginContainer(S("col"), UI::ElementOptions{}.Width(UI::SizeFill()).Column());
                     UI::Text(S("t"), Label(item.Title), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
                     UI::Text(S("s"), Label(item.Subtitle), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Small)));
                     UI::EndContainer();
-                    UI::Badge(S("b"), Label(item.Tag));
+                    UI::Badge::Build(S("b"), Label(item.Tag));
                     UI::ListView::EndRow(g->List);
                 }
                 UI::ListView::End(g->List);
@@ -405,7 +405,7 @@ namespace Harness::Cli::GalleryApp
                     UI::TableView::BeginRow(g->Table, tr.Key);
                     UI::TableView::BeginCell(g->Table); UI::Text(S("c0"), Label(tr.Name)); UI::TableView::EndCell(g->Table);
                     UI::TableView::BeginCell(g->Table); UI::Text(S("c1"), Label(tr.Target), SecondaryText()); UI::TableView::EndCell(g->Table);
-                    UI::TableView::BeginCell(g->Table); UI::Badge(S("c2"), Label(tr.Status), UI::BadgeOptions{}.Success()); UI::TableView::EndCell(g->Table);
+                    UI::TableView::BeginCell(g->Table); UI::Badge::Build(S("c2"), Label(tr.Status), UI::Badge::Options{}.Success()); UI::TableView::EndCell(g->Table);
                     UI::TableView::BeginCell(g->Table); UI::Text(S("c3"), FormatU32(S("%u ms"), tr.Ms), MutedText()); UI::TableView::EndCell(g->Table);
                     UI::TableView::EndRow(g->Table);
                 }
@@ -441,13 +441,13 @@ namespace Harness::Cli::GalleryApp
             if (UI::Modal::Begin(S("gal_info_modal"), g->InfoModal,
                     UI::Modal::Options{}.Title(S("Tag Release")).MaxWidth(UI::SizePixels(UI::Sp(420)))))
             {
-                UI::BeginFormField(S("m_ff"), UI::FormFieldOptions{}.Label(Label(S("Release tag"))).Width(UI::SizeFill()));
+                UI::FormField::Begin(S("m_ff"), UI::FormField::Options{}.Label(Label(S("Release tag"))).Width(UI::SizeFill()));
                 UI::TextInput::Build(S("m_in"), g->ModalInput, UI::TextInput::Options{}.Width(UI::SizeFill()));
-                UI::EndFormField();
+                UI::FormField::End();
 
                 UI::Modal::BeginFooter(g->InfoModal);
-                if (UI::Button(S("m_cancel"), Label(S("Cancel")), UI::ButtonOptions{}.Ghost()).Activated()) UI::Modal::Close(g->InfoModal);
-                if (UI::Button(S("m_ok"), Label(S("Publish")), UI::ButtonOptions{}.Primary()).Activated())
+                if (UI::Button::Build(S("m_cancel"), Label(S("Cancel")), UI::Button::Options{}.Ghost()).Activated()) UI::Modal::Close(g->InfoModal);
+                if (UI::Button::Build(S("m_ok"), Label(S("Publish")), UI::Button::Options{}.Primary()).Activated())
                 {
                     UI::Modal::Close(g->InfoModal);
                     UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Release tagged")), .Kind = UI::Toast::Kind::Success });
@@ -459,7 +459,7 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::Modal::Button buttons[] = {
                     UI::Modal::Button{}.Label(S("Keep")),
-                    UI::Modal::Button{}.Label(S("Delete")).Variant(UI::ButtonVariant::Danger),
+                    UI::Modal::Button{}.Label(S("Delete")).Variant(UI::Button::Variant::Danger),
                 };
                 const UI::Modal::Result r = UI::Modal::Build(S("gal_confirm_modal"), g->ConfirmModal,
                     UI::Modal::Options{}
@@ -478,7 +478,7 @@ namespace Harness::Cli::GalleryApp
                 UI::Text(S("sh_desc"), Label(S("Sheets slide cleanly from any screen edge without leaving the current page.")), SecondaryText());
                 UI::Divider(S("sh_div"));
                 UI::Sheet::BeginFooter(g->SheetState);
-                if (UI::Button(S("sh_close"), Label(S("Done")), UI::ButtonOptions{}.Primary()).Activated()) UI::Sheet::Close(g->SheetState);
+                if (UI::Button::Build(S("sh_close"), Label(S("Done")), UI::Button::Options{}.Primary()).Activated()) UI::Sheet::Close(g->SheetState);
                 UI::Sheet::EndFooter(g->SheetState);
                 UI::Sheet::End(g->SheetState);
             }
@@ -486,18 +486,18 @@ namespace Harness::Cli::GalleryApp
             if (UI::Popover::Begin(S("gal_popover"), g->PopState, g->PopAnchor, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(240)))))
             {
                 UI::Text(S("pp_t"), Label(S("Quick Settings")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
-                if (UI::Toggle(S("pp_nt"), g->PopNotify, Label(S("Desktop alerts"))).Toggled) g->PopNotify = !g->PopNotify;
-                if (UI::Button(S("pp_ok"), Label(S("Close")), UI::ButtonOptions{}.Small().Outline()).Activated()) UI::Popover::Close(g->PopState);
+                if (UI::Toggle::Build(S("pp_nt"), g->PopNotify, Label(S("Desktop alerts"))).Toggled) g->PopNotify = !g->PopNotify;
+                if (UI::Button::Build(S("pp_ok"), Label(S("Close")), UI::Button::Options{}.Small().Outline()).Activated()) UI::Popover::Close(g->PopState);
             }
             UI::Popover::End(g->PopState);
 
             UI::DropdownMenu::Begin(S("gal_drop"), g->DropState, { .AnchorRect = g->DropAnchor });
             if (UI::DropdownMenu::AcceptsContent(g->DropState))
             {
-                if (UI::DropdownMenu::Item(S("dm_1"), g->DropState, Label(S("Rename"))).Activated()) g->LastMenuCmd = S("Dropdown -> Rename");
-                if (UI::DropdownMenu::Item(S("dm_2"), g->DropState, Label(S("Duplicate"))).Activated()) g->LastMenuCmd = S("Dropdown -> Duplicate");
+                if (UI::DropdownMenu::BuildItem(S("dm_1"), g->DropState, Label(S("Rename"))).Activated()) g->LastMenuCmd = S("Dropdown -> Rename");
+                if (UI::DropdownMenu::BuildItem(S("dm_2"), g->DropState, Label(S("Duplicate"))).Activated()) g->LastMenuCmd = S("Dropdown -> Duplicate");
                 UI::DropdownMenu::Separator(g->DropState);
-                if (UI::DropdownMenu::Item(S("dm_3"), g->DropState, Label(S("Archive")), UI::DropdownMenu::ItemOptions{}.Danger()).Activated())
+                if (UI::DropdownMenu::BuildItem(S("dm_3"), g->DropState, Label(S("Archive")), UI::DropdownMenu::ItemOptions{}.Danger()).Activated())
                     g->LastMenuCmd = S("Dropdown -> Archive");
             }
             UI::DropdownMenu::End(g->DropState);
@@ -505,10 +505,10 @@ namespace Harness::Cli::GalleryApp
             UI::DropdownMenu::Begin(S("gal_ctx"), g->CtxState, {});
             if (UI::DropdownMenu::AcceptsContent(g->CtxState))
             {
-                if (UI::DropdownMenu::Item(S("cm_copy"), g->CtxState, Label(S("Copy Link"))).Activated()) g->LastMenuCmd = S("Context -> Copy Link");
-                if (UI::DropdownMenu::Item(S("cm_dup"), g->CtxState, Label(S("Duplicate"))).Activated()) g->LastMenuCmd = S("Context -> Duplicate");
+                if (UI::DropdownMenu::BuildItem(S("cm_copy"), g->CtxState, Label(S("Copy Link"))).Activated()) g->LastMenuCmd = S("Context -> Copy Link");
+                if (UI::DropdownMenu::BuildItem(S("cm_dup"), g->CtxState, Label(S("Duplicate"))).Activated()) g->LastMenuCmd = S("Context -> Duplicate");
                 UI::DropdownMenu::Separator(g->CtxState);
-                if (UI::DropdownMenu::Item(S("cm_del"), g->CtxState, Label(S("Delete")), UI::DropdownMenu::ItemOptions{}.Danger()).Activated())
+                if (UI::DropdownMenu::BuildItem(S("cm_del"), g->CtxState, Label(S("Delete")), UI::DropdownMenu::ItemOptions{}.Danger()).Activated())
                     g->LastMenuCmd = S("Context -> Delete");
             }
             UI::DropdownMenu::End(g->CtxState);

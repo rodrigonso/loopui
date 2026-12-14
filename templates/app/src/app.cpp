@@ -25,12 +25,12 @@ namespace App
 
     void Build()
     {
-        UI::BeginAppBar(S("app_bar"));
+        UI::AppBar::Begin(S("app_bar"));
         {
             UI::Text(S("title"), Label(S("__APP_NAME__")));
-            UI::AppBarPlatformControls();
+            UI::AppBar::PlatformControls();
         }
-        UI::EndAppBar();
+        UI::AppBar::End();
 
         UI::BeginContainer(S("page"), UI::ElementOptions{}
                                           .Width(UI::SizeFill())
@@ -39,7 +39,7 @@ namespace App
                                           .JustifyContent(UI::JustifyContent::Center)
                                           .AlignItems(UI::AlignItems::Center)
                                           .Gap(UI::Sp(UI::Theme::Spacing::XL))
-                                          .Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+                                          .Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
         {
             SChar count[24];
             SStr_Format(count, S("%lld"), (long long)g->Count);
@@ -47,8 +47,8 @@ namespace App
 
             UI::BeginContainer(S("actions"), UI::ElementOptions{}.Row().Gap(UI::Sp(UI::Theme::Spacing::M)));
             {
-                if (UI::Button(S("increment"), Label(S("Increment")), UI::ButtonOptions{}.Primary()).Activated()) ++g->Count;
-                if (UI::Button(S("reset"), Label(S("Reset")), UI::ButtonOptions{}.Disabled(g->Count == 0)).Activated()) g->Count = 0;
+                if (UI::Button::Build(S("increment"), Label(S("Increment")), UI::Button::Options{}.Primary()).Activated()) ++g->Count;
+                if (UI::Button::Build(S("reset"), Label(S("Reset")), UI::Button::Options{}.Disabled(g->Count == 0)).Activated()) g->Count = 0;
             }
             UI::EndContainer();
         }

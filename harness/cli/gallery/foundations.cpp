@@ -151,9 +151,9 @@ namespace Harness::Cli::GalleryApp
 
                 UI::BeginContainer(S("c_row3"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
                 {
-                    if (UI::Toggle(S("ctrl_txt_it"), g->TextItalic, Label(S("Italic"))).Toggled) g->TextItalic = !g->TextItalic;
-                    if (UI::Toggle(S("ctrl_txt_el"), g->TextEllipsis, Label(S("Clamp to 2 lines (ellipsis)"))).Toggled) g->TextEllipsis = !g->TextEllipsis;
-                    if (UI::Toggle(S("ctrl_txt_sel"), g->TextSelectable, Label(S("Selectable"))).Toggled) g->TextSelectable = !g->TextSelectable;
+                    if (UI::Toggle::Build(S("ctrl_txt_it"), g->TextItalic, Label(S("Italic"))).Toggled) g->TextItalic = !g->TextItalic;
+                    if (UI::Toggle::Build(S("ctrl_txt_el"), g->TextEllipsis, Label(S("Clamp to 2 lines (ellipsis)"))).Toggled) g->TextEllipsis = !g->TextEllipsis;
+                    if (UI::Toggle::Build(S("ctrl_txt_sel"), g->TextSelectable, Label(S("Selectable"))).Toggled) g->TextSelectable = !g->TextSelectable;
                 }
                 UI::EndContainer();
             }
@@ -441,10 +441,10 @@ namespace Harness::Cli::GalleryApp
             if (matchCount == 0)
             {
                 BeginStage(S("icons_empty_stage"), 240);
-                const UI::EmptyStateResult er = UI::EmptyState(S("icons_empty"),
+                const UI::EmptyState::Result er = UI::EmptyState::Build(S("icons_empty"),
                     Label(S("No matching icons")),
                     Label(S("Try a broader term such as Arrow, Folder, Media, or Check.")),
-                    UI::EmptyStateOptions{}.Icon(UI::IconId::Search).ActionLabel(Label(S("Clear filter"))));
+                    UI::EmptyState::Options{}.Icon(UI::IconId::Search).ActionLabel(Label(S("Clear filter"))));
                 if (er.ActionActivated) UI::TextInput::Clear(g->IconSearch);
                 EndStage();
                 return;
@@ -468,7 +468,7 @@ namespace Harness::Cli::GalleryApp
                 if (!ContainsCI(name, query)) continue;
 
                 const bool selected = g->SelectedIcon == id;
-                UI::CardOptions cardOpts = UI::CardOptions{}
+                UI::Card::Options cardOpts = UI::Card::Options{}
                                                .Clickable()
                                                .Width(UI::SizeFill())
                                                .Column()
@@ -478,7 +478,7 @@ namespace Harness::Cli::GalleryApp
                                                .Padding(UI::Padding(UI::Sp(14), UI::Sp(8)));
                 if (selected) cardOpts = cardOpts.BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent));
 
-                UI::BeginCard(UI::KeyedID(S("ic_tile"), i), cardOpts);
+                UI::Card::Begin(UI::KeyedID(S("ic_tile"), i), cardOpts);
                 {
                     UI::BeginContainer(S("glyph_box"), UI::ElementOptions{}
                                                            .Height(UI::SizePixels(UI::Sp(36)))
@@ -496,7 +496,7 @@ namespace Harness::Cli::GalleryApp
                             .TextOverflow(Renderer::TextOverflow::Ellipsis)
                             .TextAlign(Renderer::TextAlign::TopCenter));
                 }
-                if (UI::EndCard().Activated())
+                if (UI::Card::End().Activated())
                 {
                     g->SelectedIcon = id;
                     SChar clip[96];

@@ -69,10 +69,10 @@ namespace Harness::Cli::GalleryApp
             const SChar* sampleCode =
                 S("// LoopUI immediate-mode component\n"
                   "void BuildToolbar(bool& saving) {\n"
-                  "    UI::BeginToolbar(S(\"bar\"));\n"
-                  "    if (UI::Button(S(\"save\"), S(\"Save\"), UI::ButtonOptions{}.Primary()).Activated())\n"
+                  "    UI::Toolbar::Begin(S(\"bar\"));\n"
+                  "    if (UI::Button::Build(S(\"save\"), S(\"Save\"), UI::Button::Options{}.Primary()).Activated())\n"
                   "        saving = true;\n"
-                  "    UI::EndToolbar();\n"
+                  "    UI::Toolbar::End();\n"
                   "}\n");
             UI::TextEditor::SetText(g->Editor, sampleCode, SStr_Length(sampleCode));
             AddTag(g->Tags, S("design-system"));
@@ -117,8 +117,8 @@ namespace Harness::Cli::GalleryApp
                     const SChar* modes[] = { S("Text"), S("Password"), S("Search"), S("Multiline") };
                     const i32 pm = Segmented(S("ctrl_ti_mode"), modes, g->InputMode);
                     if (pm >= 0) g->InputMode = pm;
-                    if (UI::Toggle(S("ctrl_ti_clr"), g->InputClearable, Label(S("Clearable"))).Toggled) g->InputClearable = !g->InputClearable;
-                    if (UI::Toggle(S("ctrl_ti_dis"), g->InputDisabled, Label(S("Disabled"))).Toggled) g->InputDisabled = !g->InputDisabled;
+                    if (UI::Toggle::Build(S("ctrl_ti_clr"), g->InputClearable, Label(S("Clearable"))).Toggled) g->InputClearable = !g->InputClearable;
+                    if (UI::Toggle::Build(S("ctrl_ti_dis"), g->InputDisabled, Label(S("Disabled"))).Toggled) g->InputDisabled = !g->InputDisabled;
                 }
                 UI::EndContainer();
             }
@@ -138,8 +138,8 @@ namespace Harness::Cli::GalleryApp
                     const bool badEmail = g->FieldForceError || !ContainsCI(SString_Cstr(email), Label(S("@")));
                     const UI::ValidationState status = badEmail ? UI::ValidationState::Error : UI::ValidationState::Success;
                     const SChar* msg = badEmail ? S("Enter a valid email address containing '@'.") : S("Looks good.");
-                    UI::BeginFormField(S("ff_email"),
-                        UI::FormFieldOptions{}
+                    UI::FormField::Begin(S("ff_email"),
+                        UI::FormField::Options{}
                             .Label(Label(S("Work email")))
                             .Required()
                             .HelperText(Label(S("Used for release notifications.")))
@@ -147,15 +147,15 @@ namespace Harness::Cli::GalleryApp
                             .Status(status)
                             .Width(UI::SizeFill()));
                     UI::TextInput::Build(S("ff_email_in"), g->FieldEmail, UI::TextInput::Options{}.Width(UI::SizeFill()).Status(status));
-                    UI::EndFormField();
+                    UI::FormField::End();
 
-                    UI::BeginFormField(S("ff_slug"),
-                        UI::FormFieldOptions{}
+                    UI::FormField::Begin(S("ff_slug"),
+                        UI::FormField::Options{}
                             .Label(Label(S("Project slug")))
                             .HelperText(Label(S("Lowercase letters and hyphens only.")))
                             .Width(UI::SizeFill()));
                     UI::TextInput::Build(S("ff_slug_in"), g->FieldSlug, UI::TextInput::Options{}.Width(UI::SizeFill()).Clearable());
-                    UI::EndFormField();
+                    UI::FormField::End();
                 }
                 UI::EndContainer();
             }
@@ -163,7 +163,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_ff_err"), g->FieldForceError, Label(S("Simulate validation error"))).Toggled)
+                if (UI::Toggle::Build(S("ctrl_ff_err"), g->FieldForceError, Label(S("Simulate validation error"))).Toggled)
                     g->FieldForceError = !g->FieldForceError;
             }
             EndControls();
@@ -198,7 +198,7 @@ namespace Harness::Cli::GalleryApp
                         g->NumPreset = pp;
                         g->NumValue = (pp == 0) ? 1280.0 : ((pp == 1) ? 75.5 : 49.99);
                     }
-                    if (UI::Toggle(S("ctrl_nf_dis"), g->NumDisabled, Label(S("Disabled"))).Toggled) g->NumDisabled = !g->NumDisabled;
+                    if (UI::Toggle::Build(S("ctrl_nf_dis"), g->NumDisabled, Label(S("Disabled"))).Toggled) g->NumDisabled = !g->NumDisabled;
                 }
                 UI::EndContainer();
             }
@@ -214,8 +214,8 @@ namespace Harness::Cli::GalleryApp
             {
                 if (g->SliderMode == 3)
                 {
-                    const UI::SliderResult r = UI::Slider(S("stage_sl_v"), g->SliderVal,
-                        UI::SliderOptions{}.Vertical().Range(0.0f, 100.0f).Height(UI::SizePixels(UI::Sp(160))).Disabled(g->SliderDisabled));
+                    const UI::Slider::Result r = UI::Slider::Build(S("stage_sl_v"), g->SliderVal,
+                        UI::Slider::Options{}.Vertical().Range(0.0f, 100.0f).Height(UI::SizePixels(UI::Sp(160))).Disabled(g->SliderDisabled));
                     if (r.Changed) g->SliderVal = r.Value;
                 }
                 else
@@ -223,20 +223,20 @@ namespace Harness::Cli::GalleryApp
                     UI::BeginContainer(S("sl_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(380))).Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
                     if (g->SliderMode == 0)
                     {
-                        const UI::SliderResult r = UI::Slider(S("stage_sl_c"), g->SliderVal,
-                            UI::SliderOptions{}.Range(0.0f, 100.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
+                        const UI::Slider::Result r = UI::Slider::Build(S("stage_sl_c"), g->SliderVal,
+                            UI::Slider::Options{}.Range(0.0f, 100.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
                         if (r.Changed) g->SliderVal = r.Value;
                     }
                     else if (g->SliderMode == 1)
                     {
-                        const UI::SliderResult r = UI::Slider(S("stage_sl_s"), g->SliderVal,
-                            UI::SliderOptions{}.Range(0.0f, 100.0f).Step(10.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
+                        const UI::Slider::Result r = UI::Slider::Build(S("stage_sl_s"), g->SliderVal,
+                            UI::Slider::Options{}.Range(0.0f, 100.0f).Step(10.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
                         if (r.Changed) g->SliderVal = r.Value;
                     }
                     else
                     {
-                        const UI::RangeSliderResult rr = UI::RangeSlider(S("stage_sl_r"), g->RangeLow, g->RangeHigh,
-                            UI::SliderOptions{}.Range(0.0f, 100.0f).Step(5.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
+                        const UI::Slider::RangeResult rr = UI::Slider::BuildRange(S("stage_sl_r"), g->RangeLow, g->RangeHigh,
+                            UI::Slider::Options{}.Range(0.0f, 100.0f).Step(5.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
                         if (rr.Changed) { g->RangeLow = rr.Low; g->RangeHigh = rr.High; }
                     }
                     UI::EndContainer();
@@ -262,7 +262,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* modes[] = { S("Continuous"), S("Stepped"), S("Range"), S("Vertical") };
                     const i32 pm = Segmented(S("ctrl_sl_mode"), modes, g->SliderMode);
                     if (pm >= 0) g->SliderMode = pm;
-                    if (UI::Toggle(S("ctrl_sl_dis"), g->SliderDisabled, Label(S("Disabled"))).Toggled) g->SliderDisabled = !g->SliderDisabled;
+                    if (UI::Toggle::Build(S("ctrl_sl_dis"), g->SliderDisabled, Label(S("Disabled"))).Toggled) g->SliderDisabled = !g->SliderDisabled;
                 }
                 UI::EndContainer();
             }
@@ -291,9 +291,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    if (UI::Toggle(S("ctrl_ed_ln"), g->EditorLineNums, Label(S("Line numbers"))).Toggled) g->EditorLineNums = !g->EditorLineNums;
-                    if (UI::Toggle(S("ctrl_ed_ro"), g->EditorReadOnly, Label(S("Read-only"))).Toggled) g->EditorReadOnly = !g->EditorReadOnly;
-                    if (UI::Button(S("ctrl_ed_find"), Label(S("Find & Replace")), UI::ButtonOptions{}.Outline().Small()).Activated())
+                    if (UI::Toggle::Build(S("ctrl_ed_ln"), g->EditorLineNums, Label(S("Line numbers"))).Toggled) g->EditorLineNums = !g->EditorLineNums;
+                    if (UI::Toggle::Build(S("ctrl_ed_ro"), g->EditorReadOnly, Label(S("Read-only"))).Toggled) g->EditorReadOnly = !g->EditorReadOnly;
+                    if (UI::Button::Build(S("ctrl_ed_find"), Label(S("Find & Replace")), UI::Button::Options{}.Outline().Small()).Activated())
                         UI::TextEditor::OpenFindBar(g->FindBar, true);
                 }
                 UI::EndContainer();
@@ -319,9 +319,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
                 {
-                    if (UI::Button(S("ctrl_tag_add"), Label(S("Add Sample Tag")), UI::ButtonOptions{}.Outline().Small()).Activated())
+                    if (UI::Button::Build(S("ctrl_tag_add"), Label(S("Add Sample Tag")), UI::Button::Options{}.Outline().Small()).Activated())
                         AddTag(g->Tags, S("v0.6"));
-                    if (UI::Toggle(S("ctrl_tag_dis"), g->TagsDisabled, Label(S("Disabled"))).Toggled) g->TagsDisabled = !g->TagsDisabled;
+                    if (UI::Toggle::Build(S("ctrl_tag_dis"), g->TagsDisabled, Label(S("Disabled"))).Toggled) g->TagsDisabled = !g->TagsDisabled;
                 }
                 UI::EndContainer();
             }
@@ -336,8 +336,8 @@ namespace Harness::Cli::GalleryApp
             BeginStage(S("drop_stage"));
             {
                 UI::BeginContainer(S("drop_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(420))));
-                const UI::FileDropZoneResult r = UI::FileDropZone(S("stage_drop"),
-                    UI::FileDropZoneOptions{}
+                const UI::FileDropZone::Result r = UI::FileDropZone::Build(S("stage_drop"),
+                    UI::FileDropZone::Options{}
                         .Width(UI::SizeFill())
                         .Icon(UI::IconId::Upload)
                         .Title(Label(S("Drop release assets here")))
@@ -360,7 +360,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_drop_dis"), g->DropDisabled, Label(S("Disabled"))).Toggled) g->DropDisabled = !g->DropDisabled;
+                if (UI::Toggle::Build(S("ctrl_drop_dis"), g->DropDisabled, Label(S("Disabled"))).Toggled) g->DropDisabled = !g->DropDisabled;
             }
             EndControls();
         }

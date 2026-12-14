@@ -6,7 +6,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI
+namespace UI::Avatar
 {
     namespace
     {
@@ -52,15 +52,15 @@ namespace UI
             return hash;
         }
 
-        Color PresenceColor(AvatarPresence presence)
+        Color PresenceColor(Avatar::Presence presence)
         {
             switch (presence)
             {
-            case AvatarPresence::Online:
+            case Avatar::Presence::Online:
                 return Theme::GetColor(Theme::ColorToken::Success);
-            case AvatarPresence::Away:
+            case Avatar::Presence::Away:
                 return Theme::GetColor(Theme::ColorToken::Warning);
-            case AvatarPresence::Busy:
+            case Avatar::Presence::Busy:
                 return Theme::GetColor(Theme::ColorToken::Danger);
             default:
                 return Theme::GetColor(Theme::ColorToken::TextMuted);
@@ -71,8 +71,8 @@ namespace UI
         {
             DefaultRenderForeground(element);
 
-            const auto* d = &element->DataAs<AvatarResult>();
-            if (d->Presence == AvatarPresence::None) return;
+            const auto* d = &element->DataAs<Result>();
+            if (d->Presence == Avatar::Presence::None) return;
 
             const Rect32 box = element->Geometry.BorderRect;
             const f32 w = (f32)(box.Right - box.Left);
@@ -89,7 +89,7 @@ namespace UI
         }
     }
 
-    u32 AvatarInitials(SString name, SChar (&out)[5])
+    u32 Initials(SString name, SChar (&out)[5])
     {
         out[0] = 0;
         if (SString_IsEmpty(name)) return 0;
@@ -115,7 +115,7 @@ namespace UI
         return written;
     }
 
-    Json::Value AvatarResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
         constexpr const SChar* presences[] = { S("none"), S("online"), S("away"), S("busy"), S("offline") };
@@ -127,7 +127,7 @@ namespace UI
         return value;
     }
 
-    AvatarResult Avatar(const SChar* id, SString name, const AvatarOptions& options)
+    Result Build(const SChar* id, SString name, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const u16 diameter = options._Diameter ? options._Diameter : Sp(c_diameterDesign[(u32)size]);
@@ -150,10 +150,10 @@ namespace UI
         ElementOptions co = MergeElementOptions(options, defaults);
         co.Style.RenderForeground = RenderAvatarForeground;
 
-        Element& element = BeginContainer<AvatarResult>(id, co);
-        auto* d = &element.DataAs<AvatarResult>();
+        Element& element = BeginContainer<Result>(id, co);
+        auto* d = &element.DataAs<Result>();
         *d = { CopyFrameString(name), {}, options._Presence, hasImage, (bool)options._Square };
-        const u32 initials = AvatarInitials(name, d->Initials);
+        const u32 initials = Initials(name, d->Initials);
         {
             const u16 letterSize = options.Text.FontSize.Or((u16)((f32)diameter * c_letterScale + 0.5f));
             const Color content = options.Text.FontColor.Or(swatch.Foreground);
@@ -172,6 +172,6 @@ namespace UI
                 Icon(S("__icon"), IconId::Contact, IconOptions{}.FontSize(letterSize).FontColor(content));
             }
         }
-        return MakeResult<AvatarResult>(EndContainer());
+        return MakeResult<Result>(EndContainer());
     }
 }

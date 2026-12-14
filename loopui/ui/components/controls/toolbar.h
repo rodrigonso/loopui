@@ -5,23 +5,23 @@
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Toolbar
 {
-    struct ToolbarOptions : OptionsBase<ToolbarOptions, OptionCap::Control | OptionCap::Flow>
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Flow>
     {
-        ToolbarOptions() = default;
-        ToolbarOptions(const ElementOptionsData& options) : OptionsBase(options) {}
+        Options() = default;
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
 
         bool _Framed = false;
 
-        ToolbarOptions& Framed(bool v = true)
+        Options& Framed(bool v = true)
         {
             _Framed = v;
             return *this;
         }
     };
 
-    struct ToolbarResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("toolbar");
         struct Data
@@ -31,32 +31,35 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    Element& BeginToolbar(const SChar* id, const ToolbarOptions& options = {});
-    ToolbarResult EndToolbar();
-    DividerResult ToolbarSeparator(const SChar* id);
-    ElementResult ToolbarSpacer(const SChar* id);
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
+    DividerResult Separator(const SChar* id);
+    ElementResult Spacer(const SChar* id);
+}
 
-    struct StatusBarOptions : OptionsBase<StatusBarOptions, OptionCap::Control | OptionCap::Flow>
+namespace UI::StatusBar
+{
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Flow>
     {
-        StatusBarOptions() = default;
-        StatusBarOptions(const ElementOptionsData& options) : OptionsBase(options) {}
+        Options() = default;
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
     };
 
-    struct StatusBarResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("statusBar");
     };
 
-    Element& BeginStatusBar(const SChar* id, const StatusBarOptions& options = {});
-    StatusBarResult EndStatusBar();
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 
-    TextResult StatusBarText(const SChar* id, SString text, const TextOptions& options = {});
+    TextResult Text(const SChar* id, SString text, const TextOptions& options = {});
 
-    struct StatusBarItemOptions : OptionsBase<StatusBarItemOptions, OptionCap::TextControl>
+    struct ItemOptions : OptionsBase<ItemOptions, OptionCap::TextControl>
     {
     };
 
-    struct StatusBarItemResult : ElementResult
+    struct ItemResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("statusBarItem");
         struct Data
@@ -67,5 +70,5 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    StatusBarItemResult StatusBarItem(const SChar* id, SString label, Icons::Icon icon = {}, const StatusBarItemOptions& options = {});
+    ItemResult BuildItem(const SChar* id, SString label, Icons::Icon icon = {}, const ItemOptions& options = {});
 }

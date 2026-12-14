@@ -83,34 +83,34 @@ namespace Controls
             BeginSection(S("sliders"), S("Sliders"));
             UI::BeginContainer(S("row"), RowOptions().FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));
             {
-                UI::SliderResult r = UI::Slider(S("volume_slider"), g->Volume, UI::SliderOptions{}.Width(UI::SizePixels(UI::Sp(180))));
+                UI::Slider::Result r = UI::Slider::Build(S("volume_slider"), g->Volume, UI::Slider::Options{}.Width(UI::SizePixels(UI::Sp(180))));
                 if (r.Changed) g->Volume = r.Value;
 
-                r = UI::Slider(S("opacity_slider"), g->Opacity, UI::SliderOptions{}.Range(0.0f, 1.0f).Step(0.05f).Width(UI::SizePixels(UI::Sp(160))));
+                r = UI::Slider::Build(S("opacity_slider"), g->Opacity, UI::Slider::Options{}.Range(0.0f, 1.0f).Step(0.05f).Width(UI::SizePixels(UI::Sp(160))));
                 if (r.Changed) g->Opacity = r.Value;
 
-                r = UI::Slider(S("rating_slider"), g->Rating, UI::SliderOptions{}.Range(1.0f, 5.0f).Step(1.0f).Width(UI::SizePixels(UI::Sp(140))));
+                r = UI::Slider::Build(S("rating_slider"), g->Rating, UI::Slider::Options{}.Range(1.0f, 5.0f).Step(1.0f).Width(UI::SizePixels(UI::Sp(140))));
                 if (r.Changed) g->Rating = r.Value;
 
-                r = UI::Slider(S("min_slider"), g->MinSlider, UI::SliderOptions{}.Width(UI::SizePixels(UI::Sp(120))));
+                r = UI::Slider::Build(S("min_slider"), g->MinSlider, UI::Slider::Options{}.Width(UI::SizePixels(UI::Sp(120))));
                 if (r.Changed) g->MinSlider = r.Value;
 
-                r = UI::Slider(S("max_slider"), g->MaxSlider, UI::SliderOptions{}.Width(UI::SizePixels(UI::Sp(120))));
+                r = UI::Slider::Build(S("max_slider"), g->MaxSlider, UI::Slider::Options{}.Width(UI::SizePixels(UI::Sp(120))));
                 if (r.Changed) g->MaxSlider = r.Value;
 
-                UI::Slider(S("disabled_slider"), 60.0f, UI::SliderOptions{}.Disabled().Width(UI::SizePixels(UI::Sp(120))));
+                UI::Slider::Build(S("disabled_slider"), 60.0f, UI::Slider::Options{}.Disabled().Width(UI::SizePixels(UI::Sp(120))));
 
-                const UI::RangeSliderResult rr = UI::RangeSlider(S("price_range"), g->RangeLow, g->RangeHigh,
-                    UI::SliderOptions{}.Range(0.0f, 100.0f).Step(5.0f).Width(UI::SizePixels(UI::Sp(200))));
+                const UI::Slider::RangeResult rr = UI::Slider::BuildRange(S("price_range"), g->RangeLow, g->RangeHigh,
+                    UI::Slider::Options{}.Range(0.0f, 100.0f).Step(5.0f).Width(UI::SizePixels(UI::Sp(200))));
                 if (rr.Changed)
                 {
                     g->RangeLow = rr.Low;
                     g->RangeHigh = rr.High;
                 }
 
-                UI::RangeSlider(S("disabled_range"), 30.0f, 70.0f, UI::SliderOptions{}.Disabled().Width(UI::SizePixels(UI::Sp(160))));
+                UI::Slider::BuildRange(S("disabled_range"), 30.0f, 70.0f, UI::Slider::Options{}.Disabled().Width(UI::SizePixels(UI::Sp(160))));
 
-                r = UI::Slider(S("vertical_slider"), g->Vertical, UI::SliderOptions{}.Vertical().Height(UI::SizePixels(UI::Sp(96))));
+                r = UI::Slider::Build(S("vertical_slider"), g->Vertical, UI::Slider::Options{}.Vertical().Height(UI::SizePixels(UI::Sp(96))));
                 if (r.Changed) g->Vertical = r.Value;
             }
             UI::EndContainer();
@@ -122,23 +122,23 @@ namespace Controls
             BeginSection(S("radio_groups"), S("Radio groups"));
             UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));
             {
-                const UI::RadioGroupItem plans[] = {
+                const UI::RadioGroup::Item plans[] = {
                     { Label(S("Free")) },
                     { Label(S("Pro")) },
                     { Label(S("Team")) },
                     { Label(S("Enterprise")), true },
                 };
-                const UI::RadioGroupResult pr = UI::RadioGroup(S("plan_radio"), plans, 4, g->Plan);
+                const UI::RadioGroup::Result pr = UI::RadioGroup::Build(S("plan_radio"), plans, 4, g->Plan);
                 if (pr.Changed) g->Plan = pr.Selected;
 
-                const UI::RadioGroupItem shipping[] = { { Label(S("Standard")) }, { Label(S("Express")) } };
-                const UI::RadioGroupResult sr = UI::RadioGroup(S("shipping_radio"), shipping, 2, g->Shipping);
+                const UI::RadioGroup::Item shipping[] = { { Label(S("Standard")) }, { Label(S("Express")) } };
+                const UI::RadioGroup::Result sr = UI::RadioGroup::Build(S("shipping_radio"), shipping, 2, g->Shipping);
                 if (sr.Changed) g->Shipping = sr.Selected;
 
-                UI::RadioGroup(S("disabled_radio"), shipping, 2, 0, UI::RadioGroupOptions{}.Disabled());
+                UI::RadioGroup::Build(S("disabled_radio"), shipping, 2, 0, UI::RadioGroup::Options{}.Disabled());
 
-                const UI::RadioGroupItem aligns[] = { { Label(S("Left")) }, { Label(S("Center")) }, { Label(S("Right")) } };
-                const UI::RadioGroupResult ar = UI::RadioGroup(S("align_radio"), aligns, 3, g->Align, UI::RadioGroupOptions{}.Row());
+                const UI::RadioGroup::Item aligns[] = { { Label(S("Left")) }, { Label(S("Center")) }, { Label(S("Right")) } };
+                const UI::RadioGroup::Result ar = UI::RadioGroup::Build(S("align_radio"), aligns, 3, g->Align, UI::RadioGroup::Options{}.Row());
                 if (ar.Changed) g->Align = ar.Selected;
             }
             UI::EndContainer();
@@ -192,15 +192,15 @@ namespace Controls
         void FormFields()
         {
             BeginSection(S("form_fields"), S("Form fields"));
-            if (UI::Toggle(S("ff_toggle_error"), g->FormInvalid, Label(S("Simulate validation error"))).Toggled)
+            if (UI::Toggle::Build(S("ff_toggle_error"), g->FormInvalid, Label(S("Simulate validation error"))).Toggled)
                 g->FormInvalid = !g->FormInvalid;
 
             UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 const UI::ValidationState status = g->FormInvalid ? UI::ValidationState::Error : UI::ValidationState::Success;
                 const SChar* msg = g->FormInvalid ? S("Enter a valid work email") : S("Looks good");
-                UI::BeginFormField(S("ff_email"),
-                    UI::FormFieldOptions{}
+                UI::FormField::Begin(S("ff_email"),
+                    UI::FormField::Options{}
                         .Label(Label(S("Work email")))
                         .HelperText(Label(S("Used for receipts")))
                         .Message(Label(msg))
@@ -209,17 +209,17 @@ namespace Controls
                         .Width(UI::SizePixels(UI::Sp(280))));
                 UI::TextInput::Build(S("ff_email_input"), g->FormEmail,
                     UI::TextInput::Options{}.Placeholder(S("you@example.com")).Status(status).Width(UI::SizeFill()));
-                UI::EndFormField();
+                UI::FormField::End();
 
-                UI::BeginFormField(S("ff_project"),
-                    UI::FormFieldOptions{}
+                UI::FormField::Begin(S("ff_project"),
+                    UI::FormField::Options{}
                         .Label(Label(S("Project")))
                         .Horizontal()
                         .LabelWidth(UI::SizePixels(UI::Sp(84)))
                         .Width(UI::SizePixels(UI::Sp(300))));
                 UI::TextInput::Build(S("ff_project_input"), g->FormProject,
                     UI::TextInput::Options{}.Placeholder(S("loopui-app")).Width(UI::SizeFill()));
-                UI::EndFormField();
+                UI::FormField::End();
             }
             UI::EndContainer();
             EndSection();
@@ -229,7 +229,7 @@ namespace Controls
         {
             BeginSection(S("editors"), S("Multiline and text editor"));
             UI::BeginContainer(S("editor_actions"), RowOptions());
-            if (UI::Button(S("open_find"), Label(S("Find & Replace")), UI::ButtonOptions{}.Small()).Activated())
+            if (UI::Button::Build(S("open_find"), Label(S("Find & Replace")), UI::Button::Options{}.Small()).Activated())
                 UI::TextEditor::OpenFindBar(g->FindBar, true);
             UI::EndContainer();
 
@@ -307,8 +307,8 @@ namespace Controls
             UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 UI::BeginContainer(S("fdz_col"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(320))).Column().Gap(UI::Sp(UI::Theme::Spacing::XS)));
-                const UI::FileDropZoneResult fdz = UI::FileDropZone(S("file_drop_zone"),
-                    UI::FileDropZoneOptions{}
+                const UI::FileDropZone::Result fdz = UI::FileDropZone::Build(S("file_drop_zone"),
+                    UI::FileDropZone::Options{}
                         .Icon(UI::IconId::Picture)
                         .Title(Label(S("Drop images here")))
                         .Description(Label(S("PNG, JPG, SVG, or WebP")))

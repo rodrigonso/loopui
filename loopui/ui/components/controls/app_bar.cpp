@@ -5,7 +5,7 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI
+namespace UI::AppBar
 {
     namespace
     {
@@ -13,7 +13,7 @@ namespace UI
         constexpr u16 c_captionButtonWidthDesign = 46;
     }
 
-    u16 AppBarHeight()
+    u16 Height()
     {
         const Windowing::AppBarMetrics& metrics = UI::GetEnvironment().AppBar;
         u16 defaultHeight = Sp(c_appBarHeightDesign);
@@ -43,7 +43,7 @@ namespace UI
         {
             for (; element; element = LogicalParentOf(element))
             {
-                if (element->Is<AppBarResult>()) return element;
+                if (element->Is<Result>()) return element;
             }
             return nullptr;
         }
@@ -63,10 +63,10 @@ namespace UI
                 if (child->Layout.Position == Position::Absolute) continue;
                 const Rect32 r = child->Geometry.BorderRect;
                 if (r.Right <= r.Left) continue;
-                if (r.Left > cursor) AddAppBarDragArea({ cursor, bounds.Top, min(r.Left, bounds.Right), bounds.Bottom });
+                if (r.Left > cursor) AddDragArea({ cursor, bounds.Top, min(r.Left, bounds.Right), bounds.Bottom });
                 cursor = max(cursor, r.Right);
             }
-            if (cursor < bounds.Right) AddAppBarDragArea({ cursor, bounds.Top, bounds.Right, bounds.Bottom });
+            if (cursor < bounds.Right) AddDragArea({ cursor, bounds.Top, bounds.Right, bounds.Bottom });
         }
 
         u16 AddInset(u16 value, u16 inset)
@@ -125,34 +125,34 @@ namespace UI
                 if (close.MouseReleased(::Input::PointerButton::Left)) UI::RequestWindowCommand(UI::WindowCommand::Close);
             }
             EndContainer();
-            AddAppBarControlArea(controls.Geometry.BorderRect);
+            AddControlArea(controls.Geometry.BorderRect);
         }
     }
 
-    void AppBarDragArea(ElementID id, bool replaceDefault)
+    void DragArea(ElementID id, bool replaceDefault)
     {
         Element* element = GetElement(id);
         if (!element) return;
 
         if (Element* appBar = FindAppBar(element))
         {
-            appBar->DataAs<AppBarResult>().DefaultDragAreaReplaced |= replaceDefault;
+            appBar->DataAs<Result>().DefaultDragAreaReplaced |= replaceDefault;
         }
-        AddAppBarDragArea(element->Geometry.BorderRect);
+        AddDragArea(element->Geometry.BorderRect);
     }
 
-    Json::Value AppBarResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 1);
         Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
         return value;
     }
 
-    Element& BeginAppBar(const SChar* id, const AppBarOptions& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const Windowing::AppBarMetrics metrics = UI::GetEnvironment().AppBar;
 
-        u16 height = AppBarHeight();
+        u16 height = Height();
 
         BeginFloatingLayer(Layer::Chrome);
 
@@ -172,14 +172,14 @@ namespace UI
         outer.Layout.Padding = padding;
         outer.Style.Layer = Layer::Chrome;
 
-        Element& outerElement = BeginContainer<AppBarResult>(id, outer);
-        outerElement.DataAs<AppBarResult>() = { {}, metrics, false, false, justify, {}, (bool)options.Content.Layout.Width };
+        Element& outerElement = BeginContainer<Result>(id, outer);
+        outerElement.DataAs<Result>() = { {}, metrics, false, false, justify, {}, (bool)options.Content.Layout.Width };
 
         if (justify == JustifyContent::Center || justify == JustifyContent::End)
         {
             Element& lead = BeginContainer(S("__leading_drag_area"), ElementOptions{}.Width(SizePixels(0)).FlexGrow(1).Height(SizeFill()));
             EndContainer();
-            outerElement.DataAs<AppBarResult>().LeadingDragArea = lead.ID;
+            outerElement.DataAs<Result>().LeadingDragArea = lead.ID;
         }
 
         const bool distributed = IsDistributedJustify(justify);
@@ -197,17 +197,17 @@ namespace UI
         return outerElement;
     }
 
-    void AppBarPlatformControls()
+    void PlatformControls()
     {
         Element* appBar = FindAppBar(GetCurrentParent());
-        S_FAIL_IF(!appBar, S("AppBarPlatformControls requires an active AppBar"));
-        appBar->DataAs<AppBarResult>().PlatformControlsRequested = true;
+        S_FAIL_IF(!appBar, S("AppBar::PlatformControls requires an active AppBar"));
+        appBar->DataAs<Result>().PlatformControlsRequested = true;
     }
 
-    AppBarResult EndAppBar()
+    Result End()
     {
         ElementResult content = EndContainer();
-        auto& data = GetCurrentParent()->DataAs<AppBarResult>();
+        auto& data = GetCurrentParent()->DataAs<Result>();
         if (data.DefaultDragAreaReplaced && data.Justify == JustifyContent::Start && !data.ContentWidthSet)
             content.Box->Layout.Width = SizeFill();
 
@@ -221,14 +221,14 @@ namespace UI
             {
                 if (const Element* lead = GetElement(data.LeadingDragArea))
                 {
-                    AddAppBarDragArea(lead->Geometry.BorderRect);
+                    AddDragArea(lead->Geometry.BorderRect);
                 }
                 ElementOptions trailing = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
                 if (data.Justify == JustifyContent::End) trailing.Width(SizePixels(0));
                 if (data.Justify == JustifyContent::Center) trailing.Width(SizePixels(0)).FlexGrow(1);
                 Element& dragArea = BeginContainer(S("__drag_area"), trailing);
                 EndContainer();
-                AddAppBarDragArea(dragArea.Geometry.BorderRect);
+                AddDragArea(dragArea.Geometry.BorderRect);
             }
         }
 
@@ -236,20 +236,20 @@ namespace UI
         {
             RenderPlatformControls();
         }
-        AppBarResult result = MakeResult<AppBarResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         EndFloatingLayer();
         return result;
     }
 
-    AppBarResult AppBar(const SChar* id, SString title, const AppBarOptions& options)
+    Result Build(const SChar* id, SString title, const Options& options)
     {
-        Element& root = BeginAppBar(id, options);
-        root.DataAs<AppBarResult>().Title = CopyFrameString(title);
+        Element& root = Begin(id, options);
+        root.DataAs<Result>().Title = CopyFrameString(title);
         if (!SString_IsEmpty(title))
         {
             Text(S("__title"), title, TextOptions(options.Title).TextWrap(options.Title.Text.Wrapping.Or(TextWrap::NoWrap)));
         }
-        AppBarPlatformControls();
-        return EndAppBar();
+        PlatformControls();
+        return End();
     }
 }

@@ -130,7 +130,7 @@ namespace UI::ComboBox
         if (state) state->Search.Clear();
     }
 
-    ElementResult Trigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options)
+    ElementResult BuildTrigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options)
     {
         state->Frame = {};
         state->Frame.TriggerFrame = GetCurrentFrame();
@@ -143,8 +143,8 @@ namespace UI::ComboBox
         state->Frame.Rows.Count = params.ItemCount;
 
         const bool disabled = options.Behavior.Disabled.Or(false);
-        const ButtonOptions btnOpts = PickerCore::TriggerOptions(options, state->Frame.Size, options._Style, SizeFit(), options._Status);
-        Element& triggerElement = BeginButton<Result>(id, btnOpts);
+        const Button::Options btnOpts = PickerCore::TriggerOptions(options, state->Frame.Size, options._Style, SizeFit(), options._Status);
+        Element& triggerElement = Button::Begin<Result>(id, btnOpts);
         const u16 fontSize = PickerCore::FontSize(btnOpts);
         if (SString_IsEmpty(options._SelectedLabel) && !SString_IsEmpty(options._Placeholder))
         {
@@ -157,7 +157,7 @@ namespace UI::ComboBox
         bool clearClicked = false;
         if (options._Clearable && !disabled && state->SelectedIndex >= 0) clearClicked = PickerCore::ClearButton(fontSize);
         if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
-        ElementResult trigger = EndButton();
+        ElementResult trigger = Button::End();
         state->Frame.TriggerBox = trigger.Box;
 
         if (!disabled && (clearClicked || PickerCore::TakeClear(trigger, !options._Clearable, state->SelectedIndex >= 0)))
@@ -292,7 +292,7 @@ namespace UI::ComboBox
         return result;
     }
 
-    void Item(State* state, i64 index, SString label)
+    void BuildItem(State* state, i64 index, SString label)
     {
         if (!AcceptsContent(state)) return;
         BeginItem(state, index);

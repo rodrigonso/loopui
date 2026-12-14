@@ -800,7 +800,7 @@ namespace UI::ListCore
             const f32 sliceStart = ScrollCore::ToPixels(metrics, { resolvedRange.First, 0 });
             for (i64 row = 0; row < renderedCount; row++)
             {
-                i64 rowIndex = BuildRowIndex(state, row);
+                i64 rowIndex = VisibleRowIndex(state, row);
                 RowLayout layout = ResolveRowLayout(state, rowIndex);
                 GridRowData& paint = rows[row];
                 paint.RowIndex = rowIndex;
@@ -877,9 +877,9 @@ namespace UI::ListCore
 
     i64 FirstVisibleRow(const State* state) { return state ? state->_FrameFirstVisible : 0; }
     i64 LastVisibleRow(const State* state) { return state ? state->_FrameLastVisible : 0; }
-    i64 BuildRowCount(const State* state) { return state ? state->_FrameBuildCount : 0; }
+    i64 VisibleRowCount(const State* state) { return state ? state->_FrameBuildCount : 0; }
 
-    i64 BuildRowIndex(const State* state, i64 buildIndex)
+    i64 VisibleRowIndex(const State* state, i64 buildIndex)
     {
         if (!state || buildIndex < 0 || buildIndex >= state->_FrameBuildCount) return -1;
         const bool projected = state->_FrameBuildRows && state->_FrameBuildRowsFrame == GetCurrentFrame();

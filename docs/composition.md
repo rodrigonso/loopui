@@ -84,7 +84,7 @@ boundaries change.
 | Boundaries to add or refine | Caller owns |
 |---|---|
 | Tabs, SegmentedButton (single and multi), Breadcrumb, Stepper, RadioGroup | Individual tab, segment, crumb, step or option content |
-| Chip, Badge, Link, StatusBarItem | Content, excluding native actions such as chip removal |
+| Chip, Badge, Link, StatusBar items | Content, excluding native actions such as chip removal |
 | Checkbox, Toggle | Label, not the indicator |
 | Alert, Banner, EmptyState | Body and actions |
 | FileDropZone, Tooltip | Drop surface content or bubble content |
@@ -101,7 +101,7 @@ boundaries change.
 | Divider, Spinner, Scrollbar, ProgressBar, ProgressRing | No application content |
 | Slider, RangeSlider, Calendar, Pagination | Generated interaction targets |
 | ColorPicker, DatePicker, TimePicker | Specialised editors; evaluate triggers separately |
-| IconButton, BadgeCount, HotKeyBadge, CardHeader, StatusBarText, ToolbarSpacer, ToolbarSeparator | Helpers; compose via the underlying control or parent |
+| Button::BuildIcon, Badge::BuildCount, Badge::BuildHotKey, Card::Header, StatusBar::Text, Toolbar::Spacer, Toolbar::Separator | Helpers; compose via the underlying control or parent |
 
 ## Review checklist
 

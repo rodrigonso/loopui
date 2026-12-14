@@ -573,14 +573,14 @@ namespace UI::ColorPicker
             const u16 swatchInset = Sp(Theme::Spacing::XS);
             const Size defaultWidth =
                 options._SwatchOnly ? SizePixels(controlHeight) : SizePixels(Em(showAlpha ? c_defaultAlphaWidthEm : c_defaultWidthEm));
-            ButtonOptions buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, defaultWidth, options._Status);
+            Button::Options buttonOptions = PickerCore::TriggerOptions(options, size, options._Style, defaultWidth, options._Status);
             if (options._SwatchOnly)
             {
                 buttonOptions.Layout.Padding = Padding(swatchInset);
                 buttonOptions.Layout.JustifyContent = JustifyContent::Center;
             }
 
-            Element& trigger = BeginButton<Result>(id, buttonOptions);
+            Element& trigger = Button::Begin<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
                 const i32 border = 2 * (i32)ControlBorder().Top;
@@ -596,7 +596,7 @@ namespace UI::ColorPicker
                     PickerCore::Label(SString_FromCStr(GetArena(), hexLabel), fontSize, PickerCore::TextColor(buttonOptions, trigger));
                 }
             }
-            const ElementResult triggerResult = EndButton();
+            const ElementResult triggerResult = Button::End();
 
             const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
             if (toggle == PickerCore::Toggle::Opened) Open(state);

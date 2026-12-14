@@ -1128,7 +1128,7 @@ namespace UI::TextEditor
         if (options._AllowReplace)
         {
             const Icons::Id chevron = bar->ShowReplace ? Icons::Id::ChevronDown : Icons::Id::ChevronRight;
-            if (IconButton(S("__toggle_replace"), chevron, ButtonOptions{}.Ghost().Size(size)).Activated())
+            if (Button::BuildIcon(S("__toggle_replace"), chevron, Button::Options{}.Ghost().Size(size)).Activated())
             {
                 bar->ShowReplace = !bar->ShowReplace;
             }
@@ -1149,16 +1149,16 @@ namespace UI::TextEditor
             else requestNext = true;
         }
 
-        const ButtonOptions caseBtnOpts = bar->CaseSensitive ? ButtonOptions{}.Primary().Size(size) : ButtonOptions{}.Ghost().Size(size);
-        if (Button(S("__find_case"), SString_Literal(GetArena(), S("Aa")), caseBtnOpts).Activated())
+        const Button::Options caseBtnOpts = bar->CaseSensitive ? Button::Options{}.Primary().Size(size) : Button::Options{}.Ghost().Size(size);
+        if (Button::Build(S("__find_case"), SString_Literal(GetArena(), S("Aa")), caseBtnOpts).Activated())
         {
             bar->CaseSensitive = !bar->CaseSensitive;
             findOpts.CaseSensitive = bar->CaseSensitive;
             queryOrOptsChanged = true;
         }
 
-        const ButtonOptions wordBtnOpts = bar->WholeWord ? ButtonOptions{}.Primary().Size(size) : ButtonOptions{}.Ghost().Size(size);
-        if (Button(S("__find_word"), SString_Literal(GetArena(), S("W")), wordBtnOpts).Activated())
+        const Button::Options wordBtnOpts = bar->WholeWord ? Button::Options{}.Primary().Size(size) : Button::Options{}.Ghost().Size(size);
+        if (Button::Build(S("__find_word"), SString_Literal(GetArena(), S("W")), wordBtnOpts).Activated())
         {
             bar->WholeWord = !bar->WholeWord;
             findOpts.WholeWord = bar->WholeWord;
@@ -1196,15 +1196,15 @@ namespace UI::TextEditor
                 .FontSize(Em(Theme::Type::Caption))
                 .FlexShrink(0));
 
-        if (IconButton(S("__find_prev"), Icons::Id::ChevronUp, ButtonOptions{}.Ghost().Size(size).Disabled(matchCount == 0)).Activated())
+        if (Button::BuildIcon(S("__find_prev"), Icons::Id::ChevronUp, Button::Options{}.Ghost().Size(size).Disabled(matchCount == 0)).Activated())
         {
             requestPrev = true;
         }
-        if (IconButton(S("__find_next"), Icons::Id::ChevronDown, ButtonOptions{}.Ghost().Size(size).Disabled(matchCount == 0)).Activated())
+        if (Button::BuildIcon(S("__find_next"), Icons::Id::ChevronDown, Button::Options{}.Ghost().Size(size).Disabled(matchCount == 0)).Activated())
         {
             requestNext = true;
         }
-        if (IconButton(S("__find_close"), Icons::Id::Close, ButtonOptions{}.Ghost().Size(size)).Activated())
+        if (Button::BuildIcon(S("__find_close"), Icons::Id::Close, Button::Options{}.Ghost().Size(size)).Activated())
         {
             closed = true;
         }
@@ -1221,11 +1221,11 @@ namespace UI::TextEditor
             if (replaceResult.Cancelled) closed = true;
             else if (replaceResult.Submitted) requestReplaceOne = true;
 
-            if (Button(S("__replace_one"), SString_Literal(GetArena(), S("Replace")), ButtonOptions{}.Secondary().Size(size).Disabled(matchCount == 0)).Activated())
+            if (Button::Build(S("__replace_one"), SString_Literal(GetArena(), S("Replace")), Button::Options{}.Secondary().Size(size).Disabled(matchCount == 0)).Activated())
             {
                 requestReplaceOne = true;
             }
-            if (Button(S("__replace_all"), SString_Literal(GetArena(), S("All")), ButtonOptions{}.Secondary().Size(size).Disabled(matchCount == 0)).Activated())
+            if (Button::Build(S("__replace_all"), SString_Literal(GetArena(), S("All")), Button::Options{}.Secondary().Size(size).Disabled(matchCount == 0)).Activated())
             {
                 requestReplaceAll = true;
             }

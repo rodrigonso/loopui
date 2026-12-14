@@ -190,18 +190,18 @@ namespace Harness::Cli::GalleryApp
                     const SChar* modes[] = { S("Document Strip"), S("Vertical Rail") };
                     const i32 pm = Segmented(S("ctrl_tab_mode"), modes, g->TabMode);
                     if (pm >= 0) g->TabMode = pm;
-                    if (UI::Toggle(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder"))).Toggled)
+                    if (UI::Toggle::Build(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder"))).Toggled)
                         g->TabsAllowReorder = !g->TabsAllowReorder;
-                    if (UI::Toggle(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out"))).Toggled)
+                    if (UI::Toggle::Build(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out"))).Toggled)
                         g->TabsAllowTearOut = !g->TabsAllowTearOut;
                     if (g->TabMode == 1)
                     {
-                        if (UI::Toggle(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail"))).Toggled)
+                        if (UI::Toggle::Build(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail"))).Toggled)
                             g->RailCollapsed = !g->RailCollapsed;
                     }
                     if (g->DocCount < 4 || g->RailCount < 4)
                     {
-                        if (UI::Button(S("ctrl_tabs_restore"), Label(S("Restore tabs")), UI::ButtonOptions{}.Outline()).Activated())
+                        if (UI::Button::Build(S("ctrl_tabs_restore"), Label(S("Restore tabs")), UI::Button::Options{}.Outline()).Activated())
                             RestoreTabs();
                     }
                 }
@@ -286,7 +286,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle(S("ctrl_acc_mul"), g->AccMulti, Label(S("Allow multiple open"))).Toggled) g->AccMulti = !g->AccMulti;
+                if (UI::Toggle::Build(S("ctrl_acc_mul"), g->AccMulti, Label(S("Allow multiple open"))).Toggled) g->AccMulti = !g->AccMulti;
             }
             EndControls();
         }
@@ -298,19 +298,19 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("card_stage"));
             {
-                UI::CardOptions opts = UI::CardOptions{}.Width(UI::SizePixels(UI::Sp(340)));
+                UI::Card::Options opts = UI::Card::Options{}.Width(UI::SizePixels(UI::Sp(340)));
                 if (g->CardVariant == 0) opts = opts.Elevated();
                 else if (g->CardVariant == 1) opts = opts.Outlined();
                 else opts = opts.Filled();
                 if (g->CardClickable) opts = opts.Clickable();
 
-                UI::BeginCard(S("stage_card"), opts);
+                UI::Card::Begin(S("stage_card"), opts);
                 UI::BeginContainer(S("card_top"), RowOptions().JustifyContent(UI::JustifyContent::SpaceBetween));
                 UI::Text(S("ct"), Label(S("Release v" LOOPUI_GALLERY_VERSION)), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
-                UI::Badge(S("cb"), Label(S("Ready")), UI::BadgeOptions{}.Success());
+                UI::Badge::Build(S("cb"), Label(S("Ready")), UI::Badge::Options{}.Success());
                 UI::EndContainer();
                 UI::Text(S("cd"), Label(S("All checks passing across Windows x64 and macOS ARM64.")), SecondaryText());
-                if (UI::EndCard().Activated()) g->CardClicks++;
+                if (UI::Card::End().Activated()) g->CardClicks++;
 
                 if (g->CardClicks > 0)
                     UI::Text(S("card_cnt"), FormatU32(S("Activated %u time(s)"), g->CardClicks), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
@@ -324,7 +324,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* vars[] = { S("Elevated"), S("Outlined"), S("Filled") };
                     const i32 pv = Segmented(S("ctrl_card_var"), vars, g->CardVariant);
                     if (pv >= 0) g->CardVariant = pv;
-                    if (UI::Toggle(S("ctrl_card_clk"), g->CardClickable, Label(S("Clickable"))).Toggled) g->CardClickable = !g->CardClickable;
+                    if (UI::Toggle::Build(S("ctrl_card_clk"), g->CardClickable, Label(S("Clickable"))).Toggled) g->CardClickable = !g->CardClickable;
                 }
                 UI::EndContainer();
             }
@@ -341,26 +341,26 @@ namespace Harness::Cli::GalleryApp
                 UI::BeginContainer(S("nav_col"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
                     const SChar* crumbs[] = { S("Workspace"), S("Packages"), S("loopui-core"), S("widgets") };
-                    UI::BreadcrumbItem items[4] = {};
+                    UI::Breadcrumb::Item items[4] = {};
                     const u32 count = (u32)g->NavCrumb + 1;
                     for (u32 i = 0; i < count; i++) items[i] = { Label(crumbs[i]), i == 0 ? Icons::Icon(UI::IconId::Home) : Icons::Icon() };
-                    const UI::BreadcrumbResult br = UI::Breadcrumb(S("stage_crumbs"), items, count);
+                    const UI::Breadcrumb::Result br = UI::Breadcrumb::Build(S("stage_crumbs"), items, count);
                     if (br.Clicked >= 0) g->NavCrumb = br.Clicked;
 
                     UI::Divider(S("nd1"));
 
-                    const UI::PaginationResult pr = UI::Pagination(S("stage_pages"), g->NavPage, 12, UI::PaginationOptions{}.ShowEdges());
+                    const UI::Pagination::Result pr = UI::Pagination::Build(S("stage_pages"), g->NavPage, 12, UI::Pagination::Options{}.ShowEdges());
                     if (pr.Changed) g->NavPage = pr.Page;
 
                     UI::Divider(S("nd2"));
 
-                    const UI::StepperItem steps[] = {
+                    const UI::Stepper::Item steps[] = {
                         { .Label = Label(S("Configure")), .Description = Label(S("Select target")) },
                         { .Label = Label(S("Build")),     .Description = Label(S("Compile & link")) },
                         { .Label = Label(S("Verify")),    .Description = Label(S("Run harness")) },
                         { .Label = Label(S("Ship")),      .Description = Label(S("Publish SDK")) },
                     };
-                    const UI::StepperResult sr = UI::Stepper(S("stage_stepper"), steps, 4, g->NavStep, UI::StepperOptions{}.Interactive().AllowFutureNavigation(true));
+                    const UI::Stepper::Result sr = UI::Stepper::Build(S("stage_stepper"), steps, 4, g->NavStep, UI::Stepper::Options{}.Interactive().AllowFutureNavigation(true));
                     if (sr.Clicked >= 0) g->NavStep = (u32)sr.Clicked;
                 }
                 UI::EndContainer();
@@ -371,9 +371,9 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
                 {
-                    if (UI::Button(S("ctrl_nav_reset"), Label(S("Reset Path")), UI::ButtonOptions{}.Outline().Small()).Activated()) g->NavCrumb = 3;
-                    if (UI::Button(S("ctrl_step_prev"), Label(S("Previous Step")), UI::ButtonOptions{}.Outline().Small().Disabled(g->NavStep == 0)).Activated()) g->NavStep--;
-                    if (UI::Button(S("ctrl_step_next"), Label(S("Next Step")), UI::ButtonOptions{}.Primary().Small().Disabled(g->NavStep >= 3)).Activated()) g->NavStep++;
+                    if (UI::Button::Build(S("ctrl_nav_reset"), Label(S("Reset Path")), UI::Button::Options{}.Outline().Small()).Activated()) g->NavCrumb = 3;
+                    if (UI::Button::Build(S("ctrl_step_prev"), Label(S("Previous Step")), UI::Button::Options{}.Outline().Small().Disabled(g->NavStep == 0)).Activated()) g->NavStep--;
+                    if (UI::Button::Build(S("ctrl_step_next"), Label(S("Next Step")), UI::Button::Options{}.Primary().Small().Disabled(g->NavStep >= 3)).Activated()) g->NavStep++;
                 }
                 UI::EndContainer();
             }
@@ -394,27 +394,27 @@ namespace Harness::Cli::GalleryApp
                                                      .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
                                                      .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius())));
                 {
-                    UI::BeginToolbar(S("stage_tb"), UI::ToolbarOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
-                    if (UI::IconButton(S("tb_b"), UI::IconId::Bold, UI::ButtonOptions{}.Ghost().Toggled(g->TbBold)).Activated()) g->TbBold = !g->TbBold;
-                    if (UI::IconButton(S("tb_i"), UI::IconId::Italic, UI::ButtonOptions{}.Ghost().Toggled(g->TbItalic)).Activated()) g->TbItalic = !g->TbItalic;
-                    if (UI::IconButton(S("tb_u"), UI::IconId::Underline, UI::ButtonOptions{}.Ghost().Toggled(g->TbUnder)).Activated()) g->TbUnder = !g->TbUnder;
-                    UI::ToolbarSeparator(S("tb_sep"));
+                    UI::Toolbar::Begin(S("stage_tb"), UI::Toolbar::Options{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
+                    if (UI::Button::BuildIcon(S("tb_b"), UI::IconId::Bold, UI::Button::Options{}.Ghost().Toggled(g->TbBold)).Activated()) g->TbBold = !g->TbBold;
+                    if (UI::Button::BuildIcon(S("tb_i"), UI::IconId::Italic, UI::Button::Options{}.Ghost().Toggled(g->TbItalic)).Activated()) g->TbItalic = !g->TbItalic;
+                    if (UI::Button::BuildIcon(S("tb_u"), UI::IconId::Underline, UI::Button::Options{}.Ghost().Toggled(g->TbUnder)).Activated()) g->TbUnder = !g->TbUnder;
+                    UI::Toolbar::Separator(S("tb_sep"));
                     const SChar* aligns[] = { S("Left"), S("Center"), S("Right") };
-                    const i32 pa = Segmented(S("tb_align"), aligns, g->TbAlign, UI::SegmentedButtonOptions{}.Small());
+                    const i32 pa = Segmented(S("tb_align"), aligns, g->TbAlign, UI::SegmentedButton::Options{}.Small());
                     if (pa >= 0) g->TbAlign = pa;
-                    UI::ToolbarSpacer(S("tb_sp"));
-                    UI::Button(S("tb_share"), Label(S("Share")), UI::ButtonOptions{}.Primary().Small());
-                    UI::EndToolbar();
+                    UI::Toolbar::Spacer(S("tb_sp"));
+                    UI::Button::Build(S("tb_share"), Label(S("Share")), UI::Button::Options{}.Primary().Small());
+                    UI::Toolbar::End();
 
                     UI::Divider(S("tb_d1"));
 
                     UI::BeginContainer(S("tb_body"), UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(20))));
                     {
-                        const SChar* copy = S("LoopUI renders crisp native typography with semantic accent spans and inline code like UI::BeginToolbar.");
+                        const SChar* copy = S("LoopUI renders crisp native typography with semantic accent spans and inline code like UI::Toolbar::Begin.");
                         const UI::RichText::Span spans[] = {
                             { .Start = 15, .Length = 23, .FontWeight = Renderer::FontWeight::Bold },
                             { .Start = 53, .Length = 12, .TextColor = UI::Theme::GetColor(UI::Theme::ColorToken::Accent), .FontWeight = Renderer::FontWeight::Bold },
-                            { .Start = 87, .Length = 16, .FontFamily = UI::Theme::MonoFontFamily() },
+                            { .Start = 87, .Length = 18, .FontFamily = UI::Theme::MonoFontFamily() },
                         };
                         UI::RichText::Build(S("stage_rich"), Label(copy), spans, 3, UI::RichText::Options{}.Selectable());
                     }
@@ -422,13 +422,13 @@ namespace Harness::Cli::GalleryApp
 
                     UI::Divider(S("tb_d2"));
 
-                    UI::BeginStatusBar(S("stage_sb"));
-                    UI::StatusBarText(S("sb_branch"), Label(S("main")));
-                    UI::ToolbarSeparator(S("sb_s1"));
-                    UI::StatusBarText(S("sb_enc"), Label(S("UTF-8")));
-                    UI::ToolbarSpacer(S("sb_sp"));
-                    UI::StatusBarItem(S("sb_ok"), Label(S("Ready")), UI::IconId::Checkmark);
-                    UI::EndStatusBar();
+                    UI::StatusBar::Begin(S("stage_sb"));
+                    UI::StatusBar::Text(S("sb_branch"), Label(S("main")));
+                    UI::Toolbar::Separator(S("sb_s1"));
+                    UI::StatusBar::Text(S("sb_enc"), Label(S("UTF-8")));
+                    UI::Toolbar::Spacer(S("sb_sp"));
+                    UI::StatusBar::BuildItem(S("sb_ok"), Label(S("Ready")), UI::IconId::Checkmark);
+                    UI::StatusBar::End();
                 }
                 UI::EndContainer();
             }

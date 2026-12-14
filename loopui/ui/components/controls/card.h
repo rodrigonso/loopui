@@ -2,59 +2,59 @@
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::Card
 {
-    enum class CardVariant : u8
+    enum class Variant : u8
     {
         Outlined = 0,
         Elevated,
         Filled,
     };
 
-    struct CardOptions : OptionsBase<CardOptions, OptionCap::Element>
+    struct Options : OptionsBase<Options, OptionCap::Element>
     {
-        CardOptions() = default;
-        CardOptions(const ElementOptionsData& options) : OptionsBase(options) {}
+        Options() = default;
+        Options(const ElementOptionsData& options) : OptionsBase(options) {}
 
-        CardVariant _Variant = CardVariant::Outlined;
+        Card::Variant _Variant = Card::Variant::Outlined;
 
-        CardOptions& Variant(CardVariant v)
+        Options& Variant(Card::Variant v)
         {
             _Variant = v;
             return *this;
         }
-        CardOptions& Outlined()
+        Options& Outlined()
         {
-            _Variant = CardVariant::Outlined;
+            _Variant = Card::Variant::Outlined;
             return *this;
         }
-        CardOptions& Elevated()
+        Options& Elevated()
         {
-            _Variant = CardVariant::Elevated;
+            _Variant = Card::Variant::Elevated;
             return *this;
         }
-        CardOptions& Filled()
+        Options& Filled()
         {
-            _Variant = CardVariant::Filled;
+            _Variant = Card::Variant::Filled;
             return *this;
         }
     };
 
-    struct CardResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("card");
         struct Data
         {
-            CardVariant Variant = CardVariant::Outlined;
+            Card::Variant Variant = Card::Variant::Outlined;
             bool Interactive = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    Element& BeginCard(const SChar* id, const CardOptions& options = {});
-    CardResult EndCard();
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 
-    struct CardHeaderResult : ElementResult
+    struct HeaderResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("cardHeader");
         struct Data
@@ -65,22 +65,22 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct CardHeaderOptions : OptionsBase<CardHeaderOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
+    struct HeaderOptions : OptionsBase<HeaderOptions, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
         TextOptions _Title = {};
         TextOptions _Subtitle = {};
 
-        CardHeaderOptions& Title(const TextOptions& options)
+        HeaderOptions& Title(const TextOptions& options)
         {
             _Title = options;
             return *this;
         }
-        CardHeaderOptions& Subtitle(const TextOptions& options)
+        HeaderOptions& Subtitle(const TextOptions& options)
         {
             _Subtitle = options;
             return *this;
         }
     };
 
-    CardHeaderResult CardHeader(const SChar* id, SString title, SString subtitle = {}, const CardHeaderOptions& options = {});
+    HeaderResult BuildHeader(const SChar* id, SString title, SString subtitle = {}, const HeaderOptions& options = {});
 }

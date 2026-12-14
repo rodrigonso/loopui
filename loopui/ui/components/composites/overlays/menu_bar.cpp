@@ -236,9 +236,9 @@ namespace UI::MenuBar
         state->_FrameCurrent = entry;
 
         const bool open = DropdownMenu::IsShowing(entry->Menu);
-        ButtonOptions triggerOptions = ButtonOptions{}.Ghost().SkipTabOrder();
+        Button::Options triggerOptions = Button::Options{}.Ghost().SkipTabOrder();
         if (open) triggerOptions.BackgroundColor(Theme::GetColor(Theme::ColorToken::Selection));
-        const ButtonResult trigger = Button(id, label, triggerOptions);
+        const Button::Result trigger = Button::Build(id, label, triggerOptions);
         entry->TriggerID = trigger.Box->ID;
 
         bool openDown = false;

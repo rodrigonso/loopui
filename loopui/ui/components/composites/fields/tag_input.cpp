@@ -146,13 +146,13 @@ namespace UI::TagInput
 
         i32 BuildChips(const State* state, ComponentSize size, bool disabled)
         {
-            ChipOptions options = ChipOptions{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
+            Chip::Options options = Chip::Options{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
             if (disabled) options.Disabled().KeyboardFocusable(false).Opacity(1.0f);
 
             i32 removeIndex = -1;
             for (u32 i = 0; i < state->Count; i++)
             {
-                const ChipResult chip = Chip(KeyedID(S("tag"), state->Keys[i]), CopyFrameString(state->Tags[i]), options);
+                const Chip::Result chip = Chip::Build(KeyedID(S("tag"), state->Keys[i]), CopyFrameString(state->Tags[i]), options);
                 if (chip.Removed && removeIndex < 0) removeIndex = (i32)i;
             }
             return removeIndex;
@@ -271,7 +271,7 @@ namespace UI::TagInput
         bool removed = false;
 
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.ToFontSpec(fontSize));
-        const u16 tallest = max(ChipHeight(size), lineHeight);
+        const u16 tallest = max(Chip::Height(size), lineHeight);
         const f32 inner = ComputeControlHeightNoBorder(size);
         const u16 padV = inner > (f32)tallest ? (u16)((inner - (f32)tallest) / 2.0f) : (u16)0;
         const u16 gap = Sp(Theme::Spacing::XS);

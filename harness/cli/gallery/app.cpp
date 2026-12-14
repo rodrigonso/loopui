@@ -151,7 +151,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildAppBar()
         {
-            UI::BeginAppBar(S("app_bar"), UI::AppBarOptions{}
+            UI::AppBar::Begin(S("app_bar"), UI::AppBar::Options{}
                                               .JustifyContent(UI::JustifyContent::SpaceBetween)
                                               .ContentPadding(UI::Padding(0, UI::Sp(UI::Theme::Spacing::M)))
                                               .Border(UI::Border(0, 0, 1, 0))
@@ -168,9 +168,9 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
 
-                UI::AppBarPlatformControls();
+                UI::AppBar::PlatformControls();
             }
-            UI::EndAppBar();
+            UI::AppBar::End();
         }
 
         void BuildSidebar()
@@ -214,9 +214,9 @@ namespace Harness::Cli::GalleryApp
                         }
 
                         const bool active = g->ActivePage == p.Id;
-                        if (UI::Button(UI::KeyedID(S("nav_item"), i), Label(p.Name),
-                                UI::ButtonOptions{}
-                                    .Variant(active ? UI::ButtonVariant::Secondary : UI::ButtonVariant::Ghost)
+                        if (UI::Button::Build(UI::KeyedID(S("nav_item"), i), Label(p.Name),
+                                UI::Button::Options{}
+                                    .Variant(active ? UI::Button::Variant::Secondary : UI::Button::Variant::Ghost)
                                     .Width(UI::SizeFill())
                                     .JustifyContent(UI::JustifyContent::Start))
                                 .Activated())
@@ -235,15 +235,15 @@ namespace Harness::Cli::GalleryApp
                     UI::EndContainer();
 
                     const bool isDark = UI::Settings::IsEffectiveThemeDark();
-                    const UI::ButtonResult themeBtn = UI::IconButton(S("bar_theme"),
-                        isDark ? UI::IconId::Brightness : UI::IconId::Contrast, UI::ButtonOptions{}.Ghost().Small());
-                    UI::Tooltip(S("bar_theme_tip"), themeBtn, Label(isDark ? S("Switch to Light theme") : S("Switch to Dark theme")), UI::TooltipOptions{}.Top());
+                    const UI::Button::Result themeBtn = UI::Button::BuildIcon(S("bar_theme"),
+                        isDark ? UI::IconId::Brightness : UI::IconId::Contrast, UI::Button::Options{}.Ghost().Small());
+                    UI::Tooltip::Build(S("bar_theme_tip"), themeBtn, Label(isDark ? S("Switch to Light theme") : S("Switch to Dark theme")), UI::Tooltip::Options{}.Top());
                     if (themeBtn.Activated())
                         UI::Settings::SetThemeMode(isDark ? UI::Settings::ThemeMode::Light : UI::Settings::ThemeMode::Dark);
 
-                    const UI::ButtonResult studioBtn = UI::IconButton(S("bar_studio"), UI::IconId::Settings, UI::ButtonOptions{}.Ghost().Small());
+                    const UI::Button::Result studioBtn = UI::Button::BuildIcon(S("bar_studio"), UI::IconId::Settings, UI::Button::Options{}.Ghost().Small());
                     g->StudioAnchor = UI::DropdownMenu::Params::FromResult(studioBtn).AnchorRect;
-                    UI::Tooltip(S("bar_studio_tip"), studioBtn, Label(S("Appearance & Density")), UI::TooltipOptions{}.Top());
+                    UI::Tooltip::Build(S("bar_studio_tip"), studioBtn, Label(S("Appearance & Density")), UI::Tooltip::Options{}.Top());
                     if (studioBtn.Activated()) UI::Popover::Toggle(g->StudioPopover);
                 }
                 UI::EndContainer();
@@ -277,10 +277,10 @@ namespace Harness::Cli::GalleryApp
                         const auto accent = (UI::Theme::Accent)i;
                         const UI::Theme::AccentSwatch sw = UI::Theme::GetAccentSwatch(accent);
                         const bool sel = !hasCustom && current == accent;
-                        UI::BeginButton(UI::KeyedID(S("sp_sw"), i),
-                            UI::ButtonOptions{}
+                        UI::Button::Begin(UI::KeyedID(S("sp_sw"), i),
+                            UI::Button::Options{}
                                 .Small()
-                                .Variant(sel ? UI::ButtonVariant::Secondary : UI::ButtonVariant::Ghost)
+                                .Variant(sel ? UI::Button::Variant::Secondary : UI::Button::Variant::Ghost)
                                 .Toggled(sel)
                                 .Padding(UI::Padding(UI::Sp(4))));
                         {
@@ -294,17 +294,17 @@ namespace Harness::Cli::GalleryApp
                                                            .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
                             UI::EndContainer();
                         }
-                        if (UI::EndButton().Activated()) UI::Settings::SetAccent(accent);
+                        if (UI::Button::End().Activated()) UI::Settings::SetAccent(accent);
                     }
                 }
                 UI::EndContainer();
 
                 UI::Divider(S("sp_div"));
-                if (UI::Toggle(S("sp_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
+                if (UI::Toggle::Build(S("sp_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
                     UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
-                if (UI::Toggle(S("sp_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
+                if (UI::Toggle::Build(S("sp_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
                     UI::Settings::SetRoundedCornersEnabled(!UI::Settings::IsRoundedCornersEnabled());
-                if (UI::Toggle(S("sp_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
+                if (UI::Toggle::Build(S("sp_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
                     UI::Settings::SetShadowsEnabled(!UI::Settings::IsShadowsEnabled());
             }
             UI::Popover::End(g->StudioPopover);
@@ -331,7 +331,7 @@ namespace Harness::Cli::GalleryApp
                                                .Width(UI::SizeFill())
                                                .Height(UI::SizeFill())
                                                .Row()
-                                               .Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0)));
+                                               .Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0)));
             {
                 BuildSidebar();
 

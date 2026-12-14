@@ -5,9 +5,9 @@
 #include "loopui/ui/input/actions.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::Button
 {
-    enum class ButtonVariant : u8
+    enum class Variant : u8
     {
         None = 0,
         Secondary,
@@ -17,34 +17,34 @@ namespace UI
         Outline,
     };
 
-    struct ButtonAffix
+    struct Affix
     {
         Icons::Icon _AffixIcon = {};
         Opt<Color> _FontColor = {};
         Opt<u16> _FontSize = {};
 
-        ButtonAffix& Icon(Icons::Icon i)
+        Affix& Icon(Icons::Icon i)
         {
             _AffixIcon = i;
             return *this;
         }
-        ButtonAffix& FontColor(Color c)
+        Affix& FontColor(Color c)
         {
             _FontColor = c;
             return *this;
         }
-        ButtonAffix& FontSize(u16 s)
+        Affix& FontSize(u16 s)
         {
             _FontSize = s;
             return *this;
         }
     };
 
-    struct ButtonOptionsData : ElementOptionsData
+    struct OptionsData : ElementOptionsData
     {
-        ButtonVariant _Variant = ButtonVariant::Secondary;
-        ButtonAffix _Leading;
-        ButtonAffix _Trailing;
+        Button::Variant _Variant = Button::Variant::Secondary;
+        Affix _Leading;
+        Affix _Trailing;
         TextOptions _Label;
         Input::ActionHandle _Action = {};
         bool _Square = false;
@@ -52,30 +52,30 @@ namespace UI
         bool _Toggled = false;
     };
 
-    struct ButtonOptions : OptionsBase<ButtonOptions, OptionCap::Control | OptionCap::Flow | OptionCap::Text, ButtonOptionsData>
+    struct Options : OptionsBase<Options, OptionCap::Control | OptionCap::Flow | OptionCap::Text, OptionsData>
     {
-        ButtonOptions() = default;
-        ButtonOptions(const ButtonOptionsData& data) { static_cast<ButtonOptionsData&>(*this) = data; }
+        Options() = default;
+        Options(const OptionsData& data) { static_cast<OptionsData&>(*this) = data; }
 
-        ButtonOptions& Variant(ButtonVariant v) { _Variant = v; return *this; }
-        ButtonOptions& Primary() { _Variant = ButtonVariant::Primary; return *this; }
-        ButtonOptions& Secondary() { _Variant = ButtonVariant::Secondary; return *this; }
-        ButtonOptions& Ghost() { _Variant = ButtonVariant::Ghost; return *this; }
-        ButtonOptions& Danger() { _Variant = ButtonVariant::Danger; return *this; }
-        ButtonOptions& Outline() { _Variant = ButtonVariant::Outline; return *this; }
-        ButtonOptions& Leading(ButtonAffix p) { _Leading = p; return *this; }
-        ButtonOptions& Trailing(ButtonAffix s) { _Trailing = s; return *this; }
-        ButtonOptions& Label(TextOptions l) { _Label = l; return *this; }
-        ButtonOptions& Action(Input::ActionHandle handle) { _Action = handle; return *this; }
-        ButtonOptions& Loading(bool v = true) { _Loading = v; return *this; }
-        ButtonOptions& Toggled(bool v = true) { _Toggled = v; return *this; }
+        Options& Variant(Button::Variant v) { _Variant = v; return *this; }
+        Options& Primary() { _Variant = Button::Variant::Primary; return *this; }
+        Options& Secondary() { _Variant = Button::Variant::Secondary; return *this; }
+        Options& Ghost() { _Variant = Button::Variant::Ghost; return *this; }
+        Options& Danger() { _Variant = Button::Variant::Danger; return *this; }
+        Options& Outline() { _Variant = Button::Variant::Outline; return *this; }
+        Options& Leading(Affix p) { _Leading = p; return *this; }
+        Options& Trailing(Affix s) { _Trailing = s; return *this; }
+        Options& Label(TextOptions l) { _Label = l; return *this; }
+        Options& Action(Input::ActionHandle handle) { _Action = handle; return *this; }
+        Options& Loading(bool v = true) { _Loading = v; return *this; }
+        Options& Toggled(bool v = true) { _Toggled = v; return *this; }
     };
 
-    Padding ResolveIconButtonPadding(Icons::Icon icon, const ButtonOptions& options = {});
+    Padding ResolveIconPadding(Icons::Icon icon, const Options& options = {});
 
-    u16 IconButtonExtent(Icons::Icon icon, const ButtonOptions& options = {});
+    u16 IconExtent(Icons::Icon icon, const Options& options = {});
 
-    struct ButtonResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("button");
         struct Data
@@ -83,28 +83,28 @@ namespace UI
             TextResult::Data LabelText = {};
             SString Label = {};
             Icons::Icon Icon = {};
-            ButtonVariant Variant = ButtonVariant::Secondary;
+            Button::Variant Variant = Button::Variant::Secondary;
             bool Loading = false;
             bool Toggled = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct IconButtonResult : ButtonResult
+    struct IconResult : Result
     {
         static constexpr const SChar* TypeName = LOOPUI_S("iconButton");
     };
 
-    ButtonResult Button(const SChar* id, SString label);
-    ButtonResult Button(const SChar* id, SString label, const ButtonOptions& options);
-    IconButtonResult IconButton(const SChar* id, Icons::Icon icon, const ButtonOptions& options = {});
+    Result Build(const SChar* id, SString label);
+    Result Build(const SChar* id, SString label, const Options& options);
+    IconResult BuildIcon(const SChar* id, Icons::Icon icon, const Options& options = {});
 
-    Element& BeginButton(const SChar* id, const ButtonOptions& options = {},
-        const ElementType& type = ElementTypeOf<ButtonResult>);
+    Element& Begin(const SChar* id, const Options& options = {},
+        const ElementType& type = ElementTypeOf<Result>);
     template <typename TResult>
-    Element& BeginButton(const SChar* id, const ButtonOptions& options = {})
+    Element& Begin(const SChar* id, const Options& options = {})
     {
-        return BeginButton(id, options, ElementTypeOf<TResult>);
+        return Begin(id, options, ElementTypeOf<TResult>);
     }
-    ElementResult EndButton();
+    ElementResult End();
 }

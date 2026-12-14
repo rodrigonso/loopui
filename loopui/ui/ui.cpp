@@ -712,16 +712,19 @@ namespace UI
         }
     }
 
-    void AddAppBarControlArea(Rect32 area)
+    namespace AppBar
     {
-        if (g_Context->AppBar.ControlCount < Internal::AppBarState::MAX_AREAS)
-            g_Context->AppBar.ControlAreas[g_Context->AppBar.ControlCount++] = area;
-    }
+        void AddControlArea(Rect32 area)
+        {
+            if (g_Context->AppBar.ControlCount < Internal::AppBarState::MAX_AREAS)
+                g_Context->AppBar.ControlAreas[g_Context->AppBar.ControlCount++] = area;
+        }
 
-    void AddAppBarDragArea(Rect32 area)
-    {
-        if (g_Context->AppBar.DragCount < Internal::AppBarState::MAX_AREAS)
-            g_Context->AppBar.DragAreas[g_Context->AppBar.DragCount++] = area;
+        void AddDragArea(Rect32 area)
+        {
+            if (g_Context->AppBar.DragCount < Internal::AppBarState::MAX_AREAS)
+                g_Context->AppBar.DragAreas[g_Context->AppBar.DragCount++] = area;
+        }
     }
 
     Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,

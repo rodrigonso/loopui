@@ -378,17 +378,17 @@ namespace UI::Calendar
             const bool canGoBack = !disabled && Compare(previousMonth, state->Month) < 0 && !BeforeMin(LastOfMonth(previousMonth), range);
             const bool canGoForward = !disabled && !AfterMax(nextMonth, range) && Compare(nextMonth, state->Month) > 0;
 
-            ButtonOptions stepper = ButtonOptions{}.Ghost().Size(size);
-            ButtonOptions back = stepper;
+            Button::Options stepper = Button::Options{}.Ghost().Size(size);
+            Button::Options back = stepper;
             back.Disabled(!canGoBack).Opacity(canGoBack ? 1.0f : childDisabledOpacity);
-            ButtonOptions forward = stepper;
+            Button::Options forward = stepper;
             forward.Disabled(!canGoForward).Opacity(canGoForward ? 1.0f : childDisabledOpacity);
-            if (IconButton(S("__previous"), IconId::ChevronLeft, back).Activated() && canGoBack)
+            if (Button::BuildIcon(S("__previous"), IconId::ChevronLeft, back).Activated() && canGoBack)
             {
                 state->Month = FirstOfMonth(previousMonth);
                 state->Cursor = ClampToRange(AddMonths(state->Cursor, -1), range);
             }
-            if (IconButton(S("__next"), IconId::ChevronRight, forward).Activated() && canGoForward)
+            if (Button::BuildIcon(S("__next"), IconId::ChevronRight, forward).Activated() && canGoForward)
             {
                 state->Month = FirstOfMonth(nextMonth);
                 state->Cursor = ClampToRange(AddMonths(state->Cursor, 1), range);

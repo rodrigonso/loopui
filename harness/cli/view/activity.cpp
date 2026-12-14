@@ -84,8 +84,8 @@ namespace Harness::Cli::ViewApp
             else if (e.Category == LogCategory::State) { pillBg = Tint(p.Warning); pillFg = p.Warning; }
             else if (e.Category == LogCategory::Assert) { pillBg = Tint(p.Success); pillFg = p.Success; }
 
-            UI::Badge(S("verb"), Label(e.Verb),
-                UI::BadgeOptions{}.Small().FlexShrink(0).BackgroundColor(pillBg).FontColor(pillFg));
+            UI::Badge::Build(S("verb"), Label(e.Verb),
+                UI::Badge::Options{}.Small().FlexShrink(0).BackgroundColor(pillBg).FontColor(pillFg));
 
             UI::Text(S("headline"), Label(e.Headline),
                 UI::TextOptions{}
@@ -388,7 +388,7 @@ namespace Harness::Cli::ViewApp
                 UI::EndContainer();
 
                 if (g_view->EntryCount > 0
-                    && UI::Button(S("log_clear"), Label(S("Clear")), UI::ButtonOptions{}.Ghost().Small()).Activated())
+                    && UI::Button::Build(S("log_clear"), Label(S("Clear")), UI::Button::Options{}.Ghost().Small()).Activated())
                 {
                     ClearLog(g_view, false);
                     UI::RequestNextFrame(UI::FrameReason::Input);
@@ -408,13 +408,13 @@ namespace Harness::Cli::ViewApp
                 SChar errLabel[32];
                 if (errorCount) SStr_Format(errLabel, S("Errors (%u)"), errorCount);
                 else SStr_Copy(errLabel, S("Errors"));
-                UI::SegmentedButtonItem filterItems[3] = {
+                UI::SegmentedButton::Item filterItems[3] = {
                     { Label(S("All")), {} },
                     { Label(S("Actions")), {} },
                     { Label(errLabel), {} },
                 };
-                const i32 picked = UI::SegmentedButton(S("log_filter"), filterItems, 3, (i32)g_view->Filter,
-                    UI::SegmentedButtonOptions{}.Small()).ClickedIndex;
+                const i32 picked = UI::SegmentedButton::Build(S("log_filter"), filterItems, 3, (i32)g_view->Filter,
+                    UI::SegmentedButton::Options{}.Small()).ClickedIndex;
                 if (picked >= 0)
                 {
                     g_view->Filter = (LogFilter)picked;
@@ -467,10 +467,10 @@ namespace Harness::Cli::ViewApp
                         .BackgroundColor(Color(0, 0, 0, 0)));
                 {
                     i64 toggleRow = -1;
-                    const i64 buildCount = UI::ListView::BuildRowCount(g_view->ActivityList);
+                    const i64 buildCount = UI::ListView::VisibleRowCount(g_view->ActivityList);
                     for (i64 b = 0; b < buildCount; ++b)
                     {
-                        const i64 rowIdx = UI::ListView::BuildRowIndex(g_view->ActivityList, b);
+                        const i64 rowIdx = UI::ListView::VisibleRowIndex(g_view->ActivityList, b);
                         const ActivityRow& item = rows[rowIdx];
                         if (item.Kind == ActivityRowKind::RunHeader)
                         {
