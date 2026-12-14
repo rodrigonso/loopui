@@ -151,7 +151,6 @@ namespace UI::Button
         {
             Result::Data& data = element.DataAs<Result>();
             data.Label = {};
-            data.LabelText = {};
             data.Icon = {};
             data.Variant = options._Variant;
             data.Loading = options._Loading;
@@ -161,7 +160,12 @@ namespace UI::Button
         return element;
     }
 
-    ElementResult End() { return EndContainer(); }
+    ElementResult End()
+    {
+        if (Element* current = GetCurrentParent(); current && current->Is<Result>() && current->Measure != MeasureLabelButton)
+            current->DataAs<Result>().LabelText = {};
+        return EndContainer();
+    }
 
     Result Build(const SChar* id, SString label)
     {
@@ -193,7 +197,6 @@ namespace UI::Button
         }
         else
         {
-            data.LabelText = {};
             if (options._Loading)
             {
                 Spinner(S("__spinner"), SpinnerOptions{}.Diameter(fontSize).Color(partColor));
