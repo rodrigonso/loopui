@@ -253,8 +253,9 @@ namespace Harness::Cli::GalleryApp
 
         void BuildStudioPopover()
         {
-            if (UI::Popover::Begin(S("studio_popover"), g->StudioPopover, g->StudioAnchor,
-                    UI::Popover::Options{}.Side(UI::Overlay::Anchor::Top).Width(UI::SizePixels(UI::Sp(280)))))
+            UI::Popover::Begin(S("studio_popover"), g->StudioPopover, g->StudioAnchor,
+                    UI::Popover::Options{}.Side(UI::Overlay::Anchor::Top).Width(UI::SizePixels(UI::Sp(280))));
+            if (UI::Popover::AcceptsContent(g->StudioPopover))
             {
                 UI::Text(S("sp_title"), Label(S("Quick Appearance")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
 

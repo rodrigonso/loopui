@@ -200,7 +200,7 @@ namespace Controls
                 for (i64 r = UI::TreeView::FirstVisibleRow(g->Tree); r < UI::TreeView::LastVisibleRow(g->Tree); r++)
                 {
                     const UI::TreeView::RowInfo info = UI::TreeView::Row(g->Tree, r);
-                    UI::TreeView::BeginRow(g->Tree);
+                    UI::TreeView::BeginRow(g->Tree, r);
                     if (info.NodeIndex >= 0 && info.NodeIndex < (i64)c_treeEntryCount)
                         UI::Text(S("label"), Label(c_treeEntries[info.NodeIndex].Name));
                     UI::TreeView::EndRow(g->Tree);
@@ -236,7 +236,8 @@ namespace Controls
                     UI::FilterableListView::Options{}.Placeholder(S("Filter countries")).Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(190))));
                 UI::ListView::Params flp = {};
                 flp.Rows = { .Rows = matchedRows, .Count = (i64)matchCount, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
-                UI::ListView::State* list = UI::FilterableListView::BeginList(g->Countries, flp);
+                UI::FilterableListView::BeginList(g->Countries, flp);
+                UI::ListView::State* list = UI::FilterableListView::List(g->Countries);
                 for (i64 b = 0; b < UI::ListView::VisibleRowCount(list); b++)
                 {
                     const i64 r = UI::ListView::VisibleRowIndex(list, b);
@@ -278,14 +279,14 @@ namespace Controls
             for (i64 r = UI::TableView::FirstVisibleRow(g->Files); r < UI::TableView::LastVisibleRow(g->Files) && r < 120; r++)
             {
                 const FileRow& row = g->Rows[g->FileOrder[r]];
-                UI::TableView::BeginRow(g->Files, row.Id + 1);
-                UI::TableView::BeginCell(g->Files);
+                UI::TableView::BeginRow(g->Files, r, row.Id + 1);
+                UI::TableView::BeginCell(g->Files, 0);
                 UI::Text(S("name"), Label(row.Name));
                 UI::TableView::EndCell(g->Files);
-                UI::TableView::BeginCell(g->Files);
+                UI::TableView::BeginCell(g->Files, 1);
                 UI::Text(S("kind"), Label(row.Kind));
                 UI::TableView::EndCell(g->Files);
-                UI::TableView::BeginCell(g->Files);
+                UI::TableView::BeginCell(g->Files, 2);
                 SChar sz[24];
                 SStr_Format(sz, S("%u KB"), row.SizeKb);
                 UI::Text(S("size"), Label(sz));
@@ -356,13 +357,17 @@ namespace Controls
             UI::CommandPalette::Params p = {};
             p.Rows = { .Rows = rows, .Count = (i64)matchCount, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
             p.Placeholder = pageId == 0 ? S("Type a command") : S("Choose theme");
-            UI::ListView::State* list = UI::CommandPalette::Begin(S("palette"), g->Palette, p);
-            for (i64 b = 0; b < UI::ListView::VisibleRowCount(list); b++)
+            UI::CommandPalette::Begin(S("palette"), g->Palette, p);
+            if (UI::CommandPalette::AcceptsContent(g->Palette))
             {
-                const i64 r = UI::ListView::VisibleRowIndex(list, b);
-                UI::ListView::BeginRow(list, r);
-                UI::Text(S("label"), Label(items[matched[r]]));
-                UI::ListView::EndRow(list);
+                UI::ListView::State* list = UI::CommandPalette::List(g->Palette);
+                for (i64 b = 0; b < UI::ListView::VisibleRowCount(list); b++)
+                {
+                    const i64 r = UI::ListView::VisibleRowIndex(list, b);
+                    UI::ListView::BeginRow(list, r);
+                    UI::Text(S("label"), Label(items[matched[r]]));
+                    UI::ListView::EndRow(list);
+                }
             }
             const UI::CommandPalette::Result cr = UI::CommandPalette::End(g->Palette);
             if (cr.ActivatedIndex >= 0 && cr.ActivatedIndex < (i64)matchCount)

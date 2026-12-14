@@ -21,8 +21,17 @@
 
 namespace UI::Overlay::Internal
 {
+    struct Scope
+    {
+        const void* Previous = nullptr;
+        bool Active = false;
+        void Push();
+        void Pop();
+    };
+
     struct PanelFrame
     {
+        Scope Build = {};
         Element* Scrim = nullptr;
         SString Title = {};
         ComponentSize Size = ComponentSize::Medium;
@@ -36,14 +45,17 @@ namespace UI::Overlay::Internal
         u8 BodyOpen : 1 = false;
         u8 FooterOpen : 1 = false;
         u8 HasFooter : 1 = false;
+
+        bool AcceptsContent() const { return Build.Active && Emitted; }
     };
 
     void ApplyPanelShell(ElementOptions* panel);
     void BeginBody(PanelFrame* frame, const ElementOptions& viewport, const ElementOptions& content);
     ElementOptions BodyContent(const ElementOptionsData& options, u16 gap);
-    bool BeginFooter(PanelFrame* frame, const ElementOptions& options);
+    Element& BeginFooter(PanelFrame* frame, const ElementOptions& options);
     void EndFooter(PanelFrame* frame);
 
+    bool AcceptsContent(const PanelState* state);
     PanelFrame* GetPanelFrame(const PanelState* state);
     PanelFrame* BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
         bool dismissable, bool lightDismiss, f32* outPresence);

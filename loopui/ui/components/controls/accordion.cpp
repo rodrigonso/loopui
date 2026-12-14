@@ -24,7 +24,8 @@ namespace UI::Accordion
         ElementOptions Content = {};
         u32 ItemIndex = 0;
         u32 ExpandedCount = 0;
-        bool ItemOpen = false;
+        bool Building = false;
+        bool HeaderDone = false;
         bool ContentOpen = false;
         bool ItemToggled = false;
         bool ItemStatic = false;
@@ -215,6 +216,8 @@ namespace UI::Accordion
 
     Element& Begin(const SChar* id, State* state, const Options& options)
     {
+        S_FAIL_IF(state->Building, S("Accordion: Begin without matching End"));
+        state->Building = true;
         state->AllowMultiple = options._AllowMultiple;
         state->Bare = options._Bare;
         state->Dividers = options._Dividers;
@@ -223,7 +226,6 @@ namespace UI::Accordion
         state->Size = EffectiveComponentSize(options._Size);
         state->ItemIndex = 0;
         state->ExpandedCount = 0;
-        state->ItemOpen = false;
         state->ContentOpen = false;
         state->Item = nullptr;
         state->Header = nullptr;
@@ -251,18 +253,26 @@ namespace UI::Accordion
         return element;
     }
 
-    Element& BeginHeader(State* state, u64 key, const ItemOptions& options)
+    Element& BeginItem(State* state, u64 key)
     {
-        S_FAIL_IF(state->ItemOpen, S("Accordion: an item was left open; pair BeginItem with EndItem"));
+        S_FAIL_IF(!state->Building, S("Accordion: BeginItem without Begin"));
+        S_FAIL_IF(state->Item, S("Accordion: an item was left open; pair BeginItem with EndItem"));
         const bool first = state->ItemIndex == 0;
 
         ElementOptions itemOptions = ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit());
         if (!first && state->Dividers) itemOptions.Border(Border(DividerThickness(), 0, 0, 0)).BorderColor(Chrome::DividerColor());
         Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), key), itemOptions);
         state->Item = &item;
-        state->ItemOpen = true;
         state->ItemToggled = false;
         state->ItemKey = key;
+        state->HeaderDone = false;
+        return item;
+    }
+
+    Element& BeginHeader(State* state, const ItemOptions& options)
+    {
+        S_FAIL_IF(!state->Item || state->Header || state->HeaderDone, S("Accordion: expected one header per item"));
+        const bool first = state->ItemIndex == 0;
         state->ItemStatic = options._Static;
         state->ItemExpanded = options._Expanded;
 
@@ -282,9 +292,10 @@ namespace UI::Accordion
         MakeElement(S("__chevron"), chevron);
     }
 
-    bool EndHeader(State* state)
+    HeaderResult EndHeader(State* state)
     {
         S_FAIL_IF(!state->Header, S("Accordion: EndHeader without BeginHeader"));
+        S_FAIL_IF(GetCurrentParent() != state->Header, S("Accordion: unclosed header child"));
         Element& headerElement = *state->Header;
         state->Header = nullptr;
         const ElementResult headerResult = EndContainer();
@@ -315,22 +326,19 @@ namespace UI::Accordion
         if (expanded) state->ExpandedCount++;
         state->ItemIndex++;
 
-        if (!open)
-        {
-            state->ContentOpen = false;
-            return false;
-        }
-
-        BeginContent(state, itemData.ContentHeight, expanded, state->Instant ? 1.0f : t);
-        state->ContentOpen = true;
-        return true;
+        state->HeaderDone = true;
+        state->ContentOpen = open;
+        if (open) BeginContent(state, itemData.ContentHeight, expanded, state->Instant ? 1.0f : t);
+        return MakeResult<HeaderResult>(headerResult);
     }
 
-    bool BeginItem(State* state, u64 key, SString title, const ItemOptions& options)
+    bool AcceptsContent(const State* state) { return state && state->ContentOpen; }
+
+    HeaderResult BuildHeader(State* state, SString title, const ItemOptions& options)
     {
         ItemOptions headerOptions = options;
         headerOptions.Text = {};
-        Element& header = BeginHeader(state, key, headerOptions);
+        Element& header = BeginHeader(state, headerOptions);
         Text(S("__title"), title,
             TextOptions::Of(options)
                 .Width(SizeFill())
@@ -344,8 +352,9 @@ namespace UI::Accordion
 
     ItemResult EndItem(State* state)
     {
-        S_FAIL_IF(!state->ItemOpen, S("Accordion: EndItem without BeginItem"));
+        S_FAIL_IF(!state->Item, S("Accordion: EndItem without BeginItem"));
         S_FAIL_IF(state->Header, S("Accordion: a header was left open; pair BeginHeader with EndHeader"));
+        S_FAIL_IF(!state->HeaderDone, S("Accordion: item missing header"));
         Element& item = *state->Item;
         auto& itemData = item.DataAs<ItemResult>();
         if (state->ContentOpen)
@@ -365,7 +374,6 @@ namespace UI::Accordion
             EndContainer();
         }
         state->ContentOpen = false;
-        state->ItemOpen = false;
         state->Item = nullptr;
 
         ItemResult result = MakeResult<ItemResult>(EndContainer());
@@ -376,7 +384,9 @@ namespace UI::Accordion
 
     Result End(State* state)
     {
-        S_FAIL_IF(state->ItemOpen, S("Accordion: an item was left open; pair BeginItem with EndItem"));
+        S_FAIL_IF(!state->Building, S("Accordion: End without Begin"));
+        state->Building = false;
+        S_FAIL_IF(state->Item, S("Accordion: an item was left open; pair BeginItem with EndItem"));
         if (state->LastHeader && !state->LastHeaderOpen && !state->Bare)
         {
             const u16 radius = InnerRadius(state);

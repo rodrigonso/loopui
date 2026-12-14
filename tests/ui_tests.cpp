@@ -430,7 +430,7 @@ namespace
             g->BuiltEnd = UI::ListView::LastVisibleRow(g->List);
             for (i64 r = UI::ListView::FirstVisibleRow(g->List); r < g->BuiltEnd; r++)
             {
-                UI::ListView::BeginRow(g->List);
+                UI::ListView::BeginRow(g->List, r);
                 UI::Text(S("lbl"), SString_Make(UI::GetArena(), 8, S("item"), 4));
                 UI::ListView::EndRow(g->List);
             }
@@ -733,7 +733,8 @@ namespace
             SArena* frame = UI::GetArena();
             UI::Button::Result trigger = UI::Button::Build(S("trigger"), SString_Literal(frame, S("Open")));
             if (trigger.Activated()) UI::Popover::Toggle(Pop);
-            if (UI::Popover::Begin(S("pop"), Pop, trigger)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
+            UI::Popover::Begin(S("pop"), Pop, trigger);
+            if (UI::Popover::AcceptsContent(Pop)) UI::Text(S("inside"), SString_Literal(frame, S("Inside")));
             UI::Popover::End(Pop);
         }
     };
@@ -2854,7 +2855,7 @@ namespace
             UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(240)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
-                UI::TreeView::BeginRow(Tree);
+                UI::TreeView::BeginRow(Tree, row);
                 UI::TreeView::EndRow(Tree);
             }
             UI::TreeView::End(Tree);
@@ -2978,10 +2979,10 @@ namespace
             UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
-                UI::TreeView::BeginRow(Tree);
+                UI::TreeView::BeginRow(Tree, row);
                 for (u32 column = 0; column < params.ColumnCount; column++)
                 {
-                    UI::TreeView::BeginCell(Tree);
+                    UI::TreeView::BeginCell(Tree, column);
                     UI::TreeView::EndCell(Tree);
                 }
                 UI::TreeView::EndRow(Tree);
@@ -3481,7 +3482,8 @@ namespace
                 if (UI::Button::Build(S("open_locked"), SString_Literal(frame, S("Open sheet"))).Activated()) UI::Sheet::Open(g->Locked);
             }
             UI::EndContainer();
-            if (UI::Sheet::Begin(S("locked"), g->Locked, UI::Sheet::Options{}.Title(S("Locked")).Dismissable(false)))
+            UI::Sheet::Begin(S("locked"), g->Locked, UI::Sheet::Options{}.Title(S("Locked")).Dismissable(false));
+            if (UI::Sheet::AcceptsContent(g->Locked))
             {
                 if (UI::Button::Build(S("done"), SString_Literal(frame, S("Done"))).Activated()) UI::Sheet::Close(g->Locked);
             }
@@ -3549,7 +3551,9 @@ namespace
             UI::Accordion::Begin(id, state, options);
             for (u64 key = firstKey; key < firstKey + 2; ++key)
             {
-                if (UI::Accordion::BeginItem(state, key, SString_Literal(frame, S("Section")))) UI::Text(S("body"), SString_Literal(frame, S("Body")));
+                UI::Accordion::BeginItem(state, key);
+                UI::Accordion::BuildHeader(state, SString_Literal(frame, S("Section")));
+                if (UI::Accordion::AcceptsContent(state)) UI::Text(S("body"), SString_Literal(frame, S("Body")));
                 UI::Accordion::EndItem(state);
             }
             UI::Accordion::End(state);
@@ -3657,9 +3661,10 @@ namespace
                     .AlignItems(UI::AlignItems::Center)
                     .Gap(UI::Sp(UI::Theme::Spacing::S))
                     .WindowMargins(Edges(10, 40, 60, 20)));
-            UI::Toast::Item item;
-            while (UI::Toast::BeginItem(g->Toasts, &item))
+            for (u32 i = 0; i < UI::Toast::VisibleItemCount(g->Toasts); ++i)
             {
+                UI::Toast::Item item;
+                UI::Toast::BeginItem(g->Toasts, i, &item);
                 UI::Text(S("custom_title"), item.Title);
                 if (UI::Button::Build(UI::KeyedID(S("custom_close"), item.Handle.Value), SString_Literal(frame, S("OK")), UI::Button::Options{}.Ghost().Small())
                         .Activated()
@@ -3871,20 +3876,26 @@ namespace
                     UI::Accordion::Options{}.Bare().AllowMultiple().Dividers(false).Instant().Content(UI::ElementOptions{}.Padding(UI::Padding(0)).Gap(0)));
                 const UI::ElementOptions header = UI::ElementOptions{}.Height(UI::SizePixels(24)).MinHeight(UI::SizePixels(0)).Padding(UI::Padding(0));
 
-                UI::Accordion::BeginHeader(Owned, 1, UI::Accordion::ItemOptions{ header }.Expanded(Open));
+                UI::Accordion::BeginItem(Owned, 1);
+                CHECK(!UI::Accordion::AcceptsContent(Owned));
+                UI::Accordion::BeginHeader(Owned, UI::Accordion::ItemOptions{ header }.Expanded(Open));
                 UI::Text(S("owned_title"), SString_Literal(frame, S("Owned")));
                 UI::Accordion::Chevron(Owned);
-                if (UI::Accordion::EndHeader(Owned)) UI::MakeElement(S("owned_body"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(40)));
+                UI::Accordion::EndHeader(Owned);
+                CHECK(UI::Accordion::AcceptsContent(Owned) == Open);
+                if (UI::Accordion::AcceptsContent(Owned)) UI::MakeElement(S("owned_body"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(40)));
                 if (UI::Accordion::EndItem(Owned).Toggled)
                 {
                     Open = !Open;
                     ++Toggles;
                 }
 
-                UI::Accordion::BeginHeader(Owned, 2, UI::Accordion::ItemOptions{ header }.Static());
+                UI::Accordion::BeginItem(Owned, 2);
+                UI::Accordion::BeginHeader(Owned, UI::Accordion::ItemOptions{ header }.Static());
                 UI::Text(S("static_title"), SString_Literal(frame, S("Static")));
                 UI::Accordion::Chevron(Owned);
-                if (UI::Accordion::EndHeader(Owned)) UI::MakeElement(S("static_body"), UI::ElementOptions{}.Height(UI::SizePixels(40)));
+                UI::Accordion::EndHeader(Owned);
+                if (UI::Accordion::AcceptsContent(Owned)) UI::MakeElement(S("static_body"), UI::ElementOptions{}.Height(UI::SizePixels(40)));
                 UI::Accordion::EndItem(Owned);
                 UI::Accordion::End(Owned);
             }
@@ -3956,10 +3967,14 @@ namespace
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(8)));
             UI::Accordion::Begin(S("outer"), Outer, UI::Accordion::Options{}.Bare().Instant());
-            if (UI::Accordion::BeginItem(Outer, 1, SString_Literal(frame, S("Group"))))
+            UI::Accordion::BeginItem(Outer, 1);
+            UI::Accordion::BuildHeader(Outer, SString_Literal(frame, S("Group")));
+            if (UI::Accordion::AcceptsContent(Outer))
             {
                 UI::Accordion::Begin(S("inner"), Inner, UI::Accordion::Options{}.Bare().Instant());
-                if (UI::Accordion::BeginItem(Inner, 2, SString_Literal(frame, S("Tool"))))
+                UI::Accordion::BeginItem(Inner, 2);
+                UI::Accordion::BuildHeader(Inner, SString_Literal(frame, S("Tool")));
+                if (UI::Accordion::AcceptsContent(Inner))
                 {
                     UI::MakeElement(S("inner_body"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(40)));
                 }
@@ -5499,11 +5514,11 @@ namespace
             UI::TableView::Begin(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
             for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
             {
-                UI::TableView::BeginRow(Table, RowID);
-                UI::TableView::BeginCell(Table);
+                UI::TableView::BeginRow(Table, row, RowID);
+                UI::TableView::BeginCell(Table, 0);
                 UI::Text(S("description"), SString_Literal(frame, S("Markdown source file, with a description far too long for its column")));
                 UI::TableView::EndCell(Table);
-                UI::TableView::BeginCell(Table);
+                UI::TableView::BeginCell(Table, 1);
                 UI::Text(S("size"), SString_Literal(frame, S("42 KB")), UI::TextOptions{}.Width(UI::SizeFill()));
                 UI::TableView::EndCell(Table);
                 UI::TableView::EndRow(Table);
@@ -5683,7 +5698,7 @@ namespace
                 UI::TreeView::Begin(S("tree"), g->Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
                 for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); ++row)
                 {
-                    UI::TreeView::BeginRow(g->Tree);
+                    UI::TreeView::BeginRow(g->Tree, row);
                     SChar text[32];
                     SStr_Format(text, S("Row %llu"), (unsigned long long)UI::TreeView::Row(g->Tree, row).NodeID);
                     UI::Text(S("label"), SString_FromCStr(frame, text));
@@ -6353,12 +6368,14 @@ namespace
         {
             SArena* frame = UI::GetArena();
             UI::Button::Build(S("bg_btn"), SString_Literal(frame, S("Background")));
-            if (UI::Modal::Begin(S("empty_modal"), Modal, UI::Modal::Options{}.Dismissable(false)))
+            UI::Modal::Begin(S("empty_modal"), Modal, UI::Modal::Options{}.Dismissable(false));
+            if (UI::Modal::AcceptsContent(Modal))
             {
                 UI::Text(S("line_a"), SString_Literal(frame, S("One")));
                 UI::Text(S("line_b"), SString_Literal(frame, S("Two")));
-                UI::Modal::End(Modal);
             }
+            UI::Modal::End(Modal);
+            CHECK(!UI::Modal::AcceptsContent(Modal));
         }
     };
 
@@ -6549,7 +6566,7 @@ namespace
             UI::TreeView::Begin(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
             for (i64 row = UI::TreeView::FirstVisibleRow(tree); row < UI::TreeView::LastVisibleRow(tree); ++row)
             {
-                UI::TreeView::BeginRow(tree, UI::ElementOptions{}.Draggable(g->CustomDrag ? UI::DragMode::Threshold : UI::DragMode::None));
+                UI::TreeView::BeginRow(tree, row, UI::ElementOptions{}.Draggable(g->CustomDrag ? UI::DragMode::Threshold : UI::DragMode::None));
                 Label(frame, UI::TreeView::Row(tree, row).NodeID);
                 const auto result = UI::TreeView::EndRow(tree);
                 if (result.DragStarted()) ++g->RowDrags;
@@ -6611,8 +6628,8 @@ namespace
                     UI::TableView::Begin(S("table"), g->Table, tableParams, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
                     for (i64 row = UI::TableView::FirstVisibleRow(g->Table); row < UI::TableView::LastVisibleRow(g->Table); ++row)
                     {
-                        UI::TableView::BeginRow(g->Table, g->TableIDs[row]);
-                        UI::TableView::BeginCell(g->Table);
+                        UI::TableView::BeginRow(g->Table, row, g->TableIDs[row]);
+                        UI::TableView::BeginCell(g->Table, 0);
                         Label(frame, g->TableIDs[row]);
                         UI::TableView::EndCell(g->Table);
                         UI::TableView::EndRow(g->Table);
@@ -6982,7 +6999,8 @@ namespace
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
             UI::MenuBar::Begin(S("bar"), Bar);
             {
-                State* file = UI::MenuBar::BeginMenu(S("file"), Bar, label(S("File")));
+                UI::MenuBar::BeginMenu(S("file"), Bar, label(S("File")));
+                State* file = UI::MenuBar::Menu(Bar);
                 Pick(BuildItem(S("f_new"), file, label(S("New"))), S("f_new"));
                 Pick(BuildItem(S("f_open"), file, label(S("Open"))), S("f_open"));
                 BeginSubmenu(S("f_recent"), file, label(S("Recent")));
@@ -6990,10 +7008,12 @@ namespace
                 Pick(BuildItem(S("f_r2"), file, label(S("Two"))), S("f_r2"));
                 EndSubmenu(file);
                 UI::MenuBar::EndMenu(Bar);
-                State* edit = UI::MenuBar::BeginMenu(S("edit"), Bar, label(S("Edit")));
+                UI::MenuBar::BeginMenu(S("edit"), Bar, label(S("Edit")));
+                State* edit = UI::MenuBar::Menu(Bar);
                 Pick(BuildItem(S("e_cut"), edit, label(S("Cut"))), S("e_cut"));
                 UI::MenuBar::EndMenu(Bar);
-                State* view = UI::MenuBar::BeginMenu(S("view"), Bar, label(S("View")));
+                UI::MenuBar::BeginMenu(S("view"), Bar, label(S("View")));
+                State* view = UI::MenuBar::Menu(Bar);
                 Pick(BuildItem(S("v_zoom"), view, label(S("Zoom"))), S("v_zoom"));
                 UI::MenuBar::EndMenu(Bar);
             }
@@ -7218,7 +7238,7 @@ namespace
             UI::TreeView::Begin(S("tree"), Tree, tree, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(200)));
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); row++)
             {
-                UI::TreeView::BeginRow(Tree);
+                UI::TreeView::BeginRow(Tree, row);
                 UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_treeLabels[UI::TreeView::Row(Tree, row).NodeIndex]));
                 UI::TreeView::EndRow(Tree);
             }
@@ -7226,6 +7246,7 @@ namespace
             UI::EndContainer();
 
             UI::CommandPalette::Begin(S("palette"), Palette, UI::CommandPalette::Params{});
+            CHECK(!UI::CommandPalette::AcceptsContent(Palette));
             UI::CommandPalette::End(Palette);
         }
     };
@@ -7659,7 +7680,7 @@ namespace
                 UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)));
                 for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
                 {
-                    UI::TreeView::BeginRow(Tree);
+                    UI::TreeView::BeginRow(Tree, row);
                     SChar label[24];
                     SStr_Format(label, S("Node %llu"), (unsigned long long)UI::TreeView::Row(Tree, row).NodeID);
                     UI::Text(S("label"), SString_FromCStr(frame, label));
@@ -7755,7 +7776,7 @@ namespace
                 UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(240)).Height(UI::SizePixels(120)));
                 for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
                 {
-                    UI::TreeView::BeginRow(Tree);
+                    UI::TreeView::BeginRow(Tree, row);
                     SChar label[24];
                     SStr_Format(label, S("Node %llu"), (unsigned long long)UI::TreeView::Row(Tree, row).NodeID);
                     UI::Text(S("label"), SString_FromCStr(frame, label));
@@ -8143,7 +8164,8 @@ namespace
                 UI::ListView::RowInfo listRows[c_itemCount] = {};
                 u32 listShown[c_itemCount] = {};
                 const u32 listCount = FilterRows(UI::FilterableListView::FilterText(s_list), listRows, listShown);
-                UI::ListView::State* lv = UI::FilterableListView::BeginList(s_list, { .Rows = { listRows, listCount } });
+                UI::FilterableListView::BeginList(s_list, { .Rows = { listRows, listCount } });
+                UI::ListView::State* lv = UI::FilterableListView::List(s_list);
                 for (i64 i = 0; i < UI::ListView::VisibleRowCount(lv); ++i)
                 {
                     const i64 row = UI::ListView::VisibleRowIndex(lv, i);
@@ -8161,11 +8183,13 @@ namespace
             UI::ListView::RowInfo palRows[c_itemCount] = {};
             u32 palShown[c_itemCount] = {};
             const u32 palCount = FilterRows(UI::CommandPalette::FilterText(s_palette), palRows, palShown);
-            if (UI::ListView::State* palList = UI::CommandPalette::Begin(S("palette"), s_palette, { .Rows = { palRows, palCount } }))
+            UI::CommandPalette::Begin(S("palette"), s_palette, { .Rows = { palRows, palCount } });
+            if (UI::CommandPalette::AcceptsContent(s_palette))
             {
+                UI::ListView::State* palList = UI::CommandPalette::List(s_palette);
                 for (i64 row = UI::ListView::FirstVisibleRow(palList); row < UI::ListView::LastVisibleRow(palList) && row < (i64)palCount; ++row)
                 {
-                    UI::ListView::BeginRow(palList);
+                    UI::ListView::BeginRow(palList, row);
                     UI::Text(S("label"), SString_FromCStr(frame, c_items[palShown[row]]));
                     UI::ListView::EndRow(palList);
                 }
@@ -9573,8 +9597,8 @@ namespace
                     UI::TableView::Begin(S("sf_table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(60)));
                     for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
                     {
-                        UI::TableView::BeginRow(Table, rowIDs[row]);
-                        UI::TableView::BeginCell(Table);
+                        UI::TableView::BeginRow(Table, row, rowIDs[row]);
+                        UI::TableView::BeginCell(Table, 0);
                         UI::Text(S("cell"), SString_Literal(frame, S("Cell")));
                         UI::TableView::EndCell(Table);
                         UI::TableView::EndRow(Table);
@@ -9592,7 +9616,7 @@ namespace
                     UI::TreeView::Begin(S("sf_tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(60)));
                     for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
                     {
-                        UI::TreeView::BeginRow(Tree);
+                        UI::TreeView::BeginRow(Tree, row);
                         UI::Text(S("node"), SString_Literal(frame, S("Node")));
                         UI::TreeView::EndRow(Tree);
                     }
@@ -10851,10 +10875,10 @@ namespace
                     if (UI::ComboBox::AcceptsContent(Combo))
                     {
                         ComboLastFiltered = UI::ComboBox::FilteredCount(Combo);
-                        for (i64 row = UI::ComboBox::FirstVisibleRow(Combo); row <= UI::ComboBox::LastVisibleRow(Combo); ++row)
+                        for (i64 row = UI::ComboBox::FirstVisibleRow(Combo); row < UI::ComboBox::LastVisibleRow(Combo); ++row)
                         {
                             const i64 idx = UI::ComboBox::ItemIndex(Combo, row);
-                            if (idx >= 0) UI::ComboBox::BuildItem(Combo, idx, SString_FromCStr(frame, c_fruits[idx]));
+                            if (idx >= 0) UI::ComboBox::BuildItem(Combo, row, SString_FromCStr(frame, c_fruits[idx]));
                         }
                     }
                     const UI::ComboBox::Result cbRes = UI::ComboBox::End(Combo);
@@ -11197,10 +11221,10 @@ namespace
             TableView::Begin(S("tbl"), Table, params, TableView::Options{}.Width(SizeFill()).Height(SizePixels(240)));
             for (i64 r = TableView::FirstVisibleRow(Table); r < TableView::LastVisibleRow(Table); r++)
             {
-                TableView::BeginRow(Table, RowIDs[r]);
+                TableView::BeginRow(Table, r, RowIDs[r]);
                 for (u32 c = 0; c < 4; c++)
                 {
-                    TableView::BeginCell(Table);
+                    TableView::BeginCell(Table, c);
                     SChar buf[24] = {};
                     SStr_Format(buf, S("R%uC%u"), (u32)r, Order[c]);
                     Text(S("v"), SString_FromCStr(arena, buf));
@@ -11341,7 +11365,8 @@ namespace
             TextEditor::BuildFindBar(S("find_bar"), Editor, FindBar);
             TextEditor::Build(S("editor"), Editor, TextEditor::Options{}.Width(SizeFill()).Height(SizePixels(160)));
 
-            if (Sheet::Begin(S("top_sheet"), TopSheet, Sheet::Options{}.Side(Sheet::Side::Top).Title(S("Announcements")).Height(SizePixels(140))))
+            Sheet::Begin(S("top_sheet"), TopSheet, Sheet::Options{}.Side(Sheet::Side::Top).Title(S("Announcements")).Height(SizePixels(140)));
+            if (Sheet::AcceptsContent(TopSheet))
             {
                 Text(S("sheet_msg"), SString_Literal(arena, S("Anchored to top")));
             }
@@ -11489,15 +11514,18 @@ namespace
             if (Alive)
             {
                 UI::MenuBar::Begin(S("bar"), Bar);
-                if (UI::DropdownMenu::State* fileMenu = UI::MenuBar::BeginMenu(S("file"), Bar, SString_Literal(frame, S("File"))))
                 {
+                    UI::MenuBar::BeginMenu(S("file"), Bar, SString_Literal(frame, S("File")));
+                    UI::DropdownMenu::State* fileMenu = UI::MenuBar::Menu(Bar);
                     UI::DropdownMenu::BuildItem(S("new"), fileMenu, SString_Literal(frame, S("New")));
                     UI::MenuBar::EndMenu(Bar);
                 }
                 UI::MenuBar::End(Bar);
 
                 UI::Accordion::Begin(S("acc"), Acc, UI::Accordion::Options{}.Width(UI::SizePixels(200)));
-                if (UI::Accordion::BeginItem(Acc, 1, SString_Literal(frame, S("Section")), UI::Accordion::ItemOptions{}.Expanded(true)))
+                UI::Accordion::BeginItem(Acc, 1);
+                UI::Accordion::BuildHeader(Acc, SString_Literal(frame, S("Section")), UI::Accordion::ItemOptions{}.Expanded(true));
+                if (UI::Accordion::AcceptsContent(Acc))
                 {
                     UI::Text(S("sec_body"), SString_Literal(frame, S("Body")));
                 }
@@ -11514,8 +11542,8 @@ namespace
                 UI::TableView::Begin(S("tbl"), Table, tp, UI::TableView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)));
                 for (i64 r = UI::TableView::FirstVisibleRow(Table); r < UI::TableView::LastVisibleRow(Table); ++r)
                 {
-                    UI::TableView::BeginRow(Table, rowIds[r]);
-                    UI::TableView::BeginCell(Table);
+                    UI::TableView::BeginRow(Table, r, rowIds[r]);
+                    UI::TableView::BeginCell(Table, 0);
                     UI::Text(S("cell"), SString_Literal(frame, S("Row")));
                     UI::TableView::EndCell(Table);
                     UI::TableView::EndRow(Table);
@@ -11530,7 +11558,7 @@ namespace
                 UI::TreeView::Begin(S("tree"), Tree, trp, UI::TreeView::Options{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(80)));
                 for (i64 r = UI::TreeView::FirstVisibleRow(Tree); r < UI::TreeView::LastVisibleRow(Tree); ++r)
                 {
-                    UI::TreeView::BeginRow(Tree);
+                    UI::TreeView::BeginRow(Tree, r);
                     UI::Text(S("node"), SString_Literal(frame, S("Node")));
                     UI::TreeView::EndRow(Tree);
                 }
@@ -11543,7 +11571,7 @@ namespace
                 if (UI::ComboBox::AcceptsContent(Combo))
                 {
                     for (i64 r = UI::ComboBox::FirstVisibleRow(Combo); r < UI::ComboBox::LastVisibleRow(Combo); ++r)
-                        UI::ComboBox::BuildItem(Combo, UI::ComboBox::ItemIndex(Combo, r), ItemAt(UI::ComboBox::ItemIndex(Combo, r), nullptr));
+                        UI::ComboBox::BuildItem(Combo, r, ItemAt(UI::ComboBox::ItemIndex(Combo, r), nullptr));
                 }
                 UI::ComboBox::End(Combo);
                 UI::DatePicker::Build(S("dp"), PickerDate, DateVal);
@@ -12077,12 +12105,14 @@ namespace
             CommandPalette::Params params = {};
             params.Rows = { rows, count };
             params.MaxHeightPx = 180;
-            if (ListView::State* list = CommandPalette::Begin(S("palette"), Palette, params,
-                    CommandPalette::Options{}.ShowCloseButton(ShowCloseButton)))
+            CommandPalette::Begin(S("palette"), Palette, params,
+                    CommandPalette::Options{}.ShowCloseButton(ShowCloseButton));
+            if (CommandPalette::AcceptsContent(Palette))
             {
+                ListView::State* list = CommandPalette::List(Palette);
                 for (i64 row = ListView::FirstVisibleRow(list); row < ListView::LastVisibleRow(list) && row < (i64)count; ++row)
                 {
-                    ListView::BeginRow(list);
+                    ListView::BeginRow(list, row);
                     Text(S("label"), SString_Literal(arena, S("Item")));
                     ListView::EndRow(list);
                 }
@@ -12186,8 +12216,10 @@ namespace
 
             UI::CommandPalette::Options paletteOpts = {};
             if (AllowRing) paletteOpts.SuppressKeyboardFocusRing(false);
-            if (UI::ListView::State* list = UI::CommandPalette::Begin(S("palette"), Palette, { .Rows = { Rows, 2 } }, paletteOpts))
+            UI::CommandPalette::Begin(S("palette"), Palette, { .Rows = { Rows, 2 } }, paletteOpts);
+            if (UI::CommandPalette::AcceptsContent(Palette))
             {
+                UI::ListView::State* list = UI::CommandPalette::List(Palette);
                 for (i64 i = 0; i < UI::ListView::VisibleRowCount(list); ++i)
                 {
                     const i64 row = UI::ListView::VisibleRowIndex(list, i);

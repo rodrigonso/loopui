@@ -269,15 +269,21 @@ namespace Harness::Cli::GalleryApp
             BeginStage(S("acc_stage"), 240, false);
             {
                 UI::Accordion::Begin(S("stage_acc"), g->Acc, UI::Accordion::Options{}.Width(UI::SizeFill()).AllowMultiple(g->AccMulti));
-                if (UI::Accordion::BeginItem(g->Acc, 1, Label(S("What makes LoopUI fast?"))))
+                UI::Accordion::BeginItem(g->Acc, 1);
+                UI::Accordion::BuildHeader(g->Acc, Label(S("What makes LoopUI fast?")));
+                if (UI::Accordion::AcceptsContent(g->Acc))
                     UI::Text(S("a0_t"), Label(S("Single-pass flexbox layout, pooled arenas, and GPU-batched primitives keep frame times under 1 ms.")), SecondaryText());
                 UI::Accordion::EndItem(g->Acc);
 
-                if (UI::Accordion::BeginItem(g->Acc, 2, Label(S("How does theming work?"))))
+                UI::Accordion::BeginItem(g->Acc, 2);
+                UI::Accordion::BuildHeader(g->Acc, Label(S("How does theming work?")));
+                if (UI::Accordion::AcceptsContent(g->Acc))
                     UI::Text(S("a1_t"), Label(S("Every component reads semantic tokens from UI::Theme so light, dark, and custom accents update instantly.")), SecondaryText());
                 UI::Accordion::EndItem(g->Acc);
 
-                if (UI::Accordion::BeginItem(g->Acc, 3, Label(S("Can apps be tested automatically?"))))
+                UI::Accordion::BeginItem(g->Acc, 3);
+                UI::Accordion::BuildHeader(g->Acc, Label(S("Can apps be tested automatically?")));
+                if (UI::Accordion::AcceptsContent(g->Acc))
                     UI::Text(S("a2_t"), Label(S("Yes: the loopui CLI and offscreen harness drive real input, assertions, and pixel checks headlessly.")), SecondaryText());
                 UI::Accordion::EndItem(g->Acc);
                 UI::Accordion::End(g->Acc);

@@ -39,7 +39,6 @@ namespace UI::CommandPalette
         u8 _FrameCompletionRequested : 1 = false;
         u8 _FrameCloseClicked : 1 = false;
         u8 _FrameEscaped : 1 = false;
-        u8 _FrameEmitted : 1 = false;
 
         Result _FrameResult = {};
     };
@@ -154,14 +153,15 @@ namespace UI::CommandPalette
         Modal::Close(state->Modal);
     }
 
-    ListView::State* Begin(const SChar* id, State* state, const Params& params, const Options& options)
+    bool AcceptsContent(const State* state) { return state && Modal::AcceptsContent(state->Modal); }
+
+    void Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         state->_FrameBackRequested = false;
         state->_FrameBackspaceOnEmpty = false;
         state->_FrameCompletionRequested = false;
         state->_FrameCloseClicked = false;
         state->_FrameEscaped = false;
-        state->_FrameEmitted = false;
         state->_FrameResult = {};
 
         u16 widthSp = params.WidthSp ? params.WidthSp : c_defaultWidthDesign;
@@ -176,7 +176,7 @@ namespace UI::CommandPalette
             modalMaxHeight = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
         }
 
-        const bool open = Modal::Begin(id, state->Modal,
+        Modal::Begin(id, state->Modal,
             Modal::Options{}
                 .Padding(Padding(0))
                 .Border(Border(0))
@@ -187,9 +187,7 @@ namespace UI::CommandPalette
                 .MaxHeight(SizePixels((u16)modalMaxHeight))
                 .Scrim(false)
                 .LightDismiss(true));
-        if (!open) return nullptr;
-
-        state->_FrameEmitted = true;
+        if (!AcceptsContent(state)) return;
 
         ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -252,13 +250,11 @@ namespace UI::CommandPalette
                 .BorderRadius(BorderRadius(0))
                 .SuppressKeyboardFocusRing(suppressFocusRing)
                 .Size(size));
-
-        return state->List;
     }
 
     Result End(State* state)
     {
-        if (!state->_FrameEmitted)
+        if (!AcceptsContent(state))
         {
             Modal::Result modalResult = Modal::End(state->Modal);
             Result closed = {};

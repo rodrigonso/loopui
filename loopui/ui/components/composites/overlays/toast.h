@@ -113,7 +113,8 @@ namespace UI::Toast
     Result Build(const SChar* id, State* state, const Options& options = {});
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
-    bool BeginItem(State* state, Item* outItem = nullptr, const ElementOptions& cardOptions = {});
+    u32 VisibleItemCount(const State* state);
+    Element& BeginItem(State* state, u32 index, Item* outItem = nullptr, const ElementOptions& cardOptions = {});
     ItemResult EndItem(State* state);
     Result End(State* state);
 }

@@ -86,6 +86,7 @@ namespace UI::CommandPalette
         u8 Cancelled : 1 = false;
     };
 
-    ListView::State* Begin(const SChar* id, State* state, const Params& params, const Options& options = {});
+    bool AcceptsContent(const State* state);
+    void Begin(const SChar* id, State* state, const Params& params, const Options& options = {});
     Result End(State* state);
 }

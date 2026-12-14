@@ -40,7 +40,6 @@ namespace UI::TableView
         u8 FitHeight : 1 = false;
 
         Element* _FrameOuter = nullptr;
-        i32 _FrameCurrentColumn = -1;
         i64 _FrameCurrentRow = -1;
         Params _FrameParams = {};
 
@@ -303,7 +302,7 @@ namespace UI::TableView
         body.SuppressKeyboardFocusRing = state->_FrameOuter->Behavior.SuppressKeyboardFocusRing;
 
         GridCore::BeginBody(state->GridState, state->Core, &state->Sel, body, &state->_FocusRequested);
-        state->_FrameCurrentRow = ListCore::FirstVisibleRow(state->Core);
+        state->_FrameCurrentRow = -1;
         state->_FrameBodyStarted = true;
     }
 
@@ -334,7 +333,6 @@ namespace UI::TableView
             state->_FrameParams.RowHeight = DefaultRowHeight(EffectiveComponentSize(options._Size));
         }
         state->_FrameOuter = &outer;
-        state->_FrameCurrentColumn = -1;
         state->_FrameBodyStarted = false;
 
         if (params.CustomHeader) return outer;
@@ -343,12 +341,13 @@ namespace UI::TableView
         return outer;
     }
 
-    Element& BeginRow(State* state, u64 rowID, const ElementOptions& options)
+    Element& BeginRow(State* state, i64 rowIndex, u64 rowID, const ElementOptions& options)
     {
-        state->_FrameCurrentColumn = 0;
-        i64 rowIndex = state->_FrameCurrentRow;
+        S_FAIL_IF(state->_FrameCurrentRow >= 0, S("TableView: missing EndRow"));
+        S_FAIL_IF(rowIndex < 0 || rowIndex >= state->ItemCount);
+        state->_FrameCurrentRow = rowIndex;
 
-        if (rowIndex >= 0 && rowIndex < state->ItemCount && state->RowIDs[rowIndex] != rowID)
+        if (state->RowIDs[rowIndex] != rowID)
         {
             state->RowIDs[rowIndex] = rowID;
             if (state->BuiltFirst >= state->BuiltEnd)
@@ -381,26 +380,24 @@ namespace UI::TableView
 
     ElementResult EndRow(State* state)
     {
+        S_FAIL_IF(state->_FrameCurrentRow < 0, S("TableView: unbalanced row scope"));
         const i64 rowIndex = state->_FrameCurrentRow;
-        state->_FrameCurrentColumn = -1;
-        state->_FrameCurrentRow++;
+        state->_FrameCurrentRow = -1;
         const ElementResult result = GridCore::EndRow();
         SelectionCore::HandleRowResult(&state->Sel, RowsOf(state), rowIndex, result, state->_FrameParams.MultiSelect);
         return result;
     }
 
-    Element& BeginCell(State* state, const ElementOptions& options)
+    Element& BeginCell(State* state, u32 col, const ElementOptions& options)
     {
-        i32 col = state->_FrameCurrentColumn;
-        Element& cell = GridCore::BeginCell(state->GridState, col, options);
-        state->_FrameCurrentColumn = col + 1;
-        return cell;
+        return GridCore::BeginCell(state->GridState, (i32)col, options);
     }
 
-    ElementResult EndCell(State* state) { return GridCore::EndCell(state->GridState, state->_FrameCurrentColumn - 1); }
+    ElementResult EndCell(State* state) { return GridCore::EndCell(state->GridState); }
 
     Result End(State* state)
     {
+        S_FAIL_IF(state->_FrameCurrentRow >= 0, S("TableView: unbalanced row scope"));
         ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, true, S("__tv_hscrollbar"));
 
         EndParent();

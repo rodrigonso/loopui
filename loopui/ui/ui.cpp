@@ -1170,6 +1170,7 @@ namespace UI
             S_FAIL(message);
         }
         if (ctx->CurrentParent != ctx->RootElement) FailUnbalanced(builder);
+        S_FAIL_IF(ctx->OverlayScope, S("An overlay is still open: every Begin needs an End, even when closed"));
     }
 
     static void SyncParentPerfScope(const Context* ctx)

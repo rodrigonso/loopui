@@ -1025,13 +1025,16 @@ namespace UI::GridCore
     ElementResult EndRow()
     {
         Element* row = GetCurrentParent();
+        S_FAIL_IF(!row->Is<Collections::RowResult>(), S("Grid: unmatched EndRow"));
         EndParent();
         return ResultFromElement(row);
     }
 
     Element& BeginCell(State* state, i32 col, const ElementOptions& options, bool horizontalContent)
     {
-        Renderer::TextAlign align = (col >= 0 && col < (i32)state->_FrameColumnCount) ? state->_FrameParams.Columns[col].Alignment : Renderer::TextAlign::MiddleLeft;
+        S_FAIL_IF(!GetCurrentParent()->Is<Collections::RowResult>(), S("Grid: BeginCell requires an open row"));
+        S_FAIL_IF(col < 0 || (u32)col >= state->_FrameColumnCount, S("Grid: invalid cell column"));
+        Renderer::TextAlign align = state->_FrameParams.Columns[col].Alignment;
 
         ElementOptions cellDefaults = {};
         cellDefaults.Layout.Height = SizeFill();
@@ -1061,10 +1064,12 @@ namespace UI::GridCore
         return cell;
     }
 
-    ElementResult EndCell(State* state, i32 col)
+    ElementResult EndCell(State* state)
     {
         Element* cell = GetCurrentParent();
-        TrackCellContentWidth(state, cell, col);
+        const auto& data = cell->DataAs<CellResult>();
+        S_FAIL_IF(data.Header, S("Grid: expected EndHeaderCell"));
+        TrackCellContentWidth(state, cell, data.ColumnIndex);
         if (cell->PushedInheritedStyle) PopInheritedStyle();
         EndParent();
         return ResultFromElement(cell);

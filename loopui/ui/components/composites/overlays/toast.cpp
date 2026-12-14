@@ -93,7 +93,6 @@ namespace UI::Toast
         ElementOptions BuildCardOptions = {};
         ComponentSize BuildSize = ComponentSize::Medium;
         u16 BuildGap = 0;
-        u32 BuildIndex = 0;
         u32 BuildCount = 0;
         u32 BuildActiveSlot = 0;
         u8 BuildOpen : 1 = false;
@@ -360,7 +359,6 @@ namespace UI::Toast
         state->BuildCardOptions = ResolveCardOptions(options, size, maxWidth, bottom ? Margin(gap, 0, 0, 0) : Margin(0, 0, gap, 0));
         state->BuildSize = size;
         state->BuildGap = gap;
-        state->BuildIndex = 0;
         state->BuildCount = state->Count;
         state->BuildActiveSlot = 0;
         state->BuildOpen = true;
@@ -370,14 +368,18 @@ namespace UI::Toast
         return region;
     }
 
-    bool BeginItem(State* state, Item* outItem, const ElementOptions& cardOptions)
+    u32 VisibleItemCount(const State* state)
+    {
+        S_FAIL_IF(!state || !state->BuildOpen, S("Toast::VisibleItemCount requires Begin"));
+        return state->BuildCount;
+    }
+
+    Element& BeginItem(State* state, u32 index, Item* outItem, const ElementOptions& cardOptions)
     {
         S_FAIL_IF(!state || !state->BuildOpen, S("Toast::BeginItem without Toast::Begin"));
         S_FAIL_IF(state->BuildItemOpen, S("Toast: an item was left open; pair BeginItem with EndItem"));
-        if (state->BuildIndex >= state->BuildCount) return false;
-
-        const u32 n = state->BuildIndex++;
-        const u32 slot = state->Order[state->BuildBottom ? n : state->BuildCount - 1 - n];
+        S_FAIL_IF(index >= state->BuildCount, S("Toast::BeginItem index outside this build"));
+        const u32 slot = state->Order[state->BuildBottom ? index : state->BuildCount - 1 - index];
         State::Entry& entry = state->Slots[slot];
         state->BuildActiveSlot = slot;
         state->BuildItemOpen = true;
@@ -406,7 +408,7 @@ namespace UI::Toast
         }
 
         if (outItem) *outItem = { entry.ID, title, message, action, entry.Kind, entry.DurationMs == 0, entry.Leaving != 0 };
-        return true;
+        return card;
     }
 
     ItemResult EndItem(State* state)
@@ -442,9 +444,10 @@ namespace UI::Toast
         Begin(id, state, options);
 
         Handle actionToast = {};
-        Item item;
-        while (BeginItem(state, &item))
+        for (u32 i = 0; i < VisibleItemCount(state); ++i)
         {
+            Item item;
+            BeginItem(state, i, &item);
             const CardControls controls = BuildCardContent(item, state->BuildSize);
             EndItem(state);
 

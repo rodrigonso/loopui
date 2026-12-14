@@ -79,6 +79,7 @@ namespace UI::FilterableListView
 
     Element& Begin(const SChar* id, State* state, const Options& options)
     {
+        S_FAIL_IF(state->_FrameOuter, S("FilterableListView: missing End"));
         state->_FrameSize = options._Size;
         state->_FrameListPadding = options._ListPadding;
         state->_FrameListStarted = false;
@@ -115,9 +116,9 @@ namespace UI::FilterableListView
         return outer;
     }
 
-    ListView::State* BeginList(State* state, const ListView::Params& params)
+    Element& BeginList(State* state, const ListView::Params& params)
     {
-        S_FAIL_IF(state->_FrameListStarted);
+        S_FAIL_IF(!state->_FrameOuter || state->_FrameListStarted, S("FilterableListView: invalid BeginList"));
 
         const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
 
@@ -144,13 +145,13 @@ namespace UI::FilterableListView
         listParams.FilterKeyboard = state->_FrameFilterKeyboard;
         listParams.RevealCursor = reseeded;
         listParams.Submit = state->_FrameResult.Submitted;
-        ListView::Begin(S("__flv_list"), state->InnerList, listParams, listOpts);
+        Element& list = ListView::Begin(S("__flv_list"), state->InnerList, listParams, listOpts);
         state->_FrameOuter->DataAs<Result>().Count = params.Rows.Count;
         state->_FrameListStarted = true;
-        return state->InnerList;
+        return list;
     }
 
-    void EndList(State* state)
+    ListView::Result EndList(State* state)
     {
         S_FAIL_IF(!state->_FrameListStarted);
 
@@ -166,11 +167,13 @@ namespace UI::FilterableListView
             state->_FrameResult.ActivatedIndex = listResult.ActivatedIndex;
         }
         state->_FrameListStarted = false;
+        return listResult;
     }
 
     Result End(State* state)
     {
-        S_FAIL_IF(state->_FrameListStarted);
+        S_FAIL_IF(!state->_FrameOuter || state->_FrameListStarted, S("FilterableListView: unbalanced End"));
+        state->_FrameOuter = nullptr;
 
         Result result = state->_FrameResult;
         ElementResult base = EndContainer();

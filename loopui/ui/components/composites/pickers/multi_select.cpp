@@ -371,7 +371,7 @@ namespace UI::MultiSelect
                     const SString label = params.LabelAt ? CopyFrameString(params.LabelAt(realIndex, params.LabelContext))
                                                          : FormatCount(GetArena(), realIndex + 1, S("Item "), nullptr);
 
-                    ListView::BeginRow(state->List, ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center));
+                    ListView::BeginRow(state->List, row, ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center));
                     EmitCheckIndicator(checked, size, fontSize);
                     PickerCore::Label(label, fontSize, Theme::GetColor(Theme::ColorToken::Text));
                     const ElementResult rowRes = ListView::EndRow(state->List);

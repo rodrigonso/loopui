@@ -24,7 +24,7 @@ UI::ListView::Begin(S("notes"), list,
         .Count = 1,
     } });
 {
-    UI::ListView::BeginRow(list);
+    UI::ListView::BeginRow(list, 0);
     // row content
     UI::ListView::EndRow(list);
 }
@@ -32,9 +32,9 @@ UI::ListView::End(list);
 ```
 
 Nested scopes name the region they open, such as `BeginRow` / `EndRow` above.
-Check the component header for conditional scopes during migration. For example,
-`Modal::End` is required even when `Modal::Begin` returns false, whereas `Toast::EndItem`
-is only called for an item returned by `Toast::BeginItem`.
+Always call the matching `End` in reverse order. Guard **children**, not `End`, with
+`AcceptsContent(state)`. This asks whether the current scope accepts children this frame,
+not whether a popup is logically open. See the [modal example](composition.md#scope-lifecycle).
 
 Namespaced components use these types and functions as needed:
 
@@ -156,6 +156,23 @@ With an End too few, the element named may not be the one whose End is missing: 
 for an outer element closes the innermost one open, so the name left over is the outer one's.
 The missing End is somewhere inside the element named. An End that returns early, from a branch
 taken only in some frames, is the usual cause.
+
+## Scope migration
+
+`Begin*` returns an element when one always exists, otherwise `void`. Read interaction
+results from `End*`. The following patterns replace conditional and iterator-style calls:
+
+| Component | How to build content |
+|---|---|
+| Modal, Sheet, Popover | `Begin`, guard the body and optional footer with `AcceptsContent`, then `End`. Close each footer with `EndFooter`. |
+| CommandPalette | `Begin`, then use `List(state)` inside `if (AcceptsContent(state))`. Always call `End`. |
+| FilterableListView | Between `BeginList` and `EndList`, use `List(state)` for rows. |
+| MenuBar | Between `BeginMenu` and `EndMenu`, get the dropdown with `Menu(state)`. Check `DropdownMenu::AcceptsContent(menu)` before emitting custom items. |
+| DropdownMenu | `BeginSubmenu` opens a scope; `EndSubmenu` returns the child menu result. |
+| Accordion | `BeginItem(state, key)`, then `BuildHeader(state, title)` or `BeginHeader(state, options)` / `EndHeader(state)`. Guard only the body with `AcceptsContent(state)` and always call `EndItem`. |
+| Toast | Loop from zero to `VisibleItemCount(state)` (exclusive), calling `BeginItem(state, i, &item)` / `EndItem(state)`. Unlike `Count`, this includes exiting notifications. |
+| ListView, TreeView, TableView | Pass the explicit row to `BeginRow(state, row)` or `TableView::BeginRow(state, row, rowID)`. Pass the column to `BeginCell(state, col)`. `EndRow` and `EndCell` no longer advance a cursor. |
+| ComboBox | Pass the filtered **row** to `BeginItem` or `BuildItem`. Use `ItemIndex(state, row)` to look up the source data. |
 
 ## Namespace migration
 

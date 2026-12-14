@@ -348,7 +348,7 @@ namespace UI::TreeSelect
                     const i64 origIdx = searchActive ? filtered.OriginalIndices[info.NodeIndex] : info.NodeIndex;
                     const SString label = params.LabelAt ? CopyFrameString(params.LabelAt(origIdx, params.LabelContext)) : SString{};
 
-                    TreeView::BeginRow(state->Tree);
+                    TreeView::BeginRow(state->Tree, row);
                     PickerCore::Label(label, fontSize, Theme::GetColor(Theme::ColorToken::Text));
                     const ElementResult rowRes = TreeView::EndRow(state->Tree);
                     if (rowRes.Activated() && activatedNodeID == 0)

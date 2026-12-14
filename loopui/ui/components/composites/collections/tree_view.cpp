@@ -308,7 +308,6 @@ namespace UI::TreeView
             Element* Outer = nullptr;
             Params Tree = {};
             i64 CurrentRow = -1;
-            i32 CurrentColumn = -1;
             Padding TreePadding = {};
             ComponentSize Size = ComponentSize::Medium;
             f32 IndentWidth = 0.0f;
@@ -606,7 +605,6 @@ namespace UI::TreeView
         body.SuppressKeyboardFocusRing = state->Frame.Outer && state->Frame.Outer->Behavior.SuppressKeyboardFocusRing;
 
         GridCore::BeginBody(state->GridState, state->Core, &state->Sel, body, &state->FocusRequested);
-        state->Frame.CurrentRow = ListCore::FirstVisibleRow(state->Core);
         state->Frame.BodyStarted = true;
     }
 
@@ -731,8 +729,10 @@ namespace UI::TreeView
             MakeElement(S("__tv_chevron_gap"), ElementOptions{}.Width(SizePixels(gap)).Height(SizePixels(0)));
     }
 
-    Element& BeginRow(State* state, const ElementOptions& options)
+    Element& BeginRow(State* state, i64 rowIndex, const ElementOptions& options)
     {
+        S_FAIL_IF(state->Frame.CurrentRow >= 0, S("TreeView: missing EndRow"));
+        state->Frame.CurrentRow = rowIndex;
         const VisibleRow* visibleRow = VisibleRowAt(state, state->Frame.CurrentRow);
         S_FAIL_IF(!visibleRow, S("Tree row must have a model key"));
 
@@ -754,7 +754,6 @@ namespace UI::TreeView
                 .HasColumns = hasColumns,
             },
             options);
-        state->Frame.CurrentColumn = hasColumns ? 0 : -1;
 
         if (!hasColumns) EmitIndentAndChevron(state);
         return row;
@@ -762,10 +761,10 @@ namespace UI::TreeView
 
     ElementResult EndRow(State* state)
     {
+        S_FAIL_IF(state->Frame.CurrentRow < 0, S("TreeView: unbalanced row scope"));
         const i64 visibleIndex = state->Frame.CurrentRow;
         const VisibleRow* visibleRow = VisibleRowAt(state, visibleIndex);
-        state->Frame.CurrentRow++;
-        state->Frame.CurrentColumn = -1;
+        state->Frame.CurrentRow = -1;
         const ElementResult result = GridCore::EndRow();
         if (!visibleRow) return result;
 
@@ -783,16 +782,14 @@ namespace UI::TreeView
         return result;
     }
 
-    Element& BeginCell(State* state, const ElementOptions& options)
+    Element& BeginCell(State* state, u32 col, const ElementOptions& options)
     {
-        const i32 col = state->Frame.CurrentColumn;
-        Element& cell = GridCore::BeginCell(state->GridState, col, options, col == 0);
+        Element& cell = GridCore::BeginCell(state->GridState, (i32)col, options, col == 0);
         if (col == 0) EmitIndentAndChevron(state);
-        state->Frame.CurrentColumn = col + 1;
         return cell;
     }
 
-    ElementResult EndCell(State* state) { return GridCore::EndCell(state->GridState, state->Frame.CurrentColumn - 1); }
+    ElementResult EndCell(State* state) { return GridCore::EndCell(state->GridState); }
 
     Element& BeginHeader(State* state) { return GridCore::BeginHeader(state->GridState); }
 
@@ -833,6 +830,7 @@ namespace UI::TreeView
 
     Result End(State* state)
     {
+        S_FAIL_IF(state->Frame.CurrentRow >= 0, S("TreeView: unbalanced row scope"));
         ElementResult coreResult = GridCore::EndBody(state->GridState, state->Core, &state->Sel, state->Frame.Tree.ColumnCount > 0, S("__tree_hscrollbar"));
         for (const KeyboardOp& op : coreResult.Keyboard)
             if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);

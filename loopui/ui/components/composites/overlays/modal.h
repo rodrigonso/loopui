@@ -97,8 +97,9 @@ namespace UI::Modal
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 
-    bool Begin(const SChar* id, State* state, const Options& options = {});
-    void BeginFooter(State* state, const ElementOptions& options = {});
+    bool AcceptsContent(const State* state);
+    void Begin(const SChar* id, State* state, const Options& options = {});
+    Element& BeginFooter(State* state, const ElementOptions& options = {});
     void EndFooter(State* state);
     Result End(State* state);
 }

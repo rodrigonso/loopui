@@ -73,8 +73,9 @@ namespace UI::Sheet
     void Reset(State* state);
     bool IsOpen(const State* state);
 
-    bool Begin(const SChar* id, State* state, const Options& options = {});
-    void BeginFooter(State* state, const ElementOptions& options = {});
+    bool AcceptsContent(const State* state);
+    void Begin(const SChar* id, State* state, const Options& options = {});
+    Element& BeginFooter(State* state, const ElementOptions& options = {});
     void EndFooter(State* state);
     Result End(State* state);
 }

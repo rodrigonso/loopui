@@ -58,12 +58,14 @@ namespace UI::Modal
         }
     }
 
-    bool Begin(const SChar* id, State* state, const Options& options)
+    bool AcceptsContent(const State* state) { return Overlay::Internal::AcceptsContent(state); }
+
+    void Begin(const SChar* id, State* state, const Options& options)
     {
         f32 presence = 0.0f;
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
             options._LightDismiss, &presence);
-        if (!frame) return false;
+        if (!frame) return;
 
         constexpr u16 c_modalPadding[(u32)ComponentSize::Count] = { Theme::Spacing::XL, 20, Theme::Spacing::XXL };
         constexpr u16 c_modalGap[(u32)ComponentSize::Count] = { Theme::Spacing::M, Theme::Spacing::L, Theme::Spacing::XL };
@@ -90,13 +92,12 @@ namespace UI::Modal
             EndContainer();
         }
         Overlay::Internal::BeginBody(frame, BodyOptions(state, frame, options, header), Overlay::Internal::BodyContent(options, ComponentGap(frame->Size)));
-        return true;
     }
 
-    void BeginFooter(State* state, const ElementOptions& options)
+    Element& BeginFooter(State* state, const ElementOptions& options)
     {
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
-        if (!frame || !frame->Emitted || frame->FooterOpen) return;
+        S_FAIL_IF(!frame || !frame->AcceptsContent(), S("Panel: BeginFooter outside an active panel"));
         const Edges inset = frame->Inset;
         const ElementOptions defaults = ElementOptions{}
                                             .Width(SizeFill())
@@ -107,7 +108,7 @@ namespace UI::Modal
                                             .AlignItems(AlignItems::Center)
                                             .Gap(ComponentGap(frame->Size))
                                             .Padding(Padding(0, inset.Right, inset.Bottom, inset.Left));
-        Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
+        return Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
     }
 
     void EndFooter(State* state) { Overlay::Internal::EndFooter(Overlay::Internal::GetPanelFrame(state)); }
@@ -130,7 +131,8 @@ namespace UI::Modal
     Result Build(const SChar* id, State* state, const Options& options)
     {
         i32 clickedButton = -1;
-        if (Begin(id, state, options))
+        Begin(id, state, options);
+        if (AcceptsContent(state))
         {
             if (options._Message)
             {

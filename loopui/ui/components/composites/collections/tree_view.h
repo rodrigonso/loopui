@@ -123,13 +123,13 @@ namespace UI::TreeView
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});
     Result End(State* state);
 
-    Element& BeginRow(State* state, const ElementOptions& options = {});
+    Element& BeginRow(State* state, i64 rowIndex, const ElementOptions& options = {});
     ElementResult EndRow(State* state);
 
     Element& BeginHeader(State* state);
     ElementResult EndHeader(State* state);
     Element& BeginHeaderCell(State* state, u32 col, const ElementOptions& options = {});
     ElementResult EndHeaderCell(State* state);
-    Element& BeginCell(State* state, const ElementOptions& options = {});
+    Element& BeginCell(State* state, u32 col, const ElementOptions& options = {});
     ElementResult EndCell(State* state);
 }

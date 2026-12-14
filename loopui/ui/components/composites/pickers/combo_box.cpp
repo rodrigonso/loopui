@@ -46,6 +46,7 @@ namespace UI::ComboBox
             i64 CursorIndex = -1;
             u32 TriggerFrame = 0;
             u8 ListViewStarted : 1 = false;
+            u8 ItemOpen : 1 = false;
             u8 ItemClicked : 1 = false;
             u8 SearchSubmitted : 1 = false;
         } Frame;
@@ -242,6 +243,8 @@ namespace UI::ComboBox
 
         if (state->Frame.ListViewStarted)
         {
+            S_FAIL_IF(state->Frame.ItemOpen, S("ComboBox: missing EndItem"));
+            state->Frame.ListViewStarted = false;
             ListView::Result listResult = ListView::End(state->List);
 
             if (state->Frame.ItemClicked || state->Frame.SearchSubmitted || listResult.ActivatedIndex >= 0)
@@ -269,33 +272,29 @@ namespace UI::ComboBox
 
     bool AcceptsContent(const State* state) { return state && state->Frame.ListViewStarted; }
 
-    Element& BeginItem(State* state, i64 index, const ElementOptions& options)
+    Element& BeginItem(State* state, i64 row, const ElementOptions& options)
     {
-        if (!state->Frame.ListViewStarted)
-        {
-            return BeginContainer(S("__item"), (u64)index, ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)));
-        }
+        S_FAIL_IF(!AcceptsContent(state) || state->Frame.ItemOpen, S("ComboBox: BeginItem requires an open list and no active item"));
+        state->Frame.ItemOpen = true;
 
         ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Gap(CollectionItemGap()));
-        return ListView::BeginRow(state->List, merged);
+        return ListView::BeginRow(state->List, row, merged);
     }
 
     ElementResult EndItem(State* state)
     {
-        if (!state->Frame.ListViewStarted)
-        {
-            return EndContainer();
-        }
+        S_FAIL_IF(!state->Frame.ItemOpen, S("ComboBox: EndItem without BeginItem"));
+        state->Frame.ItemOpen = false;
 
         ElementResult result = ListView::EndRow(state->List);
         if (result.Activated()) state->Frame.ItemClicked = true;
         return result;
     }
 
-    void BuildItem(State* state, i64 index, SString label)
+    void BuildItem(State* state, i64 row, SString label)
     {
         if (!AcceptsContent(state)) return;
-        BeginItem(state, index);
+        BeginItem(state, row);
         Text(S("__label"), label, TextOptions{}.FontColor(Theme::GetColor(Theme::ColorToken::Text)).TextWrap(TextWrap::NoWrap));
         EndItem(state);
     }

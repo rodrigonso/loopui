@@ -499,15 +499,13 @@ namespace UI::ListView
             outer.Layout.Height = SizePixels((u16)min(height, (f32)UINT16_MAX));
         }
 
-        state->Frame.CurrentRow = ListCore::FirstVisibleRow(state->Core);
         return outer;
     }
-
-    Element& BeginRow(State* state, const ElementOptions& options) { return BeginRow(state, state->Frame.CurrentRow, options); }
 
     Element& BeginRow(State* state, i64 rowIndex, const ElementOptions& options)
     {
         S_FAIL_IF(rowIndex < 0 || rowIndex >= state->Frame.Rows.Count);
+        S_FAIL_IF(state->Frame.CurrentRow >= 0, S("ListView: missing EndRow"));
         state->Frame.CurrentRow = rowIndex;
         const RowInfo info = RowAt(state->Frame.Rows, rowIndex);
         f32 height = ListCore::RowHeightAt(state->Core, rowIndex);
@@ -559,7 +557,9 @@ namespace UI::ListView
     ElementResult EndRow(State* state)
     {
         Element* row = GetCurrentParent();
-        i64 rowIndex = state->Frame.CurrentRow++;
+        S_FAIL_IF(state->Frame.CurrentRow < 0 || !row->Is<Collections::RowResult>(), S("ListView: unmatched EndRow"));
+        const i64 rowIndex = state->Frame.CurrentRow;
+        state->Frame.CurrentRow = -1;
         EndParent();
         ElementResult result = ResultFromElement(row);
         if (result.DragStarted() && state->Frame.AllowReorder && !state->Frame.Cancelled)
@@ -605,6 +605,7 @@ namespace UI::ListView
 
     Result End(State* state)
     {
+        S_FAIL_IF(state->Frame.CurrentRow >= 0, S("ListView: missing EndRow"));
         if (state->Frame.Pinned >= 0 && (!state->Frame.SourceBuilt || GetDragState(state->SourceElementID).Cancelled)) CancelReorder(state);
         ElementResult coreResult = ListCore::End(state->Core, S("__lv_scrollbar"));
         const f32 scrollPx = ListCore::ScrollPixels(state->Core, FlexDirection::Column);
