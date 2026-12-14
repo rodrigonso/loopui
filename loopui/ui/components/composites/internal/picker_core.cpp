@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/internal/picker_core.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -15,6 +16,34 @@ namespace UI::PickerCore
         trigger._Variant = Button::Variant::Ghost;
         return trigger;
     }
+
+    Button::Options FieldTriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
+        ValidationState status)
+    {
+        Button::Options trigger = TriggerOptions(options, size, style, defaultWidth, status);
+        trigger.Text.FontSize = FontSize(options);
+        trigger.Text.FontColor = options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor.Or(Color{})));
+        return trigger;
+    }
+
+    void ValueLabel(SString value, SString placeholder)
+    {
+        const auto& text = GetInheritedStyle().Text;
+        if (SString_IsEmpty(value) && !SString_IsEmpty(placeholder)) return Placeholder(placeholder, *text.FontSize);
+        ElementOptions options = {};
+        options.Text.Overflow = text.Overflow;
+        Label(value, *text.FontSize, *text.FontColor, options);
+    }
+
+    bool EndTriggerAffixes(bool clearable, IconId icon)
+    {
+        const u16 fontSize = *GetInheritedStyle().Text.FontSize;
+        const bool clicked = clearable && ClearButton(fontSize);
+        if (icon != IconId{}) TrailingIcon(icon, fontSize);
+        return clicked;
+    }
+
+    bool IsBuildFrame(u32 frameIndex) { return UI::Internal::IsFrameDataActive() && frameIndex == GetCurrentFrame(); }
 
     u16 FontSize(const ElementOptionsData& options) { return options.Text.FontSize.Or((u16)Theme::FontSize()); }
 

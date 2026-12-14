@@ -3,6 +3,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/controls/chip.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 
@@ -19,6 +20,25 @@ namespace UI::TagInput
         u32 NextKey = 0;
         u8 Growable : 1 = false;
         TextInput::State* Field = nullptr;
+
+        struct BuildFrame
+        {
+            Element* Root = nullptr;
+            const SChar* Delimiters = nullptr;
+            const SChar* Placeholder = nullptr;
+            ElementText FieldText = {};
+            u32 Next = 0;
+            i32 RemoveIndex = -1;
+            u16 FontSize = 0;
+            u16 FieldInset = 0;
+            ComponentSize Size = ComponentSize::Medium;
+            ValidationState Status = ValidationState::None;
+            u8 ItemOpen : 1 = false;
+            u8 Disabled : 1 = false;
+            u8 AllowDuplicates : 1 = false;
+        };
+        static_assert(sizeof(BuildFrame) <= 256);
+        BuildFrame* Frame = nullptr;
     };
 
     namespace
@@ -144,25 +164,11 @@ namespace UI::TagInput
             }
         }
 
-        i32 BuildChips(const State* state, ComponentSize size, bool disabled)
-        {
-            Chip::Options options = Chip::Options{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
-            if (disabled) options.Disabled().KeyboardFocusable(false).Opacity(1.0f);
-
-            i32 removeIndex = -1;
-            for (u32 i = 0; i < state->Count; i++)
-            {
-                const Chip::Result chip = Chip::Build(KeyedID(S("tag"), state->Keys[i]), CopyFrameString(state->Tags[i]), options);
-                if (chip.Removed && removeIndex < 0) removeIndex = (i32)i;
-            }
-            return removeIndex;
-        }
-
-        TextInput::Options FieldOptions(const Options& options, bool hasTags, u16 fontSize, u16 inset, bool disabled)
+        TextInput::Options FieldOptions(const ElementText& text, const SChar* placeholder, bool hasTags, u16 fontSize, u16 inset, bool disabled)
         {
             TextInput::Options field = TextInput::Options{}
                                            .Bare()
-                                           .Placeholder(hasTags ? nullptr : options._Placeholder)
+                                           .Placeholder(hasTags ? nullptr : placeholder)
                                            .ReadOnly(disabled)
                                            .Width(SizeFill())
                                            .MinWidth(SizePixels(Sp(c_minFieldWidthDesign)))
@@ -171,9 +177,16 @@ namespace UI::TagInput
                                            .Border(Border(0))
                                            .FontSize(fontSize)
                                            .SuppressKeyboardFocusRing();
-            field.Text = options.Text.WithDefaults(field.Text);
+            field.Text = text.WithDefaults(field.Text);
             field.Text.FontSize = fontSize;
             return field;
+        }
+
+        Chip::Options TagChipOptions(ComponentSize size, bool disabled)
+        {
+            Chip::Options chip = Chip::Options{}.Size(size).Removable(!disabled).MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
+            if (disabled) chip.Disabled().KeyboardFocusable(false).Opacity(1.0f);
+            return chip;
         }
     }
 
@@ -260,15 +273,14 @@ namespace UI::TagInput
         return value;
     }
 
-    Result Build(const SChar* id, State* state, const Options& options)
+    Element& Begin(const SChar* id, State* state, const Options& options)
     {
-        S_FAIL_IF(!state, S("TagInput::Build needs a state from TagInput::MakeState"));
+        S_FAIL_IF(!state, S("TagInput::Begin needs a state from TagInput::MakeState"));
+        S_FAIL_IF(state->Frame, S("TagInput: Begin without End"));
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
         const bool disabled = options.Behavior.Disabled.Or(false);
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
-
-        bool removed = false;
 
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.ToFontSpec(fontSize));
         const u16 tallest = max(Chip::Height(size), lineHeight);
@@ -297,18 +309,77 @@ namespace UI::TagInput
         co.Style.Cursor = options.Style.Cursor.Or(disabled ? Cursor::Arrow : Cursor::IBeam);
         co.Style.RenderForeground = RenderTagFrame;
 
-        Element& frame = BeginContainer<Result>(id, co);
-        const i32 removeIndex = BuildChips(state, size, disabled);
-        Element& field = TextInput::Begin(S("__tag_input_field"), state->Field, FieldOptions(options, state->Count > 0, fontSize, fieldInset, disabled));
+        state->Frame = SArena_Push<State::BuildFrame>(GetArena());
+        auto& frame = *state->Frame;
+        frame.Root = &BeginContainer<Result>(id, co);
+        frame.Delimiters = CopyFrameText(options._Delimiters);
+        frame.Placeholder = CopyFrameText(options._Placeholder);
+        frame.FieldText = options.Text;
+        if (frame.FieldText.FontFamily)
+            frame.FieldText.FontFamily = CopyFrameText(frame.FieldText.FontFamily);
+        frame.FontSize = fontSize;
+        frame.FieldInset = fieldInset;
+        frame.Size = size;
+        frame.Status = options._Status;
+        frame.Disabled = disabled;
+        frame.AllowDuplicates = options._AllowDuplicates;
+        return *frame.Root;
+    }
+
+    Element& BeginItem(State* state, u32 index)
+    {
+        S_FAIL_IF(!state || !state->Frame, S("TagInput: BeginItem outside Begin/End"));
+        auto& frame = *state->Frame;
+        S_FAIL_IF(frame.ItemOpen || GetCurrentParent() != frame.Root, S("TagInput: BeginItem inside another item"));
+        S_FAIL_IF(index != frame.Next || index >= state->Count, S("TagInput: emit each tag once in order"));
+        frame.ItemOpen = true;
+        return Chip::Begin(KeyedID(S("tag"), state->Keys[index]), TagChipOptions(frame.Size, frame.Disabled));
+    }
+
+    ItemResult EndItem(State* state)
+    {
+        S_FAIL_IF(!state || !state->Frame || !state->Frame->ItemOpen, S("TagInput: EndItem without BeginItem"));
+        auto& frame = *state->Frame;
+        const Chip::Result chip = Chip::End();
+        S_FAIL_IF(GetCurrentParent() != frame.Root, S("TagInput: unbalanced scope inside a tag"));
+        if (chip.Removed && frame.RemoveIndex < 0) frame.RemoveIndex = (i32)frame.Next;
+        frame.ItemOpen = false;
+        frame.Next++;
+        return chip;
+    }
+
+    ItemResult BuildItem(State* state, u32 index)
+    {
+        auto& data = BeginItem(state, index).DataAs<Chip::Result>();
+        data.Label = CopyFrameString(state->Tags[index]);
+        const auto& text = GetInheritedStyle().Text;
+        Text(S("__label"), data.Label, TextOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor).FlexShrink(1)
+            .MinWidth(SizePixels(0)).TextOverflow(Renderer::TextOverflow::Ellipsis));
+        return EndItem(state);
+    }
+
+    Result End(State* state)
+    {
+        S_FAIL_IF(!state || !state->Frame, S("TagInput: End without Begin"));
+        const auto& frame = *state->Frame;
+        S_FAIL_IF(frame.ItemOpen, S("TagInput: missing EndItem"));
+        S_FAIL_IF(frame.Next != state->Count, S("TagInput: emit every tag before End"));
+        S_FAIL_IF(GetCurrentParent() != frame.Root, S("TagInput: unbalanced scope inside the field"));
+        state->Frame = nullptr;
+        const bool disabled = frame.Disabled;
+
+        Element& field = TextInput::Begin(S("__tag_input_field"), state->Field,
+            FieldOptions(frame.FieldText, frame.Placeholder, state->Count > 0, frame.FontSize, frame.FieldInset, disabled));
         const TextInput::Result fieldResult = TextInput::End(state->Field);
-        UI::Internal::ApplyFocusedBorder(frame, field.State.IsKeyboardActive());
+        UI::Internal::ApplyFocusedBorder(*frame.Root, field.State.IsKeyboardActive());
         const f32 fieldFocusT = field.State.SampleFocusT();
 
         const ElementResult base = EndContainer();
 
-        if (removeIndex >= 0)
+        bool removed = false;
+        if (frame.RemoveIndex >= 0)
         {
-            Remove(state, (u32)removeIndex);
+            Remove(state, (u32)frame.RemoveIndex);
             removed = true;
             TextInput::RequestFocus(state->Field, false);
         }
@@ -320,23 +391,30 @@ namespace UI::TagInput
 
         bool added = false;
         if (!disabled && (fieldResult.Changed || fieldResult.Submitted))
-            added = CommitText(state, fieldResult.Submitted, options._AllowDuplicates, options._Delimiters);
+            added = CommitText(state, fieldResult.Submitted, frame.AllowDuplicates, frame.Delimiters);
 
         if (!disabled && base.Activated()) TextInput::RequestFocus(state->Field, false);
         if (removed || added) UI::RequestNextFrame(UI::FrameReason::Input);
 
-        Result::Data* d = &frame.DataAs<Result>();
+        Result::Data* d = &frame.Root->DataAs<Result>();
         SString* tags = state->Count ? SArena_PushArrayRaw<SString>(GetArena(), state->Count) : nullptr;
         for (u32 i = 0; i < state->Count; i++) tags[i] = CopyFrameString(state->Tags[i]);
         d->Tags = tags;
         d->Count = state->Count;
         d->FieldFocusT = fieldFocusT;
-        d->Status = options._Status;
+        d->Status = frame.Status;
 
         Result result = MakeResult<Result>(base);
         result.Added = added;
         result.Removed = removed;
         result.Changed = added || removed;
         return result;
+    }
+
+    Result Build(const SChar* id, State* state, const Options& options)
+    {
+        Begin(id, state, options);
+        for (u32 i = 0; i < state->Count; i++) BuildItem(state, i);
+        return End(state);
     }
 }

@@ -417,7 +417,7 @@ namespace UI::TimePicker
                 }
                 PickerCore::TrailingIcon(IconId::Clock, fontSize);
             }
-            const ElementResult triggerResult = Button::End();
+            const ElementResult triggerResult = Button::End<Result>();
 
             const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
             if (toggle == PickerCore::Toggle::Opened) Open(state);

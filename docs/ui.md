@@ -240,6 +240,38 @@ if (UI::Tooltip::AcceptsContent()) UI::RichText(S("body"), help);
 UI::Tooltip::End();
 ```
 
+### Fields and pickers
+
+Field and picker scopes are split into a trigger and a popup, so each can be replaced alone.
+`Build` (or `BuildTrigger`) composes the defaults.
+
+| Component | Scope | Control keeps |
+|---|---|---|
+| TextInput, NumberField | Inside `Begin` / `End`: optional `BeginLeading` / `EndLeading`, then `BeginTrailing` / `EndTrailing` | Editing, prefix and suffix, clear and reveal buttons, steppers |
+| TagInput | Inside `Begin` / `End`: every tag once, in order, with `BuildItem` or `BeginItem` / `EndItem` | Remove button, Delete key, typing; removals apply at `End` |
+| ComboBox | `BeginTrigger` / `EndTrigger`: the trigger content | Open, clear button, chevron |
+| MultiSelect | `BeginTrigger` / `EndTrigger`; selected chips with `BuildSelectedItem` or `BeginSelectedItem` / `EndSelectedItem`. Popup: `Begin`, rows `FirstVisibleRow`..`LastVisibleRow` inside `AcceptsContent`, `End` | Chip removal, clear, search, select all, check indicator |
+| TreeSelect | `BeginTrigger` / `EndTrigger` (`SelectedLabel` gives the default text). Popup as MultiSelect; `Row(state, row)` reports the node | Indent, disclosure, search, selection |
+
+Popup rows are filtered rows: map them back with `ItemIndex` (MultiSelect, ComboBox) or
+`Row(state, row).NodeIndex` (TreeSelect). Build the popup in the same frame as its trigger.
+
+```cpp
+UI::MultiSelect::BuildTrigger(S("targets"), targets, params);
+UI::MultiSelect::Begin(S("targets_flyout"), targets);
+if (UI::MultiSelect::AcceptsContent(targets))
+{
+    for (i64 row = UI::MultiSelect::FirstVisibleRow(targets); row < UI::MultiSelect::LastVisibleRow(targets); ++row)
+    {
+        UI::MultiSelect::BeginItem(targets, row);
+        UI::Icon(S("icon"), IconFor(UI::MultiSelect::ItemIndex(targets, row)));
+        UI::Text(S("label"), LabelFor(UI::MultiSelect::ItemIndex(targets, row)));
+        UI::MultiSelect::EndItem(targets);
+    }
+}
+UI::MultiSelect::End(targets);
+```
+
 ## Scope migration
 
 `Begin*` returns an element when one always exists, otherwise `void`. Read interaction

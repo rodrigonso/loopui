@@ -151,6 +151,21 @@ namespace
         DO(engine, "assert tbl_stage.geometry.border.width > 100");
         MaybeCapture(engine, shotDir, S("12_table_view.png"));
 
+        LoopTest::g_currentCase = "Composed TagInput and MultiSelect pages";
+        DO(engine, "scroll --into-view nav_item:15 --wait");
+        DO(engine, "click nav_item:15 --wait");
+        DO(engine, "assert stage_tags.count == 3");
+        DO(engine, "assert tag_icon --in tag:0");
+        DO(engine, "click __remove --in tag:0 --wait");
+        DO(engine, "assert stage_tags.count == 2");
+        DO(engine, "scroll --into-view nav_item:18 --wait");
+        DO(engine, "click nav_item:18 --wait");
+        DO(engine, "click stage_ms --wait");
+        DO(engine, "assert target_icon --in __row:1");
+        DO(engine, "click __row:1 --in stage_ms_flyout --wait");
+        DO(engine, "assert stage_ms.selectedCount == 1");
+        DO(engine, "key Escape --wait");
+
         LoopTest::g_currentCase = "TreeView page";
         DO(engine, "scroll --into-view nav_item:40 --wait");
         DO(engine, "click nav_item:40 --wait");

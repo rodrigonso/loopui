@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Field and picker composition](docs/ui.md#fields-and-pickers): TextInput and NumberField
+  leading/trailing content, custom TagInput tags, ComboBox, MultiSelect and TreeSelect triggers,
+  custom MultiSelect chips and custom MultiSelect/TreeSelect popup rows.
 - [Custom content](docs/ui.md#custom-content) scopes for Checkbox, Toggle, Chip, Badge, Link,
   StatusBar items, Alert, Banner, EmptyState, FileDropZone, Tooltip and the FormField message.
   The controls keep their native behaviour; the convenience calls use the same scopes.
@@ -29,6 +32,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- `SegmentedButton::Build` and `BuildMulti` now render an empty track when the item count
+  is zero, matching scoped usage. Skip the call to hide the control instead.
 - **Breaking:** `Badge::BuildHotKey` now returns `Badge::Result` (harness type `"badge"`)
   instead of the removed `Badge::HotKeyResult` (`"hotKeyBadge"`).
 - **Breaking:** replace an empty `Tabs::BeginBar` / `EndBar` pair with `Tabs::BuildBar`.

@@ -15,6 +15,7 @@ namespace UI::TreeSelect
         TreeView::State* Tree = nullptr;
         PickerCore::SearchField Search;
         u64 SelectedNodeID = 0;
+        PickerCore::FrameSlot<struct BuildFrame> Scope;
     };
 
     namespace
@@ -227,43 +228,89 @@ namespace UI::TreeSelect
         if (state) state->Search.Clear();
     }
 
-    Result Build(const SChar* id, State* state, const Params& params, const Options& options)
+    namespace
+    {
+        SString TriggerLabel(SString selectedLabelOverride, bool showPath, const Params& params, u64 selectedID)
+        {
+            return !SString_IsEmpty(selectedLabelOverride) ? selectedLabelOverride
+                                                           : ResolveTriggerLabel(params, selectedID, showPath);
+        }
+    }
+
+    struct BuildFrame : PickerCore::ScopeFrame
+    {
+        Params Items = {};
+        Result Outcome = {};
+        SString SelectedLabelOverride = {};
+        SString SelectedLabel = {};
+        SString SearchText = {};
+        const SChar* SearchPlaceholder = nullptr;
+        PickerCore::SearchResult Search = {};
+        FilteredTree Filtered = {};
+        FilteredLabelCtx FilteredCtx = {};
+        u64 ActivatedNodeID = 0;
+        TreeView::RowInfo OpenRow = {};
+        u16 ItemFontSize = 0;
+        Overlay::Anchor Anchor = {};
+        ValidationState Status = ValidationState::None;
+        u8 ActivatedHasChildren : 1 = false;
+        u8 ActivatedIsExpanded : 1 = false;
+        u8 SearchActive : 1 = false;
+        u8 Disabled : 1 = false;
+        u8 Clearable : 1 = false;
+        u8 ShowChevron : 1 = false;
+        u8 Searchable : 1 = false;
+        u8 ShowPath : 1 = false;
+        u8 SelectParents : 1 = false;
+    };
+    static_assert(sizeof(BuildFrame) <= 384);
+
+    Element& BeginTrigger(const SChar* id, State* state, const Params& params, const Options& options)
     {
         S_FAIL_IF(!id || !id[0]);
         S_FAIL_IF(!state);
+        BuildFrame& frame = state->Scope.BeginTrigger();
+        frame.Items = params;
+        frame.SelectedLabelOverride = CopyFrameString(options._SelectedLabel);
+        frame.SearchPlaceholder = CopyFrameText(options._SearchPlaceholder);
+        frame.Size = EffectiveComponentSize(options._Size);
+        frame.RowHeight = TreeView::DefaultRowHeight(frame.Size);
+        frame.ItemFontSize = PickerCore::FontSize(options);
+        frame.Anchor = options._Anchor;
+        frame.Status = options._Status;
+        frame.Disabled = options.Behavior.Disabled.Or(false);
+        frame.Clearable = options._Clearable;
+        frame.ShowChevron = options._ShowChevron;
+        frame.Searchable = options._Searchable;
+        frame.ShowPath = options._ShowPath != 0;
+        frame.SelectParents = options._SelectParents != 0;
+        frame.SelectedLabel = TriggerLabel(frame.SelectedLabelOverride, frame.ShowPath, params, state->SelectedNodeID);
+        frame.Outcome.SelectedNodeID = state->SelectedNodeID;
+        frame.Trigger = &PickerCore::BeginTrigger<Result>(id, options, frame.Size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
+        return *frame.Trigger;
+    }
 
-        const ComponentSize size = EffectiveComponentSize(options._Size);
-        const bool disabled = options.Behavior.Disabled.Or(false);
-        const f32 rowHeight = TreeView::DefaultRowHeight(size);
+    SString SelectedLabel(const State* state)
+    {
+        const BuildFrame* frame = state ? state->Scope.Current() : nullptr;
+        return frame ? frame->SelectedLabel : SString{};
+    }
 
-        SString selectedLabel = !SString_IsEmpty(options._SelectedLabel)
-                                    ? CopyFrameString(options._SelectedLabel)
-                                    : ResolveTriggerLabel(params, state->SelectedNodeID, options._ShowPath != 0);
+    ElementResult EndTrigger(State* state)
+    {
+        S_FAIL_IF(!state);
+        BuildFrame& frame = state->Scope.EndTrigger();
+        const bool disabled = frame.Disabled;
+        const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && state->SelectedNodeID != 0,
+            frame.ShowChevron ? IconId::ChevronDown : IconId{});
+        const ElementResult trigger = Button::End<Result>();
 
-        const Button::Options btnOpts = PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
-        Element& triggerElement = Button::Begin<Result>(id, btnOpts);
-        const u16 fontSize = PickerCore::FontSize(btnOpts);
-        if (SString_IsEmpty(selectedLabel) && !SString_IsEmpty(options._Placeholder))
-        {
-            PickerCore::Placeholder(options._Placeholder, fontSize);
-        }
-        else
-        {
-            PickerCore::Label(selectedLabel, fontSize, PickerCore::TextColor(btnOpts, triggerElement), btnOpts);
-        }
-        bool clearClicked = false;
-        if (options._Clearable && !disabled && state->SelectedNodeID != 0) clearClicked = PickerCore::ClearButton(fontSize);
-        if (options._ShowChevron) PickerCore::TrailingIcon(IconId::ChevronDown, fontSize);
-        const ElementResult triggerResult = Button::End();
-
-        Result result = {};
-        result.SelectedNodeID = state->SelectedNodeID;
-
-        if (!disabled && (clearClicked || PickerCore::TakeClear(triggerResult, !options._Clearable, state->SelectedNodeID != 0)))
+        Result& result = frame.Outcome;
+        if (!disabled && (clearClicked || PickerCore::TakeClear(trigger, !frame.Clearable, state->SelectedNodeID != 0)))
         {
             state->SelectedNodeID = 0;
             TreeView::ClearSelection(state->Tree);
-            selectedLabel = {};
+            frame.SelectedLabel = {};
             result.SelectedNodeID = 0;
             result.SelectionChanged = true;
             result.Cleared = true;
@@ -271,146 +318,207 @@ namespace UI::TreeSelect
         }
         else
         {
-            if (PickerCore::TakeToggle(triggerResult, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
-
+            if (PickerCore::TakeToggle(trigger, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
             if (!Overlay::IsShowing(&state->Core) && !disabled)
             {
-                for (const KeyboardOp& op : triggerResult.Keyboard)
+                for (const KeyboardOp& op : trigger.Keyboard)
                 {
                     if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0) { Open(state); break; }
                 }
             }
         }
+        static_cast<ElementResult&>(result) = trigger;
+        frame.Trigger->DataAs<Result>() = { state->SelectedNodeID, frame.Items.NodeCount, IsOpen(state), frame.SelectedLabel, frame.Status, {} };
+        return trigger;
+    }
 
-        const bool searchable = options._Searchable && params.LabelAt != nullptr;
-        const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
-        const auto coreParams = PickerCore::ListFlyoutParams(triggerResult.Box, options._Anchor, flyoutOptions, size,
-            { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .RowHeight = rowHeight, .Searchable = searchable, .ReserveEmptyRow = true });
-        PickerCore::SearchResult search = {};
-        Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), &state->Core, coreParams, flyoutOptions);
-        if (Overlay::AcceptsContent(&state->Core))
+    ElementResult BuildTrigger(const SChar* id, State* state, const Params& params, const Options& options)
+    {
+        BeginTrigger(id, state, params, options);
+        PickerCore::ValueLabel(state->Scope.Frame->SelectedLabel, CopyFrameString(options._Placeholder));
+        return EndTrigger(state);
+    }
+
+    Element& Begin(const SChar* id, State* state)
+    {
+        S_FAIL_IF(!id || !state);
+        if (!state->Scope.Current())
         {
-            if (searchable) search = state->Search.Build(S("__ts_search"), state->Core, size, options._SearchPlaceholder);
-            const bool searchActive = !SString_IsEmpty(search.Query);
-            FilteredTree filtered = {};
-            FilteredLabelCtx filteredCtx = {};
-            if (searchActive)
+            state->Scope.Push();
+            Close(state);
+        }
+        BuildFrame& frame = state->Scope.BeginPopup();
+
+        const Params& params = frame.Items;
+        const ComponentSize size = frame.Size;
+        const bool searchable = frame.Searchable && params.LabelAt != nullptr;
+        const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
+        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, frame.Anchor, flyoutOptions, size,
+            { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .RowHeight = frame.RowHeight, .Searchable = searchable, .ReserveEmptyRow = true });
+        Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
+        if (!Overlay::AcceptsContent(&state->Core)) return flyout;
+
+        if (searchable)
+        {
+            frame.Search = state->Search.Build(S("__ts_search"), state->Core, size, frame.SearchPlaceholder);
+            frame.SearchText = frame.Search.Query;
+        }
+        frame.SearchActive = !SString_IsEmpty(frame.Search.Query);
+        if (frame.SearchActive)
+        {
+            frame.Filtered = FilterNodes(params, frame.Search.Query);
+            frame.FilteredCtx = { params.LabelAt, params.LabelContext, frame.Filtered.OriginalIndices };
+        }
+        if (frame.Search.Cancelled) Close(state);
+
+        const Node* activeNodes = frame.SearchActive ? frame.Filtered.Nodes : params.Nodes;
+        const i64 activeCount = frame.SearchActive ? frame.Filtered.Count : params.NodeCount;
+        if (activeCount == 0)
+        {
+            PickerCore::NoMatches(S("__ts_empty"), true);
+            return flyout;
+        }
+
+        TreeView::Params tvParams = {};
+        tvParams.Nodes = activeNodes;
+        tvParams.NodeCount = activeCount;
+        tvParams.NodesRevision = frame.SearchActive ? 0 : params.NodesRevision;
+        tvParams.RowHeight = frame.RowHeight;
+        tvParams.ForceExpanded = frame.SearchActive ? 1u : 0u;
+        tvParams.LabelAt = frame.SearchActive ? FilteredLabelAt : params.LabelAt;
+        tvParams.LabelContext = frame.SearchActive ? (void*)&frame.FilteredCtx : params.LabelContext;
+
+        TreeView::Begin(S("__ts_tree"), state->Tree, tvParams,
+            TreeView::Options{}
+                .Width(SizeFill())
+                .Height(SizeFill())
+                .FlexGrow(1)
+                .Border(Border(0))
+                .BackgroundColor(Color{})
+                .BorderRadius(BorderRadius(0))
+                .SuppressKeyboardFocusRing()
+                .Size(size));
+
+        if (!searchable && Overlay::IsFreshOpen(&state->Core)) TreeView::RequestFocus(state->Tree);
+        for (const KeyboardOp& op : frame.Search.Keyboard)
+            if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) TreeView::Navigate(state->Tree, op.Navigate);
+        frame.ListStarted = true;
+        frame.FirstVisibleRow = TreeView::FirstVisibleRow(state->Tree);
+        frame.LastVisibleRow = TreeView::LastVisibleRow(state->Tree);
+        return flyout;
+    }
+
+    bool AcceptsContent(const State* state) { return state && state->Scope.AcceptsContent(); }
+    i64 FirstVisibleRow(const State* state) { return state ? state->Scope.FirstVisibleRow() : 0; }
+    i64 LastVisibleRow(const State* state) { return state ? state->Scope.LastVisibleRow() : 0; }
+
+    TreeView::RowInfo Row(const State* state, i64 row)
+    {
+        if (!AcceptsContent(state)) return {};
+        TreeView::RowInfo info = TreeView::Row(state->Tree, row);
+        const BuildFrame& frame = *state->Scope.Frame;
+        if (info.NodeID != 0 && frame.SearchActive) info.NodeIndex = frame.Filtered.OriginalIndices[info.NodeIndex];
+        return info;
+    }
+
+    Element& BeginItem(State* state, i64 row)
+    {
+        S_FAIL_IF(!state);
+        BuildFrame& frame = state->Scope.BeginItem();
+        frame.OpenRow = TreeView::Row(state->Tree, row);
+        return TreeView::BeginRow(state->Tree, row);
+    }
+
+    ElementResult EndItem(State* state)
+    {
+        S_FAIL_IF(!state);
+        BuildFrame& frame = state->Scope.EndItem();
+        const ElementResult result = TreeView::EndRow(state->Tree);
+        if (result.Activated() && frame.ActivatedNodeID == 0)
+        {
+            frame.ActivatedNodeID = frame.OpenRow.NodeID;
+            frame.ActivatedHasChildren = frame.OpenRow.HasChildren != 0;
+            frame.ActivatedIsExpanded = frame.OpenRow.IsExpanded != 0;
+        }
+        return result;
+    }
+
+    ElementResult BuildItem(State* state, i64 row, SString label)
+    {
+        if (!AcceptsContent(state)) return {};
+        BeginItem(state, row);
+        PickerCore::Label(CopyFrameString(label), state->Scope.Frame->ItemFontSize, Theme::GetColor(Theme::ColorToken::Text));
+        return EndItem(state);
+    }
+
+    Result End(State* state)
+    {
+        S_FAIL_IF(!state);
+        BuildFrame& frame = state->Scope.EndPopup();
+        const Params& params = frame.Items;
+        Result& result = frame.Outcome;
+
+        if (frame.ListStarted)
+        {
+            frame.ListStarted = false;
+            const TreeView::Result treeResult = TreeView::End(state->Tree);
+            u64 commitNodeID = 0;
+            if (!treeResult.Toggled)
             {
-                filtered = FilterNodes(params, search.Query);
-                filteredCtx = { params.LabelAt, params.LabelContext, filtered.OriginalIndices };
-            }
-            if (search.Cancelled) Close(state);
-
-            const Node* activeNodes = searchActive ? filtered.Nodes : params.Nodes;
-            const i64 activeCount = searchActive ? filtered.Count : params.NodeCount;
-
-            if (activeCount == 0)
-            {
-                PickerCore::NoMatches(S("__ts_empty"), true);
-            }
-            else
-            {
-                TreeView::Params tvParams = {};
-                tvParams.Nodes = activeNodes;
-                tvParams.NodeCount = activeCount;
-                tvParams.NodesRevision = searchActive ? 0 : params.NodesRevision;
-                tvParams.RowHeight = rowHeight;
-                tvParams.ForceExpanded = searchActive ? 1u : 0u;
-                tvParams.LabelAt = searchActive ? FilteredLabelAt : params.LabelAt;
-                tvParams.LabelContext = searchActive ? (void*)&filteredCtx : params.LabelContext;
-
-                TreeView::Begin(S("__ts_tree"), state->Tree, tvParams,
-                    TreeView::Options{}
-                        .Width(SizeFill())
-                        .Height(SizeFill())
-                        .FlexGrow(1)
-                        .Border(Border(0))
-                        .BackgroundColor(Color{})
-                        .BorderRadius(BorderRadius(0))
-                        .SuppressKeyboardFocusRing()
-                        .Size(size));
-
-                if (!searchable && Overlay::IsFreshOpen(&state->Core)) TreeView::RequestFocus(state->Tree);
-                for (const KeyboardOp& op : search.Keyboard)
-                    if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) TreeView::Navigate(state->Tree, op.Navigate);
-
-                const i64 firstRow = TreeView::FirstVisibleRow(state->Tree);
-                const i64 lastRow = TreeView::LastVisibleRow(state->Tree);
-                u64 activatedNodeID = 0;
-                bool activatedHasChildren = false;
-                bool activatedIsExpanded = false;
-
-                for (i64 row = firstRow; row < lastRow; ++row)
+                if (frame.ActivatedNodeID != 0)
                 {
-                    const TreeView::RowInfo info = TreeView::Row(state->Tree, row);
-                    if (info.NodeID == 0) break;
-
-                    const i64 origIdx = searchActive ? filtered.OriginalIndices[info.NodeIndex] : info.NodeIndex;
-                    const SString label = params.LabelAt ? CopyFrameString(params.LabelAt(origIdx, params.LabelContext)) : SString{};
-
-                    TreeView::BeginRow(state->Tree, row);
-                    PickerCore::Label(label, fontSize, Theme::GetColor(Theme::ColorToken::Text));
-                    const ElementResult rowRes = TreeView::EndRow(state->Tree);
-                    if (rowRes.Activated() && activatedNodeID == 0)
-                    {
-                        activatedNodeID = info.NodeID;
-                        activatedHasChildren = info.HasChildren != 0;
-                        activatedIsExpanded = info.IsExpanded != 0;
-                    }
+                    if (!frame.SelectParents && frame.ActivatedHasChildren)
+                        TreeView::SetExpanded(state->Tree, frame.ActivatedNodeID, !frame.ActivatedIsExpanded);
+                    else
+                        commitNodeID = frame.ActivatedNodeID;
                 }
-
-                const TreeView::Result treeResult = TreeView::End(state->Tree);
-
-                u64 commitNodeID = 0;
-                if (!treeResult.Toggled)
+                else if (frame.Search.Submitted || treeResult.Activated())
                 {
-                    if (activatedNodeID != 0)
+                    const u64 cursorID = TreeView::CursorNodeID(state->Tree);
+                    if (cursorID != 0)
                     {
-                        if (!options._SelectParents && activatedHasChildren)
-                        {
-                            TreeView::SetExpanded(state->Tree, activatedNodeID, !activatedIsExpanded);
-                        }
+                        const i64 cIdx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, cursorID);
+                        const bool isParent = cIdx >= 0 && params.Nodes[cIdx].HasChildren != 0;
+                        if (!frame.SelectParents && isParent)
+                            TreeView::SetExpanded(state->Tree, cursorID, !TreeView::IsExpanded(state->Tree, cursorID));
                         else
-                        {
-                            commitNodeID = activatedNodeID;
-                        }
-                    }
-                    else if (search.Submitted || treeResult.Activated())
-                    {
-                        const u64 cursorID = TreeView::CursorNodeID(state->Tree);
-                        if (cursorID != 0)
-                        {
-                            const i64 cIdx = TreeView::FindNodeIndex(params.Nodes, params.NodeCount, cursorID);
-                            const bool isParent = cIdx >= 0 && params.Nodes[cIdx].HasChildren != 0;
-                            if (!options._SelectParents && isParent)
-                            {
-                                TreeView::SetExpanded(state->Tree, cursorID, !TreeView::IsExpanded(state->Tree, cursorID));
-                            }
-                            else
-                            {
-                                commitNodeID = cursorID;
-                            }
-                        }
+                            commitNodeID = cursorID;
                     }
                 }
+            }
 
-                if (commitNodeID != 0)
-                {
-                    state->SelectedNodeID = commitNodeID;
-                    result.SelectedNodeID = commitNodeID;
-                    result.SelectionChanged = true;
-                    selectedLabel = !SString_IsEmpty(options._SelectedLabel)
-                                        ? CopyFrameString(options._SelectedLabel)
-                                        : ResolveTriggerLabel(params, state->SelectedNodeID, options._ShowPath != 0);
-                    Close(state);
-                }
+            if (commitNodeID != 0)
+            {
+                state->SelectedNodeID = commitNodeID;
+                result.SelectedNodeID = commitNodeID;
+                result.SelectionChanged = true;
+                frame.SelectedLabel = TriggerLabel(frame.SelectedLabelOverride, frame.ShowPath, params, commitNodeID);
+                Close(state);
             }
         }
         const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);
-
         result.Closed = flyoutResult.Closed;
-        triggerElement.DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), selectedLabel, options._Status, search.Query };
-        static_cast<ElementResult&>(result) = triggerResult;
+        if (frame.Trigger)
+        {
+            frame.Trigger->DataAs<Result>() = { state->SelectedNodeID, params.NodeCount, IsOpen(state), frame.SelectedLabel, frame.Status, frame.SearchText };
+        }
         return result;
+    }
+
+    Result Build(const SChar* id, State* state, const Params& params, const Options& options)
+    {
+        BuildTrigger(id, state, params, options);
+        Begin(Overlay::SuffixedID(id, S("_flyout")), state);
+        if (AcceptsContent(state))
+        {
+            const i64 last = LastVisibleRow(state);
+            for (i64 row = FirstVisibleRow(state); row < last; ++row)
+            {
+                const TreeView::RowInfo info = Row(state, row);
+                if (info.NodeID == 0) break;
+                BuildItem(state, row, params.LabelAt ? params.LabelAt(info.NodeIndex, params.LabelContext) : SString{});
+            }
+        }
+        return End(state);
     }
 }

@@ -129,7 +129,7 @@ namespace Harness::Cli::GalleryApp
             {
                 const UI::MultiSelect::Params mp = { .ItemCount = 6, .LabelAt = TargetLabelAt };
                 UI::BeginContainer(S("ms_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(380))));
-                UI::MultiSelect::Build(S("stage_ms"), g->Multi, mp,
+                UI::MultiSelect::BuildTrigger(S("stage_ms"), g->Multi, mp,
                     UI::MultiSelect::Options{}
                         .Width(UI::SizeFill())
                         .Placeholder(Label(S("Select build targets...")))
@@ -138,6 +138,18 @@ namespace Harness::Cli::GalleryApp
                         .Clearable()
                         .MaxVisibleChips(3)
                         .Disabled(g->MultiDisabled));
+                UI::MultiSelect::Begin(S("stage_ms_flyout"), g->Multi);
+                if (UI::MultiSelect::AcceptsContent(g->Multi))
+                {
+                    for (i64 row = UI::MultiSelect::FirstVisibleRow(g->Multi); row < UI::MultiSelect::LastVisibleRow(g->Multi); ++row)
+                    {
+                        UI::MultiSelect::BeginItem(g->Multi, row);
+                        UI::Icon(S("target_icon"), UI::IconId::Code);
+                        UI::Text(S("target_label"), TargetLabelAt(UI::MultiSelect::ItemIndex(g->Multi, row), nullptr));
+                        UI::MultiSelect::EndItem(g->Multi);
+                    }
+                }
+                UI::MultiSelect::End(g->Multi);
                 UI::EndContainer();
             }
             EndStage();

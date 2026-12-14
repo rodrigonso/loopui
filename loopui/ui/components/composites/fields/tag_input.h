@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/ui/ui.h"
+#include "loopui/ui/components/controls/chip.h"
 #include "loopui/core/types/sstring.h"
 
 namespace UI::TagInput
@@ -72,6 +73,14 @@ namespace UI::TagInput
     void Clear(State* state);
 
     void SetText(State* state, const SChar* text, u32 length);
+
+    using ItemResult = Chip::Result;
+
+    Element& Begin(const SChar* id, State* state, const Options& options = {});
+    Element& BeginItem(State* state, u32 index);
+    ItemResult EndItem(State* state);
+    ItemResult BuildItem(State* state, u32 index);
+    Result End(State* state);
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 }

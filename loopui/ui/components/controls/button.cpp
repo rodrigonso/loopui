@@ -160,9 +160,11 @@ namespace UI::Button
         return element;
     }
 
-    ElementResult End()
+    ElementResult End(const ElementType& type)
     {
-        if (Element* current = GetCurrentParent(); current && current->Is<Result>() && current->Measure != MeasureLabelButton)
+        Element* current = GetCurrentParent();
+        S_FAIL_IF(current->Type != &type, S("Button: End type does not match Begin"));
+        if (current->Is<Result>() && current->Measure != MeasureLabelButton)
             current->DataAs<Result>().LabelText = {};
         return EndContainer();
     }
@@ -224,7 +226,7 @@ namespace UI::Button
                 Badge::BuildHotKey(S("__shortcut"), *shortcut, Badge::Options{}.Margin(Margin(0, 0, 0, MarginAuto)).Small());
             }
         }
-        return MakeResult<Result>(End());
+        return End();
     }
 
     Padding ResolveIconPadding(Icons::Icon icon, const Options& options)
@@ -274,6 +276,6 @@ namespace UI::Button
                 Icon(S("__icon"), icon, IconOptions{}.FontColor(iconColor).FontSize(fontSize));
             }
         }
-        return MakeResult<IconResult>(End());
+        return End<IconResult>();
     }
 }

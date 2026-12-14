@@ -101,5 +101,9 @@ namespace UI::NumberField
     Result Build(const SChar* id, State* state, f64 value, const Options& options = {});
 
     Element& Begin(const SChar* id, State* state, f64 value, const Options& options = {});
+    Element& BeginLeading(State* state);
+    void EndLeading(State* state);
+    Element& BeginTrailing(State* state);
+    void EndTrailing(State* state);
     Result End(State* state);
 }

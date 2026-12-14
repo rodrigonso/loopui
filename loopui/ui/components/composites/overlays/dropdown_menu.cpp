@@ -726,7 +726,7 @@ namespace UI::DropdownMenu
     {
         State* menu = ActiveTarget(state);
         S_FAIL_IF(!menu->_FrameContentEmitted,
-            S("DropdownMenu::BeginItem while the menu is closed: guard it with DropdownMenu::AcceptsContent, or use Item"));
+            S("DropdownMenu::BeginItem while the menu is closed: guard it with DropdownMenu::AcceptsContent, or use BuildItem"));
 
         S_FAIL_IF(menu->_FrameOpenItem.Index >= 0, S("DropdownMenu: missing EndItem"));
         i32 itemIndex = menu->_FrameItemCount++;
