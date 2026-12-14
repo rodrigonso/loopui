@@ -1,6 +1,6 @@
 wait
 
-test "core controls, themes, sizes, frost and grid" --reduced-motion
+test "core controls respond to input and update their borders when the theme changes" --reduced-motion
 click --in theme --text Dark --wait
 assert field.style.borderColor == "#ffffff07"
 assert read_only.style.borderColor == "#ffffff07"
@@ -77,7 +77,7 @@ key escape --wait
 click --in size --text Large --wait
 screenshot
 
-test "combo box typeahead and repeated-letter cycling" --reduced-motion
+test "the core combo box selects by prefix and cycles on repeated letters" --reduced-motion
 click picker --wait
 key d --wait
 key enter --wait

@@ -1,6 +1,6 @@
 click --in page_nav --text Layout --wait
 
-test "split view, accordions, cards, toolbar, status bar, breadcrumbs, links, rich text, pagination, stepper and scrollbar" --reduced-motion
+test "layout controls resize panes, expand sections and navigate pages and steps" --reduced-motion
 click --path page/split_section/split_frame/split_view/__handle --wait
 key home --wait
 assert split_view.position == 120

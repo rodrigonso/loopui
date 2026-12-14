@@ -1,6 +1,6 @@
 click --in page_nav --text Inputs --wait
 
-test "sliders, radio groups, number fields and passwords" --reduced-motion
+test "input controls update values within bounds and mask passwords" --reduced-motion
 assert volume_slider.value == 40
 click volume_slider --wait
 key home --wait
@@ -66,7 +66,7 @@ click --path page/password_fields/row/reveal_password/__text_input_trailing_clus
 assert reveal_password.masked == true
 assert disabled_password.behavior.disabled == true
 
-test "form fields, text editors, find bar, tag inputs and file drop zone" --reduced-motion --size 1280x1400
+test "form fields accept edits, update tags and filter dropped files" --reduced-motion --size 1280x1400
 assert ff_email
 assert ff_project
 click ff_toggle_error --wait

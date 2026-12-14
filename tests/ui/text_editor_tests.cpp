@@ -1,0 +1,740 @@
+#include "tests/ui/support.h"
+#include "loopui/core/types/arena_internal.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/radio_group.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/composites/overlays/sheet.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/internal/text_core.h"
+
+namespace UiTests
+{
+    struct TextEditorLargeEditApp
+    {
+        static inline UI::TextEditor::State* Document = nullptr;
+        static inline size_t BuildBytes = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Document = UI::TextEditor::MakeState();
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Document); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            const size_t before = frame->Used;
+            UI::TextEditor::Build(S("document"), Document);
+            BuildBytes = frame->Used - before;
+            UI::EndContainer();
+        }
+    };
+
+    void TextEditor_LargeDocumentEdit_BoundsFrameAllocation()
+    {
+        Session* app = OpenFor<TextEditorLargeEditApp>();
+        UI::TextEditor::State* document = TextEditorLargeEditApp::Document;
+
+        constexpr u32 c_length = 256 * 1024;
+        {
+            const SArenaTemp arena = SArena_BeginScratch();
+            auto* text = SArena_PushArrayRaw<SChar>(arena.Arena, c_length);
+            for (u32 i = 0; i < c_length; ++i) text[i] = i % 64 == 63 ? u'\n' : (SChar)(u'a' + i % 26);
+            UI::TextEditor::SetText(document, text, c_length);
+            SArena_EndScratch(arena);
+        }
+        CHECK(UI::TextEditor::Selection(document).Start == 0 && UI::TextEditor::Selection(document).End == 0);
+        UI::TextEditor::SelectRange(document, c_length, c_length);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "type ! --wait");
+        CHECK(TextEditorLargeEditApp::BuildBytes < 64 * 1024);
+        DO(app->Engine, "assert document.caret == 262145");
+        const Json::Value* result = Automation::Result(DO(app->Engine, "query document --fields data.value"));
+        const Json::Value* data = result && Json::IsArray(result) && result->ArrayValue.Count == 1
+            ? Json::Get(&result->ArrayValue.Items[0], S("data")) : nullptr;
+        const Json::Value* value = data ? Json::Get(data, S("value")) : nullptr;
+        CHECK(value && Json::IsString(value) && value->StringValue.Length == c_length + 1
+            && Json::AsString(value)[c_length - 1] == u'\n' && Json::AsString(value)[c_length] == u'!');
+        UI::TextEditor::SetText(document, S("first\nsecond"), 12);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert document.caret == 0");
+        DO(app->Engine, "assert document.firstVisibleLine == 0");
+        Close(app);
+    }
+
+    struct TextEditorScrollLimitApp
+    {
+        static constexpr u16 c_viewport = 100;
+        static inline UI::TextEditor::State* Output = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Output = UI::TextEditor::MakeState();
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Output); }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("page"), UI::ElementOptions{}
+                .Width(UI::SizeFill())
+                .Height(UI::SizeFill())
+                .Column()
+                .Overflow(UI::Overflow::Auto));
+            UI::TextEditor::Build(S("output"), Output, UI::TextEditor::Options{}
+                .ReadOnly()
+                .ScrollPastEnd(false)
+                .Height(UI::SizePixels(c_viewport))
+                .FlexShrink(0));
+            UI::MakeElement(S("tail"), UI::ElementOptions{}
+                .Width(UI::SizeFill())
+                .Height(UI::SizePixels(2000))
+                .FlexShrink(0));
+            UI::EndContainer();
+        }
+    };
+
+    void TextEditor_ScrollAtEnd_ClampsViewportAndRoutesOverflow()
+    {
+        Session* app = OpenFor<TextEditorScrollLimitApp>();
+        UI::TextEditor::State* output = TextEditorScrollLimitApp::Output;
+
+        UI::TextEditor::SetText(output, S("one\ntwo"), 7);
+        DO(app->Engine, "wait --frames 2");
+        const Json::Value* scrolled = ErrorDetail(FAILS(app->Engine, "scroll output --by 0,300", "blocked_target"), S("blockedBy"));
+        const Json::Value* scrolledId = scrolled ? Json::Get(scrolled, S("id")) : nullptr;
+        CHECK(scrolledId && Json::IsString(scrolledId) && !SStr_Compare(Json::AsString(scrolledId), S("page")));
+
+        constexpr u32 c_lines = 40;
+        constexpr u32 c_capacity = c_lines * 8;
+        SChar text[c_capacity] = {};
+        u32 length = 0;
+        for (u32 i = 0; i < c_lines; ++i)
+            length += SStr_Format(text + length, c_capacity - length, i + 1 < c_lines ? S("line %u\n") : S("line %u"), i);
+        UI::TextEditor::SetText(output, text, length);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "scroll output --by 0,10000 --wait");
+        DO(app->Engine, "assert page.scroll.y == 0");
+        const UI::TextEditor::ViewportInfo view = UI::TextEditor::Viewport(output);
+        const f32 below = (f32)c_lines * view.LineHeight
+            - ((f32)view.FirstVisibleLine * view.LineHeight + view.ScrollOffsetY);
+        CHECK(view.LineHeight > 0.0f && below > 2.0f * view.LineHeight && below <= (f32)TextEditorScrollLimitApp::c_viewport);
+        Close(app);
+    }
+
+    struct TextEditorArenaUsageApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+
+        static void Initialize(SArena*, SArena* frameArena, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState();
+            constexpr u32 c_lines = 5000;
+            constexpr u32 c_lineCapacity = 16;
+            SChar* text = SArena_PushArrayRaw<SChar>(frameArena, (size_t)c_lines * c_lineCapacity);
+            u32 length = 0;
+            for (u32 i = 0; i < c_lines; i++) length += SStr_Format(text + length, c_lineCapacity, S("line %u\n"), i);
+            UI::TextEditor::SetText(Editor, text, length);
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}.Width(UI::SizePixels(400)).Height(UI::SizePixels(300)));
+        }
+    };
+
+    void TextEditor_LargeDocument_BoundsArenaReservations()
+    {
+        const auto runReserve = []
+        {
+            size_t total = 0;
+            SArena_ForEachLive(
+                [](const SArenaStats& stats, void* user)
+                {
+                    if (stats.Name && !strcmp(stats.Name, "text run")) *(size_t*)user += stats.Reserved;
+                },
+                &total);
+            return total;
+        };
+        const size_t reservedBefore = runReserve();
+        SArena_TakePeakLiveCount();
+        Session* app = OpenFor<TextEditorArenaUsageApp>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert editor");
+        const u32 peak = SArena_TakePeakLiveCount();
+        const u32 live = SArena_LiveCount();
+        CHECK(peak < live + 100);
+        if (peak >= live + 100) printf("  %u arenas were live at once laying out 5000 lines, %u after\n", peak, live);
+        const size_t reserved = runReserve() - reservedBefore;
+        CHECK(reserved < (2ull << 30));
+        Close(app);
+    }
+
+    struct TextEditorFontReuseApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline bool Narrow = false;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState();
+            Narrow = false;
+            const SChar* text = S("A paragraph long enough to wrap differently at two widths, in a font the editor names.\nAnd a second one.");
+            UI::TextEditor::SetText(Editor, text, SStr_Length(text));
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            static const Font::Family editorFamily = Font::FamilyOf(S("Consolas"));
+            if (UI::Button::Build(S("narrow"), SString_Literal(UI::GetArena(), S("Narrow"))).Activated()) Narrow = !Narrow;
+            UI::TextEditor::Build(S("editor"), Editor,
+                UI::TextEditor::Options{}.Width(UI::SizePixels(Narrow ? 160 : 400)).Height(UI::SizePixels(300)).FontFamily(editorFamily));
+        }
+    };
+
+    void TextEditor_WidthChanges_ReuseNamedFont()
+    {
+        Session* app = OpenFor<TextEditorFontReuseApp>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "perf text.requests == 0");
+        DO(app->Engine, "click narrow --wait");
+        DO(app->Engine, "click narrow --wait");
+        DO(app->Engine, "perf text.requests == 0");
+        Close(app);
+    }
+
+    struct TextEditorReplaceRangeApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline f32 LineHeightMult = 0.0f;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            LineHeightMult = 0.0f;
+            Editor = UI::TextEditor::MakeState(1024);
+            UI::TextEditor::SetText(Editor, S("alpha\nbeta\ngamma"), 16);
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column());
+            {
+                if (UI::Button::Build(S("replace_btn"), SString_Literal(frame, S("Replace"))).Activated())
+                {
+                    UI::TextEditor::ReplaceRange(Editor, 6, 10, S("// beta"), 7);
+                    UI::TextEditor::SelectRange(Editor, 6, 13, true);
+                }
+                UI::TextEditor::Build(S("ed"), Editor,
+                    UI::TextEditor::Options{}.FontSize(14).LineHeight(LineHeightMult).Width(UI::SizeFill()).Height(UI::SizePixels(200)));
+                if (UI::Button::Build(S("shrink_after_btn"), SString_Literal(frame, S("Shrink"))).Activated())
+                {
+                    UI::TextEditor::ReplaceRange(Editor, 0, 19, S("ok"), 2);
+                    CHECK(!UI::TextEditor::CaretRect(Editor, 0));
+                }
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void TextEditor_EditDeltas_TrackHistoryAndInvalidateOnReset()
+    {
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<TextEditorReplaceRangeApp>();
+        State* editor = TextEditorReplaceRangeApp::Editor;
+        const u64 base = Revision(editor);
+        EditDelta edits[64] = {};
+        CHECK(EditsSince(editor, base, nullptr, 0).Or(UINT32_MAX) == 0);
+        CHECK(!EditsSince(editor, base + 1, edits, 64));
+        CHECK(!ReplaceRange(editor, 6, 6, nullptr, 0));
+        CHECK(ReplaceRange(editor, 6, 11, S("a\nb\nc"), 5));
+        CHECK(ReplaceRange(editor, 10, 10, S("!"), 1));
+        CHECK(ReplaceRange(editor, 0, 1, S("A"), 1));
+        CHECK(!EditsSince(editor, base, nullptr, 3));
+        CHECK(!EditsSince(editor, base, edits, 2));
+        CHECK(EditsSince(editor, base, edits, 64).Or(UINT32_MAX) == 3);
+        CHECK(edits[0].Revision == base + 1 && edits[0].StartOffset == 6 && edits[0].StartLine == 1);
+        CHECK(edits[0].OldLength == 5 && edits[0].NewLength == 5);
+        CHECK(edits[0].OldLineCount == 1 && edits[0].NewLineCount == 2);
+        CHECK(edits[1].StartLine == 3 && edits[2].StartLine == 0);
+        CHECK(EditsSince(editor, base + 1, edits, 2).Or(UINT32_MAX) == 2 && edits[0].StartOffset == 10);
+
+        const u64 beforeBulk = Revision(editor);
+        CHECK(ReplaceAll(editor, S("!"), 1, S("?"), 1) == 1);
+        CHECK(!EditsSince(editor, beforeBulk, edits, 64));
+        const u64 beforeReset = Revision(editor);
+        SetText(editor, S("new"), 3);
+        CHECK(!EditsSince(editor, beforeReset, edits, 64));
+        const u64 beforeClear = Revision(editor);
+        Clear(editor);
+        CHECK(!EditsSince(editor, beforeClear, edits, 64));
+        const u64 empty = Revision(editor);
+        for (u32 i = 0; i < 65; i++) CHECK(ReplaceRange(editor, i, i, S("\n"), 1));
+        CHECK(!EditsSince(editor, empty, edits, 64));
+        CHECK(EditsSince(editor, empty + 1, edits, 64).Or(UINT32_MAX) == 64);
+        CHECK(edits[0].Revision == empty + 2 && edits[0].StartLine == 1);
+        CHECK(edits[63].Revision == Revision(editor) && edits[63].StartLine == 64);
+
+        SetText(editor, S("a\n\U0001F600\nb"), 6);
+        const u64 beforeTyping = Revision(editor);
+        SelectRange(editor, 2, 5);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "type X");
+        DO(app->Engine, "type Y");
+        DO(app->Engine, "type Z");
+        DO(app->Engine, "key --action edit.undo");
+        DO(app->Engine, "key --action edit.redo");
+        CHECK(EditsSince(editor, beforeTyping, edits, 5).Or(UINT32_MAX) == 5);
+        CHECK(edits[0].StartOffset == 2 && edits[0].OldLength == 3 && edits[0].OldLineCount == 1);
+        CHECK(edits[1].StartOffset == 3 && edits[1].StartLine == 1 && edits[1].NewLength == 1);
+        CHECK(edits[2].StartOffset == 4 && edits[2].NewLength == 1);
+        CHECK(edits[3].StartOffset == 3 && edits[3].OldLength == 2 && edits[3].NewLength == 0);
+        CHECK(edits[4].StartOffset == 3 && edits[4].OldLength == 0 && edits[4].NewLength == 2);
+        CHECK(edits[4].Revision == Revision(editor));
+        Close(app);
+    }
+
+    void TextEditor_ReplaceRange_SupportsUndoAfterBuild()
+    {
+        Session* app = OpenFor<TextEditorReplaceRangeApp>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        const f32 naturalLineHeight = UI::TextEditor::Viewport(TextEditorReplaceRangeApp::Editor).LineHeight;
+        TextEditorReplaceRangeApp::LineHeightMult = 1.6f;
+        DO(engine, "wait --frames 2");
+        const f32 expandedLineHeight = UI::TextEditor::Viewport(TextEditorReplaceRangeApp::Editor).LineHeight;
+        CHECK(expandedLineHeight > naturalLineHeight);
+        CHECK(expandedLineHeight >= 22.0f);
+        DO(engine, "click replace_btn --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        DO(engine, "key --action edit.undo --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\nbeta\ngamma")) == 0);
+        DO(engine, "key --action edit.redo --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+
+        DO(engine, "click shrink_after_btn --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("ok")) == 0);
+        DO(engine, "click ed --wait");
+        DO(engine, "key --action edit.undo --wait");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        Close(app);
+    }
+
+    struct TextEditorFindBarApp
+    {
+        static inline i32 RadioSel = 0;
+        static inline UI::Sheet::State* TopSheet = nullptr;
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::TextEditor::FindBarState* FindBar = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            TopSheet = UI::Sheet::MakeState();
+            Editor = UI::TextEditor::MakeState();
+            FindBar = UI::TextEditor::MakeFindBarState();
+            const SChar* doc = S("foo Foo foobar foo");
+            UI::TextEditor::SetText(Editor, doc, (u32)SStr_Length(doc));
+        }
+
+        static void Shutdown()
+        {
+            UI::Sheet::ReleaseState(TopSheet);
+            UI::TextEditor::ReleaseFindBarState(FindBar);
+            UI::TextEditor::ReleaseState(Editor);
+            TopSheet = nullptr;
+            FindBar = nullptr;
+            Editor = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(10));
+
+            const RadioGroup::Item items[] = {
+                { .Label = SString_Literal(arena, S("Fast")), .Description = SString_Literal(arena, S("Runs locally in milliseconds")) },
+                { .Label = SString_Literal(arena, S("Thorough")), .Description = SString_Literal(arena, S("Full verification suite")) },
+            };
+            const RadioGroup::Result rr = RadioGroup::Build(S("modes"), items, 2, RadioSel);
+            if (rr.Changed) RadioSel = rr.Selected;
+
+            BeginContainer(S("bar_btns"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
+            if (Button::Build(S("open_sheet"), SString_Literal(arena, S("Top Sheet"))).Activated()) Sheet::Open(TopSheet);
+            if (Button::Build(S("open_find"), SString_Literal(arena, S("Find"))).Activated()) TextEditor::OpenFindBar(FindBar, false);
+            EndContainer();
+
+            TextEditor::BuildFindBar(S("find_bar"), Editor, FindBar);
+            TextEditor::Build(S("editor"), Editor, TextEditor::Options{}.Width(SizeFill()).Height(SizePixels(160)));
+
+            Sheet::Begin(S("top_sheet"), TopSheet, Sheet::Options{}.Side(Sheet::Side::Top).Title(S("Announcements")).Height(SizePixels(140)));
+            if (Sheet::AcceptsContent(TopSheet))
+            {
+                Text(S("sheet_msg"), SString_Literal(arena, S("Anchored to top")));
+            }
+            Sheet::End(TopSheet);
+
+            EndContainer();
+        }
+    };
+
+    static void CheckRadioDescriptions(Automation::Engine* engine)
+    {
+        DO(engine, "assert __item:0.description == \"Runs locally in milliseconds\"");
+        DO(engine, "assert __item:1.description == \"Full verification suite\"");
+        DO(engine, "click __item:1");
+        CHECK(TextEditorFindBarApp::RadioSel == 1);
+    }
+
+    static void CheckTopSheet(Automation::Engine* engine)
+    {
+        DO(engine, "click open_sheet --wait");
+        DO(engine, "assert top_sheet.open == true");
+        DO(engine, "assert top_sheet.side == top");
+        DO(engine, "assert top_sheet.geometry.border.y == 0");
+        DO(engine, "assert top_sheet.geometry.border.width == 760");
+        DO(engine, "click __close --in top_sheet --wait");
+        DO(engine, "assert top_sheet missing");
+    }
+
+    static void CheckFindBar(Automation::Engine* engine)
+    {
+        CHECK(!UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
+        DO(engine, "click open_find");
+        CHECK(UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
+        DO(engine, "type __find_query foo");
+        DO(engine, "assert find_bar.matchCount == 4");
+        DO(engine, "assert find_bar.currentMatch == 1");
+
+        DO(engine, "key Enter --wait");
+        DO(engine, "assert find_bar.currentMatch == 2");
+        DO(engine, "assert __find_count.text == \"2 of 4\"");
+        DO(engine, "key Shift+Enter --wait");
+        DO(engine, "assert find_bar.currentMatch == 1");
+        DO(engine, "assert __find_count.text == \"1 of 4\"");
+
+        DO(engine, "click __find_case");
+        DO(engine, "assert find_bar.caseSensitive == true");
+        DO(engine, "assert find_bar.matchCount == 3");
+        DO(engine, "click __find_word");
+        DO(engine, "assert find_bar.wholeWord == true");
+        DO(engine, "assert find_bar.matchCount == 2");
+
+        DO(engine, "click __toggle_replace");
+        DO(engine, "assert find_bar.showReplace == true");
+        DO(engine, "type __replace_input baz");
+        DO(engine, "click __replace_one");
+        DO(engine, "assert find_bar.matchCount == 1");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorFindBarApp::Editor)), S("baz Foo foobar foo")) == 0);
+        DO(engine, "click __replace_all");
+        DO(engine, "assert find_bar.matchCount == 0");
+        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorFindBarApp::Editor)), S("baz Foo foobar baz")) == 0);
+
+        DO(engine, "click __find_query");
+        DO(engine, "key Escape --wait");
+        CHECK(!UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
+        DO(engine, "assert find_bar missing");
+        DO(engine, "click open_find");
+        DO(engine, "assert find_bar.showReplace == false");
+    }
+
+    void TextEditor_FindBarNavigation_FiltersAndReplacesMatches()
+    {
+        TextEditorFindBarApp::RadioSel = 0;
+
+        Session* app = OpenFor<TextEditorFindBarApp>({ 760, 520 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        CheckRadioDescriptions(engine);
+        CheckTopSheet(engine);
+        CheckFindBar(engine);
+        Close(app);
+    }
+
+    struct TextEditorGutterScrollApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline Rect32 LeftEdgeLane = {};
+        static inline Rect32 LeftEdgeBand = {};
+        static inline Rect32 BeforeNumLane = {};
+        static inline Rect32 AfterNumLane = {};
+        static inline Rect32 Line0Rect = {};
+        static inline Rect32 Line1Rect = {};
+        static inline Rect32 Line2Rect = {};
+        static inline Rect32 Line9Rect = {};
+        static inline i32 Bnd0 = 0;
+        static inline i32 BndEnd = 0;
+        static inline u32 DrawCalls = 0;
+        static inline u32 DrawOrderMask = 0;
+        static inline bool ShowLineNumbers = true;
+        static inline bool OnlyLeftEdge = false;
+        static inline bool OnlyBeforeNum = false;
+        static inline bool PinOutOfRangeScroll = false;
+        static inline bool Wrap = false;
+        static inline Opt<Rect32> Anchor = {};
+        static inline Opt<u32> Hit = {};
+
+        static void DrawLeftEdge(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            LeftEdgeLane = ctx.LaneRect;
+            LeftEdgeBand = ctx.BandRect;
+            Renderer::FillRect(ctx.LaneRect, Color(16, 192, 64, 255));
+            DrawOrderMask = (DrawOrderMask << 4) | 1u;
+            DrawCalls++;
+        }
+
+        static void DrawBeforeNum(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            BeforeNumLane = ctx.LaneRect;
+            DrawOrderMask = (DrawOrderMask << 4) | 2u;
+            DrawCalls++;
+        }
+
+        static void DrawAfterNum(void*, const UI::TextEditor::GutterDrawContext& ctx)
+        {
+            AfterNumLane = ctx.LaneRect;
+            Line0Rect = ctx.LineRect(0);
+            Line1Rect = ctx.LineRect(1);
+            Line2Rect = ctx.LineRect(2);
+            Line9Rect = ctx.LineRect(9);
+            Bnd0 = ctx.BoundaryY(0);
+            BndEnd = ctx.BoundaryY(ctx.LineCount);
+            DrawOrderMask = (DrawOrderMask << 4) | 3u;
+            DrawCalls++;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState(1024);
+            const SChar* text = S(
+                "line0_with_a_very_long_horizontal_tail_that_exceeds_the_editor_viewport_width_by_far\n"
+                "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9");
+            UI::TextEditor::SetText(Editor, text, SStr_Length(text));
+            LeftEdgeLane = {};
+            LeftEdgeBand = {};
+            BeforeNumLane = {};
+            AfterNumLane = {};
+            Line0Rect = {};
+            Line1Rect = {};
+            Line2Rect = {};
+            Line9Rect = {};
+            Bnd0 = 0;
+            BndEnd = 0;
+            DrawCalls = 0;
+            DrawOrderMask = 0;
+            ShowLineNumbers = true;
+            OnlyLeftEdge = false;
+            OnlyBeforeNum = false;
+            PinOutOfRangeScroll = false;
+            Wrap = false;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextEditor::ReleaseState(Editor);
+            Editor = nullptr;
+        }
+
+        static void Build()
+        {
+            const UI::TextEditor::LineGap gaps[] = {
+                { 0, 1, Color(40, 40, 40, 255) },
+                { 2, 2, Color(50, 50, 50, 255) },
+                { 10, 1, Color(60, 60, 60, 255) },
+            };
+            const UI::TextEditor::GutterColumn allCols[] = {
+                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 4, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::AfterNumbers, 8, 6, DrawAfterNum, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+            };
+            const UI::TextEditor::GutterColumn leftOnly[] = {
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+            };
+            const UI::TextEditor::GutterColumn beforeOnly[] = {
+                { UI::TextEditor::GutterSide::BeforeNumbers, 10, 12, DrawBeforeNum, nullptr },
+                { UI::TextEditor::GutterSide::LeftEdge, 0, 0, DrawLeftEdge, nullptr },
+            };
+            const UI::TextEditor::GutterColumn* cols = OnlyLeftEdge ? leftOnly : (OnlyBeforeNum ? beforeOnly : allCols);
+            const u32 colCount = OnlyLeftEdge ? 1u : (OnlyBeforeNum ? 2u : 3u);
+
+            DrawOrderMask = 0;
+            if (PinOutOfRangeScroll) UI::TextEditor::SetScroll(Editor, 99999.0f, 99999.0f);
+
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Overflow(UI::Overflow::Scroll));
+            UI::TextEditor::Build(S("ed"), Editor,
+                UI::TextEditor::Options{}
+                    .FlexShrink(0)
+                    .Width(UI::SizePixels(360))
+                    .Height(UI::SizePixels(120))
+                    .WrapText(Wrap)
+                    .LineNumbers(ShowLineNumbers)
+                    .GutterPadding(4, 4)
+                    .HideScrollbar(true)
+                    .ScrollPastEnd(false)
+                    .LineGaps(gaps, 3)
+                    .GutterColumns(cols, colCount));
+            Anchor = UI::TextEditor::CaretRect(Editor, Wrap ? 62 : 18);
+            if (Anchor)
+            {
+                const i32 y = Anchor->Bottom - 3;
+                Hit = UI::TextEditor::OffsetAtPoint(Editor, { Anchor->Left, y });
+                if (!Wrap && !OnlyLeftEdge)
+                {
+                    CHECK(!UI::TextEditor::OffsetAtPoint(Editor, { BeforeNumLane.Left, y }));
+                    CHECK(!UI::TextEditor::OffsetAtPoint(Editor, { Anchor->Left, Anchor->Top - 2 }));
+                }
+                CHECK(!UI::TextEditor::CaretRect(Editor, UINT32_MAX));
+            }
+            UI::BeginContainer(S("tail"), UI::ElementOptions{}.Height(UI::SizePixels(200)).FlexShrink(0));
+            UI::EndContainer();
+            UI::EndContainer();
+
+            if (PinOutOfRangeScroll) UI::TextEditor::SetScroll(Editor, 99999.0f, 99999.0f);
+        }
+    };
+
+    void TextEditor_LineGaps_AlignGutterAndScrollWithVisualRows()
+    {
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::TextCore::Layout fakeLayout = {};
+            UI::TextCore::Line lines[4] = {};
+            for (u32 i = 0; i < 4; i++) { lines[i].ParagraphIndex = i; lines[i].HardBreak = 1; }
+            fakeLayout.Lines = lines;
+            fakeLayout.LineCount = 4;
+            fakeLayout.ParagraphCount = 4;
+            fakeLayout.LineHeight = 20.0f;
+
+            const UI::TextCore::LineMap idMap = UI::TextCore::BuildLineMap(scratch.Arena, &fakeLayout);
+            CHECK(idMap.IsIdentity() && idMap.TotalRows() == 4);
+            CHECK(UI::TextCore::VisualRowOfLine(idMap, 2) == 2);
+
+            const UI::TextLineGap gaps[] = { { 2, 3, {} }, { 0, 1, {} }, { 4, 2, {} } };
+            const UI::TextCore::LineMap gapMap = UI::TextCore::BuildLineMap(scratch.Arena, &fakeLayout, gaps, 3);
+            CHECK(!gapMap.IsIdentity() && gapMap.GapCount == 3 && gapMap.TotalGapRows == 6 && gapMap.TotalRows() == 10);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 0) == 1);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 1) == 2);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 2) == 6);
+            CHECK(UI::TextCore::VisualRowOfLine(gapMap, 3) == 7);
+
+            const UI::TextCore::LineHit hitAbove = UI::TextCore::LineAtVisualRow(gapMap, -1, 4);
+            CHECK(!hitAbove.InGap && hitAbove.BeforeFirst && hitAbove.WrappedLine == 0);
+            const UI::TextCore::LineHit hitGap0 = UI::TextCore::LineAtVisualRow(gapMap, 0, 4);
+            CHECK(hitGap0.InGap && hitGap0.BeforeFirst && hitGap0.WrappedLine == 0);
+            const UI::TextCore::LineHit hitLine2 = UI::TextCore::LineAtVisualRow(gapMap, 6, 4);
+            CHECK(!hitLine2.InGap && !hitLine2.BeforeFirst && hitLine2.WrappedLine == 2);
+            const UI::TextCore::LineHit hitMidGap = UI::TextCore::LineAtVisualRow(gapMap, 4, 4);
+            CHECK(hitMidGap.InGap && !hitMidGap.BeforeFirst && hitMidGap.WrappedLine == 1);
+            const UI::TextCore::LineHit hitTrailGap = UI::TextCore::LineAtVisualRow(gapMap, 8, 4);
+            CHECK(hitTrailGap.InGap && !hitTrailGap.BeforeFirst && hitTrailGap.WrappedLine == 3);
+            const UI::TextCore::LineHit hitPastEnd = UI::TextCore::LineAtVisualRow(gapMap, 10, 4);
+            CHECK(!hitPastEnd.InGap && !hitPastEnd.BeforeFirst && hitPastEnd.WrappedLine == 3);
+
+            u32 visFirst = 0, visLast = 0;
+            UI::TextCore::VisibleLineRange(gapMap, 2, 7, 4, &visFirst, &visLast);
+            CHECK(visFirst == 1 && visLast == 3);
+            SArena_EndScratch(scratch);
+        }
+
+        Session* app = OpenFor<TextEditorGutterScrollApp>({ 480, 240 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert ed.lineGaps == 3");
+        DO(engine, "assert ed.gutterColumns == 3");
+        DO(engine, "assert ed.lineNumbers == true");
+
+        const UI::TextEditor::ViewportInfo vp0 = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
+        CHECK(vp0.TotalVisualRows == 14);
+        CHECK(vp0.LineHeight > 0.0f);
+        CHECK(vp0.ContentHeight >= vp0.LineHeight * 13.5f);
+        CHECK(TextEditorGutterScrollApp::DrawCalls >= 3);
+        CHECK(TextEditorGutterScrollApp::DrawOrderMask == 0x123u);
+        CHECK(TextEditorGutterScrollApp::LeftEdgeLane.Left <= TextEditorGutterScrollApp::BeforeNumLane.Left);
+        CHECK(TextEditorGutterScrollApp::LeftEdgeBand.Right == TextEditorGutterScrollApp::LeftEdgeLane.Right);
+        CHECK(TextEditorGutterScrollApp::BeforeNumLane.Right < TextEditorGutterScrollApp::AfterNumLane.Left);
+        CHECK(TextEditorGutterScrollApp::AfterNumLane.Right - TextEditorGutterScrollApp::AfterNumLane.Left == 8);
+        CHECK(TextEditorGutterScrollApp::Bnd0 == TextEditorGutterScrollApp::Line0Rect.Top);
+        const auto anchor = TextEditorGutterScrollApp::Anchor;
+        CHECK(anchor && anchor->Top == TextEditorGutterScrollApp::Line0Rect.Top);
+        CHECK(anchor->Left > TextEditorGutterScrollApp::AfterNumLane.Right);
+        CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 18);
+        CHECK(TextEditorGutterScrollApp::Line2Rect.Top > TextEditorGutterScrollApp::Line1Rect.Bottom);
+        const i32 trailGapPx = TextEditorGutterScrollApp::BndEnd - TextEditorGutterScrollApp::Line9Rect.Bottom;
+        CHECK(trailGapPx >= (i32)floorf(vp0.LineHeight) && trailGapPx <= (i32)ceilf(vp0.LineHeight));
+
+        UI::TextEditor::SetScrollY(TextEditorGutterScrollApp::Editor, vp0.LineHeight * 1.5f);
+        DO(engine, "wait --frames 2");
+        const UI::TextEditor::ViewportInfo vpFrac = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
+        CHECK(vpFrac.ScrollOffsetY > 1.0f);
+        {
+            const i32 probeX = TextEditorGutterScrollApp::LeftEdgeLane.Left + 3;
+            const i32 probeY = TextEditorGutterScrollApp::LeftEdgeLane.Bottom - (i32)ceilf(vpFrac.ScrollOffsetY) - 2;
+            SChar cmd[64] = {};
+            SStr_Format(cmd, S("ink --at %d,%d"), probeX, probeY);
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, cmd)), S("color"));
+            CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#10c040ff")) == 0);
+        }
+
+        const f32 smallTarget = vpFrac.ScrollY + 0.15f;
+        UI::TextEditor::SetScroll(TextEditorGutterScrollApp::Editor, smallTarget, 60.0f);
+        DO(engine, "wait --frames 2");
+        const UI::TextEditor::ViewportInfo vpSmall = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
+        CHECK(fabsf(vpSmall.ScrollY - smallTarget) < 0.05f);
+        CHECK(fabsf(vpSmall.ScrollX - 60.0f) < 0.5f);
+        const auto scrolled = TextEditorGutterScrollApp::Anchor;
+        CHECK(scrolled && scrolled->Left == anchor->Left - 60);
+        CHECK(abs(scrolled->Top - anchor->Top + (i32)roundf(vpSmall.ScrollY)) <= 1);
+        CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 18);
+
+        TextEditorGutterScrollApp::PinOutOfRangeScroll = true;
+        DO(engine, "wait --max-frames 8");
+        const UI::TextEditor::ViewportInfo vpMax = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
+        CHECK(vpMax.ScrollY > vpFrac.ScrollY && vpMax.ScrollY <= vpMax.ContentHeight);
+        CHECK(vpMax.ScrollX > 0.0f);
+        TextEditorGutterScrollApp::PinOutOfRangeScroll = false;
+
+        TextEditorGutterScrollApp::ShowLineNumbers = false;
+        TextEditorGutterScrollApp::OnlyBeforeNum = true;
+        DO(engine, "wait --frames 2");
+        CHECK(TextEditorGutterScrollApp::LeftEdgeBand.Right - TextEditorGutterScrollApp::BeforeNumLane.Right == 4);
+
+        TextEditorGutterScrollApp::OnlyBeforeNum = false;
+        TextEditorGutterScrollApp::OnlyLeftEdge = true;
+        DO(engine, "wait --frames 2");
+        CHECK(TextEditorGutterScrollApp::LeftEdgeLane.Right < 40);
+        {
+            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 120,40"))), S("color"));
+            CHECK(!color || !Json::IsString(color) || SStr_Compare(Json::AsString(color), S("#10c040ff")) != 0);
+        }
+
+        UI::TextEditor::SetScroll(TextEditorGutterScrollApp::Editor, 0.0f, 0.0f);
+        DO(engine, "wait --frames 2");
+        CHECK(UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor).ScrollY < 0.5f);
+        CHECK(UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor).ScrollX < 0.5f);
+
+        TextEditorGutterScrollApp::Wrap = true;
+        DO(engine, "wait --frames 3");
+        CHECK(TextEditorGutterScrollApp::Anchor && TextEditorGutterScrollApp::Anchor->Top > anchor->Top);
+        CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
+        const i32 wrappedTop = TextEditorGutterScrollApp::Anchor->Top;
+        DO(engine, "scroll root --by 0,12 --unit pixel --wait");
+        DO(engine, "assert root.scroll.y == 12");
+        DO(engine, "wait --frames 1");
+        CHECK(TextEditorGutterScrollApp::Anchor && TextEditorGutterScrollApp::Anchor->Top == wrappedTop - 12);
+        CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
+
+        Close(app);
+    }
+}

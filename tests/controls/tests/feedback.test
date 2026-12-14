@@ -1,6 +1,6 @@
 click --in page_nav --text Feedback --wait
 
-test "progress, alerts, banner, avatars, chips and empty state" --reduced-motion
+test "feedback actions update progress and restore dismissed alerts and chips" --reduced-motion
 assert progress_0.value == 0
 assert progress_100.value == 1
 assert progress_indeterminate.indeterminate == true

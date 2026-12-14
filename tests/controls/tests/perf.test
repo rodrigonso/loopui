@@ -12,7 +12,7 @@ perf text.shaped == 0
 perf glyphs.rasterized == 0
 perf memory.committedChange == 0
 
-test "opening a page" --reduced-motion
+test "opening a page stays within the element and text shaping budgets" --reduced-motion
 perf --reset
 click --in page_nav --text Feedback --wait
 perf elements.created <= 180

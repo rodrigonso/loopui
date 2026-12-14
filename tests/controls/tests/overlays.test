@@ -1,6 +1,6 @@
 click --in page_nav --text Overlays --wait
 
-test "tooltips, popover, toasts and sheets" --reduced-motion
+test "overlays show and dismiss tooltips, popovers, toasts and sheets" --reduced-motion
 hover tip_above
 wait --frames 40
 assert above_tip.open == true

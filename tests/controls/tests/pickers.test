@@ -1,6 +1,6 @@
 click --in page_nav --text Pickers --wait
 
-test "combo box typeahead and repeated-letter cycling on Pickers" --reduced-motion
+test "the combo box on Pickers selects by prefix and cycles on repeated letters" --reduced-motion
 click combo_default --wait
 key d --wait
 key enter --wait
@@ -17,7 +17,7 @@ key enter --wait
 assert combo_default.selectedLabel == Apricot
 assert combo_disabled.behavior.disabled == true
 
-test "calendars, date pickers and time pickers" --reduced-motion --size 1280x1200
+test "calendars and pickers commit selected dates and times" --reduced-motion --size 1280x1200
 click inline_calendar:20240520 --wait
 assert inline_calendar:20240520.selected == true
 assert inline_calendar.selected == "2024-05-20"
@@ -82,7 +82,7 @@ key delete --wait
 assert time_empty.value == null
 assert time_disabled.behavior.disabled == true
 
-test "colour picker live preview, hex, presets and revert on Escape" --reduced-motion --size 1280x1200
+test "the colour picker previews hex and preset changes and reverts on Escape" --reduced-motion --size 1280x1200
 click color_presets --wait
 assert color_presets.expanded == true
 assert __area.state.keyboardFocus != none
@@ -133,7 +133,7 @@ assert color_alpha
 assert color_swatch
 assert color_disabled.behavior.disabled == true
 
-test "multi-select and tree-select" --reduced-motion --size 1280x1200
+test "multi-select and tree-select expose disabled states and leaf-only mode" --reduced-motion --size 1280x1200
 assert multi_select
 assert multi_select_disabled.behavior.disabled == true
 click multi_select --wait

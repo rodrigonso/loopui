@@ -7,10 +7,27 @@
 | Test | Covers |
 |---|---|
 | `LoopUIUnitTests` (`tests/unit_tests.cpp`, `core_tests.cpp`, `runtime_tests.cpp`, `headless_tests.cpp`, `http_tests.cpp`) | Core data structures and algorithms (JSON, strings, arrays, sparse sets, arenas, pools, colours, date math, flex layout, flyout placement), runtime and platform services (settings, files, event queue, PNG encode/decode, Windows keypad translation), the headless host and async HTTP against a local loopback server. Pass `--only <name>` to run one suite. |
-| `LoopUIUiTests` (`tests/ui_tests.cpp`, `options_tests.cpp`) | Interaction, regression and option-matrix tests in offscreen hosts driven by the automation engine: clicks and actions, typing and clipboard, hotkeys, reduced motion, timers and the manual clock, background work per context, layout/text/collection regressions, random input, and the matrix verifying every offered component option does something (see [Options](ui.md#options-do-something)). Pass `--only <name>` to filter or `--seed N` to replay `RandomInput`. |
+| `LoopUIUiTests` (`tests/ui/`, `tests/options_tests.cpp`) | Native offscreen interaction, layout, rendering, runtime and harness tests, including seeded input and the [component option matrix](ui.md#options-do-something). Use `--only <name>` to filter or `--only RandomInput --seed N` to replay a seed. |
 | `LoopUICrashTests` (`tests/crash_tests.cpp`) | Crash reports: the program runs itself once for each way of dying, and reads what the copy left as the `loopui` CLI does. |
 | `LoopUIControlsTests` (`tests/controls/tests`) | `loopui test Controls`: the CLI building the `Controls` test app and driving it through every component in both themes, popups and dialogs at full and reduced motion, and layout/collection stress budgets (nested cards and million-row virtualized collections on the Stress page), each test in a fresh app that must quit cleanly. See [Tests](harness.md#tests). |
 | `LoopUITemplateTests` (`templates/app/tests`) | The app template [`loopui new`](harness.md#making-an-app) copies, built as `LoopUITemplateApp` and run through its own tests, so a framework change that breaks new apps fails here. |
+
+### UI test conventions
+
+Prefer a `.test` when the CLI can drive the behavior and verify the result. Write the title
+as a sentence describing what happens, for example `test "a context menu opens at the pointer"`.
+Use C++ when the test needs a custom fixture, internal state, raw events or multiple hosts.
+
+- Put native cases and their fixtures together in `tests/ui/{subsystem}_tests.cpp` in
+  `namespace UiTests`. Add new source files to `LoopUIUiTests` in `tests/CMakeLists.txt`.
+  Keep `tests/ui_tests.cpp` for the runner and `tests/ui/support.h` for shared helpers.
+- Name cases `Subject_Condition_ExpectedBehavior` and fixtures `{Subject}{Scenario}App`,
+  for example `Popover_ReopenDuringClose_RestoresContentOpacity` and `PopoverReopenApp`.
+  Aim for one behavior per case. Name the behavior, not a phase, ticket, fix or regression.
+- Register each case once in [`tests/ui/cases.inc`](../tests/ui/cases.inc), for example
+  `UI_TEST(Popover_ReopenDuringClose_RestoresContentOpacity)`. The entry supplies both the
+  declaration and the displayed name. `--only` matches a case-insensitive substring:
+  `LoopUIUiTests --only ReopenDuringClose` runs the modal and popover cases.
 
 An interaction test reads like an agent's session:
 
