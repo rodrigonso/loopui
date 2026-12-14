@@ -205,15 +205,28 @@ namespace UI::TextEditor
                 Horizontal = TextCore::ScrollCaretX(caret.X, Horizontal, map.Layout->ContentWidth, Width);
             }
 
-            ViewportInfo Snapshot(const TextCore::LineMap& map) const
+            TextCore::Frame TextFrame(const TextCore::LineMap& map) const
             {
                 const ScrollCore::Pt pt = DisplayedPt(map);
                 return {
-                    .FirstVisibleLine = (u32)max(0LL, pt.Idx),
-                    .ScrollOffsetY = pt.Off,
-                    .LineHeight = map.LineHeight(),
-                    .ScrollY = ScrollPixels(map),
+                    .Layout = map.Layout,
                     .ScrollX = Horizontal,
+                    .ScrollLine = (u32)max(0LL, pt.Idx),
+                    .ScrollOffsetY = pt.Off,
+                    .Multiline = true,
+                    .Map = map,
+                };
+            }
+
+            ViewportInfo Snapshot(const TextCore::Frame& frame) const
+            {
+                const TextCore::LineMap& map = frame.Map;
+                return {
+                    .FirstVisibleLine = frame.ScrollLine,
+                    .ScrollOffsetY = frame.ScrollOffsetY,
+                    .LineHeight = map.LineHeight(),
+                    .ScrollY = ScrollCore::ToPixels(Metrics(map), { frame.ScrollLine, frame.ScrollOffsetY }),
+                    .ScrollX = frame.ScrollX,
                     .ContentHeight = ContentHeight(map),
                     .ViewportHeight = Height,
                     .TotalVisualRows = map.TotalRows(),
@@ -433,7 +446,7 @@ namespace UI::TextEditor
         }
         const bool ok = ReplaceRange(state, firstStart, lastEnd, out, outLen);
         SArena_EndScratch(scratch);
-        if (ok) state->Edits.Count = 0;
+        if (ok) state->Edits.Reset();
         return ok ? count : 0;
     }
 
@@ -442,17 +455,10 @@ namespace UI::TextEditor
         return state ? TextCore::GetRevision(state->Edit) : 0;
     }
 
-    bool EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 maxOut, u32* outCount)
+    Opt<u32> EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 capacity)
     {
-        if (!outCount) return false;
-        *outCount = 0;
-        const u64 current = Revision(state);
-        if (!state || sinceRevision > current) return false;
-        const u64 count = current - sinceRevision;
-        if (count > state->Edits.Count || count > maxOut || (count && !out)) return false;
-        for (u32 i = 0; i < count; i++) out[i] = state->Edits.At(sinceRevision + i + 1);
-        *outCount = (u32)count;
-        return true;
+        if (!state) return {};
+        return state->Edits.Since(sinceRevision, Revision(state), out, capacity);
     }
 
     SelectionRange Selection(const State* state)
@@ -896,18 +902,12 @@ namespace UI::TextEditor
             state->SelectionFocusRequested = false;
         }
 
-        const ScrollCore::Pt pt = state->View.DisplayedPt(lineMap);
         TextCore::EditView view = {};
         view.FocusTarget = content.ID;
         view.TextElement = &content;
-        view.Layout = layout;
+        view.Frame = state->View.TextFrame(lineMap);
         view.TextRect = TextRect(content.Geometry.ContentRect, gutterWidth);
-        view.ScrollX = state->View.Horizontal;
-        view.ScrollLine = (u32)max(0LL, pt.Idx);
-        view.ScrollOffsetY = pt.Off;
         view.ViewportHeight = state->View.Height;
-        view.SelectLineOnTripleClick = true;
-        view.Map = lineMap;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, state->_FrameContentResult, view);
         UI::Internal::ApplyFocusedBorder(outer, state->Session.WasKeyboardActive);
 
@@ -936,15 +936,9 @@ namespace UI::TextEditor
         renderData->Status = options._Status;
         renderData->LineNumbers = options._LineNumbers;
 
-        const Rect32 textBox = TextRect(content.Geometry.ContentRect, gutterWidth);
-        state->View.Width = (f32)(textBox.Right - textBox.Left);
-        state->View.Height = (f32)(textBox.Bottom - textBox.Top);
+        state->View.Width = (f32)(view.TextRect.Right - view.TextRect.Left);
+        state->View.Height = (f32)(view.TextRect.Bottom - view.TextRect.Top);
         state->View.UpdateBounds(lineMap, options._WrapText, UI::GetCurrentFrame());
-
-        const ScrollCore::Pt framePt = state->View.DisplayedPt(lineMap);
-        TextCore::CommitEditFrame(&renderData->Edit, state->Edit, layout, CopyFrameText(options._Placeholder),
-            state->View.Horizontal, (u32)max(0LL, framePt.Idx), framePt.Off, state->Session, true, lineMap);
-        state->View.Frame = state->View.Snapshot(lineMap);
 
         if (state->RevealSelectionRequested)
         {
@@ -970,15 +964,12 @@ namespace UI::TextEditor
                                                                                  .ScrollPixels = state->View.ScrollPixels(lineMap),
                                                                                  .MinThumbDesign = c_minThumbDesign,
                                                                              });
-            if (scrollbarResult.Changed)
-            {
-                state->View.ApplyScrollbar(lineMap, scrollbarResult.ScrollPixels, options._RowSnap);
-                const ScrollCore::Pt updatedPt = state->View.DisplayedPt(lineMap);
-                renderData->Edit.Frame.ScrollLine = (u32)max(0LL, updatedPt.Idx);
-                renderData->Edit.Frame.ScrollOffsetY = updatedPt.Off;
-                state->View.Frame = state->View.Snapshot(lineMap);
-            }
+            if (scrollbarResult.Changed) state->View.ApplyScrollbar(lineMap, scrollbarResult.ScrollPixels, options._RowSnap);
         }
+
+        const TextCore::Frame frame = state->View.TextFrame(lineMap);
+        TextCore::CommitEditFrame(&renderData->Edit, state->Edit, frame, CopyFrameText(options._Placeholder), state->Session);
+        state->View.Frame = state->View.Snapshot(frame);
 
         if (options._Highlights)
         {

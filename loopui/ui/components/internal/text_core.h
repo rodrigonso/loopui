@@ -54,16 +54,15 @@ namespace UI::TextCore
 
     struct EditLog
     {
+        void Reset() { Count = 0; }
+        void Record(const State* state, u32 start, u32 end, const SChar* text, u32 length);
+        Opt<u32> Since(u64 sinceRevision, u64 current, TextEditDelta* out, u32 capacity) const;
+
+    private:
+        u32 StartLine(const State* state, u32 start) const;
         static constexpr u32 Capacity = 64;
         TextEditDelta Records[Capacity] = {};
         u32 Count = 0;
-
-        const TextEditDelta& At(u64 revision) const { return Records[revision % Capacity]; }
-        void Push(const TextEditDelta& edit)
-        {
-            Records[edit.Revision % Capacity] = edit;
-            if (Count < Capacity) Count++;
-        }
     };
 
     struct Config
@@ -324,7 +323,6 @@ namespace UI::TextCore
         f32 ScrollOffsetY = 0.0f;
         u64 LastActivityTimeUs = 0;
         u8 Multiline : 1 = false;
-        u8 Focused : 1 = false;
         LineMap Map = {};
     };
     struct EditRenderData
@@ -362,8 +360,7 @@ namespace UI::TextCore
     void BeginEditFrame(EditSession* session, State* edit, bool multiline, bool readOnly, bool masked, u32 maxLength);
     void RequestEditFocus(EditSession* session, bool selectAll);
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus);
-    void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
-        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline, const LineMap& map = {});
+    void CommitEditFrame(EditRenderData* data, State* edit, const Frame& frame, const SChar* placeholder, const EditSession& session);
     void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
         TextHighlightCallback callback, void* userData);
 
@@ -371,14 +368,9 @@ namespace UI::TextCore
     {
         ElementID FocusTarget = {};
         Element* TextElement = nullptr;
-        const Layout* Layout = nullptr;
+        Frame Frame = {};
         Rect32 TextRect = {};
-        f32 ScrollX = 0.0f;
-        u32 ScrollLine = 0;
-        f32 ScrollOffsetY = 0.0f;
         f32 ViewportHeight = 0.0f;
-        bool SelectLineOnTripleClick = false;
-        LineMap Map = {};
     };
     struct EditOutcome
     {

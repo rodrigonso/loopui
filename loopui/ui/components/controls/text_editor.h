@@ -178,7 +178,7 @@ namespace UI::TextEditor
 
     SString Text(State* state);
     u64 Revision(const State* state);
-    bool EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 maxOut, u32* outCount);
+    Opt<u32> EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 capacity);
     void SetText(State* state, const SChar* text, u32 length);
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length);
     void Clear(State* state);

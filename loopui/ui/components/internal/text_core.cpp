@@ -1204,7 +1204,7 @@ namespace UI::TextCore
         state->Sel.DesiredXValid = false;
         state->Flow.Invalid = true;
         state->Revision++;
-        if (state->Configuration.Edits) state->Configuration.Edits->Count = 0;
+        if (state->Configuration.Edits) state->Configuration.Edits->Reset();
         ClearHistory(state);
     }
 
@@ -3122,6 +3122,47 @@ namespace UI::TextCore
         if (end > start) Clipboard::SetText(text.Text + start, end - start);
     }
 
+    u32 EditLog::StartLine(const State* state, u32 start) const
+    {
+        const Layout* layout = state->Flow.Current;
+        if (LayoutMatchesText(state) && layout->LineCount)
+            return layout->Lines[LineIndexFromIndex(layout, start)].ParagraphIndex;
+
+        const SChar* text = state->Buffer.Data->Base;
+        if (!Count) return CountLineBreaks(text, start);
+        const TextEditDelta& last = Records[state->Revision % Capacity];
+        if (start < last.StartOffset)
+            return last.StartLine - CountLineBreaks(text + start, last.StartOffset - start);
+        const u32 end = last.StartOffset + last.NewLength;
+        if (start >= end)
+            return last.StartLine + last.NewLineCount + CountLineBreaks(text + end, start - end);
+        return last.StartLine + CountLineBreaks(text + last.StartOffset, start - last.StartOffset);
+    }
+
+    void EditLog::Record(const State* state, u32 start, u32 end, const SChar* text, u32 length)
+    {
+        const u64 next = state->Revision + 1;
+        Records[next % Capacity] = {
+            .Revision = next,
+            .StartOffset = start,
+            .OldLength = end - start,
+            .NewLength = length,
+            .StartLine = StartLine(state, start),
+            .OldLineCount = CountLineBreaks(state->Buffer.Data->Base + start, end - start),
+            .NewLineCount = CountLineBreaks(text, length),
+        };
+        if (Count < Capacity) Count++;
+    }
+
+    Opt<u32> EditLog::Since(u64 sinceRevision, u64 current, TextEditDelta* out, u32 capacity) const
+    {
+        if (sinceRevision > current) return {};
+        const u64 count = current - sinceRevision;
+        if (count > Count || count > capacity || (count && !out)) return {};
+        for (u32 i = 0; i < count; i++) out[i] = Records[(sinceRevision + i + 1) % Capacity];
+        return (u32)count;
+    }
+
     namespace
     {
         SelectionText TextOf(State* state, const Layout* layout, f32 viewportHeight = 0.0f)
@@ -3299,41 +3340,12 @@ namespace UI::TextCore
             return limit;
         }
 
-        u32 EditStartLine(const State* state, const EditLog& log, u32 start)
-        {
-            const Layout* layout = state->Flow.Current;
-            if (LayoutMatchesText(state) && layout->LineCount)
-                return layout->Lines[LineIndexFromIndex(layout, start)].ParagraphIndex;
-
-            const SChar* text = state->Buffer.Data->Base;
-            if (!log.Count) return CountLineBreaks(text, start);
-            const TextEditDelta& last = log.At(state->Revision);
-            if (start < last.StartOffset)
-                return last.StartLine - CountLineBreaks(text + start, last.StartOffset - start);
-            const u32 end = last.StartOffset + last.NewLength;
-            if (start >= end)
-                return last.StartLine + last.NewLineCount + CountLineBreaks(text + end, start - end);
-            return last.StartLine + CountLineBreaks(text + last.StartOffset, start - last.StartOffset);
-        }
-
         void ApplyReplacement(State* state, u32 start, u32 end, const SChar* text, u32 length)
         {
-            const SString buffer = state->Buffer;
-            if (EditLog* log = state->Configuration.Edits)
-            {
-                log->Push({
-                    .Revision = state->Revision + 1,
-                    .StartOffset = start,
-                    .OldLength = end - start,
-                    .NewLength = length,
-                    .StartLine = EditStartLine(state, *log, start),
-                    .OldLineCount = CountLineBreaks(buffer.Data->Base + start, end - start),
-                    .NewLineCount = CountLineBreaks(text, length),
-                });
-            }
-
+            if (EditLog* log = state->Configuration.Edits) log->Record(state, start, end, text, length);
             if (UI::Internal::IsFrameDataActive() && state->PaintedFrame == UI::GetCurrentFrame())
             {
+                const SString buffer = state->Buffer;
                 RetireLiveLayoutAndContent(state);
                 EnsureContent(state);
                 SString_InsertRange(state->Buffer, 0, buffer.Data->Base, buffer.Data->Length);
@@ -3883,8 +3895,8 @@ namespace UI::TextCore
 
     void PaintEditContent(const EditRenderData& data, const Rect32& content)
     {
-        Frame frame = data.Frame;
-        frame.Focused = IsEditorActive(data.EditorIdentity);
+        const Frame& frame = data.Frame;
+        const bool focused = IsEditorActive(data.EditorIdentity);
         const Layout* layout = frame.Layout;
         if (!layout) return;
 
@@ -3912,7 +3924,7 @@ namespace UI::TextCore
         layers.LineBandCount = 0;
         if (!layers.DecorationColor) layers.DecorationColor = data.DecorationColor;
         if (layers.DecorationThickness <= 0.0f) layers.DecorationThickness = data.DecorationThickness;
-        if (frame.Focused && hasText && hasSelection)
+        if (focused && hasText && hasSelection)
         {
             layers.SelectionStart = min(frame.Cursor, frame.Mark);
             layers.SelectionEnd = max(frame.Cursor, frame.Mark);
@@ -3932,7 +3944,7 @@ namespace UI::TextCore
                 Renderer::TextOverflow::Visible, data.Decorations, data.DecorationColor, data.DecorationThickness);
         }
 
-        if (frame.Focused)
+        if (focused)
         {
             const u64 nowUs = UI::GetFrameTimeUs();
             const u64 sinceLastUs = nowUs - frame.LastActivityTimeUs;
@@ -3996,25 +4008,6 @@ namespace UI::TextCore
         return max(0.0f, min(scrollX, contentWidth - viewportWidth));
     }
 
-    namespace
-    {
-        void ProcessMouseInput(State* edit, const ElementResult& result, Element* element, const Layout* layout,
-            const Rect32& content, f32 scrollX, u32 scrollLine, f32 scrollOffsetY, bool selectLineOnTripleClick,
-            const LineMap& map)
-        {
-            if (!layout) return;
-            Frame frame = {};
-            frame.Layout = layout;
-            frame.ScrollX = scrollX;
-            frame.ScrollLine = scrollLine;
-            frame.ScrollOffsetY = scrollOffsetY;
-            frame.Multiline = true;
-            frame.Map = map;
-            const u32 hit = IndexAt(FrameBlock(frame, content), GetMousePositionInScrollSpace(element));
-            ApplyPointer(&edit->Sel, result, TextOf(edit, layout), hit, selectLineOnTripleClick);
-        }
-    }
-
     bool SubmitSurfaces(const Config& config, u16 modifiers)
     {
         return !config.Multiline || !config.Editable || config.ReadOnly
@@ -4065,21 +4058,15 @@ namespace UI::TextCore
         return requested;
     }
 
-    void CommitEditFrame(EditRenderData* data, State* edit, const Layout* layout, const SChar* placeholder, f32 scrollX,
-        u32 scrollLine, f32 scrollOffsetY, const EditSession& session, bool multiline, const LineMap& map)
+    void CommitEditFrame(EditRenderData* data, State* edit, const Frame& frame, const SChar* placeholder, const EditSession& session)
     {
         data->Text = PeekText(edit);
-        data->Frame.Layout = layout;
+        data->Frame = frame;
         MarkFrameUsed(edit);
         data->Frame.Cursor = GetCursor(edit);
         data->Frame.Mark = GetMark(edit);
         data->Frame.Placeholder = placeholder;
-        data->Frame.ScrollX = scrollX;
-        data->Frame.ScrollLine = scrollLine;
-        data->Frame.ScrollOffsetY = scrollOffsetY;
         data->Frame.LastActivityTimeUs = session.LastActivityTimeUs;
-        data->Frame.Multiline = multiline;
-        data->Frame.Map = map.Layout ? map : BuildLineMap(nullptr, layout);
         data->Highlights = {};
     }
 
@@ -4176,17 +4163,12 @@ namespace UI::TextCore
         const Layout* layout = data->Frame.Layout;
         if (!edit || !layout || !callback) return;
 
-        Block visBlock = {};
-        visBlock.Layout = layout;
-        visBlock.FirstLine = data->Frame.ScrollLine;
-        visBlock.LineCount = layout->LineCount;
-        visBlock.LineHeight = layout->LineHeight;
-        visBlock.ScrollY = max(0.0f, data->Frame.ScrollOffsetY);
-        visBlock.Map = data->Frame.Map.Layout ? data->Frame.Map : BuildLineMap(nullptr, layout);
         const f32 visHeight = viewportHeight > 0.0f
             ? viewportHeight + layout->LineHeight * 2.0f
             : max(layout->LineHeight, 1.0f) * 64.0f;
-        visBlock.Viewport = { 0, 0, 1, max(1, (i32)ceilf(visHeight)) };
+        Block visBlock = FrameBlock(data->Frame, { 0, 0, 1, max(1, (i32)ceilf(visHeight)) });
+        visBlock.LineHeight = layout->LineHeight;
+        visBlock.ScrollY = max(0.0f, visBlock.ScrollY);
 
         u32 firstVis = 0;
         u32 lastVis = 0;
@@ -4259,18 +4241,17 @@ namespace UI::TextCore
         const u32 previousMark = GetMark(edit);
         EditOutcome outcome = {};
 
-        if (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))
+        const Frame& frame = view.Frame;
+        if (frame.Layout && (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked)))
         {
-            ProcessMouseInput(edit, result, view.TextElement, view.Layout, view.TextRect, view.ScrollX, view.ScrollLine, view.ScrollOffsetY,
-                view.SelectLineOnTripleClick, view.Map);
+            const u32 hit = IndexAt(FrameBlock(frame, view.TextRect), GetMousePositionInScrollSpace(view.TextElement));
+            ApplyPointer(&edit->Sel, result, TextOf(edit, frame.Layout), hit, frame.Multiline);
         }
 
         bool hadText = false;
         if (result.IsKeyboardActive())
         {
-            LineContext lines = {};
-            lines.Layout = view.Layout;
-            lines.ViewportHeight = view.ViewportHeight;
+            LineContext lines = { frame.Layout, view.ViewportHeight };
             for (const KeyboardOp& op : result.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;

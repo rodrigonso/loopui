@@ -600,10 +600,12 @@ caret without re-shaping glyphs. Masked password `TextInput` fields skip the cal
 
 ### Text editor edits and geometry
 
-`TextEditor::EditsSince(editor, revision, edits, capacity, &count)` copies up to 64 `EditDelta`
-records in revision order, including undo and redo. Each reader tracks its own revision.
-Rebuild your cache on `false` (zero results): the revision is expired, in the future, predates
-`SetText`, `Clear` or a successful `ReplaceAll`, or the output buffer is too small.
+`TextEditor::EditsSince(editor, revision, edits, capacity)` returns an `Opt<u32>` containing
+the number of `EditDelta` records copied in revision order. A count of zero means the reader
+is up to date. An empty `Opt` means resync: the revision is too old, in the future, predates
+`SetText`, `Clear` or a successful `ReplaceAll`, or the output buffer is too small. No partial
+results are written. Each reader tracks its own revision across up to 64 edits, including undo
+and redo.
 
 Each record gives the resulting `Revision`, UTF-16 `StartOffset`, `OldLength` and `NewLength`,
 and the zero-based logical `StartLine` before the edit. `OldLineCount` and `NewLineCount`
