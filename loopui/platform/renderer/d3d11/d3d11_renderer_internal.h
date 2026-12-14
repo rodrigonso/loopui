@@ -44,7 +44,7 @@ namespace Renderer
         static constexpr u32 c_maxCachedFontFallbacks = 16;
         struct CachedFontFallback
         {
-            Typography::FontFamilyKey Chain;
+            Font::Family Chain;
             IDWriteFontFallback* Fallback;
             u32 LastUsedFrame;
         };
@@ -75,7 +75,7 @@ namespace Renderer
         static constexpr u32 c_maxCachedFontMetrics = 48;
         struct CachedFontMetrics
         {
-            Typography::FontFamilyKey FontFamily;
+            Font::Family FontFamily;
             u16 FontSize;
             u16 FontWeight;
             u8 FontStyle;

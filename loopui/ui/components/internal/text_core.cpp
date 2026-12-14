@@ -135,7 +135,7 @@ namespace UI::TextCore
         u32 TextRevision = 0;
         f32 WrapWidth = 0.0f;
         f32 LineHeightOverride = 0.0f;
-        Renderer::FontSpec Font = {}; // Font.Family is the current layout's copy
+        Renderer::FontSpec Font = {};
         u32 MetricsGeneration = 0;
         u32 FontGeneration = 0;
         u64 SpansHash = 0;
@@ -205,7 +205,6 @@ namespace UI::TextCore
                 state->Flow.Shapes = nullptr;
                 state->Flow.Storage = {};
                 state->Flow.Current = nullptr;
-                state->Flow.Font.Family = nullptr;
                 state->Flow.Paragraphs = nullptr;
                 state->Flow.ParagraphCount = 0;
                 UI::Internal::DeferFrameCleanup(ReleaseRetiredLayout, retired);
@@ -278,9 +277,6 @@ namespace UI::TextCore
         u32 g_labelCheckedFontGen = 0;
         LayoutCache g_layoutCache = {};
 
-        SArena* g_fontFamilyArena = nullptr;
-        SArray<const SChar*> g_fontFamilies = {};
-        const SChar* g_lastFontFamilyOut = nullptr;
         bool g_textCleanupRegistered = false;
 
         void EnsureTextCleanup()
@@ -310,7 +306,7 @@ namespace UI::TextCore
 
         size_t StorageBytesFor(const Renderer::Text::ShapeRequest& request)
         {
-            const size_t units = (size_t)request.Length + request.SpanCount + (request.Font.Family ? SStr_Length(request.Font.Family) : 0);
+            const size_t units = (size_t)request.Length + request.SpanCount;
             return c_storageSlackBytes + units * c_storageBytesPerUnit;
         }
 
@@ -498,7 +494,6 @@ namespace UI::TextCore
             run.Request = request;
             run.Request.Text = CopyText(arena, request.Text, request.Length);
             run.Request.Font = request.Font.Sanitized();
-            run.Request.Font.Family = request.Font.Family ? CopyText(arena, request.Font.Family, SStr_Length(request.Font.Family)) : nullptr;
             if (request.SpanCount)
             {
                 auto* spans = SArena_PushArrayRaw<Renderer::Text::StyleSpan>(arena, request.SpanCount);
@@ -508,8 +503,6 @@ namespace UI::TextCore
                     spans[i].Start = min(spans[i].Start, request.Length);
                     spans[i].Length = min(spans[i].Length, request.Length - spans[i].Start);
                     spans[i].Font = spans[i].Font.Sanitized();
-                    spans[i].Font.Family = spans[i].Font.Family
-                        ? CopyText(arena, spans[i].Font.Family, SStr_Length(spans[i].Font.Family)) : nullptr;
                 }
                 run.Request.Spans = spans;
             }
@@ -1002,10 +995,6 @@ namespace UI::TextCore
             g_labelCheckedFontGen = 0;
             SArena_Release(g_frameTextArena);
             g_frameTextArena = nullptr;
-            SArena_Release(g_fontFamilyArena);
-            g_fontFamilyArena = nullptr;
-            g_fontFamilies = {};
-            g_lastFontFamilyOut = nullptr;
             g_textCleanupRegistered = false;
             ReleaseStoragePool();
             ForgetThread();
@@ -1016,43 +1005,6 @@ namespace UI::TextCore
         u8 decorations, Opt<Color> decorationColor, f32 decorationThickness)
     {
         if (range) DrawShaped(range->View, rect, color, align, overflow, decorations, nullptr, 0, false, decorationColor, decorationThickness);
-    }
-
-    const SChar* InternFontFamily(const SChar* family)
-    {
-        if (!family || !family[0]) return nullptr;
-        if (family == g_lastFontFamilyOut) return g_lastFontFamilyOut;
-        CheckThread();
-        if (g_lastFontFamilyOut)
-        {
-            const SChar* a = g_lastFontFamilyOut;
-            const SChar* b = family;
-            while (*a == *b)
-            {
-                if (*a == 0) return g_lastFontFamilyOut;
-                a++;
-                b++;
-            }
-        }
-        EnsureTextCleanup();
-        for (u32 i = 0; i < g_fontFamilies.Count; ++i)
-        {
-            if (g_fontFamilies.Data[i] == family || SStr_Compare(g_fontFamilies.Data[i], family) == 0)
-            {
-                g_lastFontFamilyOut = g_fontFamilies.Data[i];
-                return g_lastFontFamilyOut;
-            }
-        }
-        const size_t length = SStr_Length(family);
-        if (!g_fontFamilyArena)
-        {
-            g_fontFamilyArena = SArena_Create({ .Name = "font families", .Reserve = 1024u * 1024u });
-            g_fontFamilies = SArray_Make<const SChar*>(g_fontFamilyArena, 32);
-        }
-        SChar* copy = CopyText(g_fontFamilyArena, family, length);
-        SArray_Push(&g_fontFamilies, (const SChar*)copy);
-        g_lastFontFamilyOut = copy;
-        return copy;
     }
 
     Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics)
@@ -1779,18 +1731,10 @@ namespace UI::TextCore
             layout->Text = text;
             layout->TextLength = paragraphCount ? paragraphs[paragraphCount - 1].Start + paragraphs[paragraphCount - 1].Length : 0;
             layout->Font = font.Sanitized();
-            layout->Font.Family = font.Family
-                ? SArena_PushCopy<SChar>(arena, font.Family, (size_t)SStr_Length(font.Family) + 1) : nullptr;
             if (spans && spanCount > 0)
             {
-                auto* copied = SArena_PushArray<Renderer::Text::StyleSpan>(arena, spanCount);
-                for (u32 i = 0; i < spanCount; i++)
-                {
-                    copied[i] = spans[i];
-                    copied[i].Font = spans[i].Font.Sanitized();
-                    copied[i].Font.Family = spans[i].Font.Family
-                        ? CopyText(arena, spans[i].Font.Family, SStr_Length(spans[i].Font.Family)) : nullptr;
-                }
+                auto* copied = SArena_PushCopy(arena, spans, spanCount);
+                for (u32 i = 0; i < spanCount; i++) copied[i].Font = copied[i].Font.Sanitized();
                 layout->Spans = copied;
                 layout->SpanCount = spanCount;
             }
@@ -1834,7 +1778,6 @@ namespace UI::TextCore
             ReleasePair(&cache->Flow.Storage);
             cache->Flow.Shapes = nullptr;
             cache->Flow.Current = nullptr;
-            cache->Flow.Font.Family = nullptr;
             cache->Flow.Paragraphs = nullptr;
             cache->Flow.ParagraphCount = 0;
         }
@@ -3759,7 +3702,7 @@ namespace UI::TextCore
             Opt<u8> fontFeatures = {};
             Opt<f32> letterSpacing = {};
             Opt<u8> decorations = {};
-            const SChar* fontFamily = nullptr;
+            Font::Family fontFamily = {};
             u16 fontSize = 0;
             u16 cornerRadius = 0;
             u16 horizontalPadding = 0;
@@ -3792,7 +3735,7 @@ namespace UI::TextCore
                 if (collectStyles && span.FontFeatures) fontFeatures = Renderer::SanitizeFontFeatures(span.FontFeatures.Value);
                 if (collectStyles && span.LetterSpacing) letterSpacing = Renderer::SanitizeLetterSpacing(span.LetterSpacing.Value);
                 if (span.Decorations) decorations = (u8)(decorations.Or(Renderer::TextDecoration_None) | span.Decorations.Value);
-                if (collectStyles && span.FontFamily && span.FontFamily[0] != u'\0') fontFamily = span.FontFamily;
+                if (collectStyles && span.FontFamily) fontFamily = span.FontFamily;
                 if (collectStyles && span.FontSize > 0) fontSize = span.FontSize;
                 if (span.CornerRadius > 0) cornerRadius = span.CornerRadius;
                 if (span.HorizontalPadding > 0) horizontalPadding = span.HorizontalPadding;
@@ -3810,7 +3753,7 @@ namespace UI::TextCore
                 || resolvedFeatures != baseFeatures || resolvedSpacing != baseSpacing))
             {
                 styles[styleCount++] = { start, end - start,
-                    { InternFontFamily(fontFamily), fontSize, resolvedFontStyle, resolvedFontWeight, resolvedFeatures,
+                    { fontFamily, fontSize, resolvedFontStyle, resolvedFontWeight, resolvedFeatures,
                         baseFont.ResolvedTabSpaces(), resolvedSpacing } };
             }
 

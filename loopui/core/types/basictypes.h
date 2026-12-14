@@ -34,8 +34,6 @@ inline constexpr f32 TWO_PI = LoopUI::TWO_PI;
 inline constexpr f32 HALF_PI = LoopUI::HALF_PI;
 #endif
 
-inline constexpr u32 MAX_FONT_FAMILY_NAME = 128;
-
 struct Rect32
 {
     i32 Left;

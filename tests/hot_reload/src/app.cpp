@@ -25,7 +25,8 @@ namespace App
 
         Icons::Symbol ResolveTestIcon(u32 value)
         {
-            return Icons::GlyphSymbol(S("Segoe UI"), value ? 0x2605u : 0x2606u);
+            static const Font::Family family = Font::FamilyOf(S("Segoe UI, system-ui"));
+            return Icons::Glyph{ family, value ? 0x2605u : 0x2606u };
         }
 
         void TaskWorker(void* context)

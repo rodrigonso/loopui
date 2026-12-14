@@ -2,6 +2,7 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/text/text.h"
 
 namespace Icons
 {
@@ -21,60 +22,87 @@ namespace Icons
     inline constexpr CatalogId FirstAppCatalog = 2;
     inline constexpr u32 MaxAppCatalogs = 8;
 
-    struct Icon
+    struct Glyph
     {
-        u64 Encoded = 0;
-        Image::Handle Bitmap = {};
+        Font::Family Family = {};
+        u32 Codepoint = 0;
 
-        constexpr Icon() = default;
-        constexpr Icon(Id icon) : Encoded(icon == Id::None ? 0 : ((u64)SemanticCatalog << 32) | (u32)icon) {}
-        constexpr explicit operator bool() const { return Encoded != 0 || Image::IsValid(Bitmap); }
-        constexpr bool operator==(const Icon&) const = default;
+        constexpr bool operator==(const Glyph&) const = default;
     };
 
-    constexpr Icon InCatalog(CatalogId catalog, u32 value)
+    struct Image
     {
-        Icon icon = {};
-        icon.Encoded = ((u64)catalog << 32) | value;
-        return icon;
-    }
+        ::Image::Handle Handle = {};
+    };
 
-    inline Icon FromImage(Image::Handle image)
+    struct Icon
     {
-        Icon icon = {};
-        icon.Bitmap = image;
-        return icon;
-    }
+        struct Reference
+        {
+            CatalogId Catalog = 0;
+            u32 Value = 0;
+
+            constexpr bool operator==(const Reference&) const = default;
+        };
+
+        enum class Kind : u8 { Catalog, Glyph, Image };
+        Kind Type = Kind::Catalog;
+        union
+        {
+            Reference Ref;
+            Icons::Glyph Glyph;
+            ::Image::Handle Bitmap;
+        };
+
+        constexpr Icon() : Ref{} {}
+        constexpr Icon(Id id) : Ref{ id == Id::None ? 0u : SemanticCatalog, (u32)id } {}
+        constexpr explicit Icon(Reference ref) : Ref(ref) {}
+        constexpr Icon(Icons::Glyph glyph) : Type(Kind::Glyph), Glyph(glyph) {}
+        constexpr Icon(Icons::Image image) : Type(Kind::Image), Bitmap(image.Handle) {}
+
+        constexpr explicit operator bool() const
+        {
+            if (Type == Kind::Image) return ::Image::IsValid(Bitmap);
+            if (Type == Kind::Glyph) return Glyph.Family && Glyph.Codepoint;
+            return Ref.Catalog || Ref.Value;
+        }
+
+        constexpr bool operator==(const Icon& other) const
+        {
+            if (Type != other.Type) return false;
+            if (Type == Kind::Image) return Bitmap == other.Bitmap;
+            if (Type == Kind::Glyph) return Glyph == other.Glyph;
+            return Ref == other.Ref;
+        }
+    };
+
+    constexpr Icon InCatalog(CatalogId catalog, u32 value) { return Icon(Icon::Reference{ catalog, value }); }
 
     enum class SymbolKind : u8
     {
         None = 0,
         GlyphInFamily,
         NamedSystemSymbol,
-    };
-
-    struct FontGlyph
-    {
-        const SChar* Family = nullptr;
-        u32 Codepoint = 0;
+        Image,
     };
 
     struct Symbol
     {
         SymbolKind Kind = SymbolKind::None;
-        FontGlyph Glyph = {};
-        const SChar* SystemName = nullptr;
+        union
+        {
+            Icons::Glyph Glyph;
+            const SChar* SystemName;
+            ::Image::Handle Bitmap;
+        };
+
+        constexpr Symbol() : Glyph{} {}
+        constexpr Symbol(Icons::Glyph glyph) : Kind(SymbolKind::GlyphInFamily), Glyph(glyph) {}
+        constexpr Symbol(Icons::Image image) : Kind(SymbolKind::Image), Bitmap(image.Handle) {}
+        constexpr explicit Symbol(const SChar* name) : Kind(SymbolKind::NamedSystemSymbol), SystemName(name) {}
     };
 
-    constexpr Symbol GlyphSymbol(const SChar* family, u32 codepoint)
-    {
-        return { SymbolKind::GlyphInFamily, { family, codepoint }, nullptr };
-    }
-
-    constexpr Symbol NamedSymbol(const SChar* name) { return { SymbolKind::NamedSystemSymbol, {}, name }; }
-
     using CatalogResolveFn = Symbol (*)(u32 value);
-    void RegisterCatalog(CatalogId catalog, const SChar* fontFamily);
+    void RegisterCatalog(CatalogId catalog, Font::Family family);
     void RegisterCatalog(CatalogId catalog, CatalogResolveFn resolve);
-    void RegisterCatalog(CatalogId catalog, decltype(nullptr));
 }

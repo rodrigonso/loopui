@@ -38,8 +38,9 @@ These follow CSS flexbox:
   `.Height(UI::SizeFill())` (`flex: 1`) or add `.MinHeight(UI::SizePixels(0))` /
   `.Overflow(UI::Overflow::Hidden)`.
 - **Text style is inherited**: `.FontColor`, `.FontSize`, `.FontFamily`, `.Bold`, `.Italic`,
-  `.TextAlign` and `.TextWrap` on a container reach the `UI::Text` and `UI::Icon` inside it, a
-  nearer container over a further one, and a text's own option over both.
+  `.TextAlign` and `.TextWrap` on a container reach the `UI::Text` inside it. A nearer container
+  wins, and a text's own options override both. `UI::Icon` inherits size and colour, not the
+  text family: the glyph or catalog supplies its own.
 - **Text wraps** between words, as with `white-space: normal`. A word longer than its line
   overflows it rather than being cut, as with `overflow-wrap: normal`; text editors break it, as
   a `<textarea>` does.
@@ -77,7 +78,7 @@ These follow CSS flexbox:
 | `linear-gradient(90deg, a, b)` | `Renderer::FillGradient(rect, { a, b, 0.0f })` from a `.RenderBackground(...)` callback |
 | `#336699`, `#33669980` | `Color(0x336699)` or `Color::Rgb(0x336699)`, `Color::Rgba(0x33669980)`: alpha last |
 | `rgba(51, 102, 153, 0.5)` | `Color(51, 102, 153, 128)` |
-| `color`, `font-size`, `font-family` | `.FontColor(c)`, `.FontSize(n)`, `.FontFamily(f)` on a text, a component, or a container, whose texts and icons inherit them (`FontFamily` supports comma-separated fallback chains and generic tokens `system-ui`, `sans-serif`, `serif`, `monospace`, `emoji`) |
+| `color`, `font-size`, `font-family` | `.FontColor(c)`, `.FontSize(n)`, `.FontFamily(f)` on a text, a component, or a container. [Font families](styling.md#font-families) support comma-separated fallback chains and generic tokens `system-ui`, `sans-serif`, `serif`, `monospace`, `emoji`. |
 | `font-weight: 100`–`900` / `bold`, `font-style: italic` | `.FontWeight(Renderer::FontWeight::SemiBold)` / `.FontWeight(600)`, `.Bold()`, `.Italic()` |
 | `line-height: 1.5` / `24px` | `.LineHeight(1.5f)` / `.LineHeightPixels(24.0f)` (inheritable, also on `TextEditor`) |
 | `letter-spacing: 1px` | `.LetterSpacing(1.0f)` (inheritable, also on `RichText::Span`) |
@@ -107,7 +108,7 @@ The harness reports the same names: `query --fields layout` shows `flexDirection
   element is placed against its own parent, never a further ancestor.
 - **Margins are never negative.** To overlap, place an element absolutely; insets can be negative.
 - **A component's own text does not inherit**: a container's colour or font reaches your
-  `UI::Text` and `UI::Icon`, and text built in a card or a grid, but not a button's label or a
+  `UI::Text` and text built in a card or a grid, but not a button's label or a
   field's text, which keep their styling as a browser's form controls do. Style a component
   with its own options. Underline and strikethrough, like `text-decoration`, are not inherited.
 - **An element with a size in pixels keeps it** when its line is too short, as if its

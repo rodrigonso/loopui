@@ -81,11 +81,8 @@ namespace UI
 
         ResolvedTextProps ResolveTextPropsFrom(const ElementText& src, const ElementText& local)
         {
-            const u16 fontSize = src.FontSize.Set ? src.FontSize.Value : Theme::FontSize();
-            Renderer::FontSpec font = src.ToFontSpec(fontSize);
-            if (font.Family) font.Family = TextCore::InternFontFamily(font.Family);
             return {
-                .Font = font,
+                .Font = src.ToFontSpec((u16)Theme::FontSize()),
                 .TextColor = src.FontColor.Set ? src.FontColor.Value : Theme::GetColor(Theme::ColorToken::Text),
                 .DecorationColor = local.DecorationColor,
                 .DecorationThickness = local.ResolvedDecorationThickness(),
@@ -138,16 +135,7 @@ namespace UI
         {
             if (slot->Overflow != props.Overflow) slot->Prepared = nullptr;
             slot->String = {};
-            slot->TextColor = props.TextColor;
-            slot->Decorations = props.Decorations;
-            slot->DecorationColor = props.DecorationColor;
-            slot->HasDecorationColor = props.HasDecorationColor;
-            slot->DecorationThickness = props.DecorationThickness;
-            slot->Align = props.Align;
-            slot->Overflow = props.Overflow;
-            slot->Wrapping = props.Wrapping;
-            slot->MaxLines = props.MaxLines;
-            slot->LineHeight = props.LineHeight;
+            ApplyTextProps(slot, props);
             slot->Metrics = label.Face;
             if (props.LineHeight.IsSet()) ApplyLineHeightOverride(&slot->Metrics, slot->Font, props.LineHeight);
             slot->MetricsResolved = true;
@@ -155,19 +143,6 @@ namespace UI
             slot->HasBreakOpportunity = label.HasBreakOpportunity;
             slot->HasTrailingSpace = label.HasTrailingSpace;
             slot->Truncated = false;
-        }
-
-        inline bool SameCStr(const SChar* a, const SChar* b)
-        {
-            if (a == b) return true;
-            if (!a || !b) return false;
-            while (*a == *b)
-            {
-                if (*a == 0) return true;
-                a++;
-                b++;
-            }
-            return false;
         }
 
         inline bool IsSimpleTextStyle(const ElementText& text, const InheritedStyle* inherited)
@@ -188,15 +163,8 @@ namespace UI
                     : (((text.ExtMask & ElementText::Ext_FontStyle) && (text.FontStyle & Renderer::FontStyle_Bold))
                               ? Renderer::FontWeight::Bold
                               : Renderer::FontWeight::Default);
-            if (font.Size != fontSize || font.Weight != weight || font.Style != style || font.Features != 0
-                || font.TabSpaces != 0 || font.LetterSpacing != 0.0f)
-            {
-                return false;
-            }
-
-            const SChar* reqFamily = text.FontFamily;
-            if (!reqFamily || reqFamily[0] == u'\0') return font.Family == nullptr;
-            return SameCStr(font.Family, reqFamily);
+            return font.Family == text.FontFamily && font.Size == fontSize && font.Weight == weight && font.Style == style
+                   && font.Features == 0 && font.TabSpaces == 0 && font.LetterSpacing == 0.0f;
         }
 
         inline ResolvedTextProps ResolveSimpleTextProps(const ElementText& text, const Renderer::FontSpec& font)
@@ -584,7 +552,7 @@ namespace UI
         Internal::TextSliceOf(&data, &textBase, &textLen);
         const Json::Value textVal = textBase ? Json::MakeString(arena, textBase) : Json::MakeString(arena, S(""));
         Json::ObjectSet(arena, &value, S("text"), textVal);
-        Json::ObjectSet(arena, &value, S("fontFamily"), data.Font.Family ? Json::MakeString(arena, data.Font.Family) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("fontFamily"), data.Font.Family ? Json::MakeString(arena, data.Font.Family.Name()) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("fontSize"), Json::MakeNumber(data.Font.Size));
         Json::ObjectSet(arena, &value, S("fontWeight"), Json::MakeNumber(data.Font.ResolvedWeight()));
         Json::ObjectSet(arena, &value, S("color"), CaptureColor(arena, data.TextColor));

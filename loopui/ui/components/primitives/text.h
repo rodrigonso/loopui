@@ -59,7 +59,7 @@ namespace UI
             TextCore::State* GetRetainedLines() const { return IsRetained ? RetainedLines : nullptr; }
             Opt<Color> DecorationColorOpt() const { return HasDecorationColor ? Opt<Color>{ DecorationColor } : Opt<Color>{}; }
         };
-        static_assert(sizeof(Data) == 96);
+        static_assert(sizeof(Data) == 88);
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         u32 SelectionStart = 0;

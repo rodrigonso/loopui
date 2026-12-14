@@ -46,9 +46,12 @@
 #include "loopui/ui/components/composites/overlays/toast.h"
 #include <stdio.h>
 #include <string.h>
+#include <type_traits>
 
 namespace
 {
+    static_assert(!std::is_convertible_v<const SChar*, Font::Family>);
+
 #define OPTIONS(X)                                                                                                                         \
     X(Width, (void)o, o.Width(UI::SizePixels(137)), o.Width(UI::SizePixels(211)))                                                          \
     X(Height, (void)o, o.Height(UI::SizePixels(93)), o.Height(UI::SizePixels(151)))                                                        \
@@ -81,7 +84,7 @@ namespace
     X(Reverse, (void)o, o.Reverse(true), o.Reverse(false))                                                                                 \
     X(FontColor, (void)o, o.FontColor(Color(0xFF00FF)), o.FontColor(Color(0x00FFFF)))                                                      \
     X(FontSize, (void)o, o.FontSize(41), o.FontSize(27))                                                                                   \
-    X(FontFamily, (void)o, o.FontFamily(S("Courier New")), o.FontFamily(S("Times New Roman")))                                             \
+    X(FontFamily, (void)o, o.FontFamily(Font::Monospace), o.FontFamily(Font::Serif))                                                      \
     X(TextOverflow, o.Width(UI::SizePixels(24)), o.TextOverflow(Renderer::TextOverflow::Ellipsis),                                         \
         o.TextOverflow(Renderer::TextOverflow::Visible))                                                                                   \
     X(TextAlign, o.Width(UI::SizePixels(300)), o.TextAlign(Renderer::TextAlign::MiddleRight), o.TextAlign(Renderer::TextAlign::Center))    \

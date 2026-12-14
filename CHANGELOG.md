@@ -14,6 +14,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - [Semantic icon overrides](docs/styling.md#semantic-icon-overrides): register a custom resolver
   for `Icons::SemanticCatalog`. Unmapped icons keep their platform defaults. (#89)
+- Use `Icons::Glyph{ family, codepoint }` and `Icons::Image{ handle }` directly in controls
+  or return them from catalog resolvers.
 - [Field and picker composition](docs/ui.md#fields-and-pickers): TextInput and NumberField
   leading/trailing content, custom TagInput tags, ComboBox, MultiSelect and TreeSelect triggers,
   custom MultiSelect chips and custom MultiSelect/TreeSelect popup rows.
@@ -34,6 +36,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** [font families](docs/styling.md#font-families) are now `Font::Family` handles
+  shared by text, themes, settings and icons. Raw strings no longer convert implicitly.
+  Use a built-in handle or call `Font::FamilyOf(name)` once and reuse the result.
+  Use `.Name()` to read it. Fallback chains are no longer limited to 127 UTF-16 code units
+  in themes and settings.
+- **Breaking:** replace `Icons::FromImage`, `Icons::GlyphSymbol` and `Icons::NamedSymbol`
+  with `Icons::Image{ handle }`, `Icons::Glyph{ family, codepoint }` and `Icons::Symbol(name)`.
+  Catalog registrations during `Build` or `End` take effect next frame. Register in `Initialize`
+  or `Begin` to use a catalog immediately.
 - `SegmentedButton::Build` and `BuildMulti` now render an empty track when the item count
   is zero, matching scoped usage. Skip the call to hide the control instead.
 - **Breaking:** `Badge::BuildHotKey` now returns `Badge::Result` (harness type `"badge"`)

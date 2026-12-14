@@ -38,7 +38,6 @@ namespace UI::Internal
         frame.Items = items;
         frame.Count = count;
         frame.Text = text;
-        if (text.FontFamily) frame.Text.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), text.FontFamily));
         frame.Size = size;
         return frame;
     }

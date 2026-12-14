@@ -109,7 +109,7 @@ namespace Renderer
         u32 FrameCounter = 0;
         Size32 CurrentFrameSize = {};
 
-        SChar DefaultFontFamily[MAX_FONT_FAMILY_NAME] = {};
+        Font::Family DefaultFontFamily = Font::SystemUI;
         u16 DefaultFontSize = 0;
         u32 DefaultFontGeneration = 0;
 
@@ -450,6 +450,7 @@ namespace Renderer
     {
         void InitializeFrameState(SArena* permanentArena);
         void ShutdownFrameState();
+        const DrawList& CurrentDrawList();
         void BeginRecording(Size32 viewportSize);
         void DiscardRecordedFrame();
     }

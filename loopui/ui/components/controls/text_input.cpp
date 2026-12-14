@@ -108,7 +108,6 @@ namespace UI::TextInput
             f32 DecorationThickness = 0.0f;
             f32 WrapWidth = 0.0f;
             Opt<Padding> AffixButtonPadding = {};
-            u16 FontSize = 0;
             u16 LineHeight = 0;
             u16 MinLines = 1;
             u16 MaxLines = 0;
@@ -269,7 +268,7 @@ namespace UI::TextInput
             const bool masked = frame.Masked;
             const bool multiline = frame.Multiline;
             const bool fitToText = frame.FitToText;
-            const u16 fontSize = frame.FontSize;
+            const u16 fontSize = frame.Font.Size;
             const u16 lineHeight = frame.LineHeight;
             const Renderer::FontSpec font = frame.Font;
             const TextCore::Layout* layout = frame.Layout;
@@ -337,7 +336,7 @@ namespace UI::TextInput
         {
             State::BuildFrame& frame = *state->Frame;
             const ComponentSize size = frame.Size;
-            const u16 fontSize = frame.FontSize;
+            const u16 fontSize = frame.Font.Size;
             const bool showClearButton = frame.ShowClearButton;
             const bool revealButton = frame.RevealButton;
             const Icons::Icon trailingButton = frame.TrailingButton;
@@ -396,7 +395,7 @@ namespace UI::TextInput
                                         .FlexShrink(0)
                                         .AlignItems(AlignItems::Center)
                                         .Gap(AffordanceInset(frame.Size))
-                                        .FontSize(frame.FontSize)
+                                        .FontSize(frame.Font.Size)
                                         .FontColor(Chrome::FieldAffixColor());
             return BeginContainer(id, region);
         }
@@ -422,8 +421,8 @@ namespace UI::TextInput
         ComponentSize size = EffectiveComponentSize(options._Size);
         ComponentMetrics metrics = GetComponentMetrics(size);
         const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
-        const u16 fontSize = mergedText.FontSize.Or((u16)Theme::FontSize());
-        const Renderer::FontSpec font = mergedText.ToFontSpec(fontSize);
+        const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
+        const u16 fontSize = font.Size;
         const u8 decorations = options.Text.ResolvedDecorations();
 
         u16 lineHeight = Renderer::MeasureInlineLineHeight(font);
@@ -492,7 +491,6 @@ namespace UI::TextInput
         state->Frame = &frame;
         frame.Container = &container;
         frame.Font = font;
-        if (frame.Font.Family) frame.Font.Family = CopyFrameText(frame.Font.Family);
         frame.Layout = ResolveDisplayLayout(state, masked, wrapWidth, frame.Font);
         frame.Placeholder = CopyFrameText(options._Placeholder);
         frame.Prefix = CopyFrameText(options._Prefix);
@@ -506,7 +504,6 @@ namespace UI::TextInput
         frame.DecorationThickness = options.Text.ResolvedDecorationThickness();
         frame.WrapWidth = wrapWidth;
         frame.AffixButtonPadding = affixButtonPadding;
-        frame.FontSize = fontSize;
         frame.LineHeight = lineHeight;
         frame.MinLines = options._MinLines;
         frame.MaxLines = options._MaxLines;

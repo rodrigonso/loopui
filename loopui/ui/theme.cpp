@@ -173,8 +173,6 @@ namespace UI::Theme
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
             t.FontSize = 13;
-            SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
-            SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Control] = {
                 .Key = { Color(0, 0, 0, 32), 2.0f, 0.0f, 1.0f, 0.0f },
             };
@@ -227,8 +225,6 @@ namespace UI::Theme
             ApplyAccent(&t, PresetAccent(t.Appearance, DefaultAccent));
 
             t.FontSize = 13;
-            SStr_Copy(t.FontFamily, Renderer::Typography::SystemUIFamilyToken);
-            SStr_Copy(t.MonoFontFamily, Renderer::Typography::MonospaceFamilyToken);
             t.Shadows[(u8)Elevation::Control] = {
                 .Key = { Color(0, 0, 0, 5), 1.5f, 0.0f, 1.0f, 0.0f },
             };
@@ -259,7 +255,7 @@ namespace UI::Theme
         Definition Active = {};
         Accent Accent = DefaultAccent;
         Opt<Color> CustomAccent = {};
-        SChar FontFamilyOverride[MAX_FONT_FAMILY_NAME] = {};
+        Font::Family FontFamilyOverride = {};
         u32 FontSizeOverride = 0;
         RegisteredTheme* Registered = nullptr;
         u32 RegisteredCount = 0;
@@ -450,7 +446,7 @@ namespace UI::Theme
                     ? CustomAccentColors(active.Appearance, *g_theme->CustomAccent)
                     : PresetAccent(active.Appearance, g_theme->Accent));
             }
-            if (g_theme->FontFamilyOverride[0] != u'\0') SStr_Copy(active.FontFamily, g_theme->FontFamilyOverride);
+            if (g_theme->FontFamilyOverride) active.FontFamily = g_theme->FontFamilyOverride;
             if (g_theme->FontSizeOverride > 0) active.FontSize = g_theme->FontSizeOverride;
             Present(active);
         }
@@ -462,10 +458,9 @@ namespace UI::Theme
         g_theme->CustomAccent = custom;
     }
 
-    void Internal::SetTypography(const SChar* fontFamily, u32 fontSize)
+    void Internal::SetTypography(Font::Family fontFamily, u32 fontSize)
     {
-        if (fontFamily && SStr_Length(fontFamily) < MAX_FONT_FAMILY_NAME) SStr_Copy(g_theme->FontFamilyOverride, fontFamily);
-        else g_theme->FontFamilyOverride[0] = u'\0';
+        g_theme->FontFamilyOverride = fontFamily;
         g_theme->FontSizeOverride = fontSize;
     }
 
@@ -534,9 +529,9 @@ namespace UI::Theme
 
     u32 FontSize() { return g_theme->Active.FontSize; }
 
-    const SChar* FontFamily() { return g_theme->Active.FontFamily; }
+    Font::Family FontFamily() { return g_theme->Active.FontFamily; }
 
-    const SChar* MonoFontFamily() { return g_theme->Active.MonoFontFamily; }
+    Font::Family MonoFontFamily() { return g_theme->Active.MonoFontFamily; }
 
     namespace
     {

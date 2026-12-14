@@ -420,12 +420,18 @@ namespace UI
     Json::Value CaptureIcon(SArena* arena, const Icons::Icon& icon)
     {
         if (!icon) return Json::MakeNull();
-        if (Image::IsValid(icon.Bitmap)) return Json::MakeString(arena, S("image"));
-        const u32 value = Icons::GetValue(icon);
-        if (Icons::GetCatalog(icon) == Icons::SemanticCatalog)
+        if (icon.Type == Icons::Icon::Kind::Image) return Json::MakeString(arena, S("image"));
+        if (icon.Type == Icons::Icon::Kind::Glyph)
+        {
+            SChar code[16];
+            SStr_Format(code, S("glyph:0x%x"), icon.Glyph.Codepoint);
+            return Json::MakeString(arena, code);
+        }
+        const auto [catalog, value] = icon.Ref;
+        if (catalog == Icons::SemanticCatalog)
             if (const SChar* name = Icons::GetName((Icons::Id)value)) return Json::MakeString(arena, name);
         SChar text[32];
-        SStr_Format(text, S("catalog:%u:0x%x"), Icons::GetCatalog(icon), value);
+        SStr_Format(text, S("catalog:%u:0x%x"), catalog, value);
         return Json::MakeString(arena, text);
     }
 

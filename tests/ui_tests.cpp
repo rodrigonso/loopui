@@ -11,6 +11,7 @@
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/host/host_internal.h"
@@ -943,21 +944,27 @@ namespace
 
         Session* app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
         DO(app->Engine, "wait --frames 1");
-        CHECK(UI::Settings::SetTypography(S("Georgia"), 18));
-        CHECK(!UI::Settings::SetTypography(S(""), 200));
+        const Font::Family family = Font::FamilyOf(S(
+            "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
+            "MissingFamilyNameFive, MissingFamilyNameSix, Georgia, serif"));
+        CHECK(UI::Settings::SetTypography(family, 18));
+        CHECK(!UI::Settings::SetTypography({}, 200));
         UI::Settings::SetThemeMode(UI::Settings::ThemeMode::Light);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::Theme::FontSize() == 18);
-        CHECK(SStr_Compare(UI::Theme::FontFamily(), S("Georgia")) == 0);
+        CHECK(UI::Theme::FontFamily() == family);
         Close(app);
 
         app = OpenApp(TestApp<0>::Config(), { 640, 480 }, true, directory);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::Settings::GetFontSizeOverride() == 18);
+        CHECK(UI::Settings::GetFontFamilyOverride() == family);
+        CHECK(UI::Theme::FontFamily() == family);
         CHECK(UI::Theme::FontSize() == 18);
-        CHECK(UI::Settings::SetTypography(S(""), 0));
+        CHECK(UI::Settings::SetTypography({}, 0));
+        CHECK(!UI::Settings::GetFontFamilyOverride());
         CHECK(UI::Theme::FontSize() == UI::Theme::GetBuiltInLight().FontSize);
-        CHECK(SStr_Compare(UI::Theme::FontFamily(), UI::Theme::GetBuiltInLight().FontFamily) == 0);
+        CHECK(UI::Theme::FontFamily() == UI::Theme::GetBuiltInLight().FontFamily);
         Close(app);
         Harness::Platform::RemoveTree(directory);
     }
@@ -3446,14 +3453,13 @@ namespace
 
         static void Build()
         {
+            static const Font::Family editorFamily = Font::FamilyOf(S("Consolas"));
             if (UI::Button::Build(S("narrow"), SString_Literal(UI::GetArena(), S("Narrow"))).Activated()) Narrow = !Narrow;
             UI::TextEditor::Build(S("editor"), Editor,
-                UI::TextEditor::Options{}.Width(UI::SizePixels(Narrow ? 160 : 400)).Height(UI::SizePixels(300)).FontFamily(S("Consolas")));
+                UI::TextEditor::Options{}.Width(UI::SizePixels(Narrow ? 160 : 400)).Height(UI::SizePixels(300)).FontFamily(editorFamily));
         }
     };
 
-    // A text state keeps its font's name in the current layout's memory: settled, it lays out
-    // nothing again, and a width change rewraps without asking for shapes.
     void EditorKeepsItsFontAcrossLayouts()
     {
         Host::Config config = {};
@@ -3983,6 +3989,15 @@ namespace
             if (memcmp(ra, rb, (size_t)aw * 4) != 0) return false;
         }
         return true;
+    }
+
+    bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId)
+    {
+        const SArenaTemp pixels = SArena_BeginScratch();
+        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const bool equal = FrameBoxesEqual(app->Engine, frame, aId, bId);
+        SArena_EndScratch(pixels);
+        return equal;
     }
 
     template <int Instance>
@@ -4630,7 +4645,9 @@ namespace
             Toggle::Build(S("toggle"), false, label, Toggle::Options{}.Label(part));
             Button::Build(S("snap"), label, Button::Options{}.Label(TextOptions{}.PixelSnapping(false)));
             Button::Build(S("padded"), label, Button::Options{}.Label(TextOptions(part).Padding(Padding(2))));
-            if (Button::Build(S("button"), label, Button::Options{}.FontSize(21).Bold().Label(TextOptions(part).Selectable(Selectable))).Activated()) ++Clicks;
+            const TextOptions overrideLabel = TextOptions(part).FontFamily(Font::Monospace).Selectable(Selectable);
+            if (Button::Build(S("button"), label, Button::Options{}.FontSize(21).Bold().Label(overrideLabel)).Activated()) ++Clicks;
+            Button::Build(S("explicit_font"), label, Button::Options{}.FontFamily(Font::Monospace).FontSize(17).Bold());
             EndContainer();
         }
     };
@@ -4659,17 +4676,14 @@ namespace
         // A plain label stays inline, and label text overrides and owner font style work in both paths.
         const auto* button = UI::FindChild(parts, S("button"));
         CHECK(button && !UI::FirstChildOf(button));
-        if (button)
-        {
-            const auto& font = button->DataAs<UI::Button::Result>().LabelText.Font;
-            CHECK(font.Size == 17 && font.IsBold());
-        }
+        CHECK(RenderedBoxesEqual(app, S("button"), S("explicit_font")));
         DO(engine, "click button --wait");
         CHECK(TextPartsApp::Clicks == 1);
         TextPartsApp::Selectable = true;
         DO(engine, "wait --frames 2");
         DO(engine, "assert --path parts/button/__label .data.selectable == true");
         DO(engine, "assert --path parts/button/__label .fontSize == 17");
+        DO(engine, "assert --path parts/button/__label .data.fontFamily == monospace");
         DO(engine, "assert --path parts/button/__label .data.style contains bold");
         DO(engine, "click --path parts/button/__label --wait");
         DO(engine, "key --action edit.selectAll");
@@ -4731,7 +4745,7 @@ namespace
         // FontSpec equality and hashing normalize empty family strings and unknown style bits.
         {
             const Renderer::FontSpec a = { nullptr, 14, Renderer::FontStyle_Bold };
-            const Renderer::FontSpec b = { S(""), 14, (u8)(Renderer::FontStyle_Bold | 0xF0) };
+            const Renderer::FontSpec b = { Font::FamilyOf(S("")), 14, (u8)(Renderer::FontStyle_Bold | 0xF0) };
             const Renderer::FontSpec c = { nullptr, 14, Renderer::FontStyle_Italic };
             CHECK(a == b);
             CHECK(Renderer::Text::HashFontSpec(a) == Renderer::Text::HashFontSpec(b));
@@ -5075,7 +5089,7 @@ namespace
                 UI::EndContainer();
 
                 // 2. OpenType features (tabular numbers + small caps)
-                const SChar* smcpFamily = S("Calibri, Baskerville, Palatino, system-ui");
+                static const Font::Family smcpFamily = Font::FamilyOf(S("Calibri, Baskerville, Palatino, system-ui"));
                 UI::Text(S("ot_smcp_plain"), SString_Literal(frame, S("Hello")), base().FontFamily(smcpFamily).FontSize(22));
                 UI::Text(S("ot_smcp_on"), SString_Literal(frame, S("Hello")), base().FontFamily(smcpFamily).FontSize(22).SmallCaps());
                 UI::Text(S("ot_tnum_1"), SString_Literal(frame, S("1111")), base().TabularNums());
@@ -5434,17 +5448,12 @@ namespace
     {
         static constexpr u32 c_internCount = 48;
         static inline u32 Phase = 0;
-        static inline const SChar* Interned[c_internCount] = {};
+        static inline Font::Family Interned[c_internCount] = {};
         static inline UI::TextCore::State* TextState = nullptr;
-        static inline bool InternStable = false;
-        static inline bool FlowInvalidated = false;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Phase = 0;
-            InternStable = false;
-            FlowInvalidated = false;
-            memset(Interned, 0, sizeof(Interned));
             TextState = UI::TextCore::MakeState();
             UI::TextCore::SetText(TextState, S("Font cache invalidation check"), 29);
         }
@@ -5469,33 +5478,27 @@ namespace
                 {
                     SChar name[32];
                     SStr_Format(name, S("InternedFamily_%02u"), i);
-                    Interned[i] = UI::TextCore::InternFontFamily(name);
+                    Interned[i] = Font::FamilyOf(name);
                 }
                 Phase = 1;
             }
             else if (Phase == 1)
             {
-                // On the next frame (after UI::GetArena() was reset), every interned pointer must still hold its string.
-                bool ok = true;
                 for (u32 i = 0; i < c_internCount; ++i)
                 {
                     SChar expected[32];
                     SStr_Format(expected, S("InternedFamily_%02u"), i);
-                    const SChar* again = UI::TextCore::InternFontFamily(expected);
-                    if (!Interned[i] || again != Interned[i] || SStr_Compare(Interned[i], expected) != 0) ok = false;
+                    CHECK(Interned[i] == Font::FamilyOf(expected));
+                    CHECK(SStr_Compare(Interned[i].Name(), expected) == 0);
                 }
-                InternStable = ok;
 
                 // Resolve a retained FlowCache layout, then verify SetDefaultFont invalidates GetLayout immediately.
                 const UI::TextCore::Layout* before = UI::TextCore::ResolveLayout(TextState, frame, 200.0f, { nullptr, 14 });
-                const bool hadBefore = before != nullptr && UI::TextCore::GetLayout(TextState) == before;
+                CHECK(before && UI::TextCore::GetLayout(TextState) == before);
                 const Renderer::FontSpec originalDefault = Renderer::Text::ResolveFont({});
-                SChar savedFamily[MAX_FONT_FAMILY_NAME] = {};
-                if (originalDefault.Family) SStr_Copy(savedFamily, MAX_FONT_FAMILY_NAME, originalDefault.Family);
-                Renderer::SetDefaultFont(S("Consolas"), originalDefault.Size);
-                const bool invalidatedByDefault = UI::TextCore::GetLayout(TextState) == nullptr;
-                Renderer::SetDefaultFont(savedFamily[0] ? savedFamily : nullptr, originalDefault.Size);
-                FlowInvalidated = hadBefore && invalidatedByDefault;
+                Renderer::SetDefaultFont(Font::Monospace, originalDefault.Size);
+                CHECK(UI::TextCore::GetLayout(TextState) == nullptr);
+                Renderer::SetDefaultFont(originalDefault.Family, originalDefault.Size);
                 Phase = 2;
             }
         }
@@ -5505,8 +5508,7 @@ namespace
     {
         Session* app = OpenFor<FontRegistryApp>({ 640, 480 });
         DO(app->Engine, "wait --frames 3");
-        CHECK(FontRegistryApp::InternStable);
-        CHECK(FontRegistryApp::FlowInvalidated);
+        CHECK(FontRegistryApp::Phase == 2);
 
         // Register 12 distinct custom fonts (> old D3D11 cap of 8) and verify metrics invalidation + discovery.
         constexpr u32 c_fontCount = 12;
@@ -5641,7 +5643,7 @@ namespace
             UI::RichText::Build(S("rt_ls_reset"), SString_Literal(frame, S("ABCD")), resetLsSpans, 1,
                 UI::RichText::Options{}.FontSize(16).FontColor(black).LetterSpacing(8.0f).TextWrap(UI::TextWrap::NoWrap));
 
-            const SChar* smcpFamily = S("Calibri, Baskerville, Palatino, system-ui");
+            static const Font::Family smcpFamily = Font::FamilyOf(S("Calibri, Baskerville, Palatino, system-ui"));
             const UI::RichText::Span resetFeatSpans[] = {
                 { .Start = 0, .Length = 5, .FontFeatures = Renderer::FontFeature_None },
             };
@@ -5660,7 +5662,6 @@ namespace
 
     void DecorationStyleAndFontFallback()
     {
-        // Unit checks: SanitizeDecorationThickness, generic family resolution, chain tokenization, FontFamilyKey, FlattenSpans thickness split.
         {
             CHECK(Renderer::SanitizeDecorationThickness(0.0f) == 0.0f);
             CHECK(Renderer::SanitizeDecorationThickness(-2.0f) == 0.0f);
@@ -5668,43 +5669,28 @@ namespace
             CHECK(Renderer::SanitizeDecorationThickness(99.0f) == 32.0f);
             CHECK(Renderer::SanitizeDecorationThickness(3.0f) == 3.0f);
 
-            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("sans-serif")),
-                Renderer::Typography::FamilyName(Renderer::Typography::FontRole::UI)) == 0);
-            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("serif")),
-                Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
-            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("monospace")),
-                Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Monospace)) == 0);
-            CHECK(SStr_Compare(Renderer::Typography::ResolveFamily(S("Foo, Bar")), S("Foo, Bar")) == 0);
+            const Font::Family chain = Font::FamilyOf(S("  'Custom Font' , , \"Consolas\" , serif  "));
+            const auto names = chain.Names();
+            CHECK(names.Count == 3);
+            CHECK(SStr_Compare(names.Data[0], S("Custom Font")) == 0);
+            CHECK(SStr_Compare(names.Data[1], S("Consolas")) == 0);
+            CHECK(SStr_Compare(names.Data[2], Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
+            CHECK(SStr_Compare(Font::FamilyOf(S("sans-serif")).Names().Data[0], Font::SystemUI.Names().Data[0]) == 0);
+            CHECK(Font::FamilyOf(S("monospace")) == Font::Monospace);
+            CHECK(Font::FamilyOf(chain.Name()).Names().Data == names.Data);
 
-            const SChar* cursor = S("  'Custom Font' , , \"Consolas\" , serif  ");
-            SChar tok[MAX_FONT_FAMILY_NAME] = {};
-            CHECK(Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME)
-                && SStr_Compare(tok, S("Custom Font")) == 0);
-            CHECK(Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME)
-                && SStr_Compare(tok, S("Consolas")) == 0);
-            CHECK(Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME)
-                && SStr_Compare(tok, Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
-            CHECK(!Renderer::Typography::NextFontFamilyToken(&cursor, tok, MAX_FONT_FAMILY_NAME));
-
-            // FontFamilyKey handles chains >= MAX_FONT_FAMILY_NAME without truncating identity.
             const SChar* longChainA = S(
                 "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
                 "MissingFamilyNameFive, MissingFamilyNameSix, FontAlpha");
             const SChar* longChainB = S(
                 "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
                 "MissingFamilyNameFive, MissingFamilyNameSix, FontBeta");
-            const auto keyA1 = Renderer::Typography::FontFamilyKey::Make(longChainA);
-            const auto keyA2 = Renderer::Typography::FontFamilyKey::Make(longChainA);
-            const auto keyB = Renderer::Typography::FontFamilyKey::Make(longChainB);
-            CHECK(keyA1.Length >= MAX_FONT_FAMILY_NAME);
-            CHECK(keyA1.Matches(keyA2));
-            CHECK(!keyA1.Matches(keyB));
-            CHECK(keyA1.Matches(longChainA));
-            CHECK(!keyA1.Matches(longChainB));
-            const auto shortKey = Renderer::Typography::FontFamilyKey::Make(S("Segoe UI"));
-            CHECK(shortKey.Matches(S("Segoe UI")));
-            CHECK(!shortKey.Matches(S("Segoe UI Light")));
-            CHECK(!shortKey.Matches(longChainA));
+            const Font::Family a = Font::FamilyOf(longChainA);
+            CHECK(a == Font::FamilyOf(longChainA));
+            CHECK(a != Font::FamilyOf(longChainB));
+            CHECK(SStr_Compare(a.Name(), longChainA) == 0);
+            const auto longNames = a.Names();
+            CHECK(longNames.Count == 7 && SStr_Compare(longNames.Data[6], S("FontAlpha")) == 0);
 
             const SArenaTemp scratch = SArena_BeginScratch();
             const UI::TextCore::SpanInput spans[] = {
@@ -5773,15 +5759,15 @@ namespace
         {
             const SChar* monoName = Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Monospace);
             const SChar* serifName = Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif);
-            SChar monoChain[MAX_FONT_FAMILY_NAME] = {};
+            SChar monoChain[128] = {};
             SStr_Format(monoChain, S("NonExistentFontXYZ, %s, monospace"), monoName);
-            const Size16 directMono = Renderer::MeasureString(S("Hello 0123"), 10, { monoName, 16 });
-            const Size16 chainMono = Renderer::MeasureString(S("Hello 0123"), 10, { monoChain, 16 });
+            const Size16 directMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoName), 16 });
+            const Size16 chainMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoChain), 16 });
             CHECK(chainMono.Width == directMono.Width && chainMono.Height == directMono.Height);
 
-            const Size16 directSerif = Renderer::MeasureString(S("Hello 0123"), 10, { serifName, 16 });
-            const Size16 genericSerif = Renderer::MeasureString(S("Hello 0123"), 10, { S("serif"), 16 });
-            const Size16 quotedSerif = Renderer::MeasureString(S("Hello 0123"), 10, { S(" 'MissingOne' , \"serif\" "), 16 });
+            const Size16 directSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(serifName), 16 });
+            const Size16 genericSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::Serif, 16 });
+            const Size16 quotedSerif = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(S(" 'MissingOne' , \"serif\" ")), 16 });
             CHECK(genericSerif.Width == directSerif.Width && genericSerif.Height == directSerif.Height);
             CHECK(quotedSerif.Width == directSerif.Width && quotedSerif.Height == directSerif.Height);
 
@@ -5799,14 +5785,16 @@ namespace
             CHECK(Renderer::RegisterFontData(ttfC, sizeC));
             CHECK(Renderer::RegisterFontData(ttfD, sizeD));
 
-            const Size16 wChain = Renderer::MeasureString(S("AB"), 2, { S("LoopUIFallbackA, LoopUIFallbackB"), 20 });
-            const Size16 wSingle = Renderer::MeasureString(S("AB"), 2, { S("LoopUIFallbackA"), 20 });
-            const Size16 wSkipped = Renderer::MeasureString(S("AB"), 2, { S("MissingXYZ, LoopUIFallbackA, LoopUIFallbackB"), 20 });
-            const Size16 wQuoted = Renderer::MeasureString(S("AB"), 2, { S(" 'LoopUIFallbackA' , \"LoopUIFallbackB\" "), 20 });
+            const Font::Family chainAB = Font::FamilyOf(S("LoopUIFallbackA, LoopUIFallbackB"));
+            const Font::Family singleC = Font::FamilyOf(S("LoopUIFallbackC"));
+            const Size16 wChain = Renderer::MeasureString(S("AB"), 2, { chainAB, 20 });
+            const Size16 wSingle = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S("LoopUIFallbackA")), 20 });
+            const Size16 wSkipped = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S("MissingXYZ, LoopUIFallbackA, LoopUIFallbackB")), 20 });
+            const Size16 wQuoted = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(S(" 'LoopUIFallbackA' , \"LoopUIFallbackB\" ")), 20 });
             const SChar* longChain = S(
                 "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
                 "MissingFamilyNameFive, LoopUIFallbackA, LoopUIFallbackB");
-            const Size16 wLong = Renderer::MeasureString(S("AB"), 2, { longChain, 20 });
+            const Size16 wLong = Renderer::MeasureString(S("AB"), 2, { Font::FamilyOf(longChain), 20 });
             CHECK(wChain.Width == 32);
             CHECK(wSingle.Width < wChain.Width);
             CHECK(wSkipped.Width == wChain.Width);
@@ -5818,25 +5806,25 @@ namespace
             const SArenaTemp scratch = SArena_BeginScratch();
             {
                 const Renderer::Text::StyleSpan spans[] = {
-                    { 2, 2, { S("LoopUIFallbackC, LoopUIFallbackD"), 20 } },
+                    { 2, 2, { Font::FamilyOf(S("LoopUIFallbackC, LoopUIFallbackD")), 20 } },
                 };
                 Renderer::Text::ShapedText shaped = {};
-                const Renderer::Text::ShapeRequest req = { S("ABCD"), 4, { S("LoopUIFallbackA, LoopUIFallbackB"), 20 }, spans, 1 };
+                const Renderer::Text::ShapeRequest req = { S("ABCD"), 4, { chainAB, 20 }, spans, 1 };
                 CHECK(Renderer::Text::Shape(req, scratch.Arena, &shaped));
                 CHECK((i32)lroundf(shaped.Width) == 72); // 8 + 24 + 10 + 30
                 Renderer::Text::Release(&shaped);
             }
             {
                 const Renderer::Text::StyleSpan spans[] = {
-                    { 2, 2, { S("LoopUIFallbackA, LoopUIFallbackB"), 20 } },
+                    { 2, 2, { chainAB, 20 } },
                 };
                 Renderer::Text::ShapedText shaped = {};
-                const Renderer::Text::ShapeRequest req = { S("CBAB"), 4, { S("LoopUIFallbackC"), 20 }, spans, 1 };
+                const Renderer::Text::ShapeRequest req = { S("CBAB"), 4, { singleC, 20 }, spans, 1 };
                 CHECK(Renderer::Text::Shape(req, scratch.Arena, &shaped));
                 // Base "CB" uses LoopUIFallbackC + system fallback for 'B' (NOT LoopUIFallbackB's 24px),
                 // while span "AB" gets LoopUIFallbackA (8px) + LoopUIFallbackB (24px) = 32px.
                 Renderer::Text::ShapedText baseCB = {};
-                const Renderer::Text::ShapeRequest baseReq = { S("CB"), 2, { S("LoopUIFallbackC"), 20 } };
+                const Renderer::Text::ShapeRequest baseReq = { S("CB"), 2, { singleC, 20 } };
                 CHECK(Renderer::Text::Shape(baseReq, scratch.Arena, &baseCB));
                 CHECK(fabsf(shaped.Width - (baseCB.Width + 32.0f)) < 0.5f);
                 CHECK(shaped.Width < 60.0f);
@@ -7860,25 +7848,32 @@ namespace
 
     struct IconCatalogApp
     {
+        struct Changes
+        {
+            void (*Begin)();
+            void (*Build)();
+            void (*End)();
+        };
+
         static inline UI::ComboBox::State* Combo = nullptr;
-        static inline Icons::CatalogResolveFn Override = nullptr;
-        static inline bool ResetFirst = false;
+        static inline Changes Next = {};
 
-        static Icons::Symbol Narrow(u32 value)
-        {
-            return value == (u32)Icons::Id::ChevronDown ? Icons::GlyphSymbol(S("system-ui"), 'i') : Icons::Symbol{};
-        }
+        static Font::Family Family() { return Icons::Resolve(Icons::InCatalog(Icons::FirstAppCatalog, 'W')).Glyph.Family; }
 
-        static Icons::Symbol Wide(u32 value)
+        template <u32 Codepoint>
+        static Icons::Symbol Chevron(u32 value)
         {
-            return value == (u32)Icons::Id::ChevronDown ? Icons::GlyphSymbol(S("system-ui"), 'W') : Icons::Symbol{};
+            return value == (u32)Icons::Id::ChevronDown ? Icons::Glyph{ Font::SystemUI, Codepoint } : Icons::Symbol{};
         }
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Combo = UI::ComboBox::MakeState();
-            Icons::RegisterCatalog(Icons::FirstAppCatalog, S("system-ui"));
+            Next = {};
+            Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::SystemUI);
         }
+
+        static void Begin() { if (Next.Begin) Next.Begin(); }
 
         static void Build()
         {
@@ -7886,11 +7881,19 @@ namespace
             UI::ComboBox::BuildTrigger(S("picker"), Combo, {}, UI::ComboBox::TriggerOptions{}.Width(UI::SizePixels(160)));
             UI::ComboBox::Begin(S("popup"), Combo);
             UI::ComboBox::End(Combo);
-            if (ResetFirst) Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr);
-            Icons::RegisterCatalog(Icons::SemanticCatalog, Override);
+            if (Next.Build) Next.Build();
             UI::Icon(S("fallback"), Icons::Id::Save);
             UI::Icon(S("custom"), Icons::InCatalog(Icons::FirstAppCatalog, 'W'));
+            const auto box = UI::IconOptions{}.Width(UI::SizePixels(48)).Height(UI::SizePixels(48)).FontSize(32);
+            UI::Icon(S("sample"), Icons::Id::ChevronDown, box);
+            UI::Icon(S("reference"), Icons::Glyph{ Font::SystemUI, 'W' }, box);
             UI::EndContainer();
+        }
+
+        static void End()
+        {
+            if (Next.End) Next.End();
+            Next = {};
         }
 
         static void Shutdown() { UI::ComboBox::ReleaseState(Combo); }
@@ -7901,31 +7904,136 @@ namespace
         using App = IconCatalogApp;
         Session* app = OpenFor<App>();
         auto width = [&](const SChar* id) { return QueryBorderDim(app->Engine, id, S("width")); };
+        auto matchesReference = [&] { return RenderedBoxesEqual(app, S("sample"), S("reference")); };
+        constexpr const SChar* chevron = S("__icon --in picker");
         DO(app->Engine, "wait");
-        const u64 native = width(S("__icon --in picker"));
+        const u64 native = width(chevron);
         const u64 save = width(S("fallback"));
         const u64 wide = width(S("custom"));
         CHECK(native && save && wide);
+        DO(app->Engine, "assert reference.icon == glyph:0x57");
+
         DO(app->Engine, "perf --reset");
-        App::Override = App::Narrow;
+        App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>); };
         DO(app->Engine, "wait --frames 1");
-        CHECK(width(S("__icon --in picker")) == native);
+        CHECK(width(chevron) == native);
         DO(app->Engine, "perf requested.layout == 1");
         DO(app->Engine, "wait");
-        CHECK(width(S("__icon --in picker")) < wide);
+        const u64 narrow = width(chevron);
+        CHECK(narrow > 0 && narrow < wide);
         CHECK(width(S("fallback")) == save && width(S("custom")) == wide);
         DO(app->Engine, "assert --in picker --id __icon .icon == ChevronDown");
+
         DO(app->Engine, "perf --reset");
-        App::ResetFirst = true;
+        App::Next.Build = []
+        {
+            Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr);
+            Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>);
+        };
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "perf requested.layout == 0");
-        App::ResetFirst = false;
-        App::Override = App::Wide;
+        CHECK(width(chevron) == narrow);
+
+        App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, Font::SystemUI); };
         DO(app->Engine, "wait --frames 2");
-        CHECK(width(S("__icon --in picker")) == wide);
-        App::Override = nullptr;
+        DO(app->Engine, "perf requested.layout == 0");
+        CHECK(width(chevron) == narrow);
+
+        App::Next.Begin = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'W'>); };
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf requested.layout == 0");
+        CHECK(width(chevron) == wide);
+        CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink sample")), S("bounds"))));
+        CHECK(matchesReference());
+
+        App::Next.End = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>); };
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf requested.layout == 1");
+        CHECK(width(chevron) == wide && matchesReference());
+        DO(app->Engine, "wait");
+        CHECK(width(chevron) == narrow && !matchesReference());
+
+        App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr); };
         DO(app->Engine, "wait --frames 2");
-        CHECK(width(S("__icon --in picker")) == native);
+        CHECK(width(chevron) == native);
+        Close(app);
+    }
+
+    void IconCatalogFamilies()
+    {
+        using App = IconCatalogApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        const u64 wide = QueryBorderDim(app->Engine, S("custom"), S("width"));
+
+        Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::Monospace);
+        App::Next.Build = []
+        {
+            SChar name[] = S("MissingIconFamily, system-ui");
+            Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::FamilyOf(name));
+            name[0] = 0;
+            CHECK(App::Family() == Font::Monospace);
+        };
+        DO(app->Engine, "wait --frames 1");
+        CHECK(App::Family() == Font::FamilyOf(S("MissingIconFamily, system-ui")));
+        DO(app->Engine, "wait");
+        CHECK(QueryBorderDim(app->Engine, S("custom"), S("width")) == wide);
+
+        DO(app->Engine, "perf --reset");
+        App::Next.Build = []
+        {
+            Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::FamilyOf(S("MissingIconFamily, system-ui")));
+            Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::Family{});
+        };
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf requested.layout == 0");
+        CHECK(App::Family() == Font::FamilyOf(S("MissingIconFamily, system-ui")));
+
+        App::Next.Build = [] { Icons::RegisterCatalog(Icons::FirstAppCatalog, nullptr); };
+        DO(app->Engine, "wait --frames 2");
+        CHECK(QueryBorderDim(app->Engine, S("custom"), S("width")) == 0);
+        App::Next.Build = [] { Icons::RegisterCatalog(Icons::FirstAppCatalog, Font::SystemUI); };
+        DO(app->Engine, "wait --frames 2");
+        CHECK(QueryBorderDim(app->Engine, S("custom"), S("width")) == wide);
+        Close(app);
+    }
+
+    struct ImageIconApp
+    {
+        static inline Image::Handle Bitmap = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            const byte pixels[] = { 255, 0, 0, 255, 0, 0, 255, 255 };
+            Bitmap = Image::LoadFromPixels(2, 1, 8, pixels, Image::PixelFormat::RGBA8Premultiplied).Image;
+            CHECK(Image::IsValid(Bitmap));
+            Icons::RegisterCatalog(Icons::SemanticCatalog, [](u32 value) -> Icons::Symbol
+            {
+                if (value == (u32)Icons::Id::Save) return Icons::Image{ Bitmap };
+                return {};
+            });
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Start).FontSize(20));
+            UI::Icon(S("direct"), Icons::Image{ Bitmap });
+            UI::Icon(S("semantic"), Icons::Id::Save);
+            UI::EndContainer();
+        }
+
+        static void Shutdown() { Image::Release(&Bitmap); }
+    };
+
+    void ImageIconResolution()
+    {
+        Session* app = OpenFor<ImageIconApp>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert direct.icon == image");
+        DO(app->Engine, "assert semantic.icon == Save");
+        CHECK(QueryBorderDim(app->Engine, S("semantic"), S("width")) == 40);
+        CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink semantic")), S("bounds"))));
+        CHECK(RenderedBoxesEqual(app, S("direct"), S("semantic")));
         Close(app);
     }
 
@@ -9187,7 +9295,7 @@ namespace
                     const UI::RichText::Span fitSpans[] = {
                         { .Start = 0, .Length = 7, .FontStyle = Renderer::FontStyle_Bold },
                         { .Start = 8, .Length = 5, .TextColor = Color(40, 180, 90) },
-                        { .Start = 14, .Length = 11, .BackgroundColor = Color(60, 60, 75), .FontFamily = S("Consolas"), .CornerRadius = 4, .HorizontalPadding = 3 },
+                        { .Start = 14, .Length = 11, .BackgroundColor = Color(60, 60, 75), .FontFamily = Font::Monospace, .CornerRadius = 4, .HorizontalPadding = 3 },
                     };
                     UI::RichText::Build(S("fit_multi"), SString_FromCStr(arena, fitStr), fitSpans, 3,
                         UI::RichText::Options{}.Width(UI::SizeFit()).Height(UI::SizeFit()));
@@ -9568,14 +9676,15 @@ namespace
             Renderer::Target* target = Renderer::CreateTextureTarget();
             Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
             Renderer::PushClipRect({ 0, 50, 200, 100 });
-            const u32 before = Renderer::g_frameState->DrawList.Instances.Count;
+            const auto& instances = Renderer::Internal::CurrentDrawList().Instances;
+            const u32 before = instances.Count;
             const SArenaTemp scratch = SArena_BeginScratch();
             const SString sample = SString_Literal(scratch.Arena, S("Vertically culled line of text"));
             Renderer::DrawString(sample, { 0, 0, 200, 20 }, Color{ 255, 255, 255, 255 }, { nullptr, 14 });
             Renderer::DrawString(sample, { 0, 140, 200, 160 }, Color{ 255, 255, 255, 255 }, { nullptr, 14 });
-            CHECK(Renderer::g_frameState->DrawList.Instances.Count == before);
+            CHECK(instances.Count == before);
             Renderer::DrawString(sample, { 0, 60, 200, 80 }, Color{ 255, 255, 255, 255 }, { nullptr, 14 });
-            CHECK(Renderer::g_frameState->DrawList.Instances.Count > before);
+            CHECK(instances.Count > before);
             SArena_EndScratch(scratch);
             Renderer::PopClipRect();
             Renderer::EndFrame();
@@ -9831,7 +9940,7 @@ namespace
 
         auto nearF = [](f32 a, f32 b) { return fabsf(a - b) < 0.001f; };
         const Rect32f fractional = { 10.3f, 20.4f, 30.8f, 40.9f };
-        auto& instances = Renderer::g_frameState->DrawList.Instances;
+        const auto& instances = Renderer::Internal::CurrentDrawList().Instances;
 
         Renderer::DrawImage(img.Image, fractional);
         CHECK(instances.Count == 1);
@@ -9883,12 +9992,13 @@ namespace
         const Renderer::PathStyle alignedStroke = Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 1.0f).AlignStrokeToPixelGrid();
         auto pathSpanY = [&]()
         {
-            const u32 before = Renderer::g_frameState->DrawList.PathVertices.Count;
+            const auto& vertices = Renderer::Internal::CurrentDrawList().PathVertices;
+            const u32 before = vertices.Count;
             Renderer::DrawPath(horiz.View(), alignedStroke);
             f32 minY = 1e9f, maxY = -1e9f;
-            for (u32 i = before; i < Renderer::g_frameState->DrawList.PathVertices.Count; ++i)
+            for (u32 i = before; i < vertices.Count; ++i)
             {
-                const f32 y = Renderer::g_frameState->DrawList.PathVertices.Data[i].Y;
+                const f32 y = vertices.Data[i].Y;
                 if (y < minY) minY = y;
                 if (y > maxY) maxY = y;
             }
@@ -13247,6 +13357,8 @@ namespace
         { "AppBarSpacerAndPerfScope", AppBarSpacerAndPerfScope },
         { "AgentTrialFixes", AgentTrialFixes },
         { "SemanticIconCatalog", SemanticIconCatalog },
+        { "IconCatalogFamilies", IconCatalogFamilies },
+        { "ImageIconResolution", ImageIconResolution },
         { "IconSizeIgnoresDisplayScale", IconSizeIgnoresDisplayScale },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },

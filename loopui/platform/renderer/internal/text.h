@@ -25,7 +25,6 @@ namespace Renderer::Text
         u8 BidiLevel;
     };
 
-    const SChar* ResolveFamily(const SChar* fontFamily);
     u16 ResolveSize(u16 fontSize);
     FontSpec ResolveFont(const FontSpec& font);
     FontSpec ResolveSpanFont(const FontSpec& base, const FontSpec& span);

@@ -10,7 +10,7 @@ namespace Renderer
 {
     bool RegisterFontData(const void* fontData, u32 fontDataSize);
 
-    void SetDefaultFont(const SChar* fontFamily, u16 fontSize);
+    void SetDefaultFont(Font::Family fontFamily, u16 fontSize);
     u32 GetDefaultFontGeneration();
     u32 GetFontMetricsGeneration();
 

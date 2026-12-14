@@ -507,7 +507,7 @@ namespace UI
             Ext_MaxLines            = 1 << 7,
         };
 
-        const SChar* FontFamily = nullptr;
+        Font::Family FontFamily = {};
         Opt<Color> FontColor = {};
         Color DecorationColor = {};
         f32 DecorationThickness = 0.0f;
@@ -538,7 +538,7 @@ namespace UI
 
         bool HasExtendedStyle() const
         {
-            return FontFamily != nullptr || FontWeight != Renderer::FontWeight::Default || FontFeaturesMask != 0 || ExtMask != 0;
+            return FontFamily || FontWeight != Renderer::FontWeight::Default || FontFeaturesMask != 0 || ExtMask != 0;
         }
 
         bool IsEmpty() const
@@ -599,7 +599,7 @@ namespace UI
             }.Sanitized();
         }
     };
-    static_assert(sizeof(ElementText) == 56);
+    static_assert(sizeof(ElementText) == 52);
 
     struct ElementStyleOptions
     {
@@ -727,7 +727,7 @@ namespace UI
         // Text (Glyph / Face / Paragraph / InheritedText)
         Derived& FontColor(Color c) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontColor = c; return static_cast<Derived&>(*this); }
         Derived& FontSize(u16 s) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontSize = s; return static_cast<Derived&>(*this); }
-        Derived& FontFamily(const SChar* f) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontFamily = f; return static_cast<Derived&>(*this); }
+        Derived& FontFamily(Font::Family f) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontFamily = f; return static_cast<Derived&>(*this); }
         Derived& FontWeight(Renderer::FontWeight w) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontWeight = Renderer::SanitizeFontWeight(w); return static_cast<Derived&>(*this); }
         Derived& FontWeight(u16 w) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0) { this->Text.FontWeight = Renderer::SanitizeFontWeight((Renderer::FontWeight)w); return static_cast<Derived&>(*this); }
         Derived& FontStyle(u8 flags) requires ((Caps & (OptionCap::Face | OptionCap::InheritedText)) != 0)
@@ -1050,7 +1050,7 @@ namespace UI
         Opt<u8> FontFeatures = {};
         Opt<f32> LetterSpacing = {};
         Opt<u8> Decorations = {};
-        const SChar* FontFamily = nullptr;
+        Font::Family FontFamily = {};
         u16 FontSize = 0;
         u16 CornerRadius = 0;
         u16 HorizontalPadding = 0;

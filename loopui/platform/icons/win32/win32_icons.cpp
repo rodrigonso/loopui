@@ -3,8 +3,6 @@
 
 namespace
 {
-    constexpr const SChar* c_iconFamily = S("Segoe Fluent Icons");
-
     constexpr u32 c_fluentCodepoints[] = {
 #include "loopui/platform/icons/win32/generated/fluent_codepoints.inc"
     };
@@ -13,7 +11,7 @@ namespace
 
 Icons::Symbol Icons::Internal::ResolveSemantic(u32 id)
 {
-    u32 codepoint = c_fluentCodepoints[id];
-
-    return codepoint == 0 ? Icons::Symbol{} : Icons::GlyphSymbol(c_iconFamily, codepoint);
+    static const Font::Family family = Font::FamilyOf(S("Segoe Fluent Icons"));
+    const u32 codepoint = c_fluentCodepoints[id];
+    return codepoint == 0 ? Icons::Symbol{} : Icons::Glyph{ family, codepoint };
 }

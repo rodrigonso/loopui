@@ -38,8 +38,6 @@ namespace UI
             style.Text.ExtMask &= (u8)~(ElementText::Ext_Decorations | ElementText::Ext_DecorationColor
                                         | ElementText::Ext_DecorationThickness | ElementText::Ext_MaxLines);
             if (!inheritOverflow) style.Text.Overflow = {};
-            // Copied for the frame: the family the caller named may not outlive this call.
-            if (options.Text.FontFamily) style.Text.FontFamily = SString_Cstr(SString_FromCStr(GetArena(), options.Text.FontFamily));
         }
 
         PushInheritedStyle(style);

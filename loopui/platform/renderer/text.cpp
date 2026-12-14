@@ -136,7 +136,7 @@ namespace Renderer
         FontSpec ResolvedSpanFontKey(const FontSpec& baseFont, const FontSpec& spanFont)
         {
             FontSpec resolved = Text::ResolveSpanFont(baseFont, spanFont);
-            if (!spanFont.Family || spanFont.Family[0] == u'\0') resolved.Family = nullptr;
+            if (!spanFont.Family) resolved.Family = {};
             return resolved;
         }
 
@@ -173,43 +173,21 @@ namespace Renderer
         bool StoreShapeCacheKey(
             SArena* arena, size_t budget, const Text::ShapeRequest& request, u64 hash, ShapeCacheKey* outKey)
         {
-            const SChar* family = request.Font.Family;
-            const size_t familyLength = SStr_Length(family);
-            size_t spanFamilyBytes = 0;
-            for (u32 spanIndex = 0; spanIndex < request.SpanCount; spanIndex++)
-            {
-                const FontSpec spanFont = ResolvedSpanFontKey(request.Font, request.Spans[spanIndex].Font);
-                if (spanFont.Family) spanFamilyBytes += ((size_t)SStr_Length(spanFont.Family) + 1) * sizeof(SChar) + alignof(SChar);
-            }
-            const size_t bytes = ((size_t)request.Length + 1) * sizeof(SChar) + (familyLength + 1) * sizeof(SChar)
-                                 + (size_t)request.SpanCount * sizeof(Text::StyleSpan) + spanFamilyBytes
-                                 + alignof(SChar) * 2 + alignof(Text::StyleSpan);
+            const size_t bytes = ((size_t)request.Length + 1) * sizeof(SChar) + (size_t)request.SpanCount * sizeof(Text::StyleSpan)
+                                 + alignof(SChar) + alignof(Text::StyleSpan);
             if (bytes > budget || arena->Used > budget - bytes) return false;
 
             SChar* text = SArena_PushArrayRaw<SChar>(arena, (size_t)request.Length + 1);
             memcpy(text, request.Text, (size_t)request.Length * sizeof(SChar));
             text[request.Length] = 0;
 
-            SChar* familyCopy = SArena_PushArrayRaw<SChar>(arena, familyLength + 1);
-            memcpy(familyCopy, family, familyLength * sizeof(SChar));
-            familyCopy[familyLength] = 0;
-
             Text::StyleSpan* spans = request.SpanCount ? SArena_PushArrayRaw<Text::StyleSpan>(arena, request.SpanCount) : nullptr;
             for (u32 spanIndex = 0; spanIndex < request.SpanCount; spanIndex++)
             {
                 const Text::StyleSpan& src = request.Spans[spanIndex];
-                FontSpec spanFont = ResolvedSpanFontKey(request.Font, src.Font);
-                if (spanFont.Family)
-                {
-                    const size_t len = SStr_Length(spanFont.Family);
-                    spanFont.Family = SArena_PushCopy<SChar>(arena, spanFont.Family, len + 1);
-                }
-                spans[spanIndex] = { src.Start, src.Length, spanFont };
+                spans[spanIndex] = { src.Start, src.Length, ResolvedSpanFontKey(request.Font, src.Font) };
             }
-
-            FontSpec keyFont = request.Font;
-            keyFont.Family = familyCopy;
-            *outKey = { hash, text, keyFont, spans, request.Length, request.SpanCount };
+            *outKey = { hash, text, request.Font, spans, request.Length, request.SpanCount };
             return true;
         }
 
@@ -644,7 +622,7 @@ namespace Renderer
             font.Size = faces.Size;
             faces.Content = MeasureFontMetrics(font);
 
-            const bool isStrutFace = (font.Family == nullptr || font.Family[0] == u'\0')
+            const bool isStrutFace = !font.Family
                                      && font.ResolvedWeight() == (u16)FontWeight::Regular && !font.IsItalic();
             faces.Strut = isStrutFace ? faces.Content : StrutMetrics(faces.Size);
             return faces;
@@ -655,76 +633,39 @@ namespace Renderer
             return ResolveTextBox(natural, faces.Content, faces.Strut);
         }
 
-        struct ImageIconBox
+        Size16 ImageIconSize(Image::Handle image, u16 em)
         {
-            FontMetrics Strut = {};
-            Size16 Natural = {};
-        };
-
-        bool ResolveImageIcon(Icons::Icon icon, u16 fontSize, ImageIconBox* out)
-        {
-            if (!Image::IsValid(icon.Bitmap)) return false;
-
-            const u16 em = Text::ResolveSize(fontSize);
-            out->Strut = StrutMetrics(em);
-
             Image::Info info = {};
-            const bool measured = Image::GetInfo(icon.Bitmap, &info) && info.Width > 0 && info.Height > 0;
-            const f32 aspect = measured ? (f32)info.Width / (f32)info.Height : 1.0f;
-
-            out->Natural = { Text::SaturateDimension((f32)em * aspect), em };
-            return true;
+            if (!Image::GetInfo(image, &info) || !info.Width || !info.Height) return {};
+            return { Text::SaturateDimension((f32)em * ((f32)info.Width / (f32)info.Height)), em };
         }
 
-        bool MeasureImageIcon(Icons::Icon icon, u16 fontSize, InlineMetrics* outMetrics)
+        void DrawImageIcon(Image::Handle image, Rect32 rect, Color color, u16 size, u8 hAlign, u8 vAlign)
         {
-            ImageIconBox box = {};
-            if (!outMetrics || !ResolveImageIcon(icon, fontSize, &box)) return false;
-
-            *outMetrics = ResolveIconBox(box.Natural, box.Strut, box.Strut);
-            return true;
-        }
-
-        bool DrawImageIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
-        {
-            ImageIconBox box = {};
-            if (!ResolveImageIcon(icon, fontSize, &box)) return false;
-            if (color.A == 0) return true;
-
-            u8 hAlign, vAlign;
-            DecomposeTextAlign(align, hAlign, vAlign);
-
-            const f32 width = (f32)box.Natural.Width;
-            const f32 height = (f32)box.Natural.Height;
-            const f32 lineTop = ResolveIconBaselineY(rect, box.Strut, vAlign) - box.Strut.Ascent;
-            const f32 top = lineTop + (box.Strut.LineHeight - height) / 2.0f;
+            const Size16 natural = ImageIconSize(image, size);
+            if (!natural.Height) return;
+            const FontMetrics strut = StrutMetrics(size);
+            const f32 width = (f32)natural.Width;
+            const f32 height = (f32)natural.Height;
+            const f32 lineTop = ResolveIconBaselineY(rect, strut, vAlign) - strut.Ascent;
+            const f32 top = lineTop + (strut.LineHeight - height) / 2.0f;
             const f32 left = ResolveOriginX(rect, width, hAlign);
-
-            DrawImage(icon.Bitmap, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
-            return true;
+            DrawImage(image, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
         }
 
-        bool ShapeGlyphIcon(const Icons::FontGlyph& glyph, u16 size, SArena* arena, SChar characters[2], u32* characterCount,
+        bool ShapeGlyphIcon(const Icons::Glyph& glyph, u16 size, SArena* arena, SChar characters[2],
             Text::ShapedText* shaped)
         {
-            if (!glyph.Family || glyph.Codepoint == 0 || glyph.Codepoint > 0x10FFFF) return false;
-            *characterCount = SChar_EncodeUtf16(glyph.Codepoint, characters);
-            const Text::ShapeRequest request = { characters, *characterCount, { glyph.Family, size, FontStyle_None }, nullptr, 0 };
+            if (!glyph.Family || !glyph.Codepoint || glyph.Codepoint > 0x10FFFF
+                || (glyph.Codepoint >= 0xD800 && glyph.Codepoint <= 0xDFFF)) return false;
+            const u32 characterCount = SChar_EncodeUtf16(glyph.Codepoint, characters);
+            const Text::ShapeRequest request = { characters, characterCount, { glyph.Family, size, FontStyle_None }, nullptr, 0 };
             return Text::Shape(request, arena, shaped);
         }
     }
 
     namespace Text
     {
-        const SChar* ResolveFamily(const SChar* fontFamily)
-        {
-            if (fontFamily && fontFamily[0] != u'\0') return Typography::ResolveFamily(fontFamily);
-
-            const SChar* configured = g_frameState->DefaultFontFamily;
-            if (configured[0] != u'\0') return Typography::ResolveFamily(configured);
-            return Typography::FamilyName(Typography::FontRole::UI);
-        }
-
         u16 ResolveSize(u16 fontSize)
         {
             if (fontSize > 0) return fontSize;
@@ -735,7 +676,7 @@ namespace Renderer
         FontSpec ResolveFont(const FontSpec& font)
         {
             return {
-                ResolveFamily(font.Family),
+                font.Family ? font.Family : g_frameState->DefaultFontFamily,
                 ResolveSize(font.Size),
                 font.IsItalic() ? FontStyle_Italic : FontStyle_None,
                 (FontWeight)font.ResolvedWeight(),
@@ -753,7 +694,7 @@ namespace Renderer
                 weight = (span.Style & FontStyle_Bold) ? FontWeight::Bold : (FontWeight)base.ResolvedWeight();
             }
             return {
-                (span.Family && span.Family[0] != u'\0') ? ResolveFamily(span.Family) : base.Family,
+                span.Family ? span.Family : base.Family,
                 span.Size > 0 ? span.Size : base.Size,
                 span.IsItalic() ? FontStyle_Italic : FontStyle_None,
                 weight,
@@ -1320,8 +1261,7 @@ namespace Renderer
 
     void DrawIcon(Icons::Icon icon, Rect32 rect, Color color, u16 fontSize, TextAlign align)
     {
-        if (DrawImageIcon(icon, rect, color, fontSize, align)) return;
-        if (!icon || color.A == 0 || !g_frameState) return;
+        if (color.A == 0 || !g_frameState) return;
 
         const Icons::Symbol symbol = Icons::Resolve(icon);
         if (symbol.Kind == Icons::SymbolKind::None) return;
@@ -1331,6 +1271,11 @@ namespace Renderer
         u8 vAlign = 0;
         DecomposeTextAlign(align, hAlign, vAlign);
 
+        if (symbol.Kind == Icons::SymbolKind::Image)
+        {
+            DrawImageIcon(symbol.Bitmap, rect, color, size, hAlign, vAlign);
+            return;
+        }
         if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
         {
             Text::Backend::DrawSystemSymbol(symbol.SystemName, rect, color, size, hAlign, vAlign);
@@ -1340,9 +1285,8 @@ namespace Renderer
 
         const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
         SChar characters[2] = {};
-        u32 characterCount = 0;
         Text::ShapedText shaped = {};
-        if (!ShapeGlyphIcon(symbol.Glyph, size, temp.Arena, characters, &characterCount, &shaped))
+        if (!ShapeGlyphIcon(symbol.Glyph, size, temp.Arena, characters, &shaped))
         {
             SArena_EndTemp(temp);
             return;
@@ -1386,9 +1330,7 @@ namespace Renderer
 
     InlineMetrics MeasureIcon(Icons::Icon icon, u16 fontSize)
     {
-        InlineMetrics imageMetrics = {};
-        if (MeasureImageIcon(icon, fontSize, &imageMetrics)) return imageMetrics;
-        if (!icon || !g_frameState) return {};
+        if (!g_frameState) return {};
 
         const Icons::Symbol symbol = Icons::Resolve(icon);
         if (symbol.Kind == Icons::SymbolKind::None) return {};
@@ -1396,6 +1338,12 @@ namespace Renderer
         const u16 size = Text::ResolveSize(fontSize);
         const FontMetrics strut = StrutMetrics(size);
 
+        if (symbol.Kind == Icons::SymbolKind::Image)
+        {
+            const Size16 natural = ImageIconSize(symbol.Bitmap, size);
+            if (!natural.Height) return {};
+            return ResolveIconBox(natural, strut, strut);
+        }
         if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
         {
             Size16 natural = {};
@@ -1406,9 +1354,8 @@ namespace Renderer
 
         const SArenaTemp temp = SArena_BeginTemp(g_frameState->FrameArena);
         SChar characters[2] = {};
-        u32 characterCount = 0;
         Text::ShapedText shaped = {};
-        if (!ShapeGlyphIcon(symbol.Glyph, size, temp.Arena, characters, &characterCount, &shaped))
+        if (!ShapeGlyphIcon(symbol.Glyph, size, temp.Arena, characters, &shaped))
         {
             SArena_EndTemp(temp);
             return {};

@@ -653,15 +653,13 @@ namespace Renderer
         return previous;
     }
 
-    void SetDefaultFont(const SChar* fontFamily, u16 fontSize)
+    void SetDefaultFont(Font::Family fontFamily, u16 fontSize)
     {
         if (!g_frameState) return;
 
-        SChar family[MAX_FONT_FAMILY_NAME] = {};
-        if (fontFamily && fontFamily[0] != u'\0') SStr_Copy(family, fontFamily);
-        if (SStr_Compare(family, g_frameState->DefaultFontFamily) == 0 && fontSize == g_frameState->DefaultFontSize) return;
-
-        SStr_Copy(g_frameState->DefaultFontFamily, family);
+        if (!fontFamily) fontFamily = Font::SystemUI;
+        if (g_frameState->DefaultFontFamily == fontFamily && g_frameState->DefaultFontSize == fontSize) return;
+        g_frameState->DefaultFontFamily = fontFamily;
         g_frameState->DefaultFontSize = fontSize;
         g_frameState->DefaultFontGeneration++;
     }

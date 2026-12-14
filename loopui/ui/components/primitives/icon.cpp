@@ -57,7 +57,7 @@ namespace UI
         Element& element = MakeElement<IconResult>(id, elementOptions);
         element.ContentMinHeightIsNatural = 1;
         IconResult::Data& data = element.DataAs<IconResult>();
-        if (data.Icon != icon || data.FontSize != fontSize || Image::IsValid(icon.Bitmap)) data.MetricsResolved = false;
+        if (data.Icon != icon || data.FontSize != fontSize) data.MetricsResolved = false;
         data.Icon = icon;
         data.IconColor = iconColor;
         data.FontSize = fontSize;

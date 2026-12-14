@@ -1,6 +1,6 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
-#include "loopui/core/types/schar.h"
+#include "loopui/platform/text/text.h"
 
 namespace Renderer
 {
@@ -133,7 +133,7 @@ namespace Renderer
 
     struct FontSpec
     {
-        const SChar* Family = nullptr;
+        Font::Family Family = {};
         u16 Size = 0;
         u8 Style = FontStyle_None;
         FontWeight Weight = FontWeight::Default;
@@ -173,25 +173,15 @@ namespace Renderer
 
         bool operator==(const FontSpec& other) const
         {
-            if (Size != other.Size) return false;
+            if (Family != other.Family || Size != other.Size) return false;
             const bool sameRaw = Weight == other.Weight && Style == other.Style && Features == other.Features
                                  && TabSpaces == other.TabSpaces && LetterSpacing == other.LetterSpacing;
-            if (!sameRaw
-                && (ResolvedWeight() != other.ResolvedWeight() || IsItalic() != other.IsItalic()
-                    || ResolvedFeatures() != other.ResolvedFeatures() || ResolvedTabSpaces() != other.ResolvedTabSpaces()
-                    || ResolvedLetterSpacing() != other.ResolvedLetterSpacing()))
-            {
-                return false;
-            }
-            if (Family == other.Family) return true;
-            const bool aEmpty = !Family || Family[0] == u'\0';
-            const bool bEmpty = !other.Family || other.Family[0] == u'\0';
-            if (aEmpty || bEmpty) return aEmpty == bEmpty;
-            return SStr_Compare(Family, other.Family) == 0;
+            return sameRaw || (ResolvedWeight() == other.ResolvedWeight() && IsItalic() == other.IsItalic()
+                && ResolvedFeatures() == other.ResolvedFeatures() && ResolvedTabSpaces() == other.ResolvedTabSpaces()
+                && ResolvedLetterSpacing() == other.ResolvedLetterSpacing());
         }
-        bool operator!=(const FontSpec& other) const { return !(*this == other); }
     };
-    static_assert(sizeof(FontSpec) == 24);
+    static_assert(sizeof(FontSpec) == 16);
 
     struct FontMetrics
     {
@@ -225,7 +215,7 @@ namespace Renderer
         Opt<u8> Decorations = {};
         Opt<Color> DecorationColor = {};
         f32 DecorationThickness = 0.0f;
-        const SChar* FontFamily = nullptr;
+        Font::Family FontFamily = {};
         u16 FontSize = 0;
     };
 }

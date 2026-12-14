@@ -22,7 +22,7 @@ namespace Renderer
 
         struct FontCacheEntry
         {
-            Typography::FontFamilyKey Family = {};
+            Font::Family Family = {};
             u16 Size = 0;
             u16 FontWeight = 0;
             u8 FontStyle = FontStyle_None;
@@ -439,9 +439,7 @@ namespace Renderer
                 CTFontRef primary = nullptr;
                 NSMutableArray* cascade = nil;
 
-                const SChar* cursor = resolved.Family;
-                SChar token[MAX_FONT_FAMILY_NAME] = {};
-                while (Typography::NextFontFamilyToken(&cursor, token, MAX_FONT_FAMILY_NAME))
+                for (const SChar* token : resolved.Family.Names())
                 {
                     const bool isSystemUI = SStr_CompareIgnoreCaseAscii(token, uiFamily) == 0;
                     CTFontRef candidate = isSystemUI
@@ -468,9 +466,10 @@ namespace Renderer
 
                 if (!primary)
                 {
-                    if (resolved.Family && resolved.Family[0] != u'\0')
+                    if (resolved.Family)
                     {
-                        NSString* requested = StringFromSChars(resolved.Family, (u32)SStr_Length(resolved.Family));
+                        const SChar* name = resolved.Family.Name();
+                        NSString* requested = StringFromSChars(name, SStr_Length(name));
                         Log::Info("Metal renderer: font '%s' was not found; using the system UI font", requested.UTF8String);
                     }
                     primary = CreateSystemUIFont(size, weight, italic);
@@ -530,7 +529,7 @@ namespace Renderer
             {
                 FontCacheEntry* entry = &g_textState->Fonts[index];
                 if (entry->Size == resolved.Size && entry->FontWeight == resolvedWeight && entry->FontStyle == resolved.Style
-                    && entry->FontFeatures == resolvedFeatures && entry->Family.Matches(resolved.Family))
+                    && entry->FontFeatures == resolvedFeatures && entry->Family == resolved.Family)
                 {
                     return entry;
                 }
@@ -550,7 +549,7 @@ namespace Renderer
 
             FontCacheEntry* entry = &g_textState->Fonts[g_textState->FontCount++];
             *entry = {};
-            entry->Family = Typography::FontFamilyKey::Make(resolved.Family);
+            entry->Family = resolved.Family;
             entry->Size = resolved.Size;
             entry->FontWeight = resolvedWeight;
             entry->FontStyle = resolved.Style;

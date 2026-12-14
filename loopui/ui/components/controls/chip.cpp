@@ -17,7 +17,7 @@ namespace UI::Chip
                 Theme::GetColor(Theme::ColorToken::Accent) };
         }
 
-        bool RemoveButton(ComponentSize size, u16 fontSize, const SChar* fontFamily, Color content, bool disabled)
+        bool RemoveButton(ComponentSize size, u16 fontSize, Font::Family fontFamily, Color content, bool disabled)
         {
             const u16 iconSize = (u16)((f32)fontSize * Theme::Type::Caption / Theme::Type::Compact + 0.5f);
             const Renderer::InlineMetrics icon = Renderer::MeasureIcon(IconId::Close, iconSize);

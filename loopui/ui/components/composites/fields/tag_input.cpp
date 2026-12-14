@@ -315,8 +315,6 @@ namespace UI::TagInput
         frame.Delimiters = CopyFrameText(options._Delimiters);
         frame.Placeholder = CopyFrameText(options._Placeholder);
         frame.FieldText = options.Text;
-        if (frame.FieldText.FontFamily)
-            frame.FieldText.FontFamily = CopyFrameText(frame.FieldText.FontFamily);
         frame.FontSize = fontSize;
         frame.FieldInset = fieldInset;
         frame.Size = size;

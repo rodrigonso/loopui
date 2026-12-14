@@ -10,7 +10,7 @@ namespace UI::Settings
         SChar ThemeId[Theme::IdCapacity];
         Theme::Accent Accent;
         Opt<Color> CustomAccent;
-        SChar FontFamily[MAX_FONT_FAMILY_NAME];
+        Font::Family FontFamily;
         u32 FontSize;
         MotionPreference Motion;
         ComponentSize DefaultComponentSize;
@@ -55,9 +55,9 @@ namespace UI::Settings
         constexpr u32 c_minFontSize = 8;
         constexpr u32 c_maxFontSize = 48;
 
-        bool IsValidTypography(const SChar* fontFamily, u32 fontSize)
+        bool IsValidFontSize(u32 fontSize)
         {
-            return (!fontFamily || SStr_Length(fontFamily) < MAX_FONT_FAMILY_NAME) && (fontSize == 0 || (fontSize >= c_minFontSize && fontSize <= c_maxFontSize));
+            return fontSize == 0 || (fontSize >= c_minFontSize && fontSize <= c_maxFontSize);
         }
 
         i32 HexDigit(SChar c)
@@ -110,7 +110,7 @@ namespace UI::Settings
         }
         Json::ObjectSet(arena, &root, S("accent"),
             Json::MakeString(arena, g_settings->CustomAccent ? customAccent : Theme::AccentName(g_settings->Accent)));
-        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, g_settings->FontFamily));
+        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, g_settings->FontFamily.Name()));
         Json::ObjectSet(arena, &root, S("fontSize"), Json::MakeNumber(g_settings->FontSize));
         Json::ObjectSet(arena, &root, S("motion"),
             Json::MakeString(arena, EnumName(c_motionNames, g_settings->Motion, MotionPreference::System)));
@@ -152,9 +152,9 @@ namespace UI::Settings
         {
             const SChar* family = Json::AsString(Json::Get(section, S("fontFamily")));
             const u32 size = Json::AsUInt(Json::Get(section, S("fontSize")));
-            if (IsValidTypography(family, size))
+            if (IsValidFontSize(size))
             {
-                SStr_Copy(g_settings->FontFamily, family);
+                g_settings->FontFamily = Font::FamilyOf(family);
                 g_settings->FontSize = size;
             }
             else
@@ -307,16 +307,15 @@ namespace UI::Settings
 
     bool IsAccentApplied() { return Theme::Internal::IsAccentApplied(); }
 
-    bool SetTypography(const SChar* fontFamily, u32 fontSize)
+    bool SetTypography(Font::Family fontFamily, u32 fontSize)
     {
-        if (!fontFamily) fontFamily = S("");
-        if (!IsValidTypography(fontFamily, fontSize))
+        if (!IsValidFontSize(fontSize))
         {
-            Log::Error(S("UI settings: font family '%s' or size %u is not valid"), fontFamily, fontSize);
+            Log::Error(S("UI settings: font size %u is not valid"), fontSize);
             return false;
         }
-        if (SStr_Compare(g_settings->FontFamily, fontFamily) == 0 && g_settings->FontSize == fontSize) return true;
-        SStr_Copy(g_settings->FontFamily, fontFamily);
+        if (g_settings->FontFamily == fontFamily && g_settings->FontSize == fontSize) return true;
+        g_settings->FontFamily = fontFamily;
         g_settings->FontSize = fontSize;
         ApplyResolvedTheme();
         UI::RequestNextFrame(UI::FrameReason::Window);
@@ -324,7 +323,7 @@ namespace UI::Settings
         return true;
     }
 
-    const SChar* GetFontFamilyOverride() { return g_settings ? g_settings->FontFamily : S(""); }
+    Font::Family GetFontFamilyOverride() { return g_settings ? g_settings->FontFamily : Font::Family{}; }
 
     u32 GetFontSizeOverride() { return g_settings ? g_settings->FontSize : 0; }
 
@@ -357,7 +356,7 @@ namespace UI::Settings
         SetThemeSelection(S("System"));
         g_settings->Accent = Theme::DefaultAccent;
         g_settings->CustomAccent = {};
-        g_settings->FontFamily[0] = u'\0';
+        g_settings->FontFamily = {};
         g_settings->FontSize = 0;
         g_settings->Motion = MotionPreference::System;
         g_settings->UseRoundedCorners = true;
