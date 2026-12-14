@@ -9,31 +9,25 @@ namespace UI::FormField
 {
     namespace
     {
-        enum class Phase : u8 { Control, Message, Complete };
+        enum : u8 { c_phaseControl = 0, c_phaseMessage = 1, c_phaseComplete = 2 };
 
-        struct ActiveField
+        Result::Data& Current(u8 expected, u8 alternate)
         {
-            Element* Root = nullptr;
-            Element* Parent = nullptr;
-            ComponentSize Size = ComponentSize::Medium;
-            Phase Step = Phase::Control;
-
-            Result::Data& Data() const { return Root->DataAs<Result>(); }
-        };
-
-        constexpr u32 c_maxDepth = 16;
-        ActiveField g_stack[c_maxDepth] = {};
-        u32 g_depth = 0;
-
-        ActiveField& Current(Phase expected, Phase alternate)
-        {
-            S_FAIL_IF(!g_depth, S("No active FormField"));
-            ActiveField& field = g_stack[g_depth - 1];
-            S_FAIL_IF((field.Step != expected && field.Step != alternate) || field.Parent != GetCurrentParent(), S("FormField: open the message after the control, once"));
-            return field;
+            Element* root = nullptr;
+            u32 depth = 0;
+            for (Element* el = GetCurrentParent(); el && depth < 3; el = LogicalParentOf(el), ++depth)
+            {
+                if (el->Is<Result>()) { root = el; break; }
+            }
+            S_FAIL_IF(!root, S("No active FormField"));
+            auto& data = root->DataAs<Result>();
+            const u32 expectedDepth = (data.Horizontal ? 1u : 0u) + (data.Step == c_phaseComplete ? 0u : 1u);
+            S_FAIL_IF((data.Step != expected && data.Step != alternate) || depth != expectedDepth,
+                S("FormField: open the message after the control, once"));
+            return data;
         }
 
-        ActiveField& Current(Phase expected) { return Current(expected, expected); }
+        Result::Data& Current(u8 expected) { return Current(expected, expected); }
 
         IconId StatusIconFor(ValidationState status)
         {
@@ -80,8 +74,6 @@ namespace UI::FormField
 
     Element& Begin(const SChar* id, const Options& options)
     {
-        S_FAIL_IF(g_depth >= c_maxDepth, S("UI::FormField::Begin: maximum nesting depth exceeded"));
-
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool horizontal = options._Horizontal != 0;
         const bool hasMessage = !SString_IsEmpty(options._Message);
@@ -97,7 +89,7 @@ namespace UI::FormField
 
         ElementOptions root = MergeElementOptions(options, defaults);
         Element& element = BeginContainer<Result>(id, root);
-        element.DataAs<Result>() = { label, effectiveMessage, options._Status, options._Required != 0, horizontal };
+        element.DataAs<Result>() = { label, effectiveMessage, options._Status, size, c_phaseControl, options._Required != 0, horizontal };
 
         if (!SString_IsEmpty(label))
         {
@@ -116,49 +108,44 @@ namespace UI::FormField
 
         if (horizontal)
             BeginContainer(S("__body"), ElementOptions{}.Column().Width(SizeFill()).FlexGrow(1).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
-        Element& control = BeginContainer(S("__control"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()));
-        g_stack[g_depth++] = { &element, &control, size };
+        BeginContainer(S("__control"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()));
         return element;
     }
 
     Element& BeginMessage()
     {
-        auto& field = Current(Phase::Control);
+        auto& data = Current(c_phaseControl);
         EndContainer();
-        const auto status = field.Data().Status;
-        const Color color = MessageColor(status);
-        const u16 fontSize = MessageFontSize(field.Size);
-        field.Step = Phase::Message;
-        field.Parent = &BeginContainer(S("__message_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit())
+        const Color color = MessageColor(data.Status);
+        const u16 fontSize = MessageFontSize(data.Size);
+        data.Step = c_phaseMessage;
+        Element& row = BeginContainer(S("__message_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit())
             .AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XS)).FontSize(fontSize).FontColor(color));
-        if (status != ValidationState::None)
-            Icon(S("__status_icon"), StatusIconFor(status), IconOptions{}.FontColor(color).FontSize(fontSize));
-        return *field.Parent;
+        if (data.Status != ValidationState::None)
+            Icon(S("__status_icon"), StatusIconFor(data.Status), IconOptions{}.FontColor(color).FontSize(fontSize));
+        return row;
     }
 
     void EndMessage()
     {
-        auto& field = Current(Phase::Message);
+        auto& data = Current(c_phaseMessage);
         EndContainer();
-        field.Parent = GetCurrentParent();
-        field.Step = Phase::Complete;
+        data.Step = c_phaseComplete;
     }
 
     Result End()
     {
-        auto& field = Current(Phase::Control, Phase::Complete);
-        const auto& data = field.Data();
-        if (field.Step == Phase::Control && !SString_IsEmpty(data.Message))
+        auto& data = Current(c_phaseControl, c_phaseComplete);
+        if (data.Step == c_phaseControl && !SString_IsEmpty(data.Message))
         {
             BeginMessage();
-            Text(S("__message"), data.Message, TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(MessageFontSize(field.Size))
+            Text(S("__message"), data.Message, TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(MessageFontSize(data.Size))
                 .FontColor(MessageColor(data.Status)).TextWrap(TextWrap::Wrap));
             EndMessage();
         }
-        else if (field.Step == Phase::Control)
+        else if (data.Step == c_phaseControl)
             EndContainer();
         if (data.Horizontal) EndContainer();
-        --g_depth;
         return MakeResult<Result>(EndContainer());
     }
 }
