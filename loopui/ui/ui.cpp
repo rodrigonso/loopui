@@ -618,6 +618,7 @@ namespace UI
             flags = {
                 .Hoverable = bo.Hoverable.Or(false),
                 .Draggable = bo.Draggable.Or(false),
+                .DragThreshold = bo.DragThreshold,
                 .HideScrollbar = bo.HideScrollbar.Or(false),
                 .MouseClickable = bo.MouseClickable.Or(false),
                 .Droppable = dropKinds != 0,
@@ -1015,64 +1016,72 @@ namespace UI
 
     void DefaultRenderForeground(Element* element)
     {
+        const Color bg = element->Style.BackgroundColor;
+        const Color styleBorder = element->Style.BorderColor;
+        if (bg.A == 0 && styleBorder.A == 0 && !element->Behavior.Hoverable) return;
+
         const BorderRadius cr = element->Style.BorderRadius;
-        const Border bw = element->Layout.Border;
-        const Theme::Internal::ForegroundChrome chrome =
-            Theme::Internal::ResolveForegroundChrome(element->Style.BackgroundColor, element->Style.BorderColor);
-
-        Color borderColor = chrome.Border;
-        if (chrome.InteractiveEdge && borderColor.A > 0 && !element->Behavior.Disabled)
+        if (bg.A != 0 || styleBorder.A != 0)
         {
-            const bool kbActive = !element->Behavior.SuppressKeyboardFocusRing && element->Behavior.KeyboardActivatable
-                                  && element->State.IsKeyboardActive();
-            const bool mayHover = !kbActive && element->Behavior.Hoverable
+            const Border bw = element->Layout.Border;
+            const bool enabled = !element->Behavior.Disabled;
+            const bool kbActive = enabled && !element->Behavior.SuppressKeyboardFocusRing
+                                  && element->Behavior.KeyboardActivatable && element->State.IsKeyboardActive();
+            const bool mayHover = enabled && !kbActive && element->Behavior.Hoverable
                                   && (element->State.HotT > 0.0f || element->State.HotSettling);
-            if (kbActive)
+            const Theme::Internal::ForegroundEdge edge =
+                Theme::Internal::ResolveForegroundEdge(bg, styleBorder, mayHover);
+
+            Color borderColor = edge.Border;
+            if (edge.InteractiveEdge && borderColor.A > 0 && enabled)
             {
-                borderColor = FocusedBorderColor();
+                if (kbActive)
+                {
+                    borderColor = FocusedBorderColor();
+                }
+                else if (mayHover)
+                {
+                    const f32 hotT = element->State.SampleHotT();
+                    if (hotT > 0.0f) borderColor = Color::Lerp(borderColor, edge.HoverBorder, hotT);
+                }
             }
-            else if (mayHover)
+
+            if (edge.TopHighlight.A > 0)
             {
-                const f32 hotT = element->State.SampleHotT();
-                if (hotT > 0.0f) borderColor = Color::Lerp(borderColor, chrome.HoverBorder, hotT);
+                const Rect32 r = element->Geometry.BorderRect;
+                const i32 inset = borderColor.A > 0 ? bw.Top : 0;
+                const Rect32 inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
+                if (inner.Right - inner.Left >= 6 && inner.Bottom - inner.Top >= 6)
+                {
+                    const auto sub = [&](u16 rad) { return rad > (u16)inset ? (u16)(rad - inset) : (u16)0; };
+                    Renderer::DrawBorder(inner, Color{}, edge.TopHighlight, 0, 1, 0, 0,
+                        sub(cr.TopLeft), sub(cr.TopRight), sub(cr.BottomRight), sub(cr.BottomLeft));
+                }
+            }
+
+            if (borderColor.A > 0 && (bw.Left | bw.Top | bw.Right | bw.Bottom))
+            {
+                Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom,
+                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
             }
         }
-
-        if (chrome.TopHighlight.A > 0)
-        {
-            const Rect32 r = element->Geometry.BorderRect;
-            const i32 inset = borderColor.A > 0 ? bw.Top : 0;
-            const Rect32 inner = { r.Left + inset, r.Top + inset, r.Right - inset, r.Bottom - inset };
-            if (inner.Right - inner.Left >= 6 && inner.Bottom - inner.Top >= 6)
-            {
-                const auto sub = [&](u16 rad) { return rad > (u16)inset ? (u16)(rad - inset) : (u16)0; };
-                Renderer::DrawBorder(inner, Color{}, chrome.TopHighlight, 0, 1, 0, 0,
-                    sub(cr.TopLeft), sub(cr.TopRight), sub(cr.BottomRight), sub(cr.BottomLeft));
-            }
-        }
-
-        Renderer::DrawBorder(element->Geometry.BorderRect, Color{}, borderColor, bw.Left, bw.Top, bw.Right, bw.Bottom,
-            cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
 
         if (!element->Behavior.Hoverable) return;
-        if (!element->Behavior.SuppressHoverOverlay)
+        const f32 hotT = !element->Behavior.SuppressHoverOverlay ? element->State.SampleHotT() : 0.0f;
+        const f32 activeT = !element->Behavior.SuppressPressedOverlay ? element->State.SampleActiveT() : 0.0f;
+        if (hotT <= 0.0f && activeT <= 0.0f) return;
+
+        const Theme::Internal::StateOverlays overlays = Theme::Internal::ResolveStateOverlays(bg);
+        if (hotT > 0.0f)
         {
-            const f32 hotT = element->State.SampleHotT();
-            if (hotT > 0.0f)
-            {
-                const f32 hover = hotT * (element->Behavior.Selected ? 0.5f : 1.0f);
-                Renderer::FillRect(element->Geometry.BorderRect, chrome.HoverOverlay.ScaleAlpha(hover),
-                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-            }
+            const f32 hover = hotT * (element->Behavior.Selected ? 0.5f : 1.0f);
+            Renderer::FillRect(element->Geometry.BorderRect, overlays.Hover.ScaleAlpha(hover),
+                cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
         }
-        if (!element->Behavior.SuppressPressedOverlay)
+        if (activeT > 0.0f)
         {
-            const f32 activeT = element->State.SampleActiveT();
-            if (activeT > 0.0f)
-            {
-                Renderer::FillRect(element->Geometry.BorderRect, chrome.PressedOverlay.ScaleAlpha(activeT),
-                    cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
-            }
+            Renderer::FillRect(element->Geometry.BorderRect, overlays.Pressed.ScaleAlpha(activeT),
+                cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
         }
     }
 
@@ -1300,6 +1309,7 @@ namespace UI
 
         result.Behavior.Hoverable = Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
         result.Behavior.Draggable = Behavior.Draggable.Or(defaults.Behavior.Draggable);
+        result.Behavior.DragThreshold = Behavior.Draggable ? Behavior.DragThreshold : defaults.Behavior.DragThreshold;
         result.Behavior.HideScrollbar = Behavior.HideScrollbar.Or(defaults.Behavior.HideScrollbar);
         result.Behavior.MouseClickable = Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
         result.Behavior.DropKinds = Behavior.DropKinds.Or(defaults.Behavior.DropKinds);

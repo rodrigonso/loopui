@@ -1,5 +1,11 @@
 click --in page_nav --text Collections --wait
 
+test "dragging a note moves it without needing a prior click" --reduced-motion --size 1280x1000
+assert --in notes --id __row:1 .index == 0
+drag --in notes --id __row:1 --by 0,36 --wait
+assert --in notes --id __row:1 .index == 1
+assert collections_event.text == "Design review"
+
 test "palette, filterable list, reorderable notes, tree view and sortable table" --reduced-motion --size 1280x1000
 click open_palette --wait
 type "zzz" --wait

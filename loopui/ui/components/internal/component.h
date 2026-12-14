@@ -407,9 +407,9 @@ namespace UI
             const f32 hotT = host->State.SampleHotT();
             const f32 activeT = host->State.SampleActiveT();
             if (hotT <= 0.0f && activeT <= 0.0f) return;
-            const Theme::Internal::ForegroundChrome chrome = Theme::Internal::ResolveForegroundChrome(fill, {});
-            if (hotT > 0.0f) Renderer::FillRect(rect, chrome.HoverOverlay.ScaleAlpha(hotT), radius, radius, radius, radius);
-            if (activeT > 0.0f) Renderer::FillRect(rect, chrome.PressedOverlay.ScaleAlpha(activeT), radius, radius, radius, radius);
+            const Theme::Internal::StateOverlays overlays = Theme::Internal::ResolveStateOverlays(fill);
+            if (hotT > 0.0f) Renderer::FillRect(rect, overlays.Hover.ScaleAlpha(hotT), radius, radius, radius, radius);
+            if (activeT > 0.0f) Renderer::FillRect(rect, overlays.Pressed.ScaleAlpha(activeT), radius, radius, radius, radius);
         }
 
         enum class Status : u8

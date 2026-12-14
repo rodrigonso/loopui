@@ -411,6 +411,7 @@ namespace Host
             environment.Scale = Windowing::GetScaleFactor();
             environment.AppBar = Windowing::GetAppBarMetrics();
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
+            environment.DragThreshold = Input::GetDragThreshold();
             environment.SystemDark = Windowing::IsSystemThemeDark();
             environment.ReducedMotion = Windowing::IsReducedMotion();
             environment.Maximized = Windowing::IsMaximized(host->Window);

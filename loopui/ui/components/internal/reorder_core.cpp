@@ -94,7 +94,7 @@ namespace UI::ReorderCore
         const auto [first, last] = FindSpan(model, sourceKey, lastSourceKey);
         if (first < 0 || last < first || !model.Items[first].Reorderable || !std::isfinite(pointer)) return false;
 
-        state->Phase = Phase::Pressed;
+        state->Phase = Phase::Dragging;
         state->SourceKey = sourceKey;
         state->LastSourceKey = model.Items[last].Key;
         state->SourceCount = last - first + 1;
@@ -104,67 +104,56 @@ namespace UI::ReorderCore
         return true;
     }
 
-    Result Update(State* state, const Model& model, const Input& input)
+    Move Update(State* state, const Model& model, const Input& input)
     {
-        Result result = {};
-        if (!state || !state->Active()) return result;
-        result.Active = true;
-        result.Released = input.Released;
-        result.Dragging = state->Phase == Phase::Dragging;
-
+        if (!state || !state->Active()) return {};
         const Span source = ResolveSource(*state, model);
-        if (!input.Enabled || input.Cancel || !std::isfinite(input.Pointer) || source.First < 0 || !DestinationValid(*state, model))
+        if (!std::isfinite(input.Pointer) || source.First < 0 || !DestinationValid(*state, model))
         {
-            result.Cancelled = true;
             Cancel(state);
-            return result;
+            return {};
         }
         state->SourceIndex = source.First;
 
         const f32 travel = input.Pointer - state->Origin;
         state->Offset = input.MinOffset > input.MaxOffset ? 0.0f : (travel < input.MinOffset ? input.MinOffset : (travel > input.MaxOffset ? input.MaxOffset : travel));
-        if (input.ForceDrag || std::fabs(travel) > input.Threshold) state->Phase = Phase::Dragging;
-        result.Dragging = state->Phase == Phase::Dragging;
 
         state->Drop = {};
         state->DropIndex = -1;
-        if (result.Dragging && input.AllowDrop)
+        if (input.AllowDrop)
         {
-            if (input.OverrideDestination) state->Drop = input.Drop;
-            else
+            const auto [first, last] = source;
+            const f32 start = model.Items[first].Start + state->Offset;
+            const f32 end = model.Items[last].Start + model.Items[last].Extent + state->Offset;
+            for (i64 i = last + 1; i < model.Count; ++i)
             {
-                const auto [first, last] = source;
-                const f32 start = model.Items[first].Start + state->Offset;
-                const f32 end = model.Items[last].Start + model.Items[last].Extent + state->Offset;
-                for (i64 i = last + 1; i < model.Count; ++i)
+                const Item& item = model.Items[i];
+                if (end <= item.Start + item.Extent * 0.5f + input.Hysteresis) break;
+                if (!item.DropTarget) continue;
+                state->Drop = { item.Key, true };
+                state->DropIndex = i;
+            }
+            if (!state->Drop.AnchorKey)
+            {
+                for (i64 i = first - 1; i >= 0; --i)
                 {
                     const Item& item = model.Items[i];
-                    if (end <= item.Start + item.Extent * 0.5f + input.Hysteresis) break;
+                    if (start >= item.Start + item.Extent * 0.5f - input.Hysteresis) break;
                     if (!item.DropTarget) continue;
-                    state->Drop = { item.Key, true };
+                    state->Drop = { item.Key, false };
                     state->DropIndex = i;
-                }
-                if (!state->Drop.AnchorKey)
-                {
-                    for (i64 i = first - 1; i >= 0; --i)
-                    {
-                        const Item& item = model.Items[i];
-                        if (start >= item.Start + item.Extent * 0.5f - input.Hysteresis) break;
-                        if (!item.DropTarget) continue;
-                        state->Drop = { item.Key, false };
-                        state->DropIndex = i;
-                    }
                 }
             }
         }
 
-        if (input.Released)
+        if (!input.Released) return {};
+        if (Insertion(model, source, state->Drop, state->DropIndex) < 0)
         {
-            if (result.Dragging && input.AllowDrop && Insertion(model, source, state->Drop, state->DropIndex) >= 0) result.Reorder = { state->SourceKey, state->LastSourceKey, state->Drop.AnchorKey, state->Drop.After, true };
-            if (result.Reorder.Valid) state->Phase = Phase::Settling;
-            else Cancel(state);
+            Cancel(state);
+            return {};
         }
-        return result;
+        state->Phase = Phase::Settling;
+        return { state->SourceKey, state->LastSourceKey, state->Drop.AnchorKey, state->Drop.After, true };
     }
 
     Arrangement Arrange(const State& state, const Model& model)

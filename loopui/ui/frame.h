@@ -44,6 +44,7 @@ namespace UI
         // The harness drives the app, offscreen: leave the desktop alone (don't open links, read the
         // system clipboard or register hotkeys).
         bool Automated = false;
+        Size32 DragThreshold = { 4, 4 }; // Logical distance from the press, per axis.
     };
 
     enum class WindowCommand : u8

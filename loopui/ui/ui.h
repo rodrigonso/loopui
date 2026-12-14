@@ -120,10 +120,13 @@ namespace UI
     constexpr ArrowNav operator|(ArrowNav a, ArrowNav b) { return (ArrowNav)((u8)a | (u8)b); }
     constexpr ArrowNav operator&(ArrowNav a, ArrowNav b) { return (ArrowNav)((u8)a & (u8)b); }
 
+    enum class DragMode : u8 { None, Immediate, Threshold };
+
     struct ElementBehavior
     {
         u32 Hoverable : 1 = false;
         u32 Draggable : 1 = false;
+        u32 DragThreshold : 1 = false;
         u32 HideScrollbar : 1 = false;
         u32 MouseClickable : 1 = false;
         u32 Droppable : 1 = false;
@@ -271,6 +274,7 @@ namespace UI
     struct Event : ::Input::Event
     {
         Input::ActionHandle Action = {};
+        bool SuppressClick = false; // Only on the release that completed a threshold drag.
         ElementID TargetID = {};
 
         Event* Next = nullptr;
@@ -420,6 +424,7 @@ namespace UI
     {
         Opt<bool> Hoverable = {};
         Opt<bool> Draggable = {};
+        bool DragThreshold = false;
         Opt<bool> HideScrollbar = {};
         Opt<bool> MouseClickable = {};
         Opt<u32> DropKinds = {};
@@ -789,7 +794,13 @@ namespace UI
         // Interaction
         Derived& Hoverable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Hoverable = v; return static_cast<Derived&>(*this); }
         Derived& Clickable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.MouseClickable = v; return static_cast<Derived&>(*this); }
-        Derived& Draggable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.Draggable = v; return static_cast<Derived&>(*this); }
+        Derived& Draggable(DragMode mode) requires ((Caps & OptionCap::Interaction) != 0)
+        {
+            this->Behavior.Draggable = mode != DragMode::None;
+            this->Behavior.DragThreshold = mode == DragMode::Threshold;
+            return static_cast<Derived&>(*this);
+        }
+        Derived& Draggable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { return Draggable(v ? DragMode::Immediate : DragMode::None); }
         Derived& Droppable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.DropKinds = v ? ::Input::DropKind::All : 0u; return static_cast<Derived&>(*this); }
         Derived& Droppable(u32 kinds) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.DropKinds = kinds & ::Input::DropKind::All; return static_cast<Derived&>(*this); }
         Derived& KeyboardFocusable(bool v = true) requires ((Caps & OptionCap::Interaction) != 0) { this->Behavior.KeyboardFocusable = v; return static_cast<Derived&>(*this); }

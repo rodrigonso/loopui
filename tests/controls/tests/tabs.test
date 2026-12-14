@@ -1,5 +1,12 @@
 click --in page_nav --text Tabs --wait
 
+test "minor movement selects; a reorder leaves selection alone" --reduced-motion --size 1280x1000
+drag __tabs_item:2 --by 2,0 --wait
+assert documents.activeKey == 2
+drag __tabs_item:1 --to __tabs_item:4 --wait
+assert tabs_event.text == "Moved 0 -> 3"
+assert documents.activeKey == 2
+
 test "documents reorder, close and open" --reduced-motion
 assert documents.count == 4
 assert documents.activeKey == 1

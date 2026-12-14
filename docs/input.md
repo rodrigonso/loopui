@@ -255,6 +255,44 @@ Two-finger pinch-to-zoom gestures arrive as `UI::EventKind::Magnify` events carr
 (fractional scale change matching macOS `NSEvent.magnification`, e.g. `+0.1` for +10%),
 `GesturePhase`, and logical pointer `Position`.
 
+## Presses and dragging
+
+Use `.Clickable().Draggable()` for direct manipulation (splitters, sliders and canvases). A left
+press starts the drag immediately. `.Draggable(false)` and `.Draggable(UI::DragMode::None)`
+disable it. For an item that opens on click but can also be dragged, opt in to a threshold:
+
+```cpp
+auto& item = UI::MakeElement(S("item"), UI::ElementOptions{}
+    .Width(UI::SizePixels(160)).Height(UI::SizePixels(32))
+    .Clickable().Draggable(UI::DragMode::Threshold));
+const auto result = UI::ResultFromElement(&item);
+const auto drag = UI::GetDragState(item.ID);
+if (result.Activated()) { /* open item */ }
+if (result.DragStarted()) { /* start preview at drag.PressPosition */ }
+if (result.DragEnded()) { /* remove preview; commit only if drag.Released */ }
+```
+
+- Press captures the pointer and gives pressed feedback. Until recognition, `DragStarted()`,
+  `MouseDragging(Left)` and `GetDragState()` don't report a drag for that press.
+- Movement must exceed the distance from the original press on **either** axis. The boundary
+  itself is inside. Windows uses the system drag metrics at 96 DPI; macOS and the offscreen
+  harness use four logical units per axis. Small movements don't accumulate.
+- Crossing the boundary starts the drag once. Returning to the item doesn't restore the click.
+  The original press remains available; movement samples begin at recognition. A complete
+  drag between frames can report both `DragStarted()` and `DragEnded()` in one result.
+- Release inside before recognition is a normal click. Escape or capture loss cancels without
+  clicking. Only a recognized drag reports an end; check `drag.Cancelled` before committing.
+  Keyboard activation is independent. Internal drags don't automatically deliver OS drop payloads.
+
+Reorderable list rows, grid column headers, and tabs with reorder or tear-out enabled use
+threshold recognition. Small movements still select or sort. Crossing the threshold suppresses
+that click even if the item ends up in its original slot. The threshold recognizes the gesture;
+passing a neighboring item's midpoint determines the reorder destination.
+
+For application-owned drags, pass `.Draggable(UI::DragMode::Threshold)` in the options to
+`ListView::BeginRow` or `TreeView::BeginRow`, and read the result from `EndRow`. Leave built-in
+list reordering off to handle row movement yourself.
+
 ## Touch input
 
 Touch contacts (`Input::EventKind::TouchDown`, `TouchMove`, `TouchUp`, `TouchCancel` on Windows

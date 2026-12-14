@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- `.Clickable().Draggable(UI::DragMode::Threshold)` starts an item drag after pointer movement
+  exceeds the drag tolerance, suppressing the release click even after returning to the source.
+  `.Draggable()` still starts immediately for direct manipulation. (#91)
 - Added a Desktop page to Gallery for trying native dialogs, shell actions, clipboard and standard directories.
 - `Desktop` opens native file, folder, save and message dialogs, opens URLs and paths, and reveals
   files in Explorer or Finder. The harness `desktop` command scripts the next response offscreen.
@@ -20,6 +23,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Reorderable list rows, column headers and draggable tabs now use the shared drag threshold.
+  Small movements still click or sort. List rows also honor custom drag options when built-in
+  reordering is off.
 - **Breaking:** matched shortcuts stay `EventKind::Key`; check `UI::Event::Action` instead of
   `EventKind::Action`, use `GetScope(event->Action)` instead of `event->ActionScope`, and use
   `event->IsTextKey()` instead of `event->IsText`. Editing semantics are internal; use the
@@ -41,6 +47,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Column reorders request a repaint, cancelling a drag breaks the multi-click sequence, and
+  tab tear-out releases remain associated with their source when another drag starts in the same frame.
 - Keyboard bursts now preserve repeated filter navigation and clamp number fields after each
   step. Typing and deleting a character in one frame no longer removes an existing tag. Repeated
   spaces use linear frame storage.

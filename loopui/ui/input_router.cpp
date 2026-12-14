@@ -11,6 +11,8 @@ namespace UI
     {
         using Internal::Context;
         using Internal::PointerState;
+        using Internal::PointerDrag;
+        using DragPhase = PointerDrag::Phase;
         using Internal::KeyboardNavState;
         using Internal::DropContext;
         using Internal::InputModality;
@@ -299,6 +301,65 @@ namespace UI
             return nullptr;
         }
 
+        bool EligibleDragSource(const Element* src)
+        {
+            return src && src->Behavior.Draggable && src->Behavior.MouseClickable && !src->Behavior.Disabled
+                   && src->State.LastFrameUsed + 1 >= g_Context->CurrentFrame;
+        }
+
+        void BeginDragPress(PointerState& input, Event& press)
+        {
+            auto& drag = input.Drag;
+            const Element* source = GetElement(press.TargetID);
+            if (drag.Held() || !EligibleDragSource(source)) return;
+            auto* prior = drag.Ended() ? SArena_PushCopy<PointerDrag>(GetArena(), &drag, 1) : drag.Earlier;
+            drag = {};
+            drag.Earlier = prior;
+            drag.PressEvent = &press;
+            drag.SourceID = press.TargetID;
+            input.ActiveID[0] = drag.SourceID;
+            drag.PressPosition = drag.Position = press.Position;
+            drag.Threshold = source->Behavior.DragThreshold;
+            drag.State = drag.Threshold ? DragPhase::Pressed : DragPhase::Dragging;
+            drag.Started = !drag.Threshold;
+        }
+
+        void AdvanceDrag(PointerDrag& drag, Event& evt, DragSample*& tail)
+        {
+            const bool release = evt.Kind == EventKind::PointerUp;
+            if (drag.State == DragPhase::Pressed)
+            {
+                const auto slop = GetEnvironment().DragThreshold;
+                const i64 dx = (i64)evt.Position.X - drag.PressPosition.X;
+                const i64 dy = (i64)evt.Position.Y - drag.PressPosition.Y;
+                if (std::abs(dx) <= slop.Width && std::abs(dy) <= slop.Height)
+                {
+                    if (release) drag = { .Earlier = drag.Earlier }; // Ordinary click.
+                    return;
+                }
+                drag.State = DragPhase::Dragging;
+                drag.Started = true;
+            }
+
+            auto* sample = SArena_Push<DragSample>(GetArena());
+            sample->Position = drag.Position = evt.Position;
+            if (tail) tail->Next = sample;
+            else drag.Samples = sample;
+            tail = sample;
+            if (release)
+            {
+                evt.SuppressClick = drag.Threshold;
+                drag.State = DragPhase::Released;
+            }
+        }
+
+        const PointerDrag* FindDrag(const PointerState& input, ElementID id)
+        {
+            for (const PointerDrag* drag = &input.Drag; drag; drag = drag->Earlier)
+                if ((drag->State == DragPhase::Dragging || drag->Ended()) && (!id.IsValid() || drag->SourceID == id)) return drag;
+            return nullptr;
+        }
+
         void RoutePointerInput()
         {
             auto* ctx = g_Context;
@@ -321,11 +382,23 @@ namespace UI
                 return targets;
             };
 
+            if (input.Drag.Held() && !EligibleDragSource(GetElement(input.Drag.SourceID))) CancelDrag(input.Drag.SourceID);
+            DragSample* tail = nullptr;
             ElementID routedActive[PointerState::MOUSE_BUTTON_COUNT];
             memcpy(routedActive, input.ActiveID, sizeof(routedActive));
 
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
+                if (input.Drag.Held())
+                {
+                    if (evt->Kind == EventKind::InputReset || evt->Action == Input::Builtins::Cancel)
+                    {
+                        CancelDrag(input.Drag.SourceID);
+                        routedActive[0] = {};
+                    }
+                    else if (evt->Kind == EventKind::MouseMove || (evt->Kind == EventKind::PointerUp && evt->PointerButton == ::Input::PointerButton::Left))
+                        AdvanceDrag(input.Drag, *evt, tail);
+                }
                 if (evt->Kind == EventKind::InputReset) { memset(routedActive, 0, sizeof(routedActive)); input.ResetGestures(); continue; }
                 if (evt->Kind == EventKind::Scroll)
                 {
@@ -355,51 +428,16 @@ namespace UI
                 }
                 Element* target = targetsAt(evt->Position).Press;
                 evt->TargetID = target ? target->ID : ElementID{};
-                if (evt->Kind == EventKind::PointerDown) routedActive[btnIdx] = evt->TargetID;
-            }
-        }
-
-        bool EligibleDragSource(const Element* src)
-        {
-            return src && src->Behavior.Draggable && src->Behavior.MouseClickable && !src->Behavior.Disabled
-                   && src->State.LastFrameUsed + 1 >= g_Context->CurrentFrame;
-        }
-
-        void ResolveDragInput()
-        {
-            auto& input = g_Context->Input;
-            auto& drag = input.Drag;
-            if (drag.DragID.IsValid() && !EligibleDragSource(GetElement(drag.SourceID))) CancelDrag(drag.SourceID);
-
-            DragSample* last = nullptr;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (!drag.SourceID.IsValid() && evt->Kind == EventKind::PointerDown && evt->PointerButton == ::Input::PointerButton::Left
-                    && EligibleDragSource(GetElement(evt->TargetID)))
+                if (evt->Kind == EventKind::PointerDown)
                 {
-                    drag.SourceID = drag.DragID = evt->TargetID;
-                    drag.PressPosition = drag.Position = evt->Position;
-                    drag.Started = true;
-                    input.ActiveID[0] = drag.SourceID;
-                }
-                if (!drag.DragID.IsValid()) continue;
-
-                if (evt->Kind == EventKind::MouseMove || (evt->Kind == EventKind::PointerUp && evt->PointerButton == ::Input::PointerButton::Left))
-                {
-                    auto* sample = SArena_Push<DragSample>(GetArena());
-                    sample->Position = drag.Position = evt->Position;
-                    if (last) last->Next = sample;
-                    else drag.Samples = sample;
-                    last = sample;
-                    if (evt->Kind == EventKind::PointerUp) { drag.Released = true; drag.DragID = {}; }
-                }
-                if (evt->Kind == EventKind::InputReset || evt->Action == Input::Builtins::Cancel)
-                {
-                    drag.Cancelled = true;
-                    drag.DragID = {};
+                    routedActive[btnIdx] = evt->TargetID;
+                    if (btnIdx == 0)
+                    {
+                        tail = nullptr;
+                        BeginDragPress(input, *evt);
+                    }
                 }
             }
-            if (drag.Cancelled) CancelDrag(drag.SourceID);
         }
 
         Element* FindDropTarget(Point32 position, u32 offeredKinds, Element** outHit = nullptr)
@@ -798,7 +836,8 @@ namespace UI
                         if (activates)
                         {
                             result.Flags |= (LeftReleased << btnIdx);
-                            if (inBounds)
+                            if (evt->SuppressClick) input.PressIDHistory[btnIdx][0] = {};
+                            else if (inBounds)
                             {
                                 result.Flags |= (LeftClicked << btnIdx);
                                 if (MultiPress(input, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
@@ -1358,9 +1397,7 @@ namespace UI
                 if (input.ActiveID[k].IsValid() && !input.Mouse[k].Down) input.ActiveID[k] = {};
             for (PointerState::MouseEdges& edges : input.Mouse) edges.Pressed = false;
 
-            if (input.Drag.Released || input.Drag.Cancelled) input.Drag = {};
-            input.Drag.Started = false;
-            input.Drag.Samples = nullptr;
+            input.Drag.BeginFrame();
             for (u32 i = 0; i < drop.FrameDropCount; ++i) ::Input::Internal::Drop::Release(drop.FrameDrops[i]);
             drop.FrameDropCount = 0;
             drop.Payload = nullptr;
@@ -1414,7 +1451,6 @@ namespace UI
             ResolveTouchEvents();
             nav.CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
             RoutePointerInput();
-            ResolveDragInput();
             ResolveDropInput();
             nav.CancelledScopeID = {};
             nav.KeyboardInputTargetID = {};
@@ -1436,11 +1472,7 @@ namespace UI
             element->State.IsDropTarget = ctx->Drop.Active && ctx->Drop.TargetID == element->ID
                 && flags.Droppable && !flags.Disabled && (flags.DropKinds & ctx->Drop.Summary.Kinds) != 0;
 
-            if (ctx->Input.Drag.SourceID == element->ID && (!flags.Draggable || !flags.MouseClickable || flags.Disabled))
-            {
-                ctx->Input.Drag.Cancelled = true;
-                CancelDrag(element->ID);
-            }
+            if (ctx->Input.Drag.SourceID == element->ID && !EligibleDragSource(element)) CancelDrag(element->ID);
         }
 
         void FinishBuildInput()
@@ -1525,7 +1557,7 @@ namespace UI
             auto& input = g_Context->Input;
             if (nav.FocusID == id) ClearKeyboardFocus();
             if (FindFocusScope(id) >= 0) PopFocusScope(id);
-            if (input.Drag.DragID == id) CancelDrag(id);
+            if (input.Drag.SourceID == id) CancelDrag(id);
             if (input.HotID == id) input.HotID = {};
             for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
                 if (input.ActiveID[k] == id) input.ActiveID[k] = {};
@@ -1557,11 +1589,10 @@ namespace UI
         result.Box = element;
         if (!element) return result;
 
-        if (input.Drag.SourceID == element->ID)
+        if (const auto* drag = FindDrag(input, element->ID))
         {
-            if (!EligibleDragSource(element)) { input.Drag.Cancelled = true; CancelDrag(element->ID); }
-            if (input.Drag.Started) result.Flags |= DragStarted;
-            if (input.Drag.Released || input.Drag.Cancelled) result.Flags |= DragEnded;
+            if (drag->Started) result.Flags |= DragStarted;
+            if (drag->Ended()) result.Flags |= DragEnded;
         }
         if (element->State.IsDropTarget) result.Flags |= DropHovering;
         if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
@@ -1616,6 +1647,7 @@ namespace UI
             for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
             {
                 if (input.ActiveID[k] != element->ID) continue;
+                if (k == 0 && input.Drag.State == DragPhase::Pressed && input.Drag.SourceID == element->ID) continue;
                 result.Flags |= (LeftDragging << k);
                 if (MultiPress(input, k, element->ID, 2)) result.Flags |= (LeftDoubleDragging << k);
                 if (MultiPress(input, k, element->ID, 3)) result.Flags |= (LeftTripleDragging << k);
@@ -1879,13 +1911,14 @@ namespace UI
         if (!id.IsValid() || !g_Context || g_Context->Input.Drag.SourceID != id) return;
         auto& input = g_Context->Input;
         auto& drag = input.Drag;
-        if (!drag.Released) drag.Cancelled = true;
-        drag.DragID = {};
+        if (!drag.Held()) return;
+        // A cancellation before Build must not let the unprocessed down recapture the pointer.
+        if (Event* down = drag.PressEvent; down && down->Prev != down) ConsumeEvent(down);
+        input.PressIDHistory[0][0] = {};
+        if (drag.State == DragPhase::Pressed) drag = { .Earlier = drag.Earlier };
+        else drag.State = DragPhase::Cancelled;
         if (input.ActiveID[0] == id) input.ActiveID[0] = {};
         if (input.HotID == id) input.HotID = {};
-        for (Event* e = nullptr; NextEvent(&e);)
-            if (e->TargetID == id && e->PointerButton == ::Input::PointerButton::Left && (e->Kind == EventKind::PointerDown || e->Kind == EventKind::PointerUp))
-                ConsumeEvent(e);
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
@@ -1902,13 +1935,24 @@ namespace UI
 
     DragState GetDragState(ElementID id)
     {
-        const auto& d = g_Context->Input.Drag;
-        return !id.IsValid() || d.SourceID == id ? d : DragState{};
+        const auto* drag = FindDrag(g_Context->Input, id);
+        if (!drag) return {};
+        return {
+            .DragID = drag->State == DragPhase::Dragging ? drag->SourceID : ElementID{},
+            .DragStartValue = drag->StartValue,
+            .SourceID = drag->SourceID,
+            .PressPosition = drag->PressPosition,
+            .Position = drag->Position,
+            .Samples = drag->Samples,
+            .Started = drag->Started,
+            .Released = drag->State == DragPhase::Released,
+            .Cancelled = drag->State == DragPhase::Cancelled,
+        };
     }
 
     void SetDragStartValue(ElementID id, f32 value)
     {
-        if (id.IsValid() && g_Context->Input.Drag.SourceID == id) g_Context->Input.Drag.DragStartValue = value;
+        if (id.IsValid() && g_Context->Input.Drag.SourceID == id) g_Context->Input.Drag.StartValue = value;
     }
 
     bool IsKeyboardModality() { return g_Context && g_Context->Input.Modality == InputModality::Keyboard; }

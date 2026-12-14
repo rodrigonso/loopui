@@ -282,6 +282,7 @@ namespace Input
     }
 
     u32 GetDoubleClickTimeMs();
+    Size32 GetDragThreshold();
 
     u16 GetPrimaryModifier();
 

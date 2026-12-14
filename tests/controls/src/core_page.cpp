@@ -47,7 +47,7 @@ namespace Controls
                 if (UI::Button(S("btn_toggled"), Label(S("Pin")), UI::ButtonOptions{}.Toggled(g->Pinned)).Activated()) g->Pinned = !g->Pinned;
                 UI::IconButton(S("btn_icon"), UI::IconId::Search, UI::ButtonOptions{}.Ghost());
                 if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
-                UI::BeginButton(S("custom_button"), UI::ButtonOptions{}.Outline());
+                UI::BeginButton(S("custom_button"), UI::ButtonOptions{}.Outline().Draggable(UI::DragMode::Threshold));
                 {
                     UI::Icon(S("icon"), UI::IconId::Add);
                     UI::Text(S("label"), Label(S("Custom")));

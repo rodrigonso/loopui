@@ -45,10 +45,35 @@ namespace UI::Theme
             return (appearance == Appearance::Dark ? c_darkAccents : c_lightAccents)[(u8)accent];
         }
 
-        f32 LinearChannel(u8 value)
+        constexpr Color c_white(255, 255, 255, 255);
+        constexpr Color c_black(0, 0, 0, 255);
+
+        struct SrgbLinearLut
         {
-            const f32 c = value / 255.0f;
-            return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+            f32 Values[256];
+            SrgbLinearLut()
+            {
+                for (u32 i = 0; i < 256; i++)
+                {
+                    const f32 c = i / 255.0f;
+                    Values[i] = c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+                }
+            }
+        };
+
+        const SrgbLinearLut c_srgbLinearLut;
+
+        S_FORCEINLINE f32 LinearChannel(u8 value) { return c_srgbLinearLut.Values[value]; }
+
+        bool IsRaisedSurface(const Color* p, Color fill)
+        {
+            return fill == p[(u8)ColorToken::SurfaceRaised] || fill == p[(u8)ColorToken::SurfaceControl];
+        }
+
+        bool IsNeutralSurface(const Color* p, Color fill)
+        {
+            return fill == p[(u8)ColorToken::Background] || fill == p[(u8)ColorToken::SurfaceSunken]
+                   || fill == p[(u8)ColorToken::Surface] || fill == p[(u8)ColorToken::SurfaceSubtle];
         }
 
         f32 Luminance(Color c)
@@ -66,8 +91,7 @@ namespace UI::Theme
         AccentColors CustomAccentColors(Appearance appearance, Color color)
         {
             const Color shade = color.Darken(0.125f);
-            const Color white = Color(0xffffff);
-            const Color foreground = ContrastRatio(shade, color) > ContrastRatio(white, color) ? shade : white;
+            const Color foreground = ContrastRatio(shade, color) > ContrastRatio(c_white, color) ? shade : c_white;
             return { color, Color(color.R, color.G, color.B, appearance == Appearance::Dark ? 40 : 30), foreground };
         }
 
@@ -542,54 +566,50 @@ namespace UI::Theme
     Color TextOn(Color fill)
     {
         if (fill.A != 255) return GetColor(ColorToken::Text);
-        const Color black = Color(0, 0, 0, 255);
-        const Color white = Color(255, 255, 255, 255);
-        return ContrastRatio(black, fill) > ContrastRatio(white, fill) ? black : white;
+        return ContrastRatio(c_black, fill) > ContrastRatio(c_white, fill) ? c_black : c_white;
     }
 
-    Internal::ForegroundChrome Internal::ResolveForegroundChrome(Color fill, Color border)
+    Internal::ForegroundEdge Internal::ResolveForegroundEdge(Color fill, Color border, bool needHoverBorder)
     {
         const Color* p = g_theme->Presented;
         const bool hasControlBorder = border == p[(u8)ColorToken::Border];
-        ForegroundChrome chrome = {
+        ForegroundEdge edge = {
             .Border = border,
             .HoverBorder = p[(u8)ColorToken::BorderHover],
             .TopHighlight = {},
-            .HoverOverlay = p[(u8)ColorToken::Hover],
-            .PressedOverlay = p[(u8)ColorToken::Pressed],
             .InteractiveEdge = hasControlBorder || border == p[(u8)ColorToken::BorderSubtle],
         };
 
         const Color themeHighlight = p[(u8)ColorToken::BorderHighlight];
-        if (fill == p[(u8)ColorToken::SurfaceRaised] || fill == p[(u8)ColorToken::SurfaceControl])
+        if (IsRaisedSurface(p, fill))
         {
             if (themeHighlight.A > 0 && (fill.A < 255 || ContrastRatio(themeHighlight, fill) >= 1.03f))
-                chrome.TopHighlight = themeHighlight;
-            return chrome;
+                edge.TopHighlight = themeHighlight;
+            return edge;
         }
 
-        if (fill.A != 255 || fill == p[(u8)ColorToken::Background] || fill == p[(u8)ColorToken::SurfaceSunken]
-            || fill == p[(u8)ColorToken::Surface] || fill == p[(u8)ColorToken::SurfaceSubtle])
-        {
-            return chrome;
-        }
+        if (!hasControlBorder || fill.A != 255 || IsNeutralSurface(p, fill)) return edge;
 
-        const Color white = Color(255, 255, 255, 255);
-        const Color black = Color(0, 0, 0, 255);
         const bool dark = g_theme->Active.Appearance == Appearance::Dark;
+        const Color edgeTint = dark ? c_white : c_black;
 
-        const Color overlayTint = ContrastRatio(white, fill) >= 2.2f ? white : black;
-        chrome.HoverOverlay = OverlayForContrast(fill, overlayTint, 1.12f);
-        chrome.PressedOverlay = OverlayForContrast(fill, overlayTint, 1.24f);
+        edge.Border = OverlayForContrast(fill, edgeTint, dark ? 1.10f : 1.14f);
+        if (needHoverBorder) edge.HoverBorder = OverlayForContrast(fill, edgeTint, dark ? 1.26f : 1.30f);
+        if (themeHighlight.A > 0) edge.TopHighlight = OverlayForContrast(fill, c_white, 1.22f);
+        return edge;
+    }
 
-        if (hasControlBorder)
-        {
-            const Color edgeTint = dark ? white : black;
-            chrome.Border = OverlayForContrast(fill, edgeTint, dark ? 1.10f : 1.14f);
-            chrome.HoverBorder = OverlayForContrast(fill, edgeTint, dark ? 1.26f : 1.30f);
-            if (themeHighlight.A > 0) chrome.TopHighlight = OverlayForContrast(fill, white, 1.22f);
-        }
-        return chrome;
+    Internal::StateOverlays Internal::ResolveStateOverlays(Color fill)
+    {
+        const Color* p = g_theme->Presented;
+        if (fill.A != 255 || IsRaisedSurface(p, fill) || IsNeutralSurface(p, fill))
+            return { p[(u8)ColorToken::Hover], p[(u8)ColorToken::Pressed] };
+
+        const Color overlayTint = ContrastRatio(c_white, fill) >= 2.2f ? c_white : c_black;
+        return {
+            OverlayForContrast(fill, overlayTint, 1.12f),
+            OverlayForContrast(fill, overlayTint, 1.24f),
+        };
     }
 
     AccentSwatch GetAccentSwatch(Accent accent)

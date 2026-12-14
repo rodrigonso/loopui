@@ -128,6 +128,15 @@ namespace
         DO(engine, "click feat_card:3 --wait");
         DO(engine, "assert tabs_stage.geometry.border.width > 100");
         MaybeCapture(engine, shotDir, S("10_tabs.png"));
+        DO(engine, "click ctrl_tabs_reorder --wait");
+        DO(engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
+        DO(engine, "assert tabs_status.text == \"Reordered \\\"Overview\\\" (1 -> 3)\"");
+        DO(engine, "click ctrl_tabs_tearout --wait");
+        DO(engine, "drag __tabs_item:2 --by 0,120 --wait");
+        DO(engine, "assert stage_doc_tabs.count == 3");
+        DO(engine, "assert tabs_status.text == \"Torn out \\\"Activity\\\"\"");
+        DO(engine, "click ctrl_tabs_restore --wait");
+        DO(engine, "assert stage_doc_tabs.count == 4");
 
         DO(engine, "click nav_item:0 --wait");
         DO(engine, "click feat_card:4 --wait");

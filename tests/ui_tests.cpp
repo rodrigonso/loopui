@@ -1330,6 +1330,136 @@ namespace
         Close(app);
     }
 
+    struct DragApp
+    {
+        static inline UI::ElementResult Result = {};
+        static inline UI::DragState Drag = {};
+        static inline bool Disabled = false, Visible = true;
+        static inline bool Threshold = false;
+
+        static void Build()
+        {
+            Result = {};
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            if (Visible)
+            {
+                auto options = UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(80)).Clickable().Disabled(Disabled);
+                if (Threshold) options.KeyboardFocusable().Draggable(UI::DragMode::Threshold);
+                else options.Draggable();
+                Result = UI::ResultFromElement(&UI::MakeElement(S("source"), options));
+            }
+            UI::EndContainer();
+            Drag = UI::GetDragState();
+        }
+    };
+
+    void ImmediateDrag()
+    {
+        Session* app = OpenFor<DragApp>();
+        DO(app->Engine, "wait");
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostPointerMove(queue, 20, 20);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(DragApp::Result.DragStarted() && DragApp::Drag.DragID.IsValid());
+        CHECK(DragApp::Drag.PressPosition.X == 20 && DragApp::Drag.Position.X == 20);
+        EventQueue::PostPointerMove(queue, 40, 20);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(!DragApp::Result.DragStarted() && DragApp::Drag.Position.X == 40);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(DragApp::Result.DragEnded() && DragApp::Drag.Released && DragApp::Result.Activated());
+        Close(app);
+    }
+
+    void ThresholdDrag()
+    {
+        using App = DragApp;
+        constexpr auto left = Input::PointerButton::Left;
+        App::Threshold = true;
+        Session* app = OpenFor<App>();
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto step = [&] { DO(app->Engine, "wait --frames 1"); };
+        auto move = [&](i32 x, i32 y = 20) { EventQueue::PostPointerMove(queue, x, y); };
+        auto down = [&] { move(20); EventQueue::PostPointerButton(queue, left, true, 0); };
+        auto up = [&] { EventQueue::PostPointerButton(queue, left, false, 0); };
+        auto escape = [&] { EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0); };
+        DO(app->Engine, "wait");
+        down(); step();
+        CHECK(UI::GetActiveID(left) == App::Result.Box->ID && App::Result.MousePressed(left));
+        CHECK(!App::Drag.SourceID.IsValid() && !App::Result.DragStarted() && !App::Result.MouseDragging(left));
+        move(24, 16); step(); // Exactly at the edge of the logical tolerance rectangle.
+        CHECK(!App::Result.DragStarted() && !App::Drag.SourceID.IsValid());
+        up(); step();
+        CHECK(App::Result.Activated() && !App::Result.DragEnded());
+        down(); up(); step();
+        CHECK(App::Result.MouseDoubleClicked(left));
+
+        down(); move(18); move(15); step();
+        CHECK(App::Result.DragStarted() && App::Result.MouseDragging(left));
+        CHECK(App::Drag.PressPosition.X == 20 && App::Drag.Position.X == 15);
+        CHECK(App::Drag.Samples && App::Drag.Samples->Position.X == 15 && !App::Drag.Samples->Next);
+        move(20); step();
+        CHECK(!App::Result.DragStarted() && App::Drag.DragID.IsValid());
+        up(); step();
+        CHECK(App::Result.MouseReleased(left) && !App::Result.Activated() && !App::Result.MouseDoubleClicked(left));
+        CHECK(App::Result.DragEnded() && App::Drag.Released && !App::Drag.Cancelled);
+        down(); up(); step();
+        CHECK(App::Result.Activated() && !App::Result.MouseDoubleClicked(left));
+
+        // A complete drag and return can fit between frames. Suppress only its own release.
+        down(); move(20, 25); move(20); up(); step();
+        CHECK(App::Result.DragStarted() && App::Result.DragEnded() && !App::Result.Activated());
+        down(); move(35); up(); down(); up(); step();
+        CHECK(App::Result.DragEnded() && App::Result.Activated());
+        down(); move(35); step();
+        up();
+        EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+        step();
+        CHECK(!App::Result.MouseClicked(left) && App::Result.Activated() && (App::Result.Flags & UI::KeyboardPressed));
+        down(); move(250); up(); step();
+        CHECK(App::Result.DragEnded() && !App::Result.Activated() && App::Drag.Position.X == 250);
+
+        down(); up(); step();
+        down(); escape(); up(); step();
+        CHECK(!App::Result.Activated() && !App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        down(); up(); step();
+        CHECK(App::Result.Activated() && !App::Result.MouseDoubleClicked(left));
+        down(); step();
+        escape(); step();
+        CHECK(!App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        up(); step();
+        CHECK(!App::Result.Activated());
+        down(); move(30); escape(); step();
+        CHECK(App::Result.DragEnded() && App::Drag.Cancelled && !App::Drag.Released);
+        up(); step();
+        CHECK(!App::Result.Activated());
+        down(); move(30); step();
+        EventQueue::PostInputReset(queue); step();
+        CHECK(App::Drag.Cancelled && !UI::GetActiveID(left).IsValid());
+        down(); step();
+        App::Disabled = true; step();
+        CHECK(!App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        App::Disabled = false; up(); step();
+        CHECK(!App::Result.Activated());
+        down(); move(30); step();
+        App::Visible = false; step(); step();
+        CHECK(!UI::GetActiveID(left).IsValid() && !App::Drag.DragID.IsValid());
+        App::Visible = true; up(); step();
+        CHECK(!App::Result.Activated());
+
+        DO(app->Engine, "prefer scale 2");
+        DO(app->Engine, "wait");
+        down(); move(28); step();
+        CHECK(!App::Result.DragStarted());
+        move(30); step();
+        CHECK(App::Result.DragStarted() && App::Drag.PressPosition.X == 10 && App::Drag.Position.X == 15);
+        up(); step();
+        CHECK(!App::Result.Activated());
+        Close(app);
+        App::Threshold = false;
+    }
+
     void PointerLeavesWindow()
     {
         Session* app = Open<0>();
@@ -5985,16 +6115,36 @@ namespace
             Reordered |= bar.TabsReordered;
             Clicked |= bar.ClickedIndex >= 0;
             UI::Tabs::BeginContent(Strip, S("content"));
+            UI::ResultFromElement(&UI::MakeElement(S("second_source"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Clickable().Draggable()));
             UI::Tabs::EndContent(Strip);
             UI::Tabs::End(Strip);
             UI::EndContainer();
         }
     };
 
+    // Send the entire gesture before the next frame, without intermediate builds.
+    void DragBurst(Session* app, const SChar* id, i32 dx, i32 dy, bool returnToOrigin = false)
+    {
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        const i32 x = (i32)(QueryBorderDim(app->Engine, id, S("x")) + QueryBorderDim(app->Engine, id, S("width")) / 2);
+        const i32 y = (i32)(QueryBorderDim(app->Engine, id, S("y")) + QueryBorderDim(app->Engine, id, S("height")) / 2);
+        EventQueue::PostPointerMove(queue, x, y);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        EventQueue::PostPointerMove(queue, x + dx, y + dy);
+        if (returnToOrigin) EventQueue::PostPointerMove(queue, x, y);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        DO(app->Engine, "wait --frames 1");
+    }
+
     void TabReorderUsesCurrentItems()
     {
         using App = TearOutApp<85>;
         Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DragBurst(app, S("__tabs_item:2"), 30, 0, true);
+        CHECK(!App::Clicked && !App::Reordered);
+        DragBurst(app, S("__tabs_item:2"), 2, 0);
+        CHECK(App::Clicked && !App::Reordered);
         App::PinFirst = true;
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
@@ -6027,6 +6177,12 @@ namespace
         Pointer(S("move"), x, y + 200);
         DO(app->Engine, "wait --frames 3");
         CHECK(App::Drag.Active && App::Drag.OutsideBar && App::Drag.StableID == 2);
+        // The release belongs to the tab even if another drag starts before the next build.
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::GetDragState().DragID.IsValid());
         Pointer(S("up"), x, y + 200);
         DO(app->Engine, "wait --frames 2");
         CHECK(App::Drag.EndedOutside && App::Drag.StableID == 2);
@@ -6316,6 +6472,9 @@ namespace
             u64 TableIDs[c_tableRows] = {};
             i64 TableCount = c_tableRows;
             u32 Moves = 0;
+            u32 RowDrags = 0;
+            u32 RowClicks = 0;
+            bool CustomDrag = false;
         };
         static inline State* g = nullptr;
 
@@ -6390,9 +6549,11 @@ namespace
             UI::TreeView::Begin(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
             for (i64 row = UI::TreeView::FirstVisibleRow(tree); row < UI::TreeView::LastVisibleRow(tree); ++row)
             {
-                UI::TreeView::BeginRow(tree);
+                UI::TreeView::BeginRow(tree, UI::ElementOptions{}.Draggable(g->CustomDrag ? UI::DragMode::Threshold : UI::DragMode::None));
                 Label(frame, UI::TreeView::Row(tree, row).NodeID);
-                UI::TreeView::EndRow(tree);
+                const auto result = UI::TreeView::EndRow(tree);
+                if (result.DragStarted()) ++g->RowDrags;
+                if (result.Activated()) ++g->RowClicks;
             }
             UI::TreeView::End(tree);
         }
@@ -6409,15 +6570,19 @@ namespace
                 }
                 UI::ListView::Params listParams = {};
                 listParams.Rows = { g->Rows, c_listRows };
-                listParams.AllowReorder = true;
+                listParams.AllowReorder = !g->CustomDrag;
                 UI::ListView::Begin(S("list"), g->List, listParams, UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)));
                 const i64 count = UI::ListView::BuildRowCount(g->List);
                 for (i64 i = 0; i < count; ++i)
                 {
                     const i64 row = UI::ListView::BuildRowIndex(g->List, i);
-                    UI::ListView::BeginRow(g->List, row);
+                    UI::ElementOptions options = {};
+                    if (g->CustomDrag) options.Draggable(UI::DragMode::Threshold);
+                    UI::ListView::BeginRow(g->List, row, options);
                     Label(frame, g->Rows[row].Key);
-                    UI::ListView::EndRow(g->List);
+                    const auto result = UI::ListView::EndRow(g->List);
+                    if (result.DragStarted()) ++g->RowDrags;
+                    if (result.Activated()) ++g->RowClicks;
                 }
                 const UI::ListView::Result list = UI::ListView::End(g->List);
                 if (list.Reorder.Valid) Apply(list.Reorder);
@@ -6504,6 +6669,29 @@ namespace
         SStr_Format(line, S("pointer up %d,%d"), cx, cy + dy);
         Do(engine, line, __LINE__);
         DO(engine, "wait");
+    }
+
+    void CollectionDragBursts()
+    {
+        using App = CollectionsTestApp<81>;
+        Session* app = App::Open();
+        DO(app->Engine, "wait");
+        DragBurst(app, S("__row:2"), 0, 2);
+        CHECK(UI::ListView::CursorIndex(App::g->List) == 1 && !App::g->Moves);
+        DragBurst(app, S("__row:3"), 0, 40, true);
+        CHECK(UI::ListView::CursorIndex(App::g->List) == 1 && !App::g->Moves);
+        DragBurst(app, S("__row:2"), 0, 40);
+        CHECK(App::g->Moves == 1 && App::IndexOf(2) == 2);
+        App::g->CustomDrag = true;
+        App::g->RowDrags = App::g->RowClicks = 0;
+        DO(app->Engine, "wait");
+        for (const auto* row : { S("__row:2"), S("__row:3002") })
+        {
+            DragBurst(app, row, 2, 0);
+            DragBurst(app, row, 24, 0, true);
+        }
+        CHECK(App::g->Moves == 1 && App::g->RowClicks == 2 && App::g->RowDrags == 2);
+        Close(app);
     }
 
     void Collections()
@@ -10963,7 +11151,7 @@ namespace
         static inline bool HideSecond = true;
         static inline i32 LastReorderFrom = -1;
         static inline i32 LastReorderTo = -1;
-        static inline u32 ReorderCount = 0;
+        static inline u32 ReorderCount = 0, SortCount = 0;
 
         static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
         static void Shutdown()
@@ -10982,6 +11170,7 @@ namespace
             {
                 const u32 id = Order[i];
                 cols[i].Header = names[id];
+                cols[i].Sortable = true;
                 cols[i].ColumnKey = id + 1;
                 cols[i].SizeKind = Collections::ColumnSizeKind::Pixels;
                 cols[i].PixelWidth = 120;
@@ -11020,6 +11209,7 @@ namespace
                 TableView::EndRow(Table);
             }
             const TableView::Result endRes = TableView::End(Table);
+            if (endRes.SortChanged) SortCount++;
             if (endRes.ColumnsReordered && endRes.ReorderFromColumn >= 0 && endRes.ReorderToColumn >= 0)
             {
                 LastReorderFrom = endRes.ReorderFromColumn;
@@ -11052,7 +11242,7 @@ namespace
         Phase3GridTableApp::HideSecond = true;
         Phase3GridTableApp::LastReorderFrom = -1;
         Phase3GridTableApp::LastReorderTo = -1;
-        Phase3GridTableApp::ReorderCount = 0;
+        Phase3GridTableApp::ReorderCount = Phase3GridTableApp::SortCount = 0;
 
         Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
@@ -11075,6 +11265,11 @@ namespace
         DO(engine, "click clear_sel");
         CHECK(UI::TableView::SelectionCount(Phase3GridTableApp::Table) == 0);
 
+        DragBurst(app, S("__col_hdr:2"), 2, 0);
+        CHECK(Phase3GridTableApp::SortCount == 1);
+        DragBurst(app, S("__col_hdr:2"), 20, 0, true);
+        CHECK(Phase3GridTableApp::SortCount == 1 && !Phase3GridTableApp::ReorderCount);
+
         // Dragging unfrozen header 2 onto unfrozen header 3 reorders columns 2 <-> 3.
         DO(engine, "drag __col_hdr:2 --to __col_hdr:3");
         CHECK(Phase3GridTableApp::ReorderCount == 1);
@@ -11087,6 +11282,9 @@ namespace
         DO(engine, "drag __col_hdr:0 --to __col_hdr:2");
         CHECK(Phase3GridTableApp::ReorderCount == 1);
         CHECK(Phase3GridTableApp::Order[0] == 0);
+        DragBurst(app, S("__col_hdr:3"), -120, 0);
+        CHECK((Host::Offscreen::GetLastOutput(app->Host).Reasons & UI::FrameReason::Input) != 0);
+        CHECK(Phase3GridTableApp::ReorderCount == 2 && Phase3GridTableApp::SortCount == 1);
 
         // Unhiding column 1 makes its header appear.
         DO(engine, "click toggle_hide");
@@ -12561,6 +12759,8 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "SpaceBurstStorage", SpaceBurstStorage },
+        { "ImmediateDrag", ImmediateDrag },
+        { "ThresholdDrag", ThresholdDrag },
         { "PointerLeavesWindow", PointerLeavesWindow },
         { "DropsLandOnTheDeepestTarget", DropsLandOnTheDeepestTarget },
         { "DropHoverFollowsTheDrag", DropHoverFollowsTheDrag },
@@ -12656,6 +12856,7 @@ namespace
         { "CollectionTypeAhead", CollectionTypeAhead },
         { "CustomScrollbar", CustomScrollbar },
         { "ScrollbarIgnoresPadding", ScrollbarIgnoresPadding },
+        { "CollectionDragBursts", CollectionDragBursts },
         { "Collections", Collections },
         { "TablePageUpLandsOnFirstVisibleRow", TablePageUpLandsOnFirstVisibleRow },
         { "ReleaseBlockerRegressions", ReleaseBlockerRegressions },
