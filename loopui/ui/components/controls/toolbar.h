@@ -70,5 +70,7 @@ namespace UI::StatusBar
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
+    Element& BeginItem(const SChar* id, const ItemOptions& options = {});
+    ItemResult EndItem();
     ItemResult BuildItem(const SChar* id, SString label, Icons::Icon icon = {}, const ItemOptions& options = {});
 }

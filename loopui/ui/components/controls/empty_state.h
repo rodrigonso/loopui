@@ -42,11 +42,16 @@ namespace UI::EmptyState
             SString Title = {};
             SString Description = {};
             Icons::Icon Icon = {};
+            ComponentSize Size = ComponentSize::Medium;
+            SString ActionLabel = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         u8 ActionActivated : 1 = false;
     };
+
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 
     Result Build(const SChar* id, SString title, SString description, const Options& options = {});
 }

@@ -59,6 +59,8 @@ namespace UI::FormField
             SString Label = {};
             SString Message = {};
             ValidationState Status = ValidationState::None;
+            ComponentSize Size = ComponentSize::Medium;
+            u8 Step = 0;
             bool Required = false;
             bool Horizontal = false;
         };
@@ -66,5 +68,7 @@ namespace UI::FormField
     };
 
     Element& Begin(const SChar* id, const Options& options = {});
+    Element& BeginMessage();
+    void EndMessage();
     Result End();
 }

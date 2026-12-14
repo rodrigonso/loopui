@@ -16,20 +16,23 @@ namespace UI::Alert
                       && (u8)Alert::Kind::Success == (u8)Chrome::Status::Success);
         Chrome::Status StatusOf(Alert::Kind kind) { return (Chrome::Status)kind; }
 
-        void AlertBody(SString title, SString message, const TextOptions& titleOptions, const TextOptions& messageOptions, u16 lineInset, bool tall)
-        {
-            BeginContainer(S("__body"), ElementOptions{}
-                                            .Width(SizeFill())
-                                            .Height(tall ? SizeFill() : SizeFit())
-                                            .Column()
-                                            .Gap(Sp(Theme::Spacing::XXS))
-                                            .Padding(Padding(lineInset, 0, lineInset, 0)));
-            {
-                if (!SString_IsEmpty(title)) Text(S("__title"), title, TextOptions(titleOptions).TextWrap(titleOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
-                if (!SString_IsEmpty(message)) Text(S("__message"), message, TextOptions(messageOptions).TextWrap(messageOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
-            }
-            EndContainer();
-        }
+    }
+
+    Element& BeginBody()
+    {
+        const auto& data = GetCurrentParent()->DataAs<Result>();
+        return BeginContainer(S("__body"), ElementOptions{}
+            .Width(SizeFill()).Height(data.Tall ? SizeFill() : SizeFit()).Column()
+            .Gap(Sp(Theme::Spacing::XXS)).Padding(Padding(data.LineInset, 0, data.LineInset, 0)));
+    }
+
+    void EndBody()
+    {
+        Element* body = GetCurrentParent();
+        Element* alert = VisualParentOf(body);
+        S_FAIL_IF(!alert || !alert->Is<Result>() || !body->IDText || SStr_Compare(body->IDText, S("__body")) != 0,
+            S("Alert::EndBody must close the open __body region"));
+        EndContainer();
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -44,11 +47,10 @@ namespace UI::Alert
         return value;
     }
 
-    Result Build(const SChar* id, SString title, SString message, const Options& options)
+    static Element& BeginAlert(const SChar* id, const Options& options, const TextOptions& first, bool custom)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
-        const bool disabled = options.Behavior.Disabled.Or(false);
         const bool hasAction = !SString_IsEmpty(options._ActionLabel);
         const bool banner = options._Banner;
 
@@ -56,17 +58,10 @@ namespace UI::Alert
         const Color surface = Theme::GetColor(Theme::ColorToken::Surface);
         const Color kindColor = Chrome::StatusColor(status);
         const Color fillColor = Chrome::StatusSubtleColor(status);
-        const TextOptions text = TextOptions{}.Width(SizeFill()).TextWrap(TextWrap::Wrap).FontSize((u16)Theme::FontSize());
-        const TextOptions titleOptions =
-            MergeTextOptions(options._Title, TextOptions(text).Bold().FontColor(Theme::GetColor(Theme::ColorToken::Text)));
-        const TextOptions messageOptions =
-            MergeTextOptions(options._Message, TextOptions(text).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)));
-
-        const TextOptions& first = SString_IsEmpty(title) ? messageOptions : titleOptions;
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(first.Text.ToFontSpec((u16)Theme::FontSize()));
 
         const u16 textPadV = (u16)(metrics.Insets.Top + metrics.Gap);
-        const bool trailing = hasAction || options._Dismissible;
+        const bool trailing = custom || hasAction || options._Dismissible;
         const u16 firstRow = trailing ? (u16)(ComputeControlHeight(size) + 0.5f) : lineHeight;
         const u16 lineInset = firstRow > lineHeight ? (u16)((firstRow - lineHeight) / 2) : (u16)0;
         const u16 padV = textPadV > lineInset + Sp(Theme::Spacing::XS) ? (u16)(textPadV - lineInset) : Sp(Theme::Spacing::XS);
@@ -88,28 +83,55 @@ namespace UI::Alert
         ElementOptions co = MergeElementOptions(options, defaults);
 
         Element& element = BeginContainer<Result>(id, co);
-        element.DataAs<Result>() = { CopyFrameString(title), CopyFrameString(message), options._Kind, banner, (bool)options._Dismissible };
+        element.DataAs<Result>() = { {}, {}, options._Kind, banner, (bool)options._Dismissible, size, lineInset,
+            options.Layout.Height || options.Layout.MinHeight, CopyFrameString(options._ActionLabel) };
 
-        bool action = false;
+        Icon(S("__icon"), Chrome::StatusIcon(StatusOf(options._Kind)),
+            IconOptions{}
+                .FontColor(kindColor)
+                .FontSize((u16)Em(Theme::Type::Large))
+                .Height(SizePixels(lineHeight))
+                .Margin(Margin(lineInset, 0, 0, 0))
+                .FlexShrink(0));
+
+        return element;
+    }
+
+    Element& Begin(const SChar* id, const Options& options)
+    {
+        return BeginAlert(id, options, options._Title, true);
+    }
+
+    Result Build(const SChar* id, SString title, SString message, const Options& options)
+    {
+        const TextOptions text = TextOptions{}.Width(SizeFill()).TextWrap(TextWrap::Wrap).FontSize((u16)Theme::FontSize());
+        const TextOptions titleOptions =
+            MergeTextOptions(options._Title, TextOptions(text).Bold().FontColor(Theme::GetColor(Theme::ColorToken::Text)));
+        const TextOptions messageOptions =
+            MergeTextOptions(options._Message, TextOptions(text).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)));
+
+        const TextOptions& first = SString_IsEmpty(title) ? messageOptions : titleOptions;
+        auto& data = BeginAlert(id, options, first, false).DataAs<Result>();
+        data.Title = CopyFrameString(title);
+        data.Message = CopyFrameString(message);
+        BeginBody();
+        if (!SString_IsEmpty(title)) Text(S("__title"), title, TextOptions(titleOptions).TextWrap(titleOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
+        if (!SString_IsEmpty(message)) Text(S("__message"), message, TextOptions(messageOptions).TextWrap(messageOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
+        EndBody();
+        return End();
+    }
+
+    Result End()
+    {
+        Element& element = *GetCurrentParent();
+        const auto& data = element.DataAs<Result>();
+        const Button::Options buttonOptions = Button::Options{}.Size(data.Size).FlexShrink(0).Disabled(element.Behavior.Disabled);
+        const bool action = !SString_IsEmpty(data.ActionLabel) && Button::Build(S("__action"), data.ActionLabel, buttonOptions).Activated();
         bool dismissed = false;
+        if (data.Dismissible)
         {
-            Icon(S("__icon"), Chrome::StatusIcon(StatusOf(options._Kind)),
-                IconOptions{}
-                    .FontColor(kindColor)
-                    .FontSize((u16)Em(Theme::Type::Large))
-                    .Height(SizePixels(lineHeight))
-                    .Margin(Margin(lineInset, 0, 0, 0))
-                    .FlexShrink(0));
-
-            AlertBody(title, message, titleOptions, messageOptions, lineInset, options.Layout.Height || options.Layout.MinHeight);
-
-            const Button::Options buttonOptions = Button::Options{}.Size(size).FlexShrink(0).Disabled(disabled);
-            if (hasAction) action = Button::Build(S("__action"), options._ActionLabel, buttonOptions).Activated();
-            if (options._Dismissible)
-            {
-                const Button::Options close = Button::Options(buttonOptions).Ghost().FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary));
-                dismissed = Button::BuildIcon(S("__dismiss"), IconId::Close, close).Activated();
-            }
+            const Button::Options close = Button::Options(buttonOptions).Ghost().FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary));
+            dismissed = Button::BuildIcon(S("__dismiss"), IconId::Close, close).Activated();
         }
 
         Result result = MakeResult<Result>(EndContainer());

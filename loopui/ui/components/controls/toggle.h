@@ -61,6 +61,9 @@ namespace UI::Toggle
         u8 Toggled : 1 = false;
     };
 
+    Element& Begin(const SChar* id, bool isOn, const Options& options = {});
+    Result End();
+
     Result Build(const SChar* id, bool isOn, const Options& options = {});
     Result Build(const SChar* id, bool isOn, SString label, const Options& options = {});
 }

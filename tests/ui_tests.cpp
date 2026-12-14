@@ -19,6 +19,9 @@
 #include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/badge.h"
+#include "loopui/ui/components/controls/alert.h"
+#include "loopui/ui/components/controls/link.h"
+#include "loopui/ui/components/controls/empty_state.h"
 #include "loopui/ui/components/controls/breadcrumb.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/card.h"
@@ -1328,6 +1331,104 @@ namespace
         const size_t small = burst(1024);
         const size_t large = burst(2048);
         CHECK(large < 3 * small);
+        Close(app);
+    }
+
+    struct ComposedContentApp
+    {
+        static inline bool Checked, On, Removed, Dismissed, Browse, Selected, Linked, EmptyAction;
+
+        static void Build()
+        {
+            using namespace UI;
+            const SString label = SString_Literal(GetArena(), S("Custom"));
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Gap(4));
+            Checkbox::Begin(S("check"), Checked, Checkbox::Options{}.LabelSide(Checkbox::LabelSide::Left));
+            Icon(S("check_icon"), IconId::Home);
+            Text(S("check_label"), label);
+            if (Checkbox::End().Toggled) Checked = !Checked;
+            Toggle::Begin(S("switch"), On);
+            Text(S("switch_label"), label);
+            if (Toggle::End().Toggled) On = !On;
+
+            Chip::Begin(S("chip"), Chip::Options{}.Selectable(Selected).Removable());
+            Badge::Begin(S("nested"));
+            Text(S("chip_text"), label);
+            Badge::End();
+            const auto chip = Chip::End();
+            Selected = chip.Selected;
+            Removed |= chip.Removed;
+
+            Link::Begin(S("link"));
+            Text(S("link_text"), label);
+            const auto link = Link::End();
+            Linked |= link.Activated();
+            Tooltip::Begin(S("tip"), link, Tooltip::Options{}.Delay(0));
+            if (Tooltip::AcceptsContent()) Text(S("tip_text"), label);
+            Tooltip::End();
+
+            Alert::Begin(S("notice"), Alert::Options{}.Dismissible().Banner());
+            Alert::BeginBody();
+            Text(S("notice_text"), label);
+            Alert::EndBody();
+            Button::Build(S("action"), label);
+            Dismissed |= Alert::End().Dismissed;
+
+            FileDropZone::Begin(S("zone"), FileDropZone::Options{}.BrowseLabel(label).AcceptExtensions(SString_Literal(GetArena(), S("png"))));
+            Text(S("drop_text"), label);
+            const auto zone = FileDropZone::End();
+            Browse |= zone.BrowseClicked;
+            if (zone.Payload) CHECK(zone.FileCount == 1 && zone.RejectedCount == 1);
+
+            const Opt<Color> outside = GetInheritedStyle().Text.FontColor;
+            Button::Begin(S("primary"), Button::Options{}.Primary());
+            CHECK(GetInheritedStyle().Text.FontColor.Set);
+            Text(S("primary_text"), label);
+            Button::End();
+            CHECK(GetInheritedStyle().Text.FontColor.Set == outside.Set);
+
+            StatusBar::Begin(S("status"));
+            StatusBar::BeginItem(S("status_item"));
+            Icon(S("status_icon"), IconId::Home);
+            StatusBar::EndItem();
+            StatusBar::End();
+            EmptyState::Begin(S("empty"), EmptyState::Options{}.ActionLabel(label));
+            Badge::Begin(S("dot"), Badge::Options{}.Dot());
+            CHECK(!Badge::AcceptsContent());
+            Badge::End();
+            EmptyAction |= EmptyState::End().ActionActivated;
+            EndContainer();
+        }
+    };
+
+    void ComposedContent()
+    {
+        using App = ComposedContentApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert tip.open == false");
+        DO(app->Engine, "click check_label --wait");
+        CHECK(App::Checked);
+        DO(app->Engine, "click switch_label --wait");
+        CHECK(App::On);
+        DO(app->Engine, "click chip_text --wait");
+        CHECK(App::Selected);
+        DO(app->Engine, "click __remove --in chip --wait");
+        CHECK(App::Removed);
+        DO(app->Engine, "hover link --wait");
+        DO(app->Engine, "assert link_text.data.style contains underline");
+        DO(app->Engine, "assert tip_text");
+        DO(app->Engine, "click link_text --wait");
+        CHECK(App::Linked);
+        DO(app->Engine, "assert tip.open == false");
+        DO(app->Engine, "click __dismiss --in notice --wait");
+        CHECK(App::Dismissed);
+        DO(app->Engine, "click __browse --in zone --wait");
+        CHECK(App::Browse);
+        DO(app->Engine, "drop zone --files C:/a.png,C:/b.txt --hold");
+        DO(app->Engine, "drop zone");
+        DO(app->Engine, "click __action --in empty --wait");
+        CHECK(App::EmptyAction);
         Close(app);
     }
 
@@ -12858,6 +12959,7 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "SpaceBurstStorage", SpaceBurstStorage },
+        { "ComposedContent", ComposedContent },
         { "ComposedItems", ComposedItems },
         { "ImmediateDrag", ImmediateDrag },
         { "ThresholdDrag", ThresholdDrag },

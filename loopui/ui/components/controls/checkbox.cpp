@@ -53,7 +53,18 @@ namespace UI::Checkbox
             return { 0, data.BoxSize };
         }
 
-        Result CheckboxImpl(const SChar* id, Checkbox::CheckState state, SString* label, const Options& options)
+        void Box(u16 size)
+        {
+            ElementOptions boxOpts = {};
+            boxOpts.Layout.Width = SizePixels(size);
+            boxOpts.Layout.Height = SizePixels(size);
+            boxOpts.Layout.Border = ControlBorder();
+            boxOpts.Style.RenderBackground = RenderCheckboxBox;
+            boxOpts.Style.RenderForeground = [](Element*) {};
+            MakeElement(S("__checkbox_box"), boxOpts);
+        }
+
+        Element& BeginRow(const SChar* id, CheckState state, const Options& options, bool hasLabel, bool custom)
         {
             const bool framed = options._Framed != 0;
             Color checkedColor = options._CheckedColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
@@ -63,7 +74,6 @@ namespace UI::Checkbox
             const u16 fontSize = options._Label.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
             const CheckboxMetrics metrics = GetCheckboxMetrics(size, fontSize);
 
-            const bool hasLabel = label && label->Data && label->Data->Length > 0;
             const bool labelLeft = hasLabel && options._LabelSide == Checkbox::LabelSide::Left;
 
             ElementOptions checkboxDefaults = framed
@@ -104,7 +114,7 @@ namespace UI::Checkbox
 
             const ElementLayout& layout = outerOpts.Layout;
             const Overflow overflow = layout.Overflow.Or(Overflow::Visible);
-            const bool folded = layout.JustifyContent.Or(JustifyContent::Start) == JustifyContent::Start && layout.AlignContent.Or(AlignContent::Stretch) == AlignContent::Stretch &&
+            const bool folded = !custom && layout.JustifyContent.Or(JustifyContent::Start) == JustifyContent::Start && layout.AlignContent.Or(AlignContent::Stretch) == AlignContent::Stretch &&
                                 !layout.Wrap.Or(0) && !layout.Reverse.Or(0) && (overflow == Overflow::Visible || overflow == Overflow::Hidden) && !outerOpts.Style.MeasureContent;
             if (folded)
             {
@@ -123,36 +133,33 @@ namespace UI::Checkbox
             data.BoxSize = metrics.Box;
             data.IconSize = metrics.Glyph;
             data.State = state;
-            data.Label = label ? CopyFrameString(*label) : SString{};
+            data.Label = {};
             data.LabelSide = options._LabelSide;
+            data.TrailingBox = !folded && labelLeft;
 
-            auto buildLabel = [&]()
-            {
-                TextOptions part = options._Label;
-                part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), fontSize);
-                Text(S("__label"), *label, part);
-            };
-            if (labelLeft) buildLabel();
-
-            if (!folded)
-            {
-                ElementOptions boxOpts = {};
-                boxOpts.Layout.Width = SizePixels(metrics.Box);
-                boxOpts.Layout.Height = SizePixels(metrics.Box);
-                boxOpts.Layout.Border = ControlBorder();
-                boxOpts.Style.RenderBackground = RenderCheckboxBox;
-                boxOpts.Style.RenderForeground = [](Element*) {};
-                MakeElement(S("__checkbox_box"), boxOpts);
-            }
-
-            if (hasLabel && !labelLeft) buildLabel();
-
-            ElementResult baseResult = EndContainer();
-
-            Result result = MakeResult<Result>(baseResult);
-            result.Toggled = baseResult.Activated();
-            return result;
+            if (!folded && !labelLeft) Box(metrics.Box);
+            return outer;
         }
+    }
+
+    Element& Begin(const SChar* id, CheckState state, const Options& options)
+    {
+        return BeginRow(id, state, options, true, true);
+    }
+
+    Element& Begin(const SChar* id, bool isChecked, const Options& options)
+    {
+        return Begin(id, isChecked ? CheckState::Checked : CheckState::Unchecked, options);
+    }
+
+    Result End()
+    {
+        Element* row = GetCurrentParent();
+        const auto& data = row->DataAs<Result>();
+        if (data.TrailingBox) Box(data.BoxSize);
+        Result result = MakeResult<Result>(EndContainer());
+        result.Toggled = result.Activated();
+        return result;
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -173,21 +180,31 @@ namespace UI::Checkbox
 
     Result Build(const SChar* id, bool isChecked, const Options& options)
     {
-        return CheckboxImpl(id, isChecked ? Checkbox::CheckState::Checked : Checkbox::CheckState::Unchecked, nullptr, options);
+        return Build(id, isChecked ? Checkbox::CheckState::Checked : Checkbox::CheckState::Unchecked, SString{}, options);
     }
 
     Result Build(const SChar* id, bool isChecked, SString label, const Options& options)
     {
-        return CheckboxImpl(id, isChecked ? Checkbox::CheckState::Checked : Checkbox::CheckState::Unchecked, &label, options);
+        return Build(id, isChecked ? Checkbox::CheckState::Checked : Checkbox::CheckState::Unchecked, label, options);
     }
 
     Result Build(const SChar* id, Checkbox::CheckState state, const Options& options)
     {
-        return CheckboxImpl(id, state, nullptr, options);
+        return Build(id, state, SString{}, options);
     }
 
     Result Build(const SChar* id, Checkbox::CheckState state, SString label, const Options& options)
     {
-        return CheckboxImpl(id, state, &label, options);
+        const bool hasLabel = !SString_IsEmpty(label);
+        Element& outer = BeginRow(id, state, options, hasLabel, false);
+        if (hasLabel)
+        {
+            outer.DataAs<Result>().Label = CopyFrameString(label);
+            TextOptions part = options._Label;
+            const u16 fontSize = part.Text.FontSize.Or(options.Text.FontSize).Or((u16)Theme::FontSize());
+            part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), fontSize);
+            Text(S("__label"), label, part);
+        }
+        return End();
     }
 }

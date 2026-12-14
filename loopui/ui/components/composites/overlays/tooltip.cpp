@@ -79,7 +79,7 @@ namespace UI::Tooltip
         }
     }
 
-    Result Build(const SChar* id, const ElementResult& anchor, SString text, const Options& options)
+    static Element& BeginTooltip(const SChar* id, const ElementResult& anchor, SString text, const Options& options, bool custom)
     {
         Element& sink = MakeElement<Result>(id,
             ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden));
@@ -87,7 +87,7 @@ namespace UI::Tooltip
         data.Text = CopyFrameString(text);
 
         const Element* anchorBox = anchor.Box;
-        const bool engaged = !SString_IsEmpty(text) && IsEngaged(anchor);
+        const bool engaged = (custom || !SString_IsEmpty(text)) && IsEngaged(anchor);
 
         if (!engaged)
         {
@@ -118,6 +118,7 @@ namespace UI::Tooltip
         if (!anchorBox) data.Phase = c_phaseHidden;
         if (!visible && data.Phase == c_phaseMeasuring) data.Phase = c_phaseHidden;
 
+        BeginParent(&sink);
         if (data.Phase != c_phaseHidden)
         {
             const Element* measured = GetElement(data.BubbleID);
@@ -126,17 +127,10 @@ namespace UI::Tooltip
             const ElementOptions bubbleOptions =
                 ResolveBubbleOptions(options, PlaceBubble(Overlay::ScreenRect(anchorBox), size, options._Placement, &placement));
 
-            BeginParent(&sink);
             Layer layer = GetCurrentFloatingLayer();
             BeginFloatingLayer(layer == Layer::Normal ? Layer::Popup : layer);
 
             Element& bubble = BeginContainer(KeyedID(S("__tooltip"), sink.ID.Value), bubbleOptions);
-            Text(S("__text"), text,
-                TextOptions::Of(bubbleOptions)
-                    .FontSize(bubbleOptions.Text.FontSize.Or(Em(Theme::Type::Small)))
-                    .FontColor(bubbleOptions.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
-                    .TextWrap(TextWrap::Wrap));
-            EndContainer();
             data.BubbleID = bubble.ID;
 
             if (data.Phase == c_phaseMeasuring)
@@ -159,16 +153,51 @@ namespace UI::Tooltip
                     data.Phase = c_phaseHidden;
                 }
             }
-
-            EndFloatingLayer();
-            EndParent();
         }
 
         data.Open = visible && data.Phase == c_phaseShown && !data.FreshOpen;
         if (data.Phase == c_phaseHidden) data.Placement = options._Placement;
 
-        Result result = MakeResult<Result>(ResultFromElement(&sink));
+        return sink;
+    }
+
+    void Begin(const SChar* id, const ElementResult& anchor, const Options& options)
+    {
+        BeginTooltip(id, anchor, {}, options, true);
+    }
+
+    bool AcceptsContent()
+    {
+        Element* current = GetCurrentParent();
+        if (current->Is<Result>()) return false;
+        Element* sink = LogicalParentOf(current);
+        S_FAIL_IF(!sink || sink->DataAs<Result>().BubbleID != current->ID);
+        return true;
+    }
+
+    Result End()
+    {
+        if (AcceptsContent())
+        {
+            EndContainer();
+            EndFloatingLayer();
+        }
+        Element* sink = GetCurrentParent();
+        const auto& data = sink->DataAs<Result>();
+        EndParent();
+        Result result = MakeResult<Result>(ResultFromElement(sink));
         result.Open = data.Open;
         return result;
+    }
+
+    Result Build(const SChar* id, const ElementResult& anchor, SString text, const Options& options)
+    {
+        BeginTooltip(id, anchor, text, options, false);
+        if (AcceptsContent())
+        {
+            const auto& style = GetInheritedStyle().Text;
+            Text(S("__text"), text, TextOptions::Of(options).FontSize(*style.FontSize).FontColor(*style.FontColor).TextWrap(TextWrap::Wrap));
+        }
+        return End();
     }
 }

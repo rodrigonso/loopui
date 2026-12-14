@@ -92,56 +92,6 @@ namespace UI::Button
             Internal::DrawLabel(&label, { x, y, x + w, y + h });
             label.Truncated = w > cw;
         }
-        Element& BeginButtonWithPaint(const SChar* id, const Options& options, const ElementType& type, const Chrome::Paint& paint)
-        {
-            ComponentSize size = EffectiveComponentSize(options._Size);
-            ComponentMetrics metrics = GetComponentMetrics(size);
-
-            ElementOptions defaults = ElementOptions{}
-                                          .Width(SizeFit())
-                                          .Height(SizeFit())
-                                          .Padding(metrics.Insets)
-                                          .Gap(metrics.Gap)
-                                          .Border(ControlBorder())
-                                          .BackgroundColor(paint.Fill)
-                                          .BorderColor(paint.Outline)
-                                          .Row()
-                                          .JustifyContent(JustifyContent::Center)
-                                          .AlignItems(AlignItems::Center)
-                                          .BorderRadius(BorderRadius(ControlCornerRadius(size)))
-                                          .KeyboardFocusable();
-
-            if (options._Variant == Button::Variant::Secondary || options._Variant == Button::Variant::Primary || options._Variant == Button::Variant::Danger)
-            {
-                defaults.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
-            }
-
-            if (!options._Square && !options.Layout.Height.Set)
-            {
-                defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
-            }
-
-            ElementOptions co = MergeElementOptions(options, defaults);
-
-            co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
-            co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
-            if (options._Loading) co.Behavior.Disabled = true;
-            if (options._Toggled) co.Behavior.Selected = co.Behavior.Selected.Or(true);
-            co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
-
-            Element& element = BeginContainer(id, co, type);
-            if (element.Is<Result>())
-            {
-                Result::Data& data = element.DataAs<Result>();
-                data.Label = {};
-                data.Icon = {};
-                data.Variant = options._Variant;
-                data.Loading = options._Loading;
-                data.Toggled = options._Toggled;
-            }
-            if (element.Is<IconResult>()) element.DataAs<IconResult>() = { .Variant = options._Variant, .Loading = options._Loading, .Toggled = options._Toggled };
-            return element;
-        }
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -159,12 +109,63 @@ namespace UI::Button
 
     Element& Begin(const SChar* id, const Options& options, const ElementType& type)
     {
-        Element& element = BeginButtonWithPaint(id, options, type, ResolvePaint(options));
-        if (element.Is<Result>()) element.DataAs<Result>().LabelText = {};
+        const Chrome::Paint paint = ResolvePaint(options);
+        ComponentSize size = EffectiveComponentSize(options._Size);
+        ComponentMetrics metrics = GetComponentMetrics(size);
+
+        ElementOptions defaults = ElementOptions{}
+                                      .Width(SizeFit())
+                                      .Height(SizeFit())
+                                      .Padding(metrics.Insets)
+                                      .Gap(metrics.Gap)
+                                      .Border(ControlBorder())
+                                      .BackgroundColor(paint.Fill)
+                                      .BorderColor(paint.Outline)
+                                      .Row()
+                                      .JustifyContent(JustifyContent::Center)
+                                      .AlignItems(AlignItems::Center)
+                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)))
+                                      .KeyboardFocusable();
+
+        if (options._Variant == Button::Variant::Secondary || options._Variant == Button::Variant::Primary || options._Variant == Button::Variant::Danger)
+        {
+            defaults.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
+        }
+
+        if (!options._Square && !options.Layout.Height.Set)
+        {
+            defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
+        }
+
+        ElementOptions co = MergeElementOptions(options, defaults);
+
+        co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
+        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
+        if (options._Loading) co.Behavior.Disabled = true;
+        if (options._Toggled) co.Behavior.Selected = co.Behavior.Selected.Or(true);
+        co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
+
+        co.Text.FontColor = co.Text.FontColor.Or(paint.Content);
+        Element& element = BeginContainer(id, co, type);
+        if (element.Is<Result>())
+        {
+            Result::Data& data = element.DataAs<Result>();
+            data.Label = {};
+            data.Icon = {};
+            data.Variant = options._Variant;
+            data.Loading = options._Loading;
+            data.Toggled = options._Toggled;
+        }
+        if (element.Is<IconResult>()) element.DataAs<IconResult>() = { .Variant = options._Variant, .Loading = options._Loading, .Toggled = options._Toggled };
         return element;
     }
 
-    ElementResult End() { return EndContainer(); }
+    ElementResult End()
+    {
+        if (Element* current = GetCurrentParent(); current && current->Is<Result>() && current->Measure != MeasureLabelButton)
+            current->DataAs<Result>().LabelText = {};
+        return EndContainer();
+    }
 
     Result Build(const SChar* id, SString label)
     {
@@ -176,13 +177,11 @@ namespace UI::Button
     {
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         const Opt<::Input::KeyChord> shortcut = ResolveShortcut(options);
-        const Chrome::Paint paint = ResolvePaint(options);
-
-        Element& button = BeginButtonWithPaint(id, options, ElementTypeOf<Result>, paint);
+        Element& button = Begin(id, options);
         Result::Data& data = button.DataAs<Result>();
         data.Label = CopyFrameString(label);
 
-        const Color partColor = options.Text.FontColor.Or(paint.Content);
+        const Color partColor = *GetInheritedStyle().Text.FontColor;
         const ElementText labelText = ResolveLabelText(options.Text, options._Label, partColor, fontSize);
 
         const LayoutSpec& layout = button.Layout;
@@ -198,7 +197,6 @@ namespace UI::Button
         }
         else
         {
-            data.LabelText = {};
             if (options._Loading)
             {
                 Spinner(S("__spinner"), SpinnerOptions{}.Diameter(fontSize).Color(partColor));
@@ -266,7 +264,7 @@ namespace UI::Button
         Element& button = Begin<IconResult>(id, ico);
         button.DataAs<IconResult>().Icon = icon;
         {
-            Color iconColor = options.Text.FontColor.Or(ResolvePaint(options).Content);
+            Color iconColor = *GetInheritedStyle().Text.FontColor;
             if (options._Loading)
             {
                 Spinner(S("__spinner"), SpinnerOptions{}.Diameter(fontSize).Color(iconColor));

@@ -58,5 +58,9 @@ namespace UI::Tooltip
         u8 Open : 1 = false;
     };
 
+    void Begin(const SChar* id, const ElementResult& anchor, const Options& options = {});
+    bool AcceptsContent();
+    Result End();
+
     Result Build(const SChar* id, const ElementResult& anchor, SString text, const Options& options = {});
 }

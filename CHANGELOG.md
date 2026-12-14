@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Custom content](docs/ui.md#custom-content) scopes for Checkbox, Toggle, Chip, Badge, Link,
+  StatusBar items, Alert, Banner, EmptyState, FileDropZone, Tooltip and the FormField message.
+  The controls keep their native behaviour; the convenience calls use the same scopes.
 - [Custom item content](docs/ui.md#custom-item-content) in Tabs, SegmentedButton, Breadcrumb,
   Stepper and RadioGroup. Tabs can now show application-tinted icons without losing native
   close buttons, reorder or tear-out. (#95)
@@ -26,6 +29,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** `Badge::BuildHotKey` now returns `Badge::Result` (harness type `"badge"`)
+  instead of the removed `Badge::HotKeyResult` (`"hotKeyBadge"`).
 - **Breaking:** replace an empty `Tabs::BeginBar` / `EndBar` pair with `Tabs::BuildBar`.
   A scoped bar now expects one `BuildItem` or `BeginItem` / `EndItem` per tab.
   `Tabs::TabResult` is now `Tabs::ItemResult`.

@@ -59,11 +59,10 @@ namespace UI::Chip
         return (u16)(lineHeight + 2 * RowVerticalPadding(resolved) + c_controlBorderFrame);
     }
 
-    Result Build(const SChar* id, SString label, const Options& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
-        const bool disabled = options.Behavior.Disabled.Or(false);
         const bool selectable = options._Selectable || (bool)options.Behavior.Selected;
         const bool selected = selectable && options.Behavior.Selected.Or(false);
         const Chrome::Paint paint = ChipPaint(selected);
@@ -93,29 +92,37 @@ namespace UI::Chip
         co.Behavior.Selected = selected;
         co.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
 
+        co.Text.FontSize = fontSize;
+        co.Text.FontColor = content;
         Element& element = BeginContainer<Result>(id, co);
-        element.DataAs<Result>() = { CopyFrameString(label), options._Icon, selectable, selected, (bool)options._Removable };
+        element.DataAs<Result>() = { size, {}, {}, selectable, selected, (bool)options._Removable };
+        return element;
+    }
 
-        bool removeClicked = false;
-        {
-            if (options._Icon) Icon(S("__icon"), options._Icon, IconOptions{}.FontColor(content).FontSize(fontSize).FlexShrink(0));
+    Result Build(const SChar* id, SString label, const Options& options)
+    {
+        auto& data = Begin(id, options).DataAs<Result>();
+        data.Label = CopyFrameString(label);
+        data.Icon = options._Icon;
+        const auto& text = GetInheritedStyle().Text;
+        if (data.Icon) Icon(S("__icon"), data.Icon, IconOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor).FlexShrink(0));
+        Text(S("__label"), label, TextOptions::Of(options).FontSize(*text.FontSize).FontColor(*text.FontColor).FlexShrink(1).MinWidth(SizePixels(0))
+            .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
+        return End();
+    }
 
-            Text(S("__label"), label,
-                TextOptions::Of(options)
-                    .FontColor(content)
-                    .FontSize(fontSize)
-                    .FlexShrink(1)
-                    .MinWidth(SizePixels(0))
-                    .TextOverflow(options.Text.Overflow.Or(Renderer::TextOverflow::Ellipsis)));
-
-            if (options._Removable) removeClicked = RemoveButton(size, fontSize, options.Text.FontFamily, content, disabled);
-        }
-
+    Result End()
+    {
+        Element& element = *GetCurrentParent();
+        const auto& data = element.DataAs<Result>();
+        const bool disabled = element.Behavior.Disabled;
+        const auto& text = GetInheritedStyle().Text;
+        const bool removeClicked = data.Removable && RemoveButton(data.Size, *text.FontSize, text.FontFamily, *text.FontColor, disabled);
         Result result = MakeResult<Result>(EndContainer());
-        const bool removeKey = options._Removable && !disabled && result.Keyboard.HasDelete();
+        const bool removeKey = data.Removable && !disabled && result.Keyboard.HasDelete();
         result.Removed = removeClicked || removeKey;
-        result.Toggled = selectable && result.Activated();
-        result.Selected = result.Toggled ? !selected : selected;
+        result.Toggled = data.Selectable && result.Activated();
+        result.Selected = result.Toggled ? !data.Selected : data.Selected;
         return result;
     }
 }

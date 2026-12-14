@@ -86,16 +86,15 @@ namespace UI::Badge
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct HotKeyResult : Result
-    {
-        static constexpr const SChar* TypeName = LOOPUI_S("hotKeyBadge");
-    };
+    Element& Begin(const SChar* id, const Options& options = {});
+    bool AcceptsContent();
+    Result End();
 
     Result Build(const SChar* id, SString label, const Options& options = {});
 
     Result BuildCount(const SChar* id, u32 count, u32 maxCount = 99, const Options& options = {});
 
-    HotKeyResult BuildHotKey(const SChar* id, ::Input::KeyChord hotkey, const Options& options = {});
+    Result BuildHotKey(const SChar* id, ::Input::KeyChord hotkey, const Options& options = {});
 
-    HotKeyResult BuildHotKey(const SChar* id, u16 modifiers, const SChar* keyLabel, const Options& options = {});
+    Result BuildHotKey(const SChar* id, u16 modifiers, const SChar* keyLabel, const Options& options = {});
 }

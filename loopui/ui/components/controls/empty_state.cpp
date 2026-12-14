@@ -43,12 +43,10 @@ namespace UI::EmptyState
         return value;
     }
 
-    Result Build(const SChar* id, SString title, SString description, const Options& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
-        const bool disabled = options.Behavior.Disabled.Or(false);
-        const u16 fontSize = (u16)Theme::FontSize();
 
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
@@ -62,37 +60,57 @@ namespace UI::EmptyState
         ElementOptions co = MergeElementOptions(options, defaults);
 
         Element& element = BeginContainer<Result>(id, co);
-        element.DataAs<Result>() = { CopyFrameString(title), CopyFrameString(description), options._Icon };
+        element.DataAs<Result>() = { {}, {}, options._Icon, size, CopyFrameString(options._ActionLabel) };
+        return element;
+    }
 
-        bool action = false;
-        {
-            if (options._Icon) Illustration(options._Icon, size, metrics.Gap);
+    Result Build(const SChar* id, SString title, SString description, const Options& options)
+    {
+        Element& element = Begin(id, options);
+        auto& data = element.DataAs<Result>();
+        data.Title = CopyFrameString(title);
+        data.Description = CopyFrameString(description);
 
-            const TextOptions textOptions = TextOptions{}
-                                                   .Width(SizeFill())
-                                                   .MaxWidth(SizePixels(Sp(c_measureDesign)))
-                                                   .TextWrap(TextWrap::Wrap)
-                                                   .TextAlign(Renderer::TextAlign::Center);
+        const ComponentSize size = data.Size;
+        const ComponentMetrics metrics = GetComponentMetrics(size);
+        const u16 fontSize = (u16)Theme::FontSize();
+        if (options._Icon) Illustration(options._Icon, size, metrics.Gap);
 
-            if (!SString_IsEmpty(title))
-                Text(S("__title"), title,
-                    MergeTextOptions(options._Title,
-                        TextOptions(textOptions)
-                            .FontSize((u16)((f32)fontSize * Theme::Type::Large + 0.5f))
-                            .Bold()
-                            .FontColor(Theme::GetColor(Theme::ColorToken::Text))));
+        const TextOptions textOptions = TextOptions{}
+                                               .Width(SizeFill())
+                                               .MaxWidth(SizePixels(Sp(c_measureDesign)))
+                                               .TextWrap(TextWrap::Wrap)
+                                               .TextAlign(Renderer::TextAlign::Center);
 
-            if (!SString_IsEmpty(description))
-                Text(S("__description"), description,
-                    MergeTextOptions(options._Description,
-                        TextOptions(textOptions).FontSize(fontSize).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))));
+        if (!SString_IsEmpty(title))
+            Text(S("__title"), title,
+                MergeTextOptions(options._Title,
+                    TextOptions(textOptions)
+                        .FontSize((u16)((f32)fontSize * Theme::Type::Large + 0.5f))
+                        .Bold()
+                        .FontColor(Theme::GetColor(Theme::ColorToken::Text))));
 
-            if (!SString_IsEmpty(options._ActionLabel))
-                action = Button::Build(S("__action"), options._ActionLabel,
-                    Button::Options{}.Primary().Size(size).Margin(Margin(metrics.Gap, 0, 0, 0)).Disabled(disabled))
-                             .Activated();
-        }
+        if (!SString_IsEmpty(description))
+            Text(S("__description"), description,
+                MergeTextOptions(options._Description,
+                    TextOptions(textOptions).FontSize(fontSize).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))));
 
+        return End();
+    }
+
+    Result End()
+    {
+        Element& element = *GetCurrentParent();
+        S_FAIL_IF(!element.Is<Result>(), S("EmptyState: End without Begin"));
+        const auto& data = element.DataAs<Result>();
+        const bool action = !SString_IsEmpty(data.ActionLabel)
+                            && Button::Build(S("__action"), data.ActionLabel,
+                                   Button::Options{}
+                                       .Primary()
+                                       .Size(data.Size)
+                                       .Margin(Margin(GetComponentMetrics(data.Size).Gap, 0, 0, 0))
+                                       .Disabled(element.Behavior.Disabled))
+                                   .Activated();
         Result result = MakeResult<Result>(EndContainer());
         result.ActionActivated = action;
         return result;
