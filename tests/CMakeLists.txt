@@ -1,5 +1,5 @@
 loopui_add_test(LoopUIUnitTests SOURCES unit_tests.cpp core_tests.cpp runtime_tests.cpp headless_tests.cpp http_tests.cpp)
-loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp options_tests.cpp)
+loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp options_tests.cpp "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp")
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 if(TARGET LoopUIGallery)
     loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp)

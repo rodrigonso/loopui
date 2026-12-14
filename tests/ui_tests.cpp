@@ -2,6 +2,7 @@
 #include "loopui/platform/clipboard/clipboard.h"
 #include "loopui/core/types/arena_internal.h"
 #include "harness/automation/automation.h"
+#include "harness/cli/view/preview.h"
 #include "harness/diagnostics.h"
 #include "harness/live_frame.h"
 #include "loopui/platform/input/drop_internal.h"
@@ -10611,6 +10612,76 @@ namespace
         Close(app);
     }
 
+    void LiveFramePreview()
+    {
+        static constexpr Size32 size = { 101, 67 };
+        static constexpr f32 centerX = 120.25f, centerY = 89.5f;
+        static u32 pixels[size.Height][size.Width];
+        static Image::Handle bitmap;
+        static f32 zoom;
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = [](SArena*, SArena*, const SChar*)
+        {
+            zoom = 1.0f;
+            for (u32 y = 0; y < size.Height; ++y)
+                for (u32 x = 0; x < size.Width; ++x)
+                    pixels[y][x] = ((x + y) % 2 ? 0xffff0000u : 0xff000000u) | (y << 8) | x;
+            bitmap = Image::LoadFromPixels(size.Width, size.Height, sizeof(pixels[0]), pixels,
+                Image::PixelFormat::BGRA8Premultiplied, { .GenerateMipmaps = false }).Image;
+            CHECK(Image::IsValid(bitmap));
+        };
+        config.Build = []
+        {
+            using Harness::Cli::ViewApp::Preview;
+            const Preview preview(size, zoom ? zoom : Preview::FitZoom(size, { 160, 120 }));
+            UI::BeginContainer(S("canvas"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            preview.Build(bitmap, Color(0x808080), { 0, 0 }, centerX, centerY);
+            UI::EndContainer();
+        };
+        config.Shutdown = [] { Image::Release(&bitmap); };
+        Session* app = OpenApp(config, { 240, 180 });
+        UI::Settings::SetRoundedCornersEnabled(false);
+        auto checkPixels = [&](f32 dpi, u32 multiple = 1)
+        {
+            DO(app->Engine, "wait --frames 1");
+            const i32 w = (i32)(size.Width * multiple), h = (i32)(size.Height * multiple);
+            const i32 x = (i32)roundf(centerX * dpi - (f32)w * 0.5f);
+            const i32 y = (i32)roundf(centerY * dpi - (f32)h * 0.5f);
+            const SArenaTemp arena = SArena_BeginScratch();
+            const auto frame = Host::Offscreen::ReadFrame(app->Host, { x, y, x + w, y + h }, arena.Arena);
+            if (CHECK(frame.Pixels && frame.Width == (u32)w && frame.Height == (u32)h))
+            {
+                u32 mismatches = 0;
+                for (u32 row = 0; row < frame.Height; ++row)
+                    for (u32 col = 0; col < frame.Width; ++col)
+                        if (memcmp(frame.Pixels + row * frame.Stride + col * 4, &pixels[row / multiple][col / multiple], 4))
+                            ++mismatches;
+                CHECK(mismatches == 0);
+            }
+            SArena_EndScratch(arena);
+        };
+        checkPixels(1.0f);
+        DO(app->Engine, "prefer scale 1.25");
+        checkPixels(1.25f);
+        DO(app->Engine, "prefer scale 1.5");
+        checkPixels(1.5f);
+        DO(app->Engine, "prefer scale 2");
+        checkPixels(2.0f);
+
+        zoom = 2.0f;
+        checkPixels(2.0f, 2);
+
+        zoom = 0.0f;
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert live_frame.sampling == linear");
+        DO(app->Engine, "assert live_frame.geometry.border.width == 160");
+        DO(app->Engine, "prefer scale 1.25");
+        DO(app->Engine, "assert live_frame.geometry.border.width == 160");
+        DO(app->Engine, "assert live_frame.sampling == linear");
+        Close(app);
+    }
+
     void LiveFrameTransport()
     {
         Session* app = Open<0>();
@@ -13548,6 +13619,7 @@ namespace
         { "CustomComponentHelpers", CustomComponentHelpers },
         { "RichTextComponent", RichTextComponent },
         { "RichTextViewportCullingAndCaching", RichTextViewportCullingAndCaching },
+        { "LiveFramePreview", LiveFramePreview },
         { "LiveFrameTransport", LiveFrameTransport },
         { "DesktopRequests", DesktopRequests },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
