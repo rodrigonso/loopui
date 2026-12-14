@@ -469,6 +469,7 @@ namespace UI::MultiSelect
 
     ElementResult BuildItem(State* state, i64 row, SString label)
     {
+        if (!AcceptsContent(state)) return {};
         BeginItem(state, row);
         PickerCore::Label(CopyFrameString(label), PickerCore::FontSize(state->Scope.Frame->Opts), Theme::GetColor(Theme::ColorToken::Text));
         return EndItem(state);

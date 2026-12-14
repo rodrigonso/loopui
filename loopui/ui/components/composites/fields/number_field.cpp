@@ -261,10 +261,10 @@ namespace UI::NumberField
         return TextInput::Begin(S("__field"), state->Field, fieldOptions);
     }
 
-    Element& BeginLeading(State* state) { return TextInput::BeginLeading(state->Field); }
-    void EndLeading(State* state) { TextInput::EndLeading(state->Field); }
-    Element& BeginTrailing(State* state) { return TextInput::BeginTrailing(state->Field); }
-    void EndTrailing(State* state) { TextInput::EndTrailing(state->Field); }
+    Element& BeginLeading(State* state) { S_FAIL_IF(!state); return TextInput::BeginLeading(state->Field); }
+    void EndLeading(State* state) { S_FAIL_IF(!state); TextInput::EndLeading(state->Field); }
+    Element& BeginTrailing(State* state) { S_FAIL_IF(!state); return TextInput::BeginTrailing(state->Field); }
+    void EndTrailing(State* state) { S_FAIL_IF(!state); TextInput::EndTrailing(state->Field); }
 
     Result End(State* state)
     {

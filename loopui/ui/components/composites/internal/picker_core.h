@@ -167,7 +167,7 @@ namespace UI::PickerCore
         TFrame& BeginTrigger()
         {
             const TFrame* active = Current();
-            S_FAIL_IF(active && (active->TriggerOpen || active->PopupOpen), S("Picker: BeginTrigger inside an open trigger or popup"));
+            S_FAIL_IF(active && (active->TriggerOpen || active->PopupOpen), LOOPUI_S("Picker: BeginTrigger inside an open trigger or popup"));
             TFrame& frame = Push();
             frame.TriggerOpen = true;
             return frame;
@@ -175,24 +175,24 @@ namespace UI::PickerCore
 
         TFrame& EndTrigger()
         {
-            TFrame& frame = Require(S("Picker: EndTrigger without BeginTrigger"));
-            S_FAIL_IF(!frame.TriggerOpen, S("Picker: EndTrigger without BeginTrigger"));
+            TFrame& frame = Require(LOOPUI_S("Picker: EndTrigger without BeginTrigger"));
+            S_FAIL_IF(!frame.TriggerOpen, LOOPUI_S("Picker: EndTrigger without BeginTrigger"));
             frame.TriggerOpen = false;
             return frame;
         }
 
         TFrame& BeginPopup()
         {
-            TFrame& frame = Require(S("Picker: Begin without a frame"));
-            S_FAIL_IF(frame.TriggerOpen || frame.PopupOpen, S("Picker: Begin inside an open trigger or popup"));
+            TFrame& frame = Require(LOOPUI_S("Picker: Begin without a frame"));
+            S_FAIL_IF(frame.TriggerOpen || frame.PopupOpen, LOOPUI_S("Picker: Begin inside an open trigger or popup"));
             frame.PopupOpen = true;
             return frame;
         }
 
         TFrame& EndPopup()
         {
-            TFrame& frame = Require(S("Picker: End without Begin"));
-            S_FAIL_IF(!frame.PopupOpen || frame.ItemOpen, S("Picker: End needs an open popup and no open item"));
+            TFrame& frame = Require(LOOPUI_S("Picker: End without Begin"));
+            S_FAIL_IF(!frame.PopupOpen || frame.ItemOpen, LOOPUI_S("Picker: End needs an open popup and no open item"));
             frame.PopupOpen = false;
             return frame;
         }
@@ -208,15 +208,15 @@ namespace UI::PickerCore
 
         TFrame& BeginItem()
         {
-            S_FAIL_IF(!AcceptsContent() || Frame->ItemOpen, S("Picker: BeginItem requires an open list and no active item"));
+            S_FAIL_IF(!AcceptsContent() || Frame->ItemOpen, LOOPUI_S("Picker: BeginItem requires an open list and no active item"));
             Frame->ItemOpen = true;
             return *Frame;
         }
 
         TFrame& EndItem()
         {
-            TFrame& frame = Require(S("Picker: EndItem without BeginItem"));
-            S_FAIL_IF(!frame.ItemOpen, S("Picker: EndItem without BeginItem"));
+            TFrame& frame = Require(LOOPUI_S("Picker: EndItem without BeginItem"));
+            S_FAIL_IF(!frame.ItemOpen, LOOPUI_S("Picker: EndItem without BeginItem"));
             frame.ItemOpen = false;
             return frame;
         }

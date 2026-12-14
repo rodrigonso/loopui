@@ -517,8 +517,12 @@ namespace UI::TextInput
 
         Pending& pending = *SArena_Push<Pending>(GetArena());
         pending.Opts = options;
+        pending.Opts._Placeholder = CopyFrameText(options._Placeholder);
+        pending.Opts._Prefix = CopyFrameText(options._Prefix);
+        pending.Opts._Suffix = CopyFrameText(options._Suffix);
         pending.AffixButton = affixButton;
         pending.Font = font;
+        if (pending.Font.Family) pending.Font.Family = CopyFrameText(pending.Font.Family);
         pending.TrailingButton = trailingButton;
         pending.Size = size;
         pending.FontSize = fontSize;
