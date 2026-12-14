@@ -15,7 +15,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [Semantic icon overrides](docs/styling.md#semantic-icon-overrides): register a custom resolver
   for `Icons::SemanticCatalog`. Unmapped icons keep their platform defaults. (#89)
 - Use `Icons::Glyph{ family, codepoint }` and `Icons::Image{ handle }` directly in controls
-  or return them from catalog resolvers.
+  or return them from catalog resolvers. Image icons scale down to fit their bounds without
+  stretching or clipping.
 - [Field and picker composition](docs/ui.md#fields-and-pickers): TextInput and NumberField
   leading/trailing content, custom TagInput tags, ComboBox, MultiSelect and TreeSelect triggers,
   custom MultiSelect chips and custom MultiSelect/TreeSelect popup rows.

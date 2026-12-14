@@ -8004,12 +8004,12 @@ namespace
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
-            const byte pixels[] = { 255, 0, 0, 255, 0, 0, 255, 255 };
-            Bitmap = Image::LoadFromPixels(2, 1, 8, pixels, Image::PixelFormat::RGBA8Premultiplied).Image;
+            const byte pixels[] = { 255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255 };
+            Bitmap = Image::LoadFromPixels(4, 1, 16, pixels, Image::PixelFormat::RGBA8Premultiplied).Image;
             CHECK(Image::IsValid(Bitmap));
             Icons::RegisterCatalog(Icons::SemanticCatalog, [](u32 value) -> Icons::Symbol
             {
-                if (value == (u32)Icons::Id::Save) return Icons::Image{ Bitmap };
+                if (value == (u32)Icons::Id::Save || value == (u32)Icons::Id::Remove) return Icons::Image{ Bitmap };
                 return {};
             });
         }
@@ -8019,6 +8019,14 @@ namespace
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Start).FontSize(20));
             UI::Icon(S("direct"), Icons::Image{ Bitmap });
             UI::Icon(S("semantic"), Icons::Id::Save);
+            const auto sample = UI::ElementOptions{}.Width(UI::SizePixels(96)).Height(UI::SizePixels(48))
+                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
+            UI::BeginContainer(S("indicator"), sample);
+            UI::Checkbox::Build(S("mixed"), UI::Checkbox::CheckState::Indeterminate);
+            UI::EndContainer();
+            UI::BeginContainer(S("constrained"), sample);
+            UI::Icon(S("short"), Icons::Id::Save, UI::IconOptions{}.Width(UI::SizePixels(32)).Height(UI::SizePixels(6)));
+            UI::EndContainer();
             UI::EndContainer();
         }
 
@@ -8031,9 +8039,16 @@ namespace
         DO(app->Engine, "wait");
         DO(app->Engine, "assert direct.icon == image");
         DO(app->Engine, "assert semantic.icon == Save");
-        CHECK(QueryBorderDim(app->Engine, S("semantic"), S("width")) == 40);
+        CHECK(QueryBorderDim(app->Engine, S("semantic"), S("width")) == 80);
         CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink semantic")), S("bounds"))));
         CHECK(RenderedBoxesEqual(app, S("direct"), S("semantic")));
+
+        const u64 boxSize = QueryNumber(app->Engine, S("query mixed --fields data"), { S("data"), S("boxSize") });
+        const auto* indicator = Json::Get(Automation::Result(DO(app->Engine, "ink indicator")), S("bounds"));
+        CHECK(boxSize > 0 && Json::AsUInt(Json::Get(indicator, S("width"))) == boxSize);
+        const auto* constrained = Json::Get(Automation::Result(DO(app->Engine, "ink constrained")), S("bounds"));
+        CHECK(Json::AsUInt(Json::Get(constrained, S("width"))) == 24);
+        CHECK(Json::AsUInt(Json::Get(constrained, S("height"))) == 6);
         Close(app);
     }
 

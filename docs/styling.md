@@ -124,8 +124,9 @@ UI::Icon(S("star"), Icons::Glyph{ Font::SystemUI, 0x2605 });
 UI::Icon(S("logo"), Icons::Image{ logo });
 ```
 
-Images keep their aspect ratio and original colours, using the icon's font size for height
-and its colour's alpha for opacity. The app owns the image handle and must keep it live.
+Images use the icon's font size as their natural height and scale down proportionally to fit
+smaller bounds, including checkbox indicators. They keep their original colours and use the
+icon colour's alpha for opacity. The app owns the image handle and must keep it live.
 
 ## Semantic icon overrides
 

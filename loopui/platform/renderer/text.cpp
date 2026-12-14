@@ -633,23 +633,30 @@ namespace Renderer
             return ResolveTextBox(natural, faces.Content, faces.Strut);
         }
 
-        Size16 ImageIconSize(Image::Handle image, u16 em)
+        f32 ImageIconAspect(Image::Handle image)
         {
             Image::Info info = {};
-            if (!Image::GetInfo(image, &info) || !info.Width || !info.Height) return {};
-            return { Text::SaturateDimension((f32)em * ((f32)info.Width / (f32)info.Height)), em };
+            if (!Image::GetInfo(image, &info) || !info.Height) return 0.0f;
+            return (f32)info.Width / (f32)info.Height;
         }
 
         void DrawImageIcon(Image::Handle image, Rect32 rect, Color color, u16 size, u8 hAlign, u8 vAlign)
         {
-            const Size16 natural = ImageIconSize(image, size);
-            if (!natural.Height) return;
-            const FontMetrics strut = StrutMetrics(size);
-            const f32 width = (f32)natural.Width;
-            const f32 height = (f32)natural.Height;
-            const f32 lineTop = ResolveIconBaselineY(rect, strut, vAlign) - strut.Ascent;
-            const f32 top = lineTop + (strut.LineHeight - height) / 2.0f;
+            if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
+            const f32 aspect = ImageIconAspect(image);
+            if (!aspect) return;
+
+            const f32 boxHeight = (f32)(rect.Bottom - rect.Top);
+            const f32 height = min((f32)size, min(boxHeight, (f32)(rect.Right - rect.Left) / aspect));
+            const f32 width = height * aspect;
             const f32 left = ResolveOriginX(rect, width, hAlign);
+            f32 top = (f32)rect.Top + (boxHeight - height) / 2.0f;
+            if (vAlign != 1)
+            {
+                const f32 lineHeight = min(boxHeight, max(height, StrutMetrics(size).LineHeight));
+                const f32 inset = (lineHeight - height) / 2.0f;
+                top = vAlign == 0 ? (f32)rect.Top + inset : (f32)rect.Bottom - height - inset;
+            }
             DrawImage(image, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
         }
 
@@ -1340,9 +1347,9 @@ namespace Renderer
 
         if (symbol.Kind == Icons::SymbolKind::Image)
         {
-            const Size16 natural = ImageIconSize(symbol.Bitmap, size);
-            if (!natural.Height) return {};
-            return ResolveIconBox(natural, strut, strut);
+            const f32 aspect = ImageIconAspect(symbol.Bitmap);
+            if (!aspect) return {};
+            return ResolveIconBox({ Text::SaturateDimension(size * aspect), size }, strut, strut);
         }
         if (symbol.Kind == Icons::SymbolKind::NamedSystemSymbol)
         {
