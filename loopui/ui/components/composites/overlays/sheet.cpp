@@ -121,7 +121,7 @@ namespace UI::Sheet
                         .FontColor(Theme::GetColor(Theme::ColorToken::Text))
                         .TextWrap(TextWrap::Wrap));
             }
-            if (frame->Dismissable && IconButton(S("__close"), Icons::Id::Close, ButtonOptions{}.Ghost()).Activated())
+            if (frame->Dismissable && Button::BuildIcon(S("__close"), Icons::Id::Close, Button::Options{}.Ghost()).Activated())
             {
                 Overlay::Close(state);
             }

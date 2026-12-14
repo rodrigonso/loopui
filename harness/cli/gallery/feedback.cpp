@@ -63,7 +63,7 @@ namespace Harness::Cli::GalleryApp
                 UI::BeginContainer(S("c_row1"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
                     UI::BeginContainer(S("sl_w"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(200))));
-                    const UI::SliderResult sr = UI::Slider(S("ctrl_prog_sl"), g->ProgressVal, UI::SliderOptions{}.Range(0.0f, 1.0f).Width(UI::SizeFill()));
+                    const UI::Slider::Result sr = UI::Slider::Build(S("ctrl_prog_sl"), g->ProgressVal, UI::Slider::Options{}.Range(0.0f, 1.0f).Width(UI::SizeFill()));
                     if (sr.Changed) g->ProgressVal = sr.Value;
                     UI::EndContainer();
 
@@ -71,7 +71,7 @@ namespace Harness::Cli::GalleryApp
                     const i32 pt = Segmented(S("ctrl_prog_tone"), tones, g->ProgressTone);
                     if (pt >= 0) g->ProgressTone = pt;
 
-                    if (UI::Toggle(S("ctrl_prog_ind"), g->ProgressIndet, Label(S("Indeterminate"))).Toggled) g->ProgressIndet = !g->ProgressIndet;
+                    if (UI::Toggle::Build(S("ctrl_prog_ind"), g->ProgressIndet, Label(S("Indeterminate"))).Toggled) g->ProgressIndet = !g->ProgressIndet;
                 }
                 UI::EndContainer();
             }
@@ -89,12 +89,12 @@ namespace Harness::Cli::GalleryApp
                 {
                     UI::BeginContainer(S("al_empty"), UI::ElementOptions{}.Width(UI::SizeFill()).AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
                     UI::Text(S("al_gone"), Label(S("Alert dismissed.")), SecondaryText());
-                    if (UI::Button(S("al_restore"), Label(S("Restore")), UI::ButtonOptions{}.Outline().Small()).Activated()) g->AlertDismissed = false;
+                    if (UI::Button::Build(S("al_restore"), Label(S("Restore")), UI::Button::Options{}.Outline().Small()).Activated()) g->AlertDismissed = false;
                     UI::EndContainer();
                 }
                 else
                 {
-                    UI::AlertOptions opts = UI::AlertOptions{}.Width(UI::SizeFill()).Dismissible();
+                    UI::Alert::Options opts = UI::Alert::Options{}.Width(UI::SizeFill()).Dismissible();
                     const SChar* title = S("New version available");
                     const SChar* body = S("Run loopui sdk upgrade to update your workspace toolchain.");
                     if (g->AlertTone == 1) { opts = opts.Success(); title = S("Build succeeded"); body = S("Compiled with 0 warnings in 1.8 seconds."); }
@@ -103,11 +103,11 @@ namespace Harness::Cli::GalleryApp
 
                     if (g->BannerMode)
                     {
-                        if (UI::Banner(S("stage_banner"), Label(title), Label(body), opts).Dismissed) g->AlertDismissed = true;
+                        if (UI::Alert::BuildBanner(S("stage_banner"), Label(title), Label(body), opts).Dismissed) g->AlertDismissed = true;
                     }
                     else
                     {
-                        if (UI::Alert(S("stage_alert"), Label(title), Label(body), opts).Dismissed) g->AlertDismissed = true;
+                        if (UI::Alert::Build(S("stage_alert"), Label(title), Label(body), opts).Dismissed) g->AlertDismissed = true;
                     }
                 }
             }
@@ -120,7 +120,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* tones[] = { S("Info"), S("Success"), S("Warning"), S("Danger") };
                     const i32 pt = Segmented(S("ctrl_al_tone"), tones, g->AlertTone);
                     if (pt >= 0) { g->AlertTone = pt; g->AlertDismissed = false; }
-                    if (UI::Toggle(S("ctrl_al_ban"), g->BannerMode, Label(S("Banner style"))).Toggled) g->BannerMode = !g->BannerMode;
+                    if (UI::Toggle::Build(S("ctrl_al_ban"), g->BannerMode, Label(S("Banner style"))).Toggled) g->BannerMode = !g->BannerMode;
                 }
                 UI::EndContainer();
             }
@@ -136,12 +136,12 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("b_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
                 {
-                    UI::Badge(S("b_def"), Label(S("Neutral")));
-                    UI::Badge(S("b_acc"), Label(S("Beta")), UI::BadgeOptions{}.Accent());
-                    UI::Badge(S("b_ok"), Label(S("Passing")), UI::BadgeOptions{}.Success());
-                    UI::Badge(S("b_wrn"), Label(S("Pending")), UI::BadgeOptions{}.Warning());
-                    UI::Badge(S("b_err"), Label(S("Blocked")), UI::BadgeOptions{}.Danger());
-                    UI::BadgeCount(S("b_cnt"), 128, 99, UI::BadgeOptions{}.Accent());
+                    UI::Badge::Build(S("b_def"), Label(S("Neutral")));
+                    UI::Badge::Build(S("b_acc"), Label(S("Beta")), UI::Badge::Options{}.Accent());
+                    UI::Badge::Build(S("b_ok"), Label(S("Passing")), UI::Badge::Options{}.Success());
+                    UI::Badge::Build(S("b_wrn"), Label(S("Pending")), UI::Badge::Options{}.Warning());
+                    UI::Badge::Build(S("b_err"), Label(S("Blocked")), UI::Badge::Options{}.Danger());
+                    UI::Badge::BuildCount(S("b_cnt"), 128, 99, UI::Badge::Options{}.Accent());
                 }
                 UI::EndContainer();
 
@@ -151,8 +151,8 @@ namespace Harness::Cli::GalleryApp
                     for (u32 i = 0; i < 4; i++)
                     {
                         if (g->ChipClosed[i]) continue;
-                        const UI::ChipResult r = UI::Chip(UI::KeyedID(S("stage_chip"), i), Label(chips[i]),
-                            UI::ChipOptions{}.Selectable(g->ChipSel[i]).Removable());
+                        const UI::Chip::Result r = UI::Chip::Build(UI::KeyedID(S("stage_chip"), i), Label(chips[i]),
+                            UI::Chip::Options{}.Selectable(g->ChipSel[i]).Removable());
                         if (r.Activated()) g->ChipSel[i] = !g->ChipSel[i];
                         if (r.Removed) g->ChipClosed[i] = true;
                     }
@@ -163,7 +163,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Button(S("ctrl_chip_reset"), Label(S("Restore Chips")), UI::ButtonOptions{}.Outline().Small()).Activated())
+                if (UI::Button::Build(S("ctrl_chip_reset"), Label(S("Restore Chips")), UI::Button::Options{}.Outline().Small()).Activated())
                 {
                     for (u32 i = 0; i < 4; i++) { g->ChipClosed[i] = false; g->ChipSel[i] = (i % 2 == 0); }
                 }
@@ -178,7 +178,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("av_stage"));
             {
-                UI::AvatarOptions base = {};
+                UI::Avatar::Options base = {};
                 if (g->AvatarSize == 0) base = base.Small();
                 else if (g->AvatarSize == 2) base = base.Large();
 
@@ -186,17 +186,17 @@ namespace Harness::Cli::GalleryApp
                 {
                     if (g->AvatarStatus)
                     {
-                        UI::Avatar(S("av_1"), Label(S("Maya Chen")), base.Presence(UI::AvatarPresence::Online));
-                        UI::Avatar(S("av_2"), Label(S("Devon Brooks")), base.Presence(UI::AvatarPresence::Away));
-                        UI::Avatar(S("av_3"), Label(S("Priya Nair")), base.Presence(UI::AvatarPresence::Busy));
-                        UI::Avatar(S("av_4"), Label(S("Alex Rivera")), base.Presence(UI::AvatarPresence::Offline));
+                        UI::Avatar::Build(S("av_1"), Label(S("Maya Chen")), base.Presence(UI::Avatar::Presence::Online));
+                        UI::Avatar::Build(S("av_2"), Label(S("Devon Brooks")), base.Presence(UI::Avatar::Presence::Away));
+                        UI::Avatar::Build(S("av_3"), Label(S("Priya Nair")), base.Presence(UI::Avatar::Presence::Busy));
+                        UI::Avatar::Build(S("av_4"), Label(S("Alex Rivera")), base.Presence(UI::Avatar::Presence::Offline));
                     }
                     else
                     {
-                        UI::Avatar(S("av_1"), Label(S("Maya Chen")), base);
-                        UI::Avatar(S("av_2"), Label(S("Devon Brooks")), base);
-                        UI::Avatar(S("av_3"), Label(S("Priya Nair")), base);
-                        UI::Avatar(S("av_4"), Label(S("Alex Rivera")), base);
+                        UI::Avatar::Build(S("av_1"), Label(S("Maya Chen")), base);
+                        UI::Avatar::Build(S("av_2"), Label(S("Devon Brooks")), base);
+                        UI::Avatar::Build(S("av_3"), Label(S("Priya Nair")), base);
+                        UI::Avatar::Build(S("av_4"), Label(S("Alex Rivera")), base);
                     }
                 }
                 UI::EndContainer();
@@ -210,7 +210,7 @@ namespace Harness::Cli::GalleryApp
                     const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
                     const i32 ps = Segmented(S("ctrl_av_sz"), sizes, g->AvatarSize);
                     if (ps >= 0) g->AvatarSize = ps;
-                    if (UI::Toggle(S("ctrl_av_st"), g->AvatarStatus, Label(S("Presence dot"))).Toggled) g->AvatarStatus = !g->AvatarStatus;
+                    if (UI::Toggle::Build(S("ctrl_av_st"), g->AvatarStatus, Label(S("Presence dot"))).Toggled) g->AvatarStatus = !g->AvatarStatus;
                 }
                 UI::EndContainer();
             }
@@ -224,10 +224,10 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("emp_stage"), 280);
             {
-                const UI::EmptyStateResult er = UI::EmptyState(S("stage_empty"),
+                const UI::EmptyState::Result er = UI::EmptyState::Build(S("stage_empty"),
                     Label(S("No releases published yet")),
                     Label(S("Create your first tagged build to distribute SDK binaries and view adoption telemetry.")),
-                    UI::EmptyStateOptions{}.Icon(UI::IconId::Folder).ActionLabel(Label(S("Create Release"))));
+                    UI::EmptyState::Options{}.Icon(UI::IconId::Folder).ActionLabel(Label(S("Create Release"))));
                 if (er.ActionActivated)
                 {
                     g->EmptyClicks++;

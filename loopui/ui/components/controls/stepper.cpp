@@ -5,7 +5,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Stepper
 {
     namespace
     {
@@ -16,21 +16,21 @@ namespace UI
         };
         constexpr u16 c_connectorThickness = 2;
 
-        StepState ResolveState(const StepperItem& item, u32 index, u32 activeStep)
+        Stepper::StepState ResolveState(const Item& item, u32 index, u32 activeStep)
         {
-            if (item.State != StepState::Auto) return item.State;
-            if (index < activeStep) return StepState::Completed;
-            if (index == activeStep) return StepState::Active;
-            return StepState::Pending;
+            if (item.State != Stepper::StepState::Auto) return item.State;
+            if (index < activeStep) return Stepper::StepState::Completed;
+            if (index == activeStep) return Stepper::StepState::Active;
+            return Stepper::StepState::Pending;
         }
 
-        const SChar* StepStateName(StepState state)
+        const SChar* StepStateName(Stepper::StepState state)
         {
             switch (state)
             {
-            case StepState::Completed: return S("completed");
-            case StepState::Active: return S("active");
-            case StepState::Error: return S("error");
+            case Stepper::StepState::Completed: return S("completed");
+            case Stepper::StepState::Active: return S("active");
+            case Stepper::StepState::Error: return S("error");
             default: return S("pending");
             }
         }
@@ -50,25 +50,25 @@ namespace UI
             return out;
         }
 
-        void EmitStepCircle(u32 index, StepState state, Icons::Icon icon, ComponentSize size, u16 circlePx)
+        void EmitStepCircle(u32 index, Stepper::StepState state, Icons::Icon icon, ComponentSize size, u16 circlePx)
         {
             Color fill = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
             Color fg = Theme::GetColor(Theme::ColorToken::TextSecondary);
             Color border = Chrome::EdgeColor(Chrome::Edge::Control);
 
-            if (state == StepState::Completed)
+            if (state == Stepper::StepState::Completed)
             {
                 fill = Theme::GetColor(Theme::ColorToken::AccentSubtle);
                 border = Theme::GetColor(Theme::ColorToken::Accent);
                 fg = Theme::GetColor(Theme::ColorToken::Accent);
             }
-            else if (state == StepState::Active)
+            else if (state == Stepper::StepState::Active)
             {
                 fill = Theme::GetColor(Theme::ColorToken::Accent);
                 border = fill;
                 fg = Chrome::ContentOn(fill);
             }
-            else if (state == StepState::Error)
+            else if (state == Stepper::StepState::Error)
             {
                 fill = Theme::GetColor(Theme::ColorToken::DangerSubtle);
                 border = Theme::GetColor(Theme::ColorToken::Danger);
@@ -88,17 +88,17 @@ namespace UI
                                         .Border(Border(c_controlBorderWidth))
                                         .BorderColor(border)
                                         .BorderRadius(BorderRadius(circlePx / 2));
-            if (state == StepState::Active && fill.A == 255)
+            if (state == Stepper::StepState::Active && fill.A == 255)
             {
                 circle.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
             }
 
             BeginContainer(S("__indicator"), circle);
-            if (state == StepState::Completed)
+            if (state == Stepper::StepState::Completed)
             {
                 Icon(S("__glyph"), IconId::Checkmark, IconOptions{}.FontColor(fg).FontSize(fontSize));
             }
-            else if (state == StepState::Error)
+            else if (state == Stepper::StepState::Error)
             {
                 Icon(S("__glyph"), icon ? icon : Icons::Icon(IconId::Error), IconOptions{}.FontColor(fg).FontSize(fontSize));
             }
@@ -115,7 +115,7 @@ namespace UI
         }
     }
 
-    Json::Value StepperResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 4);
         Json::ObjectSet(arena, &value, S("count"), Json::MakeNumber(data.Count));
@@ -125,7 +125,7 @@ namespace UI
         return value;
     }
 
-    Json::Value StepperItemResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -136,7 +136,7 @@ namespace UI
         return value;
     }
 
-    StepperResult Stepper(const SChar* id, const StepperItem* items, u32 count, u32 activeStep, const StepperOptions& options)
+    Result Build(const SChar* id, const Item* items, u32 count, u32 activeStep, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool disabled = options.Behavior.Disabled.Or(false);
@@ -155,8 +155,8 @@ namespace UI
         if (interactive) root.Behavior.ArrowNav = vertical ? ArrowNav::Vertical : ArrowNav::Horizontal;
         root.Text = {};
 
-        Element& element = BeginContainer<StepperResult>(id, root);
-        element.DataAs<StepperResult>() = { count, activeStep, vertical, interactive };
+        Element& element = BeginContainer<Result>(id, root);
+        element.DataAs<Result>() = { count, activeStep, vertical, interactive };
 
         i32 clicked = -1;
         const u16 labelSize = options.Text.FontSize.Or((u16)Theme::FontSize());
@@ -164,16 +164,16 @@ namespace UI
 
         for (u32 i = 0; i < count; ++i)
         {
-            const StepperItem& item = items[i];
-            const StepState state = ResolveState(item, i, activeStep);
+            const Item& item = items[i];
+            const Stepper::StepState state = ResolveState(item, i, activeStep);
             const bool stepDisabled = disabled || item.Disabled != 0;
-            const bool canClick = interactive && !stepDisabled && (options._AllowFutureNavigation || state != StepState::Pending);
+            const bool canClick = interactive && !stepDisabled && (options._AllowFutureNavigation || state != Stepper::StepState::Pending);
             const bool isLast = (i + 1u == count);
 
             const Color defaultLabelColor =
-                state == StepState::Error
+                state == Stepper::StepState::Error
                     ? Theme::GetColor(Theme::ColorToken::Danger)
-                    : (state == StepState::Pending ? Theme::GetColor(Theme::ColorToken::TextSecondary) : Theme::GetColor(Theme::ColorToken::Text));
+                    : (state == Stepper::StepState::Pending ? Theme::GetColor(Theme::ColorToken::TextSecondary) : Theme::GetColor(Theme::ColorToken::Text));
             const Color labelColor = options.Text.FontColor.Or(defaultLabelColor);
 
             ElementOptions stepOpts = ElementOptions{}
@@ -193,8 +193,8 @@ namespace UI
                 stepOpts.Style.Cursor = Cursor::Hand;
             }
 
-            Element& stepEl = BeginContainer<StepperItemResult>(KeyedID(S("__step"), i), stepOpts);
-            stepEl.DataAs<StepperItemResult>() = {
+            Element& stepEl = BeginContainer<ItemResult>(KeyedID(S("__step"), i), stepOpts);
+            stepEl.DataAs<ItemResult>() = {
                 CopyFrameString(item.Label),
                 CopyFrameString(item.Description),
                 i,
@@ -215,7 +215,7 @@ namespace UI
                 EmitStepCircle(i, state, item.Icon, size, circlePx);
                 if (!isLast)
                 {
-                    const Color connColor = state == StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
+                    const Color connColor = state == Stepper::StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
                     BeginContainer(S("__connector"),
                         ElementOptions{}
                             .Width(SizePixels(Sp(c_connectorThickness)))
@@ -282,7 +282,7 @@ namespace UI
 
             if (!vertical && !isLast)
             {
-                const Color connColor = state == StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
+                const Color connColor = state == Stepper::StepState::Completed ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::DividerColor();
                 BeginContainer(KeyedID(S("__connector"), i),
                     ElementOptions{}
                         .Width(SizeFill())
@@ -295,7 +295,7 @@ namespace UI
             }
         }
 
-        StepperResult result = MakeResult<StepperResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         result.Clicked = clicked;
         return result;
     }

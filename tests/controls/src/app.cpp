@@ -51,7 +51,7 @@ namespace App
                 const i32 pickedSize = Segmented(S("size"), sizes, (i32)UI::Settings::GetDefaultComponentSize());
                 if (pickedSize >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)pickedSize);
 
-                if (UI::Toggle(S("frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted"))).Toggled)
+                if (UI::Toggle::Build(S("frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted"))).Toggled)
                     UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
             }
             UI::EndContainer();
@@ -81,12 +81,12 @@ namespace App
 
     void Build()
     {
-        UI::BeginAppBar(S("app_bar"));
+        UI::AppBar::Begin(S("app_bar"));
         {
             UI::Text(S("title"), Label(S("Controls")));
-            UI::AppBarPlatformControls();
+            UI::AppBar::PlatformControls();
         }
-        UI::EndAppBar();
+        UI::AppBar::End();
 
         const u16 gutter = UI::Sp(UI::Theme::Spacing::XL);
         UI::BeginContainer(S("page"), UI::ElementOptions{}
@@ -94,7 +94,7 @@ namespace App
                                           .Height(UI::SizeFill())
                                           .Column()
                                           .Gap(UI::Sp(UI::Theme::Spacing::L))
-                                          .Padding(UI::Padding((u16)(UI::AppBarHeight() + gutter), gutter, gutter, gutter))
+                                          .Padding(UI::Padding((u16)(UI::AppBar::Height() + gutter), gutter, gutter, gutter))
                                           .Overflow(UI::Overflow::Auto));
         {
             TopBar();

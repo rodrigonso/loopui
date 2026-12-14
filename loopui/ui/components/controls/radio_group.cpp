@@ -6,13 +6,13 @@
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/renderer/renderer.h"
 
-namespace UI
+namespace UI::RadioGroup
 {
     namespace
     {
-        bool IsSelectable(const RadioGroupItem* items, u32 count, i32 index) { return index >= 0 && index < (i32)count && !items[index].Disabled; }
+        bool IsSelectable(const Item* items, u32 count, i32 index) { return index >= 0 && index < (i32)count && !items[index].Disabled; }
 
-        i32 StepCursor(const RadioGroupItem* items, u32 count, i32 from, i32 step)
+        i32 StepCursor(const Item* items, u32 count, i32 from, i32 step)
         {
             for (u32 n = 1; n <= count; ++n)
             {
@@ -22,7 +22,7 @@ namespace UI
             return from;
         }
 
-        i32 EdgeCursor(const RadioGroupItem* items, u32 count, bool last)
+        i32 EdgeCursor(const Item* items, u32 count, bool last)
         {
             for (u32 n = 0; n < count; ++n)
             {
@@ -32,7 +32,7 @@ namespace UI
             return -1;
         }
 
-        i32 NavigatedCursor(const RadioGroupItem* items, u32 count, i32 cursor, const Input::NavigateInfo& nav)
+        i32 NavigatedCursor(const Item* items, u32 count, i32 cursor, const Input::NavigateInfo& nav)
         {
             if (!nav.Valid) return cursor;
             const i32 delta = nav.DeltaX != 0 ? nav.DeltaX : nav.DeltaY;
@@ -55,7 +55,7 @@ namespace UI
 
         void RenderRadioItem(Element* item)
         {
-            auto& data = item->DataAs<RadioItemResult>();
+            auto& data = item->DataAs<ItemResult>();
             const Rect32 content = item->Geometry.ContentRect;
             const i32 circle = data.CircleSize;
             const i32 left = content.Left - item->Layout.Gap - circle;
@@ -84,7 +84,7 @@ namespace UI
 
         Size32 MeasureRadioItem(LayoutNode* node, Constraints)
         {
-            const auto& data = AsElement(node)->DataAs<RadioItemResult>();
+            const auto& data = AsElement(node)->DataAs<ItemResult>();
             return { 0, data.CircleSize };
         }
 
@@ -112,7 +112,7 @@ namespace UI
         }
     }
 
-    Json::Value RadioItemResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
@@ -121,7 +121,7 @@ namespace UI
         return value;
     }
 
-    Json::Value RadioGroupResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeNumber(data.Selected));
@@ -130,7 +130,7 @@ namespace UI
         return value;
     }
 
-    RadioGroupResult RadioGroup(const SChar* id, const RadioGroupItem* items, u32 count, i32 selected, const RadioGroupOptions& options)
+    Result Build(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
@@ -150,8 +150,8 @@ namespace UI
         rootOpts.Behavior.KeyboardActivatable = options.Behavior.KeyboardActivatable.Or(options.Behavior.KeyboardFocusable.Or(true));
         rootOpts.Behavior.SuppressKeyboardFocusRing = true;
 
-        Element& root = BeginContainer<RadioGroupResult>(id, rootOpts);
-        auto& data = root.DataAs<RadioGroupResult>();
+        Element& root = BeginContainer<Result>(id, rootOpts);
+        auto& data = root.DataAs<Result>();
         const bool groupDisabled = root.Behavior.Disabled;
         const bool focused = root.State.KeyboardFocus != KeyboardFocusState::None;
 
@@ -164,10 +164,10 @@ namespace UI
         {
             const bool itemDisabled = groupDisabled || items[i].Disabled;
             const bool hasDescription = !SString_IsEmpty(items[i].Description);
-            Element& item = BeginContainer<RadioItemResult>(KeyedID(S("__item"), i),
+            Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), i),
                 ItemOptions(size, metrics.Box, itemGap, itemDisabled, groupDisabled, hasDescription));
             item.ContentMinHeightIsNatural = 1;
-            auto& itemData = item.DataAs<RadioItemResult>();
+            auto& itemData = item.DataAs<ItemResult>();
             itemData.Label = CopyFrameString(items[i].Label);
             itemData.Description = CopyFrameString(items[i].Description);
             itemData.SelectedColor = selectedColor;
@@ -221,7 +221,7 @@ namespace UI
 
         for (u32 i = 0; i < count; ++i)
         {
-            auto& itemData = built[i]->DataAs<RadioItemResult>();
+            auto& itemData = built[i]->DataAs<ItemResult>();
             itemData.Selected = (i32)i == next;
             itemData.Cursor = (i32)i == cursor;
             built[i]->Behavior.Selected = (i32)i == next;
@@ -232,7 +232,7 @@ namespace UI
         data.Count = count;
         data.Value = next >= 0 ? CopyFrameString(items[next].Label) : SString{};
 
-        RadioGroupResult result = MakeResult<RadioGroupResult>(base);
+        Result result = MakeResult<Result>(base);
         result.Selected = next;
         result.Changed = next != selected;
         return result;

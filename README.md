@@ -92,7 +92,7 @@ void App::Configure(Host::Config& config)
 
 void App::Build()
 {
-    UI::AppBar(S("app_bar"), SString_Literal(UI::GetArena(), S("MyApp")));
+    UI::AppBar::Build(S("app_bar"), SString_Literal(UI::GetArena(), S("MyApp")));
     UI::Text(S("greeting"), SString_Literal(UI::GetArena(), S("Hello!")));
 }
 
@@ -145,10 +145,10 @@ an agent follows.
 
 | Task | Guides |
 |---|---|
-| Build an app | [App lifecycle, hosts and CMake](docs/writing-an-app.md) · [CLI, SDK and tests](docs/harness.md) |
-| Build a UI | [Components and layout](docs/ui.md) · [CSS mapping](docs/css.md) · [Styling and themes](docs/styling.md) · [Input](docs/input.md) |
-| Manage data and work | [Strings, containers and memory](docs/language-and-memory.md) · [HTTP, tasks, files and settings](docs/services.md) |
-| Work on LoopUI | [Build and release](docs/building.md) · [Architecture](docs/architecture.md) · [Component contract](docs/composition.md) · [Contributing](docs/contributing.md) |
+| Build an app | [App lifecycle, hosts and CMake](docs/writing-an-app.md) Â· [CLI, SDK and tests](docs/harness.md) |
+| Build a UI | [Components and layout](docs/ui.md) Â· [CSS mapping](docs/css.md) Â· [Styling and themes](docs/styling.md) Â· [Input](docs/input.md) |
+| Manage data and work | [Strings, containers and memory](docs/language-and-memory.md) Â· [HTTP, tasks, files and settings](docs/services.md) |
+| Work on LoopUI | [Build and release](docs/building.md) Â· [Architecture](docs/architecture.md) Â· [Component contract](docs/composition.md) Â· [Contributing](docs/contributing.md) |
 
 Run `loopui docs` to list SDK guides, `loopui docs ui --raw` to read one, or
 `loopui docs api TextInput --raw` to search the [public API](loopui/).

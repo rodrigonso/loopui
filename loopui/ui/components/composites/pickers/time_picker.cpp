@@ -379,9 +379,9 @@ namespace UI::TimePicker
                 EndContainer();
 
                 BeginContainer(S("__actions"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
-                const ButtonOptions action = ButtonOptions{}.Size(size).Width(SizeFill()).FlexGrow(1);
-                if (IconButton(S("__cancel"), IconId::Close, ButtonOptions(action).Secondary()).Activated()) outcome.Cancel = true;
-                if (IconButton(S("__ok"), IconId::Checkmark, ButtonOptions(action).Primary()).Activated()) outcome.Commit = true;
+                const Button::Options action = Button::Options{}.Size(size).Width(SizeFill()).FlexGrow(1);
+                if (Button::BuildIcon(S("__cancel"), IconId::Close, Button::Options(action).Secondary()).Activated()) outcome.Cancel = true;
+                if (Button::BuildIcon(S("__ok"), IconId::Checkmark, Button::Options(action).Primary()).Activated()) outcome.Commit = true;
                 EndContainer();
             }
             EndContainer();
@@ -399,9 +399,9 @@ namespace UI::TimePicker
             if (!IsValid(value)) value = NoTime;
             const bool hasValue = IsValid(value);
 
-            const ButtonOptions buttonOptions =
+            const Button::Options buttonOptions =
                 PickerCore::TriggerOptions(options, size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
-            Element& trigger = BeginButton<Result>(id, buttonOptions);
+            Element& trigger = Button::Begin<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
                 if (hasValue)
@@ -417,7 +417,7 @@ namespace UI::TimePicker
                 }
                 PickerCore::TrailingIcon(IconId::Clock, fontSize);
             }
-            const ElementResult triggerResult = EndButton();
+            const ElementResult triggerResult = Button::End();
 
             const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
             if (toggle == PickerCore::Toggle::Opened) Open(state);

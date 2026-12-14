@@ -196,8 +196,8 @@ namespace UI::Toast
 
         struct CardControls
         {
-            ButtonResult Action = {};
-            IconButtonResult Close = {};
+            Button::Result Action = {};
+            Button::IconResult Close = {};
         };
 
         CardControls BuildCardContent(const Item& item, ComponentSize size)
@@ -219,12 +219,12 @@ namespace UI::Toast
             }
             if (!SString_IsEmpty(item.Action))
             {
-                controls.Action = Button(KeyedID(S("toast_action"), item.Handle.Value), item.Action,
-                    ButtonOptions{}.Secondary().Size(controlSize).AlignSelf(AlignSelf::Start).Margin(Margin(Sp(Theme::Spacing::XS), 0, 0, 0)));
+                controls.Action = Button::Build(KeyedID(S("toast_action"), item.Handle.Value), item.Action,
+                    Button::Options{}.Secondary().Size(controlSize).AlignSelf(AlignSelf::Start).Margin(Margin(Sp(Theme::Spacing::XS), 0, 0, 0)));
             }
             EndContainer();
 
-            controls.Close = IconButton(KeyedID(S("toast_close"), item.Handle.Value), Icons::Id::Close, ButtonOptions{}.Ghost().Size(controlSize));
+            controls.Close = Button::BuildIcon(KeyedID(S("toast_close"), item.Handle.Value), Icons::Id::Close, Button::Options{}.Ghost().Size(controlSize));
             return controls;
         }
     }

@@ -6,7 +6,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI
+namespace UI::EmptyState
 {
     namespace
     {
@@ -34,7 +34,7 @@ namespace UI
         }
     }
 
-    Json::Value EmptyStateResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
@@ -43,7 +43,7 @@ namespace UI
         return value;
     }
 
-    EmptyStateResult EmptyState(const SChar* id, SString title, SString description, const EmptyStateOptions& options)
+    Result Build(const SChar* id, SString title, SString description, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
@@ -61,8 +61,8 @@ namespace UI
 
         ElementOptions co = MergeElementOptions(options, defaults);
 
-        Element& element = BeginContainer<EmptyStateResult>(id, co);
-        element.DataAs<EmptyStateResult>() = { CopyFrameString(title), CopyFrameString(description), options._Icon };
+        Element& element = BeginContainer<Result>(id, co);
+        element.DataAs<Result>() = { CopyFrameString(title), CopyFrameString(description), options._Icon };
 
         bool action = false;
         {
@@ -88,12 +88,12 @@ namespace UI
                         TextOptions(textOptions).FontSize(fontSize).FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))));
 
             if (!SString_IsEmpty(options._ActionLabel))
-                action = Button(S("__action"), options._ActionLabel,
-                    ButtonOptions{}.Primary().Size(size).Margin(Margin(metrics.Gap, 0, 0, 0)).Disabled(disabled))
+                action = Button::Build(S("__action"), options._ActionLabel,
+                    Button::Options{}.Primary().Size(size).Margin(Margin(metrics.Gap, 0, 0, 0)).Disabled(disabled))
                              .Activated();
         }
 
-        EmptyStateResult result = MakeResult<EmptyStateResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         result.ActionActivated = action;
         return result;
     }

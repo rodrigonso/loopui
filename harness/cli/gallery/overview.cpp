@@ -45,8 +45,8 @@ namespace Harness::Cli::GalleryApp
                     Label(S("Explore every native component one at a time and tune global appearance live.")),
                     SecondaryText().TextAlign(Renderer::TextAlign::TopCenter));
 
-                if (UI::Button(S("hero_studio"), Label(S("Theme Studio")),
-                        UI::ButtonOptions{}.Primary().Margin(UI::Margin(UI::Sp(4), 0, 0, 0)))
+                if (UI::Button::Build(S("hero_studio"), Label(S("Theme Studio")),
+                        UI::Button::Options{}.Primary().Margin(UI::Margin(UI::Sp(4), 0, 0, 0)))
                         .Activated())
                     g->Host->Navigate(PageId::ThemeStudio);
             }
@@ -74,13 +74,13 @@ namespace Harness::Cli::GalleryApp
             UI::BeginGrid(S("featured_grid"), UI::GridOptions{}.Columns(3).Gap(UI::Sp(UI::Theme::Spacing::M)).Width(UI::SizeFill()));
             for (u32 i = 0; i < 6; i++)
             {
-                UI::BeginCard(UI::KeyedID(S("feat_card"), i), UI::CardOptions{}.Clickable().Width(UI::SizeFill()));
+                UI::Card::Begin(UI::KeyedID(S("feat_card"), i), UI::Card::Options{}.Clickable().Width(UI::SizeFill()));
                 UI::BeginContainer(S("top"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
                 UI::Icon(S("ic"), items[i].Icon, UI::IconOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)));
                 UI::Text(S("t"), Label(items[i].Title), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
                 UI::EndContainer();
                 UI::Text(S("d"), Label(items[i].Desc), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Small)));
-                if (UI::EndCard().Activated()) g->Host->Navigate(items[i].Id);
+                if (UI::Card::End().Activated()) g->Host->Navigate(items[i].Id);
             }
             UI::EndGrid();
             UI::EndContainer();
@@ -140,10 +140,10 @@ namespace Harness::Cli::GalleryApp
                         const auto accent = (UI::Theme::Accent)i;
                         const UI::Theme::AccentSwatch sw = UI::Theme::GetAccentSwatch(accent);
                         const bool selected = !hasCustom && current == accent;
-                        UI::BeginButton(UI::KeyedID(S("swatch"), i),
-                            UI::ButtonOptions{}
+                        UI::Button::Begin(UI::KeyedID(S("swatch"), i),
+                            UI::Button::Options{}
                                 .Small()
-                                .Variant(selected ? UI::ButtonVariant::Secondary : UI::ButtonVariant::Outline)
+                                .Variant(selected ? UI::Button::Variant::Secondary : UI::Button::Variant::Outline)
                                 .Toggled(selected));
                         {
                             const UI::Size dot = UI::SizePixels(UI::Sp(12));
@@ -157,7 +157,7 @@ namespace Harness::Cli::GalleryApp
                             UI::EndContainer();
                             UI::Text(S("nm"), Label(UI::Theme::AccentName(accent)));
                         }
-                        if (UI::EndButton().Activated()) UI::Settings::SetAccent(accent);
+                        if (UI::Button::End().Activated()) UI::Settings::SetAccent(accent);
                     }
 
                     if (UI::ColorPicker::Build(S("custom_accent"), g->CustomAccentPicker, &g->CustomColor,
@@ -171,13 +171,13 @@ namespace Harness::Cli::GalleryApp
 
                 UI::BeginContainer(S("surf_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    if (UI::Toggle(S("tog_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
+                    if (UI::Toggle::Build(S("tog_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
                         UI::Settings::SetRoundedCornersEnabled(!UI::Settings::IsRoundedCornersEnabled());
-                    if (UI::Toggle(S("tog_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
+                    if (UI::Toggle::Build(S("tog_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
                         UI::Settings::SetShadowsEnabled(!UI::Settings::IsShadowsEnabled());
-                    if (UI::Toggle(S("tog_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
+                    if (UI::Toggle::Build(S("tog_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
                         UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
-                    if (UI::Button(S("btn_reset_theme"), Label(S("Reset")), UI::ButtonOptions{}.Small().Ghost()).Activated())
+                    if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset")), UI::Button::Options{}.Small().Ghost()).Activated())
                     {
                         UI::Settings::SetThemeMode(UI::Settings::ThemeMode::System);
                         UI::Settings::SetAccent(UI::Theme::Accent::Neutral);

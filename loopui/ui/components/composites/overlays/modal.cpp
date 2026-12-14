@@ -149,7 +149,7 @@ namespace UI::Modal
                 {
                     const Button& button = options._Buttons[i];
                     const SString label = button._Label ? SString_FromCStr(GetArena(), button._Label) : SString{};
-                    if (UI::Button(KeyedID(S("__button"), (u64)i), label, ButtonOptions{}.Variant(button._Variant)).Activated())
+                    if (UI::Button::Build(KeyedID(S("__button"), (u64)i), label, UI::Button::Options{}.Variant(button._Variant)).Activated())
                     {
                         clickedButton = i;
                         Overlay::Close(state);

@@ -5,7 +5,7 @@
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/renderer/renderer.h"
 
-namespace UI
+namespace UI::Toggle
 {
     namespace
     {
@@ -32,7 +32,7 @@ namespace UI
         {
             Element* outer = VisualParentOf(element);
             if (!outer) return;
-            auto* data = &outer->DataAs<ToggleResult>();
+            auto* data = &outer->DataAs<Result>();
 
             Color targetColor = data->IsOn ? data->OnColor : data->OffColor;
             Color trackColor = Animate(&data->TrackColor, targetColor, Motion::State);
@@ -84,7 +84,7 @@ namespace UI
             }
         }
 
-        ToggleResult ToggleImpl(const SChar* id, bool isOn, SString* label, const ToggleOptions& options)
+        Result ToggleImpl(const SChar* id, bool isOn, SString* label, const Options& options)
         {
             Color onColor = options._OnColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
             Color offColor = options._OffColor.Or(Theme::GetColor(Theme::ColorToken::ControlTrack));
@@ -105,8 +105,8 @@ namespace UI
             outerOpts.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
             outerOpts.Style.Cursor = Cursor::Hand;
 
-            Element& outer = BeginContainer<ToggleResult>(id, outerOpts);
-            auto& data = outer.DataAs<ToggleResult>();
+            Element& outer = BeginContainer<Result>(id, outerOpts);
+            auto& data = outer.DataAs<Result>();
             data.OnColor = onColor;
             data.OffColor = offColor;
             data.TrackWidth = metrics.TrackWidth;
@@ -117,14 +117,14 @@ namespace UI
             data.Label = hasLabel ? CopyFrameString(*label) : SString{};
             data.LabelSide = options._LabelSide;
 
-            auto buildLabel = [&](ToggleLabelSide side)
+            auto buildLabel = [&](Toggle::LabelSide side)
             {
                 if (!hasLabel || options._LabelSide != side) return;
                 TextOptions part = options._Label;
                 part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), (u16)Theme::FontSize());
                 Text(S("__label"), *label, part);
             };
-            buildLabel(ToggleLabelSide::Left);
+            buildLabel(Toggle::LabelSide::Left);
 
             ElementOptions trackOpts = {};
             trackOpts.Layout.Width = SizePixels(metrics.TrackWidth);
@@ -132,22 +132,22 @@ namespace UI
             trackOpts.Style.RenderBackground = RenderToggleTrack;
 
             MakeElement(S("__toggle_track"), trackOpts);
-            buildLabel(ToggleLabelSide::Right);
+            buildLabel(Toggle::LabelSide::Right);
 
             ElementResult baseResult = EndContainer();
 
-            ToggleResult result = MakeResult<ToggleResult>(baseResult);
+            Result result = MakeResult<Result>(baseResult);
             result.Toggled = baseResult.Activated();
             return result;
         }
     }
 
-    Json::Value ToggleResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("on"), Json::MakeBool(data.IsOn));
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
-        Json::ObjectSet(arena, &value, S("labelSide"), Json::MakeString(arena, data.LabelSide == ToggleLabelSide::Left ? S("left") : S("right")));
+        Json::ObjectSet(arena, &value, S("labelSide"), Json::MakeString(arena, data.LabelSide == Toggle::LabelSide::Left ? S("left") : S("right")));
         Json::ObjectSet(arena, &value, S("trackWidth"), Json::MakeNumber(data.TrackWidth));
         Json::ObjectSet(arena, &value, S("trackHeight"), Json::MakeNumber(data.TrackHeight));
         Json::ObjectSet(arena, &value, S("knobDiameter"), Json::MakeNumber(data.KnobDiameter));
@@ -156,9 +156,9 @@ namespace UI
         return value;
     }
 
-    ToggleResult Toggle(const SChar* id, bool isOn, const ToggleOptions& options) { return ToggleImpl(id, isOn, nullptr, options); }
+    Result Build(const SChar* id, bool isOn, const Options& options) { return ToggleImpl(id, isOn, nullptr, options); }
 
-    ToggleResult Toggle(const SChar* id, bool isOn, SString label, const ToggleOptions& options)
+    Result Build(const SChar* id, bool isOn, SString label, const Options& options)
     {
         return ToggleImpl(id, isOn, &label, options);
     }

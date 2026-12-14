@@ -168,9 +168,9 @@ namespace UI::NumberField
             state->HasShown = true;
         }
 
-        ButtonOptions StepperOptions(Padding padding, u16 fontSize, bool enabled, bool fieldDisabled)
+        Button::Options StepperOptions(Padding padding, u16 fontSize, bool enabled, bool fieldDisabled)
         {
-            ButtonOptions options = ButtonOptions{}
+            Button::Options options = Button::Options{}
                                         .Ghost()
                                         .Size(c_stepperSize)
                                         .FontSize(fontSize)
@@ -283,8 +283,8 @@ namespace UI::NumberField
                                             .AlignItems(AlignItems::Center)
                                             .AlignSelf(AlignSelf::Center));
         {
-            decrement = IconButton(S("__decrement"), IconId::Remove, StepperOptions(stepperPadding, fontSize, !disabled && value > lo, disabled)).Activated();
-            increment = IconButton(S("__increment"), IconId::Add, StepperOptions(stepperPadding, fontSize, !disabled && value < hi, disabled)).Activated();
+            decrement = Button::BuildIcon(S("__decrement"), IconId::Remove, StepperOptions(stepperPadding, fontSize, !disabled && value > lo, disabled)).Activated();
+            increment = Button::BuildIcon(S("__increment"), IconId::Add, StepperOptions(stepperPadding, fontSize, !disabled && value < hi, disabled)).Activated();
         }
         EndContainer();
         const TextInput::Result field = TextInput::End(state->Field);

@@ -41,9 +41,9 @@ namespace Controls
     template <u32 N>
     inline i32 Segmented(const SChar* id, const SChar* const (&labels)[N], i32 active)
     {
-        UI::SegmentedButtonItem items[N] = {};
+        UI::SegmentedButton::Item items[N] = {};
         for (u32 i = 0; i < N; i++) items[i] = { Label(labels[i]) };
-        const i32 clicked = UI::SegmentedButton(id, items, N, active).ClickedIndex;
+        const i32 clicked = UI::SegmentedButton::Build(id, items, N, active).ClickedIndex;
         return clicked != active ? clicked : -1;
     }
 
@@ -52,14 +52,14 @@ namespace Controls
     {
         UI::ComboBox::SetSelectedIndex(combo, *selected);
         const auto labelAt = [](i64 index, void* context) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)context)[index]); };
-        UI::ComboBox::Trigger(id, combo, { .ItemCount = (i64)count, .LabelAt = labelAt, .LabelContext = (void*)labels },
+        UI::ComboBox::BuildTrigger(id, combo, { .ItemCount = (i64)count, .LabelAt = labelAt, .LabelContext = (void*)labels },
             options.SelectedLabel(Label(*selected >= 0 ? labels[*selected] : S(""))).Width(UI::SizePixels(UI::Sp(160))));
         UI::ComboBox::Begin(popupId, combo);
         if (UI::ComboBox::AcceptsContent(combo))
         {
             const i64 last = UI::ComboBox::LastVisibleRow(combo);
             for (i64 i = UI::ComboBox::FirstVisibleRow(combo); i < last && i < (i64)count; i++)
-                UI::ComboBox::Item(combo, i, Label(labels[i]));
+                UI::ComboBox::BuildItem(combo, i, Label(labels[i]));
         }
         const UI::ComboBox::Result result = UI::ComboBox::End(combo);
         if (result.SelectionChanged && result.SelectedIndex >= 0) *selected = result.SelectedIndex;

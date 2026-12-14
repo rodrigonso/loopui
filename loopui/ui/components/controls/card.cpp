@@ -4,22 +4,22 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Card
 {
     namespace
     {
         constexpr u16 c_cardPadding[(u32)ComponentSize::Count] = { Theme::Spacing::L, Theme::Spacing::XL, Theme::Spacing::XXL };
         constexpr u16 c_cardGap[(u32)ComponentSize::Count] = { Theme::Spacing::S, Theme::Spacing::M, Theme::Spacing::L };
 
-        ElementOptions CardSurface(CardVariant variant)
+        ElementOptions CardSurface(Card::Variant variant)
         {
             switch (variant)
             {
-            case CardVariant::Elevated:
+            case Card::Variant::Elevated:
                 return Chrome::Surface(Chrome::SurfaceRole::Panel)
                     .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
                     .BoxShadow(Theme::Shadow(Theme::Elevation::Raised));
-            case CardVariant::Filled:
+            case Card::Variant::Filled:
                 return Chrome::Surface(Chrome::SurfaceRole::Panel)
                     .BorderColor(Chrome::EdgeColor(Chrome::Edge::None))
                     .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSubtle));
@@ -28,7 +28,7 @@ namespace UI
         }
     }
 
-    Json::Value CardResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         static const SChar* const variants[] = { S("outlined"), S("elevated"), S("filled") };
         Json::Value value = Json::MakeObject(arena, 2);
@@ -37,7 +37,7 @@ namespace UI
         return value;
     }
 
-    Json::Value CardHeaderResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value HeaderResult::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 2);
         Json::ObjectSet(arena, &value, S("title"), CaptureString(arena, data.Title));
@@ -45,7 +45,7 @@ namespace UI
         return value;
     }
 
-    Element& BeginCard(const SChar* id, const CardOptions& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         ElementOptions defaults = CardSurface(options._Variant)
@@ -64,18 +64,18 @@ namespace UI
             card.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
         }
 
-        Element& element = BeginContainer<CardResult>(id, card);
-        element.DataAs<CardResult>() = { options._Variant, interactive };
+        Element& element = BeginContainer<Result>(id, card);
+        element.DataAs<Result>() = { options._Variant, interactive };
         return element;
     }
 
-    CardResult EndCard() { return MakeResult<CardResult>(EndContainer()); }
+    Result End() { return MakeResult<Result>(EndContainer()); }
 
-    CardHeaderResult CardHeader(const SChar* id, SString title, SString subtitle, const CardHeaderOptions& options)
+    HeaderResult BuildHeader(const SChar* id, SString title, SString subtitle, const HeaderOptions& options)
     {
         ElementOptions header = MergeElementOptions(options, ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
-        Element& element = BeginContainer<CardHeaderResult>(id, header);
-        auto& data = element.DataAs<CardHeaderResult>();
+        Element& element = BeginContainer<HeaderResult>(id, header);
+        auto& data = element.DataAs<HeaderResult>();
         data.Title = CopyFrameString(title);
         data.Subtitle = subtitle.Data ? CopyFrameString(subtitle) : SString{};
 
@@ -98,6 +98,6 @@ namespace UI
                         .TextOverflow(Renderer::TextOverflow::Ellipsis)
                         .TextWrap(TextWrap::NoWrap)));
         }
-        return MakeResult<CardHeaderResult>(EndContainer());
+        return MakeResult<HeaderResult>(EndContainer());
     }
 }

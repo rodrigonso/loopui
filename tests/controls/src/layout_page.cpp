@@ -38,7 +38,7 @@ namespace Controls
         void SplitViews()
         {
             BeginSection(S("split_section"), S("Split view"));
-            UI::BeginCard(S("split_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0).Height(UI::SizePixels(UI::Sp(200))));
+            UI::Card::Begin(S("split_frame"), UI::Card::Options{}.Padding(UI::Padding(0)).Gap(0).Height(UI::SizePixels(UI::Sp(200))));
             {
                 UI::SplitView::Begin(S("split_view"), g->Split, UI::SplitView::Options{}.MinFirst(120).MinSecond(160).Step(8));
 
@@ -61,7 +61,7 @@ namespace Controls
 
                 UI::SplitView::End(g->Split);
             }
-            UI::EndCard();
+            UI::Card::End();
             EndSection();
         }
 
@@ -117,18 +117,18 @@ namespace Controls
             BeginSection(S("card_section"), S("Cards"));
             UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Stretch));
             {
-                UI::BeginCard(S("card_static"), UI::CardOptions{}.Filled());
+                UI::Card::Begin(S("card_static"), UI::Card::Options{}.Filled());
                 UI::Text(S("title"), Label(S("Filled card")), UI::TextOptions{}.Bold());
-                UI::EndCard();
+                UI::Card::End();
 
-                UI::BeginCard(S("card_clickable"), UI::CardOptions{}.Clickable());
+                UI::Card::Begin(S("card_clickable"), UI::Card::Options{}.Clickable());
                 UI::Text(S("title"), Label(S("Clickable card")), UI::TextOptions{}.Bold());
                 UI::Text(S("card_clicks"), FormatCount(S("Times opened: %u"), g->CardClicks));
-                if (UI::EndCard().Activated()) g->CardClicks++;
+                if (UI::Card::End().Activated()) g->CardClicks++;
 
-                UI::BeginCard(S("card_disabled"), UI::CardOptions{}.Clickable().Disabled());
+                UI::Card::Begin(S("card_disabled"), UI::Card::Options{}.Clickable().Disabled());
                 UI::Text(S("title"), Label(S("Disabled card")), UI::TextOptions{}.Bold());
-                UI::EndCard();
+                UI::Card::End();
             }
             UI::EndContainer();
             EndSection();
@@ -137,43 +137,43 @@ namespace Controls
         void Bars()
         {
             BeginSection(S("bars_section"), S("Toolbar and status bar"));
-            UI::BeginCard(S("bars_frame"), UI::CardOptions{}.Padding(UI::Padding(0)).Gap(0));
+            UI::Card::Begin(S("bars_frame"), UI::Card::Options{}.Padding(UI::Padding(0)).Gap(0));
             {
-                UI::BeginToolbar(S("layout_toolbar"), UI::ToolbarOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
+                UI::Toolbar::Begin(S("layout_toolbar"), UI::Toolbar::Options{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
                 {
                     const UI::IconId icons[] = { UI::IconId::Add, UI::IconId::Save, UI::IconId::Copy, UI::IconId::Undo, UI::IconId::Redo,
                         UI::IconId::Bold, UI::IconId::Italic, UI::IconId::Underline };
                     for (u32 i = 0; i < 8; i++)
                     {
-                        if (i == 3) UI::ToolbarSeparator(S("tool_sep_edit"));
-                        if (i == 5) UI::ToolbarSeparator(S("tool_sep_format"));
-                        if (UI::IconButton(UI::KeyedID(S("tool"), i), icons[i], UI::ButtonOptions{}.Ghost()).Activated()) g->ToolClicks++;
+                        if (i == 3) UI::Toolbar::Separator(S("tool_sep_edit"));
+                        if (i == 5) UI::Toolbar::Separator(S("tool_sep_format"));
+                        if (UI::Button::BuildIcon(UI::KeyedID(S("tool"), i), icons[i], UI::Button::Options{}.Ghost()).Activated()) g->ToolClicks++;
                     }
-                    UI::ToolbarSpacer(S("tool_spacer"));
-                    if (UI::IconButton(S("tool_search"), UI::IconId::Search, UI::ButtonOptions{}.Ghost()).Activated()) g->ToolClicks++;
+                    UI::Toolbar::Spacer(S("tool_spacer"));
+                    if (UI::Button::BuildIcon(S("tool_search"), UI::IconId::Search, UI::Button::Options{}.Ghost()).Activated()) g->ToolClicks++;
                 }
-                UI::EndToolbar();
+                UI::Toolbar::End();
                 UI::Divider(S("bars_rule"));
-                UI::BeginStatusBar(S("status_bar"));
+                UI::StatusBar::Begin(S("status_bar"));
                 {
-                    if (UI::StatusBarItem(S("status_branch"), Label(S("main")), UI::IconId::Sync).Activated()) g->ToolClicks++;
-                    UI::StatusBarText(S("status_text"), FormatCount(S("Actions: %u"), g->ToolClicks));
-                    UI::ToolbarSpacer(S("status_spacer"));
-                    UI::StatusBarText(S("status_position"), Label(S("Ln 12, Col 4")));
-                    UI::StatusBarItem(S("status_problems"), Label(S("No problems")), UI::IconId::Checkmark);
+                    if (UI::StatusBar::BuildItem(S("status_branch"), Label(S("main")), UI::IconId::Sync).Activated()) g->ToolClicks++;
+                    UI::StatusBar::Text(S("status_text"), FormatCount(S("Actions: %u"), g->ToolClicks));
+                    UI::Toolbar::Spacer(S("status_spacer"));
+                    UI::StatusBar::Text(S("status_position"), Label(S("Ln 12, Col 4")));
+                    UI::StatusBar::BuildItem(S("status_problems"), Label(S("No problems")), UI::IconId::Checkmark);
                 }
-                UI::EndStatusBar();
+                UI::StatusBar::End();
             }
-            UI::EndCard();
+            UI::Card::End();
             EndSection();
         }
 
         void BreadcrumbsAndLinks()
         {
             BeginSection(S("breadcrumb_section"), S("Breadcrumbs, links and rich text"));
-            UI::BreadcrumbItem crumbs[4] = {};
+            UI::Breadcrumb::Item crumbs[4] = {};
             for (u32 i = 0; i < 4; i++) crumbs[i] = { Label(c_crumbs[i]), i == 0 ? Icons::Icon(UI::IconId::Home) : Icons::Icon() };
-            const UI::BreadcrumbResult br = UI::Breadcrumb(S("breadcrumb"), crumbs, 4);
+            const UI::Breadcrumb::Result br = UI::Breadcrumb::Build(S("breadcrumb"), crumbs, 4);
             if (br.Clicked >= 0)
             {
                 g->CrumbClicks++;
@@ -184,13 +184,13 @@ namespace Controls
             if (g->LastCrumb >= 0) UI::Text(S("crumb_last"), Label(c_crumbs[g->LastCrumb]), UI::TextOptions{}.Bold());
             UI::EndContainer();
 
-            const UI::BreadcrumbItem deep[] = { { Label(S("Root")) }, { Label(S("A")) }, { Label(S("B")) }, { Label(S("C")) }, { Label(S("Leaf")) } };
-            UI::Breadcrumb(S("breadcrumb_collapsed"), deep, 5, UI::BreadcrumbOptions{}.MaxItems(3));
+            const UI::Breadcrumb::Item deep[] = { { Label(S("Root")) }, { Label(S("A")) }, { Label(S("B")) }, { Label(S("C")) }, { Label(S("Leaf")) } };
+            UI::Breadcrumb::Build(S("breadcrumb_collapsed"), deep, 5, UI::Breadcrumb::Options{}.MaxItems(3));
 
             UI::BeginContainer(S("link_row"), RowOptions());
-            if (UI::Link(S("link_docs"), Label(S("documentation"))).Activated()) g->LinkClicks++;
-            if (UI::Link(S("link_guide"), Label(S("design guide")), UI::LinkOptions{}.Underline()).Activated()) g->LinkClicks++;
-            UI::Link(S("link_disabled"), Label(S("Unavailable link")), UI::LinkOptions{}.Disabled());
+            if (UI::Link::Build(S("link_docs"), Label(S("documentation"))).Activated()) g->LinkClicks++;
+            if (UI::Link::Build(S("link_guide"), Label(S("design guide")), UI::Link::Options{}.Underline()).Activated()) g->LinkClicks++;
+            UI::Link::Build(S("link_disabled"), Label(S("Unavailable link")), UI::Link::Options{}.Disabled());
             UI::Text(S("link_clicks"), FormatCount(S("Links followed: %u"), g->LinkClicks));
             UI::EndContainer();
 
@@ -211,42 +211,42 @@ namespace Controls
         void PaginationStepperScrollbar()
         {
             BeginSection(S("pagination_section"), S("Pagination, stepper and scrollbar"));
-            const UI::PaginationResult pr = UI::Pagination(S("pagination"), g->Page, 12, UI::PaginationOptions{}.ShowEdges());
+            const UI::Pagination::Result pr = UI::Pagination::Build(S("pagination"), g->Page, 12, UI::Pagination::Options{}.ShowEdges());
             if (pr.Changed) g->Page = pr.Page;
 
             UI::BeginContainer(S("pag_row"), RowOptions());
-            const UI::PaginationResult cpr = UI::Pagination(S("pagination_compact"), g->CompactPage, 8, UI::PaginationOptions{}.Compact());
+            const UI::Pagination::Result cpr = UI::Pagination::Build(S("pagination_compact"), g->CompactPage, 8, UI::Pagination::Options{}.Compact());
             if (cpr.Changed) g->CompactPage = cpr.Page;
             SChar info[64];
             SStr_Format(info, S("Page %u of 12 | Compact %u of 8"), g->Page, g->CompactPage);
             UI::Text(S("pagination_info"), Label(info));
             UI::EndContainer();
 
-            const UI::StepperItem steps[4] = {
+            const UI::Stepper::Item steps[4] = {
                 { .Label = Label(S("Account")), .Description = Label(S("Credentials")) },
                 { .Label = Label(S("Workspace")), .Description = Label(S("Region")) },
                 { .Label = Label(S("Integrations")), .Description = Label(S("Webhooks")) },
                 { .Label = Label(S("Launch")), .Description = Label(S("Deploy")) },
             };
-            const UI::StepperResult sr = UI::Stepper(S("stepper"), steps, 4, g->ActiveStep,
-                UI::StepperOptions{}.Interactive().AllowFutureNavigation(g->AllowFuture));
+            const UI::Stepper::Result sr = UI::Stepper::Build(S("stepper"), steps, 4, g->ActiveStep,
+                UI::Stepper::Options{}.Interactive().AllowFutureNavigation(g->AllowFuture));
             if (sr.Clicked >= 0) g->ActiveStep = (u32)sr.Clicked;
 
             UI::BeginContainer(S("step_actions"), RowOptions());
-            if (UI::Button(S("step_prev"), Label(S("Back")), UI::ButtonOptions{}.Outline().Disabled(g->ActiveStep == 0)).Activated() && g->ActiveStep > 0)
+            if (UI::Button::Build(S("step_prev"), Label(S("Back")), UI::Button::Options{}.Outline().Disabled(g->ActiveStep == 0)).Activated() && g->ActiveStep > 0)
                 g->ActiveStep--;
-            if (UI::Button(S("step_next"), Label(S("Continue")), UI::ButtonOptions{}.Primary().Disabled(g->ActiveStep >= 3)).Activated() && g->ActiveStep < 3)
+            if (UI::Button::Build(S("step_next"), Label(S("Continue")), UI::Button::Options{}.Primary().Disabled(g->ActiveStep >= 3)).Activated() && g->ActiveStep < 3)
                 g->ActiveStep++;
-            if (UI::Toggle(S("step_allow_future"), g->AllowFuture, Label(S("Allow future"))).Toggled) g->AllowFuture = !g->AllowFuture;
+            if (UI::Toggle::Build(S("step_allow_future"), g->AllowFuture, Label(S("Allow future"))).Toggled) g->AllowFuture = !g->AllowFuture;
             UI::Text(S("step_info"), FormatCount(S("Step: %u"), g->ActiveStep + 1));
             UI::EndContainer();
 
-            const UI::StepperItem vSteps[3] = {
-                { .Label = Label(S("Compile")), .State = UI::StepState::Completed },
-                { .Label = Label(S("Test")), .State = UI::StepState::Error },
-                { .Label = Label(S("Publish")), .State = UI::StepState::Pending },
+            const UI::Stepper::Item vSteps[3] = {
+                { .Label = Label(S("Compile")), .State = UI::Stepper::StepState::Completed },
+                { .Label = Label(S("Test")), .State = UI::Stepper::StepState::Error },
+                { .Label = Label(S("Publish")), .State = UI::Stepper::StepState::Pending },
             };
-            UI::Stepper(S("stepper_vertical"), vSteps, 3, 2, UI::StepperOptions{}.Column());
+            UI::Stepper::Build(S("stepper_vertical"), vSteps, 3, 2, UI::Stepper::Options{}.Column());
 
             UI::BeginContainer(S("scroll_row"),
                 RowOptions().Width(UI::SizeFit()).Height(UI::SizePixels(UI::Sp(120))).AlignItems(UI::AlignItems::Stretch).Gap(UI::Sp(UI::Theme::Spacing::S)));

@@ -278,15 +278,15 @@ namespace Harness::Cli::ViewApp
             }
 
             const bool live = g_view->Attached && hasFrame && IsDisplayAlive(g_view);
-            const u16 barHeight = UI::AppBarHeight();
+            const u16 barHeight = UI::AppBar::Height();
             const u16 pickerHeight = SmallButtonHeight();
             const u16 barInset = barHeight > pickerHeight ? (u16)((barHeight - pickerHeight) / 2u) : 0u;
 
             UI::ElementResult pickerBtn = {};
-            UI::BeginAppBar(S("app_bar"), UI::AppBarOptions{}.ContentPadding(UI::Padding(0, barInset)));
+            UI::AppBar::Begin(S("app_bar"), UI::AppBar::Options{}.ContentPadding(UI::Padding(0, barInset)));
             {
-                UI::BeginButton(S("session_picker"),
-                    UI::ButtonOptions{}
+                UI::Button::Begin(S("session_picker"),
+                    UI::Button::Options{}
                         .Ghost()
                         .Small()
                         .Row()
@@ -296,9 +296,9 @@ namespace Harness::Cli::ViewApp
                     if (g_view->Attached)
                     {
                         const UI::Margin dotMargin = UI::Margin(0, UI::Sp(UI::Theme::Spacing::XS), 0, 0);
-                        UI::Badge(S("status_dot"), Label(S("")),
-                            live ? UI::BadgeOptions{}.Success().Dot().Small().Margin(dotMargin)
-                                 : UI::BadgeOptions{}.Neutral().Dot().Small().BackgroundColor(p.TextMuted).Margin(dotMargin));
+                        UI::Badge::Build(S("status_dot"), Label(S("")),
+                            live ? UI::Badge::Options{}.Success().Dot().Small().Margin(dotMargin)
+                                 : UI::Badge::Options{}.Neutral().Dot().Small().BackgroundColor(p.TextMuted).Margin(dotMargin));
                     }
                     UI::Text(S("title"), Label(title));
                     if (sessionSubtitle)
@@ -309,13 +309,13 @@ namespace Harness::Cli::ViewApp
                     UI::Icon(S("session_chevron"), Icons::Id::ChevronDownSmall,
                         UI::IconOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)));
                 }
-                pickerBtn = UI::EndButton();
-                if (pickerBtn.Box) UI::AddAppBarControlArea(pickerBtn.Box->Geometry.BorderRect);
+                pickerBtn = UI::Button::End();
+                if (pickerBtn.Box) UI::AppBar::AddControlArea(pickerBtn.Box->Geometry.BorderRect);
                 if (g_view->Attached)
                 {
                     const SChar* statusTip = live ? S("Live \u00b7 Switch session")
                         : (hasFrame ? S("Stopped \u00b7 Switch session") : S("Waiting for frames \u00b7 Switch session"));
-                    UI::Tooltip(S("session_tip"), pickerBtn, Label(statusTip), UI::TooltipOptions{}.Bottom());
+                    UI::Tooltip::Build(S("session_tip"), pickerBtn, Label(statusTip), UI::Tooltip::Options{}.Bottom());
                 }
                 if (pickerBtn.Activated())
                 {
@@ -323,9 +323,9 @@ namespace Harness::Cli::ViewApp
                     UI::DropdownMenu::Open(g_view->SessionMenu);
                 }
 
-                UI::AppBarPlatformControls();
+                UI::AppBar::PlatformControls();
             }
-            UI::EndAppBar();
+            UI::AppBar::End();
             return pickerBtn;
         }
 
@@ -339,7 +339,7 @@ namespace Harness::Cli::ViewApp
                 {
                     if (g_view->SessionCount == 0)
                     {
-                        UI::DropdownMenu::Item(S("no_sessions"), g_view->SessionMenu, Label(S("No active sessions")),
+                        UI::DropdownMenu::BuildItem(S("no_sessions"), g_view->SessionMenu, Label(S("No active sessions")),
                             UI::DropdownMenu::ItemOptions{}.Disabled());
                     }
                     else
@@ -367,7 +367,7 @@ namespace Harness::Cli::ViewApp
                     if (g_view->Attached)
                     {
                         UI::DropdownMenu::Separator(g_view->SessionMenu);
-                        if (UI::DropdownMenu::Item(S("detach_session"), g_view->SessionMenu, Label(S("Detach")),
+                        if (UI::DropdownMenu::BuildItem(S("detach_session"), g_view->SessionMenu, Label(S("Detach")),
                                 UI::DropdownMenu::ItemOptions{}.Icon(Icons::Id::Eject))
                                 .Activated())
                             DetachSession(g_view);
@@ -379,61 +379,61 @@ namespace Harness::Cli::ViewApp
 
         void BuildFooter(bool hasFrame, const ViewerPalette& p)
         {
-            UI::BeginStatusBar(S("footer"), UI::StatusBarOptions{}.Small().Border(UI::Border(0)).MinHeight(UI::SizePixels(UI::Sp(28))));
+            UI::StatusBar::Begin(S("footer"), UI::StatusBar::Options{}.Small().Border(UI::Border(0)).MinHeight(UI::SizePixels(UI::Sp(28))));
             {
                 if (hasFrame)
                 {
                     SChar frameText[48];
                     SStr_Format(frameText, S("Frame %u"), g_view->FrameNumber);
-                    UI::StatusBarText(S("frame_info"), Label(frameText));
+                    UI::StatusBar::Text(S("frame_info"), Label(frameText));
 
-                    UI::ToolbarSeparator(S("sep_theme"));
-                    UI::StatusBarText(S("theme_info"), Label(g_view->AppDark ? S("Dark") : S("Light")));
+                    UI::Toolbar::Separator(S("sep_theme"));
+                    UI::StatusBar::Text(S("theme_info"), Label(g_view->AppDark ? S("Dark") : S("Light")));
 
-                    UI::ToolbarSeparator(S("sep_res"));
+                    UI::Toolbar::Separator(S("sep_res"));
                     const u32 logicalW = g_view->Scale > 0.0f ? (u32)(g_view->Width / g_view->Scale + 0.5f) : g_view->Width;
                     const u32 logicalH = g_view->Scale > 0.0f ? (u32)(g_view->Height / g_view->Scale + 0.5f) : g_view->Height;
                     SChar res[64];
                     SStr_Format(res, S("%ux%u @%.2gx"), logicalW, logicalH, g_view->Scale);
-                    UI::StatusBarText(S("res_info"), Label(res));
+                    UI::StatusBar::Text(S("res_info"), Label(res));
                 }
                 else if (g_view->Attached)
                 {
                     SChar waiting[128];
                     if (IsDefaultSessionName(g_view->SessionName)) SStr_Copy(waiting, S("Waiting for frames"));
                     else SStr_Format(waiting, S("Waiting for frames in '%s'"), g_view->SessionName);
-                    UI::StatusBarText(S("frame_info"), Label(waiting), UI::TextOptions{}.FontColor(p.TextMuted));
+                    UI::StatusBar::Text(S("frame_info"), Label(waiting), UI::TextOptions{}.FontColor(p.TextMuted));
                 }
                 else
                 {
-                    UI::StatusBarText(S("frame_info"), Label(S("No session selected")), UI::TextOptions{}.FontColor(p.TextMuted));
+                    UI::StatusBar::Text(S("frame_info"), Label(S("No session selected")), UI::TextOptions{}.FontColor(p.TextMuted));
                 }
 
-                UI::ToolbarSpacer(S("footer_spacer"));
+                UI::Toolbar::Spacer(S("footer_spacer"));
 
                 if (hasFrame)
                 {
                     const bool panned = fabsf(g_view->PanX) >= 0.5f || fabsf(g_view->PanY) >= 0.5f;
                     if (panned)
                     {
-                        const UI::StatusBarItemResult resetBtn = UI::StatusBarItem(S("pan_reset"),
+                        const UI::StatusBar::ItemResult resetBtn = UI::StatusBar::BuildItem(S("pan_reset"),
                             Label(S("Recenter")), Icons::Id::Bullseye);
-                        UI::Tooltip(S("pan_reset_tip"), resetBtn, Label(S("Reset pan (or double-click preview)")),
-                            UI::TooltipOptions{}.Top());
+                        UI::Tooltip::Build(S("pan_reset_tip"), resetBtn, Label(S("Reset pan (or double-click preview)")),
+                            UI::Tooltip::Options{}.Top());
                         if (resetBtn.Activated())
                         {
                             ResetPan(g_view);
                             UI::RequestNextFrame(UI::FrameReason::Input);
                         }
-                        UI::ToolbarSeparator(S("pan_sep"));
+                        UI::Toolbar::Separator(S("pan_sep"));
                     }
 
                     const bool atMin = !g_view->FitToWindow && g_view->EffectiveScale <= c_minZoom + 0.001f;
                     const bool atMax = !g_view->FitToWindow && g_view->EffectiveScale >= c_maxZoom - 0.001f;
 
-                    const UI::StatusBarItemResult zoomOutBtn = UI::StatusBarItem(S("zoom_out"), SString{}, Icons::Id::ZoomOut,
-                        UI::StatusBarItemOptions{}.Disabled(atMin));
-                    UI::Tooltip(S("zoom_out_tip"), zoomOutBtn, Label(S("Zoom out")), UI::TooltipOptions{}.Top());
+                    const UI::StatusBar::ItemResult zoomOutBtn = UI::StatusBar::BuildItem(S("zoom_out"), SString{}, Icons::Id::ZoomOut,
+                        UI::StatusBar::ItemOptions{}.Disabled(atMin));
+                    UI::Tooltip::Build(S("zoom_out_tip"), zoomOutBtn, Label(S("Zoom out")), UI::Tooltip::Options{}.Top());
                     if (zoomOutBtn.Activated())
                     {
                         ApplyZoomAt(g_view, StepZoom(g_view->EffectiveScale, -1), 0.0f, 0.0f);
@@ -443,10 +443,10 @@ namespace Harness::Cli::ViewApp
                     SChar pct[16];
                     SStr_Format(pct, S("%u%%"), (u32)roundf(g_view->EffectiveScale * 100.0f));
                     const bool isActual = !g_view->FitToWindow && fabsf(g_view->Zoom - 1.0f) < 0.005f;
-                    const UI::StatusBarItemResult zoomPctBtn = UI::StatusBarItem(S("zoom_pct"), Label(pct), {},
-                        UI::StatusBarItemOptions{}.Width(UI::SizePixels(UI::Sp(48))).TabularNums());
-                    UI::Tooltip(S("zoom_pct_tip"), zoomPctBtn,
-                        Label(isActual ? S("Fit to window") : S("Zoom to 100% (1:1)")), UI::TooltipOptions{}.Top());
+                    const UI::StatusBar::ItemResult zoomPctBtn = UI::StatusBar::BuildItem(S("zoom_pct"), Label(pct), {},
+                        UI::StatusBar::ItemOptions{}.Width(UI::SizePixels(UI::Sp(48))).TabularNums());
+                    UI::Tooltip::Build(S("zoom_pct_tip"), zoomPctBtn,
+                        Label(isActual ? S("Fit to window") : S("Zoom to 100% (1:1)")), UI::Tooltip::Options{}.Top());
                     if (zoomPctBtn.Activated())
                     {
                         if (isActual) FitCanvas(g_view);
@@ -454,9 +454,9 @@ namespace Harness::Cli::ViewApp
                         UI::RequestNextFrame(UI::FrameReason::Input);
                     }
 
-                    const UI::StatusBarItemResult zoomInBtn = UI::StatusBarItem(S("zoom_in"), SString{}, Icons::Id::ZoomIn,
-                        UI::StatusBarItemOptions{}.Disabled(atMax));
-                    UI::Tooltip(S("zoom_in_tip"), zoomInBtn, Label(S("Zoom in")), UI::TooltipOptions{}.Top());
+                    const UI::StatusBar::ItemResult zoomInBtn = UI::StatusBar::BuildItem(S("zoom_in"), SString{}, Icons::Id::ZoomIn,
+                        UI::StatusBar::ItemOptions{}.Disabled(atMax));
+                    UI::Tooltip::Build(S("zoom_in_tip"), zoomInBtn, Label(S("Zoom in")), UI::Tooltip::Options{}.Top());
                     if (zoomInBtn.Activated())
                     {
                         ApplyZoomAt(g_view, StepZoom(g_view->EffectiveScale, +1), 0.0f, 0.0f);
@@ -464,11 +464,11 @@ namespace Harness::Cli::ViewApp
                     }
 
                     const bool showFit = !g_view->FitToWindow || panned;
-                    const UI::StatusBarItemResult zoomBtn = UI::StatusBarItem(S("zoom_toggle"),
+                    const UI::StatusBar::ItemResult zoomBtn = UI::StatusBar::BuildItem(S("zoom_toggle"),
                         Label(showFit ? S("Fit") : S("1:1")), Icons::Id::FitPage,
-                        UI::StatusBarItemOptions{}.Width(UI::SizePixels(UI::Sp(52))));
-                    UI::Tooltip(S("zoom_tip"), zoomBtn,
-                        Label(showFit ? S("Fit to window") : S("Zoom to 100% (1:1)")), UI::TooltipOptions{}.Top());
+                        UI::StatusBar::ItemOptions{}.Width(UI::SizePixels(UI::Sp(52))));
+                    UI::Tooltip::Build(S("zoom_tip"), zoomBtn,
+                        Label(showFit ? S("Fit to window") : S("Zoom to 100% (1:1)")), UI::Tooltip::Options{}.Top());
                     if (zoomBtn.Activated())
                     {
                         if (showFit) FitCanvas(g_view);
@@ -477,7 +477,7 @@ namespace Harness::Cli::ViewApp
                     }
                 }
             }
-            UI::EndStatusBar();
+            UI::StatusBar::End();
         }
 
         void ViewInitialize(SArena* permanentArena, SArena*, const SChar*)
@@ -592,7 +592,7 @@ namespace Harness::Cli::ViewApp
                                               .Width(UI::SizeFill())
                                               .Height(UI::SizeFill())
                                               .Column()
-                                              .Padding(UI::Padding(UI::AppBarHeight(), 0, 0, 0))
+                                              .Padding(UI::Padding(UI::AppBar::Height(), 0, 0, 0))
                                               .BackgroundColor(p.Surface));
             {
                 UI::BeginContainer(S("body"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row());

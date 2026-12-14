@@ -6,15 +6,15 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI
+namespace UI::Alert
 {
     namespace
     {
         constexpr f32 c_edgeTint = 0.35f;
 
-        static_assert((u8)AlertKind::Danger == (u8)Chrome::Status::Danger && (u8)AlertKind::Warning == (u8)Chrome::Status::Warning
-                      && (u8)AlertKind::Success == (u8)Chrome::Status::Success);
-        Chrome::Status StatusOf(AlertKind kind) { return (Chrome::Status)kind; }
+        static_assert((u8)Alert::Kind::Danger == (u8)Chrome::Status::Danger && (u8)Alert::Kind::Warning == (u8)Chrome::Status::Warning
+                      && (u8)Alert::Kind::Success == (u8)Chrome::Status::Success);
+        Chrome::Status StatusOf(Alert::Kind kind) { return (Chrome::Status)kind; }
 
         void AlertBody(SString title, SString message, const TextOptions& titleOptions, const TextOptions& messageOptions, u16 lineInset, bool tall)
         {
@@ -32,7 +32,7 @@ namespace UI
         }
     }
 
-    Json::Value AlertResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
         constexpr const SChar* kinds[] = { S("info"), S("success"), S("warning"), S("danger") };
@@ -44,7 +44,7 @@ namespace UI
         return value;
     }
 
-    AlertResult Alert(const SChar* id, SString title, SString message, const AlertOptions& options)
+    Result Build(const SChar* id, SString title, SString message, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
@@ -87,8 +87,8 @@ namespace UI
 
         ElementOptions co = MergeElementOptions(options, defaults);
 
-        Element& element = BeginContainer<AlertResult>(id, co);
-        element.DataAs<AlertResult>() = { CopyFrameString(title), CopyFrameString(message), options._Kind, banner, (bool)options._Dismissible };
+        Element& element = BeginContainer<Result>(id, co);
+        element.DataAs<Result>() = { CopyFrameString(title), CopyFrameString(message), options._Kind, banner, (bool)options._Dismissible };
 
         bool action = false;
         bool dismissed = false;
@@ -103,25 +103,25 @@ namespace UI
 
             AlertBody(title, message, titleOptions, messageOptions, lineInset, options.Layout.Height || options.Layout.MinHeight);
 
-            const ButtonOptions buttonOptions = ButtonOptions{}.Size(size).FlexShrink(0).Disabled(disabled);
-            if (hasAction) action = Button(S("__action"), options._ActionLabel, buttonOptions).Activated();
+            const Button::Options buttonOptions = Button::Options{}.Size(size).FlexShrink(0).Disabled(disabled);
+            if (hasAction) action = Button::Build(S("__action"), options._ActionLabel, buttonOptions).Activated();
             if (options._Dismissible)
             {
-                const ButtonOptions close = ButtonOptions(buttonOptions).Ghost().FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary));
-                dismissed = IconButton(S("__dismiss"), IconId::Close, close).Activated();
+                const Button::Options close = Button::Options(buttonOptions).Ghost().FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary));
+                dismissed = Button::BuildIcon(S("__dismiss"), IconId::Close, close).Activated();
             }
         }
 
-        AlertResult result = MakeResult<AlertResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         result.ActionActivated = action;
         result.Dismissed = dismissed;
         return result;
     }
 
-    AlertResult Banner(const SChar* id, SString title, SString message, const AlertOptions& options)
+    Result BuildBanner(const SChar* id, SString title, SString message, const Options& options)
     {
-        AlertOptions banner = options;
+        Options banner = options;
         banner._Banner = true;
-        return Alert(id, title, message, banner);
+        return Build(id, title, message, banner);
     }
 }

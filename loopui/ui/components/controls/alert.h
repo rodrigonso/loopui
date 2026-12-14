@@ -2,9 +2,9 @@
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
 
-namespace UI
+namespace UI::Alert
 {
-    enum class AlertKind : u8
+    enum class Kind : u8
     {
         Info = 0,
         Success,
@@ -12,75 +12,75 @@ namespace UI
         Danger,
     };
 
-    struct AlertOptions : OptionsBase<AlertOptions, OptionCap::Control>
+    struct Options : OptionsBase<Options, OptionCap::Control>
     {
-        AlertKind _Kind = AlertKind::Info;
+        Alert::Kind _Kind = Alert::Kind::Info;
         SString _ActionLabel = {};
         TextOptions _Title = {};
         TextOptions _Message = {};
         u8 _Dismissible : 1 = false;
         u8 _Banner : 1 = false;
 
-        AlertOptions& Kind(AlertKind k)
+        Options& Kind(Alert::Kind k)
         {
             _Kind = k;
             return *this;
         }
-        AlertOptions& Info()
+        Options& Info()
         {
-            _Kind = AlertKind::Info;
+            _Kind = Alert::Kind::Info;
             return *this;
         }
-        AlertOptions& Success()
+        Options& Success()
         {
-            _Kind = AlertKind::Success;
+            _Kind = Alert::Kind::Success;
             return *this;
         }
-        AlertOptions& Warning()
+        Options& Warning()
         {
-            _Kind = AlertKind::Warning;
+            _Kind = Alert::Kind::Warning;
             return *this;
         }
-        AlertOptions& Danger()
+        Options& Danger()
         {
-            _Kind = AlertKind::Danger;
+            _Kind = Alert::Kind::Danger;
             return *this;
         }
-        AlertOptions& ActionLabel(SString label)
+        Options& ActionLabel(SString label)
         {
             _ActionLabel = label;
             return *this;
         }
-        AlertOptions& Dismissible(bool v = true)
+        Options& Dismissible(bool v = true)
         {
             _Dismissible = v;
             return *this;
         }
-        AlertOptions& Title(const TextOptions& options)
+        Options& Title(const TextOptions& options)
         {
             _Title = options;
             return *this;
         }
-        AlertOptions& Message(const TextOptions& options)
+        Options& Message(const TextOptions& options)
         {
             _Message = options;
             return *this;
         }
-        AlertOptions& Banner(bool v = true)
+        Options& Banner(bool v = true)
         {
             _Banner = v;
             return *this;
         }
     };
 
-    struct AlertResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("alert");
         struct Data
         {
             SString Title = {};
             SString Message = {};
-            AlertKind Kind = AlertKind::Info;
+            Alert::Kind Kind = Alert::Kind::Info;
             bool Banner = false;
             bool Dismissible = false;
         };
@@ -90,7 +90,7 @@ namespace UI
         u8 ActionActivated : 1 = false;
     };
 
-    AlertResult Alert(const SChar* id, SString title, SString message, const AlertOptions& options = {});
+    Result Build(const SChar* id, SString title, SString message, const Options& options = {});
 
-    AlertResult Banner(const SChar* id, SString title, SString message, const AlertOptions& options = {});
+    Result BuildBanner(const SChar* id, SString title, SString message, const Options& options = {});
 }

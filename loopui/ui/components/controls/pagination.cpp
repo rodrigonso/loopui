@@ -5,7 +5,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Pagination
 {
     namespace
     {
@@ -109,9 +109,9 @@ namespace UI
             return count;
         }
 
-        ButtonOptions NavButtonOptions(ComponentSize size, const PaginationOptions& options, bool disabled, bool active)
+        Button::Options NavButtonOptions(ComponentSize size, const Options& options, bool disabled, bool active)
         {
-            ButtonOptions btn = ButtonOptions{}.Size(size).Disabled(disabled);
+            Button::Options btn = Button::Options{}.Size(size).Disabled(disabled);
             btn.Text = options.Text;
             if (active)
             {
@@ -127,7 +127,7 @@ namespace UI
         }
     }
 
-    Json::Value PaginationResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 3);
         Json::ObjectSet(arena, &value, S("page"), Json::MakeNumber(data.Page));
@@ -136,7 +136,7 @@ namespace UI
         return value;
     }
 
-    PaginationResult Pagination(const SChar* id, u32 currentPage, u32 pageCount, const PaginationOptions& options)
+    Result Build(const SChar* id, u32 currentPage, u32 pageCount, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool disabled = options.Behavior.Disabled.Or(false);
@@ -155,7 +155,7 @@ namespace UI
         root.Behavior.ArrowNav = ArrowNav::Horizontal;
         root.Text = {};
 
-        Element& element = BeginContainer<PaginationResult>(id, root);
+        Element& element = BeginContainer<Result>(id, root);
 
         u32 nextPage = page;
         const bool atStart = disabled || page <= 1u;
@@ -163,10 +163,10 @@ namespace UI
 
         if (options._ShowEdges)
         {
-            if (IconButton(S("__first"), IconId::Previous, NavButtonOptions(size, options, atStart, false)).Activated()) nextPage = 1u;
+            if (Button::BuildIcon(S("__first"), IconId::Previous, NavButtonOptions(size, options, atStart, false)).Activated()) nextPage = 1u;
         }
 
-        if (IconButton(S("__prev"), IconId::ChevronLeft, NavButtonOptions(size, options, atStart, false)).Activated() && page > 1u)
+        if (Button::BuildIcon(S("__prev"), IconId::ChevronLeft, NavButtonOptions(size, options, atStart, false)).Activated() && page > 1u)
         {
             nextPage = page - 1u;
         }
@@ -213,26 +213,26 @@ namespace UI
                     FormatU32(tok, numBuf, 16);
                     SString label = SString_FromCStr(GetArena(), numBuf);
                     const bool active = tok == page;
-                    ButtonOptions btnOpts = NavButtonOptions(size, options, disabled, active).Padding(Padding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS)));
-                    if (Button(KeyedID(S("__page"), tok), label, btnOpts).Activated()) nextPage = tok;
+                    Button::Options btnOpts = NavButtonOptions(size, options, disabled, active).Padding(Padding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS)));
+                    if (Button::Build(KeyedID(S("__page"), tok), label, btnOpts).Activated()) nextPage = tok;
                 }
             }
         }
 
-        if (IconButton(S("__next"), IconId::ChevronRight, NavButtonOptions(size, options, atEnd, false)).Activated() && page < effectiveCount)
+        if (Button::BuildIcon(S("__next"), IconId::ChevronRight, NavButtonOptions(size, options, atEnd, false)).Activated() && page < effectiveCount)
         {
             nextPage = page + 1u;
         }
 
         if (options._ShowEdges)
         {
-            if (IconButton(S("__last"), IconId::Next, NavButtonOptions(size, options, atEnd, false)).Activated()) nextPage = effectiveCount;
+            if (Button::BuildIcon(S("__last"), IconId::Next, NavButtonOptions(size, options, atEnd, false)).Activated()) nextPage = effectiveCount;
         }
 
         const bool changed = nextPage != page;
-        element.DataAs<PaginationResult>() = { nextPage, effectiveCount, options._Compact != 0 };
+        element.DataAs<Result>() = { nextPage, effectiveCount, options._Compact != 0 };
 
-        PaginationResult result = MakeResult<PaginationResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         result.Page = nextPage;
         result.Changed = changed;
         return result;

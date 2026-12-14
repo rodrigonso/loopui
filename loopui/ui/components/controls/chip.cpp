@@ -6,7 +6,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
 
-namespace UI
+namespace UI::Chip
 {
     namespace
     {
@@ -24,8 +24,8 @@ namespace UI
             const u16 lineHeight = Renderer::MeasureInlineLineHeight({ fontFamily, fontSize });
             const Padding pad = FitAffixPadding(icon.Natural.Width, icon.LineBox.Height, Sp(Theme::Spacing::XXS), lineHeight);
             const u16 radius = ClampCornerRadius(ControlCornerRadius(size), (f32)lineHeight, (f32)lineHeight);
-            return IconButton(S("__remove"), IconId::Close,
-                ButtonOptions{}
+            return Button::BuildIcon(S("__remove"), IconId::Close,
+                Button::Options{}
                     .Ghost()
                     .Padding(pad)
                     .FontSize(iconSize)
@@ -41,7 +41,7 @@ namespace UI
 
     }
 
-    Json::Value ChipResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 5);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -52,14 +52,14 @@ namespace UI
         return value;
     }
 
-    u16 ChipHeight(Opt<ComponentSize> size)
+    u16 Height(Opt<ComponentSize> size)
     {
         const ComponentSize resolved = EffectiveComponentSize(size);
         const u16 lineHeight = Renderer::MeasureInlineLineHeight({ nullptr, BadgeFontSize(resolved) });
         return (u16)(lineHeight + 2 * RowVerticalPadding(resolved) + c_controlBorderFrame);
     }
 
-    ChipResult Chip(const SChar* id, SString label, const ChipOptions& options)
+    Result Build(const SChar* id, SString label, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
@@ -93,8 +93,8 @@ namespace UI
         co.Behavior.Selected = selected;
         co.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
 
-        Element& element = BeginContainer<ChipResult>(id, co);
-        element.DataAs<ChipResult>() = { CopyFrameString(label), options._Icon, selectable, selected, (bool)options._Removable };
+        Element& element = BeginContainer<Result>(id, co);
+        element.DataAs<Result>() = { CopyFrameString(label), options._Icon, selectable, selected, (bool)options._Removable };
 
         bool removeClicked = false;
         {
@@ -111,7 +111,7 @@ namespace UI
             if (options._Removable) removeClicked = RemoveButton(size, fontSize, options.Text.FontFamily, content, disabled);
         }
 
-        ChipResult result = MakeResult<ChipResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         const bool removeKey = options._Removable && !disabled && result.Keyboard.HasDelete();
         result.Removed = removeClicked || removeKey;
         result.Toggled = selectable && result.Activated();

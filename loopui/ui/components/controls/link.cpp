@@ -4,9 +4,9 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 
-namespace UI
+namespace UI::Link
 {
-    Json::Value LinkResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 2);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
@@ -14,7 +14,7 @@ namespace UI
         return value;
     }
 
-    LinkResult Link(const SChar* id, SString label, const LinkOptions& options)
+    Result Build(const SChar* id, SString label, const Options& options)
     {
         const u8 decorations = options.Text.ResolvedDecorations();
         const bool alwaysUnderlined = (decorations & Renderer::TextDecoration_Underline) != 0;
@@ -36,10 +36,10 @@ namespace UI
         root.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
         root.Text = {};
 
-        Element& element = BeginContainer<LinkResult>(id, root);
+        Element& element = BeginContainer<Result>(id, root);
 
         const bool underlined = alwaysUnderlined || (!disabled && element.State.IsHot);
-        auto& data = element.DataAs<LinkResult>();
+        auto& data = element.DataAs<Result>();
         data.Label = CopyFrameString(label);
         data.Underlined = underlined;
 
@@ -49,7 +49,7 @@ namespace UI
         labelOptions.TextDecorations((u8)(underlined ? (decorations | Renderer::TextDecoration_Underline) : decorations));
         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
-        LinkResult result = MakeResult<LinkResult>(EndContainer());
+        Result result = MakeResult<Result>(EndContainer());
         if (!alwaysUnderlined && !disabled && (bool)element.State.IsHot != underlined) UI::RequestNextFrame(UI::FrameReason::Animation);
         return result;
     }

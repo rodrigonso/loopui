@@ -112,11 +112,11 @@ namespace Harness::Cli::GalleryApp
     inline void EndControls() { UI::EndContainer(); }
 
     template <u32 N>
-    inline i32 Segmented(const SChar* id, const SChar* const (&labels)[N], i32 selected, UI::SegmentedButtonOptions opts = {})
+    inline i32 Segmented(const SChar* id, const SChar* const (&labels)[N], i32 selected, UI::SegmentedButton::Options opts = {})
     {
-        UI::SegmentedButtonItem items[N] = {};
+        UI::SegmentedButton::Item items[N] = {};
         for (u32 i = 0; i < N; i++) items[i] = { Label(labels[i]) };
-        const i32 clicked = UI::SegmentedButton(id, items, N, selected, opts).ClickedIndex;
+        const i32 clicked = UI::SegmentedButton::Build(id, items, N, selected, opts).ClickedIndex;
         return clicked != selected ? clicked : -1;
     }
 

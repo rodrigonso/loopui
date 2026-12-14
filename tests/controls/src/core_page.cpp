@@ -22,7 +22,7 @@ namespace Controls
             bool On = true;
             bool Starred = false;
             bool Pinned = false;
-            UI::CheckState TriState = UI::CheckState::Indeterminate;
+            UI::Checkbox::CheckState TriState = UI::Checkbox::CheckState::Indeterminate;
             u32 CustomClicks = 0;
             i32 Segment = 0;
         };
@@ -37,23 +37,23 @@ namespace Controls
             BeginSection(S("buttons"), S("Buttons"));
             UI::BeginContainer(S("row"), WrapRowOptions());
             {
-                UI::Button(S("btn_secondary"), Label(S("Secondary")));
-                UI::Button(S("btn_primary"), Label(S("Primary")), UI::ButtonOptions{}.Primary());
-                UI::Button(S("btn_outline"), Label(S("Outline")), UI::ButtonOptions{}.Outline());
-                UI::Button(S("btn_ghost"), Label(S("Ghost")), UI::ButtonOptions{}.Ghost());
-                UI::Button(S("btn_danger"), Label(S("Delete")), UI::ButtonOptions{}.Danger());
-                UI::Button(S("btn_disabled"), Label(S("Disabled")), UI::ButtonOptions{}.Disabled());
-                UI::Button(S("btn_loading"), Label(S("Saving")), UI::ButtonOptions{}.Primary().Loading());
-                if (UI::Button(S("btn_toggled"), Label(S("Pin")), UI::ButtonOptions{}.Toggled(g->Pinned)).Activated()) g->Pinned = !g->Pinned;
-                UI::IconButton(S("btn_icon"), UI::IconId::Search, UI::ButtonOptions{}.Ghost());
-                if (UI::Button(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
-                UI::BeginButton(S("custom_button"), UI::ButtonOptions{}.Outline().Draggable(UI::DragMode::Threshold));
+                UI::Button::Build(S("btn_secondary"), Label(S("Secondary")));
+                UI::Button::Build(S("btn_primary"), Label(S("Primary")), UI::Button::Options{}.Primary());
+                UI::Button::Build(S("btn_outline"), Label(S("Outline")), UI::Button::Options{}.Outline());
+                UI::Button::Build(S("btn_ghost"), Label(S("Ghost")), UI::Button::Options{}.Ghost());
+                UI::Button::Build(S("btn_danger"), Label(S("Delete")), UI::Button::Options{}.Danger());
+                UI::Button::Build(S("btn_disabled"), Label(S("Disabled")), UI::Button::Options{}.Disabled());
+                UI::Button::Build(S("btn_loading"), Label(S("Saving")), UI::Button::Options{}.Primary().Loading());
+                if (UI::Button::Build(S("btn_toggled"), Label(S("Pin")), UI::Button::Options{}.Toggled(g->Pinned)).Activated()) g->Pinned = !g->Pinned;
+                UI::Button::BuildIcon(S("btn_icon"), UI::IconId::Search, UI::Button::Options{}.Ghost());
+                if (UI::Button::Build(S("open_dialog"), Label(S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
+                UI::Button::Begin(S("custom_button"), UI::Button::Options{}.Outline().Draggable(UI::DragMode::Threshold));
                 {
                     UI::Icon(S("icon"), UI::IconId::Add);
                     UI::Text(S("label"), Label(S("Custom")));
-                    UI::Badge(S("count"), FormatCount(S("%u"), g->CustomClicks), UI::BadgeOptions{}.Accent());
+                    UI::Badge::Build(S("count"), FormatCount(S("%u"), g->CustomClicks), UI::Badge::Options{}.Accent());
                 }
-                if (UI::EndButton().Activated()) g->CustomClicks++;
+                if (UI::Button::End().Activated()) g->CustomClicks++;
             }
             UI::EndContainer();
             EndSection();
@@ -84,15 +84,15 @@ namespace Controls
             BeginSection(S("selection"), S("Selection"));
             UI::BeginContainer(S("row"), WrapRowOptions());
             {
-                if (UI::Checkbox(S("checkbox"), g->Checked, Label(S("Checked"))).Toggled) g->Checked = !g->Checked;
-                UI::Checkbox(S("unchecked"), false, Label(S("Unchecked")));
-                if (UI::Checkbox(S("mixed_checkbox"), g->TriState, Label(S("Mixed"))).Toggled)
-                    g->TriState = g->TriState == UI::CheckState::Checked ? UI::CheckState::Unchecked : UI::CheckState::Checked;
-                UI::Checkbox(S("disabled_checkbox"), true, Label(S("Disabled")), UI::CheckboxOptions{}.Disabled());
-                if (UI::Checkbox(S("checkbox_button"), g->Starred, Label(S("Starred")), UI::CheckboxOptions{}.Framed()).Toggled) g->Starred = !g->Starred;
-                if (UI::Toggle(S("toggle"), g->On, Label(S("On"))).Toggled) g->On = !g->On;
-                UI::Toggle(S("toggle_off"), false, Label(S("Off")));
-                UI::Toggle(S("toggle_disabled"), true, Label(S("Locked")), UI::ToggleOptions{}.Disabled());
+                if (UI::Checkbox::Build(S("checkbox"), g->Checked, Label(S("Checked"))).Toggled) g->Checked = !g->Checked;
+                UI::Checkbox::Build(S("unchecked"), false, Label(S("Unchecked")));
+                if (UI::Checkbox::Build(S("mixed_checkbox"), g->TriState, Label(S("Mixed"))).Toggled)
+                    g->TriState = g->TriState == UI::Checkbox::CheckState::Checked ? UI::Checkbox::CheckState::Unchecked : UI::Checkbox::CheckState::Checked;
+                UI::Checkbox::Build(S("disabled_checkbox"), true, Label(S("Disabled")), UI::Checkbox::Options{}.Disabled());
+                if (UI::Checkbox::Build(S("checkbox_button"), g->Starred, Label(S("Starred")), UI::Checkbox::Options{}.Framed()).Toggled) g->Starred = !g->Starred;
+                if (UI::Toggle::Build(S("toggle"), g->On, Label(S("On"))).Toggled) g->On = !g->On;
+                UI::Toggle::Build(S("toggle_off"), false, Label(S("Off")));
+                UI::Toggle::Build(S("toggle_disabled"), true, Label(S("Locked")), UI::Toggle::Options{}.Disabled());
 
                 const SChar* views[] = { S("List"), S("Grid"), S("Board") };
                 const i32 picked = Segmented(S("segmented"), views, g->Segment);
@@ -107,14 +107,14 @@ namespace Controls
             BeginSection(S("badges"), S("Badges, text and images"));
             UI::BeginContainer(S("row"), WrapRowOptions());
             {
-                UI::Badge(S("badge_neutral"), Label(S("Draft")));
-                UI::Badge(S("badge_accent"), Label(S("New")), UI::BadgeOptions{}.Accent());
-                UI::Badge(S("badge_success"), Label(S("Ready")), UI::BadgeOptions{}.Success());
-                UI::Badge(S("badge_warning"), Label(S("Pending")), UI::BadgeOptions{}.Warning());
-                UI::Badge(S("badge_danger"), Label(S("Failed")), UI::BadgeOptions{}.Danger());
-                UI::Badge(S("badge_dot"), SString{}, UI::BadgeOptions{}.Success().Dot());
-                UI::BadgeCount(S("badge_count"), 120, 99, UI::BadgeOptions{}.Accent());
-                UI::HotKeyBadge(S("hotkey"), Input::PrimaryChord(Input::Keys::Character(u'k')));
+                UI::Badge::Build(S("badge_neutral"), Label(S("Draft")));
+                UI::Badge::Build(S("badge_accent"), Label(S("New")), UI::Badge::Options{}.Accent());
+                UI::Badge::Build(S("badge_success"), Label(S("Ready")), UI::Badge::Options{}.Success());
+                UI::Badge::Build(S("badge_warning"), Label(S("Pending")), UI::Badge::Options{}.Warning());
+                UI::Badge::Build(S("badge_danger"), Label(S("Failed")), UI::Badge::Options{}.Danger());
+                UI::Badge::Build(S("badge_dot"), SString{}, UI::Badge::Options{}.Success().Dot());
+                UI::Badge::BuildCount(S("badge_count"), 120, 99, UI::Badge::Options{}.Accent());
+                UI::Badge::BuildHotKey(S("hotkey"), Input::PrimaryChord(Input::Keys::Character(u'k')));
                 UI::Spinner(S("spinner"));
 
                 UI::Text(S("text_primary"), Label(S("Primary")));
@@ -141,9 +141,9 @@ namespace Controls
             {
                 for (u32 i = 0; i < 6; i++)
                 {
-                    UI::BeginCard(UI::KeyedID(S("grid_cell"), i), UI::CardOptions{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S))));
+                    UI::Card::Begin(UI::KeyedID(S("grid_cell"), i), UI::Card::Options{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S))));
                     UI::Text(S("label"), FormatCount(S("Cell %u"), i + 1));
-                    UI::EndCard();
+                    UI::Card::End();
                 }
             }
             UI::EndGrid();
@@ -180,7 +180,7 @@ namespace Controls
         void BuildLayers()
         {
             UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),
-                UI::Modal::Button{}.Label(S("Delete")).Variant(UI::ButtonVariant::Danger) };
+                UI::Modal::Button{}.Label(S("Delete")).Variant(UI::Button::Variant::Danger) };
             const UI::Modal::Result dialog = UI::Modal::Build(S("dialog"), g->Dialog,
                 UI::Modal::Options{}.Title(S("Delete note?")).Message(S("This cannot be undone.")).Buttons(buttons, 2));
             if (dialog.ButtonIndex >= 0) UI::Modal::Close(g->Dialog);

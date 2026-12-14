@@ -118,7 +118,7 @@ namespace Controls
         void RailSection()
         {
             BeginSection(S("nav_rail"), S("Vertical navigation rail"));
-            if (UI::Toggle(S("collapse_rail"), g->RailCollapsed, Label(S("Collapse rail"))).Toggled) g->RailCollapsed = !g->RailCollapsed;
+            if (UI::Toggle::Build(S("collapse_rail"), g->RailCollapsed, Label(S("Collapse rail"))).Toggled) g->RailCollapsed = !g->RailCollapsed;
 
             const SChar* labels[] = { S("Overview"), S("Inbox"), S("Projects"), S("Files"), S("Metrics"), S("Alerts"), S("Team"), S("Billing"),
                 S("Logs"), S("Settings") };

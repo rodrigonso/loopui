@@ -3,27 +3,27 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/ui/animations.h"
 
-namespace UI
+namespace UI::RadioGroup
 {
-    struct RadioGroupItem
+    struct Item
     {
         SString Label = {};
         bool Disabled = false;
         SString Description = {};
     };
 
-    struct RadioGroupOptions : OptionsBase<RadioGroupOptions, OptionCap::TextControl | OptionCap::Flow>
+    struct Options : OptionsBase<Options, OptionCap::TextControl | OptionCap::Flow>
     {
         Opt<Color> _SelectedColor = {};
 
-        RadioGroupOptions& SelectedColor(Color c)
+        Options& SelectedColor(Color c)
         {
             _SelectedColor = c;
             return *this;
         }
     };
 
-    struct RadioItemResult : ElementResult
+    struct ItemResult : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("radioItem");
         struct Data
@@ -41,7 +41,7 @@ namespace UI
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
 
-    struct RadioGroupResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("radioGroup");
         struct Data
@@ -56,5 +56,5 @@ namespace UI
         u8 Changed : 1 = false;
     };
 
-    RadioGroupResult RadioGroup(const SChar* id, const RadioGroupItem* items, u32 count, i32 selected, const RadioGroupOptions& options = {});
+    Result Build(const SChar* id, const Item* items, u32 count, i32 selected, const Options& options = {});
 }

@@ -6,7 +6,7 @@
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/renderer/renderer.h"
 
-namespace UI
+namespace UI::SegmentedButton
 {
     namespace
     {
@@ -24,7 +24,7 @@ namespace UI
         }
     }
 
-    Json::Value SegmentedButtonResult::CaptureData(const Data& data, SArena* arena)
+    Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 2);
         Json::ObjectSet(arena, &value, S("activeIndex"), Json::MakeNumber(data.ActiveIndex));
@@ -44,10 +44,10 @@ namespace UI
 
     namespace
     {
-        SegmentedButtonResult SegmentedButtonImpl(const SChar* id, SegmentedButtonItem* items, u32 count, i32 activeIndex,
-            const bool* selectedMulti, const SegmentedButtonOptions& options)
+        Result SegmentedButtonImpl(const SChar* id, Item* items, u32 count, i32 activeIndex,
+            const bool* selectedMulti, const Options& options)
         {
-            SegmentedButtonResult result = {};
+            Result result = {};
             if (count == 0) return result;
 
             ComponentSize size = EffectiveComponentSize(options._Size);
@@ -97,11 +97,11 @@ namespace UI
             const bool groupDisabled = options.Behavior.Disabled.Or(false);
             const i32 tabStop = (resolvedActive >= 0 && (u32)resolvedActive < count && !items[resolvedActive].Disabled) ? resolvedActive : firstEnabled;
 
-            Element& root = BeginContainer<SegmentedButtonResult>(id, outerOpts);
-            auto& data = root.DataAs<SegmentedButtonResult>();
+            Element& root = BeginContainer<Result>(id, outerOpts);
+            auto& data = root.DataAs<Result>();
             data.Count = count;
             data.ActiveIndex = resolvedActive;
-            data.Items = SArena_PushArrayRaw<SegmentedButtonItem>(GetArena(), count);
+            data.Items = SArena_PushArrayRaw<Item>(GetArena(), count);
             for (u32 i = 0; i < count; ++i) data.Items[i] = { CopyFrameString(items[i].Label), items[i].Icon, items[i].Disabled };
             {
                 for (u32 i = 0; i < count; i++)
@@ -141,7 +141,7 @@ namespace UI
 
                     Color fontColor = options.Text.FontColor.Or(isActive ? activeFont : inactiveFont);
 
-                    BeginContainer<SegmentedButtonItemResult>(KeyedID(S("__segment"), i), segOpts);
+                    BeginContainer<ItemResult>(KeyedID(S("__segment"), i), segOpts);
                     {
                         if (items[i].Icon)
                         {
@@ -158,20 +158,20 @@ namespace UI
                     if (!itemDisabled && segResult.Activated()) result.ClickedIndex = (i32)i;
                 }
             }
-            SegmentedButtonResult completed = MakeResult<SegmentedButtonResult>(EndContainer());
+            Result completed = MakeResult<Result>(EndContainer());
             completed.ClickedIndex = result.ClickedIndex;
             return completed;
         }
     }
 
-    SegmentedButtonResult SegmentedButton(const SChar* id, SegmentedButtonItem* items, u32 count, i32 activeIndex,
-        const SegmentedButtonOptions& options)
+    Result Build(const SChar* id, Item* items, u32 count, i32 activeIndex,
+        const Options& options)
     {
         return SegmentedButtonImpl(id, items, count, activeIndex, nullptr, options);
     }
 
-    SegmentedButtonResult SegmentedButtonMulti(const SChar* id, SegmentedButtonItem* items, u32 count, const bool* selected,
-        const SegmentedButtonOptions& options)
+    Result BuildMulti(const SChar* id, Item* items, u32 count, const bool* selected,
+        const Options& options)
     {
         return SegmentedButtonImpl(id, items, count, -1, selected, options);
     }

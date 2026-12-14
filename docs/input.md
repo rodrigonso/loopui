@@ -165,21 +165,21 @@ Attach one to a menu row with `.Action(...)` and the row displays the chord that
 fire:
 
 ```cpp
-UI::DropdownMenu::Item(S("copy"), menu, S("Copy"),
+UI::DropdownMenu::BuildItem(S("copy"), menu, S("Copy"),
     UI::DropdownMenu::ItemOptions{}.Action(UI::Input::Builtins::Copy));
 ```
 
 ### Showing a chord on a button
 
-`UI::Button` takes the same `.Action(...)`, and renders the bound chord as a trailing
-`HotKeyBadge`. It is **display only**: the button does not consume the action and does not report
+`UI::Button::Build` takes the same `.Action(...)`, and renders the bound chord as a trailing
+`Badge::BuildHotKey`. It is **display only**: the button does not consume the action and does not report
 it through `Activated()`, so the two stay independent and the action still fires only where `Use` is
 called. An action whose bindings the user cleared draws no badge rather than a stale one.
 
 ```cpp
-if (UI::Button(S("create_note"), SString_Literal(frame, S("Create new note")),
-        UI::ButtonOptions{}
-            .Leading(UI::ButtonAffix{}.Icon(UI::IconId::Add))
+if (UI::Button::Build(S("create_note"), SString_Literal(frame, S("Create new note")),
+        UI::Button::Options{}
+            .Leading(UI::Button::Affix{}.Icon(UI::IconId::Add))
             // The label takes the free space, so the badge trails against the edge.
             .Label(UI::TextOptions{}.Width(UI::SizeFill()).TextOverflow(Renderer::TextOverflow::Ellipsis))
             .Action(state->CreateAction)).Activated())
@@ -191,7 +191,7 @@ if (UI::Input::Use(state->CreateAction)) CreateNote();
 ```
 
 The badge sits behind an auto margin, so a content-sized button is laid out exactly as it was
-without one and only a stretched button pushes the badge to its trailing edge. `IconButton`
+without one and only a stretched button pushes the badge to its trailing edge. `Button::BuildIcon`
 ignores `.Action(...)`: a badge would cost it the squareness its padding exists to guarantee.
 
 ### The scope ladder

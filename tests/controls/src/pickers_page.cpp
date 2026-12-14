@@ -248,7 +248,7 @@ namespace Controls
                         .Clearable()
                         .SelectParents(!g->TreeLeafOnly)
                         .Width(UI::SizePixels(UI::Sp(240))));
-                if (UI::Toggle(S("tree_leaf_only"), g->TreeLeafOnly, Label(S("Leaf only"))).Toggled) g->TreeLeafOnly = !g->TreeLeafOnly;
+                if (UI::Toggle::Build(S("tree_leaf_only"), g->TreeLeafOnly, Label(S("Leaf only"))).Toggled) g->TreeLeafOnly = !g->TreeLeafOnly;
                 const TreeItem* chosen = FindTreeItem(UI::TreeSelect::SelectedNodeID(g->Tree));
                 UI::Text(S("tree_select_value"), Label(chosen ? chosen->Name : S("None")), SecondaryText());
                 UI::TreeSelect::Build(S("tree_select_bare"), g->TreeBare, tp,

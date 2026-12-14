@@ -23,6 +23,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** controls and composites now use component namespaces. Replace `UI::Button(...)`
+  with `UI::Button::Build(...)`, `UI::ButtonOptions` with `UI::Button::Options`, and
+  `UI::BeginButton` / `UI::EndButton` with `UI::Button::Begin` / `UI::Button::End`.
+  Primitives stay flat. See the [migration table](docs/ui.md#namespace-migration).
 - Reorderable list rows, column headers and draggable tabs now use the shared drag threshold.
   Small movements still click or sort. List rows also honor custom drag options when built-in
   reordering is off.

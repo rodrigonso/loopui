@@ -69,7 +69,7 @@ namespace Harness::Cli::GalleryApp
 
         bool Button(const SChar* id, const SChar* label, bool disabled = false)
         {
-            return UI::Button(id, Label(label), UI::ButtonOptions{}.Disabled(disabled)).Activated();
+            return UI::Button::Build(id, Label(label), UI::Button::Options{}.Disabled(disabled)).Activated();
         }
 
         void Note(const SChar* id, const SChar* text)

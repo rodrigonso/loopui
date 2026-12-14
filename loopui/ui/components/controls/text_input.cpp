@@ -49,9 +49,9 @@ namespace UI::TextInput
             }
         }
 
-        ButtonOptions AffixButtonOptions(u16 fontSize)
+        Button::Options AffixButtonOptions(u16 fontSize)
         {
-            return ButtonOptions{}
+            return Button::Options{}
                 .Ghost()
                 .Size(c_affixButtonSize)
                 .FontColor(Chrome::FieldAffixColor())
@@ -281,7 +281,7 @@ namespace UI::TextInput
         else if (showClearButton) trailingButton = IconId::Clear;
 
         const Icons::Icon trailingLayoutIcon = trailingButton ? trailingButton : (canClear ? Icons::Icon(IconId::Clear) : Icons::Icon{});
-        ButtonOptions affixButton = AffixButtonOptions(fontSize);
+        Button::Options affixButton = AffixButtonOptions(fontSize);
         if ((options._LeadingButton || trailingLayoutIcon) && !options.Layout.Padding)
         {
             u16 inset = AffordanceInset(size);
@@ -295,7 +295,7 @@ namespace UI::TextInput
                 affixButton.Padding(fit.Button);
             }
 
-            u16 glyphInset = (u16)(inset + ResolveIconButtonPadding(measured, affixButton).Left);
+            u16 glyphInset = (u16)(inset + Button::ResolveIconPadding(measured, affixButton).Left);
             padding.Left = options._LeadingButton ? inset : glyphInset;
             padding.Right = trailingButton ? inset : glyphInset;
             defaults.Layout.Padding = padding;
@@ -325,7 +325,7 @@ namespace UI::TextInput
         if (options._LeadingButton)
         {
             state->_Frame.LeadingButtonClicked =
-                IconButton(S("__text_input_leading_button"), options._LeadingButton, affixButton).Activated();
+                Button::BuildIcon(S("__text_input_leading_button"), options._LeadingButton, affixButton).Activated();
         }
         else if (options._LeadingIcon)
         {
@@ -413,7 +413,7 @@ namespace UI::TextInput
                 }
 
                 const SChar* buttonID = showClearButton ? S("__text_input_clear_button") : S("__text_input_trailing_button");
-                bool clicked = IconButton(buttonID, trailingButton, affixButton).Activated();
+                bool clicked = Button::BuildIcon(buttonID, trailingButton, affixButton).Activated();
                 if (showClearButton) state->_Frame.ClearClicked = clicked;
                 else if (!revealButton) state->_Frame.TrailingButtonClicked = clicked;
                 else if (clicked)

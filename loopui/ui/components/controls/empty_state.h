@@ -3,38 +3,38 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/icons/icons.h"
 
-namespace UI
+namespace UI::EmptyState
 {
-    struct EmptyStateOptions : OptionsBase<EmptyStateOptions, OptionCap::Control>
+    struct Options : OptionsBase<Options, OptionCap::Control>
     {
         Icons::Icon _Icon = {};
         SString _ActionLabel = {};
         TextOptions _Title = {};
         TextOptions _Description = {};
 
-        EmptyStateOptions& Icon(Icons::Icon icon)
+        Options& Icon(Icons::Icon icon)
         {
             _Icon = icon;
             return *this;
         }
-        EmptyStateOptions& ActionLabel(SString label)
+        Options& ActionLabel(SString label)
         {
             _ActionLabel = label;
             return *this;
         }
-        EmptyStateOptions& Title(const TextOptions& options)
+        Options& Title(const TextOptions& options)
         {
             _Title = options;
             return *this;
         }
-        EmptyStateOptions& Description(const TextOptions& options)
+        Options& Description(const TextOptions& options)
         {
             _Description = options;
             return *this;
         }
     };
 
-    struct EmptyStateResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("emptyState");
         struct Data
@@ -48,5 +48,5 @@ namespace UI
         u8 ActionActivated : 1 = false;
     };
 
-    EmptyStateResult EmptyState(const SChar* id, SString title, SString description, const EmptyStateOptions& options = {});
+    Result Build(const SChar* id, SString title, SString description, const Options& options = {});
 }

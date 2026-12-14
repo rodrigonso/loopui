@@ -783,7 +783,7 @@ namespace UI::DropdownMenu
 
             if (!isTrigger && item.Shortcut)
             {
-                HotKeyBadge(S("__shortcut"), *item.Shortcut, BadgeOptions{}.Margin(trailingMargin()).Small());
+                Badge::BuildHotKey(S("__shortcut"), *item.Shortcut, Badge::Options{}.Margin(trailingMargin()).Small());
             }
 
             if (item.Checkable)
@@ -880,7 +880,7 @@ namespace UI::DropdownMenu
         }
     }
 
-    ItemResult Item(const SChar* id, State* state, SString label, const ItemOptions& options)
+    ItemResult BuildItem(const SChar* id, State* state, SString label, const ItemOptions& options)
     {
         State* menu = ActiveTarget(state);
         if (!menu->_FrameContentEmitted) return {};

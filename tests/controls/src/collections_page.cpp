@@ -146,9 +146,9 @@ namespace Controls
                 };
                 lp.LabelContext = g;
                 UI::ListView::Begin(S("notes"), g->Notes, lp, UI::ListView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(190))));
-                for (i64 b = 0; b < UI::ListView::BuildRowCount(g->Notes); b++)
+                for (i64 b = 0; b < UI::ListView::VisibleRowCount(g->Notes); b++)
                 {
-                    const i64 r = UI::ListView::BuildRowIndex(g->Notes, b);
+                    const i64 r = UI::ListView::VisibleRowIndex(g->Notes, b);
                     UI::ListView::BeginRow(g->Notes, r);
                     UI::Text(S("label"), Label(c_notes[g->NoteOrder[r]]));
                     UI::ListView::EndRow(g->Notes);
@@ -237,9 +237,9 @@ namespace Controls
                 UI::ListView::Params flp = {};
                 flp.Rows = { .Rows = matchedRows, .Count = (i64)matchCount, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
                 UI::ListView::State* list = UI::FilterableListView::BeginList(g->Countries, flp);
-                for (i64 b = 0; b < UI::ListView::BuildRowCount(list); b++)
+                for (i64 b = 0; b < UI::ListView::VisibleRowCount(list); b++)
                 {
-                    const i64 r = UI::ListView::BuildRowIndex(list, b);
+                    const i64 r = UI::ListView::VisibleRowIndex(list, b);
                     UI::ListView::BeginRow(list, r);
                     UI::Text(S("label"), Label(c_countries[matched[r]]));
                     UI::ListView::EndRow(list);
@@ -257,7 +257,7 @@ namespace Controls
         {
             BeginSection(S("table_palette"), S("TableView and CommandPalette"));
             UI::BeginContainer(S("actions"), RowOptions());
-            if (UI::Button(S("open_palette"), Label(S("Command palette"))).Activated()) UI::CommandPalette::Open(g->Palette);
+            if (UI::Button::Build(S("open_palette"), Label(S("Command palette"))).Activated()) UI::CommandPalette::Open(g->Palette);
             UI::Text(S("collections_event"), Label(g->Event[0] ? g->Event : S("None")), SecondaryText());
             UI::EndContainer();
 
@@ -357,9 +357,9 @@ namespace Controls
             p.Rows = { .Rows = rows, .Count = (i64)matchCount, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
             p.Placeholder = pageId == 0 ? S("Type a command") : S("Choose theme");
             UI::ListView::State* list = UI::CommandPalette::Begin(S("palette"), g->Palette, p);
-            for (i64 b = 0; b < UI::ListView::BuildRowCount(list); b++)
+            for (i64 b = 0; b < UI::ListView::VisibleRowCount(list); b++)
             {
-                const i64 r = UI::ListView::BuildRowIndex(list, b);
+                const i64 r = UI::ListView::VisibleRowIndex(list, b);
                 UI::ListView::BeginRow(list, r);
                 UI::Text(S("label"), Label(items[matched[r]]));
                 UI::ListView::EndRow(list);

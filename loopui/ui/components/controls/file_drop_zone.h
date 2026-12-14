@@ -3,9 +3,9 @@
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/icons/icons.h"
 
-namespace UI
+namespace UI::FileDropZone
 {
-    struct FileDropZoneOptions : OptionsBase<FileDropZoneOptions, OptionCap::Control>
+    struct Options : OptionsBase<Options, OptionCap::Control>
     {
         Icons::Icon _Icon = {};
         SString _Title = {};
@@ -15,45 +15,45 @@ namespace UI
         u32 _DropKinds = ::Input::DropKind::Files;
         ValidationState _Status = ValidationState::None;
 
-        FileDropZoneOptions& Icon(Icons::Icon icon)
+        Options& Icon(Icons::Icon icon)
         {
             _Icon = icon;
             return *this;
         }
-        FileDropZoneOptions& Title(SString title)
+        Options& Title(SString title)
         {
             _Title = title;
             return *this;
         }
-        FileDropZoneOptions& Description(SString description)
+        Options& Description(SString description)
         {
             _Description = description;
             return *this;
         }
-        FileDropZoneOptions& BrowseLabel(SString label)
+        Options& BrowseLabel(SString label)
         {
             _BrowseLabel = label;
             return *this;
         }
         // Comma-separated file extensions (e.g. ".png,.jpg,.pdf"). Empty accepts all files.
-        FileDropZoneOptions& AcceptExtensions(SString extensions)
+        Options& AcceptExtensions(SString extensions)
         {
             _AcceptExtensions = extensions;
             return *this;
         }
-        FileDropZoneOptions& DropKinds(u32 kinds)
+        Options& DropKinds(u32 kinds)
         {
             _DropKinds = kinds & ::Input::DropKind::All;
             return *this;
         }
-        FileDropZoneOptions& Status(ValidationState status)
+        Options& Status(ValidationState status)
         {
             _Status = status;
             return *this;
         }
     };
 
-    struct FileDropZoneResult : ElementResult
+    struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("fileDropZone");
         struct Data
@@ -80,5 +80,5 @@ namespace UI
         u8 DragOver : 1 = false;
     };
 
-    FileDropZoneResult FileDropZone(const SChar* id, const FileDropZoneOptions& options = {});
+    Result Build(const SChar* id, const Options& options = {});
 }
