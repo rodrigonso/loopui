@@ -1,5 +1,18 @@
 click --in page_nav --text Tabs --wait
 
+test "file tints follow tab identity through selection and reorder" --reduced-motion --size 1280x1000
+assert --in __tabs_item:1 --id file_icon .color == "#0090ffff"
+assert --in __tabs_item:2 --id file_icon .color == "#30a46cff"
+click __tabs_item:2 --wait
+assert documents.activeKey == 2
+drag __tabs_item:1 --to __tabs_item:4 --wait
+assert tabs_event.text == "Moved 0 -> 3"
+assert --in __tabs_item:1 --id file_icon .color == "#0090ffff"
+assert --in __tabs_item:2 --id file_icon .color == "#30a46cff"
+click --in __tabs_item:2 --id __tabs_close --wait
+assert documents.count == 3
+assert tabs_event.text == "Closed 2"
+
 test "minor movement selects; a reorder leaves selection alone" --reduced-motion --size 1280x1000
 drag __tabs_item:2 --by 2,0 --wait
 assert documents.activeKey == 2

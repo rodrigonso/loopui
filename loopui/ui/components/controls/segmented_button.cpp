@@ -4,6 +4,7 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/components/internal/item_scope.h"
 #include "loopui/platform/renderer/renderer.h"
 
 namespace UI::SegmentedButton
@@ -42,18 +43,29 @@ namespace UI::SegmentedButton
         return value;
     }
 
+    struct BuildFrame : Internal::ItemScope<Item>
+    {
+        const bool* Selection = nullptr;
+        Padding Insets = {};
+        u16 Radius = 0;
+        u16 Gap = 0;
+        Color ActiveBg = {};
+        Color ActiveFont = {};
+        Color InactiveFont = {};
+        bool Focusable = false;
+        bool Disabled = false;
+        i32 TabStop = -1;
+        i32 Clicked = -1;
+    };
+
     namespace
     {
-        Result SegmentedButtonImpl(const SChar* id, Item* items, u32 count, i32 activeIndex,
-            const bool* selectedMulti, const Options& options)
+        Element& BeginTrack(const SChar* id, const Item* items, u32 count, i32 activeIndex, const bool* selectedMulti, const Options& options)
         {
-            Result result = {};
-            if (count == 0) return result;
-
-            ComponentSize size = EffectiveComponentSize(options._Size);
+            S_FAIL_IF(count && !items);
+            const ComponentSize size = EffectiveComponentSize(options._Size);
             ComponentMetrics metrics = GetComponentMetrics(size);
             u16 cr = ControlCornerRadius(size);
-            u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
             u16 trackInset = CollectionSurfaceInset(size);
 
             Padding segPad = metrics.Insets;
@@ -94,85 +106,118 @@ namespace UI::SegmentedButton
                 if (selectedMulti && selectedMulti[i] && resolvedActive < 0) resolvedActive = (i32)i;
                 if (!items[i].Disabled && firstEnabled < 0) firstEnabled = (i32)i;
             }
-            const bool groupDisabled = options.Behavior.Disabled.Or(false);
             const i32 tabStop = (resolvedActive >= 0 && (u32)resolvedActive < count && !items[resolvedActive].Disabled) ? resolvedActive : firstEnabled;
 
             Element& root = BeginContainer<Result>(id, outerOpts);
             auto& data = root.DataAs<Result>();
-            data.Count = count;
             data.ActiveIndex = resolvedActive;
-            data.Items = SArena_PushArrayRaw<Item>(GetArena(), count);
+            data.Items = count ? SArena_PushArrayRaw<Item>(GetArena(), count) : nullptr;
             for (u32 i = 0; i < count; ++i) data.Items[i] = { CopyFrameString(items[i].Label), items[i].Icon, items[i].Disabled };
-            {
-                for (u32 i = 0; i < count; i++)
-                {
-                    const bool isActive = selectedMulti ? selectedMulti[i] : ((i32)i == activeIndex);
-                    const bool itemDisabled = groupDisabled || items[i].Disabled;
-
-                    ElementOptions segOpts = {};
-                    segOpts.Layout.Width = SizeFit();
-                    segOpts.Layout.Direction = FlexDirection::Row;
-                    segOpts.Layout.JustifyContent = JustifyContent::Center;
-                    segOpts.Layout.AlignItems = AlignItems::Center;
-                    segOpts.Layout.Padding = segPad;
-                    segOpts.Layout.ColumnGap = metrics.Gap;
-                    segOpts.Layout.FlexGrow = 1;
-                    segOpts.Style.BorderRadius = BorderRadius(tileCR);
-                    segOpts.Style.RenderForeground = RenderSegmentForeground;
-                    segOpts.Behavior.MouseClickable = true;
-                    segOpts.Behavior.Hoverable = true;
-                    segOpts.Behavior.KeyboardFocusable = !itemDisabled && options.Behavior.KeyboardFocusable.Or(true);
-                    segOpts.Behavior.Disabled = itemDisabled;
-                    segOpts.Behavior.SkipTabOrder = (i32)i != tabStop;
-                    segOpts.Style.Cursor = itemDisabled ? Cursor::Arrow : Cursor::Hand;
-                    if (groupDisabled) segOpts.Style.Opacity = 1.0f;
-
-                    if (isActive)
-                    {
-                        segOpts.Style.BackgroundColor = activeBg;
-                        segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
-                        if (activeBg.A == 255) segOpts.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
-                        segOpts.Behavior.Selected = true;
-                    }
-                    else
-                    {
-                        segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::None);
-                    }
-
-                    Color fontColor = options.Text.FontColor.Or(isActive ? activeFont : inactiveFont);
-
-                    BeginContainer<ItemResult>(KeyedID(S("__segment"), i), segOpts);
-                    {
-                        if (items[i].Icon)
-                        {
-                            Icon(S("__icon"), items[i].Icon, IconOptions{}.FontColor(fontColor).FontSize(fontSize));
-                        }
-
-                        if (items[i].Label.Data && items[i].Label.Data->Length > 0)
-                        {
-                            Text(S("__label"), items[i].Label, TextOptions::Of(options).FontColor(fontColor).FontSize(fontSize));
-                        }
-                    }
-                    ElementResult segResult = EndContainer();
-
-                    if (!itemDisabled && segResult.Activated()) result.ClickedIndex = (i32)i;
-                }
-            }
-            Result completed = MakeResult<Result>(EndContainer());
-            completed.ClickedIndex = result.ClickedIndex;
-            return completed;
+            auto& f = Internal::BeginItems<Result, BuildFrame>(root, items, count, options.Text, size);
+            f.Selection = selectedMulti;
+            f.Insets = segPad;
+            f.Radius = tileCR;
+            f.Gap = metrics.Gap;
+            f.ActiveBg = activeBg;
+            f.ActiveFont = activeFont;
+            f.InactiveFont = inactiveFont;
+            f.Focusable = options.Behavior.KeyboardFocusable.Or(true);
+            f.Disabled = options.Behavior.Disabled.Or(false);
+            f.TabStop = tabStop;
+            return root;
         }
     }
 
-    Result Build(const SChar* id, Item* items, u32 count, i32 activeIndex,
-        const Options& options)
+    Element& Begin(const SChar* id, const Item* items, u32 count, i32 activeIndex, const Options& options)
     {
-        return SegmentedButtonImpl(id, items, count, activeIndex, nullptr, options);
+        return BeginTrack(id, items, count, activeIndex, nullptr, options);
     }
 
-    Result BuildMulti(const SChar* id, Item* items, u32 count, const bool* selected,
-        const Options& options)
+    Element& BeginMulti(const SChar* id, const Item* items, u32 count, const bool* selected, const Options& options)
     {
-        return SegmentedButtonImpl(id, items, count, -1, selected, options);
+        return BeginTrack(id, items, count, -1, selected, options);
+    }
+
+    Element& BeginItem(u32 i)
+    {
+        const auto& f = Internal::Items<Result>();
+        const bool itemDisabled = f.At(i).Disabled || f.Disabled;
+        const bool isActive = f.Selection ? f.Selection[i] : (i32)i == GetCurrentParent()->DataAs<Result>().ActiveIndex;
+        ElementOptions segOpts = {};
+        segOpts.Layout.Width = SizeFit();
+        segOpts.Layout.Direction = FlexDirection::Row;
+        segOpts.Layout.JustifyContent = JustifyContent::Center;
+        segOpts.Layout.AlignItems = AlignItems::Center;
+        segOpts.Layout.Padding = f.Insets;
+        segOpts.Layout.ColumnGap = f.Gap;
+        segOpts.Layout.FlexGrow = 1;
+        segOpts.Style.BorderRadius = BorderRadius(f.Radius);
+        segOpts.Style.RenderForeground = RenderSegmentForeground;
+        segOpts.Behavior.MouseClickable = true;
+        segOpts.Behavior.Hoverable = true;
+        segOpts.Behavior.KeyboardFocusable = !itemDisabled && f.Focusable;
+        segOpts.Behavior.Disabled = itemDisabled;
+        segOpts.Behavior.SkipTabOrder = (i32)i != f.TabStop;
+        segOpts.Style.Cursor = itemDisabled ? Cursor::Arrow : Cursor::Hand;
+        if (f.Disabled) segOpts.Style.Opacity = 1.0f;
+
+        if (isActive)
+        {
+            segOpts.Style.BackgroundColor = f.ActiveBg;
+            segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
+            if (f.ActiveBg.A == 255) segOpts.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
+            segOpts.Behavior.Selected = true;
+        }
+        else
+        {
+            segOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::None);
+        }
+
+        return BeginContainer<ItemResult>(KeyedID(S("__segment"), i), segOpts);
+    }
+
+    ItemResult EndItem()
+    {
+        const auto segment = MakeResult<ItemResult>(EndContainer());
+        auto& f = Internal::Items<Result>();
+        if (!segment.Box->Behavior.Disabled && segment.Activated()) f.Clicked = (i32)f.Next;
+        ++f.Next;
+        return segment;
+    }
+
+    ItemResult BuildItem(u32 index)
+    {
+        const auto& f = Internal::Items<Result>();
+        const Element& segment = BeginItem(index);
+        const Item& item = f.Items[index];
+        const Color color = f.Text.FontColor.Or(segment.Behavior.Selected ? f.ActiveFont : f.InactiveFont);
+        const u16 size = f.Text.FontSize.Or((u16)Theme::FontSize());
+        if (item.Icon) Icon(S("__icon"), item.Icon, IconOptions{}.FontColor(color).FontSize(size));
+        if (!SString_IsEmpty(item.Label)) Text(S("__label"), item.Label, f.LabelOptions().FontColor(color).FontSize(size));
+        return EndItem();
+    }
+
+    Result End()
+    {
+        const i32 clicked = Internal::FinishItems<Result>().Clicked;
+        Result result = MakeResult<Result>(EndContainer());
+        result.ClickedIndex = clicked;
+        return result;
+    }
+
+    Result Build(const SChar* id, const Item* items, u32 count, i32 activeIndex, const Options& options)
+    {
+        if (!count) return {};
+        Begin(id, items, count, activeIndex, options);
+        for (u32 i = 0; i < count; ++i) BuildItem(i);
+        return End();
+    }
+
+    Result BuildMulti(const SChar* id, const Item* items, u32 count, const bool* selected, const Options& options)
+    {
+        if (!count) return {};
+        BeginMulti(id, items, count, selected, options);
+        for (u32 i = 0; i < count; ++i) BuildItem(i);
+        return End();
     }
 }

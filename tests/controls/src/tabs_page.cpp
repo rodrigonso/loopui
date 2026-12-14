@@ -85,6 +85,20 @@ namespace Controls
                     .CloseOnMiddleClick()
                     .Width(UI::SizeFill()));
             UI::Tabs::BeginBar(g->Docs, items, g->TabCount, g->ActiveDoc);
+            for (u32 i = 0; i < g->TabCount; ++i)
+            {
+                if (items[i].StableID > 2)
+                {
+                    UI::Tabs::BuildItem(g->Docs, i);
+                    continue;
+                }
+                UI::Tabs::BeginItem(g->Docs, i);
+                const auto& context = UI::Tabs::GetItemContext(g->Docs);
+                const Color tint = items[i].StableID == 1 ? Color(0x00, 0x90, 0xff) : Color(0x30, 0xa4, 0x6c);
+                UI::Icon(S("file_icon"), UI::IconId::Document, UI::IconOptions{}.FontColor(tint).FontSize(context.IconSize).FlexShrink(0));
+                UI::Text(S("file_title"), items[i].Label, UI::TextOptions{}.FontColor(context.TextColor).TextOverflow(Renderer::TextOverflow::Ellipsis));
+                UI::Tabs::EndItem(g->Docs);
+            }
             const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->Docs);
 
             if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->TabCount)
@@ -135,8 +149,7 @@ namespace Controls
                     .AutoExpandOnHover()
                     .Width(UI::SizeFill())
                     .Height(UI::SizePixels(UI::Sp(180))));
-            UI::Tabs::BeginBar(g->Rail, items, 10, g->ActiveRail);
-            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->Rail);
+            const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(g->Rail, items, 10, g->ActiveRail);
             if (bar.ClickedIndex >= 0 && bar.ClickedIndex < 10) g->ActiveRail = bar.ClickedIndex;
 
             UI::Tabs::BeginContent(g->Rail, S("rail_content"),

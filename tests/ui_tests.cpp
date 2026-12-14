@@ -1331,6 +1331,83 @@ namespace
         Close(app);
     }
 
+    struct ComposedItemsApp
+    {
+        static inline i32 Selected = 0;
+        static inline i32 Segment = 0;
+        static inline u32 Active = 0;
+        static inline bool CrumbClicked = false;
+
+        static void Build()
+        {
+            using namespace UI;
+            const SString label = SString_Literal(GetArena(), S("Default"));
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Gap(8));
+
+            const SegmentedButton::Item segments[] = { { label }, { label } };
+            SegmentedButton::Begin(S("segments"), segments, 2, Segment);
+            SegmentedButton::BuildItem(0);
+            const Element& segment = SegmentedButton::BeginItem(1);
+            CHECK(segment.Behavior.Selected == (Segment == 1));
+            Text(S("custom_segment"), label);
+            SegmentedButton::EndItem();
+            const auto result = SegmentedButton::End();
+            if (result.ClickedIndex >= 0) Segment = result.ClickedIndex;
+
+            const bool selected[] = { true, true };
+            SegmentedButton::BeginMulti(S("multi"), segments, 2, selected);
+            SegmentedButton::BuildItem(0);
+            const Element& multi = SegmentedButton::BeginItem(1);
+            CHECK(multi.Behavior.Selected);
+            Icon(S("multi_icon"), IconId::Home);
+            SegmentedButton::EndItem();
+            SegmentedButton::End();
+
+            const RadioGroup::Item choices[] = { { label }, { label }, { label, true } };
+            RadioGroup::Begin(S("choices"), choices, 3, Selected);
+            RadioGroup::BuildItem(0);
+            RadioGroup::BeginItem(1);
+            Text(S("custom_choice"), label);
+            RadioGroup::EndItem();
+            RadioGroup::BuildItem(2);
+            Selected = RadioGroup::End().Selected;
+
+            const Breadcrumb::Item crumbs[] = { { label }, { label }, { label }, { label } };
+            Breadcrumb::Begin(S("crumbs"), crumbs, 4, Breadcrumb::Options{}.MaxItems(2));
+            CHECK(Breadcrumb::VisibleItemCount() == 2 && Breadcrumb::VisibleItemIndex(1) == 3);
+            Breadcrumb::BeginItem(0);
+            Text(S("custom_crumb"), label);
+            Breadcrumb::EndItem();
+            Breadcrumb::BuildItem(3);
+            if (Breadcrumb::End().Clicked == 0) CrumbClicked = true;
+
+            const Stepper::Item steps[] = { { label }, { label } };
+            Stepper::Begin(S("steps"), steps, 2, Active, Stepper::Options{}.Interactive().AllowFutureNavigation());
+            Stepper::BuildItem(0);
+            Stepper::BeginItem(1);
+            Text(S("custom_step"), label);
+            Stepper::EndItem();
+            const auto step = Stepper::End();
+            if (step.Clicked >= 0) Active = (u32)step.Clicked;
+            EndContainer();
+        }
+    };
+
+    void ComposedItems()
+    {
+        Session* app = OpenFor<ComposedItemsApp>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "click custom_segment --wait");
+        CHECK(ComposedItemsApp::Segment == 1);
+        DO(app->Engine, "click custom_choice --wait");
+        CHECK(ComposedItemsApp::Selected == 1);
+        DO(app->Engine, "click custom_crumb --wait");
+        CHECK(ComposedItemsApp::CrumbClicked);
+        DO(app->Engine, "click custom_step --wait");
+        CHECK(ComposedItemsApp::Active == 1);
+        Close(app);
+    }
+
     struct DragApp
     {
         static inline UI::ElementResult Result = {};
@@ -4033,8 +4110,7 @@ namespace
                 items[1].Icon = UI::IconId::Settings;
                 UI::Tabs::Begin(S("rail"), Rail,
                     UI::Tabs::Options{}.Orientation(UI::Tabs::Orientation::Vertical).Collapsed(Collapsed).AutoExpandOnHover(false));
-                UI::Tabs::BeginBar(Rail, items, 2, 0);
-                UI::Tabs::EndBar(Rail);
+                UI::Tabs::BuildBar(Rail, items, 2, 0);
                 UI::Tabs::BeginContent(Rail, S("content"));
                 UI::Tabs::EndContent(Rail);
                 UI::Tabs::End(Rail);
@@ -4095,8 +4171,7 @@ namespace
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("rail"), Rail, UI::Tabs::Options{}.Orientation(UI::Tabs::Orientation::Vertical).Height(UI::SizePixels(160)));
-            UI::Tabs::BeginBar(Rail, items, c_count, c_count - 1);
-            UI::Tabs::EndBar(Rail);
+            UI::Tabs::BuildBar(Rail, items, c_count, c_count - 1);
             UI::Tabs::BeginContent(Rail, S("content"));
             UI::Tabs::EndContent(Rail);
             UI::Tabs::End(Rail);
@@ -6019,8 +6094,7 @@ namespace
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
-            UI::Tabs::BeginBar(Strip, items, Count, (i32)Active);
-            UI::Tabs::BarResult bar = UI::Tabs::EndBar(Strip);
+            UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, items, Count, (i32)Active);
             if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
                 NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::Tabs::TabHeight() / 2 });
             UI::Tabs::BeginContent(Strip, S("content"));
@@ -6124,8 +6198,7 @@ namespace
             items[0].Pinned = PinFirst;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().AllowTearOut());
-            UI::Tabs::BeginBar(Strip, items, 3, 0);
-            const UI::Tabs::BarResult bar = UI::Tabs::EndBar(Strip);
+            const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, items, 3, 0);
             if (bar.Drag.Active || bar.Drag.EndedOutside) Drag = bar.Drag;
             Reordered |= bar.TabsReordered;
             Clicked |= bar.ClickedIndex >= 0;
@@ -6224,8 +6297,7 @@ namespace
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().ShowCloseButtons());
-            UI::Tabs::BeginBar(Strip, items, c_count, 0);
-            UI::Tabs::EndBar(Strip);
+            UI::Tabs::BuildBar(Strip, items, c_count, 0);
             UI::Tabs::BeginContent(Strip, S("content"));
             UI::Tabs::EndContent(Strip);
             UI::Tabs::End(Strip);
@@ -9629,8 +9701,7 @@ namespace
                     item.Label = SString_Literal(frame, S("Tab"));
                     item.StableID = 1;
                     UI::Tabs::Begin(S("sf_tabs"), Strip, UI::Tabs::Options{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(50)));
-                    UI::Tabs::BeginBar(Strip, &item, 1, 0);
-                    UI::Tabs::EndBar(Strip);
+                    UI::Tabs::BuildBar(Strip, &item, 1, 0);
                     UI::Tabs::BeginContent(Strip, S("sf_tab_content"));
                     UI::Tabs::EndContent(Strip);
                     UI::Tabs::End(Strip);
@@ -10190,8 +10261,7 @@ namespace
                 UI::Tabs::Options attachedOpts = UI::Tabs::Options{}.Small().Width(UI::SizeFill()).Height(UI::SizePixels(90));
                 attachedOpts.Bar.Height = 48;
                 UI::Tabs::Begin(S("attached"), Attached, attachedOpts);
-                UI::Tabs::BeginBar(Attached, &item, 1, 0);
-                UI::Tabs::EndBar(Attached);
+                UI::Tabs::BuildBar(Attached, &item, 1, 0);
                 UI::Tabs::BeginContent(Attached, S("attached_content"));
                 UI::Tabs::EndContent(Attached);
                 UI::Tabs::End(Attached);
@@ -10199,8 +10269,7 @@ namespace
                 UI::Tabs::Options detachedOpts = UI::Tabs::Options{}.Small().ShowCoverStrip(false).Width(UI::SizeFill()).Height(UI::SizePixels(90));
                 detachedOpts.Bar.Height = 48;
                 UI::Tabs::Begin(S("detached"), Detached, detachedOpts);
-                UI::Tabs::BeginBar(Detached, &item, 1, 0);
-                UI::Tabs::EndBar(Detached);
+                UI::Tabs::BuildBar(Detached, &item, 1, 0);
                 UI::Tabs::BeginContent(Detached, S("detached_content"));
                 UI::Tabs::EndContent(Detached);
                 UI::Tabs::End(Detached);
@@ -10208,8 +10277,7 @@ namespace
                 UI::Tabs::Options tightOpts = UI::Tabs::Options{}.Small().ShowCoverStrip(false).Width(UI::SizeFill()).Height(UI::SizePixels(60));
                 tightOpts.Bar.Height = 24;
                 UI::Tabs::Begin(S("tight"), Tight, tightOpts);
-                UI::Tabs::BeginBar(Tight, &item, 1, 0);
-                UI::Tabs::EndBar(Tight);
+                UI::Tabs::BuildBar(Tight, &item, 1, 0);
                 UI::Tabs::BeginContent(Tight, S("tight_content"));
                 UI::Tabs::EndContent(Tight);
                 UI::Tabs::End(Tight);
@@ -11057,8 +11125,7 @@ namespace
 
                 UI::Tabs::Begin(S("tabs"), Tabs,
                     UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).ShowCloseButtons().AllowReorder());
-                UI::Tabs::BeginBar(Tabs, items, 3, ActiveTab);
-                const UI::Tabs::BarResult bar = UI::Tabs::EndBar(Tabs);
+                const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Tabs, items, 3, ActiveTab);
                 if (bar.ClickedIndex >= 0) ActiveTab = bar.ClickedIndex;
                 if (bar.ClosedIndex >= 0) ClosedTab = bar.ClosedIndex;
                 UI::Tabs::BeginContent(Tabs, S("tab_body"));
@@ -12791,6 +12858,7 @@ namespace
         { "TypographyOverride", TypographyOverride },
         { "KeyBursts", KeyBursts },
         { "SpaceBurstStorage", SpaceBurstStorage },
+        { "ComposedItems", ComposedItems },
         { "ImmediateDrag", ImmediateDrag },
         { "ThresholdDrag", ThresholdDrag },
         { "PointerLeavesWindow", PointerLeavesWindow },

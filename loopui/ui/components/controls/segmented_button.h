@@ -40,12 +40,15 @@ namespace UI::SegmentedButton
         static constexpr const SChar* TypeName = LOOPUI_S("segmentedItem");
     };
 
+    struct BuildFrame;
+
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("segmentedButton");
         struct Data
         {
             Item* Items = nullptr;
+            BuildFrame* Frame = nullptr;
             u32 Count = 0;
             i32 ActiveIndex = -1;
         };
@@ -53,9 +56,19 @@ namespace UI::SegmentedButton
         i32 ClickedIndex = -1;
     };
 
-    Result Build(const SChar* id, Item* items, u32 count, i32 activeIndex,
+    Element& Begin(const SChar* id, const Item* items, u32 count, i32 activeIndex,
         const Options& options = {});
 
-    Result BuildMulti(const SChar* id, Item* items, u32 count, const bool* selected,
+    Element& BeginMulti(const SChar* id, const Item* items, u32 count, const bool* selected,
+        const Options& options = {});
+    Element& BeginItem(u32 index);
+    ItemResult EndItem();
+    ItemResult BuildItem(u32 index);
+    Result End();
+
+    Result Build(const SChar* id, const Item* items, u32 count, i32 activeIndex,
+        const Options& options = {});
+
+    Result BuildMulti(const SChar* id, const Item* items, u32 count, const bool* selected,
         const Options& options = {});
 }

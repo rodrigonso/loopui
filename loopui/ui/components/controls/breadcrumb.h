@@ -28,6 +28,8 @@ namespace UI::Breadcrumb
         }
     };
 
+    struct BuildFrame;
+
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("breadcrumb");
@@ -35,6 +37,7 @@ namespace UI::Breadcrumb
         {
             u32 Count = 0;
             u32 CollapsedCount = 0;
+            BuildFrame* Frame = nullptr;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -54,6 +57,14 @@ namespace UI::Breadcrumb
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
+
+    Element& Begin(const SChar* id, const Item* items, u32 count, const Options& options = {});
+    u32 VisibleItemCount();
+    u32 VisibleItemIndex(u32 visibleIndex);
+    Element& BeginItem(u32 index);
+    ItemResult EndItem();
+    ItemResult BuildItem(u32 index);
+    Result End();
 
     Result Build(const SChar* id, const Item* items, u32 count, const Options& options = {});
 }

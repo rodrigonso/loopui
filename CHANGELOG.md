@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Custom item content](docs/ui.md#custom-item-content) in Tabs, SegmentedButton, Breadcrumb,
+  Stepper and RadioGroup. Tabs can now show application-tinted icons without losing native
+  close buttons, reorder or tear-out. (#95)
 - `.Clickable().Draggable(UI::DragMode::Threshold)` starts an item drag after pointer movement
   exceeds the drag tolerance, suppressing the release click even after returning to the source.
   `.Draggable()` still starts immediately for direct manipulation. (#91)
@@ -23,6 +26,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** replace an empty `Tabs::BeginBar` / `EndBar` pair with `Tabs::BuildBar`.
+  A scoped bar now expects one `BuildItem` or `BeginItem` / `EndItem` per tab.
+  `Tabs::TabResult` is now `Tabs::ItemResult`.
 - **Breaking:** pair every `Begin*` with `End*`, including closed overlays. Use
   `AcceptsContent` to guard children, access child states explicitly and pass row, cell
   and toast indices when building items. See [scope migration](docs/ui.md#scope-migration).

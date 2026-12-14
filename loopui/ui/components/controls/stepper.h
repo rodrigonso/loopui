@@ -40,12 +40,15 @@ namespace UI::Stepper
         }
     };
 
+    struct BuildFrame;
+
     struct Result : ElementResult
     {
         static constexpr const SChar* TypeName = LOOPUI_S("stepper");
         struct Data
         {
             u32 Count = 0;
+            BuildFrame* Frame = nullptr;
             u32 ActiveStep = 0;
             bool Vertical = false;
             bool Interactive = false;
@@ -68,6 +71,12 @@ namespace UI::Stepper
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
+
+    Element& Begin(const SChar* id, const Item* items, u32 count, u32 activeStep, const Options& options = {});
+    Element& BeginItem(u32 index);
+    ItemResult EndItem();
+    ItemResult BuildItem(u32 index);
+    Result End();
 
     Result Build(const SChar* id, const Item* items, u32 count, u32 activeStep, const Options& options = {});
 }
