@@ -287,7 +287,6 @@ namespace UI::TreeSelect
         const bool clearClicked = PickerCore::EndTriggerAffixes(options._Clearable && !disabled && state->SelectedNodeID != 0,
             options._ShowChevron ? IconId::ChevronDown : IconId{});
         const ElementResult trigger = Button::End<Result>();
-        frame.TriggerBox = trigger.Box;
 
         Result& result = frame.Outcome;
         if (!disabled && (clearClicked || PickerCore::TakeClear(trigger, !options._Clearable, state->SelectedNodeID != 0)))
@@ -338,7 +337,7 @@ namespace UI::TreeSelect
         const ComponentSize size = frame.Size;
         const bool searchable = options._Searchable && params.LabelAt != nullptr;
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
-        const auto coreParams = PickerCore::ListFlyoutParams(frame.TriggerBox, options._Anchor, flyoutOptions, size,
+        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, options._Anchor, flyoutOptions, size,
             { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .RowHeight = frame.RowHeight, .Searchable = searchable, .ReserveEmptyRow = true });
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;

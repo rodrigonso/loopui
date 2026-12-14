@@ -131,7 +131,6 @@ namespace UI::PickerCore
     struct ScopeFrame
     {
         Element* Trigger = nullptr;
-        Element* TriggerBox = nullptr;
         ComponentSize Size = ComponentSize::Medium;
         f32 RowHeight = 0.0f;
         i64 FirstVisibleRow = 0;

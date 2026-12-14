@@ -30,21 +30,25 @@ namespace UI::NumberField
         u8 HasShown : 1 = false;
         u8 Dirty : 1 = false;
 
-        Element* _FrameRoot = nullptr;
-        f64 _FrameValue = 0.0;
-        f64 _FrameMin = 0.0;
-        f64 _FrameMax = 0.0;
-        f64 _FrameStep = 1.0;
-        f64 _FramePageStep = 10.0;
-        f64 _FrameWheelDelta = 0.0;
-        Padding _FrameStepperPadding = {};
-        u16 _FrameFontSize = 0;
-        u8 _FrameDecimals = 0;
-        ValidationState _FrameStatus = ValidationState::None;
-        u8 _FrameHasMin : 1 = false;
-        u8 _FrameHasMax : 1 = false;
-        u8 _FrameDisabled : 1 = false;
-        u8 _FrameWasFocused : 1 = false;
+        struct BuildFrame
+        {
+            Element* Root = nullptr;
+            f64 Value = 0.0;
+            f64 Min = 0.0;
+            f64 Max = 0.0;
+            f64 Step = 1.0;
+            f64 PageStep = 10.0;
+            f64 WheelDelta = 0.0;
+            Padding StepperPadding = {};
+            u16 FontSize = 0;
+            u8 Decimals = 0;
+            ValidationState Status = ValidationState::None;
+            u8 HasMin : 1 = false;
+            u8 HasMax : 1 = false;
+            u8 Disabled : 1 = false;
+            u8 WasFocused : 1 = false;
+        };
+        BuildFrame* Frame = nullptr;
     };
 
     namespace
@@ -211,38 +215,39 @@ namespace UI::NumberField
         Padding fieldPadding = ComponentPadding(size);
         fieldPadding.Top = fieldPadding.Right = fieldPadding.Bottom = fit.FieldPadV;
 
-        state->_FrameValue = safeValue;
-        state->_FrameMin = lo;
-        state->_FrameMax = hi;
-        state->_FrameStep = step;
-        state->_FramePageStep = pageStep;
-        state->_FrameWheelDelta = 0.0;
-        state->_FrameStepperPadding = fit.Button;
-        state->_FrameFontSize = fontSize;
-        state->_FrameDecimals = decimals;
-        state->_FrameStatus = options._Status;
-        state->_FrameHasMin = options._Min.Set;
-        state->_FrameHasMax = options._Max.Set;
-        state->_FrameDisabled = disabled;
-        state->_FrameWasFocused = TextInput::IsFocused(state->Field);
+        State::BuildFrame& frame = *SArena_Push<State::BuildFrame>(GetArena());
+        state->Frame = &frame;
+        frame.Value = safeValue;
+        frame.Min = lo;
+        frame.Max = hi;
+        frame.Step = step;
+        frame.PageStep = pageStep;
+        frame.StepperPadding = fit.Button;
+        frame.FontSize = fontSize;
+        frame.Decimals = decimals;
+        frame.Status = options._Status;
+        frame.HasMin = options._Min.Set;
+        frame.HasMax = options._Max.Set;
+        frame.Disabled = disabled;
+        frame.WasFocused = TextInput::IsFocused(state->Field);
 
         ElementOptions defaults = ElementOptions{}.Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit());
         ElementOptions rootOpts = MergeElementOptions(options, defaults);
-        if (!disabled && state->_FrameWasFocused)
+        if (!disabled && frame.WasFocused)
         {
             rootOpts.Overflow(Overflow::Scroll).HideScrollbar();
         }
-        state->_FrameRoot = &MakeElement<Result>(id, rootOpts);
-        BeginParent(state->_FrameRoot);
+        frame.Root = &MakeElement<Result>(id, rootOpts);
+        BeginParent(frame.Root);
 
-        if (!disabled && state->_FrameWasFocused)
+        if (!disabled && frame.WasFocused)
         {
-            ReportScrollEnds(state->_FrameRoot, false, false, false, false);
-            ConsumeScrollEvents(state->_FrameRoot->ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta wheel)
+            ReportScrollEnds(frame.Root, false, false, false, false);
+            ConsumeScrollEvents(frame.Root->ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta wheel)
             {
                 if (wheel.Y == 0.0f) return;
                 const f64 magnitude = (evt.Modifiers & ::Input::Modifier::Shift) ? pageStep : step;
-                state->_FrameWheelDelta += wheel.Y < 0.0f ? magnitude : -magnitude;
+                frame.WheelDelta += wheel.Y < 0.0f ? magnitude : -magnitude;
             });
         }
 
@@ -268,15 +273,16 @@ namespace UI::NumberField
 
     Result End(State* state)
     {
-        S_FAIL_IF(!state || !state->_FrameRoot);
-        const f64 value = state->_FrameValue;
-        const f64 lo = state->_FrameMin;
-        const f64 hi = state->_FrameMax;
-        const f64 step = state->_FrameStep;
-        const u8 decimals = state->_FrameDecimals;
-        const bool disabled = state->_FrameDisabled;
-        const Padding stepperPadding = state->_FrameStepperPadding;
-        const u16 fontSize = state->_FrameFontSize;
+        S_FAIL_IF(!state || !state->Frame || !state->Frame->Root);
+        const State::BuildFrame& frame = *state->Frame;
+        const f64 value = frame.Value;
+        const f64 lo = frame.Min;
+        const f64 hi = frame.Max;
+        const f64 step = frame.Step;
+        const u8 decimals = frame.Decimals;
+        const bool disabled = frame.Disabled;
+        const Padding stepperPadding = frame.StepperPadding;
+        const u16 fontSize = frame.FontSize;
 
         bool decrement = false;
         bool increment = false;
@@ -295,14 +301,14 @@ namespace UI::NumberField
         }
         EndContainer();
         const TextInput::Result field = TextInput::End(state->Field);
-        Element& root = *state->_FrameRoot;
-        state->_FrameRoot = nullptr;
+        Element& root = *frame.Root;
+        state->Frame = nullptr;
         EndParent();
         const ElementResult base = ResultFromElement(&root);
 
         if (field.Changed) state->Dirty = true;
 
-        f64 delta = state->_FrameWheelDelta;
+        f64 delta = frame.WheelDelta;
         if (decrement) delta -= step;
         if (increment) delta += step;
 
@@ -316,7 +322,7 @@ namespace UI::NumberField
             state->HasShown = false;
             UI::RequestNextFrame(UI::FrameReason::Input);
         };
-        const bool blurred = state->_FrameWasFocused && !TextInput::IsFocused(state->Field);
+        const bool blurred = frame.WasFocused && !TextInput::IsFocused(state->Field);
         if (field.Submitted || blurred || delta != 0.0) commitText();
         if (delta != 0.0) next = Normalize(next + delta, lo, hi, decimals);
         if (!disabled)
@@ -325,7 +331,7 @@ namespace UI::NumberField
             {
                 if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaY) continue;
                 commitText();
-                const f64 amount = op.Navigate.DeltaUnit == Input::Unit::Page ? state->_FramePageStep : step;
+                const f64 amount = op.Navigate.DeltaUnit == Input::Unit::Page ? frame.PageStep : step;
                 next = Normalize(next - op.Navigate.DeltaY * amount, lo, hi, decimals);
             }
         }
@@ -337,9 +343,9 @@ namespace UI::NumberField
         data.Max = hi;
         data.Step = step;
         data.Decimals = decimals;
-        data.Status = state->_FrameStatus;
-        data.HasMin = state->_FrameHasMin;
-        data.HasMax = state->_FrameHasMax;
+        data.Status = frame.Status;
+        data.HasMin = frame.HasMin;
+        data.HasMax = frame.HasMax;
         data.Editing = state->Dirty;
 
         Result result = MakeResult<Result>(base);

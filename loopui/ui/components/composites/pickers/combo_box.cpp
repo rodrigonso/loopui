@@ -162,7 +162,6 @@ namespace UI::ComboBox
         const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && state->SelectedIndex >= 0,
             frame.ShowChevron ? IconId::ChevronDown : IconId{});
         const ElementResult trigger = Button::End<Result>();
-        frame.TriggerBox = trigger.Box;
 
         if (!disabled && (clearClicked || PickerCore::TakeClear(trigger, !frame.Clearable, state->SelectedIndex >= 0)))
         {
@@ -207,7 +206,7 @@ namespace UI::ComboBox
 
         const ElementOptions defaults = Overlay::SurfaceDefaults(frame.Size).Column().Padding(Padding(0));
         const Overlay::FlyoutOptions flyoutOptions = MergeElementOptions(options, defaults);
-        const auto coreParams = PickerCore::ListFlyoutParams(frame.TriggerBox, options._Anchor, flyoutOptions, frame.Size,
+        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, options._Anchor, flyoutOptions, frame.Size,
             { params.ItemCount, params.PopupMaxRows, frame.RowHeight, searchable });
 
         // Flyouts reparent to the tree root, so this id must be unique across every combo box on
@@ -259,9 +258,9 @@ namespace UI::ComboBox
         static_cast<ElementResult&>(result) = coreResult;
         result.Closed = coreResult.Closed;
         result.Box->DataAs<Result>() = { state->SelectedIndex, frame.Rows.Count, IsOpen(state), frame.SelectedLabel, frame.Status, frame.SearchText };
-        if (frame.TriggerBox)
+        if (frame.Trigger)
         {
-            auto& td = frame.TriggerBox->DataAs<Result>();
+            auto& td = frame.Trigger->DataAs<Result>();
             td.SelectedIndex = state->SelectedIndex;
             td.Expanded = IsOpen(state);
             td.SearchText = frame.SearchText;

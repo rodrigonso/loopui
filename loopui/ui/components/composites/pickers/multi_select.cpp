@@ -296,7 +296,6 @@ namespace UI::MultiSelect
         const bool clearClicked = PickerCore::EndTriggerAffixes(options._Clearable && !disabled && selectedCount > 0,
             options._ShowChevron ? IconId::ChevronDown : IconId{});
         const ElementResult trigger = Button::End<Result>();
-        frame.TriggerBox = trigger.Box;
 
         Result& result = frame.Outcome;
         if (!disabled && frame.RemovedIndex >= 0)
@@ -380,7 +379,7 @@ namespace UI::MultiSelect
 
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
         const i32 actionHeight = showActions ? (i32)ControlMinHeight(ComponentSize::Small).Value + 2 * (i32)Sp(Theme::Spacing::XS) + 1 : 0;
-        const auto coreParams = PickerCore::ListFlyoutParams(frame.TriggerBox, options._Anchor, flyoutOptions, size,
+        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, options._Anchor, flyoutOptions, size,
             { params.ItemCount, params.PopupMaxRows, frame.RowHeight, searchable, actionHeight });
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
