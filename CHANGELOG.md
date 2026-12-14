@@ -87,6 +87,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Windows SDK installs now retry the final directory rename when a file is briefly locked.
+  If the rename fails, `sdk_install_failed` includes the OS error code. (#3)
 - Column reorders request a repaint, cancelling a drag breaks the multi-click sequence, and
   tab tear-out releases remain associated with their source when another drag starts in the same frame.
 - Keyboard bursts now preserve repeated filter navigation and clamp number fields after each

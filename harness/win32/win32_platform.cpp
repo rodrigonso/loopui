@@ -704,9 +704,18 @@ namespace Harness::Platform
         return true;
     }
 
-    bool RenameDirectory(const SChar* from, const SChar* to)
+    u32 RenameDirectory(const SChar* from, const SChar* to)
     {
-        return MoveFileExW((LPCWSTR)from, (LPCWSTR)to, MOVEFILE_REPLACE_EXISTING) != FALSE;
+        constexpr u32 delaysMs[] = { 0, 25, 50, 100, 200, 400, 500, 500, 500 };
+        DWORD error = ERROR_SUCCESS;
+        for (u32 delay : delaysMs)
+        {
+            if (delay) Pause(delay);
+            if (MoveFileExW((LPCWSTR)from, (LPCWSTR)to, 0)) return ERROR_SUCCESS;
+            error = GetLastError();
+            if (error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) break;
+        }
+        return error;
     }
 
     bool CopyFileTo(const SChar* source, const SChar* destination)
