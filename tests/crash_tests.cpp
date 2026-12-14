@@ -16,6 +16,7 @@
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/form_field.h"
 #include "loopui/ui/components/controls/alert.h"
+#include "loopui/ui/components/composites/fields/tag_input.h"
 #include "loopui/ui/input/actions.h"
 #include <stdio.h>
 #include <string.h>
@@ -105,6 +106,24 @@ namespace
         UI::Alert::Begin(S("alert"));
         UI::BeginContainer(S("other"));
         UI::Alert::EndBody();
+    }
+
+    S_NOINLINE void BuildSkippedTag()
+    {
+        UI::TagInput::State* tags = UI::TagInput::MakeState(4, 8);
+        UI::TagInput::Add(tags, S("a"), 1);
+        UI::TagInput::Add(tags, S("b"), 1);
+        UI::TagInput::Begin(S("tags"), tags);
+        UI::TagInput::BuildItem(tags, 1);
+    }
+
+    S_NOINLINE void BuildMisorderedAffixes()
+    {
+        UI::TextInput::State* field = UI::TextInput::MakeState();
+        UI::TextInput::Begin(S("field"), field);
+        UI::TextInput::BeginTrailing(field);
+        UI::TextInput::EndTrailing(field);
+        UI::TextInput::BeginLeading(field);
     }
 
     S_NOINLINE void BuildUnclosedModal()
@@ -240,6 +259,8 @@ namespace
         if (!strcmp(how, "missing_item")) return DieBuilding(BuildMissingItem, directory);
         if (!strcmp(how, "misordered_field")) return DieBuilding(BuildMisorderedField, directory);
         if (!strcmp(how, "misplaced_alert_body")) return DieBuilding(BuildMisplacedAlertBody, directory);
+        if (!strcmp(how, "skipped_tag")) return DieBuilding(BuildSkippedTag, directory);
+        if (!strcmp(how, "misordered_affixes")) return DieBuilding(BuildMisorderedAffixes, directory);
         if (!strcmp(how, "unclosed_modal")) return DieBuilding(BuildUnclosedModal, directory);
         if (!strcmp(how, "misnested_modals")) return DieBuilding(BuildMisnestedModals, directory);
         if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
@@ -298,6 +319,8 @@ namespace
         { .How = "missing_item", .Kind = S("fail"), .MessageHas = S("Missing items before End"), .Thread = S("ui") },
         { .How = "misordered_field", .Kind = S("fail"), .MessageHas = S("FormField: open the message after the control, once"), .Thread = S("ui") },
         { .How = "misplaced_alert_body", .Kind = S("fail"), .MessageHas = S("__body"), .Thread = S("ui") },
+        { .How = "skipped_tag", .Kind = S("fail"), .MessageHas = S("emit each tag once in order"), .Thread = S("ui") },
+        { .How = "misordered_affixes", .Kind = S("fail"), .MessageHas = S("open leading then trailing"), .Thread = S("ui") },
         { .How = "unclosed_modal", .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
         { .How = "misnested_modals", .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },

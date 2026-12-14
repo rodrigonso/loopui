@@ -119,6 +119,8 @@ namespace UI::ComboBox
         }
     };
 
+    Element& BeginTrigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options = {});
+    ElementResult EndTrigger(State* state);
     ElementResult BuildTrigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options = {});
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
@@ -128,5 +130,5 @@ namespace UI::ComboBox
 
     Element& BeginItem(State* state, i64 row, const ElementOptions& options = {});
     ElementResult EndItem(State* state);
-    void BuildItem(State* state, i64 row, SString label);
+    ElementResult BuildItem(State* state, i64 row, SString label);
 }

@@ -596,7 +596,7 @@ namespace UI::ColorPicker
                     PickerCore::Label(SString_FromCStr(GetArena(), hexLabel), fontSize, PickerCore::TextColor(buttonOptions, trigger));
                 }
             }
-            const ElementResult triggerResult = Button::End();
+            const ElementResult triggerResult = Button::End<Result>();
 
             const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
             if (toggle == PickerCore::Toggle::Opened) Open(state);

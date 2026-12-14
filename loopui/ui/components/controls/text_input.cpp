@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/controls/text_input_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
@@ -65,6 +66,33 @@ namespace UI::TextInput
         u16 AffordanceInset(ComponentSize size) { return ComponentPadding(size).Top; }
     }
 
+    struct Pending
+    {
+        Options Opts = {};
+        Button::Options AffixButton = {};
+        Renderer::FontSpec Font = {};
+        Icons::Icon TrailingButton = {};
+        ComponentSize Size = ComponentSize::Medium;
+        u16 FontSize = 0;
+        u8 RevealButton : 1 = false;
+        u8 ShowClearButton : 1 = false;
+        u8 Decorations = 0;
+        ElementText Text = {};
+    };
+
+    namespace
+    {
+        enum class Phase : u8
+        {
+            Leading,
+            LeadingOpen,
+            Body,
+            TrailingOpen,
+            Trailing,
+            Finished,
+        };
+    }
+
     struct State
     {
         TextCore::State* Edit = nullptr;
@@ -97,6 +125,8 @@ namespace UI::TextInput
             u8 LeadingButtonClicked : 1 = false;
             u8 TrailingButtonClicked : 1 = false;
             u8 ClearClicked : 1 = false;
+            Phase Step = Phase::Leading;
+            struct Pending* Body = nullptr;
         };
         BuildFrame _Frame = {};
     };
@@ -227,6 +257,159 @@ namespace UI::TextInput
 
     }
 
+    namespace
+    {
+        void EmitBody(State* state)
+        {
+            const Pending& pending = *state->_Frame.Body;
+            const Options& options = pending.Opts;
+            Element& container = *state->_Frame.Container;
+            const bool password = state->_Frame.Password;
+            const bool masked = state->_Frame.Masked;
+            const bool multiline = state->_Frame.Multiline;
+            const bool fitToText = state->_Frame.FitToText;
+            const u16 fontSize = pending.FontSize;
+            const u16 lineHeight = state->_Frame.LineHeight;
+            const u8 decorations = pending.Decorations;
+            const ElementText& mergedText = pending.Text;
+            const Renderer::FontSpec font = pending.Font;
+            const TextCore::Layout* layout = state->_Frame.Layout;
+
+            RenderAffixText(S("__prefix"), options._Prefix, fontSize);
+
+            Result::Data* renderData = &container.DataAs<Result>();
+            *renderData = {};
+            renderData->Edit.ReadOnly = options._ReadOnly;
+            renderData->Edit.Decorations = decorations;
+            renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
+            renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
+            renderData->Edit.EditorIdentity = container.ID;
+            renderData->Edit.Palette = TextCore::PaletteFor(mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
+            renderData->Status = options._Status;
+            renderData->Password = password;
+            renderData->Masked = masked;
+
+            ElementOptions textAreaOpts = {};
+            if (fitToText)
+            {
+                textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, options._Placeholder, font);
+            }
+            else
+            {
+                textAreaOpts.Layout.Width = SizeFill();
+                textAreaOpts.Layout.FlexGrow = 1;
+            }
+            const u16 textAreaHeight = TextAreaHeight(layout, lineHeight, options._MinLines, options._MaxLines);
+            const f32 maxScrollY = MaxScrollY(layout, (f32)textAreaHeight, multiline);
+            textAreaOpts.Layout.Height = SizePixels(textAreaHeight);
+            textAreaOpts.Style.RenderBackground = RenderTextArea;
+            if (maxScrollY > 0.0f) textAreaOpts.Layout.Overflow = Overflow::Scroll;
+            Element& textArea = MakeElement<TextAreaResult>(S("__text_input_text_area"), textAreaOpts);
+            textArea.DataAs<TextAreaResult>().Owner = container.ID;
+
+            ConsumeScrollEvents(textArea.ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta delta)
+            {
+                if (delta.Y != 0.0f) ScrollCore::ApplyDelta(&state->ScrollY, delta.Y, 0.0f, maxScrollY, !evt.IsPreciseScroll());
+            });
+            ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
+            ReportScrollEnds(&textArea, state->ScrollY.Target <= 0.0f, state->ScrollY.Target >= maxScrollY, true, true);
+            if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
+
+            state->_Frame.Scrollbar = nullptr;
+            if (maxScrollY > 0.0f)
+            {
+                BeginParent(&textArea);
+                const ScrollbarResult bar = Scrollbar(S("__text_input_scrollbar"), ScrollbarParams{
+                                                                                        .ViewportExtent = (f32)textAreaHeight,
+                                                                                        .ContentExtent = (f32)textAreaHeight + maxScrollY,
+                                                                                        .ScrollPixels = ScrollCore::Displayed(state->ScrollY),
+                                                                                    });
+                EndParent();
+                if (bar.Changed) ScrollCore::SnapTo(&state->ScrollY, min(max(bar.ScrollPixels, 0.0f), maxScrollY));
+                state->_Frame.Scrollbar = bar.Box;
+            }
+
+            RenderAffixText(S("__suffix"), options._Suffix, fontSize);
+            state->_Frame.TextArea = &textArea;
+            state->_Frame.Step = Phase::Body;
+        }
+
+        void EmitTrailing(State* state)
+        {
+            const Pending& pending = *state->_Frame.Body;
+            const Options& options = pending.Opts;
+            const ComponentSize size = pending.Size;
+            const u16 fontSize = pending.FontSize;
+            const bool showClearButton = pending.ShowClearButton;
+            const bool revealButton = pending.RevealButton;
+            const Icons::Icon trailingButton = pending.TrailingButton;
+            const Button::Options& affixButton = pending.AffixButton;
+            IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
+
+            if (options._TrailingIcon)
+            {
+                Icon(S("__trailing_icon"), options._TrailingIcon, affixOpts);
+            }
+
+            state->_Frame.TrailingButtonClicked = false;
+            state->_Frame.ClearClicked = false;
+            if (trailingButton)
+            {
+                BeginContainer(S("__text_input_trailing_cluster"), ElementOptions{}
+                                                                       .Row()
+                                                                       .Width(SizeFit())
+                                                                       .Height(SizeFit())
+                                                                       .Gap(AffordanceInset(size))
+                                                                       .FlexShrink(0)
+                                                                       .AlignItems(AlignItems::Center)
+                                                                       .AlignSelf(AlignSelf::Center));
+                {
+                    if (options._TrailingButtonDivider && !showClearButton)
+                    {
+                        Divider(S("__text_input_trailing_divider"),
+                            DividerOptions{}.Vertical().Height(SizePixels(Sp(c_affixDividerHeightDesign))).AlignSelf(AlignSelf::Center));
+                    }
+
+                    const SChar* buttonID = showClearButton ? S("__text_input_clear_button") : S("__text_input_trailing_button");
+                    bool clicked = Button::BuildIcon(buttonID, trailingButton, affixButton).Activated();
+                    if (showClearButton) state->_Frame.ClearClicked = clicked;
+                    else if (!revealButton) state->_Frame.TrailingButtonClicked = clicked;
+                    else if (clicked)
+                    {
+                        state->Revealed = !state->Revealed;
+                        UI::RequestNextFrame(UI::FrameReason::Input);
+                    }
+                }
+                EndContainer();
+            }
+        }
+
+        Element& BeginRegion(State* state, const SChar* id, Phase expected)
+        {
+            S_FAIL_IF(!state || !state->_Frame.Container, S("TextInput: no active field"));
+            S_FAIL_IF(state->_Frame.Step != expected || GetCurrentParent() != state->_Frame.Container,
+                S("TextInput: open leading then trailing content directly inside the field, once each"));
+            const Pending& pending = *state->_Frame.Body;
+            ElementOptions region = ElementOptions{}
+                                        .Row()
+                                        .Width(SizeFit())
+                                        .Height(SizeFit())
+                                        .FlexShrink(0)
+                                        .AlignItems(AlignItems::Center)
+                                        .Gap(AffordanceInset(pending.Size))
+                                        .FontSize(pending.FontSize)
+                                        .FontColor(Chrome::FieldAffixColor());
+            return BeginContainer(id, region);
+        }
+
+        void EndRegion(State* state, Phase open)
+        {
+            S_FAIL_IF(!state || state->_Frame.Step != open, S("TextInput: region End without a matching Begin"));
+            EndContainer();
+            S_FAIL_IF(GetCurrentParent() != state->_Frame.Container, S("TextInput: unbalanced scope inside a region"));
+        }
+    }
+
     Element& Begin(const SChar* id, State* state, const Options& options)
     {
         S_FAIL_IF(!id);
@@ -332,112 +515,68 @@ namespace UI::TextInput
             Icon(S("__leading_icon"), options._LeadingIcon, affixOpts);
         }
 
-        RenderAffixText(S("__prefix"), options._Prefix, fontSize);
-
-        Result::Data* renderData = &container.DataAs<Result>();
-        *renderData = {};
-        renderData->Edit.ReadOnly = options._ReadOnly;
-        renderData->Edit.Decorations = decorations;
-        renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
-        renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
-        renderData->Edit.EditorIdentity = container.ID;
-        renderData->Edit.Palette = TextCore::PaletteFor(mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
-        renderData->Status = options._Status;
-        renderData->Password = password;
-        renderData->Masked = masked;
-
-        ElementOptions textAreaOpts = {};
-        if (fitToText)
-        {
-            textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, options._Placeholder, font);
-        }
-        else
-        {
-            textAreaOpts.Layout.Width = SizeFill();
-            textAreaOpts.Layout.FlexGrow = 1;
-        }
-        const u16 textAreaHeight = TextAreaHeight(layout, lineHeight, options._MinLines, options._MaxLines);
-        const f32 maxScrollY = MaxScrollY(layout, (f32)textAreaHeight, multiline);
-        textAreaOpts.Layout.Height = SizePixels(textAreaHeight);
-        textAreaOpts.Style.RenderBackground = RenderTextArea;
-        if (maxScrollY > 0.0f) textAreaOpts.Layout.Overflow = Overflow::Scroll;
-        Element& textArea = MakeElement<TextAreaResult>(S("__text_input_text_area"), textAreaOpts);
-        textArea.DataAs<TextAreaResult>().Owner = container.ID;
-
-        ConsumeScrollEvents(textArea.ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta delta)
-        {
-            if (delta.Y != 0.0f) ScrollCore::ApplyDelta(&state->ScrollY, delta.Y, 0.0f, maxScrollY, !evt.IsPreciseScroll());
-        });
-        ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
-        ReportScrollEnds(&textArea, state->ScrollY.Target <= 0.0f, state->ScrollY.Target >= maxScrollY, true, true);
-        if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
-
-        state->_Frame.Scrollbar = nullptr;
-        if (maxScrollY > 0.0f)
-        {
-            BeginParent(&textArea);
-            const ScrollbarResult bar = Scrollbar(S("__text_input_scrollbar"), ScrollbarParams{
-                                                                                    .ViewportExtent = (f32)textAreaHeight,
-                                                                                    .ContentExtent = (f32)textAreaHeight + maxScrollY,
-                                                                                    .ScrollPixels = ScrollCore::Displayed(state->ScrollY),
-                                                                                });
-            EndParent();
-            if (bar.Changed) ScrollCore::SnapTo(&state->ScrollY, min(max(bar.ScrollPixels, 0.0f), maxScrollY));
-            state->_Frame.Scrollbar = bar.Box;
-        }
-
-        RenderAffixText(S("__suffix"), options._Suffix, fontSize);
-
-        if (options._TrailingIcon)
-        {
-            Icon(S("__trailing_icon"), options._TrailingIcon, affixOpts);
-        }
-
-        state->_Frame.TrailingButtonClicked = false;
-        state->_Frame.ClearClicked = false;
-        if (trailingButton)
-        {
-            BeginContainer(S("__text_input_trailing_cluster"), ElementOptions{}
-                                                                   .Row()
-                                                                   .Width(SizeFit())
-                                                                   .Height(SizeFit())
-                                                                   .Gap(AffordanceInset(size))
-                                                                   .FlexShrink(0)
-                                                                   .AlignItems(AlignItems::Center)
-                                                                   .AlignSelf(AlignSelf::Center));
-            {
-                if (options._TrailingButtonDivider && !showClearButton)
-                {
-                    Divider(S("__text_input_trailing_divider"),
-                        DividerOptions{}.Vertical().Height(SizePixels(Sp(c_affixDividerHeightDesign))).AlignSelf(AlignSelf::Center));
-                }
-
-                const SChar* buttonID = showClearButton ? S("__text_input_clear_button") : S("__text_input_trailing_button");
-                bool clicked = Button::BuildIcon(buttonID, trailingButton, affixButton).Activated();
-                if (showClearButton) state->_Frame.ClearClicked = clicked;
-                else if (!revealButton) state->_Frame.TrailingButtonClicked = clicked;
-                else if (clicked)
-                {
-                    state->Revealed = !state->Revealed;
-                    UI::RequestNextFrame(UI::FrameReason::Input);
-                }
-            }
-            EndContainer();
-        }
+        Pending& pending = *SArena_Push<Pending>(GetArena());
+        pending.Opts = options;
+        pending.AffixButton = affixButton;
+        pending.Font = font;
+        pending.TrailingButton = trailingButton;
+        pending.Size = size;
+        pending.FontSize = fontSize;
+        pending.RevealButton = revealButton;
+        pending.ShowClearButton = showClearButton;
+        pending.Text = mergedText;
+        pending.Decorations = decorations;
 
         state->_Frame.Container = &container;
-        state->_Frame.TextArea = &textArea;
+        state->_Frame.Body = &pending;
+        state->_Frame.Step = Phase::Leading;
         state->_Frame.Font = font;
         state->_Frame.Highlights = options._Highlights;
         state->_Frame.HighlightsUserData = options._HighlightsUserData;
-
         return container;
+    }
+
+    void FinishContent(State* state)
+    {
+        S_FAIL_IF(!state || !state->_Frame.Container, S("TextInput: no active field"));
+        S_FAIL_IF(state->_Frame.Step == Phase::LeadingOpen || state->_Frame.Step == Phase::TrailingOpen, S("TextInput: missing EndLeading or EndTrailing"));
+        S_FAIL_IF(GetCurrentParent() != state->_Frame.Container, S("TextInput: unbalanced scope inside the field"));
+        if (state->_Frame.Step == Phase::Finished) return;
+        if (state->_Frame.Step == Phase::Leading) EmitBody(state);
+        EmitTrailing(state);
+        state->_Frame.Step = Phase::Finished;
+    }
+
+    Element& BeginLeading(State* state)
+    {
+        Element& region = BeginRegion(state, S("__leading"), Phase::Leading);
+        state->_Frame.Step = Phase::LeadingOpen;
+        return region;
+    }
+
+    void EndLeading(State* state)
+    {
+        EndRegion(state, Phase::LeadingOpen);
+        EmitBody(state);
+    }
+
+    Element& BeginTrailing(State* state)
+    {
+        if (state && state->_Frame.Container && state->_Frame.Step == Phase::Leading) EmitBody(state);
+        Element& region = BeginRegion(state, S("__trailing"), Phase::Body);
+        state->_Frame.Step = Phase::TrailingOpen;
+        return region;
+    }
+
+    void EndTrailing(State* state)
+    {
+        EndRegion(state, Phase::TrailingOpen);
+        state->_Frame.Step = Phase::Trailing;
     }
 
     Result End(State* state)
     {
-        S_FAIL_IF(!state);
-        S_FAIL_IF(!state->_Frame.Container);
+        FinishContent(state);
         S_FAIL_IF(!state->_Frame.TextArea);
 
         const State::BuildFrame frame = state->_Frame;

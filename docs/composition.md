@@ -86,13 +86,14 @@ boundaries change.
 | Alert, Banner, EmptyState | Body and actions |
 | FileDropZone, Tooltip | Drop surface content or bubble content |
 | FormField | Supporting message |
+| TextInput, NumberField | [Leading and trailing content](ui.md#fields-and-pickers) |
+| TagInput | Individual tag |
+| ComboBox | Trigger content and items |
+| MultiSelect, TreeSelect | Trigger, popup rows; selected chips for MultiSelect |
 
 | Boundaries to add or refine | Caller owns |
 |---|---|
-| MenuBar, DropdownMenu, ComboBox | Menu, submenu and picker triggers respectively |
-| MultiSelect, TreeSelect | Trigger and popup rows; selected items for MultiSelect |
-| TagInput | Individual tag |
-| TextInput, NumberField | Leading and trailing content |
+| MenuBar, DropdownMenu | Menu and submenu trigger content |
 | TextEditor | Define the overlay boundary separately from editable text |
 
 | No independent scope required | Reason |

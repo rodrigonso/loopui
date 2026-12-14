@@ -129,5 +129,20 @@ namespace UI::TreeSelect
         u8 Closed : 1 = false;
     };
 
+    Element& BeginTrigger(const SChar* id, State* state, const Params& params, const Options& options = {});
+    SString SelectedLabel(const State* state);
+    ElementResult EndTrigger(State* state);
+    ElementResult BuildTrigger(const SChar* id, State* state, const Params& params, const Options& options = {});
+
+    Element& Begin(const SChar* id, State* state);
+    bool AcceptsContent(const State* state);
+    i64 FirstVisibleRow(const State* state);
+    i64 LastVisibleRow(const State* state);
+    TreeView::RowInfo Row(const State* state, i64 row);
+    Element& BeginItem(State* state, i64 row);
+    ElementResult EndItem(State* state);
+    ElementResult BuildItem(State* state, i64 row, SString label);
+    Result End(State* state);
+
     Result Build(const SChar* id, State* state, const Params& params, const Options& options = {});
 }

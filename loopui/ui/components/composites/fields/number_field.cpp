@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/fields/number_field.h"
+#include "loopui/ui/components/controls/text_input_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
@@ -260,6 +261,11 @@ namespace UI::NumberField
         return TextInput::Begin(S("__field"), state->Field, fieldOptions);
     }
 
+    Element& BeginLeading(State* state) { return TextInput::BeginLeading(state->Field); }
+    void EndLeading(State* state) { TextInput::EndLeading(state->Field); }
+    Element& BeginTrailing(State* state) { return TextInput::BeginTrailing(state->Field); }
+    void EndTrailing(State* state) { TextInput::EndTrailing(state->Field); }
+
     Result End(State* state)
     {
         S_FAIL_IF(!state || !state->_FrameRoot);
@@ -274,6 +280,7 @@ namespace UI::NumberField
 
         bool decrement = false;
         bool increment = false;
+        TextInput::FinishContent(state->Field);
         BeginContainer(S("__steppers"), ElementOptions{}
                                             .Row()
                                             .Width(SizeFit())

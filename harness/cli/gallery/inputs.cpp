@@ -312,8 +312,16 @@ namespace Harness::Cli::GalleryApp
             BeginStage(S("tag_stage"));
             {
                 UI::BeginContainer(S("tag_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(420))));
-                UI::TagInput::Build(S("stage_tags"), g->Tags,
+                UI::TagInput::Begin(S("stage_tags"), g->Tags,
                     UI::TagInput::Options{}.Width(UI::SizeFill()).Placeholder(S("Add label and press Enter...")).Disabled(g->TagsDisabled));
+                for (u32 i = 0; i < UI::TagInput::Count(g->Tags); i++)
+                {
+                    UI::TagInput::BeginItem(g->Tags, i);
+                    UI::Icon(S("tag_icon"), UI::IconId::Library);
+                    UI::Text(S("tag_label"), UI::TagInput::Get(g->Tags, i));
+                    UI::TagInput::EndItem(g->Tags);
+                }
+                UI::TagInput::End(g->Tags);
                 UI::EndContainer();
             }
             EndStage();

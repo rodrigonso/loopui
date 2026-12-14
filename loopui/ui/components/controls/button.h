@@ -106,5 +106,12 @@ namespace UI::Button
     {
         return Begin(id, options, ElementTypeOf<TResult>);
     }
-    ElementResult End();
+    ElementResult End(const ElementType& type);
+    template <typename TResult = Result>
+    TResult End()
+    {
+        TResult result = {};
+        static_cast<ElementResult&>(result) = End(ElementTypeOf<TResult>);
+        return result;
+    }
 }

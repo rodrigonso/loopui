@@ -128,7 +128,7 @@ namespace UI::DatePicker
                 }
                 PickerCore::TrailingIcon(IconId::Calendar, fontSize);
             }
-            const ElementResult triggerResult = Button::End();
+            const ElementResult triggerResult = Button::End<TResult>();
 
             const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
             if (toggle == PickerCore::Toggle::Opened)

@@ -10,6 +10,17 @@ namespace UI::PickerCore
     Button::Options TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
         ValidationState status);
 
+    Button::Options FieldTriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
+        ValidationState status);
+    template <typename TResult>
+    Element& BeginTrigger(const SChar* id, const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
+        ValidationState status)
+    {
+        return Button::Begin<TResult>(id, FieldTriggerOptions(options, size, style, defaultWidth, status));
+    }
+    void ValueLabel(SString value, SString placeholder);
+    bool EndTriggerAffixes(bool clearable, IconId icon);
+
     u16 FontSize(const ElementOptionsData& options);
     Color TextColor(const ElementOptionsData& options, const Element& trigger);
 
@@ -114,4 +125,100 @@ namespace UI::PickerCore
         result.Open = open;
         return result;
     }
+
+    bool IsBuildFrame(u32 frameIndex);
+
+    struct ScopeFrame
+    {
+        Element* Trigger = nullptr;
+        Element* TriggerBox = nullptr;
+        ComponentSize Size = ComponentSize::Medium;
+        f32 RowHeight = 0.0f;
+        i64 FirstVisibleRow = 0;
+        i64 LastVisibleRow = 0;
+        u8 TriggerOpen : 1 = false;
+        u8 PopupOpen : 1 = false;
+        u8 ListStarted : 1 = false;
+        u8 ItemOpen : 1 = false;
+    };
+
+    template <typename TFrame>
+    struct FrameSlot
+    {
+        TFrame* Frame = nullptr;
+        u32 Index = 0;
+
+        TFrame* Current() const { return Frame && IsBuildFrame(Index) ? Frame : nullptr; }
+
+        TFrame& Require(const SChar* message) const
+        {
+            TFrame* frame = Current();
+            S_FAIL_IF(!frame, message);
+            return *frame;
+        }
+
+        TFrame& Push()
+        {
+            Frame = SArena_Push<TFrame>(GetArena());
+            Index = GetCurrentFrame();
+            return *Frame;
+        }
+
+        TFrame& BeginTrigger()
+        {
+            const TFrame* active = Current();
+            S_FAIL_IF(active && (active->TriggerOpen || active->PopupOpen), S("Picker: BeginTrigger inside an open trigger or popup"));
+            TFrame& frame = Push();
+            frame.TriggerOpen = true;
+            return frame;
+        }
+
+        TFrame& EndTrigger()
+        {
+            TFrame& frame = Require(S("Picker: EndTrigger without BeginTrigger"));
+            S_FAIL_IF(!frame.TriggerOpen, S("Picker: EndTrigger without BeginTrigger"));
+            frame.TriggerOpen = false;
+            return frame;
+        }
+
+        TFrame& BeginPopup()
+        {
+            TFrame& frame = Require(S("Picker: Begin without a frame"));
+            S_FAIL_IF(frame.TriggerOpen || frame.PopupOpen, S("Picker: Begin inside an open trigger or popup"));
+            frame.PopupOpen = true;
+            return frame;
+        }
+
+        TFrame& EndPopup()
+        {
+            TFrame& frame = Require(S("Picker: End without Begin"));
+            S_FAIL_IF(!frame.PopupOpen || frame.ItemOpen, S("Picker: End needs an open popup and no open item"));
+            frame.PopupOpen = false;
+            return frame;
+        }
+
+        bool AcceptsContent() const
+        {
+            const TFrame* frame = Current();
+            return frame && frame->ListStarted;
+        }
+
+        i64 FirstVisibleRow() const { return AcceptsContent() ? Frame->FirstVisibleRow : 0; }
+        i64 LastVisibleRow() const { return AcceptsContent() ? Frame->LastVisibleRow : 0; }
+
+        TFrame& BeginItem()
+        {
+            S_FAIL_IF(!AcceptsContent() || Frame->ItemOpen, S("Picker: BeginItem requires an open list and no active item"));
+            Frame->ItemOpen = true;
+            return *Frame;
+        }
+
+        TFrame& EndItem()
+        {
+            TFrame& frame = Require(S("Picker: EndItem without BeginItem"));
+            S_FAIL_IF(!frame.ItemOpen, S("Picker: EndItem without BeginItem"));
+            frame.ItemOpen = false;
+            return frame;
+        }
+    };
 }

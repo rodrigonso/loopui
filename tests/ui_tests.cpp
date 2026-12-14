@@ -1432,6 +1432,185 @@ namespace
         Close(app);
     }
 
+    struct ComposedFieldsApp
+    {
+        static constexpr const SChar* c_fruits[3] = { S("Apple"), S("Banana"), S("Cherry") };
+        static constexpr UI::TreeSelect::Node c_nodes[3] = { { 1, 0, true }, { 2, 1, false }, { 3, 0, false } };
+        static inline UI::TextInput::State* Field = nullptr;
+        static inline UI::NumberField::State* Number = nullptr;
+        static inline UI::TagInput::State* Tags = nullptr;
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline UI::MultiSelect::State* Multi = nullptr;
+        static inline UI::TreeSelect::State* Tree = nullptr;
+        static inline bool LeadingClicked, TagRemoved;
+        static inline i64 Toggled = -1;
+        static inline u64 TreeSelected = 0;
+
+        static SString LabelAt(i64 i, void*) { return SString_FromCStr(UI::GetArena(), c_fruits[i]); }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Field = UI::TextInput::MakeState();
+            Number = UI::NumberField::MakeState();
+            Tags = UI::TagInput::MakeState(4, 16);
+            UI::TagInput::Add(Tags, S("one"), 3);
+            UI::TagInput::Add(Tags, S("two"), 3);
+            Combo = UI::ComboBox::MakeState();
+            Multi = UI::MultiSelect::MakeState();
+            UI::MultiSelect::SetSelected(Multi, 1, true);
+            Tree = UI::TreeSelect::MakeState();
+            LeadingClicked = TagRemoved = false;
+            Toggled = -1;
+            TreeSelected = 0;
+        }
+
+        static void Shutdown()
+        {
+            UI::TextInput::ReleaseState(Field);
+            UI::NumberField::ReleaseState(Number);
+            UI::TagInput::ReleaseState(Tags);
+            UI::ComboBox::ReleaseState(Combo);
+            UI::MultiSelect::ReleaseState(Multi);
+            UI::TreeSelect::ReleaseState(Tree);
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            const SString custom = SString_Literal(arena, S("Custom"));
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(8)).Gap(8));
+
+            TextInput::Begin(S("field"), Field, TextInput::Options{}.Width(SizePixels(240)).Clearable());
+            TextInput::BeginLeading(Field);
+            LeadingClicked |= Button::BuildIcon(S("field_lead"), IconId::Home, Button::Options{}.Ghost()).Activated();
+            TextInput::EndLeading(Field);
+            TextInput::BeginTrailing(Field);
+            Text(S("field_trail"), custom);
+            TextInput::EndTrailing(Field);
+            TextInput::End(Field);
+
+            NumberField::Begin(S("number"), Number, 2.0);
+            NumberField::BeginTrailing(Number);
+            Text(S("number_unit"), SString_Literal(arena, S("kg")));
+            NumberField::EndTrailing(Number);
+            NumberField::End(Number);
+
+            TagInput::Begin(S("tags"), Tags, TagInput::Options{}.Width(SizePixels(300)));
+            if (TagInput::Count(Tags) == 2)
+            {
+                TagInput::BeginItem(Tags, 0);
+                Icon(S("tag_icon"), IconId::Home);
+                Text(S("tag_text"), custom);
+                TagRemoved |= TagInput::EndItem(Tags).Removed;
+            }
+            for (u32 i = TagInput::Count(Tags) == 2 ? 1 : 0; i < TagInput::Count(Tags); i++) TagInput::BuildItem(Tags, i);
+            TagInput::End(Tags);
+
+            const ComboBox::Params cp = { .ItemCount = 3, .LabelAt = LabelAt };
+            ComboBox::BeginTrigger(S("combo"), Combo, cp, ComboBox::TriggerOptions{}.Width(SizePixels(200)).Clearable());
+            Icon(S("combo_icon"), IconId::Home);
+            Text(S("combo_text"), custom);
+            ComboBox::EndTrigger(Combo);
+            ComboBox::Begin(S("combo_popup"), Combo);
+            if (ComboBox::AcceptsContent(Combo))
+            {
+                for (i64 row = ComboBox::FirstVisibleRow(Combo); row < ComboBox::LastVisibleRow(Combo); ++row)
+                    ComboBox::BuildItem(Combo, row, LabelAt(ComboBox::ItemIndex(Combo, row), nullptr));
+            }
+            ComboBox::End(Combo);
+
+            const MultiSelect::Params mp = { .ItemCount = 3, .LabelAt = LabelAt };
+            MultiSelect::BeginTrigger(S("multi"), Multi, mp, MultiSelect::Options{}.Width(SizePixels(240)));
+            for (i64 s = 0; s < MultiSelect::SelectionCount(Multi); ++s)
+            {
+                MultiSelect::BeginSelectedItem(Multi, MultiSelect::SelectedAt(Multi, s));
+                Icon(S("chip_icon"), IconId::Home);
+                MultiSelect::EndSelectedItem(Multi);
+            }
+            MultiSelect::EndTrigger(Multi);
+            MultiSelect::Begin(S("multi_popup"), Multi);
+            if (MultiSelect::AcceptsContent(Multi))
+            {
+                for (i64 row = MultiSelect::FirstVisibleRow(Multi); row < MultiSelect::LastVisibleRow(Multi); ++row)
+                {
+                    if (row == 0)
+                    {
+                        MultiSelect::BeginItem(Multi, row);
+                        Text(S("multi_custom"), custom);
+                        MultiSelect::EndItem(Multi);
+                    }
+                    else
+                    {
+                        MultiSelect::BuildItem(Multi, row, LabelAt(MultiSelect::ItemIndex(Multi, row), nullptr));
+                    }
+                }
+            }
+            const MultiSelect::Result multi = MultiSelect::End(Multi);
+            if (multi.ToggledIndex >= 0) Toggled = multi.ToggledIndex;
+
+            const TreeSelect::Params tp = { .Nodes = c_nodes, .NodeCount = 3, .LabelAt = LabelAt };
+            TreeSelect::BeginTrigger(S("tree"), Tree, tp, TreeSelect::Options{}.Width(SizePixels(240)));
+            Text(S("tree_text"), TreeSelect::SelectedLabel(Tree));
+            TreeSelect::EndTrigger(Tree);
+            TreeSelect::Begin(S("tree_popup"), Tree);
+            if (TreeSelect::AcceptsContent(Tree))
+            {
+                for (i64 row = TreeSelect::FirstVisibleRow(Tree); row < TreeSelect::LastVisibleRow(Tree); ++row)
+                {
+                    const TreeView::RowInfo info = TreeSelect::Row(Tree, row);
+                    if (info.NodeID == 0) break;
+                    TreeSelect::BeginItem(Tree, row);
+                    Text(S("tree_row"), LabelAt(info.NodeIndex, nullptr));
+                    TreeSelect::EndItem(Tree);
+                }
+            }
+            const TreeSelect::Result tree = TreeSelect::End(Tree);
+            if (tree.SelectedNodeID) TreeSelected = tree.SelectedNodeID;
+            EndContainer();
+        }
+    };
+
+    void ComposedFields()
+    {
+        using App = ComposedFieldsApp;
+        Session* app = OpenFor<App>({ 640, 640 });
+        DO(app->Engine, "wait");
+
+        DO(app->Engine, "click field_lead --wait");
+        CHECK(App::LeadingClicked);
+        DO(app->Engine, "type field abc");
+        DO(app->Engine, "assert field.value == abc");
+        DO(app->Engine, "assert field_trail");
+        DO(app->Engine, "assert __text_input_clear_button --in field");
+        DO(app->Engine, "assert number_unit");
+
+        DO(app->Engine, "assert tag_text");
+        DO(app->Engine, "click __remove --in tag:0 --wait");
+        CHECK(App::TagRemoved);
+        CHECK(UI::TagInput::Count(App::Tags) == 1);
+
+        DO(app->Engine, "click combo_text --wait");
+        DO(app->Engine, "assert combo.expanded == true");
+        DO(app->Engine, "click __row:3 --in combo_popup --wait");
+        DO(app->Engine, "assert combo.expanded == false");
+        DO(app->Engine, "assert combo.selectedIndex == 2");
+
+        DO(app->Engine, "assert chip_icon");
+        DO(app->Engine, "click __remove --in multi --wait");
+        CHECK(UI::MultiSelect::SelectionCount(App::Multi) == 0);
+        DO(app->Engine, "click multi --wait");
+        DO(app->Engine, "click multi_custom --wait");
+        CHECK(App::Toggled == 0 && UI::MultiSelect::IsSelected(App::Multi, 0));
+        DO(app->Engine, "key Escape --wait");
+
+        DO(app->Engine, "click tree --wait");
+        DO(app->Engine, "click __row:3 --in tree_popup --wait");
+        CHECK(App::TreeSelected == 3);
+        DO(app->Engine, "assert tree_text.text == Cherry");
+        Close(app);
+    }
+
     struct ComposedItemsApp
     {
         static inline i32 Selected = 0;
@@ -12960,6 +13139,7 @@ namespace
         { "KeyBursts", KeyBursts },
         { "SpaceBurstStorage", SpaceBurstStorage },
         { "ComposedContent", ComposedContent },
+        { "ComposedFields", ComposedFields },
         { "ComposedItems", ComposedItems },
         { "ImmediateDrag", ImmediateDrag },
         { "ThresholdDrag", ThresholdDrag },

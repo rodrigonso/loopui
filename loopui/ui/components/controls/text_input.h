@@ -176,5 +176,9 @@ namespace UI::TextInput
     Result Build(const SChar* id, State* state, const Options& options = {});
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
+    Element& BeginLeading(State* state);
+    void EndLeading(State* state);
+    Element& BeginTrailing(State* state);
+    void EndTrailing(State* state);
     Result End(State* state);
 }
