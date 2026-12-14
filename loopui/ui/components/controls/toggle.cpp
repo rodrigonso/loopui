@@ -44,15 +44,13 @@ namespace UI
             Renderer::FillRect(trackRect, trackColor, trackCR, trackCR, trackCR, trackCR);
 
             const Color baseEdge = data->IsOn ? Chrome::EdgeColor(Chrome::Edge::Control) : Chrome::EdgeColor(Chrome::Edge::Quiet);
-            const Theme::Internal::ForegroundChrome chrome = Theme::Internal::ResolveForegroundChrome(trackColor, baseEdge);
             const bool interactive = outer->Behavior.Hoverable && !outer->Behavior.Disabled;
             const f32 hotT = interactive ? outer->State.SampleHotT() : 0.0f;
-            const f32 activeT = interactive ? outer->State.SampleActiveT() : 0.0f;
-            const Color trackBorder = hotT > 0.0f ? Color::Lerp(chrome.Border, chrome.HoverBorder, hotT) : chrome.Border;
+            const Theme::Internal::ForegroundEdge edge = Theme::Internal::ResolveForegroundEdge(trackColor, baseEdge, hotT > 0.0f);
+            const Color trackBorder = hotT > 0.0f ? Color::Lerp(edge.Border, edge.HoverBorder, hotT) : edge.Border;
             Renderer::DrawBorder(trackRect, {}, trackBorder, c_controlBorderWidth, c_controlBorderWidth,
                 c_controlBorderWidth, c_controlBorderWidth, trackCR, trackCR, trackCR, trackCR);
-            if (hotT > 0.0f) Renderer::FillRect(trackRect, chrome.HoverOverlay.ScaleAlpha(hotT), trackCR, trackCR, trackCR, trackCR);
-            if (activeT > 0.0f) Renderer::FillRect(trackRect, chrome.PressedOverlay.ScaleAlpha(activeT), trackCR, trackCR, trackCR, trackCR);
+            if (interactive) Chrome::DrawStateOverlays(outer, trackRect, trackCR, trackColor);
 
             f32 knobTarget = data->IsOn ? 1.0f : 0.0f;
             f32 knobT = Animate(&data->KnobT, knobTarget, Motion::State);

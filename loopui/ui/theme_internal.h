@@ -14,18 +14,23 @@ namespace UI::Theme::Internal
     void SetTypography(const SChar* fontFamily, u32 fontSize);
     void SetRoundedCorners(bool enabled);
     bool SetRegistered(const SChar* id);
-    struct ForegroundChrome
+    struct ForegroundEdge
     {
         Color Border;
         Color HoverBorder;
         Color TopHighlight;
-        Color HoverOverlay;
-        Color PressedOverlay;
         bool InteractiveEdge;
+    };
+
+    struct StateOverlays
+    {
+        Color Hover;
+        Color Pressed;
     };
 
     bool IsAccentApplied();
     bool IsActiveDark();
-    ForegroundChrome ResolveForegroundChrome(Color fill, Color border);
+    ForegroundEdge ResolveForegroundEdge(Color fill, Color border, bool needHoverBorder);
+    StateOverlays ResolveStateOverlays(Color fill);
     void UpdateTransitions();
 }
