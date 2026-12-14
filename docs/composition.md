@@ -102,7 +102,7 @@ boundaries change.
 | Divider, Spinner, Scrollbar, ProgressBar, ProgressRing | No application content |
 | Slider, RangeSlider, Calendar, Pagination | Generated interaction targets |
 | ColorPicker, DatePicker, TimePicker | Specialised editors; evaluate triggers separately |
-| Button::BuildIcon, Badge::BuildCount, Badge::BuildHotKey, Card::Header, StatusBar::Text, Toolbar::Spacer, Toolbar::Separator | Helpers; compose via the underlying control or parent |
+| Button::BuildIcon, Badge::BuildCount, Badge::BuildHotKey, Card::BuildHeader, StatusBar::Text, Toolbar::Spacer, Toolbar::Separator | Helpers; compose via the underlying control or parent |
 
 ## Review checklist
 

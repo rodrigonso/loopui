@@ -117,6 +117,11 @@ namespace
         UI::TagInput::BuildItem(tags, 1);
     }
 
+    S_NOINLINE void BuildTagWithoutState()
+    {
+        UI::TagInput::BuildItem(nullptr, 0);
+    }
+
     S_NOINLINE void BuildMisorderedAffixes()
     {
         UI::TextInput::State* field = UI::TextInput::MakeState();
@@ -260,6 +265,7 @@ namespace
         if (!strcmp(how, "misordered_field")) return DieBuilding(BuildMisorderedField, directory);
         if (!strcmp(how, "misplaced_alert_body")) return DieBuilding(BuildMisplacedAlertBody, directory);
         if (!strcmp(how, "skipped_tag")) return DieBuilding(BuildSkippedTag, directory);
+        if (!strcmp(how, "tag_without_state")) return DieBuilding(BuildTagWithoutState, directory);
         if (!strcmp(how, "misordered_affixes")) return DieBuilding(BuildMisorderedAffixes, directory);
         if (!strcmp(how, "unclosed_modal")) return DieBuilding(BuildUnclosedModal, directory);
         if (!strcmp(how, "misnested_modals")) return DieBuilding(BuildMisnestedModals, directory);
@@ -320,6 +326,7 @@ namespace
         { .How = "misordered_field", .Kind = S("fail"), .MessageHas = S("FormField: open the message after the control, once"), .Thread = S("ui") },
         { .How = "misplaced_alert_body", .Kind = S("fail"), .MessageHas = S("__body"), .Thread = S("ui") },
         { .How = "skipped_tag", .Kind = S("fail"), .MessageHas = S("emit each tag once in order"), .Thread = S("ui") },
+        { .How = "tag_without_state", .Kind = S("fail"), .MessageHas = S("TagInput: BeginItem outside Begin/End"), .Thread = S("ui") },
         { .How = "misordered_affixes", .Kind = S("fail"), .MessageHas = S("open leading then trailing"), .Thread = S("ui") },
         { .How = "unclosed_modal", .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
         { .How = "misnested_modals", .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },

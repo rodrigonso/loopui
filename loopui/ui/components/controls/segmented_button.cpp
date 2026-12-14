@@ -207,7 +207,6 @@ namespace UI::SegmentedButton
 
     Result Build(const SChar* id, const Item* items, u32 count, i32 activeIndex, const Options& options)
     {
-        if (!count) return {};
         Begin(id, items, count, activeIndex, options);
         for (u32 i = 0; i < count; ++i) BuildItem(i);
         return End();
@@ -215,7 +214,6 @@ namespace UI::SegmentedButton
 
     Result BuildMulti(const SChar* id, const Item* items, u32 count, const bool* selected, const Options& options)
     {
-        if (!count) return {};
         BeginMulti(id, items, count, selected, options);
         for (u32 i = 0; i < count; ++i) BuildItem(i);
         return End();

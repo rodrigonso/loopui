@@ -1669,6 +1669,11 @@ namespace
             Stepper::EndItem();
             const auto step = Stepper::End();
             if (step.Clicked >= 0) Active = (u32)step.Clicked;
+
+            const auto empty = SegmentedButton::Build(S("empty"), nullptr, 0, -1);
+            const auto emptyMulti = SegmentedButton::BuildMulti(S("empty_multi"), nullptr, 0, nullptr);
+            CHECK(empty.Box && empty.ClickedIndex == -1);
+            CHECK(emptyMulti.Box && emptyMulti.ClickedIndex == -1);
             EndContainer();
         }
     };

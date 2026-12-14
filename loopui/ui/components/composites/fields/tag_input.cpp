@@ -350,10 +350,10 @@ namespace UI::TagInput
 
     ItemResult BuildItem(State* state, u32 index)
     {
-        const SString label = CopyFrameString(state->Tags[index]);
-        BeginItem(state, index).DataAs<Chip::Result>().Label = label;
+        auto& data = BeginItem(state, index).DataAs<Chip::Result>();
+        data.Label = CopyFrameString(state->Tags[index]);
         const auto& text = GetInheritedStyle().Text;
-        Text(S("__label"), label, TextOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor).FlexShrink(1)
+        Text(S("__label"), data.Label, TextOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor).FlexShrink(1)
             .MinWidth(SizePixels(0)).TextOverflow(Renderer::TextOverflow::Ellipsis));
         return EndItem(state);
     }

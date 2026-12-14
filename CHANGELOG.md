@@ -32,6 +32,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- `SegmentedButton::Build` and `BuildMulti` now render an empty track when the item count
+  is zero, matching scoped usage. Skip the call to hide the control instead.
 - **Breaking:** `Badge::BuildHotKey` now returns `Badge::Result` (harness type `"badge"`)
   instead of the removed `Badge::HotKeyResult` (`"hotKeyBadge"`).
 - **Breaking:** replace an empty `Tabs::BeginBar` / `EndBar` pair with `Tabs::BuildBar`.
