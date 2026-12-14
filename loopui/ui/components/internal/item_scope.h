@@ -14,7 +14,7 @@ namespace UI::Internal
 
         const TItem& At(u32 index) const
         {
-            S_FAIL_IF(index != Next || index >= Count, S("Emit each visible item once in model order"));
+            S_FAIL_IF(index != Next || index >= Count, LOOPUI_S("Emit each visible item once in model order"));
             return Items[index];
         }
 
@@ -47,7 +47,7 @@ namespace UI::Internal
     auto& Items()
     {
         auto* frame = GetCurrentParent()->DataAs<TResult>().Frame;
-        S_FAIL_IF(!frame, S("No active item sequence"));
+        S_FAIL_IF(!frame, LOOPUI_S("No active item sequence"));
         return *frame;
     }
 
@@ -55,7 +55,7 @@ namespace UI::Internal
     const auto& FinishItems()
     {
         auto& frame = Items<TResult>();
-        S_FAIL_IF(frame.Next != frame.Count, S("Missing items before End"));
+        S_FAIL_IF(frame.Next != frame.Count, LOOPUI_S("Missing items before End"));
         GetCurrentParent()->DataAs<TResult>().Frame = nullptr;
         return frame;
     }

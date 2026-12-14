@@ -254,6 +254,9 @@ namespace UI::Stepper
 
     ItemResult EndItem()
     {
+        Element* stepEl = LogicalParentOf(GetCurrentParent());
+        Element* root = stepEl ? LogicalParentOf(stepEl) : nullptr;
+        S_FAIL_IF(!stepEl || !stepEl->Is<ItemResult>() || !root || !root->Is<Result>(), S("No active Stepper item"));
         EndContainer();
         const auto step = MakeResult<ItemResult>(EndContainer());
         auto& f = Internal::Items<Result>();

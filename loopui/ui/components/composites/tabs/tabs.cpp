@@ -574,7 +574,7 @@ namespace UI::Tabs
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
                     .FontSize(m.CloseIconSize)
                     .KeyboardFocusable(false)
-                    .Disabled(m.Disabled);
+                    .Disabled(m.Disabled || item.Disabled);
             return Button::BuildIcon(S("__tabs_close"), IconId::Close, closeOpts).Activated();
         }
 
