@@ -116,9 +116,11 @@ namespace UI::Accordion
     };
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
-    bool BeginItem(State* state, u64 key, SString title, const ItemOptions& options = {});
-    Element& BeginHeader(State* state, u64 key, const ItemOptions& options = {});
-    bool EndHeader(State* state);
+    Element& BeginItem(State* state, u64 key);
+    Element& BeginHeader(State* state, const ItemOptions& options = {});
+    HeaderResult EndHeader(State* state);
+    HeaderResult BuildHeader(State* state, SString title, const ItemOptions& options = {});
+    bool AcceptsContent(const State* state);
     void Chevron(State* state, const ElementOptions& options = {});
     ItemResult EndItem(State* state);
     Result End(State* state);

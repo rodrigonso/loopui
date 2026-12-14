@@ -313,6 +313,7 @@ namespace UI::Internal
 
         StringTable Strings = {};
         FloatingState Floating = {};
+        const void* OverlayScope = nullptr;
         ChildCursorState ChildCursor = {};
         StyleState Styles = {};
         AppBarState AppBar = {};

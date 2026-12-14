@@ -79,7 +79,7 @@ namespace UI::FilterableListView
     ListView::State* List(State* state);
 
     Element& Begin(const SChar* id, State* state, const Options& options = {});
-    ListView::State* BeginList(State* state, const ListView::Params& params);
-    void EndList(State* state);
+    Element& BeginList(State* state, const ListView::Params& params);
+    ListView::Result EndList(State* state);
     Result End(State* state);
 }

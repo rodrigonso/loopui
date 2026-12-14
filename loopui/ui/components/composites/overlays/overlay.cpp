@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -89,6 +90,7 @@ namespace UI::Overlay
 
         struct FlyoutFrame
         {
+            Internal::Scope Build = {};
             FlyoutResult Result = {};
             Element* Backdrop = nullptr;
             Element* Sink = nullptr;
@@ -140,7 +142,12 @@ namespace UI::Overlay
             {
                 Sync();
                 for (Node* n = Head; n; n = n->Next)
-                    if (n->Key == key) { n->Data = {}; return &n->Data; }
+                    if (n->Key == key)
+                    {
+                        S_FAIL_IF(n->Data.Build.Active, S("Overlay: Begin called twice without End"));
+                        n->Data = {};
+                        return &n->Data;
+                    }
                 SArena* arena = GetArena();
                 Node* n = SArena_Push<Node>(arena);
                 n->Key = key;
@@ -270,6 +277,26 @@ namespace UI::Overlay
             panel->Behavior.MouseClickable = true;
         }
 
+        void Scope::Push()
+        {
+            Previous = UI::Internal::g_Context->OverlayScope;
+            UI::Internal::g_Context->OverlayScope = this;
+            Active = true;
+        }
+
+        void Scope::Pop()
+        {
+            S_FAIL_IF(!Active || UI::Internal::g_Context->OverlayScope != this, S("Overlay: unmatched or out-of-order End"));
+            UI::Internal::g_Context->OverlayScope = Previous;
+            Active = false;
+        }
+
+        bool AcceptsContent(const PanelState* state)
+        {
+            const PanelFrame* frame = GetPanelFrame(state);
+            return frame && frame->AcceptsContent();
+        }
+
         PanelFrame* GetPanelFrame(const PanelState* state) { return tls_panelFrames.Find(state); }
 
         PanelFrame* BeginScrimPanel(const SChar* id, PanelState* state, const SChar* title, Opt<ComponentSize> size, bool scrim,
@@ -277,6 +304,7 @@ namespace UI::Overlay
         {
             S_FAIL_IF(id == nullptr || state == nullptr);
             PanelFrame* frame = tls_panelFrames.Reset(state);
+            frame->Build.Push();
             frame->Title = title ? SString_FromCStr(GetArena(), title) : SString{};
             frame->Size = EffectiveComponentSize(size);
             frame->Dismissable = dismissable;
@@ -315,8 +343,10 @@ namespace UI::Overlay
         bool EndScrimPanel(PanelState* state, ElementResult* outBase)
         {
             PanelFrame* frame = tls_panelFrames.Find(state);
-            if (!frame || !frame->Emitted) return false;
-            if (frame->FooterOpen) EndFooter(frame);
+            S_FAIL_IF(!frame, S("Panel: End without Begin"));
+            frame->Build.Pop();
+            if (!frame->Emitted) return false;
+            S_FAIL_IF(frame->FooterOpen, S("Panel: missing EndFooter"));
             if (frame->BodyOpen)
             {
                 EndContainer();
@@ -352,24 +382,23 @@ namespace UI::Overlay
             frame->BodyOpen = true;
         }
 
-        bool BeginFooter(PanelFrame* frame, const ElementOptions& options)
+        Element& BeginFooter(PanelFrame* frame, const ElementOptions& options)
         {
-            if (frame->FooterOpen) return false;
+            S_FAIL_IF(frame->HasFooter, S("Panel: only one footer is allowed"));
             if (frame->BodyOpen)
             {
                 EndContainer();
                 EndContainer();
                 frame->BodyOpen = false;
             }
-            BeginContainer(S("__footer"), options);
             frame->FooterOpen = true;
             frame->HasFooter = true;
-            return true;
+            return BeginContainer(S("__footer"), options);
         }
 
         void EndFooter(PanelFrame* frame)
         {
-            if (!frame || !frame->FooterOpen) return;
+            S_FAIL_IF(!frame || !frame->FooterOpen, S("Panel: EndFooter without BeginFooter"));
             EndContainer();
             frame->FooterOpen = false;
         }
@@ -510,6 +539,7 @@ namespace UI::Overlay
     Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options, const ElementType& type)
     {
         FlyoutFrame* frame = tls_flyoutFrames.Reset(state);
+        frame->Build.Push();
         frame->Result.IsOpen = state->IsOpen;
         frame->Dismissed = state->BackdropDismissed;
         state->BackdropDismissed = false;
@@ -590,7 +620,8 @@ namespace UI::Overlay
     FlyoutResult EndFlyout(FlyoutState* state)
     {
         FlyoutFrame* frame = tls_flyoutFrames.Find(state);
-        if (!frame) return {};
+        S_FAIL_IF(!frame, S("Flyout: End without Begin"));
+        frame->Build.Pop();
 
         if (frame->FlyoutEmitted)
         {
@@ -618,7 +649,7 @@ namespace UI::Overlay
     bool AcceptsContent(const FlyoutState* state)
     {
         const FlyoutFrame* frame = tls_flyoutFrames.Find(state);
-        return frame && frame->AcceptsContent;
+        return frame && frame->Build.Active && frame->AcceptsContent;
     }
     bool IsFreshOpen(const FlyoutState* state)
     {

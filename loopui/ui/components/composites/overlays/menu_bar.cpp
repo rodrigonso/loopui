@@ -221,7 +221,13 @@ namespace UI::MenuBar
         return BeginContainer<Result>(id, bar);
     }
 
-    DropdownMenu::State* BeginMenu(const SChar* id, State* state, SString label, const DropdownMenu::Options& options)
+    DropdownMenu::State* Menu(State* state)
+    {
+        S_FAIL_IF(!state->_FrameCurrent, S("MenuBar::Menu requires an active menu"));
+        return state->_FrameCurrent->Menu;
+    }
+
+    Element& BeginMenu(const SChar* id, State* state, SString label, const DropdownMenu::Options& options)
     {
         S_FAIL_IF(id == nullptr);
         S_FAIL_IF(state->_FrameCurrent != nullptr, S("MenuBar::BeginMenu inside another menu: call EndMenu first"));
@@ -256,8 +262,7 @@ namespace UI::MenuBar
         else if (!open && (trigger.MousePressed(::Input::PointerButton::Left) || (trigger.Flags & ElementResultFlag::KeyboardPressed) || openDown))
             SwitchTo(state, entry);
 
-        DropdownMenu::Begin(Overlay::SuffixedID(id, S("_menu")), entry->Menu, DropdownMenu::Params::FromResult(trigger, Overlay::Anchor::Bottom), options);
-        return entry->Menu;
+        return DropdownMenu::Begin(Overlay::SuffixedID(id, S("_menu")), entry->Menu, DropdownMenu::Params::FromResult(trigger, Overlay::Anchor::Bottom), options);
     }
 
     DropdownMenu::Result EndMenu(State* state)

@@ -219,8 +219,9 @@ namespace Harness::Cli::GalleryApp
             BeginStage(S("mn_stage"), 240, false);
             {
                 UI::MenuBar::Begin(S("stage_menubar"), g->MenuBarState);
-                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("mb_file"), g->MenuBarState, Label(S("File"))))
                 {
+                    UI::MenuBar::BeginMenu(S("mb_file"), g->MenuBarState, Label(S("File")));
+                    UI::DropdownMenu::State* m = UI::MenuBar::Menu(g->MenuBarState);
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
                         if (UI::DropdownMenu::BuildItem(S("mi_new"), m, Label(S("New Workspace"))).Activated()) g->LastMenuCmd = S("File -> New Workspace");
@@ -230,8 +231,9 @@ namespace Harness::Cli::GalleryApp
                     }
                     UI::MenuBar::EndMenu(g->MenuBarState);
                 }
-                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("mb_edit"), g->MenuBarState, Label(S("Edit"))))
                 {
+                    UI::MenuBar::BeginMenu(S("mb_edit"), g->MenuBarState, Label(S("Edit")));
+                    UI::DropdownMenu::State* m = UI::MenuBar::Menu(g->MenuBarState);
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
                         if (UI::DropdownMenu::BuildItem(S("mi_undo"), m, Label(S("Undo"))).Activated()) g->LastMenuCmd = S("Edit -> Undo");
@@ -356,7 +358,7 @@ namespace Harness::Cli::GalleryApp
                 for (i64 r = UI::TreeView::FirstVisibleRow(g->Tree); r < UI::TreeView::LastVisibleRow(g->Tree); r++)
                 {
                     const UI::TreeView::RowInfo info = UI::TreeView::Row(g->Tree, r);
-                    UI::TreeView::BeginRow(g->Tree);
+                    UI::TreeView::BeginRow(g->Tree, r);
                     if (info.NodeIndex >= 0 && info.NodeIndex < (i64)c_treeCount)
                     {
                         const TreeEntry& entry = c_treeEntries[info.NodeIndex];
@@ -402,11 +404,11 @@ namespace Harness::Cli::GalleryApp
                 for (i64 r = UI::TableView::FirstVisibleRow(g->Table); r < UI::TableView::LastVisibleRow(g->Table) && r < 6; r++)
                 {
                     const TableRow& tr = g->TableRows[g->TableOrder[r]];
-                    UI::TableView::BeginRow(g->Table, tr.Key);
-                    UI::TableView::BeginCell(g->Table); UI::Text(S("c0"), Label(tr.Name)); UI::TableView::EndCell(g->Table);
-                    UI::TableView::BeginCell(g->Table); UI::Text(S("c1"), Label(tr.Target), SecondaryText()); UI::TableView::EndCell(g->Table);
-                    UI::TableView::BeginCell(g->Table); UI::Badge::Build(S("c2"), Label(tr.Status), UI::Badge::Options{}.Success()); UI::TableView::EndCell(g->Table);
-                    UI::TableView::BeginCell(g->Table); UI::Text(S("c3"), FormatU32(S("%u ms"), tr.Ms), MutedText()); UI::TableView::EndCell(g->Table);
+                    UI::TableView::BeginRow(g->Table, r, tr.Key);
+                    UI::TableView::BeginCell(g->Table, 0); UI::Text(S("c0"), Label(tr.Name)); UI::TableView::EndCell(g->Table);
+                    UI::TableView::BeginCell(g->Table, 1); UI::Text(S("c1"), Label(tr.Target), SecondaryText()); UI::TableView::EndCell(g->Table);
+                    UI::TableView::BeginCell(g->Table, 2); UI::Badge::Build(S("c2"), Label(tr.Status), UI::Badge::Options{}.Success()); UI::TableView::EndCell(g->Table);
+                    UI::TableView::BeginCell(g->Table, 3); UI::Text(S("c3"), FormatU32(S("%u ms"), tr.Ms), MutedText()); UI::TableView::EndCell(g->Table);
                     UI::TableView::EndRow(g->Table);
                 }
                 const UI::TableView::Result r = UI::TableView::End(g->Table);
@@ -438,8 +440,9 @@ namespace Harness::Cli::GalleryApp
 
         void BuildLayers()
         {
-            if (UI::Modal::Begin(S("gal_info_modal"), g->InfoModal,
-                    UI::Modal::Options{}.Title(S("Tag Release")).MaxWidth(UI::SizePixels(UI::Sp(420)))))
+            UI::Modal::Begin(S("gal_info_modal"), g->InfoModal,
+                    UI::Modal::Options{}.Title(S("Tag Release")).MaxWidth(UI::SizePixels(UI::Sp(420))));
+            if (UI::Modal::AcceptsContent(g->InfoModal))
             {
                 UI::FormField::Begin(S("m_ff"), UI::FormField::Options{}.Label(Label(S("Release tag"))).Width(UI::SizeFill()));
                 UI::TextInput::Build(S("m_in"), g->ModalInput, UI::TextInput::Options{}.Width(UI::SizeFill()));
@@ -453,8 +456,8 @@ namespace Harness::Cli::GalleryApp
                     UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Release tagged")), .Kind = UI::Toast::Kind::Success });
                 }
                 UI::Modal::EndFooter(g->InfoModal);
-                UI::Modal::End(g->InfoModal);
             }
+            UI::Modal::End(g->InfoModal);
 
             {
                 UI::Modal::Button buttons[] = {
@@ -473,17 +476,19 @@ namespace Harness::Cli::GalleryApp
 
             const UI::Sheet::Side side = g->SheetSide == 1 ? UI::Sheet::Side::Left
                                                            : (g->SheetSide == 2 ? UI::Sheet::Side::Bottom : UI::Sheet::Side::Right);
-            if (UI::Sheet::Begin(S("gal_sheet"), g->SheetState, UI::Sheet::Options{}.Side(side).Title(S("Build Inspector"))))
+            UI::Sheet::Begin(S("gal_sheet"), g->SheetState, UI::Sheet::Options{}.Side(side).Title(S("Build Inspector")));
+            if (UI::Sheet::AcceptsContent(g->SheetState))
             {
                 UI::Text(S("sh_desc"), Label(S("Sheets slide cleanly from any screen edge without leaving the current page.")), SecondaryText());
                 UI::Divider(S("sh_div"));
                 UI::Sheet::BeginFooter(g->SheetState);
                 if (UI::Button::Build(S("sh_close"), Label(S("Done")), UI::Button::Options{}.Primary()).Activated()) UI::Sheet::Close(g->SheetState);
                 UI::Sheet::EndFooter(g->SheetState);
-                UI::Sheet::End(g->SheetState);
             }
+            UI::Sheet::End(g->SheetState);
 
-            if (UI::Popover::Begin(S("gal_popover"), g->PopState, g->PopAnchor, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(240)))))
+            UI::Popover::Begin(S("gal_popover"), g->PopState, g->PopAnchor, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(240))));
+            if (UI::Popover::AcceptsContent(g->PopState))
             {
                 UI::Text(S("pp_t"), Label(S("Quick Settings")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
                 if (UI::Toggle::Build(S("pp_nt"), g->PopNotify, Label(S("Desktop alerts"))).Toggled) g->PopNotify = !g->PopNotify;

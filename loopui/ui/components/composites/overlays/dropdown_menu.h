@@ -160,8 +160,8 @@ namespace UI::DropdownMenu
     Element& BeginItem(const SChar* id, State* state, const ItemOptions& options = {});
     ItemResult EndItem(State* state);
 
-    ItemResult BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options = {});
-    void EndSubmenu(State* state);
+    void BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options = {});
+    Result EndSubmenu(State* state);
 
     void Separator(State* state);
     void SectionHeader(State* state, SString label);

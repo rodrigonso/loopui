@@ -375,9 +375,13 @@ namespace
                 auto* state = State<UI::Accordion::State, UI::Accordion::ReleaseState>([] { return UI::Accordion::MakeState(); });
                 if (g_created) UI::Accordion::SetExpanded(state, 1, true);
                 UI::Accordion::Begin(S("c"), state, Options<UI::Accordion::Options>());
-                if (UI::Accordion::BeginItem(state, 1, Label(S("First")))) UI::Text(S("a"), Label(S("Content")));
+                UI::Accordion::BeginItem(state, 1);
+                UI::Accordion::BuildHeader(state, Label(S("First")));
+                if (UI::Accordion::AcceptsContent(state)) UI::Text(S("a"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
-                if (UI::Accordion::BeginItem(state, 2, Label(S("Second")))) UI::Text(S("b"), Label(S("Content")));
+                UI::Accordion::BeginItem(state, 2);
+                UI::Accordion::BuildHeader(state, Label(S("Second")));
+                if (UI::Accordion::AcceptsContent(state)) UI::Text(S("b"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
                 UI::Accordion::End(state);
             } },
@@ -386,7 +390,9 @@ namespace
             {
                 auto* state = State<UI::Accordion::State, UI::Accordion::ReleaseState>([] { return UI::Accordion::MakeState(); });
                 UI::Accordion::Begin(S("list"), state);
-                if (UI::Accordion::BeginItem(state, 1, Label(S("A section title")), Options<UI::Accordion::ItemOptions>())) UI::Text(S("a"), Label(S("Content")));
+                UI::Accordion::BeginItem(state, 1);
+                UI::Accordion::BuildHeader(state, Label(S("A section title")), Options<UI::Accordion::ItemOptions>());
+                if (UI::Accordion::AcceptsContent(state)) UI::Text(S("a"), Label(S("Content")));
                 UI::Accordion::EndItem(state);
                 UI::Accordion::End(state);
             } },
@@ -408,7 +414,8 @@ namespace
             {
                 auto* state = State<UI::Popover::State, UI::Popover::ReleaseState>([] { return UI::Popover::MakeState(); });
                 if (g_created) UI::Popover::Open(state);
-                if (UI::Popover::Begin(S("c"), state, Rect32{ 200, 100, 300, 130 }, Options<UI::Popover::Options>()))
+                UI::Popover::Begin(S("c"), state, Rect32{ 200, 100, 300, 130 }, Options<UI::Popover::Options>());
+                if (UI::Popover::AcceptsContent(state))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Text(S("b"), Label(S("Two")));
@@ -420,7 +427,8 @@ namespace
             {
                 auto* state = State<UI::Sheet::State, UI::Sheet::ReleaseState>([] { return UI::Sheet::MakeState(); });
                 if (g_created) UI::Sheet::Open(state);
-                if (UI::Sheet::Begin(S("c"), state, Options<UI::Sheet::Options>().Title(S("A sheet"))))
+                UI::Sheet::Begin(S("c"), state, Options<UI::Sheet::Options>().Title(S("A sheet")));
+                if (UI::Sheet::AcceptsContent(state))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Text(S("b"), Label(S("Two")));
@@ -432,7 +440,8 @@ namespace
             {
                 auto* state = State<UI::Modal::State, UI::Modal::ReleaseState>([] { return UI::Modal::MakeState(); });
                 if (g_created) UI::Modal::Open(state);
-                if (UI::Modal::Begin(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog"))))
+                UI::Modal::Begin(S("c"), state, Options<UI::Modal::Options>().Title(S("A dialog")));
+                if (UI::Modal::AcceptsContent(state))
                 {
                     UI::Text(S("a"), Label(S("One")));
                     UI::Text(S("b"), Label(S("Two")));
@@ -452,8 +461,9 @@ namespace
                     UI::Toast::Show(state, params);
                 }
                 UI::Toast::Begin(S("c"), state, Options<UI::Toast::Options>());
-                while (UI::Toast::BeginItem(state))
+                for (u32 i = 0; i < UI::Toast::VisibleItemCount(state); ++i)
                 {
+                    UI::Toast::BeginItem(state, i);
                     UI::Text(S("a"), Label(S("One")));
                     UI::Button::Build(S("b"), Label(S("Two")));
                     UI::Toast::EndItem(state);
@@ -476,7 +486,7 @@ namespace
                 UI::ListView::Begin(S("c"), state, params, Options<UI::ListView::Options>());
                 for (u32 i = 0; i < 3; ++i)
                 {
-                    UI::ListView::BeginRow(state);
+                    UI::ListView::BeginRow(state, i);
                     UI::Text(S("a"), Label(S("A row")));
                     UI::ListView::EndRow(state);
                 }

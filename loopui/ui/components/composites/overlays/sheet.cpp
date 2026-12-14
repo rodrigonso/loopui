@@ -129,12 +129,14 @@ namespace UI::Sheet
         }
     }
 
-    bool Begin(const SChar* id, State* state, const Options& options)
+    bool AcceptsContent(const State* state) { return Overlay::Internal::AcceptsContent(state); }
+
+    void Begin(const SChar* id, State* state, const Options& options)
     {
         f32 presence = 0.0f;
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::BeginScrimPanel(id, state, options._Title, options._Size, options._Scrim, options._Dismissable,
             options._LightDismiss, &presence);
-        if (!frame) return false;
+        if (!frame) return;
         frame->Side = (u8)options._Side;
 
         const Size32 window = GetWindowSize();
@@ -165,13 +167,12 @@ namespace UI::Sheet
         ElementOptions content = Overlay::Internal::BodyContent(options, gap);
         content.MinHeight(SizePercent(100));
         Overlay::Internal::BeginBody(frame, body, content);
-        return true;
     }
 
-    void BeginFooter(State* state, const ElementOptions& options)
+    Element& BeginFooter(State* state, const ElementOptions& options)
     {
         Overlay::Internal::PanelFrame* frame = Overlay::Internal::GetPanelFrame(state);
-        if (!frame || !frame->Emitted || frame->FooterOpen) return;
+        S_FAIL_IF(!frame || !frame->AcceptsContent(), S("Panel: BeginFooter outside an active panel"));
         const ComponentSize size = frame->Size;
         const u16 padH = Sp(c_sheetPadding[(u32)size]);
         const ElementOptions defaults = ElementOptions{}
@@ -185,7 +186,7 @@ namespace UI::Sheet
                                             .Padding(Padding(Sp(Theme::Spacing::L), padH))
                                             .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
-        Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
+        return Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
     }
 
     void EndFooter(State* state) { Overlay::Internal::EndFooter(Overlay::Internal::GetPanelFrame(state)); }

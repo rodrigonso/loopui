@@ -23,6 +23,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** pair every `Begin*` with `End*`, including closed overlays. Use
+  `AcceptsContent` to guard children, access child states explicitly and pass row, cell
+  and toast indices when building items. See [scope migration](docs/ui.md#scope-migration).
 - **Breaking:** controls and composites now use component namespaces. Replace `UI::Button(...)`
   with `UI::Button::Build(...)`, `UI::ButtonOptions` with `UI::Button::Options`, and
   `UI::BeginButton` / `UI::EndButton` with `UI::Button::Begin` / `UI::Button::End`.

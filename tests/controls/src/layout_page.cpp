@@ -71,22 +71,36 @@ namespace Controls
             UI::BeginContainer(S("accordion_row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 UI::Accordion::Begin(S("accordion"), g->Faq);
-                if (UI::Accordion::BeginItem(g->Faq, 1, Label(S("Section one")))) UI::Text(S("faq_1"), Label(S("Body one")));
+                UI::Accordion::BeginItem(g->Faq, 1);
+                UI::Accordion::BuildHeader(g->Faq, Label(S("Section one")));
+                if (UI::Accordion::AcceptsContent(g->Faq)) UI::Text(S("faq_1"), Label(S("Body one")));
                 UI::Accordion::EndItem(g->Faq);
-                if (UI::Accordion::BeginItem(g->Faq, 2, Label(S("Section two")))) UI::Text(S("faq_2"), Label(S("Body two")));
+                UI::Accordion::BeginItem(g->Faq, 2);
+                UI::Accordion::BuildHeader(g->Faq, Label(S("Section two")));
+                if (UI::Accordion::AcceptsContent(g->Faq)) UI::Text(S("faq_2"), Label(S("Body two")));
                 UI::Accordion::EndItem(g->Faq);
-                if (UI::Accordion::BeginItem(g->Faq, 3, Label(S("Section three")))) UI::Text(S("faq_3"), Label(S("Body three")));
+                UI::Accordion::BeginItem(g->Faq, 3);
+                UI::Accordion::BuildHeader(g->Faq, Label(S("Section three")));
+                if (UI::Accordion::AcceptsContent(g->Faq)) UI::Text(S("faq_3"), Label(S("Body three")));
                 UI::Accordion::EndItem(g->Faq);
-                if (UI::Accordion::BeginItem(g->Faq, 4, Label(S("Section four")))) UI::Text(S("faq_4"), Label(S("Body four")));
+                UI::Accordion::BeginItem(g->Faq, 4);
+                UI::Accordion::BuildHeader(g->Faq, Label(S("Section four")));
+                if (UI::Accordion::AcceptsContent(g->Faq)) UI::Text(S("faq_4"), Label(S("Body four")));
                 UI::Accordion::EndItem(g->Faq);
                 UI::Accordion::End(g->Faq);
 
                 UI::Accordion::Begin(S("accordion_multi"), g->Multi, UI::Accordion::Options{}.AllowMultiple());
-                if (UI::Accordion::BeginItem(g->Multi, 1, Label(S("Notifications")))) UI::Text(S("multi_1"), Label(S("Notify body")));
+                UI::Accordion::BeginItem(g->Multi, 1);
+                UI::Accordion::BuildHeader(g->Multi, Label(S("Notifications")));
+                if (UI::Accordion::AcceptsContent(g->Multi)) UI::Text(S("multi_1"), Label(S("Notify body")));
                 UI::Accordion::EndItem(g->Multi);
-                if (UI::Accordion::BeginItem(g->Multi, 2, Label(S("Privacy")))) UI::Text(S("multi_2"), Label(S("Privacy body")));
+                UI::Accordion::BeginItem(g->Multi, 2);
+                UI::Accordion::BuildHeader(g->Multi, Label(S("Privacy")));
+                if (UI::Accordion::AcceptsContent(g->Multi)) UI::Text(S("multi_2"), Label(S("Privacy body")));
                 UI::Accordion::EndItem(g->Multi);
-                if (UI::Accordion::BeginItem(g->Multi, 3, Label(S("Locked")), UI::Accordion::ItemOptions{}.Disabled()))
+                UI::Accordion::BeginItem(g->Multi, 3);
+                UI::Accordion::BuildHeader(g->Multi, Label(S("Locked")), UI::Accordion::ItemOptions{}.Disabled());
+                if (UI::Accordion::AcceptsContent(g->Multi))
                     UI::Text(S("multi_3"), Label(S("Locked body")));
                 UI::Accordion::EndItem(g->Multi);
                 UI::Accordion::End(g->Multi);
@@ -95,16 +109,20 @@ namespace Controls
                 const SChar* names[] = { S("readme.md"), S("build.log"), S("empty.txt") };
                 for (u32 i = 0; i < 3; i++)
                 {
-                    UI::Accordion::BeginHeader(g->Files, i + 1, UI::Accordion::ItemOptions{}.Expanded((g->OpenFiles >> i) & 1u).Static(i == 2));
+                    UI::Accordion::BeginItem(g->Files, i + 1);
+                    UI::Accordion::BeginHeader(g->Files, UI::Accordion::ItemOptions{}.Expanded((g->OpenFiles >> i) & 1u).Static(i == 2));
                     UI::Text(S("file_name"), Label(names[i]), UI::TextOptions{}.Width(UI::SizeFill()));
                     UI::Accordion::Chevron(g->Files);
-                    if (UI::Accordion::EndHeader(g->Files)) UI::Text(S("file_body"), Label(S("Details")));
+                    UI::Accordion::EndHeader(g->Files);
+                    if (UI::Accordion::AcceptsContent(g->Files)) UI::Text(S("file_body"), Label(S("Details")));
                     if (UI::Accordion::EndItem(g->Files).Toggled) g->OpenFiles ^= 1u << i;
                 }
                 UI::Accordion::End(g->Files);
 
                 UI::Accordion::Begin(S("accordion_bare"), g->Bare, UI::Accordion::Options{}.Bare());
-                if (UI::Accordion::BeginItem(g->Bare, 1, Label(S("Bare item")))) UI::Text(S("bare_1"), Label(S("Quiet content")));
+                UI::Accordion::BeginItem(g->Bare, 1);
+                UI::Accordion::BuildHeader(g->Bare, Label(S("Bare item")));
+                if (UI::Accordion::AcceptsContent(g->Bare)) UI::Text(S("bare_1"), Label(S("Quiet content")));
                 UI::Accordion::EndItem(g->Bare);
                 UI::Accordion::End(g->Bare);
             }

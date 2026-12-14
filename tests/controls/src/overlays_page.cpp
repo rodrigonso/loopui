@@ -65,8 +65,9 @@ namespace Controls
             BeginSection(S("menus"), S("Menus"));
             UI::MenuBar::Begin(S("menu_bar"), g->MenuBar);
             {
-                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("file"), g->MenuBar, Label(S("File"))))
                 {
+                    UI::MenuBar::BeginMenu(S("file"), g->MenuBar, Label(S("File")));
+                    UI::DropdownMenu::State* m = UI::MenuBar::Menu(g->MenuBar);
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
                         if (UI::DropdownMenu::BuildItem(S("m_new"), m, Label(S("New"))).Activated()) SetMenuEvent(S("New"));
@@ -97,8 +98,9 @@ namespace Controls
                     }
                     UI::MenuBar::EndMenu(g->MenuBar);
                 }
-                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("edit"), g->MenuBar, Label(S("Edit"))))
                 {
+                    UI::MenuBar::BeginMenu(S("edit"), g->MenuBar, Label(S("Edit")));
+                    UI::DropdownMenu::State* m = UI::MenuBar::Menu(g->MenuBar);
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
                         if (UI::DropdownMenu::BuildItem(S("m_undo"), m, Label(S("Undo"))).Activated()) SetMenuEvent(S("Undo"));
@@ -110,8 +112,9 @@ namespace Controls
                     }
                     UI::MenuBar::EndMenu(g->MenuBar);
                 }
-                if (UI::DropdownMenu::State* m = UI::MenuBar::BeginMenu(S("view"), g->MenuBar, Label(S("View"))))
                 {
+                    UI::MenuBar::BeginMenu(S("view"), g->MenuBar, Label(S("View")));
+                    UI::DropdownMenu::State* m = UI::MenuBar::Menu(g->MenuBar);
                     if (UI::DropdownMenu::AcceptsContent(m))
                     {
                         if (UI::DropdownMenu::BuildItem(S("m_statusbar"), m, Label(S("Status bar")), UI::DropdownMenu::ItemOptions{}.Checked(g->StatusBar)).Activated())
@@ -249,10 +252,11 @@ namespace Controls
 
         void BuildDialogsLayer()
         {
-            if (UI::Modal::Begin(S("dlg"), g->Dialog,
+            UI::Modal::Begin(S("dlg"), g->Dialog,
                     UI::Modal::Options{}
                         .Title(S("Review changes before publishing this long workspace snapshot"))
-                        .MaxWidth(UI::SizePixels(UI::Sp(420)))))
+                        .MaxWidth(UI::SizePixels(UI::Sp(420))));
+            if (UI::Modal::AcceptsContent(g->Dialog))
             {
                 UI::TextInput::Build(S("dlg_name"), g->DlgName, UI::TextInput::Options{}.Placeholder(S("Release name")).Width(UI::SizeFill()));
                 BuildCombo(S("dlg_combo"), S("dlg_combo_popup"), g->DlgCombo, c_fruits, 3, &g->DlgFruit);
@@ -272,8 +276,8 @@ namespace Controls
                 UI::BeginContainer(S("dlg_footer"), RowOptions().JustifyContent(UI::JustifyContent::End));
                 if (UI::Button::Build(S("dlg_close"), Label(S("Close"))).Activated()) UI::Modal::Close(g->Dialog);
                 UI::EndContainer();
-                UI::Modal::End(g->Dialog);
             }
+            UI::Modal::End(g->Dialog);
 
             {
                 UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Accept")).Variant(UI::Button::Variant::Primary) };
@@ -282,8 +286,9 @@ namespace Controls
                 if (r.ButtonIndex == 0) UI::Modal::Close(g->Strict);
             }
 
-            if (UI::Modal::Begin(S("tall"), g->Tall,
-                    UI::Modal::Options{}.Title(S("Release notes")).MaxWidth(UI::SizePixels(UI::Sp(420))).MaxHeight(UI::SizePixels(UI::Sp(340)))))
+            UI::Modal::Begin(S("tall"), g->Tall,
+                    UI::Modal::Options{}.Title(S("Release notes")).MaxWidth(UI::SizePixels(UI::Sp(420))).MaxHeight(UI::SizePixels(UI::Sp(340))));
+            if (UI::Modal::AcceptsContent(g->Tall))
             {
                 for (u32 i = 0; i < 40; i++)
                 {
@@ -294,8 +299,8 @@ namespace Controls
                 UI::Modal::BeginFooter(g->Tall);
                 if (UI::Button::Build(S("tall_ok"), Label(S("Done")), UI::Button::Options{}.Primary()).Activated()) UI::Modal::Close(g->Tall);
                 UI::Modal::EndFooter(g->Tall);
-                UI::Modal::End(g->Tall);
             }
+            UI::Modal::End(g->Tall);
         }
 
         void BuildMenusAndOverlaysLayer()
@@ -332,7 +337,8 @@ namespace Controls
             }
             UI::DropdownMenu::End(g->ContextMenu);
 
-            if (UI::Popover::Begin(S("filters_popover"), g->Popover, g->PopoverAnchor, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(240)))))
+            UI::Popover::Begin(S("filters_popover"), g->Popover, g->PopoverAnchor, UI::Popover::Options{}.Width(UI::SizePixels(UI::Sp(240))));
+            if (UI::Popover::AcceptsContent(g->Popover))
             {
                 UI::Text(S("pop_title"), Label(S("Filter options")), UI::TextOptions{}.Bold());
                 if (UI::Checkbox::Build(S("archived"), g->PopArchived, Label(S("Include archived"))).Toggled) g->PopArchived = !g->PopArchived;
@@ -348,7 +354,8 @@ namespace Controls
             }
             UI::Popover::End(g->Popover);
 
-            if (UI::Sheet::Begin(S("sheet"), g->Sheet, UI::Sheet::Options{}.Side(g->SheetSide).Title(S("Edit profile"))))
+            UI::Sheet::Begin(S("sheet"), g->Sheet, UI::Sheet::Options{}.Side(g->SheetSide).Title(S("Edit profile")));
+            if (UI::Sheet::AcceptsContent(g->Sheet))
             {
                 UI::TextInput::Build(S("sheet_name"), g->SheetName, UI::TextInput::Options{}.Placeholder(S("Display name")).Width(UI::SizeFill()));
                 if (UI::Toggle::Build(S("sheet_updates"), g->SheetUpdates, Label(S("Email updates"))).Toggled) g->SheetUpdates = !g->SheetUpdates;
@@ -363,8 +370,8 @@ namespace Controls
                     UI::Toast::Show(g->Toasts, { .Title = Label(S("Profile saved")), .Kind = UI::Toast::Kind::Success });
                 }
                 UI::Sheet::EndFooter(g->Sheet);
-                UI::Sheet::End(g->Sheet);
             }
+            UI::Sheet::End(g->Sheet);
 
             {
                 UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),

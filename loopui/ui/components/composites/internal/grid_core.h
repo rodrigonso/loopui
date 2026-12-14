@@ -121,7 +121,7 @@ namespace UI::GridCore
     ElementResult EndRow();
 
     Element& BeginCell(State* state, i32 col, const ElementOptions& options = {}, bool horizontalContent = false);
-    ElementResult EndCell(State* state, i32 col);
+    ElementResult EndCell(State* state);
 
     struct HeaderEvent
     {

@@ -126,7 +126,7 @@ namespace UI::ComboBox
 
     bool AcceptsContent(const State* state);
 
-    Element& BeginItem(State* state, i64 index, const ElementOptions& options = {});
+    Element& BeginItem(State* state, i64 row, const ElementOptions& options = {});
     ElementResult EndItem(State* state);
-    void BuildItem(State* state, i64 index, SString label);
+    void BuildItem(State* state, i64 row, SString label);
 }

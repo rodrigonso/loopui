@@ -9,6 +9,7 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/composites/overlays/modal.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -78,6 +79,19 @@ namespace
         SArena* arena = SArena_Create({ .Name = "twice" });
         SArena_Release(arena);
         SArena_Release(arena);
+    }
+
+    S_NOINLINE void BuildUnclosedModal()
+    {
+        UI::Modal::Begin(S("closed"), UI::Modal::MakeState());
+    }
+
+    S_NOINLINE void BuildMisnestedModals()
+    {
+        auto* outer = UI::Modal::MakeState();
+        UI::Modal::Begin(S("outer"), outer);
+        UI::Modal::Begin(S("inner"), UI::Modal::MakeState());
+        UI::Modal::End(outer);
     }
 
     S_NOINLINE void BuildExtraEnd()
@@ -197,6 +211,8 @@ namespace
         if (!strcmp(how, "shortcut")) return DieInitializing(RegisterConflicting, directory);
         if (!strcmp(how, "shortcut_builtin")) return DieInitializing(RegisterConflictingBuiltin, directory);
         if (!strcmp(how, "shortcut_locked")) return DieInitializing(ClearLockedBuiltin, directory);
+        if (!strcmp(how, "unclosed_modal")) return DieBuilding(BuildUnclosedModal, directory);
+        if (!strcmp(how, "misnested_modals")) return DieBuilding(BuildMisnestedModals, directory);
         if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
         if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
         if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
@@ -250,6 +266,8 @@ namespace
             .Function = S("ReleaseTwice") },
         { .How = "text_thread", .Kind = S("fail"), .MessageHas = S("Text was used from a second thread"), .Function = S("LayOutElsewhere") },
 #endif
+        { .How = "unclosed_modal", .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
+        { .How = "misnested_modals", .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },
         { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
         { .How = "stale_pool", .Kind = S("access_violation"), .MemoryHas = S("test pool"), .Function = S("TouchDecommittedPoolSlot") },

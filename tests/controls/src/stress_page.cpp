@@ -198,10 +198,10 @@ namespace Controls
                 UI::TableView::Begin(S("table"), g->Table, table, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 row = UI::TableView::FirstVisibleRow(g->Table); row < UI::TableView::LastVisibleRow(g->Table); row++)
                 {
-                    UI::TableView::BeginRow(g->Table, g->TableIDs[row]);
+                    UI::TableView::BeginRow(g->Table, row, g->TableIDs[row]);
                     for (u32 c = 0; c < 3; c++)
                     {
-                        UI::TableView::BeginCell(g->Table);
+                        UI::TableView::BeginCell(g->Table, c);
                         UI::Text(S("cell"), FormatCount(c == 0 ? S("Row %u") : c == 1 ? S("%u KB") : S("Kind %u"), (u32)(row * (c + 1))));
                         UI::TableView::EndCell(g->Table);
                     }
@@ -217,7 +217,7 @@ namespace Controls
                 UI::TreeView::Begin(S("tree"), g->Tree, tree, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
                 for (i64 row = UI::TreeView::FirstVisibleRow(g->Tree); row < UI::TreeView::LastVisibleRow(g->Tree); row++)
                 {
-                    UI::TreeView::BeginRow(g->Tree);
+                    UI::TreeView::BeginRow(g->Tree, row);
                     UI::Text(S("label"), FormatCount(S("Node %u"), (u32)UI::TreeView::Row(g->Tree, row).NodeID));
                     UI::TreeView::EndRow(g->Tree);
                 }

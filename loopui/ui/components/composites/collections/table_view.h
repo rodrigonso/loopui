@@ -90,9 +90,9 @@ namespace UI::TableView
     Element& BeginHeaderCell(State* state, u32 col, const ElementOptions& options = {});
     ElementResult EndHeaderCell(State* state);
 
-    Element& BeginRow(State* state, u64 rowID, const ElementOptions& options = {});
+    Element& BeginRow(State* state, i64 rowIndex, u64 rowID, const ElementOptions& options = {});
     ElementResult EndRow(State* state);
 
-    Element& BeginCell(State* state, const ElementOptions& options = {});
+    Element& BeginCell(State* state, u32 col, const ElementOptions& options = {});
     ElementResult EndCell(State* state);
 }

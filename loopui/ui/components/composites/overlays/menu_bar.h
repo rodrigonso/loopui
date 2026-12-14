@@ -32,6 +32,7 @@ namespace UI::MenuBar
     Element& Begin(const SChar* id, State* state, const Options& options = {});
     Result End(State* state);
 
-    DropdownMenu::State* BeginMenu(const SChar* id, State* state, SString label, const DropdownMenu::Options& options = {});
+    DropdownMenu::State* Menu(State* state);
+    Element& BeginMenu(const SChar* id, State* state, SString label, const DropdownMenu::Options& options = {});
     DropdownMenu::Result EndMenu(State* state);
 }

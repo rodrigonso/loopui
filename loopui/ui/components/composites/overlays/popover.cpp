@@ -23,12 +23,12 @@ namespace UI::Popover
         }
     }
 
-    bool Begin(const SChar* id, State* state, const ElementResult& anchor, const Options& options)
+    Element& Begin(const SChar* id, State* state, const ElementResult& anchor, const Options& options)
     {
         return Begin(id, state, Overlay::ScreenRect(anchor.Box), options);
     }
 
-    bool Begin(const SChar* id, State* state, Rect32 anchorRect, const Options& options)
+    Element& Begin(const SChar* id, State* state, Rect32 anchorRect, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ElementOptions defaults =
@@ -51,8 +51,10 @@ namespace UI::Popover
 
         Element& root = Overlay::BeginFlyout(id, state, params, panelOptions, ElementTypeOf<Result>);
         root.DataAs<Result>() = { Overlay::IsOpen(state) };
-        return Overlay::AcceptsContent(state);
+        return root;
     }
+
+    bool AcceptsContent(const State* state) { return Overlay::AcceptsContent(state); }
 
     Result End(State* state)
     {

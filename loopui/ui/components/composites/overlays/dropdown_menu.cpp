@@ -652,6 +652,7 @@ namespace UI::DropdownMenu
 
         Result EndMenuPanel(State* menu)
         {
+            S_FAIL_IF(menu->_FrameOpenItem.Index >= 0, S("DropdownMenu: missing EndItem"));
             if (menu->_FrameContentEmitted)
             {
                 EndParent();
@@ -727,6 +728,7 @@ namespace UI::DropdownMenu
         S_FAIL_IF(!menu->_FrameContentEmitted,
             S("DropdownMenu::BeginItem while the menu is closed: guard it with DropdownMenu::AcceptsContent, or use Item"));
 
+        S_FAIL_IF(menu->_FrameOpenItem.Index >= 0, S("DropdownMenu: missing EndItem"));
         i32 itemIndex = menu->_FrameItemCount++;
         FlushSeparator(menu);
 
@@ -770,6 +772,7 @@ namespace UI::DropdownMenu
     {
         ItemResult FinishItem(State* menu, bool isTrigger)
         {
+            S_FAIL_IF(menu->_FrameOpenItem.Index < 0, S("DropdownMenu: EndItem without BeginItem"));
             const OpenItem item = menu->_FrameOpenItem;
             menu->_FrameOpenItem = {};
 
@@ -885,10 +888,10 @@ namespace UI::DropdownMenu
         State* menu = ActiveTarget(state);
         if (!menu->_FrameContentEmitted) return {};
         BeginLabelledItem(id, menu, label, options);
-        return FinishItem(menu, false);
+        return EndItem(state);
     }
 
-    ItemResult BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options)
+    void BeginSubmenu(const SChar* id, State* state, SString label, const ItemOptions& options)
     {
         S_FAIL_IF(id == nullptr);
 
@@ -899,7 +902,7 @@ namespace UI::DropdownMenu
             BeginMenuFrame(child, menu->_FrameOptions);
             child->_FrameSkipped = true;
             menu->_FrameBuildingChild = child;
-            return {};
+            return;
         }
 
         BeginLabelledItem(id, menu, label, options);
@@ -917,8 +920,6 @@ namespace UI::DropdownMenu
             OpenSubmenu(menu, child, fromKeyboard);
         }
 
-        row.Flags &= ~(u32)(ElementResultFlag::LeftClicked | ElementResultFlag::KeyboardPressed);
-
         Rect32 anchor = Overlay::ScreenRect(row.Box);
         anchor.Left -= menu->_FrameSurfaceInsetX;
         anchor.Right += menu->_FrameSurfaceInsetX;
@@ -928,18 +929,18 @@ namespace UI::DropdownMenu
         BeginMenuPanel(KeyedID(S("__submenu"), row.Box->ID.Value), child, anchor, Overlay::Anchor::Right);
 
         menu->_FrameBuildingChild = child;
-        return row;
     }
 
-    void EndSubmenu(State* state)
+    Result EndSubmenu(State* state)
     {
         State* child = ActiveTarget(state);
         S_FAIL_IF(child->Parent == nullptr, S("DropdownMenu::EndSubmenu without a matching BeginSubmenu"));
 
         State* menu = child->Parent;
-        if (!child->_FrameSkipped) EndMenuPanel(child);
+        const Result result = child->_FrameSkipped ? Result{} : EndMenuPanel(child);
         child->_FrameSkipped = false;
         menu->_FrameBuildingChild = nullptr;
+        return result;
     }
 
     void Separator(State* state)
