@@ -52,7 +52,6 @@ namespace UI::Tabs
                 const Item* Tabs = nullptr;
                 u32 Count = 0;
                 i32 ActiveIndex = -1;
-                u32 DragKey = 0;
                 bool Snap = false;
                 BarResult Result = {};
             } Bar = {};
@@ -972,10 +971,27 @@ namespace UI::Tabs
             UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
+        bool PointHitsElement(Element* element, Point32 point)
+        {
+            if (!element) return false;
+            Point32 local = TransformPoint(point, element->Geometry.CumulativeScrollTransform);
+            return PointInRect(local, element->Geometry.BorderRect) && PointInRect(local, element->Geometry.ClipRect);
+        }
+
         void DragCommit(State* state, DragFrame* frame, BarResult* result)
         {
-            if (!state->Drag.ElemID.IsValid() || !GetDragState(state->Drag.ElemID).Released) return;
-            if (frame->DragIndex >= 0) state->Frame.Bar.DragKey = (u32)frame->Model.Items[frame->DragIndex].Key;
+            if (!state->Drag.ElemID.IsValid() || frame->DragIndex < 0) return;
+            // Capture the source-specific result before a tear-out clears the drag machine.
+            const auto drag = GetDragState(state->Drag.ElemID);
+            if (!drag.SourceID.IsValid() || drag.Cancelled) return;
+            result->Drag.StableID = (u32)frame->Model.Items[frame->DragIndex].Key;
+            if (!drag.Released)
+            {
+                result->Drag.Active = true;
+                result->Drag.OutsideBar = state->Drag.Outside;
+                return;
+            }
+            result->Drag.EndedOutside = !PointHitsElement(GetElement(state->BarElementID), drag.Position);
             const auto& move = frame->Move;
             if (move.Valid)
             {
@@ -1048,13 +1064,6 @@ namespace UI::Tabs
                     tab->State.HotSettling = tab->State.ActiveSettling = false;
                 }
             }
-        }
-
-        bool PointHitsElement(Element* element, Point32 point)
-        {
-            if (!element) return false;
-            Point32 local = TransformPoint(point, element->Geometry.CumulativeScrollTransform);
-            return PointInRect(local, element->Geometry.BorderRect) && PointInRect(local, element->Geometry.ClipRect);
         }
 
         constexpr i32 PreviousTabIndex(u32 count, i32 activeIndex, bool wrap)
@@ -1207,25 +1216,6 @@ namespace UI::Tabs
             result->Geometry.ContentEnd = end;
         }
 
-        void ResolveBarDrag(State* state, BarResult* result)
-        {
-            if (!state->Frame.Bar.DragKey) return;
-            const DragState drag = GetDragState();
-            if (!drag.SourceID.IsValid() || drag.Cancelled) return;
-
-            if (drag.DragID.IsValid())
-            {
-                result->Drag.Active = true;
-                result->Drag.OutsideBar = state->Drag.Outside;
-                result->Drag.StableID = state->Frame.Bar.DragKey;
-            }
-            else if (drag.Released)
-            {
-                result->Drag.StableID = state->Frame.Bar.DragKey;
-                result->Drag.EndedOutside = !PointHitsElement(GetElement(state->BarElementID), drag.Position);
-            }
-        }
-
         i32 FindTabIndexByStableID(const Item* tabs, u32 count, u32 stableID)
         {
             for (u32 i = 0; i < count; ++i) if (tabs[i].StableID == stableID) return (i32)i;
@@ -1342,7 +1332,6 @@ namespace UI::Tabs
                 DragAutoScroll(state, listID, m.TabAxis, m.TabHeight);
             }
             DragCommit(state, &b->Drag, result);
-            if (state->Drag.Core.Active()) state->Frame.Bar.DragKey = (u32)state->Drag.Core.SourceKey;
             if (b->Snap) DragSnapTabs(b->TabElements, b->Count);
             DragAnimateTabs(state, b->Drag, b->TabElements, b->Count, m.Gap);
         }
@@ -1538,7 +1527,6 @@ namespace UI::Tabs
         ProcessTabHotKeys(state, options, &result);
 
         ResolveBarGeometry(state, &result);
-        ResolveBarDrag(state, &result);
         SeedContentTransition(state, options, result.ClickedIndex);
 
         state->Frame.Bar = {};

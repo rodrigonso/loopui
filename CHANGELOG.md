@@ -47,6 +47,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Column reorders request a repaint, cancelling a drag breaks the multi-click sequence, and
+  tab tear-out releases remain associated with their source when another drag starts in the same frame.
 - Keyboard bursts now preserve repeated filter navigation and clamp number fields after each
   step. Typing and deleting a character in one frame no longer removes an existing tag. Repeated
   spaces use linear frame storage.

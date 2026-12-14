@@ -1914,7 +1914,7 @@ namespace UI
         if (!drag.Held()) return;
         // A cancellation before Build must not let the unprocessed down recapture the pointer.
         if (Event* down = drag.PressEvent; down && down->Prev != down) ConsumeEvent(down);
-        else input.PressIDHistory[0][0] = {};
+        input.PressIDHistory[0][0] = {};
         if (drag.State == DragPhase::Pressed) drag = { .Earlier = drag.Earlier };
         else drag.State = DragPhase::Cancelled;
         if (input.ActiveID[0] == id) input.ActiveID[0] = {};

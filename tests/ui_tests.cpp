@@ -1420,8 +1420,11 @@ namespace
         down(); move(250); up(); step();
         CHECK(App::Result.DragEnded() && !App::Result.Activated() && App::Drag.Position.X == 250);
 
+        down(); up(); step();
         down(); escape(); up(); step();
         CHECK(!App::Result.Activated() && !App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
+        down(); up(); step();
+        CHECK(App::Result.Activated() && !App::Result.MouseDoubleClicked(left));
         down(); step();
         escape(); step();
         CHECK(!App::Result.DragEnded() && !UI::GetActiveID(left).IsValid());
@@ -6112,6 +6115,7 @@ namespace
             Reordered |= bar.TabsReordered;
             Clicked |= bar.ClickedIndex >= 0;
             UI::Tabs::BeginContent(Strip, S("content"));
+            UI::ResultFromElement(&UI::MakeElement(S("second_source"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Clickable().Draggable()));
             UI::Tabs::EndContent(Strip);
             UI::Tabs::End(Strip);
             UI::EndContainer();
@@ -6173,6 +6177,12 @@ namespace
         Pointer(S("move"), x, y + 200);
         DO(app->Engine, "wait --frames 3");
         CHECK(App::Drag.Active && App::Drag.OutsideBar && App::Drag.StableID == 2);
+        // The release belongs to the tab even if another drag starts before the next build.
+        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::GetDragState().DragID.IsValid());
         Pointer(S("up"), x, y + 200);
         DO(app->Engine, "wait --frames 2");
         CHECK(App::Drag.EndedOutside && App::Drag.StableID == 2);
@@ -11273,6 +11283,7 @@ namespace
         CHECK(Phase3GridTableApp::ReorderCount == 1);
         CHECK(Phase3GridTableApp::Order[0] == 0);
         DragBurst(app, S("__col_hdr:3"), -120, 0);
+        CHECK((Host::Offscreen::GetLastOutput(app->Host).Reasons & UI::FrameReason::Input) != 0);
         CHECK(Phase3GridTableApp::ReorderCount == 2 && Phase3GridTableApp::SortCount == 1);
 
         // Unhiding column 1 makes its header appear.

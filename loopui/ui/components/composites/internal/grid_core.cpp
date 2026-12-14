@@ -556,6 +556,7 @@ namespace UI::GridCore
                 state->_FrameColumnsReordered = true;
                 state->_FrameReorderFrom = sourceCol;
                 state->_FrameReorderTo = to;
+                UI::RequestNextFrame(UI::FrameReason::Input);
             }
             ReorderCore::Cancel(&state->ColumnDrag);
         }
