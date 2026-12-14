@@ -9,10 +9,17 @@ namespace Harness::Cli::GalleryApp
         {
             UI::Tabs::State* DocTabs = nullptr;
             UI::Tabs::State* RailTabs = nullptr;
+            u32 DocOrder[4] = { 0, 1, 2, 3 };
+            u32 DocCount = 4;
             i32 ActiveDoc = 0;
+            u32 RailOrder[4] = { 0, 1, 2, 3 };
+            u32 RailCount = 4;
             i32 ActiveRail = 0;
             i32 TabMode = 0;
             bool RailCollapsed = false;
+            bool TabsAllowReorder = false;
+            bool TabsAllowTearOut = false;
+            SChar TabStatus[128] = {};
 
             UI::SplitView::State* HSplit = nullptr;
             UI::SplitView::State* VSplit = nullptr;
@@ -48,11 +55,57 @@ namespace Harness::Cli::GalleryApp
             UI::Accordion::SetExpanded(g->Acc, 1, true);
         }
 
+        void MoveTabOrder(u32* order, u32 count, i32* active, i32 from, i32 to, const SChar* const* labels)
+        {
+            if (from < 0 || to < 0 || (u32)from >= count || (u32)to >= count || from == to) return;
+            const u32 moved = order[from];
+            if (from < to)
+                for (i32 i = from; i < to; i++) order[i] = order[i + 1];
+            else
+                for (i32 i = from; i > to; i--) order[i] = order[i - 1];
+            order[to] = moved;
+            if (*active == from) *active = to;
+            else if (from < *active && *active <= to) (*active)--;
+            else if (to <= *active && *active < from) (*active)++;
+            SStr_Format(g->TabStatus, S("Reordered \"%s\" (%d -> %d)"), labels[moved], from + 1, to + 1);
+        }
+
+        void TearOutTab(u32* order, u32* count, i32* active, u32 stableID, u32 idBase, const SChar* const* labels)
+        {
+            for (u32 i = 0; i < *count; i++)
+            {
+                if (idBase + order[i] != stableID) continue;
+                const u32 removed = order[i];
+                for (u32 j = i; j + 1 < *count; j++) order[j] = order[j + 1];
+                (*count)--;
+                if (*count == 0) *active = -1;
+                else if (*active >= (i32)*count) *active = (i32)*count - 1;
+                else if ((i32)i < *active) (*active)--;
+                SStr_Format(g->TabStatus, S("Torn out \"%s\""), labels[removed]);
+                return;
+            }
+        }
+
+        void RestoreTabs()
+        {
+            for (u32 i = 0; i < 4; i++)
+            {
+                g->DocOrder[i] = i;
+                g->RailOrder[i] = i;
+            }
+            g->DocCount = 4;
+            g->RailCount = 4;
+            g->ActiveDoc = 0;
+            g->ActiveRail = 0;
+            g->TabStatus[0] = 0;
+        }
+
         void BuildTabsPage()
         {
             StoryHeader(S("LAYOUT & NAV"), S("Tabs"),
                 S("Horizontal document tab strips and collapsible vertical navigation rails."));
 
+            SChar dragHint[128] = {};
             BeginStage(S("tabs_stage"), 240, false);
             {
                 if (g->TabMode == 0)
@@ -65,15 +118,28 @@ namespace Harness::Cli::GalleryApp
                         S("Immutable timeline of configuration changes and signed release artifacts."),
                     };
                     UI::Tabs::Item items[4] = {};
-                    for (u32 i = 0; i < 4; i++) items[i] = { .Label = Label(titles[i]), .StableID = i + 1, .Closable = false };
+                    for (u32 i = 0; i < g->DocCount; i++)
+                        items[i] = { .Label = Label(titles[g->DocOrder[i]]), .StableID = 1 + g->DocOrder[i], .Closable = false };
 
-                    UI::Tabs::Begin(S("stage_doc_tabs"), g->DocTabs, UI::Tabs::Options{}.Width(UI::SizeFill()));
-                    UI::Tabs::BeginBar(g->DocTabs, items, 4, g->ActiveDoc);
+                    UI::Tabs::Begin(S("stage_doc_tabs"), g->DocTabs,
+                        UI::Tabs::Options{}
+                            .AllowReorder(g->TabsAllowReorder)
+                            .AllowTearOut(g->TabsAllowTearOut)
+                            .Width(UI::SizeFill()));
+                    UI::Tabs::BeginBar(g->DocTabs, items, g->DocCount, g->ActiveDoc);
                     const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->DocTabs);
-                    if (bar.ClickedIndex >= 0 && bar.ClickedIndex < 4) g->ActiveDoc = bar.ClickedIndex;
+                    if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->DocCount) g->ActiveDoc = bar.ClickedIndex;
+                    if (bar.TabsReordered) MoveTabOrder(g->DocOrder, g->DocCount, &g->ActiveDoc, bar.ReorderFromIndex, bar.ReorderToIndex, titles);
+                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 1 && bar.Drag.StableID <= 4)
+                        SStr_Format(dragHint, S("Release to tear out \"%s\""), titles[bar.Drag.StableID - 1]);
+                    if (g->TabsAllowTearOut && bar.Drag.EndedOutside && bar.Drag.StableID)
+                        TearOutTab(g->DocOrder, &g->DocCount, &g->ActiveDoc, bar.Drag.StableID, 1, titles);
 
                     UI::Tabs::BeginContent(g->DocTabs, S("tab_panel"), UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16), UI::Sp(4))));
-                    UI::Text(S("tab_body"), Label(bodies[g->ActiveDoc]), SecondaryText());
+                    const SChar* body = (g->ActiveDoc >= 0 && (u32)g->ActiveDoc < g->DocCount)
+                        ? bodies[g->DocOrder[g->ActiveDoc]]
+                        : S("All document tabs torn out. Use Restore tabs below.");
+                    UI::Text(S("tab_body"), Label(body), SecondaryText());
                     UI::Tabs::EndContent(g->DocTabs);
                     UI::Tabs::End(g->DocTabs);
                 }
@@ -82,26 +148,38 @@ namespace Harness::Cli::GalleryApp
                     const SChar* labels[] = { S("Inbox"), S("Issues"), S("Releases"), S("Metrics") };
                     const UI::IconId icons[] = { UI::IconId::Mail, UI::IconId::Edit, UI::IconId::Send, UI::IconId::Search };
                     UI::Tabs::Item items[4] = {};
-                    for (u32 i = 0; i < 4; i++) items[i] = { .Label = Label(labels[i]), .StableID = 10 + i, .Icon = icons[i], .Closable = false };
+                    for (u32 i = 0; i < g->RailCount; i++)
+                        items[i] = { .Label = Label(labels[g->RailOrder[i]]), .StableID = 10 + g->RailOrder[i], .Icon = icons[g->RailOrder[i]], .Closable = false };
 
                     UI::Tabs::Begin(S("stage_rail"), g->RailTabs,
                         UI::Tabs::Options{}
                             .Orientation(UI::Tabs::Orientation::Vertical)
+                            .AllowReorder(g->TabsAllowReorder)
+                            .AllowTearOut(g->TabsAllowTearOut)
                             .Collapsed(g->RailCollapsed)
                             .AutoExpandOnHover()
                             .Width(UI::SizeFill())
                             .Height(UI::SizePixels(UI::Sp(180))));
-                    UI::Tabs::BeginBar(g->RailTabs, items, 4, g->ActiveRail);
+                    UI::Tabs::BeginBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
                     const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->RailTabs);
-                    if (bar.ClickedIndex >= 0 && bar.ClickedIndex < 4) g->ActiveRail = bar.ClickedIndex;
+                    if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->RailCount) g->ActiveRail = bar.ClickedIndex;
+                    if (bar.TabsReordered) MoveTabOrder(g->RailOrder, g->RailCount, &g->ActiveRail, bar.ReorderFromIndex, bar.ReorderToIndex, labels);
+                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 10 && bar.Drag.StableID < 14)
+                        SStr_Format(dragHint, S("Release to tear out \"%s\""), labels[bar.Drag.StableID - 10]);
+                    if (g->TabsAllowTearOut && bar.Drag.EndedOutside && bar.Drag.StableID)
+                        TearOutTab(g->RailOrder, &g->RailCount, &g->ActiveRail, bar.Drag.StableID, 10, labels);
 
                     UI::Tabs::BeginContent(g->RailTabs, S("rail_pane"),
                         UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(UI::Theme::Spacing::XS)));
-                    UI::Text(S("rp_t"), Label(labels[g->ActiveRail]), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
-                    UI::Text(S("rp_d"), Label(S("Active rail destination content.")), SecondaryText());
+                    const bool hasActive = g->ActiveRail >= 0 && (u32)g->ActiveRail < g->RailCount;
+                    UI::Text(S("rp_t"), Label(hasActive ? labels[g->RailOrder[g->ActiveRail]] : S("No tabs")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
+                    UI::Text(S("rp_d"), Label(hasActive ? S("Active rail destination content.") : S("All rail tabs torn out. Use Restore tabs below.")), SecondaryText());
                     UI::Tabs::EndContent(g->RailTabs);
                     UI::Tabs::End(g->RailTabs);
                 }
+
+                const SChar* status = dragHint[0] ? dragHint : g->TabStatus;
+                if (status[0]) UI::Text(S("tabs_status"), Label(status), MutedText().FontSize(UI::Em(UI::Theme::Type::Caption)));
             }
             EndStage();
 
@@ -112,10 +190,19 @@ namespace Harness::Cli::GalleryApp
                     const SChar* modes[] = { S("Document Strip"), S("Vertical Rail") };
                     const i32 pm = Segmented(S("ctrl_tab_mode"), modes, g->TabMode);
                     if (pm >= 0) g->TabMode = pm;
+                    if (UI::Toggle(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder"))).Toggled)
+                        g->TabsAllowReorder = !g->TabsAllowReorder;
+                    if (UI::Toggle(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out"))).Toggled)
+                        g->TabsAllowTearOut = !g->TabsAllowTearOut;
                     if (g->TabMode == 1)
                     {
                         if (UI::Toggle(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail"))).Toggled)
                             g->RailCollapsed = !g->RailCollapsed;
+                    }
+                    if (g->DocCount < 4 || g->RailCount < 4)
+                    {
+                        if (UI::Button(S("ctrl_tabs_restore"), Label(S("Restore tabs")), UI::ButtonOptions{}.Outline()).Activated())
+                            RestoreTabs();
                     }
                 }
                 UI::EndContainer();
