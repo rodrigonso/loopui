@@ -163,7 +163,10 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             {
-                if (UI::Toggle::Build(S("ctrl_ff_err"), g->FieldForceError, Label(S("Simulate validation error"))).Toggled)
+                UI::Toggle::Begin(S("ctrl_ff_err"), g->FieldForceError);
+                UI::Icon(S("validation_icon"), UI::IconId::Warning);
+                UI::Text(S("validation_label"), Label(S("Simulate validation error")));
+                if (UI::Toggle::End().Toggled)
                     g->FieldForceError = !g->FieldForceError;
             }
             EndControls();

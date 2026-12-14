@@ -81,14 +81,14 @@ boundaries change.
 | Toast | Notification content |
 | Tabs | Bar, individual tab content and page regions |
 | SegmentedButton (single and multi), Breadcrumb, Stepper, RadioGroup | [Individual segment, crumb, step or option content](ui.md#custom-item-content) |
-
-| Boundaries to add or refine | Caller owns |
-|---|---|
-| Chip, Badge, Link, StatusBar items | Content, excluding native actions such as chip removal |
+| Chip, Badge, Link, StatusBar items | [Content](ui.md#custom-content), excluding native actions such as chip removal |
 | Checkbox, Toggle | Label, not the indicator |
 | Alert, Banner, EmptyState | Body and actions |
 | FileDropZone, Tooltip | Drop surface content or bubble content |
-| FormField | Label and supporting content |
+| FormField | Supporting message |
+
+| Boundaries to add or refine | Caller owns |
+|---|---|
 | MenuBar, DropdownMenu, ComboBox | Menu, submenu and picker triggers respectively |
 | MultiSelect, TreeSelect | Trigger and popup rows; selected items for MultiSelect |
 | TagInput | Individual tag |

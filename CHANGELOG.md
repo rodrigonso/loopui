@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Custom content](docs/ui.md#custom-content) scopes for Checkbox, Toggle, Chip, Badge, Link,
+  StatusBar items, Alert, Banner, EmptyState, FileDropZone, Tooltip and the FormField message.
+  The controls keep their native behaviour; the convenience calls use the same scopes.
 - [Custom item content](docs/ui.md#custom-item-content) in Tabs, SegmentedButton, Breadcrumb,
   Stepper and RadioGroup. Tabs can now show application-tinted icons without losing native
   close buttons, reorder or tear-out. (#95)

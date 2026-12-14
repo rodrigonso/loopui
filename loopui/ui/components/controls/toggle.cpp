@@ -84,62 +84,58 @@ namespace UI::Toggle
             }
         }
 
-        Result ToggleImpl(const SChar* id, bool isOn, SString* label, const Options& options)
+        void Track(const Result::Data& data)
         {
-            Color onColor = options._OnColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
-            Color offColor = options._OffColor.Or(Theme::GetColor(Theme::ColorToken::ControlTrack));
-
-            ComponentSize size = EffectiveComponentSize(options._Size);
-            ToggleMetrics metrics = GetToggleMetrics(size);
-
-            ElementOptions outerOpts = options;
-            outerOpts.Layout.Width = outerOpts.Layout.Width.Or(SizeFit());
-            outerOpts.Layout.Height = outerOpts.Layout.Height.Or(SizeFit());
-            outerOpts.Layout.Direction = FlexDirection::Row;
-            outerOpts.Layout.AlignItems = AlignItems::Center;
-            outerOpts.Layout.ColumnGap = ComponentGap(size);
-            outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
-            outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
-            outerOpts.Behavior.SuppressHoverOverlay = true;
-            outerOpts.Behavior.SuppressPressedOverlay = true;
-            outerOpts.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
-            outerOpts.Style.Cursor = Cursor::Hand;
-
-            Element& outer = BeginContainer<Result>(id, outerOpts);
-            auto& data = outer.DataAs<Result>();
-            data.OnColor = onColor;
-            data.OffColor = offColor;
-            data.TrackWidth = metrics.TrackWidth;
-            data.TrackHeight = metrics.TrackHeight;
-            data.KnobDiameter = metrics.KnobDiameter;
-            const bool hasLabel = !SString_IsEmpty(label ? *label : SString{});
-            data.IsOn = isOn;
-            data.Label = hasLabel ? CopyFrameString(*label) : SString{};
-            data.LabelSide = options._LabelSide;
-
-            auto buildLabel = [&](Toggle::LabelSide side)
-            {
-                if (!hasLabel || options._LabelSide != side) return;
-                TextOptions part = options._Label;
-                part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), (u16)Theme::FontSize());
-                Text(S("__label"), *label, part);
-            };
-            buildLabel(Toggle::LabelSide::Left);
-
             ElementOptions trackOpts = {};
-            trackOpts.Layout.Width = SizePixels(metrics.TrackWidth);
-            trackOpts.Layout.Height = SizePixels(metrics.TrackHeight);
+            trackOpts.Layout.Width = SizePixels(data.TrackWidth);
+            trackOpts.Layout.Height = SizePixels(data.TrackHeight);
             trackOpts.Style.RenderBackground = RenderToggleTrack;
-
             MakeElement(S("__toggle_track"), trackOpts);
-            buildLabel(Toggle::LabelSide::Right);
-
-            ElementResult baseResult = EndContainer();
-
-            Result result = MakeResult<Result>(baseResult);
-            result.Toggled = baseResult.Activated();
-            return result;
         }
+    }
+
+    Element& Begin(const SChar* id, bool isOn, const Options& options)
+    {
+        Color onColor = options._OnColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
+        Color offColor = options._OffColor.Or(Theme::GetColor(Theme::ColorToken::ControlTrack));
+
+        ComponentSize size = EffectiveComponentSize(options._Size);
+        ToggleMetrics metrics = GetToggleMetrics(size);
+
+        ElementOptions outerOpts = options;
+        outerOpts.Layout.Width = outerOpts.Layout.Width.Or(SizeFit());
+        outerOpts.Layout.Height = outerOpts.Layout.Height.Or(SizeFit());
+        outerOpts.Layout.Direction = FlexDirection::Row;
+        outerOpts.Layout.AlignItems = AlignItems::Center;
+        outerOpts.Layout.ColumnGap = ComponentGap(size);
+        outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
+        outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
+        outerOpts.Behavior.SuppressHoverOverlay = true;
+        outerOpts.Behavior.SuppressPressedOverlay = true;
+        outerOpts.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
+        outerOpts.Style.Cursor = Cursor::Hand;
+
+        Element& outer = BeginContainer<Result>(id, outerOpts);
+        auto& data = outer.DataAs<Result>();
+        data.OnColor = onColor;
+        data.OffColor = offColor;
+        data.TrackWidth = metrics.TrackWidth;
+        data.TrackHeight = metrics.TrackHeight;
+        data.KnobDiameter = metrics.KnobDiameter;
+        data.IsOn = isOn;
+        data.Label = {};
+        data.LabelSide = options._LabelSide;
+        if (data.LabelSide == LabelSide::Right) Track(data);
+        return outer;
+    }
+
+    Result End()
+    {
+        const auto& data = GetCurrentParent()->DataAs<Result>();
+        if (data.LabelSide == LabelSide::Left) Track(data);
+        Result result = MakeResult<Result>(EndContainer());
+        result.Toggled = result.Activated();
+        return result;
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -156,10 +152,18 @@ namespace UI::Toggle
         return value;
     }
 
-    Result Build(const SChar* id, bool isOn, const Options& options) { return ToggleImpl(id, isOn, nullptr, options); }
+    Result Build(const SChar* id, bool isOn, const Options& options) { return Build(id, isOn, SString{}, options); }
 
     Result Build(const SChar* id, bool isOn, SString label, const Options& options)
     {
-        return ToggleImpl(id, isOn, &label, options);
+        auto& data = Begin(id, isOn, options).DataAs<Result>();
+        if (!SString_IsEmpty(label))
+        {
+            data.Label = CopyFrameString(label);
+            TextOptions part = options._Label;
+            part.Text = ResolveLabelText(options.Text, part, Theme::GetColor(Theme::ColorToken::Text), (u16)Theme::FontSize());
+            Text(S("__label"), label, part);
+        }
+        return End();
     }
 }

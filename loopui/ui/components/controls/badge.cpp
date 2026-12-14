@@ -80,8 +80,7 @@ namespace UI::Badge
         return value;
     }
 
-    template <typename TResult>
-    static TResult BadgeImpl(const SChar* id, SString label, const Options& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
@@ -97,9 +96,9 @@ namespace UI::Badge
                                           .BorderRadius(BorderRadius((u16)(diameter / 2)));
             ElementOptions co = MergeElementOptions(options, defaults);
             co.Style.BackgroundColor = options.Style.BackgroundColor.Or(ResolveDotColor(options._Variant));
-            Element& element = BeginContainer<TResult>(id, co);
-            element.DataAs<TResult>() = { {}, options._Variant, true };
-            return MakeResult<TResult>(EndContainer());
+            Element& element = BeginContainer<Result>(id, co);
+            element.DataAs<Result>() = { {}, options._Variant, true };
+            return element;
         }
 
         const Chrome::Paint paint = ResolveBadgePaint(options);
@@ -124,30 +123,32 @@ namespace UI::Badge
         ElementOptions co = MergeElementOptions(options, defaults);
         co.Style.BackgroundColor = paint.Fill;
 
-        Element& element = BeginContainer<TResult>(id, co);
-        element.DataAs<TResult>() = { CopyFrameString(label), options._Variant, false };
-        {
-            if (options._LeadingIcon)
-            {
-                Icon(S("__leading"), options._LeadingIcon, IconOptions{}.FontColor(resolvedFontColor).FontSize(fontSize));
-            }
+        co.Text.FontSize = fontSize;
+        co.Text.FontColor = resolvedFontColor;
+        Element& element = BeginContainer<Result>(id, co);
+        element.DataAs<Result>() = { {}, options._Variant, false };
+        return element;
+    }
 
-            if (label.Data && label.Data->Length > 0)
-            {
-                Text(S("__label"), label, TextOptions::Of(options).FontColor(resolvedFontColor).FontSize(fontSize));
-            }
-
-            if (options._TrailingIcon)
-            {
-                Icon(S("__trailing"), options._TrailingIcon, IconOptions{}.FontColor(resolvedFontColor).FontSize(fontSize));
-            }
-        }
-        return MakeResult<TResult>(EndContainer());
+    bool AcceptsContent() { return !GetCurrentParent()->DataAs<Result>().Dot; }
+    Result End()
+    {
+        S_FAIL_IF(!GetCurrentParent()->Is<Result>(), S("Badge: End without Begin"));
+        return MakeResult<Result>(EndContainer());
     }
 
     Result Build(const SChar* id, SString label, const Options& options)
     {
-        return BadgeImpl<Result>(id, label, options);
+        auto& data = Begin(id, options).DataAs<Result>();
+        if (AcceptsContent())
+        {
+            data.Label = CopyFrameString(label);
+            const auto& text = GetInheritedStyle().Text;
+            if (options._LeadingIcon) Icon(S("__leading"), options._LeadingIcon, IconOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor));
+            if (!SString_IsEmpty(label)) Text(S("__label"), label, TextOptions::Of(options).FontSize(*text.FontSize).FontColor(*text.FontColor));
+            if (options._TrailingIcon) Icon(S("__trailing"), options._TrailingIcon, IconOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor));
+        }
+        return End();
     }
 
     Result BuildCount(const SChar* id, u32 count, u32 maxCount, const Options& options)
@@ -204,7 +205,7 @@ namespace UI::Badge
             if (len > 0) out[len - 1] = 0;
         }
 
-        HotKeyResult HotKeyBadgeImpl(const SChar* id, const SChar* prefix, IconId keyIcon, const SChar* keyLabel,
+        Result HotKey(const SChar* id, const SChar* prefix, IconId keyIcon, const SChar* keyLabel,
             const Options& options)
         {
             SArena* frame = GetArena();
@@ -214,7 +215,7 @@ namespace UI::Badge
             if (keyIcon != IconId::None)
             {
                 bo.TrailingIcon(keyIcon);
-                return BadgeImpl<HotKeyResult>(id, SString_FromCStr(frame, prefix), bo);
+                return Build(id, SString_FromCStr(frame, prefix), bo);
             }
 
             u32 prefixLen = (u32)SStr_Length(prefix);
@@ -228,11 +229,11 @@ namespace UI::Badge
             }
             SStr_Append(combined, combinedCapacity, keyLabel);
 
-            return BadgeImpl<HotKeyResult>(id, SString_FromCStr(frame, combined), bo);
+            return Build(id, SString_FromCStr(frame, combined), bo);
         }
     }
 
-    HotKeyResult BuildHotKey(const SChar* id, ::Input::KeyChord hotkey, const Options& options)
+    Result BuildHotKey(const SChar* id, ::Input::KeyChord hotkey, const Options& options)
     {
         SChar prefix[32];
         BuildModifierPrefix(hotkey.Modifiers, prefix);
@@ -241,14 +242,14 @@ namespace UI::Badge
         const SChar* keyLabel =
             (keyIcon == IconId::None) ? ::Input::GetKeyChordDisplayName(GetArena(), ::Input::KeyChord{ hotkey.Key, 0 }) : nullptr;
 
-        return HotKeyBadgeImpl(id, prefix, keyIcon, keyLabel, options);
+        return HotKey(id, prefix, keyIcon, keyLabel, options);
     }
 
-    HotKeyResult BuildHotKey(const SChar* id, u16 modifiers, const SChar* keyLabel, const Options& options)
+    Result BuildHotKey(const SChar* id, u16 modifiers, const SChar* keyLabel, const Options& options)
     {
         SChar prefix[32];
         BuildModifierPrefix(modifiers, prefix);
 
-        return HotKeyBadgeImpl(id, prefix, IconId::None, keyLabel, options);
+        return HotKey(id, prefix, IconId::None, keyLabel, options);
     }
 }

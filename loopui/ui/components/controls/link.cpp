@@ -14,7 +14,7 @@ namespace UI::Link
         return value;
     }
 
-    Result Build(const SChar* id, SString label, const Options& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const u8 decorations = options.Text.ResolvedDecorations();
         const bool alwaysUnderlined = (decorations & Renderer::TextDecoration_Underline) != 0;
@@ -34,23 +34,40 @@ namespace UI::Link
         root.Behavior.SuppressPressedOverlay = true;
         root.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
         root.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
-        root.Text = {};
+        root.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
 
         Element& element = BeginContainer<Result>(id, root);
 
         const bool underlined = alwaysUnderlined || (!disabled && element.State.IsHot);
         auto& data = element.DataAs<Result>();
-        data.Label = CopyFrameString(label);
+        data.Label = {};
+        data.HoverUnderline = !alwaysUnderlined && !disabled;
         data.Underlined = underlined;
 
+        return element;
+    }
+
+    Result Build(const SChar* id, SString label, const Options& options)
+    {
+        Element& element = Begin(id, options);
+        auto& data = element.DataAs<Result>();
+        data.Label = CopyFrameString(label);
+        const u8 decorations = options.Text.ResolvedDecorations();
         TextOptions labelOptions = {};
         labelOptions.Text = options.Text;
         labelOptions.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
-        labelOptions.TextDecorations((u8)(underlined ? (decorations | Renderer::TextDecoration_Underline) : decorations));
+        labelOptions.TextDecorations((u8)(data.Underlined ? (decorations | Renderer::TextDecoration_Underline) : decorations));
         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
+        return End();
+    }
+
+    Result End()
+    {
+        Element& element = *GetCurrentParent();
+        const auto& data = element.DataAs<Result>();
         Result result = MakeResult<Result>(EndContainer());
-        if (!alwaysUnderlined && !disabled && (bool)element.State.IsHot != underlined) UI::RequestNextFrame(UI::FrameReason::Animation);
+        if (data.HoverUnderline && (bool)element.State.IsHot != data.Underlined) UI::RequestNextFrame(UI::FrameReason::Animation);
         return result;
     }
 }

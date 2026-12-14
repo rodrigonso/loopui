@@ -178,7 +178,7 @@ namespace UI::FileDropZone
         return value;
     }
 
-    Result Build(const SChar* id, const Options& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool disabled = options.Behavior.Disabled.Or(false);
@@ -187,10 +187,6 @@ namespace UI::FileDropZone
 
         const DropState dropState = GetDropState();
         const bool dragActive = !disabled && dropState.Active && dropKinds != 0 && ((dropState.Summary.Kinds & dropKinds) != 0);
-
-        const SString title = !SString_IsEmpty(options._Title) ? CopyFrameString(options._Title) : SString_Literal(GetArena(), S("Drop files here"));
-        const SString description = CopyFrameString(options._Description);
-        const Icons::Icon icon = options._Icon ? options._Icon : Icons::Icon(Icons::Id::Upload);
 
         const bool hasExplicitBorder = (bool)options.Layout.Border;
         const Color baseBorderColor = options._Status != ValidationState::None
@@ -236,18 +232,38 @@ namespace UI::FileDropZone
         }
 
         const Color dashColor = options.Style.BorderColor.Or(dragOver ? accent : baseBorderColor);
-        const Color iconColor = dragOver ? accent : (options._Status != ValidationState::None ? Chrome::ValidationColor(options._Status) : Theme::GetColor(Theme::ColorToken::TextMuted));
+        auto& data = element.DataAs<Result>();
+        data = {};
+        data.Status = options._Status;
+        data.DropKinds = dropKinds;
+        data.DashColor = dashColor;
+        data.Dashed = !hasExplicitBorder;
+        data.DragActive = dragActive;
+        data.DragOver = dragOver;
+        data.Size = size;
+        data.BrowseLabel = CopyFrameString(options._BrowseLabel);
+        data.AcceptExtensions = CopyFrameString(options._AcceptExtensions);
+        return element;
+    }
 
+    Result Build(const SChar* id, const Options& options)
+    {
+        auto& data = Begin(id, options).DataAs<Result>();
+        data.Title = !SString_IsEmpty(options._Title) ? CopyFrameString(options._Title) : SString_Literal(GetArena(), S("Drop files here"));
+        data.Description = CopyFrameString(options._Description);
+        const Icons::Icon icon = options._Icon ? options._Icon : Icons::Icon(Icons::Id::Upload);
+        const Color iconColor = data.DragOver ? Theme::GetColor(Theme::ColorToken::Accent)
+            : data.Status != ValidationState::None ? Chrome::ValidationColor(data.Status) : Theme::GetColor(Theme::ColorToken::TextMuted);
         Icon(S("__icon"), icon, IconOptions{}.FontSize(Em(Theme::Type::Title)).FontColor(iconColor));
-        Text(S("__title"), title,
+        Text(S("__title"), data.Title,
             TextOptions{}
                 .Bold()
                 .FontColor(Theme::GetColor(Theme::ColorToken::Text))
                 .TextAlign(Renderer::TextAlign::Center)
                 .TextWrap(TextWrap::Wrap));
-        if (!SString_IsEmpty(description))
+        if (!SString_IsEmpty(data.Description))
         {
-            Text(S("__description"), description,
+            Text(S("__description"), data.Description,
                 TextOptions{}
                     .FontSize(Em(Theme::Type::Small))
                     .FontColor(Theme::GetColor(Theme::ColorToken::TextMuted))
@@ -255,11 +271,20 @@ namespace UI::FileDropZone
                     .TextWrap(TextWrap::Wrap));
         }
 
+        return End();
+    }
+
+    Result End()
+    {
+        Element& element = *GetCurrentParent();
+        auto& data = element.DataAs<Result>();
+        const bool disabled = element.Behavior.Disabled;
+        const bool hasBrowseButton = !SString_IsEmpty(data.BrowseLabel);
         bool browseClicked = false;
         if (hasBrowseButton)
         {
-            Button::Options btnOpts = Button::Options{}.Outline().Size(size).Disabled(disabled);
-            browseClicked = Button::Build(S("__browse"), options._BrowseLabel, btnOpts).Activated();
+            Button::Options btnOpts = Button::Options{}.Outline().Size(data.Size).Disabled(disabled);
+            browseClicked = Button::Build(S("__browse"), data.BrowseLabel, btnOpts).Activated();
         }
 
         const ElementResult containerResult = EndContainer();
@@ -272,7 +297,7 @@ namespace UI::FileDropZone
 
         if (payload && payload->FileCount > 0 && payload->Files)
         {
-            if (SString_IsEmpty(options._AcceptExtensions))
+            if (SString_IsEmpty(data.AcceptExtensions))
             {
                 files = payload->Files;
                 fileCount = payload->FileCount;
@@ -282,7 +307,7 @@ namespace UI::FileDropZone
                 const SChar** accepted = SArena_PushArray<const SChar*>(GetArena(), payload->FileCount);
                 for (u32 i = 0; i < payload->FileCount; ++i)
                 {
-                    if (MatchesExtensionList(payload->Files[i], options._AcceptExtensions))
+                    if (MatchesExtensionList(payload->Files[i], data.AcceptExtensions))
                     {
                         accepted[fileCount++] = payload->Files[i];
                     }
@@ -295,28 +320,16 @@ namespace UI::FileDropZone
             }
         }
 
-        auto& data = element.DataAs<Result>();
-        data = {
-            title,
-            description,
-            options._Status,
-            dropKinds,
-            fileCount,
-            rejectedCount,
-            dashColor,
-            (u8)!hasExplicitBorder,
-            (u8)dragActive,
-            (u8)dragOver,
-        };
-
+        data.AcceptedCount = fileCount;
+        data.RejectedCount = rejectedCount;
         Result result = MakeResult<Result>(containerResult);
         result.Payload = payload;
         result.Files = files;
         result.FileCount = fileCount;
         result.RejectedCount = rejectedCount;
         result.BrowseClicked = browseClicked;
-        result.DragActive = dragActive;
-        result.DragOver = dragOver;
+        result.DragActive = data.DragActive;
+        result.DragOver = data.DragOver;
         return result;
     }
 }

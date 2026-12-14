@@ -34,6 +34,7 @@ namespace UI::Chip
         static constexpr const SChar* TypeName = LOOPUI_S("chip");
         struct Data
         {
+            ComponentSize Size = ComponentSize::Medium;
             SString Label = {};
             Icons::Icon Icon = {};
             bool Selectable = false;
@@ -46,6 +47,9 @@ namespace UI::Chip
         u8 Toggled : 1 = false;
         u8 Selected : 1 = false;
     };
+
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 
     Result Build(const SChar* id, SString label, const Options& options = {});
 

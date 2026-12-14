@@ -66,12 +66,17 @@ namespace UI::Checkbox
             Checkbox::CheckState State = Checkbox::CheckState::Unchecked;
             SString Label = {};
             Checkbox::LabelSide LabelSide = Checkbox::LabelSide::Right;
+            bool TrailingBox = false;
             AnimColor BackgroundColor = {};
             AnimFloat CheckOpacity = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
         u8 Toggled : 1 = false;
     };
+
+    Element& Begin(const SChar* id, bool isChecked, const Options& options = {});
+    Element& Begin(const SChar* id, CheckState state, const Options& options = {});
+    Result End();
 
     Result Build(const SChar* id, bool isChecked, const Options& options = {});
     Result Build(const SChar* id, bool isChecked, SString label, const Options& options = {});

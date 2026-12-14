@@ -48,5 +48,8 @@ namespace UI::EmptyState
         u8 ActionActivated : 1 = false;
     };
 
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
+
     Result Build(const SChar* id, SString title, SString description, const Options& options = {});
 }

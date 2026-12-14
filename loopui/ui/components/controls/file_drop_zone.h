@@ -68,6 +68,9 @@ namespace UI::FileDropZone
             u8 Dashed : 1 = true;
             u8 DragActive : 1 = false;
             u8 DragOver : 1 = false;
+            ComponentSize Size = ComponentSize::Medium;
+            SString BrowseLabel = {};
+            SString AcceptExtensions = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
@@ -79,6 +82,9 @@ namespace UI::FileDropZone
         u8 DragActive : 1 = false;
         u8 DragOver : 1 = false;
     };
+
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 
     Result Build(const SChar* id, const Options& options = {});
 }

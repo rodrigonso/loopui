@@ -192,7 +192,10 @@ namespace Controls
         void FormFields()
         {
             BeginSection(S("form_fields"), S("Form fields"));
-            if (UI::Toggle::Build(S("ff_toggle_error"), g->FormInvalid, Label(S("Simulate validation error"))).Toggled)
+            UI::Toggle::Begin(S("ff_toggle_error"), g->FormInvalid);
+            UI::Icon(S("validation_icon"), UI::IconId::Warning);
+            UI::Text(S("validation_label"), Label(S("Simulate validation error")));
+            if (UI::Toggle::End().Toggled)
                 g->FormInvalid = !g->FormInvalid;
 
             UI::BeginContainer(S("row"), RowOptions().AlignItems(UI::AlignItems::Start).FlexWrap().RowGap(UI::Sp(UI::Theme::Spacing::M)));

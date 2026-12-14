@@ -108,7 +108,7 @@ namespace UI::StatusBar
         return value;
     }
 
-    ItemResult BuildItem(const SChar* id, SString label, Icons::Icon icon, const ItemOptions& options)
+    Element& BeginItem(const SChar* id, const ItemOptions& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         ElementOptions defaults = ElementOptions{}
@@ -125,18 +125,29 @@ namespace UI::StatusBar
         item.Behavior.Hoverable = item.Behavior.Hoverable.Or(true);
         item.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
         item.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
-        item.Text = {};
+        item.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary));
+        item.Text.FontSize = options.Text.FontSize.Or(Em(Theme::Type::Small));
 
         Element& element = BeginContainer<ItemResult>(id, item);
-        auto& data = element.DataAs<ItemResult>();
+        element.DataAs<ItemResult>() = {};
+        return element;
+    }
+
+    ItemResult EndItem()
+    {
+        S_FAIL_IF(!GetCurrentParent()->Is<ItemResult>(), S("StatusBar: EndItem without BeginItem"));
+        return MakeResult<ItemResult>(EndContainer());
+    }
+
+    ItemResult BuildItem(const SChar* id, SString label, Icons::Icon icon, const ItemOptions& options)
+    {
+        auto& data = BeginItem(id, options).DataAs<ItemResult>();
         data.Label = CopyFrameString(label);
         data.Icon = icon;
 
-        const Color color = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary));
-        const u16 fontSize = options.Text.FontSize.Or(Em(Theme::Type::Small));
-        if (icon) Icon(S("__icon"), icon, IconOptions{}.FontColor(color).FontSize(fontSize));
-        if (!SString_IsEmpty(label)) UI::Text(S("__label"), label, TextOptions::Of(options).FontColor(color).FontSize(fontSize));
-
-        return MakeResult<ItemResult>(EndContainer());
+        const auto& text = GetInheritedStyle().Text;
+        if (icon) Icon(S("__icon"), icon, IconOptions{}.FontSize(*text.FontSize).FontColor(*text.FontColor));
+        if (!SString_IsEmpty(label)) UI::Text(S("__label"), label, TextOptions::Of(options).FontSize(*text.FontSize).FontColor(*text.FontColor));
+        return EndItem();
     }
 }

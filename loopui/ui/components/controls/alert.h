@@ -83,12 +83,21 @@ namespace UI::Alert
             Alert::Kind Kind = Alert::Kind::Info;
             bool Banner = false;
             bool Dismissible = false;
+            ComponentSize Size = ComponentSize::Medium;
+            u16 LineInset = 0;
+            bool Tall = false;
+            SString ActionLabel = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 
         u8 Dismissed : 1 = false;
         u8 ActionActivated : 1 = false;
     };
+
+    Element& Begin(const SChar* id, const Options& options = {});
+    Element& BeginBody();
+    void EndBody();
+    Result End();
 
     Result Build(const SChar* id, SString title, SString message, const Options& options = {});
 

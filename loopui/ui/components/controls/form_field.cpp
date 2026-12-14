@@ -9,18 +9,31 @@ namespace UI::FormField
 {
     namespace
     {
+        enum class Phase : u8 { Control, Message, Complete };
+
         struct ActiveField
         {
-            SString Message = {};
-            ValidationState Status = ValidationState::None;
+            Element* Root = nullptr;
+            Element* Parent = nullptr;
             ComponentSize Size = ComponentSize::Medium;
-            u8 Horizontal : 1 = false;
-            u8 HasStatusMessage : 1 = false;
+            Phase Step = Phase::Control;
+
+            Result::Data& Data() const { return Root->DataAs<Result>(); }
         };
 
         constexpr u32 c_maxDepth = 16;
         ActiveField g_stack[c_maxDepth] = {};
         u32 g_depth = 0;
+
+        ActiveField& Current(Phase expected, Phase alternate)
+        {
+            S_FAIL_IF(!g_depth, S("No active FormField"));
+            ActiveField& field = g_stack[g_depth - 1];
+            S_FAIL_IF((field.Step != expected && field.Step != alternate) || field.Parent != GetCurrentParent(), S("FormField: open the message after the control, once"));
+            return field;
+        }
+
+        ActiveField& Current(Phase expected) { return Current(expected, expected); }
 
         IconId StatusIconFor(ValidationState status)
         {
@@ -48,23 +61,9 @@ namespace UI::FormField
             return size == ComponentSize::Large ? Em(Theme::Type::Small) : Em(Theme::Type::Caption);
         }
 
-        void EmitMessageRow(const ActiveField& field)
+        Color MessageColor(ValidationState status)
         {
-            if (SString_IsEmpty(field.Message)) return;
-
-            const bool hasStatus = field.HasStatusMessage && field.Status != ValidationState::None;
-            const Color color = hasStatus ? Chrome::ValidationColor(field.Status) : Theme::GetColor(Theme::ColorToken::TextMuted);
-            const u16 fontSize = MessageFontSize(field.Size);
-
-            BeginContainer(S("__message_row"),
-                ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XS)));
-            if (hasStatus)
-            {
-                Icon(S("__status_icon"), StatusIconFor(field.Status), IconOptions{}.FontColor(color).FontSize(fontSize));
-            }
-            Text(S("__message"), field.Message,
-                TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(fontSize).FontColor(color).TextWrap(TextWrap::Wrap));
-            EndContainer();
+            return status == ValidationState::None ? Theme::GetColor(Theme::ColorToken::TextMuted) : Chrome::ValidationColor(status);
         }
     }
 
@@ -102,57 +101,64 @@ namespace UI::FormField
 
         if (!SString_IsEmpty(label))
         {
+            ElementOptions row = ElementOptions{}.Row().Width(horizontal ? options._LabelWidth.Or(SizeFit()) : SizeFill()).Height(SizeFit())
+                .AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XXS));
+            if (horizontal) row.MinHeight(ControlMinHeight(size));
             const u16 labelSize = LabelFontSize(size);
-            ElementOptions labelRow = ElementOptions{}
-                                          .Row()
-                                          .Width(horizontal ? options._LabelWidth.Or(SizeFit()) : SizeFill())
-                                          .Height(SizeFit())
-                                          .AlignItems(AlignItems::Center)
-                                          .Gap(Sp(Theme::Spacing::XXS));
-            if (horizontal) labelRow.MinHeight(ControlMinHeight(size));
-
-            BeginContainer(S("__label_row"), labelRow);
-            Text(S("__label"), label,
-                TextOptions{}
-                    .FontSize(labelSize)
-                    .FontColor(Theme::GetColor(Theme::ColorToken::Text))
-                    .TextOverflow(Renderer::TextOverflow::Ellipsis)
-                    .TextWrap(TextWrap::NoWrap));
+            BeginContainer(S("__label_row"), row);
+            Text(S("__label"), label, TextOptions{}.FontSize(labelSize).FontColor(Theme::GetColor(Theme::ColorToken::Text))
+                .TextOverflow(Renderer::TextOverflow::Ellipsis).TextWrap(TextWrap::NoWrap));
             if (options._Required)
-            {
-                Text(S("__required"), SString_Literal(GetArena(), S("*")),
-                    TextOptions{}.FontSize(labelSize).FontColor(Theme::GetColor(Theme::ColorToken::Danger)).TextWrap(TextWrap::NoWrap));
-            }
+                Text(S("__required"), SString_Literal(GetArena(), S("*")), TextOptions{}.FontSize(labelSize)
+                    .FontColor(Theme::GetColor(Theme::ColorToken::Danger)).TextWrap(TextWrap::NoWrap));
             EndContainer();
         }
 
         if (horizontal)
-        {
-            BeginContainer(S("__body"),
-                ElementOptions{}.Column().Width(SizeFill()).FlexGrow(1).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
-        }
-
-        BeginContainer(S("__control"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()));
-
-        g_stack[g_depth++] = {
-            effectiveMessage,
-            options._Status,
-            size,
-            (u8)horizontal,
-            (u8)(hasMessage || options._Status != ValidationState::None),
-        };
+            BeginContainer(S("__body"), ElementOptions{}.Column().Width(SizeFill()).FlexGrow(1).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
+        Element& control = BeginContainer(S("__control"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()));
+        g_stack[g_depth++] = { &element, &control, size };
         return element;
+    }
+
+    Element& BeginMessage()
+    {
+        auto& field = Current(Phase::Control);
+        EndContainer();
+        const auto status = field.Data().Status;
+        const Color color = MessageColor(status);
+        const u16 fontSize = MessageFontSize(field.Size);
+        field.Step = Phase::Message;
+        field.Parent = &BeginContainer(S("__message_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit())
+            .AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XS)).FontSize(fontSize).FontColor(color));
+        if (status != ValidationState::None)
+            Icon(S("__status_icon"), StatusIconFor(status), IconOptions{}.FontColor(color).FontSize(fontSize));
+        return *field.Parent;
+    }
+
+    void EndMessage()
+    {
+        auto& field = Current(Phase::Message);
+        EndContainer();
+        field.Parent = GetCurrentParent();
+        field.Step = Phase::Complete;
     }
 
     Result End()
     {
-        S_FAIL_IF(g_depth == 0, S("UI::FormField::End: no matching BeginFormField"));
-        const ActiveField field = g_stack[--g_depth];
-
-        EndContainer(); // __control
-        EmitMessageRow(field);
-        if (field.Horizontal) EndContainer(); // __body
-
+        auto& field = Current(Phase::Control, Phase::Complete);
+        const auto& data = field.Data();
+        if (field.Step == Phase::Control && !SString_IsEmpty(data.Message))
+        {
+            BeginMessage();
+            Text(S("__message"), data.Message, TextOptions{}.Width(SizeFill()).FlexGrow(1).FontSize(MessageFontSize(field.Size))
+                .FontColor(MessageColor(data.Status)).TextWrap(TextWrap::Wrap));
+            EndMessage();
+        }
+        else if (field.Step == Phase::Control)
+            EndContainer();
+        if (data.Horizontal) EndContainer();
+        --g_depth;
         return MakeResult<Result>(EndContainer());
     }
 }

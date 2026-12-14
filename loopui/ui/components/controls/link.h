@@ -13,11 +13,15 @@ namespace UI::Link
         static constexpr const SChar* TypeName = LOOPUI_S("link");
         struct Data
         {
+            bool HoverUnderline = false;
             SString Label = {};
             bool Underlined = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
+
+    Element& Begin(const SChar* id, const Options& options = {});
+    Result End();
 
     Result Build(const SChar* id, SString label, const Options& options = {});
 }

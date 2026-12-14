@@ -66,5 +66,7 @@ namespace UI::FormField
     };
 
     Element& Begin(const SChar* id, const Options& options = {});
+    Element& BeginMessage();
+    void EndMessage();
     Result End();
 }

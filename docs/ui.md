@@ -208,6 +208,38 @@ const auto modesResult = UI::SegmentedButton::End();
 - RadioGroup retains its indicator and keyboard navigation. Stepper retains the native
   step indicator and connectors. Supply the label area, including any description.
 
+## Custom content
+
+These controls keep their behaviour while the application supplies the content between
+`Begin` and `End`. `Build` uses the same scope for the default content.
+
+| Component | Scope | Control keeps |
+|---|---|---|
+| Checkbox, Toggle | `Begin(id, value, options)` / `End()`: the label | Indicator or track, click and keyboard toggle |
+| Chip | `Begin` / `End`: the content | Selection, remove button, Delete key |
+| Badge | `Begin` / `End`: the content (check `AcceptsContent()`; dots have none) | Variant fill, border and text colour |
+| Link | `Begin` / `End`: the clickable content | Activation, hover underline, focus |
+| StatusBar | `BeginItem` / `EndItem` inside the bar | Hover, click and focus |
+| Alert, Banner | `Begin` / `End`; `BeginBody` / `EndBody` for the text column, then any actions | Status icon, action and dismiss buttons |
+| EmptyState | `Begin` / `End`: illustration, text and actions | Centred layout |
+| FileDropZone | `Begin` / `End`: the surface content | Drop filtering and feedback, browse button |
+| Tooltip | `Begin(id, anchor, options)`, content inside `if (AcceptsContent())`, `End()` | Delay, placement, dismissal and fade |
+| FormField | `Begin` / `End`: the control; optionally `BeginMessage` / `EndMessage` after it | Label, layout, required marker, status icon |
+
+Content inherits the control's font size and colour, so plain `UI::Text` and `UI::Icon`
+match the default. Pass explicit options to tint individual parts.
+
+```cpp
+UI::Checkbox::Begin(S("sync"), sync);
+UI::Icon(S("cloud"), UI::IconId::Cloud, UI::IconOptions{}.FontColor(accent));
+UI::Text(S("label"), label);
+if (UI::Checkbox::End().Toggled) sync = !sync;
+
+UI::Tooltip::Begin(S("tip"), anchor);
+if (UI::Tooltip::AcceptsContent()) UI::RichText(S("body"), help);
+UI::Tooltip::End();
+```
+
 ## Scope migration
 
 `Begin*` returns an element when one always exists, otherwise `void`. Read interaction

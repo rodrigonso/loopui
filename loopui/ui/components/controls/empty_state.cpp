@@ -43,12 +43,10 @@ namespace UI::EmptyState
         return value;
     }
 
-    Result Build(const SChar* id, SString title, SString description, const Options& options)
+    Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ComponentMetrics metrics = GetComponentMetrics(size);
-        const bool disabled = options.Behavior.Disabled.Or(false);
-        const u16 fontSize = (u16)Theme::FontSize();
 
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
@@ -62,8 +60,19 @@ namespace UI::EmptyState
         ElementOptions co = MergeElementOptions(options, defaults);
 
         Element& element = BeginContainer<Result>(id, co);
+        element.DataAs<Result>() = {};
+        return element;
+    }
+
+    Result Build(const SChar* id, SString title, SString description, const Options& options)
+    {
+        Element& element = Begin(id, options);
         element.DataAs<Result>() = { CopyFrameString(title), CopyFrameString(description), options._Icon };
 
+        const ComponentSize size = EffectiveComponentSize(options._Size);
+        const ComponentMetrics metrics = GetComponentMetrics(size);
+        const bool disabled = element.Behavior.Disabled;
+        const u16 fontSize = (u16)Theme::FontSize();
         bool action = false;
         {
             if (options._Icon) Illustration(options._Icon, size, metrics.Gap);
@@ -93,8 +102,14 @@ namespace UI::EmptyState
                              .Activated();
         }
 
-        Result result = MakeResult<Result>(EndContainer());
+        Result result = End();
         result.ActionActivated = action;
         return result;
+    }
+
+    Result End()
+    {
+        S_FAIL_IF(!GetCurrentParent()->Is<Result>(), S("EmptyState: End without Begin"));
+        return MakeResult<Result>(EndContainer());
     }
 }
