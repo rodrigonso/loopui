@@ -10,6 +10,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-14
+
 ### Added
 
 - [Text editor queries](docs/ui.md#text-editor-edits-and-geometry): `TextEditor::EditsSince`
