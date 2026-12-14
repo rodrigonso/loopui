@@ -1336,7 +1336,7 @@ namespace
 
     struct ComposedContentApp
     {
-        static inline bool Checked, On, Removed, Dismissed, Browse, Selected, Linked;
+        static inline bool Checked, On, Removed, Dismissed, Browse, Selected, Linked, EmptyAction;
 
         static void Build()
         {
@@ -1392,11 +1392,11 @@ namespace
             Icon(S("status_icon"), IconId::Home);
             StatusBar::EndItem();
             StatusBar::End();
-            EmptyState::Begin(S("empty"));
+            EmptyState::Begin(S("empty"), EmptyState::Options{}.ActionLabel(label));
             Badge::Begin(S("dot"), Badge::Options{}.Dot());
             CHECK(!Badge::AcceptsContent());
             Badge::End();
-            EmptyState::End();
+            EmptyAction |= EmptyState::End().ActionActivated;
             EndContainer();
         }
     };
@@ -1416,6 +1416,7 @@ namespace
         DO(app->Engine, "click __remove --in chip --wait");
         CHECK(App::Removed);
         DO(app->Engine, "hover link --wait");
+        DO(app->Engine, "assert link_text.data.style contains underline");
         DO(app->Engine, "assert tip_text");
         DO(app->Engine, "click link_text --wait");
         CHECK(App::Linked);
@@ -1426,6 +1427,8 @@ namespace
         CHECK(App::Browse);
         DO(app->Engine, "drop zone --files C:/a.png,C:/b.txt --hold");
         DO(app->Engine, "drop zone");
+        DO(app->Engine, "click __action --in empty --wait");
+        CHECK(App::EmptyAction);
         Close(app);
     }
 

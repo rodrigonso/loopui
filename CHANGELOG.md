@@ -29,6 +29,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** `Badge::BuildHotKey` now returns `Badge::Result` (harness type `"badge"`)
+  instead of the removed `Badge::HotKeyResult` (`"hotKeyBadge"`).
 - **Breaking:** replace an empty `Tabs::BeginBar` / `EndBar` pair with `Tabs::BuildBar`.
   A scoped bar now expects one `BuildItem` or `BeginItem` / `EndItem` per tab.
   `Tabs::TabResult` is now `Tabs::ItemResult`.

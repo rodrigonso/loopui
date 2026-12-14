@@ -42,6 +42,8 @@ namespace UI::EmptyState
             SString Title = {};
             SString Description = {};
             Icons::Icon Icon = {};
+            ComponentSize Size = ComponentSize::Medium;
+            SString ActionLabel = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 

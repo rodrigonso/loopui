@@ -6,6 +6,18 @@
 
 namespace UI::Link
 {
+    namespace
+    {
+        void ApplyUnderline(Element* parent)
+        {
+            for (Element* child = FirstChildOf(parent); child; child = NextSiblingOf(child))
+            {
+                if (child->Is<TextResult>()) child->DataAs<TextResult>().Decorations |= Renderer::TextDecoration_Underline;
+                ApplyUnderline(child);
+            }
+        }
+    }
+
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
         Json::Value value = Json::MakeObject(arena, 2);
@@ -50,13 +62,10 @@ namespace UI::Link
     Result Build(const SChar* id, SString label, const Options& options)
     {
         Element& element = Begin(id, options);
-        auto& data = element.DataAs<Result>();
-        data.Label = CopyFrameString(label);
-        const u8 decorations = options.Text.ResolvedDecorations();
+        element.DataAs<Result>().Label = CopyFrameString(label);
         TextOptions labelOptions = {};
         labelOptions.Text = options.Text;
         labelOptions.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::Accent));
-        labelOptions.TextDecorations((u8)(data.Underlined ? (decorations | Renderer::TextDecoration_Underline) : decorations));
         Text(S("__label"), label, TextOptions(labelOptions).TextWrap(labelOptions.Text.Wrapping.Or(TextWrap::NoWrap)));
 
         return End();
@@ -66,6 +75,7 @@ namespace UI::Link
     {
         Element& element = *GetCurrentParent();
         const auto& data = element.DataAs<Result>();
+        if (data.Underlined) ApplyUnderline(&element);
         Result result = MakeResult<Result>(EndContainer());
         if (data.HoverUnderline && (bool)element.State.IsHot != data.Underlined) UI::RequestNextFrame(UI::FrameReason::Animation);
         return result;
