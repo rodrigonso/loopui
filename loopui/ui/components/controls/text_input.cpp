@@ -91,31 +91,45 @@ namespace UI::TextInput
 
         struct BuildFrame
         {
-            Options Opts = {};
-            Button::Options AffixButton = {};
-            Renderer::FontSpec Font = {};
-            Icons::Icon TrailingButton = {};
-            ElementText Text = {};
             Element* Container = nullptr;
             Element* TextArea = nullptr;
             Element* Scrollbar = nullptr;
             const TextCore::Layout* Layout = nullptr;
+            Renderer::FontSpec Font = {};
+            const SChar* Placeholder = nullptr;
+            const SChar* Prefix = nullptr;
+            const SChar* Suffix = nullptr;
+            TextHighlightCallback Highlights = nullptr;
+            void* HighlightsUserData = nullptr;
+            Icons::Icon TrailingIcon = {};
+            Icons::Icon TrailingButton = {};
+            Color TextColor = {};
+            Opt<Color> DecorationColor = {};
+            f32 DecorationThickness = 0.0f;
             f32 WrapWidth = 0.0f;
+            Opt<Padding> AffixButtonPadding = {};
             u16 FontSize = 0;
             u16 LineHeight = 0;
+            u16 MinLines = 1;
+            u16 MaxLines = 0;
             ComponentSize Size = ComponentSize::Medium;
+            ValidationState Status = ValidationState::None;
             u8 Decorations = 0;
             Phase Step = Phase::Leading;
             u8 Multiline : 1 = false;
             u8 FitToText : 1 = false;
             u8 Password : 1 = false;
             u8 Masked : 1 = false;
+            u8 ReadOnly : 1 = false;
+            u8 AutoFocus : 1 = false;
             u8 RevealButton : 1 = false;
             u8 ShowClearButton : 1 = false;
+            u8 TrailingButtonDivider : 1 = false;
             u8 LeadingButtonClicked : 1 = false;
             u8 TrailingButtonClicked : 1 = false;
             u8 ClearClicked : 1 = false;
         };
+        static_assert(sizeof(BuildFrame) <= 256);
         BuildFrame* Frame = nullptr;
     };
 
@@ -250,7 +264,6 @@ namespace UI::TextInput
         void EmitBody(State* state)
         {
             State::BuildFrame& frame = *state->Frame;
-            const Options& options = frame.Opts;
             Element& container = *frame.Container;
             const bool password = frame.Password;
             const bool masked = frame.Masked;
@@ -258,36 +271,34 @@ namespace UI::TextInput
             const bool fitToText = frame.FitToText;
             const u16 fontSize = frame.FontSize;
             const u16 lineHeight = frame.LineHeight;
-            const u8 decorations = frame.Decorations;
-            const ElementText& mergedText = frame.Text;
             const Renderer::FontSpec font = frame.Font;
             const TextCore::Layout* layout = frame.Layout;
 
-            RenderAffixText(S("__prefix"), options._Prefix, fontSize);
+            RenderAffixText(S("__prefix"), frame.Prefix, fontSize);
 
             Result::Data* renderData = &container.DataAs<Result>();
             *renderData = {};
-            renderData->Edit.ReadOnly = options._ReadOnly;
-            renderData->Edit.Decorations = decorations;
-            renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
-            renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
+            renderData->Edit.ReadOnly = frame.ReadOnly;
+            renderData->Edit.Decorations = frame.Decorations;
+            renderData->Edit.DecorationColor = frame.DecorationColor;
+            renderData->Edit.DecorationThickness = frame.DecorationThickness;
             renderData->Edit.EditorIdentity = container.ID;
-            renderData->Edit.Palette = TextCore::PaletteFor(mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text)));
-            renderData->Status = options._Status;
+            renderData->Edit.Palette = TextCore::PaletteFor(frame.TextColor);
+            renderData->Status = frame.Status;
             renderData->Password = password;
             renderData->Masked = masked;
 
             ElementOptions textAreaOpts = {};
             if (fitToText)
             {
-                textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, options._Placeholder, font);
+                textAreaOpts.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Placeholder, font);
             }
             else
             {
                 textAreaOpts.Layout.Width = SizeFill();
                 textAreaOpts.Layout.FlexGrow = 1;
             }
-            const u16 textAreaHeight = TextAreaHeight(layout, lineHeight, options._MinLines, options._MaxLines);
+            const u16 textAreaHeight = TextAreaHeight(layout, lineHeight, frame.MinLines, frame.MaxLines);
             const f32 maxScrollY = MaxScrollY(layout, (f32)textAreaHeight, multiline);
             textAreaOpts.Layout.Height = SizePixels(textAreaHeight);
             textAreaOpts.Style.RenderBackground = RenderTextArea;
@@ -317,7 +328,7 @@ namespace UI::TextInput
                 frame.Scrollbar = bar.Box;
             }
 
-            RenderAffixText(S("__suffix"), options._Suffix, fontSize);
+            RenderAffixText(S("__suffix"), frame.Suffix, fontSize);
             frame.TextArea = &textArea;
             frame.Step = Phase::Body;
         }
@@ -325,24 +336,24 @@ namespace UI::TextInput
         void EmitTrailing(State* state)
         {
             State::BuildFrame& frame = *state->Frame;
-            const Options& options = frame.Opts;
             const ComponentSize size = frame.Size;
             const u16 fontSize = frame.FontSize;
             const bool showClearButton = frame.ShowClearButton;
             const bool revealButton = frame.RevealButton;
             const Icons::Icon trailingButton = frame.TrailingButton;
-            const Button::Options& affixButton = frame.AffixButton;
-            IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
 
-            if (options._TrailingIcon)
+            if (frame.TrailingIcon)
             {
-                Icon(S("__trailing_icon"), options._TrailingIcon, affixOpts);
+                Icon(S("__trailing_icon"), frame.TrailingIcon,
+                    IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0));
             }
 
             frame.TrailingButtonClicked = false;
             frame.ClearClicked = false;
             if (trailingButton)
             {
+                Button::Options affixButton = AffixButtonOptions(fontSize);
+                if (frame.AffixButtonPadding) affixButton.Padding(frame.AffixButtonPadding.Value);
                 BeginContainer(S("__text_input_trailing_cluster"), ElementOptions{}
                                                                        .Row()
                                                                        .Width(SizeFit())
@@ -352,7 +363,7 @@ namespace UI::TextInput
                                                                        .AlignItems(AlignItems::Center)
                                                                        .AlignSelf(AlignSelf::Center));
                 {
-                    if (options._TrailingButtonDivider && !showClearButton)
+                    if (frame.TrailingButtonDivider && !showClearButton)
                     {
                         Divider(S("__text_input_trailing_divider"),
                             DividerOptions{}.Vertical().Height(SizePixels(Sp(c_affixDividerHeightDesign))).AlignSelf(AlignSelf::Center));
@@ -440,18 +451,20 @@ namespace UI::TextInput
         else if (showClearButton) trailingButton = IconId::Clear;
 
         const Icons::Icon trailingLayoutIcon = trailingButton ? trailingButton : (canClear ? Icons::Icon(IconId::Clear) : Icons::Icon{});
-        Button::Options affixButton = AffixButtonOptions(fontSize);
+        Opt<Padding> affixButtonPadding = {};
         if ((options._LeadingButton || trailingLayoutIcon) && !options.Layout.Padding)
         {
             u16 inset = AffordanceInset(size);
             Icons::Icon measured = trailingLayoutIcon ? trailingLayoutIcon : options._LeadingButton;
             Padding padding = metrics.Insets;
+            Button::Options affixButton = AffixButtonOptions(fontSize);
 
             if (!multiline && !options.Layout.Height.Set)
             {
                 const AffixFit fit = FitAffixButton(measured, fontSize, size, c_affixButtonSize);
                 padding.Top = padding.Bottom = fit.FieldPadV;
                 affixButton.Padding(fit.Button);
+                affixButtonPadding = fit.Button;
             }
 
             u16 glyphInset = (u16)(inset + Button::ResolveIconPadding(measured, affixButton).Left);
@@ -477,40 +490,51 @@ namespace UI::TextInput
 
         State::BuildFrame& frame = *SArena_Push<State::BuildFrame>(GetArena());
         state->Frame = &frame;
-        frame.Opts = options;
-        frame.Opts._Placeholder = CopyFrameText(options._Placeholder);
-        frame.Opts._Prefix = CopyFrameText(options._Prefix);
-        frame.Opts._Suffix = CopyFrameText(options._Suffix);
-        frame.AffixButton = affixButton;
+        frame.Container = &container;
         frame.Font = font;
         if (frame.Font.Family) frame.Font.Family = CopyFrameText(frame.Font.Family);
-        frame.TrailingButton = trailingButton;
-        frame.Text = mergedText;
-        frame.Container = &container;
         frame.Layout = ResolveDisplayLayout(state, masked, wrapWidth, frame.Font);
+        frame.Placeholder = CopyFrameText(options._Placeholder);
+        frame.Prefix = CopyFrameText(options._Prefix);
+        frame.Suffix = CopyFrameText(options._Suffix);
+        frame.Highlights = options._Highlights;
+        frame.HighlightsUserData = options._HighlightsUserData;
+        frame.TrailingIcon = options._TrailingIcon;
+        frame.TrailingButton = trailingButton;
+        frame.TextColor = mergedText.FontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
+        frame.DecorationColor = options.Text.DecorationColorOpt();
+        frame.DecorationThickness = options.Text.ResolvedDecorationThickness();
         frame.WrapWidth = wrapWidth;
+        frame.AffixButtonPadding = affixButtonPadding;
         frame.FontSize = fontSize;
         frame.LineHeight = lineHeight;
+        frame.MinLines = options._MinLines;
+        frame.MaxLines = options._MaxLines;
         frame.Size = size;
+        frame.Status = options._Status;
         frame.Decorations = decorations;
         frame.Step = Phase::Leading;
         frame.Multiline = multiline;
         frame.FitToText = fitToText;
         frame.Password = password;
         frame.Masked = masked;
+        frame.ReadOnly = options._ReadOnly;
+        frame.AutoFocus = options._AutoFocus;
         frame.RevealButton = revealButton;
         frame.ShowClearButton = showClearButton;
-
-        IconOptions affixOpts = IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0);
+        frame.TrailingButtonDivider = options._TrailingButtonDivider;
 
         if (options._LeadingButton)
         {
+            Button::Options affixButton = AffixButtonOptions(fontSize);
+            if (affixButtonPadding) affixButton.Padding(affixButtonPadding.Value);
             frame.LeadingButtonClicked =
                 Button::BuildIcon(S("__text_input_leading_button"), options._LeadingButton, affixButton).Activated();
         }
         else if (options._LeadingIcon)
         {
-            Icon(S("__leading_icon"), options._LeadingIcon, affixOpts);
+            Icon(S("__leading_icon"), options._LeadingIcon,
+                IconOptions{}.FontColor(Chrome::FieldAffixColor()).FontSize(fontSize).FlexShrink(0));
         }
 
         return container;
@@ -575,7 +599,7 @@ namespace UI::TextInput
         f32 contentHeight = (f32)(textArea.Geometry.ContentRect.Bottom - textArea.Geometry.ContentRect.Top);
         state->LastContentWidth = contentWidth;
 
-        const bool focusRequested = TextCore::ApplyFocusRequests(&state->Session, edit, container.ID, frame.Opts._AutoFocus);
+        const bool focusRequested = TextCore::ApplyFocusRequests(&state->Session, edit, container.ID, frame.AutoFocus);
 
         const bool masked = frame.Password && !state->Revealed;
         const SString currentText = TextCore::PeekText(edit);
@@ -625,10 +649,10 @@ namespace UI::TextInput
 
         if (frame.FitToText)
         {
-            textArea.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Opts._Placeholder, font);
+            textArea.Layout.Width = FitToTextWidth(layout, layout->TextLength, frame.Placeholder, font);
         }
         Perf::SetScope(prevPerfScope);
-        u16 textAreaHeight = TextAreaHeight(layout, frame.LineHeight, frame.Opts._MinLines, frame.Opts._MaxLines);
+        u16 textAreaHeight = TextAreaHeight(layout, frame.LineHeight, frame.MinLines, frame.MaxLines);
         textArea.Layout.Height = SizePixels(textAreaHeight);
         contentHeight = (f32)textAreaHeight;
 
@@ -653,10 +677,10 @@ namespace UI::TextInput
 
         Result::Data* renderData = &container.DataAs<Result>();
         renderData->Masked = masked;
-        TextCore::CommitEditFrame(&renderData->Edit, edit, layout, frame.Opts._Placeholder, state->ScrollX, 0, scrollY, state->Session, multiline);
-        if (!masked && frame.Opts._Highlights)
+        TextCore::CommitEditFrame(&renderData->Edit, edit, layout, frame.Placeholder, state->ScrollX, 0, scrollY, state->Session, multiline);
+        if (!masked && frame.Highlights)
         {
-            TextCore::CollectEditHighlights(&renderData->Edit, edit, contentHeight, frame.Opts._Highlights, frame.Opts._HighlightsUserData);
+            TextCore::CollectEditHighlights(&renderData->Edit, edit, contentHeight, frame.Highlights, frame.HighlightsUserData);
         }
 
         Result result = MakeResult<Result>(containerResult);
