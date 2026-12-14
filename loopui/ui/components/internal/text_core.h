@@ -42,8 +42,6 @@ namespace UI::TextCore
         Renderer::TextOverflow overflow = Renderer::TextOverflow::Visible, u8 decorations = Renderer::TextDecoration_None,
         Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);
 
-    const SChar* InternFontFamily(const SChar* family);
-
     struct LabelMetrics
     {
         Renderer::InlineMetrics Face = {};

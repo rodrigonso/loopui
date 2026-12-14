@@ -44,10 +44,8 @@ namespace UI::Settings
     bool IsAccentApplied();
 
     // Replaces every theme's UI font family and base font size, which every Em and Sp scales from.
-    // An empty family or a size of 0 keeps the theme's own. False for a family too long or a size
-    // outside 8 to 48.
-    bool SetTypography(const SChar* fontFamily, u32 fontSize);
-    const SChar* GetFontFamilyOverride();
+    bool SetTypography(Font::Family fontFamily, u32 fontSize);
+    Font::Family GetFontFamilyOverride();
     u32 GetFontSizeOverride();
 
     void SetMotionPreference(MotionPreference preference);

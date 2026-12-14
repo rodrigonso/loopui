@@ -5,5 +5,5 @@
 Icons::Symbol Icons::Internal::ResolveSemantic(u32 id)
 {
     const SChar* name = Icons::c_sfSymbolNames[id];
-    return name ? Icons::NamedSymbol(name) : Icons::Symbol{};
+    return name ? Icons::Symbol(name) : Icons::Symbol{};
 }

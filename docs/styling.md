@@ -83,6 +83,25 @@ All design pixels are authored at 13 px base font and scale with the user's font
 - **Elevation (`BoxShadow` / `ElevationShadow`):** `None` (resting panels), `Control` (filled buttons, opaque fields, active segmented pills), `Raised` (elevated cards, dragging), `Floating` (flyouts, menus, dialogs) — each elevation carries `Key` + `Ambient` shadow layers.
 - **Control floor:** Controls declare `Height(SizeFit())` and pin `MinHeight(ControlMinHeight(size, border))` instead of manually summing line-height + padding + border.
 
+## Font families
+
+Text, rich-text spans, themes and icons share `Font::Family`. Use `Font::SystemUI`,
+`Font::Monospace`, `Font::Serif` or `Font::Emoji`, or create a handle for a name or fallback chain:
+
+```cpp
+static const Font::Family body = Font::FamilyOf(S("Inter, 'Segoe UI', sans-serif"));
+UI::Text(S("title"), title, UI::TextOptions{}.FontFamily(body));
+```
+
+Font APIs take handles, not raw strings. Replace `.FontFamily(S("Inter"))` with
+`.FontFamily(body)` using a handle created once as above. For a runtime choice, call
+`Font::FamilyOf(name)` when the selection changes, not on every frame.
+LoopUI stores each distinct request for the process lifetime and parses its comma-separated
+names once, trimming whitespace and matching quotes. A handle identifies the exact
+request, not the installed face, so registering a font later still takes effect.
+Persist `family.Name()`, not the handle. `Font::Family{}` inherits the default;
+`UI::Settings::SetTypography({}, 0)` restores the theme's family and size.
+
 ## Component chrome & icons
 
 For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --raw`
@@ -97,6 +116,55 @@ For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --r
   icon tables are generated from `tools/icons/icon_catalog.txt` via `pwsh -File tools/icons/gen_icon_catalog.ps1`.
 - Inline text and icons share `Renderer::InlineMetrics` derived from the default UI face's strut,
   keeping mixed text/icon rows aligned without vertical jitter.
+
+For a one-off glyph or image, pass it directly anywhere an `Icons::Icon` is accepted:
+
+```cpp
+UI::Icon(S("star"), Icons::Glyph{ Font::SystemUI, 0x2605 });
+UI::Icon(S("logo"), Icons::Image{ logo });
+```
+
+Images use the icon's font size as their natural height and scale down proportionally to fit
+smaller bounds, including checkbox indicators. They keep their original colours and use the
+icon colour's alpha for opacity. The app owns the image handle and must keep it live.
+
+## Semantic icon overrides
+
+To change built-in icons across the app, including control chrome, register a resolver in
+`App::Initialize` after loading your font. Return an empty symbol for the platform default.
+
+```cpp
+Icons::RegisterCatalog(Icons::SemanticCatalog, [](u32 value) -> Icons::Symbol {
+    static const Font::Family icons = Font::FamilyOf(S("MyIcons"));
+    switch ((Icons::Id)value)
+    {
+    case Icons::Id::ChevronDown: return Icons::Glyph{ icons, 0xE001 };
+    case Icons::Id::Close: return Icons::Glyph{ icons, 0xE002 };
+    default: return {};
+    }
+});
+```
+
+Semantic IDs are not codepoints, so this catalog accepts a resolver, not a font family.
+Resolvers can also return `Icons::Image{ logo }` or a named system symbol such as
+`Icons::Symbol(S("star.fill"))` on macOS. Only an empty `Symbol` asks for the platform
+default. LoopUI does not retry if the returned symbol cannot be rendered.
+`Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr)` restores platform icons.
+
+App catalogs (`Icons::FirstAppCatalog` onward) accept a resolver or a nonempty family.
+With `Icons::RegisterCatalog(pack, family)`, `Icons::InCatalog(pack, value)` uses `value`
+as a Unicode codepoint. An empty resolver result draws nothing in an app catalog.
+Pass `nullptr` to clear the binding.
+
+Register initial bindings in `App::Initialize`. To switch packs for the current frame,
+register a different resolver in `App::Begin`. Changes made in `Build` or `End` take
+effect on the next frame so measurement and drawing use the same binding. This includes
+first registration: an app catalog first registered in `Build` is unavailable until
+the next frame. Only a net change requests that frame.
+
+Re-registering the same family or resolver is a no-op. Keep each resolver's mapping
+stable and use persistent strings for named system symbols. Snapshots keep the original
+semantic name or catalog reference even when a resolver changes the artwork.
 
 ## Themes
 

@@ -13,7 +13,7 @@ namespace
     {
         struct State
         {
-            SChar Family[MAX_FONT_FAMILY_NAME];
+            SChar Family[LF_FACESIZE];
         };
 
         static const State state = []()

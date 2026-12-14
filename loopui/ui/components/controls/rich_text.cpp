@@ -86,14 +86,7 @@ namespace UI::RichText
         if (spans && spanCount > 0)
         {
             if (!state->SpanArena) state->SpanArena = SArena_Create({ .Name = "rich text state spans", .Reserve = 16ull << 20 });
-            auto* copied = SArena_PushArray<Span>(state->SpanArena, spanCount);
-            for (u32 i = 0; i < spanCount; i++)
-            {
-                copied[i] = spans[i];
-                copied[i].FontFamily = TextCore::InternFontFamily(spans[i].FontFamily);
-                copied[i].DecorationThickness = Renderer::SanitizeDecorationThickness(spans[i].DecorationThickness);
-            }
-            state->InputSpans = copied;
+            state->InputSpans = SArena_PushCopy(state->SpanArena, spans, spanCount);
             state->InputSpanCount = spanCount;
         }
         state->SpanRevision++;
@@ -382,7 +375,7 @@ namespace UI::RichText
         {
             const ElementText merged = inherited ? options.Text.WithDefaults(inherited->Text) : options.Text;
             Renderer::FontSpec face = merged.ToFontSpec(0);
-            face.Family = nullptr;
+            face.Family = {};
             return face;
         }
     }

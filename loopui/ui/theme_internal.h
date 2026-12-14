@@ -11,7 +11,7 @@ namespace UI::Theme::Internal
     // SetAccent only records the accent: the next SetRegistered applies it.
     void SetAccent(Accent accent, Opt<Color> custom);
     // Like SetAccent: an empty family or a size of 0 keeps the theme's own.
-    void SetTypography(const SChar* fontFamily, u32 fontSize);
+    void SetTypography(Font::Family fontFamily, u32 fontSize);
     void SetRoundedCorners(bool enabled);
     bool SetRegistered(const SChar* id);
     struct ForegroundEdge

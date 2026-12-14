@@ -671,6 +671,7 @@ namespace Host
         if (context->App.Begin) context->App.Begin();
         const u64 buildStartTick = Time::GetHighResTicks();
         Crash::NotePhase(Crash::Phase::Build);
+        Icons::Internal::BeginFrame();
         UI::Internal::Build();
         context->App.Build();
         UI::Internal::CheckBalanced(S("App::Build"));
@@ -681,6 +682,7 @@ namespace Host
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
+        if (Icons::Internal::EndFrame()) UI::RequestNextFrame(UI::FrameReason::Layout);
         Crash::NotePhase(Crash::Phase::None);
         RecordDebugOverlayFrame(&context->Overlay, frameStartTick);
         context->FrameOpen = true;

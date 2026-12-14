@@ -157,6 +157,7 @@ set(LOOPUI_PLATFORM_SOURCES
     loopui/platform/resources/resources.cpp
     loopui/platform/http/http.cpp
     loopui/platform/icons/icons.cpp
+    loopui/platform/text/family.cpp
     loopui/platform/input/drop.cpp
     loopui/platform/input/input.cpp
     loopui/platform/logging/logger.cpp

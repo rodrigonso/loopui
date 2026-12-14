@@ -9,15 +9,6 @@ namespace Renderer
 {
     namespace
     {
-        struct DWriteFontHandle
-        {
-            IDWriteFontFace* Face;
-            SChar FamilyName[MAX_FONT_FAMILY_NAME];
-            DWRITE_FONT_WEIGHT Weight;
-            DWRITE_FONT_STYLE Style;
-            DWRITE_FONT_STRETCH Stretch;
-        };
-
         FontMetrics FaceMetricsOf(IDWriteFontFace* face, f32 emSize)
         {
             FontMetrics result = {};
@@ -54,7 +45,7 @@ namespace Renderer
 
         struct NativeFontHandle
         {
-            DWriteFontHandle Backend;
+            IDWriteFontFace* Face;
             NativeFontHandle* Next;
             u64 FontId;
         };
@@ -77,7 +68,7 @@ namespace Renderer
             while (font)
             {
                 NativeFontHandle* next = font->Next;
-                if (font->Backend.Face) font->Backend.Face->Release();
+                font->Face->Release();
                 HeapFree(GetProcessHeap(), 0, font);
                 font = next;
             }
@@ -148,20 +139,22 @@ namespace Renderer
             return hash ? hash : 1;
         }
 
-        void PopulateFontHandle(IDWriteFontFace* face, DWriteFontHandle* handle)
+        struct ClusterFont
         {
-            if (!handle) return;
-            memset(handle, 0, sizeof(*handle));
-            handle->Face = face;
-            handle->Weight = DWRITE_FONT_WEIGHT_NORMAL;
-            handle->Style = DWRITE_FONT_STYLE_NORMAL;
-            handle->Stretch = DWRITE_FONT_STRETCH_NORMAL;
+            const SChar* Family = Typography::FamilyName(Typography::FontRole::Emoji);
+            DWRITE_FONT_WEIGHT Weight = DWRITE_FONT_WEIGHT_NORMAL;
+            DWRITE_FONT_STYLE Style = DWRITE_FONT_STYLE_NORMAL;
+            DWRITE_FONT_STRETCH Stretch = DWRITE_FONT_STRETCH_NORMAL;
+        };
 
+        ClusterFont GetClusterFont(const NativeFontHandle* font, SArena* arena)
+        {
+            ClusterFont result = {};
             IDWriteFontFace3* face3 = nullptr;
-            if (!face || FAILED(face->QueryInterface(IID_PPV_ARGS(&face3))) || !face3) return;
-            handle->Weight = face3->GetWeight();
-            handle->Style = face3->GetStyle();
-            handle->Stretch = face3->GetStretch();
+            if (!font || FAILED(font->Face->QueryInterface(IID_PPV_ARGS(&face3))) || !face3) return result;
+            result.Weight = face3->GetWeight();
+            result.Style = face3->GetStyle();
+            result.Stretch = face3->GetStretch();
 
             IDWriteLocalizedStrings* names = nullptr;
             if (SUCCEEDED(face3->GetFamilyNames(&names)) && names)
@@ -171,17 +164,15 @@ namespace Renderer
                 names->FindLocaleName(ToWide(S("en-us")), &index, &exists);
                 if (!exists) index = 0;
                 UINT32 length = 0;
-                if (SUCCEEDED(names->GetStringLength(index, &length)))
+                if (SUCCEEDED(names->GetStringLength(index, &length)) && length > 0)
                 {
-                    length = min(length, (UINT32)MAX_FONT_FAMILY_NAME - 1);
-                    if (SUCCEEDED(names->GetString(index, (WCHAR*)handle->FamilyName, length + 1)))
-                    {
-                        handle->FamilyName[length] = 0;
-                    }
+                    SChar* name = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
+                    if (SUCCEEDED(names->GetString(index, ToWide(name), length + 1))) result.Family = name;
                 }
                 names->Release();
             }
             face3->Release();
+            return result;
         }
 
         NativeFontHandle* RetainFontHandle(ShapedTextOwner* owner, IDWriteFontFace* face)
@@ -189,14 +180,14 @@ namespace Renderer
             if (!owner || !face) return nullptr;
             for (NativeFontHandle* font = owner->Fonts; font; font = font->Next)
             {
-                if (font->Backend.Face == face) return font;
+                if (font->Face == face) return font;
             }
 
             NativeFontHandle* font = (NativeFontHandle*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(NativeFontHandle));
             if (!font) return nullptr;
 
             face->AddRef();
-            PopulateFontHandle(face, &font->Backend);
+            font->Face = face;
             font->FontId = FontIdOf(face);
             font->Next = owner->Fonts;
             owner->Fonts = font;
@@ -366,7 +357,7 @@ namespace Renderer
                 const u16 runIndex = (u16)Shaped->RunCount;
                 Text::ShapedRun& run = Shaped->Runs[Shaped->RunCount++];
                 run = {};
-                run.FontHandle = &font->Backend;
+                run.FontHandle = font;
                 run.FontId = font->FontId;
                 run.Metrics = FaceMetricsOf(glyphRun->fontFace, glyphRun->fontEmSize);
                 run.GlyphStart = Shaped->GlyphCount;
@@ -490,86 +481,59 @@ namespace Renderer
             return font.IsItalic() ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
         }
 
-        bool FindSingleFamily(ProcessResources* resources, const SChar* familyName, IDWriteFontCollection** outCollection,
-            UINT32* outFamilyIndex)
+        struct FamilyMatch
         {
-            if (!resources || !familyName || familyName[0] == u'\0') return false;
-            UINT32 familyIndex = 0;
-            BOOL exists = FALSE;
-            if (resources->AppFontCollection
-                && SUCCEEDED(resources->AppFontCollection->FindFamilyName(ToWide(familyName), &familyIndex, &exists)) && exists)
+            IDWriteFontCollection* Collection;
+            const SChar* Name;
+            UINT32 Index;
+        };
+
+        FamilyMatch FindSingleFamily(ProcessResources* resources, const SChar* name)
+        {
+            IDWriteFontCollection* collections[] = { resources->AppFontCollection, resources->SystemFontCollection };
+            for (auto* collection : collections)
             {
-                if (outCollection) *outCollection = resources->AppFontCollection;
-                if (outFamilyIndex) *outFamilyIndex = familyIndex;
-                return true;
+                UINT32 index = 0;
+                BOOL exists = FALSE;
+                if (collection && SUCCEEDED(collection->FindFamilyName(ToWide(name), &index, &exists)) && exists)
+                    return { collection, name, index };
             }
-            if (resources->SystemFontCollection
-                && SUCCEEDED(resources->SystemFontCollection->FindFamilyName(ToWide(familyName), &familyIndex, &exists)) && exists)
-            {
-                if (outCollection) *outCollection = resources->SystemFontCollection;
-                if (outFamilyIndex) *outFamilyIndex = familyIndex;
-                return true;
-            }
-            return false;
+            return {};
         }
 
-        IDWriteFontCollection* ResolveFontCollection(const SChar* requestedChain, SChar outPrimary[MAX_FONT_FAMILY_NAME],
-            UINT32* outFamilyIndex = nullptr, bool logFallback = false)
+        FamilyMatch ResolveFontFamily(ProcessResources* resources, Font::Family family, bool logFallback = false)
         {
-            ProcessResources* resources = &g_rendererState->ProcessResources;
-            const SChar* cursor = requestedChain;
-            SChar token[MAX_FONT_FAMILY_NAME] = {};
-            while (Typography::NextFontFamilyToken(&cursor, token, MAX_FONT_FAMILY_NAME))
+            for (const SChar* name : family.Names())
             {
-                IDWriteFontCollection* collection = nullptr;
-                UINT32 familyIndex = 0;
-                if (FindSingleFamily(resources, token, &collection, &familyIndex))
-                {
-                    SStr_Copy(outPrimary, MAX_FONT_FAMILY_NAME, token);
-                    if (outFamilyIndex) *outFamilyIndex = familyIndex;
-                    return collection;
-                }
+                const FamilyMatch match = FindSingleFamily(resources, name);
+                if (match.Collection) return match;
             }
 
-            if (logFallback && requestedChain && requestedChain[0] != u'\0')
-            {
-                Log::Info(S("Font '%s' not found, falling back to system-ui"), requestedChain);
-            }
-            const SChar* uiFamily = Typography::FamilyName(Typography::FontRole::UI);
-            SStr_Copy(outPrimary, MAX_FONT_FAMILY_NAME, uiFamily);
-            UINT32 familyIndex = 0;
+            if (logFallback && family) Log::Info(S("Font '%s' not found, falling back to system-ui"), family.Name());
+            const SChar* name = Typography::FamilyName(Typography::FontRole::UI);
+            UINT32 index = 0;
             BOOL exists = FALSE;
             if (resources->SystemFontCollection)
-            {
-                resources->SystemFontCollection->FindFamilyName(ToWide(uiFamily), &familyIndex, &exists);
-                if (!exists) familyIndex = 0;
-            }
-            if (outFamilyIndex) *outFamilyIndex = familyIndex;
-            return resources->SystemFontCollection;
+                resources->SystemFontCollection->FindFamilyName(ToWide(name), &index, &exists);
+            return { resources->SystemFontCollection, name, exists ? index : 0u };
         }
 
-        u32 AddFallbackChainMappings(ProcessResources* resources, IDWriteFontFallbackBuilder* builder, const SChar* chain)
+        u32 AddFallbackChainMappings(ProcessResources* resources, IDWriteFontFallbackBuilder* builder, Font::Family chain)
         {
-            if (!resources || !builder || !Typography::HasFamilyFallbackList(chain)) return 0;
-
-            const SChar* cursor = chain;
-            SChar token[MAX_FONT_FAMILY_NAME] = {};
-            SChar primary[MAX_FONT_FAMILY_NAME] = {};
-            bool foundPrimary = false;
+            const SChar* primary = nullptr;
             u32 addedMappings = 0;
             constexpr DWRITE_UNICODE_RANGE fullRange = { 0, 0x10FFFF };
-            while (Typography::NextFontFamilyToken(&cursor, token, MAX_FONT_FAMILY_NAME))
+            for (const SChar* token : chain.Names())
             {
-                IDWriteFontCollection* collection = nullptr;
-                if (!FindSingleFamily(resources, token, &collection, nullptr)) continue;
-                if (!foundPrimary)
+                const FamilyMatch match = FindSingleFamily(resources, token);
+                if (!match.Collection) continue;
+                if (!primary)
                 {
-                    SStr_Copy(primary, MAX_FONT_FAMILY_NAME, token);
-                    foundPrimary = true;
+                    primary = token;
                     continue;
                 }
                 const WCHAR* targetFamily = ToWide(token);
-                if (SUCCEEDED(builder->AddMapping(&fullRange, 1, &targetFamily, 1, collection, nullptr, ToWide(primary), 1.0f)))
+                if (SUCCEEDED(builder->AddMapping(&fullRange, 1, &targetFamily, 1, match.Collection, nullptr, ToWide(primary), 1.0f)))
                 {
                     addedMappings++;
                 }
@@ -597,7 +561,7 @@ namespace Renderer
             return slot;
         }
 
-        IDWriteFontFallback* BuildFontFallback(ProcessResources* resources, const SChar* const* chains, u32 chainCount)
+        IDWriteFontFallback* BuildFontFallback(ProcessResources* resources, const Font::Family* chains, u32 chainCount)
         {
             IDWriteFontFallbackBuilder* builder = nullptr;
             if (FAILED(resources->DWriteFactory->CreateFontFallbackBuilder(&builder)) || !builder) return nullptr;
@@ -620,16 +584,13 @@ namespace Renderer
             return fallback;
         }
 
-        IDWriteFontFallback* GetCachedFontFallback(const SChar* chain)
+        IDWriteFontFallback* GetCachedFontFallback(ProcessResources* resources, Font::Family chain)
         {
-            ProcessResources* resources = &g_rendererState->ProcessResources;
-            if (!resources || !resources->DWriteFactory || !Typography::HasFamilyFallbackList(chain)) return nullptr;
-
             const u32 stamp = CurrentFrameStamp();
             for (u32 i = 0; i < resources->FontFallbackCount; i++)
             {
                 ProcessResources::CachedFontFallback& cached = resources->FontFallbackCache[i];
-                if (cached.Chain.Matches(chain))
+                if (cached.Chain == chain)
                 {
                     cached.LastUsedFrame = stamp;
                     return cached.Fallback;
@@ -643,43 +604,33 @@ namespace Renderer
                 ProcessResources::c_maxCachedFontFallbacks, &evicted);
             if (evicted) S_RELEASE_AND_NULL(resources->FontFallbackCache[slot].Fallback);
 
-            ProcessResources::CachedFontFallback& entry = resources->FontFallbackCache[slot];
-            memset(&entry, 0, sizeof(entry));
-            entry.Chain = Typography::FontFamilyKey::Make(chain);
-            entry.Fallback = fallback;
-            entry.LastUsedFrame = stamp;
+            resources->FontFallbackCache[slot] = { chain, fallback, stamp };
             return fallback;
         }
 
         void ApplyLayoutFontFallbacks(ProcessResources* resources, IDWriteTextLayout* layout, const FontSpec& baseFont,
             const Text::ShapeRequest& request)
         {
-            const SChar* uniqueChains[16] = {};
+            Font::Family uniqueChains[16] = {};
             u32 chainCount = 0;
-            auto recordChain = [&](const SChar* chain)
+            auto recordChain = [&](Font::Family chain)
             {
-                if (!Typography::HasFamilyFallbackList(chain) || chainCount >= 16) return;
+                if (chainCount >= 16 || chain.Names().Count < 2) return;
                 for (u32 i = 0; i < chainCount; i++)
                 {
-                    if (SStr_Compare(uniqueChains[i], chain) == 0) return;
+                    if (uniqueChains[i] == chain) return;
                 }
                 uniqueChains[chainCount++] = chain;
             };
 
             recordChain(baseFont.Family);
-            for (u32 i = 0; request.Spans && i < request.SpanCount; i++)
-            {
-                if (request.Spans[i].Font.Family && Typography::HasFamilyFallbackList(request.Spans[i].Font.Family))
-                {
-                    recordChain(Text::ResolveFamily(request.Spans[i].Font.Family));
-                }
-            }
+            for (u32 i = 0; request.Spans && i < request.SpanCount; ++i) recordChain(request.Spans[i].Font.Family);
             if (chainCount == 0) return;
 
             const bool ownedFallback = chainCount > 1;
             IDWriteFontFallback* fallback = ownedFallback
                 ? BuildFontFallback(resources, uniqueChains, chainCount)
-                : GetCachedFontFallback(uniqueChains[0]);
+                : GetCachedFontFallback(resources, uniqueChains[0]);
 
             if (fallback)
             {
@@ -698,12 +649,9 @@ namespace Renderer
             DeviceResources* dr = &g_rendererState->DeviceResources;
             const u32 slot = SelectLruSlot(dr->FontMetricsCache, &dr->FontMetricsCount, DeviceResources::c_maxCachedFontMetrics);
 
-            SChar primaryFamily[MAX_FONT_FAMILY_NAME] = {};
-            UINT32 familyIndex = 0;
-            IDWriteFontCollection* fontCollection = ResolveFontCollection(resolved.Family, primaryFamily, &familyIndex, true);
-
+            const FamilyMatch family = ResolveFontFamily(&g_rendererState->ProcessResources, resolved.Family, true);
             IDWriteFontFamily* fontFamilyObj = nullptr;
-            S_FAIL_IF_FAILED(fontCollection->GetFontFamily(familyIndex, &fontFamilyObj));
+            S_FAIL_IF_FAILED(family.Collection->GetFontFamily(family.Index, &fontFamilyObj));
 
             IDWriteFont* font = nullptr;
             S_FAIL_IF_FAILED(fontFamilyObj->GetFirstMatchingFont(DWriteWeightOf(resolved), DWRITE_FONT_STRETCH_NORMAL,
@@ -717,14 +665,9 @@ namespace Renderer
             FontMetrics metrics = FaceMetricsOf(baseFontFace, (f32)resolved.Size);
             baseFontFace->Release();
 
-            DeviceResources::CachedFontMetrics& entry = dr->FontMetricsCache[slot];
-            memset(&entry, 0, sizeof(entry));
-            entry.LastUsedFrame = CurrentFrameStamp();
-            entry.FontFamily = Typography::FontFamilyKey::Make(resolved.Family);
-            entry.FontSize = resolved.Size;
-            entry.FontWeight = resolved.ResolvedWeight();
-            entry.FontStyle = resolved.Style;
-            entry.Metrics = metrics;
+            dr->FontMetricsCache[slot] = {
+                resolved.Family, resolved.Size, resolved.ResolvedWeight(), resolved.Style, metrics, CurrentFrameStamp()
+            };
             return metrics;
         }
 
@@ -738,7 +681,7 @@ namespace Renderer
             {
                 DeviceResources::CachedFontMetrics& cached = dr->FontMetricsCache[i];
                 if (cached.FontSize == resolved.Size && cached.FontWeight == resolvedWeight && cached.FontStyle == resolved.Style
-                    && cached.FontFamily.Matches(resolved.Family))
+                    && cached.FontFamily == resolved.Family)
                 {
                     cached.LastUsedFrame = CurrentFrameStamp();
                     return cached.Metrics;
@@ -883,11 +826,10 @@ namespace Renderer
             if (!resources->DWriteFactory) return nullptr;
 
             const FontSpec baseFont = Text::ResolveFont(request.Font);
-            SChar primaryFamily[MAX_FONT_FAMILY_NAME] = {};
-            IDWriteFontCollection* collection = ResolveFontCollection(baseFont.Family, primaryFamily);
+            const FamilyMatch primary = ResolveFontFamily(resources, baseFont.Family);
 
             IDWriteTextFormat* format = nullptr;
-            HRESULT hr = resources->DWriteFactory->CreateTextFormat(ToWide(primaryFamily), collection, DWriteWeightOf(baseFont),
+            HRESULT hr = resources->DWriteFactory->CreateTextFormat(ToWide(primary.Name), primary.Collection, DWriteWeightOf(baseFont),
                 DWriteStyleOf(baseFont), DWRITE_FONT_STRETCH_NORMAL, (f32)baseFont.Size, ToWide(S("en-us")), &format);
             if (FAILED(hr) || !format) return nullptr;
             format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -934,13 +876,11 @@ namespace Renderer
                 const u64 rawEnd = (u64)span.Start + span.Length;
                 const u32 end = rawEnd > request.Length ? request.Length : (u32)rawEnd;
                 const DWRITE_TEXT_RANGE spanRange = { span.Start, end - span.Start };
-                if (span.Font.Family && span.Font.Family[0] != u'\0')
+                if (span.Font.Family)
                 {
-                    const SChar* spanChain = Text::ResolveFamily(span.Font.Family);
-                    SChar spanPrimary[MAX_FONT_FAMILY_NAME] = {};
-                    IDWriteFontCollection* spanCollection = ResolveFontCollection(spanChain, spanPrimary);
-                    if (FAILED(layout->SetFontCollection(spanCollection, spanRange))
-                        || FAILED(layout->SetFontFamilyName(ToWide(spanPrimary), spanRange)))
+                    const FamilyMatch family = ResolveFontFamily(resources, span.Font.Family);
+                    if (FAILED(layout->SetFontCollection(family.Collection, spanRange))
+                        || FAILED(layout->SetFontFamilyName(ToWide(family.Name), spanRange)))
                     {
                         if (layout1) layout1->Release();
                         layout->Release();
@@ -1130,7 +1070,7 @@ namespace Renderer
                 const ShapedGlyph& glyph = shaped.Glyphs[i];
                 if (glyph.RunIndex >= shaped.RunCount) continue;
                 const ShapedRun& run = shaped.Runs[glyph.RunIndex];
-                const DWriteFontHandle* font = (const DWriteFontHandle*)run.FontHandle;
+                const NativeFontHandle* font = (const NativeFontHandle*)run.FontHandle;
                 if (!font || !font->Face) continue;
 
                 DWRITE_FONT_METRICS fontMetrics = {};
@@ -1618,7 +1558,7 @@ namespace Renderer
 
         bool RasterizeGlyph(const GlyphRequest& request, SArena* arena, Raster* outRaster)
         {
-            const DWriteFontHandle* font = (const DWriteFontHandle*)request.FontHandle;
+            const NativeFontHandle* font = (const NativeFontHandle*)request.FontHandle;
             if (!font || !font->Face || !arena || !outRaster) return false;
 
             f32 phaseOffsetX = (f32)request.PhaseX / (f32)c_subpixelPhaseCountX;
@@ -1652,18 +1592,13 @@ namespace Renderer
             f32 physicalSize = (f32)request.PhysicalSize64 / 64.0f;
             if (physicalSize < 1.0f) physicalSize = 1.0f;
 
-            const DWriteFontHandle* font = (const DWriteFontHandle*)request.FontHandle;
-            const SChar* requestedFamily =
-                font && font->FamilyName[0] ? font->FamilyName : Typography::FamilyName(Typography::FontRole::Emoji);
-            SChar family[MAX_FONT_FAMILY_NAME] = {};
-            IDWriteFontCollection* collection = ResolveFontCollection(requestedFamily, family);
-            const DWRITE_FONT_WEIGHT weight = font ? font->Weight : DWRITE_FONT_WEIGHT_NORMAL;
-            const DWRITE_FONT_STYLE style = font ? font->Style : DWRITE_FONT_STYLE_NORMAL;
-            const DWRITE_FONT_STRETCH stretch = font ? font->Stretch : DWRITE_FONT_STRETCH_NORMAL;
+            const ClusterFont font = GetClusterFont((const NativeFontHandle*)request.FontHandle, arena);
+            FamilyMatch family = FindSingleFamily(processResources, font.Family);
+            if (!family.Collection) family = { processResources->SystemFontCollection, Typography::FamilyName(Typography::FontRole::UI), 0 };
 
             IDWriteTextFormat* format = nullptr;
-            if (FAILED(processResources->DWriteFactory->CreateTextFormat(ToWide(family), collection, weight, style, stretch, physicalSize,
-                    ToWide(S("en-us")), &format))
+            if (FAILED(processResources->DWriteFactory->CreateTextFormat(ToWide(family.Name), family.Collection, font.Weight,
+                    font.Style, font.Stretch, physicalSize, ToWide(S("en-us")), &format))
                 || !format)
             {
                 return false;

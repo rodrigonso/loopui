@@ -281,6 +281,8 @@ namespace Renderer
 
     namespace Internal
     {
+        const DrawList& CurrentDrawList() { return g_frameState->DrawList; }
+
         void InitializeFrameState(SArena* permanentArena)
         {
             g_frameState = SArena_Push<FrameState>(permanentArena);
