@@ -1,10 +1,10 @@
 #include "loopui/pch.h"
+#include "harness/cli/view/preview.h"
 #include "harness/cli/view/state.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/image.h"
 #include "loopui/ui/components/primitives/text.h"
 
 namespace Harness::Cli::ViewApp
@@ -15,18 +15,16 @@ namespace Harness::Cli::ViewApp
 
         void BuildPreviewFrame(UI::Element& canvas, u16 canvasPad, u32 viewW, u32 viewH, const ViewerPalette& p)
         {
-            const u32 rawW = viewW > (u32)canvasPad * 2u ? viewW - (u32)canvasPad * 2u : 1u;
-            const u32 rawH = viewH > (u32)canvasPad * 2u ? viewH - (u32)canvasPad * 2u : 1u;
-            const u32 availW = rawW > 2u ? rawW - 2u : 1u;
-            const u32 availH = rawH > 2u ? rawH - 2u : 1u;
-            const f32 scaleX = (f32)availW / (f32)g_view->Width;
-            const f32 scaleY = (f32)availH / (f32)g_view->Height;
-            const f32 fitScale = max(0.05f, scaleX < scaleY ? scaleX : scaleY);
+            const u32 margins = 2u * (canvasPad + 1u);
+            const Size32 available = { viewW > margins ? viewW - margins : 1u, viewH > margins ? viewH - margins : 1u };
+            const Size32 frame = { g_view->Width, g_view->Height };
+            const f32 fitScale = Preview::FitZoom(frame, available);
             g_view->EffectiveScale = g_view->FitToWindow ? fitScale : ClampZoom(g_view->Zoom);
 
             const Rect32 pr = canvas.Geometry.PaddingRect;
-            const f32 centerX = (pr.Right > pr.Left ? (f32)pr.Left : 0.0f) + (f32)viewW * 0.5f;
-            const f32 centerY = (pr.Bottom > pr.Top ? (f32)pr.Top : (f32)UI::AppBar::Height() + 1.0f) + (f32)viewH * 0.5f;
+            const Point32 origin = { pr.Right > pr.Left ? pr.Left : 0, pr.Bottom > pr.Top ? pr.Top : UI::AppBar::Height() + 1 };
+            const f32 centerX = (f32)origin.X + (f32)viewW * 0.5f;
+            const f32 centerY = (f32)origin.Y + (f32)viewH * 0.5f;
 
             if (UI::Input::Use(g_view->ActionZoomIn))
             {
@@ -80,20 +78,15 @@ namespace Harness::Cli::ViewApp
                 }
             });
 
-            const f32 scale = g_view->FitToWindow ? fitScale : ClampZoom(g_view->Zoom);
-            g_view->EffectiveScale = scale;
-            const u32 innerW = max(1u, (u32)((f32)g_view->Width * scale + 0.5f));
-            const u32 innerH = max(1u, (u32)((f32)g_view->Height * scale + 0.5f));
-            const u16 boxW = (u16)(innerW + 2u > 65535u ? 65535u : innerW + 2u);
-            const u16 boxH = (u16)(innerH + 2u > 65535u ? 65535u : innerH + 2u);
+            const Preview preview(frame, g_view->EffectiveScale);
 
             auto maxPanFor = [canvasPad](u32 viewDim, u32 boxDim) -> f32
             {
                 const f32 keep = (f32)min(boxDim, (u32)UI::Sp(96));
                 return max((f32)canvasPad, ((f32)viewDim + (f32)boxDim) * 0.5f - keep);
             };
-            const f32 maxPanX = maxPanFor(viewW, boxW);
-            const f32 maxPanY = maxPanFor(viewH, boxH);
+            const f32 maxPanX = maxPanFor(viewW, preview.BoxWidth);
+            const f32 maxPanY = maxPanFor(viewH, preview.BoxHeight);
             auto clampPan = [](f32 pan, f32 limit) -> f32 { return max(-limit, min(pan, limit)); };
 
             const UI::ElementResult canvasResult = UI::ResultFromElement(&canvas);
@@ -137,43 +130,7 @@ namespace Harness::Cli::ViewApp
                 g_view->PanX >= maxPanX - 0.5f,
                 g_view->PanX <= -maxPanX + 0.5f);
 
-            auto clampInset = [](i32 v) -> i16 { return (i16)max((i32)INT16_MIN + 1, min(v, (i32)INT16_MAX)); };
-            const i16 left = clampInset((i32)roundf(((f32)viewW - (f32)boxW) * 0.5f + g_view->PanX));
-            const i16 top = clampInset((i32)roundf(((f32)viewH - (f32)boxH) * 0.5f + g_view->PanY));
-
-#if S_PLATFORM_MACOS
-            const u16 baseRadius = UI::Theme::PanelRadius() ? UI::Sp(10) : (u16)0;
-#else
-            const u16 baseRadius = UI::Theme::PanelRadius() ? UI::Sp(8) : (u16)0;
-#endif
-            const u16 maxRadius = (u16)(min(boxW, boxH) / 4u);
-            const u16 windowRadius = baseRadius
-                ? (u16)min((u32)maxRadius, (u32)roundf((f32)baseRadius * (scale > 1.0f ? scale : 1.0f)))
-                : (u16)0;
-            const u16 innerRadius = windowRadius > 1u ? (u16)(windowRadius - 1u) : (u16)0;
-            const Image::Sampling sampling = scale >= 0.99f ? Image::Sampling::Nearest : Image::Sampling::Linear;
-
-            UI::BeginContainer(S("frame_box"), UI::ElementOptions{}
-                                                   .Position(UI::Position::Absolute)
-                                                   .Inset(UI::Inset(top, UI::InsetAuto, UI::InsetAuto, left))
-                                                   .Width(UI::SizePixels(boxW))
-                                                   .Height(UI::SizePixels(boxH))
-                                                   .FlexShrink(0)
-                                                   .Border(UI::Border(1))
-                                                   .BorderColor(p.BorderStrong)
-                                                   .BorderRadius(UI::BorderRadius(windowRadius))
-                                                   .Overflow(UI::Overflow::Hidden)
-                                                   .BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::Floating)));
-            {
-                UI::Image(S("live_frame"), g_view->FrameImage,
-                    UI::ImageOptions{}
-                        .Width(UI::SizeFill())
-                        .Height(UI::SizeFill())
-                        .Fit(UI::ImageFit::Fill)
-                        .BorderRadius(UI::BorderRadius(innerRadius))
-                        .Sampling(sampling));
-            }
-            UI::EndContainer();
+            preview.Build(g_view->FrameImage, p.BorderStrong, origin, centerX + g_view->PanX, centerY + g_view->PanY);
         }
 
         void BuildSessionPickerState(const ViewerPalette& p)

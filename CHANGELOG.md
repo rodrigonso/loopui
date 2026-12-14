@@ -87,6 +87,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `loopui view` now respects display scaling at 1:1 and in Fit mode, and smooths fractional zooms.
 - Column reorders request a repaint, cancelling a drag breaks the multi-click sequence, and
   tab tear-out releases remain associated with their source when another drag starts in the same frame.
 - Keyboard bursts now preserve repeated filter navigation and clamp number fields after each
