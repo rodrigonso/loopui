@@ -52,6 +52,20 @@ namespace UI::TextCore
     bool TryReuseLabelRun(Run* run, u32 epoch, const SChar* text, u32 length, LabelMetrics* outMetrics);
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
 
+    struct EditLog
+    {
+        static constexpr u32 Capacity = 64;
+        TextEditDelta Records[Capacity] = {};
+        u32 Count = 0;
+
+        const TextEditDelta& At(u64 revision) const { return Records[revision % Capacity]; }
+        void Push(const TextEditDelta& edit)
+        {
+            Records[edit.Revision % Capacity] = edit;
+            if (Count < Capacity) Count++;
+        }
+    };
+
     struct Config
     {
         u8 Editable : 1 = false;
@@ -62,6 +76,7 @@ namespace UI::TextCore
         u32 InitialCapacity = 64;
         size_t BufferReserve = DocumentBufferReserve;
         size_t UndoBudgetBytes = DocumentUndoBudget;
+        EditLog* Edits = nullptr;
     };
 
     State* MakeState(const Config& config = {});
@@ -254,10 +269,12 @@ namespace UI::TextCore
     Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
         const Rect32* viewport = nullptr, u32 maxLines = 0);
     Rect32 LineRect(const Block& block, u32 lineIndex);
+    Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared = nullptr);
     f32 LineLeft(const Block& block, const ShapedRange& range);
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
+    Opt<u32> OffsetAtPoint(const Block& block, Point32 point, bool clamp = false);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const PaintLayers& layers = {}, u8 decorations = Renderer::TextDecoration_None);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,

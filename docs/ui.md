@@ -598,3 +598,20 @@ submission order (last color wins, decorations combine) and paint underneath the
 caret without re-shaping glyphs. Masked password `TextInput` fields skip the callback.
 `UI::RichText::Span` shares the same flattener and supports `DecorationColor` as well.
 
+### Text editor edits and geometry
+
+`TextEditor::EditsSince(editor, revision, edits, capacity, &count)` copies up to 64 `EditDelta`
+records in revision order, including undo and redo. Each reader tracks its own revision.
+Rebuild your cache on `false` (zero results): the revision is expired, in the future, predates
+`SetText`, `Clear` or a successful `ReplaceAll`, or the output buffer is too small.
+
+Each record gives the resulting `Revision`, UTF-16 `StartOffset`, `OldLength` and `NewLength`,
+and the zero-based logical `StartLine` before the edit. `OldLineCount` and `NewLineCount`
+count removed and inserted newlines. Records do not retain text.
+
+After `TextEditor::Begin` or `Build`, `CaretRect(editor, offset)` returns the unclipped window
+rectangle for a UTF-16 offset, including EOF. `OffsetAtPoint(editor, point)` finds the nearest
+caret on a visible text row, excluding gutters and gaps. Both return an empty `Opt` without a
+valid current frame or after an edit invalidates layout. During build, bounds and ancestor
+scroll come from the last completed layout.
+

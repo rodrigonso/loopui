@@ -1077,6 +1077,17 @@ namespace UI
         u16 HorizontalPadding = 0;
     };
 
+    struct TextEditDelta
+    {
+        u64 Revision = 0;
+        u32 StartOffset = 0;
+        u32 OldLength = 0;
+        u32 NewLength = 0;
+        u32 StartLine = 0;
+        u32 OldLineCount = 0;
+        u32 NewLineCount = 0;
+    };
+
     struct TextVisibleRange
     {
         const SChar* Text = nullptr;

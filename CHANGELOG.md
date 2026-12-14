@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Text editor queries](docs/ui.md#text-editor-edits-and-geometry): `TextEditor::EditsSince`
+  reports incremental UTF-16 and logical line changes. `CaretRect` and `OffsetAtPoint` map
+  between document offsets and window coordinates. (#93, #87)
 - [Semantic icon overrides](docs/styling.md#semantic-icon-overrides): register a custom resolver
   for `Icons::SemanticCatalog`. Unmapped icons keep their platform defaults. (#89)
 - Use `Icons::Glyph{ family, codepoint }` and `Icons::Image{ handle }` directly in controls

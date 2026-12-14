@@ -7,6 +7,7 @@ namespace UI::TextEditor
     inline constexpr size_t BufferReserve = 256ull * 1024ull * 1024ull;
 
     using LineGap = TextLineGap;
+    using EditDelta = TextEditDelta;
 
     enum class GutterSide : u8
     {
@@ -177,6 +178,7 @@ namespace UI::TextEditor
 
     SString Text(State* state);
     u64 Revision(const State* state);
+    bool EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 maxOut, u32* outCount);
     void SetText(State* state, const SChar* text, u32 length);
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length);
     void Clear(State* state);
@@ -231,6 +233,8 @@ namespace UI::TextEditor
         u32 TotalVisualRows = 0;
     };
     ViewportInfo Viewport(const State* state);
+    Opt<Rect32> CaretRect(const State* state, u32 offset);
+    Opt<u32> OffsetAtPoint(const State* state, Point32 point);
     void SetScroll(State* state, f32 scrollY, f32 scrollX);
     void SetScrollY(State* state, f32 scrollY);
     void SetScrollX(State* state, f32 scrollX);

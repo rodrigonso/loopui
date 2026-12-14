@@ -10521,20 +10521,73 @@ namespace
                 if (UI::Button::Build(S("shrink_after_btn"), SString_Literal(frame, S("Shrink"))).Activated())
                 {
                     UI::TextEditor::ReplaceRange(Editor, 0, 19, S("ok"), 2);
+                    CHECK(!UI::TextEditor::CaretRect(Editor, 0));
                 }
             }
             UI::EndContainer();
         }
     };
 
+    void TextEditorEditDeltas()
+    {
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<ReplaceRangeApp>();
+        State* editor = ReplaceRangeApp::Editor;
+        const u64 base = Revision(editor);
+        EditDelta edits[64] = {};
+        u32 count = 0;
+        CHECK(EditsSince(editor, base, nullptr, 0, &count) && count == 0);
+        CHECK(!EditsSince(editor, base + 1, edits, 64, &count) && count == 0);
+        CHECK(!ReplaceRange(editor, 6, 6, nullptr, 0));
+        CHECK(ReplaceRange(editor, 6, 11, S("a\nb\nc"), 5));
+        CHECK(ReplaceRange(editor, 10, 10, S("!"), 1));
+        CHECK(ReplaceRange(editor, 0, 1, S("A"), 1));
+        CHECK(!EditsSince(editor, base, edits, 2, &count) && count == 0);
+        CHECK(EditsSince(editor, base, edits, 64, &count) && count == 3);
+        CHECK(edits[0].Revision == base + 1 && edits[0].StartOffset == 6 && edits[0].StartLine == 1);
+        CHECK(edits[0].OldLength == 5 && edits[0].NewLength == 5);
+        CHECK(edits[0].OldLineCount == 1 && edits[0].NewLineCount == 2);
+        CHECK(edits[1].StartLine == 3 && edits[2].StartLine == 0);
+        CHECK(EditsSince(editor, base + 1, edits, 2, &count) && count == 2 && edits[0].StartOffset == 10);
+
+        const u64 beforeBulk = Revision(editor);
+        CHECK(ReplaceAll(editor, S("!"), 1, S("?"), 1) == 1);
+        CHECK(!EditsSince(editor, beforeBulk, edits, 64, &count) && count == 0);
+        const u64 beforeReset = Revision(editor);
+        SetText(editor, S("new"), 3);
+        CHECK(!EditsSince(editor, beforeReset, edits, 64, &count));
+        const u64 beforeClear = Revision(editor);
+        Clear(editor);
+        CHECK(!EditsSince(editor, beforeClear, edits, 64, &count));
+        const u64 empty = Revision(editor);
+        for (u32 i = 0; i < 65; i++) CHECK(ReplaceRange(editor, i, i, S("\n"), 1));
+        CHECK(!EditsSince(editor, empty, edits, 64, &count) && count == 0);
+        CHECK(EditsSince(editor, empty + 1, edits, 64, &count) && count == 64);
+        CHECK(edits[0].Revision == empty + 2 && edits[0].StartLine == 1);
+        CHECK(edits[63].Revision == Revision(editor) && edits[63].StartLine == 64);
+
+        SetText(editor, S("a\n\U0001F600\nb"), 6);
+        const u64 beforeTyping = Revision(editor);
+        SelectRange(editor, 2, 5);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "type X");
+        DO(app->Engine, "type Y");
+        DO(app->Engine, "type Z");
+        DO(app->Engine, "key --action edit.undo");
+        DO(app->Engine, "key --action edit.redo");
+        CHECK(EditsSince(editor, beforeTyping, edits, 5, &count) && count == 5);
+        CHECK(edits[0].StartOffset == 2 && edits[0].OldLength == 3 && edits[0].OldLineCount == 1);
+        CHECK(edits[1].StartOffset == 3 && edits[1].StartLine == 1 && edits[1].NewLength == 1);
+        CHECK(edits[2].StartOffset == 4 && edits[2].NewLength == 1);
+        CHECK(edits[3].StartOffset == 3 && edits[3].OldLength == 2 && edits[3].NewLength == 0);
+        CHECK(edits[4].StartOffset == 3 && edits[4].OldLength == 0 && edits[4].NewLength == 2);
+        CHECK(edits[4].Revision == Revision(editor));
+        Close(app);
+    }
+
     void TextEditorReplaceRangeIsUndoable()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Initialize = ReplaceRangeApp::Initialize;
-        config.Build = ReplaceRangeApp::Build;
-        config.Shutdown = ReplaceRangeApp::Shutdown;
-        Session* app = OpenApp(config, { 640, 480 });
+        Session* app = OpenFor<ReplaceRangeApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
         const f32 naturalLineHeight = UI::TextEditor::Viewport(ReplaceRangeApp::Editor).LineHeight;
@@ -13100,6 +13153,9 @@ namespace
         static inline bool OnlyLeftEdge = false;
         static inline bool OnlyBeforeNum = false;
         static inline bool PinOutOfRangeScroll = false;
+        static inline bool Wrap = false;
+        static inline Opt<Rect32> Anchor = {};
+        static inline Opt<u32> Hit = {};
 
         static void DrawLeftEdge(void*, const UI::TextEditor::GutterDrawContext& ctx)
         {
@@ -13153,6 +13209,7 @@ namespace
             OnlyLeftEdge = false;
             OnlyBeforeNum = false;
             PinOutOfRangeScroll = false;
+            Wrap = false;
         }
 
         static void Shutdown()
@@ -13186,18 +13243,33 @@ namespace
             DrawOrderMask = 0;
             if (PinOutOfRangeScroll) UI::TextEditor::SetScroll(Editor, 99999.0f, 99999.0f);
 
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Overflow(UI::Overflow::Scroll));
             UI::TextEditor::Build(S("ed"), Editor,
                 UI::TextEditor::Options{}
+                    .FlexShrink(0)
                     .Width(UI::SizePixels(360))
                     .Height(UI::SizePixels(120))
-                    .WrapText(false)
+                    .WrapText(Wrap)
                     .LineNumbers(ShowLineNumbers)
                     .GutterPadding(4, 4)
                     .HideScrollbar(true)
                     .ScrollPastEnd(false)
                     .LineGaps(gaps, 3)
                     .GutterColumns(cols, colCount));
+            Anchor = UI::TextEditor::CaretRect(Editor, Wrap ? 62 : 18);
+            if (Anchor)
+            {
+                const i32 y = Anchor->Bottom - 3;
+                Hit = UI::TextEditor::OffsetAtPoint(Editor, { Anchor->Left, y });
+                if (!Wrap && !OnlyLeftEdge)
+                {
+                    CHECK(!UI::TextEditor::OffsetAtPoint(Editor, { BeforeNumLane.Left, y }));
+                    CHECK(!UI::TextEditor::OffsetAtPoint(Editor, { Anchor->Left, Anchor->Top - 2 }));
+                }
+                CHECK(!UI::TextEditor::CaretRect(Editor, UINT32_MAX));
+            }
+            UI::BeginContainer(S("tail"), UI::ElementOptions{}.Height(UI::SizePixels(200)).FlexShrink(0));
+            UI::EndContainer();
             UI::EndContainer();
 
             if (PinOutOfRangeScroll) UI::TextEditor::SetScroll(Editor, 99999.0f, 99999.0f);
@@ -13265,6 +13337,10 @@ namespace
         CHECK(EditorGapsGutterScrollApp::BeforeNumLane.Right < EditorGapsGutterScrollApp::AfterNumLane.Left);
         CHECK(EditorGapsGutterScrollApp::AfterNumLane.Right - EditorGapsGutterScrollApp::AfterNumLane.Left == 8);
         CHECK(EditorGapsGutterScrollApp::Bnd0 == EditorGapsGutterScrollApp::Line0Rect.Top);
+        const auto anchor = EditorGapsGutterScrollApp::Anchor;
+        CHECK(anchor && anchor->Top == EditorGapsGutterScrollApp::Line0Rect.Top);
+        CHECK(anchor->Left > EditorGapsGutterScrollApp::AfterNumLane.Right);
+        CHECK(EditorGapsGutterScrollApp::Hit.Or(UINT32_MAX) == 18);
         CHECK(EditorGapsGutterScrollApp::Line2Rect.Top > EditorGapsGutterScrollApp::Line1Rect.Bottom);
         const i32 trailGapPx = EditorGapsGutterScrollApp::BndEnd - EditorGapsGutterScrollApp::Line9Rect.Bottom;
         CHECK(trailGapPx >= (i32)floorf(vp0.LineHeight) && trailGapPx <= (i32)ceilf(vp0.LineHeight));
@@ -13290,6 +13366,10 @@ namespace
         const UI::TextEditor::ViewportInfo vpSmall = UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor);
         CHECK(fabsf(vpSmall.ScrollY - smallTarget) < 0.05f);
         CHECK(fabsf(vpSmall.ScrollX - 60.0f) < 0.5f);
+        const auto scrolled = EditorGapsGutterScrollApp::Anchor;
+        CHECK(scrolled && scrolled->Left == anchor->Left - 60);
+        CHECK(abs(scrolled->Top - anchor->Top + (i32)roundf(vpSmall.ScrollY)) <= 1);
+        CHECK(EditorGapsGutterScrollApp::Hit.Or(UINT32_MAX) == 18);
 
         // Clamped out-of-range SetScroll called every frame must settle cleanly without an infinite redraw loop.
         EditorGapsGutterScrollApp::PinOutOfRangeScroll = true;
@@ -13319,6 +13399,17 @@ namespace
         DO(engine, "wait --frames 2");
         CHECK(UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor).ScrollY < 0.5f);
         CHECK(UI::TextEditor::Viewport(EditorGapsGutterScrollApp::Editor).ScrollX < 0.5f);
+
+        EditorGapsGutterScrollApp::Wrap = true;
+        DO(engine, "wait --frames 3");
+        CHECK(EditorGapsGutterScrollApp::Anchor && EditorGapsGutterScrollApp::Anchor->Top > anchor->Top);
+        CHECK(EditorGapsGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
+        const i32 wrappedTop = EditorGapsGutterScrollApp::Anchor->Top;
+        DO(engine, "scroll root --by 0,12 --unit pixel --wait");
+        DO(engine, "assert root.scroll.y == 12");
+        DO(engine, "wait --frames 1");
+        CHECK(EditorGapsGutterScrollApp::Anchor && EditorGapsGutterScrollApp::Anchor->Top == wrappedTop - 12);
+        CHECK(EditorGapsGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
 
         Close(app);
     }
@@ -13466,6 +13557,7 @@ namespace
         { "StrongIDsAndElementIDText", StrongIDsAndElementIDText },
         { "LineRectsTileWithoutOverlap", LineRectsTileWithoutOverlap },
         { "TextEditorReplaceRangeIsUndoable", TextEditorReplaceRangeIsUndoable },
+        { "TextEditorEditDeltas", TextEditorEditDeltas },
         { "TextEditorLineGapsGutterColumnsAndScroll", TextEditorLineGapsGutterColumnsAndScroll },
         { "PinnedTabsBarAlignment", PinnedTabsBarAlignment },
         { "IconButtonUniformPaddingStaysSquare", IconButtonUniformPaddingStaysSquare },
