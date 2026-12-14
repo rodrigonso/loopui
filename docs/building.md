@@ -1,36 +1,25 @@
-# Building
+# Building LoopUI from source
 
-```powershell
-.\tools\build.ps1 -Architecture AMD64 -Configuration Debug
-.\tools\build.ps1 -Architecture ARM64 -Configuration Release
+For an SDK app, use [the CLI](harness.md#making-an-app). To work on the framework:
+
+```sh
+git clone https://github.com/rodrigonso/loopui.git
+cd loopui
 ```
 
-`AMD64` and `x64` select the same `windows-x64` preset.
+## Windows
 
-The wrappers configure a build tree once; afterwards the build regenerates it when a CMake
-file changes, and `-ConfigureOnly` (`--configure-only`) configures again on request. A build
-with nothing to do takes under a second. `-Target Controls` builds one target and what it needs
-instead of everything, which is what [`loopui start`](harness.md#edit-build-look) does after a
-change to an app. `-KeepGoing` builds everything it can after an error, so that one run shows
-every error: for a change that touches many files. A step that fails ends the script with that
-step's exit code.
+```powershell
+.\tools\build.ps1 -Architecture x64 -Configuration Debug -Test
+.\build\cmake\windows-x64\harness\Debug\loopui.exe gallery
+```
 
-Release builds of `HARNESS` apps leave the [harness](harness.md#release-builds) out, so they
-ship without it. `-ReleaseHarness` (`--release-harness`) puts it in, so agents can drive a
-Release build. Each run sets the choice for the build tree, so a run without the switch takes
-the harness back out.
+`AMD64` and `x64` select the same `windows-x64` preset. Use `-Architecture ARM64` for
+Windows on Arm and `-Configuration Release` for an optimised build.
 
-In Debug builds, `-HotReload` (`--hot-reload`) sets `LOOPUI_HOT_RELOAD=ON`, building `LoopUI` as
-a shared library and splitting `HARNESS` apps into a thin host executable and a reloadable
-`<App>_module` library for sub-second [`loopui start`](harness.md#hot-reload) reloads. `loopui.json`
-SDK apps enable Debug hot reload by default (`loopui build --no-hot-reload` opts out); Release
-builds always stay static with full LTO.
-
-The Windows wrapper builds with CMake, Ninja Multi-Config, `clang-cl`, `lld-link`, `llvm-lib`
-and `llvm-rc`. It discovers the installed tools, Windows SDK and target-specific Microsoft
-STL/UCRT libraries without invoking MSBuild, `cl.exe`, `link.exe`, `lib.exe`, `rc.exe`,
-`vcvarsall` or `VsDevCmd`. The Microsoft ABI and runtime are retained deliberately; only the
-compiler and build driver are replaced.
+The wrapper uses CMake, Ninja Multi-Config and LLVM without MSBuild or a developer shell.
+It discovers the Windows SDK and target-specific Microsoft STL/UCRT libraries, retaining
+the Microsoft ABI and runtime.
 
 Every configuration emits full PDB debug symbols (for example `Controls.pdb` and `loopui.pdb`). Release keeps those symbols while using
 aggressive optimization, dead-code/data folding and LLVM full LTO.
@@ -45,27 +34,51 @@ aggressive optimization, dead-code/data folding and LLVM full LTO.
 
 The toolchain finds LLVM under `C:\Program Files\LLVM`, on `PATH`, or via `LOOPUI_LLVM_ROOT`;
 no developer shell is needed. Visual Studio can open the repository as a CMake project and use
-the checked-in presets. With the environment already configured, the wrapper is equivalent to:
+the checked-in presets. To build Debug without tests in a configured environment:
 
 ```powershell
 cmake --preset windows-x64
 cmake --build --preset windows-x64-debug
 ```
 
-**macOS** is Apple Silicon only, uses AppleClang and Ninja Multi-Config, and targets macOS 14.0.
-Every configuration emits `Controls.app.dSYM`; Release adds full LTO.
+## macOS
+
+Use Apple Silicon, macOS 14+, Xcode (AppleClang and Metal), CMake 3.25+ and Ninja.
 
 ```sh
-./tools/build.sh Debug
-# Equivalent:
+./tools/build.sh Debug --test
+./build/cmake/macos-arm64/harness/Debug/loopui gallery
+```
+
+Every configuration emits `Controls.app.dSYM`; Release adds full LTO.
+
+To build Debug without running tests using the equivalent CMake presets:
+
+```sh
 cmake --preset macos-arm64
-cmake --build --preset macos-arm64-release
+cmake --build --preset macos-arm64-debug
 ```
 
 Seven checked-in Metal shader sources compile offline with `xcrun metal` into one
 `LoopUI.metallib`, which every app bundle embeds. `./tools/ci/verify-build.sh Debug|Release`
 inspects the archive, executable architecture, deployment target, frameworks, bundle metadata,
 resources, metallib and Ninja commands without launching the app.
+
+## Build options
+
+The wrappers configure once. CMake regenerates the build tree when its inputs change.
+Use `-ConfigureOnly` (`--configure-only`) to reconfigure explicitly. On Windows,
+`-Target Controls` builds just that target and its dependencies; `-KeepGoing` reports
+independent failures in one run. A failed step sets the script's exit code.
+See [Contributing](contributing.md#tests) for the test suites.
+
+| `HARNESS` app | Default | Override |
+|---|---|---|
+| Debug | SDK apps use hot reload; framework checkouts use a static build. | Enable `LOOPUI_HOT_RELOAD` with `-HotReload` or `./tools/build.sh Debug --hot-reload`. For a static SDK build use `loopui build --no-hot-reload`. |
+| Release | Static with full LTO, no harness. | `-ReleaseHarness` or `--release-harness` includes the harness for that build tree until the next wrapper run without it. |
+
+See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
+[reload and restart behaviour](harness.md#hot-reload) and [release builds](harness.md#release-builds).
 
 ## Releases
 
@@ -87,7 +100,7 @@ it. Once both platform builds succeed, it publishes a GitHub Release with:
 
 - `LoopUI-<ver>-src.tar.gz` — the full source SDK archive
 - `loopui-cli-windows-x64.zip`, `loopui-cli-windows-arm64.zip`, `loopui-cli-macos-arm64.zip` — standalone `loopui` CLI binaries
-- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-release.zip` — Release libraries, `loopui` CLI binaries (with `loopui gallery` and `loopui view`), and debug symbols
+- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-debug.zip` — Release libraries, `loopui` CLI binaries (with `loopui gallery` and `loopui view`), and debug symbols
 - `SHA256SUMS.txt` covering every release archive
 
 A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease. Apps pin the SDK version and

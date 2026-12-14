@@ -141,8 +141,4 @@ void App::Configure(Host::Config& config)
 
 ## New-component checklist
 
-- [ ] Paints only through `Chrome` and `ColorToken` roles; no literal colours.
-- [ ] Sizes from `ComponentSize`; single-line controls match `ComputeControlHeight(size)`.
-- [ ] Animations use `UI::Motion` tokens and work under `--reduced-motion`.
-- [ ] Keyboard operable; focus ring appears on keyboard focus only.
-- [ ] Shown in `loopui gallery` / `tests/controls` in all states, verified in Dark and Light.
+Use the [component review checklist](composition.md#review-checklist) for both visual and API checks.

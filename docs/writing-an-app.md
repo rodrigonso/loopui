@@ -1,6 +1,7 @@
 # Writing an app
 
-The framework is a static library; the app is a small executable or macOS bundle that links it.
+In a static build the app links LoopUI into an executable or macOS bundle.
+[Debug hot reload](#hot-reload) splits the app into a host and a module.
 
 ```
 LoopUI static library (loopui/**)     Your executable / bundle
@@ -210,9 +211,8 @@ configure with `-DLOOPUI_WARNINGS_AS_ERRORS=OFF`.
 
 ## Hot reload
 
-Debug builds of `HARNESS` apps support in-process hot reload (`LOOPUI_HOT_RELOAD=ON`, enabled by
-default in `loopui.json` SDK apps and opt-in in a framework checkout via `-HotReload` /
-`--hot-reload`). Release builds are unaffected and stay static with full LTO.
+With [hot reload enabled](building.md#build-options), Debug builds of `HARNESS` apps
+link LoopUI as a shared library.
 
 **Lifecycle on reload.** When `loopui start` hot-reloads an app (or `loopui reload` / a `.test`
 script runs `reload`), the host drains all LoopUI-managed `Tasks` workers and in-flight `Http`
@@ -231,8 +231,6 @@ process stays alive across reloads:
   fails immediately with a diagnostic message if any remain.
 - `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
   `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).
-- Pass `loopui start --restart` whenever you need a full process restart (for example after editing
-  `.rc` resources or Windows manifests).
 
 **CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp HARNESS ...)` builds a
 thin host executable `MyApp` plus a reloadable shared library `MyApp_module`. Standard CMake calls

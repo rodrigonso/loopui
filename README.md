@@ -75,19 +75,8 @@ loopui start
 `loopui new` creates a minimal app repository with `loopui.json` pinning the SDK version and
 SHA-256, `src/app.cpp`, `tests/app.test`, CI and an `AGENTS.md`, then builds it and runs its tests.
 
-To build the framework and run the Gallery from source:
-
-```powershell
-git clone https://github.com/rodrigonso/loopui.git
-cd loopui
-.\tools\build.ps1 -Architecture x64 -Configuration Debug -Test
-.\build\cmake\windows-x64\harness\Debug\loopui.exe gallery
-```
-
-```sh
-./tools/build.sh Debug --test
-./build/cmake/macos-arm64/harness/Debug/loopui gallery
-```
+Working from a checkout instead? See [Building LoopUI](docs/building.md) for source builds,
+tests and the component gallery.
 
 ## A minimal app
 
@@ -154,20 +143,15 @@ an agent follows.
 
 ## Documentation
 
-| Guide | Covers |
+| Task | Guides |
 |---|---|
-| [Building](docs/building.md) | Toolchains, requirements, presets, build verification, releases |
-| [Writing an app](docs/writing-an-app.md) | The `App::` contract, hosts and the runtime context, CMake, project layout |
-| [Language and memory](docs/language-and-memory.md) | Strings, arenas, naming |
-| [Services](docs/services.md) | HTTP, background tasks, JSON, files, settings, logging, strings and arrays |
-| [Coming from CSS](docs/css.md) | Flexbox and style options mapped from CSS, and where LoopUI differs |
-| [Building UI](docs/ui.md) | Components, element identity and state, the box model, scrollbars, images |
-| [Composition contract](docs/composition.md) | Core component API conventions, content boundaries and review checklist |
-| [Input](docs/input.md) | Wheel routing, keyboard focus, actions and hotkeys, dropping from other apps |
-| [API Reference](loopui/) | Public headers, or run `loopui docs <query> --raw` to extract any section on demand |
-| [Styling](docs/styling.md) | Design rules, colour/accent tokens, metrics, chrome, typography, themes, motion, frosted layers |
-| [Harness](docs/harness.md) | The `loopui` CLI: commands, targets, output, SDK management and how it drives an app |
-| [Architecture](docs/architecture.md) | Repository layout, layering, crash reports, threading, text rendering |
+| Build an app | [App lifecycle, hosts and CMake](docs/writing-an-app.md) · [CLI, SDK and tests](docs/harness.md) |
+| Build a UI | [Components and layout](docs/ui.md) · [CSS mapping](docs/css.md) · [Styling and themes](docs/styling.md) · [Input](docs/input.md) |
+| Manage data and work | [Strings, containers and memory](docs/language-and-memory.md) · [HTTP, tasks, files and settings](docs/services.md) |
+| Work on LoopUI | [Build and release](docs/building.md) · [Architecture](docs/architecture.md) · [Component contract](docs/composition.md) · [Contributing](docs/contributing.md) |
+
+Run `loopui docs` to list SDK guides, `loopui docs ui --raw` to read one, or
+`loopui docs api TextInput --raw` to search the [public API](loopui/).
 
 ## Contributing
 

@@ -111,4 +111,8 @@ boundaries change.
 - [ ] Exercise keyboard, focus, disabled and component-specific behaviour through the
       [harness](harness.md). Check capture, stable IDs and relevant layout or work budgets.
 - [ ] Cover invalid scope use in debug tests. Check for added allocations and layout passes.
+- [ ] Follow [styling](styling.md): use `Chrome` and `ColorToken` roles, `ComponentSize`
+      and `ComputeControlHeight(size)` for single-line controls, and `UI::Motion` tokens.
+- [ ] Show all states in the gallery and `tests/controls`. Verify both themes, reduced motion,
+      keyboard operation and keyboard-only focus rings.
 - [ ] Update examples and SDK documentation for each supported form.
