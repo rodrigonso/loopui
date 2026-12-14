@@ -84,6 +84,7 @@ if(LOOPUI_BUILD_CLI)
         cli/view.cpp
         cli/view/activity.cpp
         cli/view/canvas.cpp
+        cli/view/preview.cpp
         cli/view/log.cpp)
     target_link_libraries(LoopUICli PRIVATE LoopUI::Automation LoopUIGallery)
     target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")

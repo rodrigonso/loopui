@@ -173,9 +173,12 @@ across all scopes (auto-attaching when only one is active, or letting you pick a
 from the title bar dropdown or picker list; pass `--session NAME` to pre-attach to a specific session
 in the current scope). It shows the actual rendered frames from the offscreen app alongside an
 activity sidebar (with collapsible runs, filters, and expandable JSON payloads) and a footer bar
-with live frame metadata and a fit / 1:1 toggle. When no viewer is attached, frame publishing does
-zero readback work and never perturbs `perf` counts. The viewer stays open across `stop`, `reload`,
-and `start` until you close it.
+with live frame metadata. **1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
+pixel. **Fit** (Ctrl+0 or Cmd+0) adjusts zoom to the available space. Fractional zooms use
+linear filtering. Zooming never changes the app's scale or `screenshot` output.
+
+When no viewer is attached, frame publishing does zero readback work and never perturbs `perf`
+counts. The viewer stays open across `stop`, `reload`, and `start` until you close it.
 
 ## Edit, build, look
 
