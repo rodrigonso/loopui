@@ -200,21 +200,10 @@ pass a path to an executable directly (which skips building and checks staleness
 
 ### Hot reload
 
-When configured with `LOOPUI_HOT_RELOAD=ON` (the default for Debug builds in `loopui.json` SDK
-apps, or opted into in a framework checkout with `tools/build.ps1 -HotReload` /
-`tools/build.sh Debug --hot-reload`), LoopUI builds as a shared library and splits each `HARNESS`
-app into a thin host executable (`<App>`) and a reloadable shared library (`<App>_module`).
-Release builds always stay static with full LTO; pass `loopui build --no-hot-reload` if you want
-a static Debug build instead.
-
-When the same app is already running in the session and only app sources changed, `loopui start`
-invokes `ninja` directly on `<App>_module`, copies the newly built library, and asks the running
-host to swap it in place:
-
-1. The host calls `App::Shutdown()` and destroys the offscreen app instance.
-2. It unloads the old module library and loads the new one.
-3. It calls `App::Configure(...)` and `App::Initialize(...)` with the same data directory and
-   environment, keeping the same PID and window/graphics device alive.
+With [Debug hot reload enabled](building.md#build-options), `loopui start` reuses the
+running app when only app sources changed. It invokes Ninja on `<App>_module`, copies
+the new library and asks the host to swap it in place. The PID, window, graphics device,
+data directory and environment stay the same.
 
 A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildMs"`. `loopui start`
 automatically falls back to a full stop, rebuild and restart when:
@@ -627,7 +616,7 @@ the one element that would take the drag.
 
 ## How it drives the app
 
-Under the CLI, the app runs in an [offscreen host](writing-an-app.md#hosts-and-the-runtime-context), and an
+Under the CLI, the app runs in an [offscreen host](writing-an-app.md#hosts-and-the-context), and an
 **automation engine** inside the app process drives it (`harness/automation/`). The engine plays
 the part of the operating system and of a person: it finds elements in the frame's UI snapshot,
 aims the pointer at them, posts the events a native backend would into the host's queue, and steps

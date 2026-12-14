@@ -28,11 +28,10 @@ Harness::Automation::Destroy(engine);
 Host::Offscreen::Destroy(host);
 ```
 
-`RandomInput` prints the seed it used; `LoopUIUiTests --seed N` replays a run.
-
 ## Conventions
 
 - **Types, strings, arenas & naming:** [Language and memory](language-and-memory.md)
 - **Layering & failure (`S_FAIL_IF`):** [Architecture](architecture.md)
-- **Visual design & component checklist:** [Styling](styling.md)
+- **Core component APIs:** [Composition contract and review checklist](composition.md)
+- **Visual design and tokens:** [Styling](styling.md)
 - **Changelog:** Put user-facing changes under `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md).

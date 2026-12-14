@@ -1,11 +1,8 @@
 # Services
 
-The services an app uses besides the UI: HTTP, background tasks, JSON, files, settings and
-logging, plus the core containers they hand back. The runtime starts and stops every one of
-them, so an app never calls an `Initialize` or `Shutdown` here. For exact `#include` paths,
-struct definitions, and function signatures, run `loopui docs api <Name> --raw` (generated on
-demand from `loopui/` headers: `HTTP`, `Tasks`, `JSON`, `FileSystem`, `Settings`, `Logger`,
-`SString`, `SArray`).
+The runtime starts and stops these services. For signatures, run `loopui docs api <Name> --raw`
+against a packaged SDK or a [locally generated reference](architecture.md#architecture-graph-loopui_arch).
+See [Language and memory](language-and-memory.md) for strings, arrays and arena lifetimes.
 
 ## Threads, in one paragraph
 
@@ -15,7 +12,7 @@ Work that runs off the UI thread comes back to it as a call in a later frame. `T
 that thread before `App::Begin` of a later frame, so a completion may touch app state and UI
 state freely. The work function, and HTTP's parse callback, run on a pool thread and must not.
 Destroying a context drops its outstanding completions without running them. See
-[Hosts and the runtime context](writing-an-app.md#hosts-and-the-runtime-context) for the event
+[Hosts and the runtime context](writing-an-app.md#hosts-and-the-context) for the event
 queue itself and `EventQueue::Call`, which hands any other thread's work back the same way.
 
 ## HTTP
@@ -313,8 +310,3 @@ The `S("...")` forms take the `SStr_Format` conversions and check each argument 
 `%lld`, `%llu` or `%zu` a 64-bit value. A mismatch fails in a debug build and is marked in the
 line in a release build. An `SString` doesn't compile; pass `SString_Cstr(s)`. The `const char*`
 forms (`Log::Info("...")`) are plain unchecked `printf`.
-
-## Strings and arrays
-
-See [Language and memory](language-and-memory.md) for `SChar`, `S("...")`, `SString`, `SArray<T>`,
-`SStr_*` formatting/UTF-8 helpers, and arena rules.

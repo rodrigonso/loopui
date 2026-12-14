@@ -5,17 +5,10 @@ frames, and how they are sized and laid out.
 
 ## Components
 
-Every namespaced UI component emits itself through one of two entry points, and the names are
-fixed so a caller can guess them:
-
-- **`Build`** — the one-shot: the whole component in a single call. Provided where a component
-  can present a complete default composition on its own (`UI::TextInput::Build`,
-  `UI::Modal::Build`).
-- **`Begin` / `End`** — the scoped pair, for callers composing their own content into
-  the component. Provided by every namespaced component, without exception.
-
-A component may offer both, and both share one `Options` and one `Result` — a component never
-grows a parallel set of types for its one-shot.
+Use `Build` for a namespaced component's default presentation, or `Begin` / `End` to
+supply children where supported. Some components offer only one form. Flat APIs such as
+`UI::BeginContainer` and `UI::BeginButton` name the component in the function itself.
+See the [composition contract](composition.md) for the target conventions as controls migrate.
 
 ```cpp
 // One-shot: the common case.
@@ -38,15 +31,12 @@ UI::ListView::Begin(S("notes"), list,
 UI::ListView::End(list);
 ```
 
-Components qualify nested calls with their namespace (`UI::ListView::Begin`/`UI::ListView::End`).
-Nested sub-scopes keep their own descriptive names —
-`BeginRow`/`EndRow`, `BeginHeader`/`EndHeader`, `BeginItem`/`EndItem` — because they open a region
-*inside* the component rather than the component itself. Flat, stateless scopes stay flat
-(`UI::BeginContainer`, `UI::BeginButton`, `UI::BeginGrid`), since there is no namespace to supply
-the subject.
+Nested scopes name the region they open, such as `BeginRow` / `EndRow` above.
+Check the component header for conditional scopes during migration. For example,
+`Modal::End` is required even when `Modal::Begin` returns false, whereas `Toast::EndItem`
+is only called for an item returned by `Toast::BeginItem`.
 
-Every namespaced component declares the same four things, even when one carries nothing of its
-own — uniformity is the point, so a caller never has to check:
+Namespaced components use these types and functions as needed:
 
 - **`Options`**, deriving `OptionsBase<Options, OptionCap::...>` with the builder groups it honours. Never raw
   `ElementOptions` in a component's own signature. See [Options](#options-do-something).
