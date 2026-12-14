@@ -7858,6 +7858,71 @@ namespace
         }
     };
 
+    struct IconCatalogApp
+    {
+        static inline UI::ComboBox::State* Combo = nullptr;
+        static inline Icons::CatalogResolveFn Override = nullptr;
+
+        static Icons::Symbol Narrow(u32 value)
+        {
+            return value == (u32)Icons::Id::ChevronDown ? Icons::GlyphSymbol(S("system-ui"), 'i') : Icons::Symbol{};
+        }
+
+        static Icons::Symbol Wide(u32 value)
+        {
+            return value == (u32)Icons::Id::ChevronDown ? Icons::GlyphSymbol(S("system-ui"), 'W') : Icons::Symbol{};
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Combo = UI::ComboBox::MakeState();
+            Icons::RegisterCatalog(Icons::FirstAppCatalog, S("system-ui"));
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Start));
+            UI::ComboBox::BuildTrigger(S("picker"), Combo, {}, UI::ComboBox::TriggerOptions{}.Width(UI::SizePixels(160)));
+            UI::ComboBox::Begin(S("popup"), Combo);
+            UI::ComboBox::End(Combo);
+            if (Override) Icons::RegisterCatalog(Icons::SemanticCatalog, Override);
+            else Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr);
+            UI::Icon(S("fallback"), Icons::Id::Save);
+            UI::Icon(S("custom"), Icons::InCatalog(Icons::FirstAppCatalog, 'W'));
+            UI::EndContainer();
+        }
+
+        static void Shutdown() { UI::ComboBox::ReleaseState(Combo); }
+    };
+
+    void SemanticIconCatalog()
+    {
+        using App = IconCatalogApp;
+        Session* app = OpenFor<App>();
+        auto width = [&](const SChar* id) { return QueryBorderDim(app->Engine, id, S("width")); };
+        DO(app->Engine, "wait");
+        const u64 native = width(S("__icon --in picker"));
+        const u64 save = width(S("fallback"));
+        const u64 wide = width(S("custom"));
+        CHECK(native && save && wide);
+        DO(app->Engine, "perf --reset");
+        App::Override = App::Narrow;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(width(S("__icon --in picker")) == native);
+        DO(app->Engine, "perf requested.layout == 1");
+        DO(app->Engine, "wait");
+        CHECK(width(S("__icon --in picker")) < wide);
+        CHECK(width(S("fallback")) == save && width(S("custom")) == wide);
+        DO(app->Engine, "assert --in picker --id __icon .icon == ChevronDown");
+        App::Override = App::Wide;
+        DO(app->Engine, "wait --frames 2");
+        CHECK(width(S("__icon --in picker")) == wide);
+        App::Override = nullptr;
+        DO(app->Engine, "wait --frames 2");
+        CHECK(width(S("__icon --in picker")) == native);
+        Close(app);
+    }
+
     struct IconScaleApp
     {
         static void Build()
@@ -13175,6 +13240,7 @@ namespace
         { "ClosedMenuBuildsNothing", ClosedMenuBuildsNothing },
         { "AppBarSpacerAndPerfScope", AppBarSpacerAndPerfScope },
         { "AgentTrialFixes", AgentTrialFixes },
+        { "SemanticIconCatalog", SemanticIconCatalog },
         { "IconSizeIgnoresDisplayScale", IconSizeIgnoresDisplayScale },
         { "TaskCompletionWhileAnimating", TaskCompletionWhileAnimating },
         { "BackgroundWorkPerContext", BackgroundWorkPerContext },

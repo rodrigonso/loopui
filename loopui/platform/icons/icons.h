@@ -17,6 +17,7 @@ namespace Icons
     const SChar* GetName(Id icon);
 
     using CatalogId = u32;
+    inline constexpr CatalogId SemanticCatalog = 1;
     inline constexpr CatalogId FirstAppCatalog = 2;
     inline constexpr u32 MaxAppCatalogs = 8;
 
@@ -26,7 +27,7 @@ namespace Icons
         Image::Handle Bitmap = {};
 
         constexpr Icon() = default;
-        constexpr Icon(Id icon) : Encoded(icon == Id::None ? 0 : (1ull << 32) | (u32)icon) {}
+        constexpr Icon(Id icon) : Encoded(icon == Id::None ? 0 : ((u64)SemanticCatalog << 32) | (u32)icon) {}
         constexpr explicit operator bool() const { return Encoded != 0 || Image::IsValid(Bitmap); }
         constexpr bool operator==(const Icon&) const = default;
     };
@@ -75,4 +76,5 @@ namespace Icons
     using CatalogResolveFn = Symbol (*)(u32 value);
     void RegisterCatalog(CatalogId catalog, const SChar* fontFamily);
     void RegisterCatalog(CatalogId catalog, CatalogResolveFn resolve);
+    void RegisterCatalog(CatalogId catalog, decltype(nullptr));
 }

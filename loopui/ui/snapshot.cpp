@@ -422,10 +422,10 @@ namespace UI
         if (!icon) return Json::MakeNull();
         if (Image::IsValid(icon.Bitmap)) return Json::MakeString(arena, S("image"));
         const u32 value = Icons::GetValue(icon);
-        if (Icons::GetCatalog(icon) == Icons::Catalog::Semantic)
+        if (Icons::GetCatalog(icon) == Icons::SemanticCatalog)
             if (const SChar* name = Icons::GetName((Icons::Id)value)) return Json::MakeString(arena, name);
         SChar text[32];
-        SStr_Format(text, S("catalog:%u:0x%x"), (u32)Icons::GetCatalog(icon), value);
+        SStr_Format(text, S("catalog:%u:0x%x"), Icons::GetCatalog(icon), value);
         return Json::MakeString(arena, text);
     }
 

@@ -23,6 +23,7 @@ namespace UI
             Renderer::InlineMetrics Metrics = {};
             u32 MetricsGeneration = 0;
             u32 FontGeneration = 0;
+            u32 CatalogGeneration = 0;
             bool MetricsResolved = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

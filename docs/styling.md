@@ -98,6 +98,30 @@ For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --r
 - Inline text and icons share `Renderer::InlineMetrics` derived from the default UI face's strut,
   keeping mixed text/icon rows aligned without vertical jitter.
 
+## Semantic icon overrides
+
+To change built-in icons across the app, including control chrome, register a resolver in
+`App::Initialize` after loading your font. Return an empty symbol for the platform default.
+
+```cpp
+Icons::RegisterCatalog(Icons::SemanticCatalog, [](u32 value) -> Icons::Symbol {
+    switch ((Icons::Id)value)
+    {
+    case Icons::Id::ChevronDown: return Icons::GlyphSymbol(S("MyIcons"), 0xE001);
+    case Icons::Id::Close: return Icons::GlyphSymbol(S("MyIcons"), 0xE002);
+    default: return {};
+    }
+});
+```
+
+Semantic IDs are not codepoints, so this catalog accepts a resolver, not a font family.
+`Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr)` restores platform icons.
+App catalogs starting at `Icons::FirstAppCatalog` and image icons are independent.
+
+To switch packs, register a different resolver. Changes during `Build` or `End` request
+another frame and take effect then, so measurement and drawing agree. Re-registering the
+same pointer is a no-op. Keep mappings stable and font family strings alive while in use.
+
 ## Themes
 
 `UI::Settings` owns and persists theme, accent, motion, typography and frost choices (`SetThemeMode`,

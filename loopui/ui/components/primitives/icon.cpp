@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/platform/icons/icons_internal.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
 
@@ -18,11 +19,14 @@ namespace UI
             auto* d = &AsElement(node)->DataAs<IconResult>();
             const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
             const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
-            if (!d->MetricsResolved || d->MetricsGeneration != metricsGeneration || d->FontGeneration != fontGeneration)
+            const u32 catalogGeneration = Icons::Internal::CatalogGeneration(d->Icon);
+            if (!d->MetricsResolved || d->CatalogGeneration != catalogGeneration
+                || d->MetricsGeneration != metricsGeneration || d->FontGeneration != fontGeneration)
             {
                 d->Metrics = Renderer::MeasureIcon(d->Icon, d->FontSize);
                 d->MetricsGeneration = metricsGeneration;
                 d->FontGeneration = fontGeneration;
+                d->CatalogGeneration = catalogGeneration;
                 d->MetricsResolved = true;
             }
             return InlineLayoutSize(node, d->Metrics, constraints);
