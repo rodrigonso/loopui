@@ -387,6 +387,10 @@ update the CLI (`install.ps1` / `install.sh`). It fails with
 `io_failed` if `loopui.json` cannot be written. `loopui version` reports the CLI version,
 `LOOPUI_HOME`, and the active app's SDK.
 
+On Windows, `sdk install` and `sdk upgrade` retry the final rename for about 2.3 seconds on
+access-denied or sharing violations. If the rename fails, `error.osError` contains the Win32
+error code or macOS `errno`.
+
 ## Targets and conditions
 
 Targets use **existing element IDs**, the ones the code already passes to UI calls, not

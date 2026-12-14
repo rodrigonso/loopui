@@ -681,10 +681,11 @@ namespace Harness::Platform
         return true;
     }
 
-    bool RenameDirectory(const SChar* from, const SChar* to)
+    u32 RenameDirectory(const SChar* from, const SChar* to)
     {
         char src[PATH_MAX], dst[PATH_MAX];
-        return Utf8(from, src, sizeof(src)) && Utf8(to, dst, sizeof(dst)) && !rename(src, dst);
+        if (!Utf8(from, src, sizeof(src)) || !Utf8(to, dst, sizeof(dst))) return ENAMETOOLONG;
+        return rename(src, dst) ? (u32)errno : 0;
     }
 
     bool CopyFileTo(const SChar* source, const SChar* destination)

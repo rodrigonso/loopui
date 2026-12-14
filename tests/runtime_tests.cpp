@@ -702,6 +702,29 @@ namespace
     }
 
 #if S_PLATFORM_WINDOWS
+    void RenameExtractedDirectory()
+    {
+        Reset();
+        const SChar* staging = PathOf(S("staging"));
+        const SChar* dest = PathOf(S("sdk"));
+        Expect(FileSystem::MakeDirectory(staging), "create staging directory");
+        auto file = FileSystem::CreateForWrite(PathOf(S("staging\\build.ps1")));
+        Expect(file.IsValid(), "hold a staged file open");
+        if (!file.IsValid()) return;
+
+        std::thread release([&file]()
+        {
+            Harness::Platform::Pause(100);
+            FileSystem::Close(&file);
+        });
+        const u32 error = Harness::Platform::RenameDirectory(staging, dest);
+        release.join();
+        Expect(!error && FileSystem::Exists(PathOf(S("sdk\\build.ps1"))), "rename succeeds after the file is released");
+
+        Expect(FileSystem::MakeDirectory(staging), "create another staging directory");
+        Expect(Harness::Platform::RenameDirectory(staging, dest) == ERROR_ALREADY_EXISTS, "rename reports a destination conflict");
+    }
+
     void PointerTracking()
     {
         SArena* arena = SArena_Create({ .Name = "pointer tracking" });
@@ -964,6 +987,7 @@ void RunRuntimeTests()
     DropBitmaps();
     DropPayloads();
 #if S_PLATFORM_WINDOWS
+    RenameExtractedDirectory();
     PointerTracking();
     KeypadKeys();
     DropDataObjects();

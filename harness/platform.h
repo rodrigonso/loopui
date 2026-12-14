@@ -58,7 +58,7 @@ namespace Harness::Platform
     bool ListSubdirectories(const SChar* directory, SArena* arena, const SChar*** names, u32* count);
     bool MarkExecutable(const SChar* path);
     bool CopyFileTo(const SChar* source, const SChar* destination);
-    bool RenameDirectory(const SChar* from, const SChar* to);
+    u32 RenameDirectory(const SChar* from, const SChar* to);
     bool RemoveEmptyDirectory(const SChar* directory);
     bool RemoveTree(const SChar* directory);
     bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity);

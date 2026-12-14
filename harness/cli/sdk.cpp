@@ -632,10 +632,11 @@ namespace Harness::Cli
 
         WriteSha256Marker(staging, actual);
         if (FileSystem::Exists(dest)) Platform::RemoveTree(dest);
-        if (!Platform::RenameDirectory(staging, dest))
+        if (const u32 osError = Platform::RenameDirectory(staging, dest))
         {
             Platform::RemoveTree(staging);
             Detail(S("path"), Text(dest));
+            Detail(S("osError"), Json::MakeNumber(osError));
             Detail(S("message"), Text(S("Could not move the extracted SDK into place.")));
             return FailTransport(S("sdk_install_failed"));
         }
