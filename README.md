@@ -162,6 +162,7 @@ an agent follows.
 | [Services](docs/services.md) | HTTP, background tasks, JSON, files, settings, logging, strings and arrays |
 | [Coming from CSS](docs/css.md) | Flexbox and style options mapped from CSS, and where LoopUI differs |
 | [Building UI](docs/ui.md) | Components, element identity and state, the box model, scrollbars, images |
+| [Composition contract](docs/composition.md) | Core component API conventions, content boundaries and review checklist |
 | [Input](docs/input.md) | Wheel routing, keyboard focus, actions and hotkeys, dropping from other apps |
 | [API Reference](loopui/) | Public headers, or run `loopui docs <query> --raw` to extract any section on demand |
 | [Styling](docs/styling.md) | Design rules, colour/accent tokens, metrics, chrome, typography, themes, motion, frosted layers |

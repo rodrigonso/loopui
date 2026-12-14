@@ -5,6 +5,8 @@ changes yourself: build and start the app, drive it, assert the result, and stop
 the user to click through the app, and don't claim a UI change works until you have driven it.
 
 - Full CLI, target, assertion, timing and error reference: [docs/harness.md](docs/harness.md)
+- For core component changes, follow the [composition contract](docs/composition.md) and
+  complete its [review checklist](docs/composition.md#review-checklist).
 - CSS-to-LoopUI layout mapping: [docs/css.md](docs/css.md)
 - API reference (`loopui docs <query> --raw`), styling, services, input, architecture:
   [docs/styling.md](docs/styling.md), [docs/services.md](docs/services.md),
