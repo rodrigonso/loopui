@@ -7,28 +7,34 @@ namespace Icons
     {
         constexpr u32 c_catalogCount = FirstAppCatalog + MaxAppCatalogs;
 
-        struct CatalogEntry
+        struct Binding
         {
             const SChar* Family = nullptr;
             CatalogResolveFn Resolve = nullptr;
-            CatalogResolveFn Fallback = nullptr;
-            u32 Generation = 0;
+            bool operator==(const Binding&) const = default;
         };
 
-        struct Registry
+        struct CatalogEntry
         {
-            CatalogEntry Entries[c_catalogCount] = {};
+            Binding Current = {};
+            Binding Pending = {};
+            u32 Generation = 0;
 
-            Registry() { Entries[SemanticCatalog].Fallback = Internal::ResolveSemantic; }
+            bool Apply()
+            {
+                if (Current == Pending) return false;
+                Current = Pending;
+                ++Generation;
+                return true;
+            }
         };
     }
 
     struct Internal::State
     {
-        Registry Active = {};
-        Registry Pending = {};
+        CatalogEntry Catalogs[c_catalogCount] = {};
         bool InFrame = false;
-        bool Changed = false;
+        bool HasPending = false;
     };
 
     namespace
@@ -36,7 +42,7 @@ namespace Icons
         Internal::State g_fallbackState = {};
         Internal::State* g_state = &g_fallbackState;
 
-        void SetCatalog(CatalogId catalog, const SChar* family, CatalogResolveFn resolve)
+        void SetCatalog(CatalogId catalog, Binding binding)
         {
             if (!catalog || catalog >= c_catalogCount)
             {
@@ -44,14 +50,11 @@ namespace Icons
                 return;
             }
 
-            auto& state = *g_state;
-            auto& entry = state.Pending.Entries[catalog];
-            if (entry.Family == family && entry.Resolve == resolve) return;
-            entry.Family = family;
-            entry.Resolve = resolve;
-            ++entry.Generation;
-            if (state.InFrame) state.Changed = true;
-            else state.Active.Entries[catalog] = entry;
+            auto& entry = g_state->Catalogs[catalog];
+            if (entry.Pending == binding) return;
+            entry.Pending = binding;
+            if (g_state->InFrame) g_state->HasPending = true;
+            else entry.Apply();
         }
     }
 
@@ -64,16 +67,17 @@ namespace Icons
     bool Internal::EndFrame()
     {
         g_state->InFrame = false;
-        if (!g_state->Changed) return false;
-        g_state->Active = g_state->Pending;
-        g_state->Changed = false;
-        return true;
+        if (!g_state->HasPending) return false;
+        g_state->HasPending = false;
+        bool changed = false;
+        for (auto& entry : g_state->Catalogs) changed |= entry.Apply();
+        return changed;
     }
 
     u32 Internal::CatalogGeneration(Icon icon)
     {
         const CatalogId catalog = GetCatalog(icon);
-        return catalog < c_catalogCount ? g_state->Active.Entries[catalog].Generation : 0;
+        return catalog < c_catalogCount ? g_state->Catalogs[catalog].Generation : 0;
     }
 
     void RegisterCatalog(CatalogId catalog, const SChar* fontFamily)
@@ -83,12 +87,12 @@ namespace Icons
             Log::Error(S("Icons: a font family requires an app catalog and a nonempty family name"));
             return;
         }
-        SetCatalog(catalog, fontFamily, nullptr);
+        SetCatalog(catalog, { .Family = fontFamily });
     }
 
-    void RegisterCatalog(CatalogId catalog, CatalogResolveFn resolve) { SetCatalog(catalog, nullptr, resolve); }
+    void RegisterCatalog(CatalogId catalog, CatalogResolveFn resolve) { SetCatalog(catalog, { .Resolve = resolve }); }
 
-    void RegisterCatalog(CatalogId catalog, decltype(nullptr)) { SetCatalog(catalog, nullptr, nullptr); }
+    void RegisterCatalog(CatalogId catalog, decltype(nullptr)) { SetCatalog(catalog, {}); }
 
     const SChar* GetName(Id icon)
     {
@@ -119,14 +123,14 @@ namespace Icons
             return {};
         }
 
-        const CatalogEntry& entry = g_state->Active.Entries[catalog];
-        if (entry.Resolve)
+        const Binding& binding = g_state->Catalogs[catalog].Current;
+        if (binding.Family) return GlyphSymbol(binding.Family, value);
+        if (binding.Resolve)
         {
-            const Symbol symbol = entry.Resolve(value);
-            if (symbol.Kind != SymbolKind::None || !entry.Fallback) return symbol;
+            const Symbol symbol = binding.Resolve(value);
+            if (symbol.Kind != SymbolKind::None || catalog != SemanticCatalog) return symbol;
         }
-        if (entry.Family) return GlyphSymbol(entry.Family, value);
-        if (entry.Fallback) return entry.Fallback(value);
+        if (catalog == SemanticCatalog) return Internal::ResolveSemantic(value);
 
         Log::Error(S("Icons: catalog %u was never registered"), catalog);
         return {};

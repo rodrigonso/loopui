@@ -7862,6 +7862,7 @@ namespace
     {
         static inline UI::ComboBox::State* Combo = nullptr;
         static inline Icons::CatalogResolveFn Override = nullptr;
+        static inline bool ResetFirst = false;
 
         static Icons::Symbol Narrow(u32 value)
         {
@@ -7885,8 +7886,8 @@ namespace
             UI::ComboBox::BuildTrigger(S("picker"), Combo, {}, UI::ComboBox::TriggerOptions{}.Width(UI::SizePixels(160)));
             UI::ComboBox::Begin(S("popup"), Combo);
             UI::ComboBox::End(Combo);
-            if (Override) Icons::RegisterCatalog(Icons::SemanticCatalog, Override);
-            else Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr);
+            if (ResetFirst) Icons::RegisterCatalog(Icons::SemanticCatalog, nullptr);
+            Icons::RegisterCatalog(Icons::SemanticCatalog, Override);
             UI::Icon(S("fallback"), Icons::Id::Save);
             UI::Icon(S("custom"), Icons::InCatalog(Icons::FirstAppCatalog, 'W'));
             UI::EndContainer();
@@ -7914,6 +7915,11 @@ namespace
         CHECK(width(S("__icon --in picker")) < wide);
         CHECK(width(S("fallback")) == save && width(S("custom")) == wide);
         DO(app->Engine, "assert --in picker --id __icon .icon == ChevronDown");
+        DO(app->Engine, "perf --reset");
+        App::ResetFirst = true;
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf requested.layout == 0");
+        App::ResetFirst = false;
         App::Override = App::Wide;
         DO(app->Engine, "wait --frames 2");
         CHECK(width(S("__icon --in picker")) == wide);
