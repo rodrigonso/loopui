@@ -224,19 +224,18 @@ namespace shaderc
                 else
                 {
                     s.expr = Expression();
-                    s.token = Current();
-                    if (Take("++") || Take("--"))
-                        s.kind = Statement::Increment;
-                    else if (Take("=") || Take("+=") || Take("-=") || Take("*=") || Take("/="))
+                    const auto& op = Current();
+                    const bool increment = Take("++") || Take("--");
+                    if (increment || Take("=") || Take("+=") || Take("-=") || Take("*=") || Take("/="))
                     {
+                        if (s.expr.kind != Expr::Name) Fail(s.expr.token, "expected mutable local variable");
                         s.kind = Statement::Assign;
-                        Expr assignment;
-                        assignment.kind = Expr::Binary;
-                        assignment.token = s.token;
-                        assignment.args.push_back(std::move(s.expr));
-                        assignment.args.push_back(Expression());
-                        s.expr = std::move(assignment);
+                        s.token = std::move(s.expr.token);
+                        s.op = op.text;
+                        s.expr = increment ? Expr{} : Expression();
                     }
+                    else if (s.expr.kind != Expr::Call)
+                        Fail(s.token, "expected a call or assignment");
                 }
                 Expect(";");
                 return s;

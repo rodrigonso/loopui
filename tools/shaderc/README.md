@@ -28,7 +28,13 @@ or an `error`. No framework headers are required.
 - Module constants, functions, typed parameters, local `let` and `var`, simple
   local assignment, arithmetic compound assignment, integer increment/decrement,
   `if`/`else`, `while`, `return`, arithmetic, comparisons, bitwise and logical operators.
-  Avoid side effects in expressions: FXC evaluates both operands of logical operators.
+  `&&` and `||` short-circuit, while `select` evaluates both values in source order,
+  including calls to helpers that write textures.
+- Unsuffixed integers can take their type from a surrounding `i32`, `u32` or `f32`
+  expression. For example, `x * 2` works with an `f32` parameter, but `x * 2i`
+  requires an explicit conversion. Untyped integer locals default to `i32`.
+  The compiler checks numeric literal ranges and statically known integer indices
+  into vectors and four-element arrays.
 - `abs`, `all`, `any`, `ceil`, `clamp`, `cos`, `dot`, `exp`, `length`, `max`,
   `min`, `mix`, `saturate`, `select`, `sin`, `smoothstep`.
 - Vertex, fragment and compute stages, `@location`, flat interpolation, position,
@@ -37,6 +43,9 @@ or an `error`. No framework headers are required.
 - Uniform structures, read-only storage arrays of structures, `texture_2d<f32>`,
   write-only `rgba16float` storage textures, samplers, `textureDimensions`,
   `textureSample`, `textureSampleLevel`, `textureLoad` and `textureStore`.
+  `textureSample` requires a fragment entry point; use `textureSampleLevel` for
+  explicit LOD in other stages. Vertex shaders cannot use `textureStore`.
+  These restrictions also apply through helper calls.
   Buffer layouts must agree between WGSL and the selected target. In particular,
   a Metal `float3` occupies four words, unlike WGSL's three. Use `vec4f` or
   scalar fields where layout would differ.

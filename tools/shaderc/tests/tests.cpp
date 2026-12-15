@@ -1,5 +1,7 @@
 #include "shaderc.h"
+#include <initializer_list>
 #include <iostream>
+#include <string_view>
 
 namespace
 {
@@ -14,17 +16,123 @@ namespace
         }
     }
 
-    void Reject(const std::string& input, const std::string& reason)
+    bool InOrder(std::string_view code, std::initializer_list<std::string_view> fragments)
+    {
+        for (auto fragment : fragments)
+        {
+            const auto pos = code.find(fragment);
+            if (pos == code.npos) return false;
+            code.remove_prefix(pos + fragment.size());
+        }
+        return true;
+    }
+
+    void Reject(const std::string& input, const std::string& reason, bool hlslOnly = false)
     {
         const shaderc::Source sources[] = {{"bad.wgsl", input}};
-        const auto r = shaderc::CompileHlsl(sources);
-        Check(r.code.empty() && r.error.starts_with("bad.wgsl:") && r.error.find(reason) != std::string::npos,
-              "expected " + reason + ", got: " + r.error);
+        for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+        {
+            if (hlslOnly && compile == shaderc::CompileMsl) continue;
+            const auto r = compile(sources, {});
+            Check(r.code.empty() && r.error.starts_with("bad.wgsl:") && r.error.find(reason) != std::string::npos,
+                  "expected " + reason + ", got: " + r.error);
+        }
+    }
+
+    void CheckValidation()
+    {
+        const std::string kernel = "@compute @workgroup_size(1) fn run() { ";
+        Reject(kernel + "let a = 4294967296u; }", "out of range for u32");
+        Reject(kernel + "let a = 0x100000000u; }", "out of range for u32");
+        Reject(kernel + "let a = 0xffffffffu + 1; }", "out of range for u32");
+        Reject(kernel + "let a = 9223372036854775807 * 2; }", "integer overflow");
+        Reject(kernel + "let a = (-9223372036854775807 - 1) * -1; }", "integer overflow");
+        Reject(kernel + "let a = 012; }", "leading zero");
+        Reject(kernel + "let a: u32 = -1; }", "out of range for u32");
+        Reject(kernel + "let a = 2147483648; }", "out of range for i32");
+        Reject(kernel + "let a = 1e39f; }", "out of range for f32");
+        Reject(kernel + "let a = 1.0 * 2i; }", "cannot combine f32 and i32");
+        Reject(kernel + "var a = 1.0; a += vec2f(2); }", "cannot combine f32 and vec2f");
+        Reject(kernel + "var a = 1.0; a++; }", "expected integer variable");
+        Reject(kernel + "let a = vec2f(1.0)[2]; }", "index 2 out of bounds");
+        Reject(kernel + "let a = vec4u(0)[-1]; }", "index -1 out of bounds");
+        Reject(kernel + "let a = vec2f(1.0)[min(2, 3)]; }", "index 2 out of bounds");
+        Reject(kernel + "let a = vec4u(0)[max(1u, 1u << 2)]; }", "index 4 out of bounds");
+        Reject("alias Planes = array<f32, 4>; const last = 3u; " + kernel + "var p: Planes; let a = p[last + 1]; }",
+               "index 4 out of bounds");
+        const std::string helper = R"(
+            @group(0) @binding(0) var tex: texture_2d<f32>;
+            @group(0) @binding(1) var filt: sampler;
+            fn read() -> vec4f { return textureSample(tex, filt, vec2f(0.0)); }
+            fn color() -> vec4f { return read(); }
+            @fragment fn a() -> @location(0) vec4f { return color(); }
+        )";
+        Reject(helper + "@vertex fn b() -> @builtin(position) vec4f { return color(); }", "textureSample requires a fragment");
+        Reject(helper + kernel + "let value = color(); }", "textureSample requires a fragment");
+        Reject("@group(0) @binding(0) var dst: texture_storage_2d<rgba16float, write>;"
+               "@vertex fn v() -> @builtin(position) vec4f { textureStore(dst, vec2u(0), vec4f(1)); return vec4f(1); }",
+               "textureStore is not allowed in vertex");
+    }
+
+    void CheckExpressions()
+    {
+        const shaderc::Source numbers[] = {{"numbers.wgsl", R"(
+            const scale = 1 + 1;
+            fn positive(n: u32) -> bool { return n > 0; }
+            @fragment fn run(@location(0) x: f32) -> @location(0) vec4f {
+                let lo = -2147483648;
+                let hi: u32 = 0xffffffff;
+                var u = min(2, hi);
+                u += 1;
+                var v = 2 * vec2f(x);
+                while positive(u) { v += scale; u--; }
+                return vec4f(x * 2, scale * x, v[1], f32(u));
+            }
+        )"}};
+        const shaderc::Source writes[] = {{"writes.wgsl", R"(
+            @group(0) @binding(0) var dst: texture_storage_2d<rgba16float, write>;
+            fn mark(p: vec2u) -> bool { textureStore(dst, p, vec4f(1.0)); return true; }
+            fn record(p: vec2u) -> bool { return mark(p); }
+            @compute @workgroup_size(1) fn run(@builtin(global_invocation_id) id: vec3u) {
+                let a = (id.x == 0u) && record(id.xy);
+                var i = 0u;
+                while (i < id.z) && (a || mark(vec2u(id.x, i))) { i++; }
+                let b = select(mark(id.xy), record(id.yx), a);
+            }
+        )"}};
+        const shaderc::Source vertex[] = {{"vertex.wgsl", R"(
+            @group(0) @binding(0) var tex: texture_2d<f32>;
+            @group(0) @binding(1) var filt: sampler;
+            @vertex fn run(@location(0) i: u32) -> @builtin(position) vec4f {
+                let color = textureSampleLevel(tex, filt, vec2f(0), 0);
+                return vec4f(color[i]);
+            }
+        )"}};
+        for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+        {
+            const auto explicitLevel = compile(vertex, {});
+            Check(explicitLevel.error.empty(), explicitLevel.error);
+            const auto numeric = compile(numbers, {});
+            Check(numeric.error.empty(), numeric.error);
+            Check(numeric.code.find("v_x * 2.0") != std::string::npos && numeric.code.find("min(2u, v_hi)") != std::string::npos,
+                  "unsuffixed integer operands must use the surrounding numeric type");
+            Check(InOrder(numeric.code, {"while (fn_positive(v_u))", "v_v += 2.0", "v_u--;"}),
+                  "a pure condition should stay in the loop header");
+            const auto output = compile(writes, {});
+            Check(output.error.empty(), output.error);
+            Check(InOrder(output.code, {"if (wg_cond", "fn_record(v_id.xy", "}", "while (true)", "if (!wg_cond",
+                                        "fn_mark(uint2(v_id.x, v_i)", "}", "break;"}),
+                  "short-circuit calls must execute inside their guards on each iteration");
+            Check(InOrder(output.code, {"break;", "fn_mark(v_id.xy", "fn_record(v_id.yx", "v_b ="}),
+                  "select must evaluate both effectful inputs in order before choosing a value");
+        }
     }
 }
 
 int main()
 {
+    CheckValidation();
+    CheckExpressions();
     const shaderc::Source sources[] = {
         {"entry.wgsl", R"(
             @fragment fn tint(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -46,7 +154,7 @@ int main()
     Check(result.code.find("register(t3)") != std::string::npos && result.code.find("register(s1)") != std::string::npos &&
               result.code.find(".Sample(") != std::string::npos,
           "texture and sampler binding");
-    Check(result.code.find("fn_apply") < result.code.find("float4 tint("), "forward call order");
+    Check(InOrder(result.code, {"fn_apply", "float4 tint("}), "forward call order");
     const shaderc::Source shared[] = {{"shared.wgsl", R"(
         const base = 0.5;
         const factor = base * 2.0;
@@ -174,10 +282,10 @@ int main()
            "@compute @workgroup_size(1) fn f() {}",
            "overlapping");
     Reject("@compute @workgroup_size(0) fn f() {}", "positive");
-    Reject("@compute @workgroup_size(32, 32, 2) fn f() {}", "SM5 limits");
+    Reject("@compute @workgroup_size(32, 32, 2) fn f() {}", "SM5 limits", true);
     Reject("struct Params { a: f32, b: vec2f, } @group(0) @binding(0) var<uniform> params: Params;"
            "@compute @workgroup_size(1) fn f() {}",
-           "explicit padding");
+           "explicit padding", true);
     Reject("@fragment fn f(@location(1) i: u32) -> @location(0) vec4f { return vec4f(f32(i)); }", "interpolate");
     Reject("fn helper() {}", "entry point");
     return failures ? 1 : 0;

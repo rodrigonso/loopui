@@ -24,6 +24,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Pass `Image::PixelOptions` to `LoadFromPixels` for storage settings. For encoded images, set
   orientation, color management and size limits on `Image::LoadOptions::Decode`.
 
+### Fixed
+
+- [shaderc](tools/shaderc/README.md) preserves conditional texture writes and `select`
+  evaluation order across backends, infers unsuffixed integer operands, and reports
+  out-of-range literals, invalid constant indices and stage-incompatible texture calls
+  at their WGSL source locations.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

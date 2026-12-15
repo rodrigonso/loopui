@@ -21,53 +21,73 @@ namespace shaderc
         }
         bool Numeric(const Type& t)
         {
-            return Base(t) == "f32" || Integer(Base(t));
+            const auto scalar = Base(t);
+            return scalar == "f32" || Integer(scalar);
+        }
+        bool AcceptsArithmeticOperand(const Type& target, const Type& operand)
+        {
+            return Numeric(target) && (operand == target || operand == Base(target));
         }
 
-        Type Literal(const Token& token)
+        void Require(Expr& e, const Type& expected)
         {
-            const auto& s = token.text;
-            if (s == "true" || s == "false") return "bool";
-            if (s.ends_with('u')) return "u32";
-            if (s.starts_with("0x") || s.starts_with("0X")) return "i32";
-            return s.find_first_of(".eEf") == Type::npos ? "i32" : "f32";
-        }
-
-        void Require(const Expr& e, const Type& expected)
-        {
-            if (e.kind == Expr::Literal && e.type == "i32" && !e.token.text.ends_with('i') && (expected == "u32" || expected == "f32"))
-                return;
+            Materialize(e, expected);
             if (e.type != expected) Fail(e.token, "expected " + expected + ", got " + e.type);
         }
 
-        Type Binary(const Token& op, const Type& a, const Type& b)
+        void MaterializeOperands(std::span<Expr> args)
         {
-            const auto& s = op.text;
+            Type type = "i32";
+            for (const auto& arg : args)
+                if (arg.type != AbstractInt)
+                {
+                    type = Base(arg.type);
+                    break;
+                }
+            for (auto& arg : args)
+                Materialize(arg, type, true);
+        }
+
+        Type Binary(Expr& e)
+        {
+            const auto& s = e.token.text;
+            const auto& a = e.args[0].type;
+            const auto& b = e.args[1].type;
             if (s == "&&" || s == "||")
             {
                 if (a == "bool" && b == a) return a;
             }
-            else if (s == "&" || s == "|" || s == "^")
-            {
-                if (a == b && (Integer(Base(a)) || (Base(a) == "bool" && s != "^"))) return a;
-            }
             else if (s == ">>" || s == "<<")
             {
+                Materialize(e.args[0], "i32");
+                Materialize(e.args[1], "u32", true);
                 if (Integer(Base(a)) && b == Shape("u32", Width(a))) return a;
             }
             else if (s == "==" || s == "!=" || s == "<" || s == ">" || s == "<=" || s == ">=")
             {
+                MaterializeOperands(e.args);
                 if (a == b && (Numeric(a) || ((s == "==" || s == "!=") && Base(a) == "bool"))) return Shape("bool", Width(a));
             }
-            else if (Numeric(a) && Base(a) == Base(b) && (a == b || Scalar(a) || Scalar(b)))
-                return Vector(b) ? b : a;
-            Fail(op, "operator '" + s + "' cannot combine " + a + " and " + b);
+            else
+            {
+                if (a == AbstractInt && b == AbstractInt) return AbstractInt;
+                MaterializeOperands(e.args);
+                if (s == "&" || s == "|" || s == "^")
+                {
+                    if (a == b && (Integer(Base(a)) || (Base(a) == "bool" && s != "^"))) return a;
+                }
+                else if (AcceptsArithmeticOperand(a, b)) return a;
+                else if (AcceptsArithmeticOperand(b, a)) return b;
+            }
+            Fail(e.token, "operator '" + s + "' cannot combine " + a + " and " + b);
         }
 
         struct Variable
         {
+            enum Kind { Local, Mutable, Global };
             Type type;
-            bool writable;
+            Kind kind;
+            std::optional<std::int64_t> integer = {};
         };
         using Scope = std::map<std::string, Variable>;
 
@@ -80,6 +100,12 @@ namespace shaderc
             std::set<std::string> visiting;
             std::set<std::string> checked;
 
+            const Variable& Lookup(const Token& name, const Scope& scope) const
+            {
+                if (auto it = scope.find(name.text); it != scope.end()) return it->second;
+                if (auto it = globals.find(name.text); it != globals.end()) return it->second;
+                Fail(name, "unknown identifier '" + name.text + "'");
+            }
             Type Resolve(const Token& at, Type type) const
             {
                 if (module.aliases.contains(type)) type = module.aliases.at(type);
@@ -103,10 +129,10 @@ namespace shaderc
                 }
                 Fail(e.token, "invalid member '" + name + "' of " + type);
             }
-            Type Call(Expr& e, bool constant)
+            Type Call(Expr& e)
             {
                 auto name = e.token.text;
-                const auto& args = e.args;
+                auto& args = e.args;
                 auto count = [&](size_t n) {
                     if (args.size() != n) Fail(e.token, name + " expects " + std::to_string(n) + " arguments");
                 };
@@ -124,7 +150,7 @@ namespace shaderc
                 {
                     e.symbol = Expr::Symbol::Constructor;
                     count(4);
-                    for (const auto& arg : args)
+                    for (auto& arg : args)
                         Require(arg, "f32");
                     return ClipDistances;
                 }
@@ -132,18 +158,18 @@ namespace shaderc
                 {
                     e.symbol = Expr::Symbol::Constructor;
                     int width = 0;
-                    for (const auto& arg : args)
+                    for (auto& arg : args)
                     {
+                        Materialize(arg, name == "bool" ? "i32" : Base(name));
                         if (!Vector(arg.type) && !Scalar(arg.type)) Fail(arg.token, "expected scalar or vector");
-                        if (args.size() > 1 && Base(arg.type) != Base(name) &&
-                            !(arg.kind == Expr::Literal && arg.type == "i32" && !arg.token.text.ends_with('i') && Numeric(name)))
+                        if (args.size() > 1 && Base(arg.type) != Base(name))
                             Fail(arg.token, "wrong component type in " + name);
                         width += Width(arg.type);
                     }
                     if (width != Width(name) && width != 1) Fail(e.token, "wrong component count for " + name);
                     return name;
                 }
-                if (constant) Fail(e.token, "expected a constant expression");
+                if (!current) Fail(e.token, "expected a constant expression");
                 if (auto it = module.functions.find(name); it != module.functions.end())
                 {
                     e.symbol = Expr::Symbol::Function;
@@ -154,11 +180,12 @@ namespace shaderc
                         Require(args[i], fn.params[i].type);
                     CheckFunction(it->second);
                     current->resources.insert(fn.resources.begin(), fn.resources.end());
+                    if (fn.implicitSample) current->implicitSample = fn.implicitSample;
+                    if (fn.textureStore) current->textureStore = fn.textureStore;
                     return fn.result.type;
                 }
                 e.symbol = Expr::Symbol::Builtin;
                 if (args.empty()) Fail(e.token, "unknown call or missing arguments: " + name);
-                const auto& t = args[0].type;
                 if (name == "textureDimensions")
                 {
                     count(1);
@@ -172,6 +199,7 @@ namespace shaderc
                     Require(args[1], "sampler");
                     Require(args[2], "vec2f");
                     if (args.size() == 4) Require(args[3], "f32");
+                    else current->implicitSample = e.token;
                     return "vec4f";
                 }
                 if (name == "textureLoad" || name == "textureStore")
@@ -181,54 +209,47 @@ namespace shaderc
                     Require(args[0], load ? SampledTexture : StorageTexture);
                     if (args[1].type != "vec2u") Require(args[1], "vec2i");
                     Require(args[2], load ? "i32" : "vec4f");
+                    if (!load) current->textureStore = e.token;
                     return load ? "vec4f" : "void";
                 }
+                const auto& t = args[0].type;
                 if (name == "select")
                 {
                     count(3);
+                    MaterializeOperands(std::span(args).first(2));
                     Require(args[1], t);
                     if (args[2].type != "bool") Require(args[2], Shape("bool", Width(t)));
                     if (Scalar(t) || Vector(t)) return t;
                 }
-                if (name == "any" || name == "all")
+                else if (name == "any" || name == "all")
                 {
                     count(1);
                     if (Base(t) == "bool") return "bool";
                 }
-                if (Numeric(t))
+                else if (name == "abs" || name == "min" || name == "max" || name == "clamp" || name == "dot")
                 {
-                    if (name == "abs")
-                    {
-                        count(1);
-                        return t;
-                    }
-                    if (name == "min" || name == "max" || name == "clamp" || (name == "dot" && Vector(t)))
-                    {
-                        count(name == "clamp" ? 3 : 2);
-                        for (const auto& arg : args)
-                            Require(arg, t);
-                        return name == "dot" ? Base(t) : t;
-                    }
+                    count(name == "abs" ? 1 : name == "clamp" ? 3 : 2);
+                    MaterializeOperands(args);
+                    if (!Numeric(t)) Fail(e.token, "expected numeric argument to " + name);
+                    if (name == "dot" && !Vector(t)) Fail(e.token, "dot expects vectors");
+                    for (size_t i = 1; i < args.size(); ++i)
+                        Require(args[i], t);
+                    return name == "dot" ? Base(t) : t;
                 }
-                if (Base(t) == "f32")
+                else if (name == "length" || name == "saturate" || name == "ceil" || name == "exp" || name == "cos" || name == "sin")
                 {
-                    if (name == "length")
-                    {
-                        count(1);
-                        return "f32";
-                    }
-                    if (name == "saturate" || name == "ceil" || name == "exp" || name == "cos" || name == "sin")
-                    {
-                        count(1);
-                        return t;
-                    }
-                    if (name == "mix" || name == "smoothstep")
-                    {
-                        count(3);
-                        Require(args[1], t);
-                        if (name != "mix" || args[2].type != "f32") Require(args[2], t);
-                        return t;
-                    }
+                    count(1);
+                    Materialize(args[0], "f32");
+                    if (Base(t) == "f32") return name == "length" ? "f32" : t;
+                }
+                else if (name == "mix" || name == "smoothstep")
+                {
+                    count(3);
+                    Materialize(args[0], "f32");
+                    Require(args[1], t);
+                    if (name == "mix") Materialize(args[2], "f32");
+                    if (name != "mix" || args[2].type != "f32") Require(args[2], t);
+                    if (Base(t) == "f32") return t;
                 }
                 Fail(e.token, "unsupported function or argument type: " + name + "(" + t + ")");
             }
@@ -243,72 +264,84 @@ namespace shaderc
                 module.referenced.insert(e.token.text);
                 ReferenceType(e.type.starts_with("array<") ? ArrayElement(e.type) : e.type);
             }
-            void Infer(Expr& e, const Scope& scope, bool constant = false)
+            void Infer(Expr& e, const Scope& scope)
             {
                 for (auto& arg : e.args)
-                    Infer(arg, scope, constant);
+                    Infer(arg, scope);
                 const auto& name = e.token.text;
                 switch (e.kind)
                 {
                 case Expr::Literal:
-                    e.type = Literal(e.token);
+                    Literal(e);
                     break;
-                case Expr::Name:
-                    if (auto it = scope.find(name); it != scope.end())
-                        e.type = it->second.type;
-                    else
-                    {
-                        if (!globals.contains(name)) Fail(e.token, "unknown identifier '" + name + "'");
-                        e.symbol = Expr::Symbol::Global;
-                        e.type = globals.at(name).type;
-                        if (current && module.resources.contains(name)) current->resources.insert(name);
-                    }
+                case Expr::Name: {
+                    const auto& variable = Lookup(e.token, scope);
+                    e.type = variable.type;
+                    e.integer = variable.integer;
+                    // Abstract constants are inlined by Materialize at their use site.
+                    if (variable.kind != Variable::Global || e.type == AbstractInt) break;
+                    e.symbol = Expr::Symbol::Global;
+                    if (current && module.resources.contains(name)) current->resources.insert(name);
                     break;
+                }
                 case Expr::Member:
                     e.type = Member(e);
                     break;
-                case Expr::Index:
-                    if (!Integer(e.args[1].type)) Fail(e.token, "expected integer index");
-                    if (Vector(e.args[0].type))
-                        e.type = Base(e.args[0].type);
-                    else if (e.args[0].type == ClipDistances)
-                        e.type = "f32";
-                    else if (e.args[0].type.starts_with("array<"))
-                        e.type = ArrayElement(e.args[0].type);
+                case Expr::Index: {
+                    auto& index = e.args[1];
+                    Materialize(index, "i32");
+                    if (!Integer(index.type)) Fail(index.token, "expected integer index");
+                    const auto& type = e.args[0].type;
+                    const int size = Vector(type) ? Width(type) : type == ClipDistances ? 4 : 0;
+                    if (index.integer && (*index.integer < 0 || (size && *index.integer >= size)))
+                        Fail(index.token, "constant index " + std::to_string(*index.integer) + " out of bounds for " + type);
+                    if (size)
+                        e.type = type == ClipDistances ? "f32" : Base(type);
+                    else if (type.starts_with("array<"))
+                        e.type = ArrayElement(type);
                     else
                         Fail(e.token, "expected array or vector");
                     break;
+                }
                 case Expr::Call:
-                    e.type = Call(e, constant);
+                    e.type = Call(e);
                     break;
                 case Expr::Unary:
                     e.type = e.args[0].type;
+                    if (e.type == AbstractInt && (name == "-" || name == "~")) break;
                     if (name == "!"   ? Base(e.type) != "bool"
                         : name == "~" ? !Integer(Base(e.type))
                                       : (Base(e.type) != "f32" && Base(e.type) != "i32"))
                         Fail(e.token, "invalid operand of " + name);
                     break;
                 case Expr::Binary:
-                    e.type = Binary(e.token, e.args[0].type, e.args[1].type);
+                    e.type = Binary(e);
                     break;
                 }
-                if (reachable && !constant) Reference(e);
+                EvaluateInteger(e);
+                if (reachable && current) Reference(e);
             }
 
-            void Declare(Statement& s, Scope& scope, bool constant)
+            void Declare(Statement& s, Scope& scope)
             {
                 if (!s.type.empty()) s.type = Resolve(s.token, s.type);
                 if (s.expr.token.kind != Token::End)
                 {
-                    Infer(s.expr, scope, constant);
-                    if (s.type.empty())
-                        s.type = Resolve(s.token, s.expr.type);
-                    else
+                    Infer(s.expr, scope);
+                    if (!s.type.empty())
                         Require(s.expr, s.type);
+                    else if (!current && s.expr.type == AbstractInt)
+                        s.type = AbstractInt;
+                    else
+                    {
+                        Materialize(s.expr, "i32");
+                        s.type = Resolve(s.token, s.expr.type);
+                    }
                 }
-                if (!scope.emplace(s.token.text, Variable{s.type, s.kind == Statement::Var}).second)
+                const auto kind = !current ? Variable::Global : s.kind == Statement::Var ? Variable::Mutable : Variable::Local;
+                if (!scope.emplace(s.token.text, Variable{s.type, kind, current ? std::nullopt : s.expr.integer}).second)
                     Fail(s.token, "duplicate variable '" + s.token.text + "'");
-                if (reachable && !constant) ReferenceType(s.type);
+                if (reachable && current) ReferenceType(s.type);
             }
 
             bool Block(std::vector<Statement>& statements, Scope scope, const Type& result)
@@ -321,7 +354,7 @@ namespace shaderc
                     {
                     case Statement::Let:
                     case Statement::Var:
-                        Declare(s, scope, false);
+                        Declare(s, scope);
                         break;
                     case Statement::If:
                     case Statement::While: {
@@ -335,6 +368,7 @@ namespace shaderc
                     case Statement::Return:
                         if (s.expr.token.kind != Token::End)
                         {
+                            if (result == "void") Fail(s.expr.token, "void function cannot return a value");
                             Infer(s.expr, scope);
                             Require(s.expr, result);
                         }
@@ -344,30 +378,24 @@ namespace shaderc
                         break;
                     case Statement::Evaluate:
                         Infer(s.expr, scope);
-                        if (s.expr.kind != Expr::Call) Fail(s.token, "expected a call or assignment");
                         break;
-                    case Statement::Assign:
-                    case Statement::Increment: {
-                        auto& lhs = s.kind == Statement::Assign ? s.expr.args[0] : s.expr;
-                        Infer(lhs, scope);
-                        if (lhs.kind != Expr::Name || lhs.symbol != Expr::Symbol::Local || !scope.at(lhs.token.text).writable)
-                            Fail(lhs.token, "expected mutable local variable");
-                        if (s.kind == Statement::Increment)
+                    case Statement::Assign: {
+                        const auto& target = Lookup(s.token, scope);
+                        if (target.kind != Variable::Mutable) Fail(s.token, "expected mutable local variable");
+                        const auto& type = target.type;
+                        if (s.expr.token.kind == Token::End)
                         {
-                            if (!Integer(lhs.type)) Fail(lhs.token, "expected integer variable");
+                            if (!Integer(type)) Fail(s.token, "expected integer variable");
+                            break;
                         }
+                        Infer(s.expr, scope);
+                        if (s.op == "=")
+                            Require(s.expr, type);
                         else
                         {
-                            auto& rhs = s.expr.args[1];
-                            Infer(rhs, scope);
-                            if (s.token.text == "=")
-                                Require(rhs, lhs.type);
-                            else
-                            {
-                                auto op = s.token;
-                                op.text.pop_back();
-                                if (Binary(op, lhs.type, rhs.type) != lhs.type) Fail(op, "assignment changes type");
-                            }
+                            Materialize(s.expr, Base(type), true);
+                            if (!AcceptsArithmeticOperand(type, s.expr.type))
+                                Fail(s.token, "operator '" + s.op + "' cannot combine " + type + " and " + s.expr.type);
                         }
                         break;
                     }
@@ -384,7 +412,7 @@ namespace shaderc
                 if (visiting.size() > 64) Fail(name, "function nesting limit exceeded");
                 Scope scope;
                 for (const auto& param : fn.params)
-                    scope.emplace(param.name.text, Variable{param.type, false});
+                    scope.emplace(param.name.text, Variable{param.type, Variable::Local});
                 auto* caller = current;
                 current = &fn;
                 if (!Block(fn.body, scope, fn.result.type) && fn.result.type != "void") Fail(name, "missing return on some paths");
@@ -477,11 +505,7 @@ namespace shaderc
                         if (module.structs.contains(field.type)) Fail(field.name, "nested structs are not supported");
                     }
                 for (auto& s : module.constants)
-                {
-                    Scope local;
-                    Declare(s, local, true);
-                    globals.insert(local.begin(), local.end());
-                }
+                    Declare(s, globals);
                 std::set<std::pair<unsigned, unsigned>> keys;
                 for (auto& [name, r] : module.resources)
                 {
@@ -496,7 +520,7 @@ namespace shaderc
                                        : r.space == "storage" ? t.starts_with("array<") && module.structs.contains(ArrayElement(t))
                                                               : t == SampledTexture || t == StorageTexture || t == "sampler";
                     if (!valid) Fail(f.name, "unsupported resource type or address space");
-                    globals.emplace(name, Variable{t, false});
+                    globals.emplace(name, Variable{t, Variable::Global});
                 }
                 for (auto& [name, fn] : module.functions)
                 {
@@ -517,7 +541,14 @@ namespace shaderc
                 }
                 // Walk entry points first so unused helpers are validated but never emitted.
                 for (auto& [name, fn] : module.functions)
-                    if (!fn.attrs.values.empty()) CheckFunction(fn);
+                {
+                    if (fn.attrs.values.empty()) continue;
+                    CheckFunction(fn);
+                    if (fn.implicitSample && !fn.attrs.Has("fragment"))
+                        Fail(*fn.implicitSample, "textureSample requires a fragment stage; use textureSampleLevel in '" + name + "'");
+                    if (fn.textureStore && fn.attrs.Has("vertex"))
+                        Fail(*fn.textureStore, "textureStore is not allowed in vertex entry point '" + name + "'");
+                }
                 if (module.order.empty()) Fail(module.start, "expected at least one shader entry point");
                 reachable = false;
                 for (auto& [name, fn] : module.functions)

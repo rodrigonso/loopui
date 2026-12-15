@@ -4,6 +4,21 @@ namespace shaderc
 {
     using std::string;
 
+    bool Writer::NeedsStatements(const Expr& e, bool conditional) const
+    {
+        // Nested writes need ordered temporaries. Guard reads and division only
+        // when short-circuit evaluation might skip them.
+        if (e.symbol == Expr::Symbol::Function && (conditional || module.functions.at(e.token.text).textureStore)) return true;
+        if (conditional && (e.kind == Expr::Index || e.token.text == "/" || e.token.text == "%" ||
+                            (e.symbol == Expr::Symbol::Builtin && e.token.text.starts_with("texture"))))
+            return true;
+        if (e.kind == Expr::Binary && (e.token.text == "&&" || e.token.text == "||"))
+            return NeedsStatements(e.args[0], conditional) || NeedsStatements(e.args[1], true);
+        for (const auto& arg : e.args)
+            if (NeedsStatements(arg, conditional)) return true;
+        return false;
+    }
+
     string Writer::Type(const string& type) const
     {
         if (type == "void" || type == "bool") return type;
@@ -30,15 +45,15 @@ namespace shaderc
     void Writer::Constants()
     {
         for (const auto& c : module.constants)
-            out << (metal ? "constant " : "static const ") << Type(c.type) << " g_" << c.token.text << " = " << Expression(c.expr) << ";\n";
+            out << (metal ? "constant " : "static const ") << Type(c.type) << " g_" << c.token.text << " = " << Expression(c.expr, "") << ";\n";
     }
 
-    string Writer::Call(const Expr& e)
+    string Writer::Call(const Expr& e, const string& pad)
     {
         const auto& name = e.token.text;
         std::vector<string> args;
         for (const auto& arg : e.args)
-            args.push_back(Expression(arg));
+            args.push_back(Expression(arg, pad));
         string callee = name;
         size_t first = 0;
         if (e.symbol == Expr::Symbol::Structure)
@@ -81,7 +96,7 @@ namespace shaderc
             result += (i == first ? "" : ", ") + args[i];
         return result + (aggregate ? "}" : ")");
     }
-    string Writer::Expression(const Expr& e)
+    string Writer::Expression(const Expr& e, const string& pad)
     {
         const auto& s = e.token.text;
         switch (e.kind)
@@ -95,41 +110,75 @@ namespace shaderc
             return s.ends_with('i') ? s.substr(0, s.size() - 1) : s;
         case Expr::Name:
             return (e.symbol == Expr::Symbol::Global ? "g_" : "v_") + s;
-        case Expr::Call:
-            return Call(e);
+        case Expr::Call: {
+            const auto call = Call(e, pad);
+            // WGSL evaluates arguments (including both select values) in source order.
+            if (e.symbol != Expr::Symbol::Function || !module.functions.at(s).textureStore) return call;
+            const auto id = "wg_value" + std::to_string(temporary++);
+            out << pad << "const " << Type(e.type) << " " << id << " = " << call << ";\n";
+            return id;
+        }
         case Expr::Unary:
-            return "(" + s + Expression(e.args[0]) + ")";
+            return "(" + s + Expression(e.args[0], pad) + ")";
         case Expr::Member:
-            return Expression(e.args[0]) + "." + (Vector(e.args[0].type) ? "" : "m_") + s;
-        case Expr::Index:
-            return Expression(e.args[0]) + "[" + Expression(e.args[1]) + "]";
+            return Expression(e.args[0], pad) + "." + (Vector(e.args[0].type) ? "" : "m_") + s;
+        case Expr::Index: {
+            auto value = Expression(e.args[0], pad);
+            return value + "[" + Expression(e.args[1], pad) + "]";
+        }
         case Expr::Binary: {
+            const auto lhs = Expression(e.args[0], pad);
+            if (!pad.empty() && (s == "&&" || s == "||") && NeedsStatements(e.args[1], true))
+            {
+                const auto id = "wg_cond" + std::to_string(temporary++);
+                out << pad << "bool " << id << " = " << lhs << ";\n";
+                out << pad << "if (" << (s == "||" ? "!" : "") << id << ") {\n";
+                const auto rhs = Expression(e.args[1], pad + "    ");
+                out << pad << "    " << id << " = " << rhs << ";\n" << pad << "}\n";
+                return id;
+            }
+            const auto rhs = Expression(e.args[1], pad);
             string op = s;
             if (metal && s == "%" && (e.type == "f32" || e.type.ends_with('f')))
-                return "fmod(" + Expression(e.args[0]) + ", " + Expression(e.args[1]) + ")";
+                return "fmod(" + lhs + ", " + rhs + ")";
             // FXC evaluates both operands of && and ||. Avoid bool-to-int conversions.
             if (!metal && e.type == "bool" && (s == "&" || s == "|")) op += s;
-            return "(" + Expression(e.args[0]) + " " + op + " " + Expression(e.args[1]) + ")";
+            return "(" + lhs + " " + op + " " + rhs + ")";
         }
         }
         Fail(e.token, "unsupported expression");
     }
-    void Writer::Block(const std::vector<Statement>& body, const string& indent)
+    void Writer::Block(const std::vector<Statement>& body, const string& indent, const Expr* guard)
     {
         out << "{\n";
+        const auto pad = indent + "    ";
+        if (guard)
+        {
+            const auto condition = Expression(*guard, pad);
+            out << pad << "if (!(" << condition << ")) break;\n";
+        }
         for (const auto& s : body)
         {
-            const auto pad = indent + "    ";
+            // A lowered loop condition must execute again on every iteration.
+            if (s.kind == Statement::While && NeedsStatements(s.expr, false))
+            {
+                out << pad << (metal ? "" : "[loop] ") << "while (true) ";
+                Block(s.body, pad, &s.expr);
+                continue;
+            }
+            string expr;
+            if (s.expr.kind == Expr::Call) expr = Call(s.expr, pad);
+            else if (s.expr.token.kind != Token::End) expr = Expression(s.expr, pad);
             out << pad;
             switch (s.kind)
             {
             case Statement::If:
             case Statement::While:
                 out << (s.kind == Statement::If ? "if " : metal ? "while " : "[loop] while ");
-                if (metal && s.expr.kind == Expr::Binary)
-                    out << Expression(s.expr) << " ";
+                if (metal && s.expr.kind == Expr::Binary && expr.starts_with('('))
+                    out << expr << " ";
                 else
-                    out << "(" << Expression(s.expr) << ") ";
+                    out << "(" << expr << ") ";
                 Block(s.body, pad);
                 if (!s.otherwise.empty())
                 {
@@ -139,24 +188,23 @@ namespace shaderc
                 continue;
             case Statement::Return:
                 out << "return";
-                if (s.expr.token.kind != Token::End) out << " " << Expression(s.expr);
+                if (!expr.empty()) out << " " << expr;
                 break;
             case Statement::Let:
             case Statement::Var:
                 out << (s.kind == Statement::Let ? "const " : "") << Type(s.type) << " v_" << s.token.text << " = ";
-                if (s.expr.token.kind == Token::End)
+                if (expr.empty())
                     out << (metal ? "{}" : "(" + Type(s.type) + ")0");
                 else
-                    out << Expression(s.expr);
-                break;
-            case Statement::Increment:
-                out << Expression(s.expr) << s.token.text;
+                    out << expr;
                 break;
             case Statement::Assign:
-                out << Expression(s.expr.args[0]) << " " << s.token.text << " " << Expression(s.expr.args[1]);
+                out << "v_" << s.token.text;
+                if (expr.empty()) out << s.op;
+                else out << " " << s.op << " " << expr;
                 break;
             case Statement::Evaluate:
-                out << Expression(s.expr);
+                out << expr;
                 break;
             }
             out << ";\n";

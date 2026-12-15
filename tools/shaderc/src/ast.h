@@ -1,6 +1,8 @@
 #pragma once
 
 #include "shaderc.h"
+#include <cstdint>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <vector>
@@ -70,6 +72,7 @@ namespace shaderc
         Token token;
         std::vector<Expr> args;
         std::string type;
+        std::optional<std::int64_t> integer;
     };
 
     struct Statement
@@ -79,7 +82,6 @@ namespace shaderc
             Let,
             Var,
             Assign,
-            Increment,
             Evaluate,
             Return,
             If,
@@ -87,6 +89,7 @@ namespace shaderc
         };
         Kind kind = Evaluate;
         Token token;
+        std::string op;
         std::string type;
         Expr expr;
         std::vector<Statement> body;
@@ -100,6 +103,8 @@ namespace shaderc
         std::vector<Field> params;
         std::vector<Statement> body;
         std::set<std::string> resources;
+        std::optional<Token> implicitSample;
+        std::optional<Token> textureStore;
     };
 
     struct Structure
@@ -133,6 +138,11 @@ namespace shaderc
     Module Parse(const std::vector<Token>& tokens);
     Module Validate(std::span<const Source> sources, const Bindings& bindings);
     unsigned Decimal(const Token& token);
+
+    inline constexpr char AbstractInt[] = "abstract-int";
+    void Literal(Expr& e);
+    void Materialize(Expr& e, const std::string& type, bool explicitUnsigned = false);
+    void EvaluateInteger(Expr& e);
 
     inline constexpr char ClipDistances[] = "array<f32,4>";
     inline constexpr char SampledTexture[] = "texture_2d<f32>";

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(shaderc LANGUAGES CXX)
 
-add_library(shaderc_lib STATIC src/lexer.cpp src/parser.cpp src/validator.cpp src/writer.cpp src/hlsl.cpp src/msl.cpp)
+add_library(shaderc_lib STATIC src/lexer.cpp src/parser.cpp src/numbers.cpp src/validator.cpp src/writer.cpp src/hlsl.cpp src/msl.cpp)
 target_include_directories(shaderc_lib PUBLIC include)
 target_compile_features(shaderc_lib PUBLIC cxx_std_20)
 add_executable(shaderc src/main.cpp)
