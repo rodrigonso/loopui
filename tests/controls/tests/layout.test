@@ -1,6 +1,6 @@
 click --in page_nav --text Layout --wait
 
-test "layout controls resize panes, expand sections and navigate pages and steps" --reduced-motion
+test "split panes resize by keyboard and drag" --reduced-motion
 click --path page/split_section/split_frame/split_view/__handle --wait
 key home --wait
 assert split_view.position == 120
@@ -9,6 +9,7 @@ assert split_view.position == 128
 drag --path page/split_section/split_frame/split_view/__handle --by 60,0 --wait
 assert split_view.position == 188
 
+test "accordions switch sections by pointer and keyboard" --reduced-motion
 click --type accordionHeader --name "Section two" --wait
 assert --type accordionHeader --name "Section two" .expanded == true
 assert --type accordionHeader --name "Section one" .expanded == false
@@ -20,6 +21,7 @@ click --path page/accordion_section/accordion_row/accordion_custom/__item:2/__he
 assert --path page/accordion_section/accordion_row/accordion_custom/__item:2 .expanded == true
 assert --path page/accordion_section/accordion_row/accordion_custom/__item:3/__header .behavior.clickable == false
 
+test "cards and toolbar actions update their counters" --reduced-motion
 scroll page --by 0,450 --wait
 click card_clickable --wait
 assert card_clicks.text == "Times opened: 1"
@@ -29,7 +31,8 @@ assert status_text.text == "Actions: 1"
 click status_branch --wait
 assert status_text.text == "Actions: 2"
 
-scroll page --by 0,450 --wait
+test "breadcrumbs and links report navigation" --reduced-motion
+scroll page --by 0,900 --wait
 click --type breadcrumbItem --name Projects --wait
 assert crumb_clicks.text == "Breadcrumb clicks: 1"
 assert breadcrumb_collapsed
@@ -38,7 +41,8 @@ assert link_clicks.text == "Links followed: 1"
 assert link_disabled.behavior.disabled == true
 assert rich_text
 
-scroll page --by 0,600 --wait
+test "pagination and steppers update the current page and step" --reduced-motion
+scroll page --by 0,1500 --wait
 assert pagination_info.text == "Page 4 of 12 | Compact 2 of 8"
 click --in pagination --text "5" --wait
 assert pagination_info.text == "Page 5 of 12 | Compact 2 of 8"

@@ -17,7 +17,7 @@ key enter --wait
 assert combo_default.selectedLabel == Apricot
 assert combo_disabled.behavior.disabled == true
 
-test "calendars and pickers commit selected dates and times" --reduced-motion --size 1280x1200
+test "the inline calendar selects dates by pointer and keyboard" --reduced-motion --size 1280x1200
 click inline_calendar:20240520 --wait
 assert inline_calendar:20240520.selected == true
 assert inline_calendar.selected == "2024-05-20"
@@ -29,6 +29,7 @@ assert inline_calendar.selected == "2024-05-21"
 assert monday_calendar
 assert disabled_calendar
 
+test "date pickers commit dates and clear them on Delete" --reduced-motion --size 1280x1200
 click date_value --wait
 assert date_value.expanded == true
 click date_value_calendar:20240524 --wait
@@ -46,6 +47,7 @@ assert date_value.value == null
 assert date_range
 assert date_disabled.behavior.disabled == true
 
+test "the time picker reverts on Escape and outside clicks and commits on Enter" --reduced-motion --size 1280x1200
 click time_24 --wait
 assert time_24.expanded == true
 key arrow-down --wait
@@ -68,6 +70,8 @@ key arrow-down
 key enter --wait
 assert time_24.value == "14:35"
 assert time_24.expanded == false
+
+test "time pickers accept PM and clear a newly committed time" --reduced-motion --size 1280x1200
 click time_12 --wait
 click __pm --wait
 click __ok --wait

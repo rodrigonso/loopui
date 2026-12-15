@@ -1,4 +1,5 @@
 #include "tests/ui/support.h"
+#include "harness/protocol.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 
@@ -9,20 +10,10 @@ namespace UiTests
     void Print(const Json::Value& value)
     {
         const SArenaTemp arena = SArena_BeginScratch();
-        const SChar* text = Json::Serialize(arena.Arena, value, false);
-        const u32 units = SStr_Length(text);
-        const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-        auto* utf8 = SArena_PushArrayRaw<char>(arena.Arena, (size_t)bytes + 1);
-        SStr_ToUtf8(text, units, utf8, bytes);
-        utf8[bytes] = 0;
-        printf("%s\n", utf8);
+        u32 length = 0;
+        const char* text = Harness::Protocol::Encode(arena.Arena, value, &length);
+        printf("%.*s", (int)length, text);
         SArena_EndScratch(arena);
-    }
-
-    bool Expect(bool ok, const char* what, int line)
-    {
-        LoopTest::Check(ok, what, line);
-        return ok;
     }
 
     const Json::Value& Do(Automation::Engine* engine, const SChar* line, int sourceLine)
@@ -56,7 +47,7 @@ namespace UiTests
         return result && Json::IsArray(result) ? result->ArrayValue.Count : 0;
     }
 
-    Session* OpenApp(const Host::Config& app, Size32 size, bool reducedMotion, const SChar* dataDirectory)
+    Session* OpenApp(const Host::Config& app, Size32 size, bool reducedMotion, const SChar* dataDirectory, const SChar* imageDirectory)
     {
         auto* session = new Session();
         session->App = app;
@@ -66,7 +57,7 @@ namespace UiTests
         desc.Size = size;
         desc.ReducedMotion = reducedMotion;
         session->Host = Host::Offscreen::Create(desc);
-        session->Engine = Automation::Create({ session->Host });
+        session->Engine = Automation::Create({ .Host = session->Host, .ImageDirectory = imageDirectory });
         return session;
     }
 

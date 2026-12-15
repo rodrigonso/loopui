@@ -1,0 +1,120 @@
+#include "tests/unit/support.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include <thread>
+
+namespace UnitTests
+{
+    namespace Queue = EventQueue;
+
+    void EventQueue_LongStall_CoalescesMovesWithoutDroppingButtonsOrCalls()
+    {
+        Queue::Queue* queue = Queue::Create(g_arena);
+
+        Queue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        for (i32 i = 0; i < 20000; i++) Queue::PostPointerMove(queue, i, i);
+        Queue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        u32 invoked = 0;
+        for (u32 i = 0; i < 1000; i++) Queue::Call(queue, [](void* data) { ++*(u32*)data; }, &invoked);
+
+        u32 moves = 0, buttons = 0, calls = 0;
+        bool ordered = true;
+        i32 lastX = -1;
+        Queue::Event event;
+        while (Queue::Pop(queue, &event))
+        {
+            if (event.IsCall)
+            {
+                ordered = ordered && buttons == 2;
+                event.Fn(event.Data);
+                calls++;
+            }
+            else if (event.Input.Kind == Input::EventKind::MouseMove)
+            {
+                ordered = ordered && event.Input.Position.X > lastX && buttons == 1;
+                lastX = event.Input.Position.X;
+                moves++;
+            }
+            else if (event.Input.Kind == Input::EventKind::PointerDown || event.Input.Kind == Input::EventKind::PointerUp)
+            {
+                ordered = ordered && (buttons == 0 ? event.Input.Kind == Input::EventKind::PointerDown
+                                                   : event.Input.Kind == Input::EventKind::PointerUp);
+                buttons++;
+            }
+        }
+        Expect(buttons == 2 && calls == 1000 && invoked == 1000, "a long stall keeps every press, release and call");
+        Expect(ordered, "a long stall keeps events in order");
+        Expect(lastX == 19999, "the last pointer move is kept");
+        Expect(moves == 127, "moves are merged once the queue is half full");
+        Queue::Destroy(queue);
+    }
+
+    void EventQueue_ShortBurst_KeepsEveryMove()
+    {
+        Queue::Queue* queue = Queue::Create(g_arena);
+        for (i32 i = 0; i < 50; i++) Queue::PostPointerMove(queue, i, 0);
+        u32 moves = 0;
+        Queue::Event event;
+        while (Queue::Pop(queue, &event)) moves++;
+        Expect(moves == 50, "a short queue keeps every move");
+        Queue::Destroy(queue);
+    }
+
+    void EventQueue_StandaloneDrain_WakesAndRunsReentrantCallsInOrder()
+    {
+        const u32 live = SArena_LiveCount();
+        SArena* arena = SArena_Create({ .Name = "queue standalone" });
+
+        Queue::Queue* plain = Queue::Create(arena);
+        Expect(Queue::Now(plain) > 0, "standalone queue has a live monotonic clock");
+        Expect(Queue::DrainCalls(plain) == 0, "empty standalone queue drains zero calls");
+        Queue::Destroy(plain);
+
+        struct DispatchState
+        {
+            Queue::Queue* Queue = nullptr;
+            SEvent Wake = {};
+            u64 MainThread = SCurrentThreadId();
+            u32 Order[4] = {};
+            u32 Count = 0;
+            bool AllOnMain = true;
+        } state = {};
+        Queue::Queue* queue = Queue::Create(arena, [](void* user) { SEventSignal((SEvent*)user); }, &state.Wake);
+        state.Queue = queue;
+
+        struct Item
+        {
+            DispatchState* State;
+            u32 Value;
+            Item* Nested = nullptr;
+
+            static void Run(void* data)
+            {
+                auto& item = *(Item*)data;
+                auto& state = *item.State;
+                if (SCurrentThreadId() != state.MainThread) state.AllOnMain = false;
+                if (state.Count < 4) state.Order[state.Count] = item.Value;
+                ++state.Count;
+                if (item.Nested) Queue::Call(state.Queue, Run, item.Nested);
+            }
+        };
+        Item nested = { &state, 3 };
+        Item items[] = { { &state, 1 }, { &state, 2, &nested }, { &state, 4 } };
+        std::thread worker([&]
+        {
+            for (Item& item : items) Queue::Call(queue, Item::Run, &item);
+        });
+        worker.join();
+
+        Expect(SEventWaitFor(&state.Wake, 1000), "background Call signals the standalone wake callback");
+        Expect(Queue::DrainCalls(queue) == 4, "DrainCalls runs queued and re-entrant Call callbacks");
+        Expect(state.AllOnMain, "DrainCalls runs callbacks on the draining thread");
+        Expect(state.Count == 4 && state.Order[0] == 1 && state.Order[1] == 2 && state.Order[2] == 4 && state.Order[3] == 3,
+            "DrainCalls preserves FIFO order");
+        Expect(Queue::DrainCalls(queue) == 0, "second DrainCalls returns zero when empty");
+        Expect(Queue::DrainCalls(nullptr) == 0, "DrainCalls tolerates nullptr");
+
+        Queue::Destroy(queue);
+        SArena_Release(arena);
+        Expect(SArena_LiveCount() == live, "standalone queue leaves no arena behind");
+    }
+}

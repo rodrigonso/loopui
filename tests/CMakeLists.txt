@@ -1,4 +1,24 @@
-loopui_add_test(LoopUIUnitTests SOURCES unit_tests.cpp core_tests.cpp runtime_tests.cpp headless_tests.cpp http_tests.cpp)
+loopui_add_test(LoopUIUnitTests SOURCES
+    unit_tests.cpp
+    headless_tests.cpp
+    http_tests.cpp
+    unit/arena_tests.cpp
+    unit/collections_tests.cpp
+    unit/color_tests.cpp
+    unit/date_tests.cpp
+    unit/desktop_tests.cpp
+    unit/drop_tests.cpp
+    unit/event_queue_tests.cpp
+    unit/filesystem_tests.cpp
+    unit/image_tests.cpp
+    unit/input_tests.cpp
+    unit/json_tests.cpp
+    unit/layout_tests.cpp
+    unit/rendering_tests.cpp
+    unit/settings_tests.cpp
+    unit/string_tests.cpp)
+add_test(NAME LoopUIUnmatchedFilter COMMAND LoopUIUnitTests --only NoSuchTest)
+set_tests_properties(LoopUIUnmatchedFilter PROPERTIES WILL_FAIL TRUE)
 loopui_add_test(LoopUIUiTests SOURCES
     ui_tests.cpp
     options_tests.cpp
@@ -43,7 +63,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/tree_view_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 if(TARGET LoopUIGallery)
-    loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp)
+    loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp ui/support.cpp)
     target_link_libraries(LoopUIGalleryTests PRIVATE LoopUIGallery)
 endif()
 

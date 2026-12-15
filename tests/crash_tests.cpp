@@ -1,10 +1,8 @@
-#include "loopui/pch.h"
+#include "tests/test_common.h"
 #include "harness/common.h"
 #include "harness/crash.h"
-#include "harness/platform.h"
 #include "harness/protocol.h"
 #include "loopui/platform/crash/crash_internal.h"
-#include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/host/host_internal.h"
@@ -18,13 +16,12 @@
 #include "loopui/ui/components/controls/alert.h"
 #include "loopui/ui/components/composites/fields/tag_input.h"
 #include "loopui/ui/input/actions.h"
-#include <stdio.h>
-#include <string.h>
 #include <thread>
 
 namespace
 {
     using namespace Harness;
+    using LoopTest::Expect;
 
     S_NOINLINE void Checked(int value) { S_FAIL_IF(value != 7, S("The value must be seven")); }
 
@@ -56,12 +53,14 @@ namespace
         S_FAIL(S("Failed while building"));
     }
 
+#if defined(_DEBUG)
     S_NOINLINE void FormatNarrowAsWide()
     {
         SChar buffer[32];
         const char* utf8 = "hello";
         SStr_Format(buffer, S("[%s]"), utf8);
     }
+#endif
 
     S_NOINLINE void AllocateWrapped()
     {
@@ -78,12 +77,14 @@ namespace
         SArena_PushArray<u64>(arena, count);
     }
 
+#if defined(_DEBUG)
     S_NOINLINE void ReleaseTwice()
     {
         SArena* arena = SArena_Create({ .Name = "twice" });
         SArena_Release(arena);
         SArena_Release(arena);
     }
+#endif
 
     S_NOINLINE void BuildMissingItem()
     {
@@ -158,6 +159,7 @@ namespace
         UI::EndContainer();
     }
 
+#if defined(_DEBUG)
     S_NOINLINE void LayOutElsewhere()
     {
         UI::TextCore::State* state = UI::TextCore::MakeState();
@@ -167,6 +169,7 @@ namespace
         SArena_EndScratch(scratch);
         UI::TextCore::ReleaseState(state);
     }
+#endif
 
     S_NOINLINE void BuildStale()
     {
@@ -186,26 +189,29 @@ namespace
         *(volatile u8*)secondSlab = 1;
     }
 
-    S_NOINLINE int DieLeakedState(const SChar* directory)
+    Host::Offscreen::Instance* OpenHost(const SChar* directory, Host::Config& config)
     {
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
-        static Host::Config config = {};
         config.AppName = S("LoopUICrashTests");
-        config.Initialize = [](SArena*, SArena*, const SChar*) { (void)UI::TextInput::MakeState(); };
-        config.Build = [] {};
-        Host::Offscreen::Desc desc = {};
-        desc.App = &config;
-        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+        return Host::Offscreen::Create({ .App = &config });
+    }
+
+    S_NOINLINE int DieLeakedState(const SChar* directory)
+    {
+        Host::Config config = { .Initialize = [](SArena*, SArena*, const SChar*) { (void)UI::TextInput::MakeState(); }, .Build = [] {} };
+        auto* host = OpenHost(directory, config);
         Host::Offscreen::Step(host, 16667);
         Host::Offscreen::Destroy(host);
         return 0;
     }
 
+#if defined(_DEBUG)
     S_NOINLINE void BuildThenTextElsewhere()
     {
         UI::Text(S("here"), SString_Literal(UI::GetArena(), S("here")));
         if (UI::GetCurrentFrame() >= 2) std::thread(LayOutElsewhere).join();
     }
+#endif
 
     S_NOINLINE void RegisterConflicting(SArena*, SArena*, const SChar*)
     {
@@ -229,69 +235,36 @@ namespace
         if (!frameArena->GuardBase) SArena_GuardResets(frameArena, Host::Internal::c_frameMemory);
     }
 
-    int DieBuilding(void (*build)(), const SChar* directory)
+    template <void (*build)()>
+    int DieBuilding(const SChar* directory)
     {
-        Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
-        static Host::Config config = {};
-        config.AppName = S("LoopUICrashTests");
-        config.Initialize = GuardFrameMemory;
-        config.Build = build;
-        Host::Offscreen::Desc desc = {};
-        desc.App = &config;
-        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+        Host::Config config = { .Initialize = GuardFrameMemory, .Build = build };
+        auto* host = OpenHost(directory, config);
         for (int frame = 0; frame < 3; ++frame) Host::Offscreen::Step(host, 16667);
         return 0;
     }
 
-    int DieInitializing(void (*initialize)(SArena*, SArena*, const SChar*), const SChar* directory)
+    template <void (*initialize)(SArena*, SArena*, const SChar*)>
+    int DieInitializing(const SChar* directory)
     {
-        Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
-        static Host::Config config = {};
-        config.AppName = S("LoopUICrashTests");
-        config.Initialize = initialize;
-        config.Build = [] {};
-        Host::Offscreen::Desc desc = {};
-        desc.App = &config;
-        Host::Offscreen::Create(desc);
+        Host::Config config = { .Initialize = initialize, .Build = [] {} };
+        OpenHost(directory, config);
         return 0;
     }
 
-    int Die(const char* how, const SChar* directory)
+    template <auto trigger>
+    int Die(const SChar* directory)
     {
-        if (!strcmp(how, "shortcut")) return DieInitializing(RegisterConflicting, directory);
-        if (!strcmp(how, "shortcut_builtin")) return DieInitializing(RegisterConflictingBuiltin, directory);
-        if (!strcmp(how, "shortcut_locked")) return DieInitializing(ClearLockedBuiltin, directory);
-        if (!strcmp(how, "missing_item")) return DieBuilding(BuildMissingItem, directory);
-        if (!strcmp(how, "misordered_field")) return DieBuilding(BuildMisorderedField, directory);
-        if (!strcmp(how, "misplaced_alert_body")) return DieBuilding(BuildMisplacedAlertBody, directory);
-        if (!strcmp(how, "skipped_tag")) return DieBuilding(BuildSkippedTag, directory);
-        if (!strcmp(how, "tag_without_state")) return DieBuilding(BuildTagWithoutState, directory);
-        if (!strcmp(how, "misordered_affixes")) return DieBuilding(BuildMisorderedAffixes, directory);
-        if (!strcmp(how, "unclosed_modal")) return DieBuilding(BuildUnclosedModal, directory);
-        if (!strcmp(how, "misnested_modals")) return DieBuilding(BuildMisnestedModals, directory);
-        if (!strcmp(how, "extra_end")) return DieBuilding(BuildExtraEnd, directory);
-        if (!strcmp(how, "missing_end")) return DieBuilding(BuildMissingEnd, directory);
-        if (!strcmp(how, "stale_frame")) return DieBuilding(BuildStale, directory);
-        if (!strcmp(how, "leaked_state")) return DieLeakedState(directory);
-        if (!strcmp(how, "text_thread")) return DieBuilding(BuildThenTextElsewhere, directory);
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
-        if (!strcmp(how, "check")) Checked(3);
-        else if (!strcmp(how, "bare")) CheckedBare(0);
-        else if (!strcmp(how, "null")) WriteThroughNull();
-        else if (!strcmp(how, "worker")) std::thread(WriteThroughNull).join();
-        else if (!strcmp(how, "overflow")) return Recurse(0);
-        else if (!strcmp(how, "notes")) Noted();
-        else if (!strcmp(how, "format")) FormatNarrowAsWide();
-        else if (!strcmp(how, "arena")) AllocateWrapped();
-        else if (!strcmp(how, "push_count")) PushTooMany();
-        else if (!strcmp(how, "release_twice")) ReleaseTwice();
-        else if (!strcmp(how, "stale_pool")) TouchDecommittedPoolSlot();
+        trigger();
         return 0;
     }
 
     struct Expected
     {
+        const char* Name;
         const char* How;
+        int (*Trigger)(const SChar* directory);
         const SChar* Kind;
         const SChar* Message = nullptr;
         const SChar* MessageHas = nullptr;
@@ -300,63 +273,82 @@ namespace
         const SChar* MemoryHas = nullptr;
         const SChar* Thread = S("other");
         const SChar* Function = nullptr;
+        bool CheckNotes = false;
     };
 
     constexpr Expected c_cases[] = {
-        { .How = "check", .Kind = S("fail"), .Message = S("The value must be seven"), .Expression = S("value != 7"), .Function = S("Checked") },
-        { .How = "bare", .Kind = S("fail"), .Expression = S("count == 0"), .Function = S("CheckedBare") },
-        { .How = "null", .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
-        { .How = "worker", .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
-        { .How = "overflow", .Kind = S("stack_overflow"), .Function = S("Recurse") },
-        { .How = "notes", .Kind = S("fail"), .Message = S("Failed while building"), .Thread = S("ui"), .Function = S("Noted") },
+        { .Name = "Check_ConditionFails_ReportsMessageAndExpression", .How = "check", .Trigger = Die<[] { Checked(3); }>,
+            .Kind = S("fail"), .Message = S("The value must be seven"), .Expression = S("value != 7"), .Function = S("Checked") },
+        { .Name = "Check_NoMessage_ReportsExpression", .How = "bare", .Trigger = Die<[] { CheckedBare(0); }>,
+            .Kind = S("fail"), .Expression = S("count == 0"), .Function = S("CheckedBare") },
+        { .Name = "Crash_NullWrite_ReportsFaultAddress", .How = "null", .Trigger = Die<WriteThroughNull>,
+            .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
+        { .Name = "Crash_WorkerFault_ReportsFailingThread", .How = "worker", .Trigger = Die<[] { std::thread(WriteThroughNull).join(); }>,
+            .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
+        { .Name = "Crash_StackOverflow_NamesRecursiveFunction", .How = "overflow", .Trigger = Die<[] { Recurse(0); }>,
+            .Kind = S("stack_overflow"), .Function = S("Recurse") },
+        { .Name = "Crash_BuildFailure_ReportsFrameAndLastCommand", .How = "notes", .Trigger = Die<Noted>,
+            .Kind = S("fail"), .Message = S("Failed while building"), .Thread = S("ui"), .Function = S("Noted"), .CheckNotes = true },
 #if defined(_DEBUG)
-        { .How = "format", .Kind = S("fail"), .MessageHas = S("SStr_Format argument 1 is a const char*, but its conversion %s takes a const SChar*. Use %hs"),
+        { .Name = "Format_NarrowString_ReportsCorrectSpecifier", .How = "format", .Trigger = Die<FormatNarrowAsWide>,
+            .Kind = S("fail"), .MessageHas = S("SStr_Format argument 1 is a const char*, but its conversion %s takes a const SChar*. Use %hs"),
             .Function = S("FormatNarrowAsWide") },
 #endif
-        { .How = "arena", .Kind = S("fail"), .MessageHas = S("An arena ran out of space: 18446744073709551612 bytes were asked for"),
+        { .Name = "Arena_WrappedAllocation_ReportsByteCount", .How = "arena", .Trigger = Die<AllocateWrapped>,
+            .Kind = S("fail"), .MessageHas = S("An arena ran out of space: 18446744073709551612 bytes were asked for"),
             .Function = S("AllocateWrapped") },
-        { .How = "push_count", .Kind = S("fail"), .MessageHas = S("Arena 'counted' was asked for 9223372036854775807 items of 8 bytes"),
+        { .Name = "Arena_ArrayTooLarge_ReportsItemCount", .How = "push_count", .Trigger = Die<PushTooMany>,
+            .Kind = S("fail"), .MessageHas = S("Arena 'counted' was asked for 9223372036854775807 items of 8 bytes"),
             .Function = S("PushTooMany") },
 #if defined(_DEBUG)
-        { .How = "release_twice", .Kind = S("fail"), .MessageHas = S("SArena_Release was given an arena that isn't live"),
+        { .Name = "Arena_DoubleRelease_RejectsDeadArena", .How = "release_twice", .Trigger = Die<ReleaseTwice>,
+            .Kind = S("fail"), .MessageHas = S("SArena_Release was given an arena that isn't live"),
             .Function = S("ReleaseTwice") },
-        { .How = "text_thread", .Kind = S("fail"), .MessageHas = S("Text was used from a second thread"), .Function = S("LayOutElsewhere") },
+        { .Name = "Text_LayoutOnSecondThread_ReportsThreadViolation", .How = "text_thread", .Trigger = DieBuilding<BuildThenTextElsewhere>,
+            .Kind = S("fail"), .MessageHas = S("Text was used from a second thread"), .Function = S("LayOutElsewhere") },
 #endif
-        { .How = "missing_item", .Kind = S("fail"), .MessageHas = S("Missing items before End"), .Thread = S("ui") },
-        { .How = "misordered_field", .Kind = S("fail"), .MessageHas = S("FormField: open the message after the control, once"), .Thread = S("ui") },
-        { .How = "misplaced_alert_body", .Kind = S("fail"), .MessageHas = S("__body"), .Thread = S("ui") },
-        { .How = "skipped_tag", .Kind = S("fail"), .MessageHas = S("emit each tag once in order"), .Thread = S("ui") },
-        { .How = "tag_without_state", .Kind = S("fail"), .MessageHas = S("TagInput: BeginItem outside Begin/End"), .Thread = S("ui") },
-        { .How = "misordered_affixes", .Kind = S("fail"), .MessageHas = S("open leading then trailing"), .Thread = S("ui") },
-        { .How = "unclosed_modal", .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
-        { .How = "misnested_modals", .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },
-        { .How = "extra_end", .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
-        { .How = "stale_frame", .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
-        { .How = "stale_pool", .Kind = S("access_violation"), .MemoryHas = S("test pool"), .Function = S("TouchDecommittedPoolSlot") },
-        { .How = "leaked_state", .Kind = S("fail"), .MessageHas = S("Unreleased UI component state detected at shutdown"), .Thread = S("ui"),
+        { .Name = "SegmentedButton_IncompleteBuild_ReportsMissingItem", .How = "missing_item", .Trigger = DieBuilding<BuildMissingItem>,
+            .Kind = S("fail"), .MessageHas = S("Missing items before End"), .Thread = S("ui") },
+        { .Name = "FormField_RepeatedMessage_ReportsOrderingRule", .How = "misordered_field", .Trigger = DieBuilding<BuildMisorderedField>,
+            .Kind = S("fail"), .MessageHas = S("FormField: open the message after the control, once"), .Thread = S("ui") },
+        { .Name = "Alert_MisplacedEndBody_NamesBody", .How = "misplaced_alert_body", .Trigger = DieBuilding<BuildMisplacedAlertBody>,
+            .Kind = S("fail"), .MessageHas = S("__body"), .Thread = S("ui") },
+        { .Name = "TagInput_SkippedItem_ReportsRequiredOrder", .How = "skipped_tag", .Trigger = DieBuilding<BuildSkippedTag>,
+            .Kind = S("fail"), .MessageHas = S("emit each tag once in order"), .Thread = S("ui") },
+        { .Name = "TagInput_ItemWithoutState_ReportsMissingBegin", .How = "tag_without_state", .Trigger = DieBuilding<BuildTagWithoutState>,
+            .Kind = S("fail"), .MessageHas = S("TagInput: BeginItem outside Begin/End"), .Thread = S("ui") },
+        { .Name = "TextInput_ReversedAffixes_ReportsRequiredOrder", .How = "misordered_affixes", .Trigger = DieBuilding<BuildMisorderedAffixes>,
+            .Kind = S("fail"), .MessageHas = S("open leading then trailing"), .Thread = S("ui") },
+        { .Name = "Modal_MissingEnd_ReportsOpenOverlay", .How = "unclosed_modal", .Trigger = DieBuilding<BuildUnclosedModal>,
+            .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
+        { .Name = "Modal_OuterClosedFirst_ReportsOutOfOrderEnd", .How = "misnested_modals", .Trigger = DieBuilding<BuildMisnestedModals>,
+            .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },
+        { .Name = "Container_ExtraEnd_ReportsMissingBegin", .How = "extra_end", .Trigger = DieBuilding<BuildExtraEnd>,
+            .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
+        { .Name = "FrameMemory_AccessAfterReset_IdentifiesStaleAllocation", .How = "stale_frame", .Trigger = DieBuilding<BuildStale>,
+            .Kind = S("access_violation"), .MemoryHas = S("frame memory that has been reset"), .Thread = S("ui"), .Function = S("BuildStale") },
+        { .Name = "Pool_DecommittedSlotAccess_ReportsPoolName", .How = "stale_pool", .Trigger = Die<TouchDecommittedPoolSlot>,
+            .Kind = S("access_violation"), .MemoryHas = S("test pool"), .Function = S("TouchDecommittedPoolSlot") },
+        { .Name = "Host_ShutdownWithLiveState_ReportsComponentLeak", .How = "leaked_state", .Trigger = DieLeakedState,
+            .Kind = S("fail"), .MessageHas = S("Unreleased UI component state detected at shutdown"), .Thread = S("ui"),
             .Function = S("DieLeakedState") },
-        { .How = "missing_end", .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
-        { .How = "shortcut", .Kind = S("fail"),
+        { .Name = "Container_MissingEnd_NamesOpenElement", .How = "missing_end", .Trigger = DieBuilding<BuildMissingEnd>,
+            .Kind = S("fail"), .MessageHas = S("App::Build ended with 1 element still open: 'page'."), .Thread = S("ui") },
+        { .Name = "Shortcut_DuplicateDefault_NamesBothActions", .How = "shortcut", .Trigger = DieInitializing<RegisterConflicting>,
+            .Kind = S("fail"),
             .MessageHas = S("RegisterAction 'crash.second': its default shortcut conflicts: primary+k is already bound to 'crash.first'"),
             .Thread = S("ui"), .Function = S("RegisterConflicting") },
-        { .How = "shortcut_builtin", .Kind = S("fail"),
+        { .Name = "Shortcut_BuiltinConflict_SuggestsReuse", .How = "shortcut_builtin", .Trigger = DieInitializing<RegisterConflictingBuiltin>,
+            .Kind = S("fail"),
             .MessageHas = S("RegisterAction 'crash.close': its default shortcut conflicts: primary+w is already bound to built-in 'tabs.close' (reuse via UI::Input::Use(UI::Input::Builtins::...) or call UI::Input::ClearDefaultBindings(...) first)"),
             .Thread = S("ui"), .Function = S("RegisterConflictingBuiltin") },
-        { .How = "shortcut_locked", .Kind = S("fail"),
+        { .Name = "Shortcut_ClearLockedDefault_RejectsChange", .How = "shortcut_locked", .Trigger = DieInitializing<ClearLockedBuiltin>,
+            .Kind = S("fail"),
             .MessageHas = S("ClearDefaultBindings 'edit.copy': locked action defaults cannot be cleared"),
             .Thread = S("ui"), .Function = S("ClearLockedBuiltin") },
     };
 
     SArena* g_arena = nullptr;
-    const char* g_case = "";
-    bool g_passed = true;
-
-    void Expect(bool condition, const char* what)
-    {
-        if (condition) return;
-        g_passed = false;
-        printf("  %s: %s\n", g_case, what);
-    }
 
     const SChar* Member(const Json::Value& crash, const SChar* name)
     {
@@ -370,42 +362,22 @@ namespace
         Expect(expected ? Is(actual, expected) : !actual, what);
     }
 
-    const SChar* Wide(const char* text)
+    void Run(const Expected& expected, const SChar* self, const CrashSources& sources)
     {
-        const u32 length = (u32)strlen(text);
-        const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
-        auto* wide = SArena_PushArrayRaw<SChar>(g_arena, (size_t)units + 1);
-        SStr_FromUtf8(text, length, wide, units);
-        wide[units] = 0;
-        return wide;
-    }
-
-    void Run(const Expected& expected, const SChar* self, const SChar* directory, const CrashSources& sources)
-    {
-        g_case = expected.How;
-        g_passed = true;
+        LoopTest::TempDir dir(S("crash"));
         SChar output[FileSystem::MaxPathLength], report[FileSystem::MaxPathLength];
-        FileSystem::JoinPath(directory, S("output.txt"), output, FileSystem::MaxPathLength);
-        FileSystem::JoinPath(directory, S("loopuicrashtests.crash.json"), report, FileSystem::MaxPathLength);
+        const bool ready = dir.Ready && dir.Join(S("output.txt"), output, FileSystem::MaxPathLength)
+            && dir.Join(S("loopuicrashtests.crash.json"), report, FileSystem::MaxPathLength);
+        if (!Expect(ready, "create crash report paths")) return;
 
-        const SChar* arguments[] = { self, S("--die"), Wide(expected.How), directory };
-        Platform::Process process;
+        const SChar* arguments[] = { self, S("--die"), LoopTest::Wide(g_arena, expected.How), dir.Path };
+        const u32 before = LoopTest::g_failures;
         int code = 0;
-        const bool launched = Platform::Launch(arguments, 4, output, &process);
-        Expect(launched, "the copy did not start");
-        if (launched)
-        {
-            const bool exited = Platform::WaitForExit(process, 60000, &code) == Platform::Result::Success;
-            Expect(exited, "the copy did not exit");
-            if (!exited) Platform::Terminate(process);
-            else Expect(code != 0, "the copy exited cleanly");
-            Platform::Release(&process);
-        }
+        if (!LoopTest::RunChild(arguments, output, &code)) return;
+        Expect(code != 0, "the copy exited cleanly");
 
         Json::Value crash;
-        const bool read = ReadCrash(g_arena, report, sources, &crash);
-        Expect(read, "there is no crash report");
-        if (read)
+        if (Expect(ReadCrash(g_arena, report, sources, &crash), "there is no crash report"))
         {
             ExpectMember(crash, S("kind"), expected.Kind, "kind");
             if (expected.MessageHas) Expect(Member(crash, S("message")) && Contains(Member(crash, S("message")), expected.MessageHas, true), "message");
@@ -436,7 +408,7 @@ namespace
             const SChar* innermost = stack && Json::IsArray(stack) && stack->ArrayValue.Count ? Json::AsString(&stack->ArrayValue.Items[0]) : S("");
             Expect(!Contains(innermost, S("Crash::"), true), "the stack starts in the crash code");
 
-            if (!strcmp(expected.How, "notes"))
+            if (expected.CheckNotes)
             {
                 const auto* frame = Json::Get(&crash, S("frame"));
                 Expect(frame && Json::IsNumber(frame) && frame->NumberValue == 12, "frame");
@@ -445,54 +417,42 @@ namespace
                 ExpectMember(crash, S("parent"), S("actions"), "parent");
                 ExpectMember(crash, S("after"), S("click increment"), "after");
             }
-            if (!g_passed)
+            if (LoopTest::g_failures != before)
             {
                 u32 length = 0;
                 const char* text = Protocol::Encode(g_arena, crash, &length, true);
                 printf("%.*s", (int)length, text);
             }
         }
-        printf("%s %s\n", g_passed ? "pass" : "FAIL", expected.How);
     }
 }
 
 int main(int argc, char** argv)
 {
+    const char* only = nullptr;
+    if (!LoopTest::ReadOption(argc, argv, "--only", only)) return 1;
     g_arena = SArena_Create({ .Name = "crash tests" });
     const auto arguments = Platform::ReadArguments(g_arena, argc, argv);
-    if (arguments.Count == 4 && Is(arguments.Values[1], S("--die")))
+    if (argc == 4 && arguments.Count == 4 && Is(arguments.Values[1], S("--die")))
     {
-        char how[32] = {};
-        SStr_ToUtf8(arguments.Values[2], SStr_Length(arguments.Values[2]), how, sizeof(how) - 1);
-        return Die(how, arguments.Values[3]);
-    }
-
-    SChar self[FileSystem::MaxPathLength], temp[FileSystem::MaxPathLength], directory[FileSystem::MaxPathLength], name[64];
-    SStr_Format(name, S("loopui-crash-tests-%llu"), (unsigned long long)Platform::CurrentProcessID());
-    if (!Platform::ExecutablePath(self, FileSystem::MaxPathLength) || !Platform::TempDirectory(temp, FileSystem::MaxPathLength)
-        || !FileSystem::JoinPath(temp, name, directory, FileSystem::MaxPathLength) || !FileSystem::MakeDirectory(directory))
-    {
-        printf("FAIL could not make a directory for the reports\n");
+        for (const Expected& test : c_cases)
+            if (!strcmp(argv[2], test.How)) return test.Trigger(arguments.Values[3]);
+        fprintf(stderr, "Unknown crash scenario: %s\n", argv[2]);
         return 1;
     }
 
-    SChar* sourceDirectory = (SChar*)Wide(__FILE__);
-    for (u32 i = SStr_Length(sourceDirectory); i > 0; --i)
+    SChar self[FileSystem::MaxPathLength];
+    if (!Platform::ExecutablePath(self, FileSystem::MaxPathLength))
     {
-        if (sourceDirectory[i - 1] != u'/' && sourceDirectory[i - 1] != u'\\') continue;
-        sourceDirectory[i - 1] = 0;
-        break;
+        fprintf(stderr, "Could not locate the crash test executable\n");
+        return 1;
     }
-    CrashSources sources;
-    sources.App = sourceDirectory;
 
-    int failed = 0;
-    for (const Expected& expected : c_cases)
-    {
-        Run(expected, self, directory, sources);
-        if (!g_passed) ++failed;
-    }
-    Platform::RemoveTree(directory);
-    printf("%d of %d tests failed\n", failed, (int)(sizeof(c_cases) / sizeof(c_cases[0])));
-    return failed ? 1 : 0;
+    const CrashSources sources{ .App = FileSystem::GetParent(g_arena, LoopTest::Wide(g_arena, __FILE__)) };
+
+    LoopTest::Runner runner{ only };
+    for (const Expected& test : c_cases)
+        runner.Run(test.Name, [&] { Run(test, self, sources); }, test.How);
+    SArena_Release(g_arena);
+    return runner.Result();
 }

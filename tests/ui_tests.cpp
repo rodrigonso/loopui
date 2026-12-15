@@ -17,13 +17,11 @@ namespace UiTests
 int main(int argc, char** argv)
 {
     const char* only = nullptr;
-    for (int i = 1; i + 1 < argc; ++i)
-    {
-        if (!strcmp(argv[i], "--seed")) UiTests::g_seed = strtoull(argv[i + 1], nullptr, 10);
-        else if (!strcmp(argv[i], "--only")) only = argv[i + 1];
-    }
+    const char* seed = nullptr;
+    if (!LoopTest::ReadOption(argc, argv, "--only", only) || !LoopTest::ReadOption(argc, argv, "--seed", seed)) return 1;
+    if (seed) UiTests::g_seed = strtoull(seed, nullptr, 10);
     Host::InitializeProcess({ S("LoopUIUiTests"), nullptr, nullptr, true });
-    const int result = LoopTest::RunCases(UiTests::c_tests, (u32)(sizeof(UiTests::c_tests) / sizeof(UiTests::c_tests[0])), only);
+    const int result = LoopTest::RunCases(UiTests::c_tests, only);
     Host::ShutdownProcess();
     return result;
 }

@@ -1,6 +1,6 @@
 click --in page_nav --text Feedback --wait
 
-test "feedback actions update progress and restore dismissed alerts and chips" --reduced-motion
+test "progress steps update both the bar and the ring" --reduced-motion
 assert progress_0.value == 0
 assert progress_100.value == 1
 assert progress_indeterminate.indeterminate == true
@@ -11,6 +11,7 @@ click progress_step --wait
 assert progress_live.value == 1
 assert ring_live.value == 1
 
+test "alerts handle retries and restore dismissed warnings and banners" --reduced-motion
 assert alert_danger.kind == danger
 click --path page/alerts/alert_danger/__action --wait
 assert alert_retries.text == "Retries: 1"
@@ -22,6 +23,7 @@ click alerts_restore --wait
 assert alert_warning
 assert banner
 
+test "avatars expose initials and presence" --reduced-motion
 assert avatar_large.initials == AT
 assert avatar_single.initials == L
 assert avatar_online.presence == online
@@ -29,6 +31,7 @@ assert avatar_away.presence == away
 assert avatar_busy.presence == busy
 assert avatar_offline.presence == offline
 
+test "chips toggle selection and restore removed items" --reduced-motion
 scroll page --by 0,1000 --wait
 click chip_unselected --wait
 assert chip_unselected.selected == true
@@ -40,6 +43,8 @@ assert chip_removable missing
 click chip_restore --wait
 assert chip_removable
 
+test "the empty state action creates a project" --reduced-motion
+scroll page --by 0,1000 --wait
 assert empty_state.title == "No projects yet"
 click --in empty_state --text "New project" --wait
 assert empty_action_clicks.text == "Created: 1"

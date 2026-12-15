@@ -1,6 +1,6 @@
 click --in page_nav --text Inputs --wait
 
-test "input controls update values within bounds and mask passwords" --reduced-motion
+test "slider keys respect bounds and prevent range handles from crossing" --reduced-motion
 assert volume_slider.value == 40
 click volume_slider --wait
 key home --wait
@@ -24,6 +24,8 @@ assert price_range.high == 80
 key end --wait
 assert price_range.high == 100
 assert vertical_slider.value == 50
+
+test "radio groups select by click and wrap on arrow keys" --reduced-motion
 click --name Team --wait
 assert plan_radio.selected == 2
 assert plan_radio.value == Team
@@ -38,6 +40,8 @@ click --name Center --wait
 key arrow-right --wait
 assert align_radio.selected == 2
 assert disabled_radio.behavior.disabled == true
+
+test "number fields clamp input, reject invalid edits and disable steppers at limits" --reduced-motion
 scroll page --by 0,300 --wait
 click --path page/number_fields/row/quantity_field/__field --wait
 key Primary+a
@@ -56,6 +60,9 @@ click --path page/number_fields/row/price_field/__field/__steppers/__increment -
 assert price_field.value == 20.24
 assert --path page/number_fields/row/max_field/__field/__steppers/__increment .behavior.disabled == true
 assert --path page/number_fields/row/disabled_field/__field .behavior.disabled == true
+
+test "password fields mask typed text and toggle visibility" --reduced-motion
+scroll page --by 0,300 --wait
 type password_field secret
 assert password_field.masked == true
 assert password_field.caret == 6
@@ -66,7 +73,7 @@ click --path page/password_fields/row/reveal_password/__text_input_trailing_clus
 assert reveal_password.masked == true
 assert disabled_password.behavior.disabled == true
 
-test "form fields accept edits, update tags and filter dropped files" --reduced-motion --size 1280x1400
+test "form fields accept edits and show the document find bar" --reduced-motion --size 1280x1400
 assert ff_email
 assert ff_project
 click ff_toggle_error --wait
@@ -81,6 +88,8 @@ assert comment.value contains "Multi"
 assert document
 assert log
 assert bare_editor
+
+test "tag input commits delimited tags and removes them by key or button" --reduced-motion --size 1280x1400
 assert tags.count == 4
 type --path page/tag_inputs/row/tags/__tag_input_field "ux\n" --wait
 assert tags.count == 5
@@ -91,6 +100,8 @@ assert tags.count == 6
 click --path page/tag_inputs/row/tags/tag:0/__remove --wait
 assert tags.count == 5
 assert tags_disabled.count == 2
+
+test "the file drop zone filters files and counts browse requests" --reduced-motion --size 1280x1400
 drop file_drop_zone --files photo.png,notes.txt
 assert file_drop_status.text == "Accepted: 1 | Rejected: 1 | Browse: 0"
 click --in file_drop_zone --text "Browse files" --wait

@@ -19,12 +19,12 @@ namespace UiTests
     extern u64 g_seed;
 
     void Print(const Json::Value& value);
-    bool Expect(bool ok, const char* what, int line);
+    using LoopTest::Expect;
     const Json::Value& Do(Automation::Engine* engine, const SChar* line, int sourceLine);
     const Json::Value& Fails(Automation::Engine* engine, const SChar* line, const SChar* code, int sourceLine);
     u32 QueryCount(Automation::Engine* engine, const SChar* line);
     Session* OpenApp(const Host::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
-        const SChar* dataDirectory = nullptr);
+        const SChar* dataDirectory = nullptr, const SChar* imageDirectory = nullptr);
     void Close(Session* session);
     Input::KeyChord Primary(SChar c);
     bool IsText(const Json::Value* value, const SChar* text);

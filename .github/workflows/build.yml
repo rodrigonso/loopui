@@ -67,16 +67,19 @@ jobs:
 
       # Ninja Multi-Config shares the x64 build tree with Static Debug above, and ARM64 cross-compiles
       # on this same host, so running Release here avoids extra VM boots and LLVM installs.
-      - name: Build and verify (Release x64 & ARM64)
+      - name: Build and verify Release x64 and ARM64, run x64 unit tests
         if: github.event_name == 'push'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($arch in 'x64', 'ARM64') {
-            ./tools/build.ps1 -Architecture $arch -Configuration Release -Target LoopUI, Controls, LoopUICli
+            $targets = @('LoopUI', 'Controls', 'LoopUICli')
+            if ($arch -eq 'x64') { $targets += 'LoopUIUnitTests' }
+            ./tools/build.ps1 -Architecture $arch -Configuration Release -Target $targets
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             ./tools/ci/verify-build.ps1 -Architecture $arch -Configuration Release
           }
+          ctest --test-dir ./build/cmake/windows-x64 -C Release -R '^LoopUIUnitTests$' --output-on-failure --no-tests=error
 
       - name: Build, test, and verify (HotReload)
         shell: pwsh
@@ -100,11 +103,12 @@ jobs:
           ./tools/build.sh Debug --test
           ./tools/ci/verify-build.sh Debug
 
-      - name: Build and verify (Release)
+      - name: Build, verify and run unit tests (Release)
         if: github.event_name == 'push'
         run: |
-          ./tools/build.sh Release --target LoopUI --target Controls --target LoopUICli
+          ./tools/build.sh Release --target LoopUI --target Controls --target LoopUICli --target LoopUIUnitTests
           ./tools/ci/verify-build.sh Release
+          ctest --test-dir ./build/cmake/macos-arm64 -C Release -R '^LoopUIUnitTests$' --output-on-failure --no-tests=error
 
       - name: Build, test, and verify (HotReload)
         run: |

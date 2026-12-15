@@ -50,10 +50,10 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 
 ## Tests & SDK
 
-- **UI test names:** Use `Subject_Condition_ExpectedBehavior` for native cases and
-  `{Subject}{Scenario}App` for fixtures. Put them in `tests/ui/{subsystem}_tests.cpp` and
-  register the case once in `tests/ui/cases.inc`. Give `.test` cases plain-language titles
-  describing the outcome. See [UI test conventions](docs/contributing.md#ui-test-conventions).
+- **Test names:** Use `Subject_Condition_ExpectedBehavior` for native cases and
+  `{Subject}{Scenario}App` for UI fixtures. Put subsystem files in `tests/ui` or `tests/unit`
+  and register each case once in that directory's `cases.inc`. Give `.test` cases plain-language
+  titles describing the outcome. See [test conventions](docs/contributing.md#test-conventions).
 - **Regression tests** live in `.test` files beside the app's `CMakeLists.txt`
   (`tests/controls/tests`, `templates/app/tests`). Run with
   `loopui test Controls [--only TEXT]` (runs each test in a fresh app and data directory in session
