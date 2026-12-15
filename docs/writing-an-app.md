@@ -134,8 +134,9 @@ a scale; `Step(host, deltaUs)` advances the clock by exactly `deltaUs` and runs 
 `ReadFrame(host, region, arena)` copies a device-pixel region of the last frame as premultiplied
 BGRA, top-down and tightly packed. The host keeps a clipboard of its own, and the window commands
 an app bar sends are kept rather than acted on: closing requests shutdown and maximizing flips the
-environment's `Maximized`. `Image::EncodePng` encodes pixels as a PNG in arena memory, and
-`Image::DecodePixels` decodes an encoded image back into the same layout.
+environment's `Maximized`. Pass the returned `Image::Pixels` directly to
+`Image::EncodePng(arena, pixels, &png, &size)`. `Image::DecodePixels` produces the same
+[arena-backed pixel layout](ui.md#images).
 
 A program that drives offscreen hosts sets up the process itself: `Host::InitializeProcess`
 starts logging, tasks, HTTP, images and, with `Graphics`, the renderer, and

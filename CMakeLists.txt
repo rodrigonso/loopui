@@ -171,6 +171,7 @@ set(LOOPUI_IMAGE_SOURCES
 
 set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/commands.cpp
+    loopui/platform/renderer/image.cpp
     loopui/platform/renderer/internal/draw_list.cpp
     loopui/platform/renderer/internal/glyph_atlas.cpp
     loopui/platform/renderer/internal/image_cache.cpp

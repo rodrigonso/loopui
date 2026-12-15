@@ -608,7 +608,7 @@ namespace
     struct Frame
     {
         const SChar* Elements = S("");
-        Renderer::FramePixels Pixels = {};
+        Image::Pixels Pixels = {};
     };
 
     Frame Capture(Host::Offscreen::Instance* host, u32 option, Value value, SArena* arena)
@@ -644,8 +644,8 @@ namespace
     bool Same(const Frame& a, const Frame& b)
     {
         if (SStr_Compare(a.Elements, b.Elements)) return false;
-        if (a.Pixels.Width != b.Pixels.Width || a.Pixels.Height != b.Pixels.Height || !a.Pixels.Pixels || !b.Pixels.Pixels) return false;
-        return !memcmp(a.Pixels.Pixels, b.Pixels.Pixels, (size_t)a.Pixels.Stride * a.Pixels.Height);
+        if (a.Pixels.Width != b.Pixels.Width || a.Pixels.Height != b.Pixels.Height || !a.Pixels.Data || !b.Pixels.Data) return false;
+        return !memcmp(a.Pixels.Data, b.Pixels.Data, (size_t)a.Pixels.Stride * a.Pixels.Height);
     }
 }
 

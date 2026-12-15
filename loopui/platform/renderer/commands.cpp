@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 
 #include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 
 namespace Renderer
@@ -54,15 +53,14 @@ namespace Renderer
         constexpr i64 c_minSplitArea = 256 * 256;
         constexpr f32 c_minOpaqueFillArea = (f32)c_minSplitArea;
 
-        DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii, TextureHandle texture, bool snap,
-            bool expandAA)
+        DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii, bool snap, bool expandAA)
         {
             const f32 pad = expandAA ? 1.0f : 0.0f;
             PreparedPhysicalRect phys;
             if (!PreparePhysicalRectForDraw(x, y, w, h, &phys, snap, pad)) return nullptr;
 
             const u32 clip = DrawListResolveClip(phys.X - pad, phys.Y - pad, phys.W + 2.0f * pad, phys.H + 2.0f * pad);
-            DrawInstance* inst = DrawListPushQuad(texture, clip);
+            DrawInstance* inst = DrawListPushQuad(nullptr, clip);
             WriteRect(inst, phys.X, phys.Y, phys.W, phys.H, color, type, radii);
             if (expandAA) inst->Flags |= LoopUIDrawFlagExpandAA;
             return inst;
@@ -72,7 +70,7 @@ namespace Renderer
         {
             const bool snap = ShouldSnapToPixelGrid();
             return EmitRect((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
-                (f32)(position.Bottom - position.Top), color, type, radii, nullptr, snap, !snap);
+                (f32)(position.Bottom - position.Top), color, type, radii, snap, !snap);
         }
 
         void PushPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip)
@@ -353,61 +351,6 @@ namespace Renderer
         }
     }
 
-    void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling, Color tint)
-    {
-        Image::Info info = {};
-        if (!Image::GetInfo(image, &info)) return;
-
-        DrawImage(image, destination, { 0.0f, 0.0f, (f32)info.Width, (f32)info.Height }, sampling, tint);
-    }
-
-    void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling, Color tint)
-    {
-        Image::Info info = {};
-        TextureHandle texture = GetImageTexture(image, &info);
-        if (!texture || info.Width == 0 || info.Height == 0) return;
-
-        source.Left = fmaxf(0.0f, fminf(source.Left, (f32)info.Width));
-        source.Top = fmaxf(0.0f, fminf(source.Top, (f32)info.Height));
-        source.Right = fmaxf(0.0f, fminf(source.Right, (f32)info.Width));
-        source.Bottom = fmaxf(0.0f, fminf(source.Bottom, (f32)info.Height));
-        if (source.Right <= source.Left || source.Bottom <= source.Top) return;
-
-        f32 destinationWidth = destination.Right - destination.Left;
-        f32 destinationHeight = destination.Bottom - destination.Top;
-        if (destinationWidth == 0.0f || destinationHeight == 0.0f) return;
-
-        DrawInstance* inst = EmitRect(destination.Left, destination.Top, destinationWidth, destinationHeight, tint, ShadingType::Textured,
-            {}, texture, false, false);
-        if (!inst) return;
-        inst->TexX = source.Left / (f32)info.Width;
-        inst->TexY = source.Top / (f32)info.Height;
-        inst->TexW = (source.Right - source.Left) / (f32)info.Width;
-        inst->TexH = (source.Bottom - source.Top) / (f32)info.Height;
-        if (sampling == Image::Sampling::Linear)
-        {
-            inst->Flags |= LoopUIDrawFlagImageLinear;
-        }
-    }
-
-    void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint)
-    {
-        const f32 width = destination.Right - destination.Left;
-        const f32 height = destination.Bottom - destination.Top;
-        if (width <= 0.0f || height <= 0.0f || tileWidth <= 0.0f || tileHeight <= 0.0f) return;
-
-        TextureHandle texture = GetImageTexture(image, nullptr);
-        if (!texture) return;
-
-        DrawInstance* inst = EmitRect(destination.Left, destination.Top, width, height, tint, ShadingType::Textured, {}, texture, false, false);
-        if (!inst) return;
-        inst->TexX = (destination.Left - originX) / tileWidth;
-        inst->TexY = (destination.Top - originY) / tileHeight;
-        inst->TexW = width / tileWidth;
-        inst->TexH = height / tileHeight;
-        inst->Flags |= LoopUIDrawFlagImageRepeat;
-    }
-
     void FillRect(Rect32 position, Color color, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
     {
         if (color.A == 0) return;
@@ -419,15 +362,14 @@ namespace Renderer
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color)
     {
         if (color.A == 0) return;
-        EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, ShadingType::Ellipse, {}, nullptr, false,
-            true);
+        EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, ShadingType::Ellipse, {}, false, true);
     }
 
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth)
     {
         if (color.A == 0) return;
         DrawInstance* inst = EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color,
-            ShadingType::StrokedEllipse, {}, nullptr, false, true);
+            ShadingType::StrokedEllipse, {}, false, true);
         if (inst) inst->BorderThickness = strokeWidth * PhysicalLengthScale();
     }
 

@@ -45,7 +45,20 @@ namespace Renderer
     void PushMatrix(Matrix3x2 matrix);
     void PopMatrix();
 
-    void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
-    void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling = Image::Sampling::Linear, Color tint = Color(255, 255, 255, 255));
-    void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint = Color(255, 255, 255, 255));
+    struct ImageTile
+    {
+        f32 OriginX, OriginY;
+        f32 Width, Height;
+    };
+
+    struct ImageDrawOptions
+    {
+        Opt<Rect32f> Source = {};
+        Image::Sampling Sampling = Image::Sampling::Linear;
+        Color Tint = Color(255, 255, 255);
+        // Repeats the whole image with point sampling, instead of sampling a source rectangle.
+        Opt<ImageTile> Repeat = {};
+    };
+
+    void DrawImage(Image::Handle image, Rect32f destination, const ImageDrawOptions& options = {});
 }

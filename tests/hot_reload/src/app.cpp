@@ -60,7 +60,7 @@ namespace App
         Icons::RegisterCatalog(Icons::FirstAppCatalog, ResolveTestIcon);
 
         const u32 pixels[4] = { 0xFFFFFFFFu, 0xFF0000FFu, 0xFF00FF00u, 0xFFFF0000u };
-        g->AutoImage = Image::LoadFromPixels(2, 2, 8, pixels, Image::PixelFormat::BGRA8Premultiplied).Image;
+        g->AutoImage = Image::LoadFromPixels({ 2, 2, 8, pixels, Image::PixelFormat::BGRA8Premultiplied }).Image;
 
         g->TaskArena = SArena_Create({ .Name = "hot_task_arena" });
         g->TaskCounter = SArena_Push<u32>(g->TaskArena);

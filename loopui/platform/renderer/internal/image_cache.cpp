@@ -11,7 +11,6 @@ namespace Renderer
         {
             TextureHandle Texture = nullptr;
             u32 HandleGeneration = 0;
-            u8 UploadFailed : 1 = false;
         };
 
         struct ImageResourceState
@@ -23,11 +22,10 @@ namespace Renderer
 
         ImageResourceState* g_imageResources = nullptr;
 
-        void ReleaseTexture(ImageTexture* texture)
+        void ReleaseTexture(ImageTexture& entry)
         {
-            Backend::DestroyImageTexture(&texture->Texture);
-            texture->HandleGeneration = 0;
-            texture->UploadFailed = false;
+            Backend::ReleaseTexture(&entry.Texture);
+            entry.HandleGeneration = 0;
         }
     }
 
@@ -38,21 +36,14 @@ namespace Renderer
 
     void ReleaseImageResources()
     {
-        if (!g_imageResources) return;
-        for (u32 i = 0; i < Image::Internal::c_maxImageCount; i++)
-        {
-            ReleaseTexture(&g_imageResources->Textures[i]);
-        }
+        ClearImageTextures();
         g_imageResources = nullptr;
     }
 
-    void OnImageDeviceLoss()
+    void ClearImageTextures()
     {
         if (!g_imageResources) return;
-        for (u32 i = 0; i < Image::Internal::c_maxImageCount; i++)
-        {
-            ReleaseTexture(&g_imageResources->Textures[i]);
-        }
+        for (auto& entry : g_imageResources->Textures) ReleaseTexture(entry);
     }
 
     void CollectReleasedImageResources()
@@ -60,84 +51,45 @@ namespace Renderer
         if (!g_imageResources) return;
         for (u32 index = 0; index < Image::Internal::c_maxImageCount; index++)
         {
-            ImageTexture* texture = &g_imageResources->Textures[index];
-            if (texture->HandleGeneration == 0) continue;
-
-            Image::Handle handle = { index, texture->HandleGeneration };
-            if (!Image::Internal::IsAlive(handle))
-            {
-                ReleaseTexture(texture);
-            }
+            ImageTexture& entry = g_imageResources->Textures[index];
+            if (entry.HandleGeneration && Image::GetInfo({ index, entry.HandleGeneration }).Status == Image::Status::Invalid)
+                ReleaseTexture(entry);
         }
     }
 
-    TextureHandle GetImageTexture(Image::Handle image, Image::Info* outInfo)
+    TextureHandle GetImageTexture(Image::Handle image)
     {
-        if (outInfo) *outInfo = {};
         if (!g_imageResources || !Image::IsValid(image) || image.Index >= Image::Internal::c_maxImageCount)
         {
             return nullptr;
         }
 
-        ImageTexture* texture = &g_imageResources->Textures[image.Index];
-        if (texture->HandleGeneration != 0 && texture->HandleGeneration != image.Generation)
-        {
-            if (!Image::Internal::IsAlive(image)) return nullptr;
-            ReleaseTexture(texture);
-        }
+        ImageTexture& entry = g_imageResources->Textures[image.Index];
+        // Cache failures too, until device loss or a new handle generation.
+        if (entry.HandleGeneration == image.Generation) return entry.Texture;
 
-        if (texture->Texture)
+        bool mipmaps = false;
+        const auto view = Image::Internal::AcquirePixels(image, &mipmaps);
+        if (!view.Data) return nullptr;
+
+        ReleaseTexture(entry);
+        entry.HandleGeneration = image.Generation;
+        const u32 limit = Backend::MaxImageTextureDimension();
+        if (view.Width > limit || view.Height > limit)
         {
-            if (outInfo) Image::GetInfo(image, outInfo);
-            return texture->Texture;
-        }
-        if (texture->UploadFailed && texture->HandleGeneration == image.Generation)
-        {
+            Image::Internal::FinishUpload(image, Image::Error::TextureTooLarge, Backend::ImageTooLargeError());
+            Log::Error("Image upload rejected: %ux%u exceeds this device's %u-pixel limit", view.Width, view.Height, limit);
             return nullptr;
         }
 
-        Image::Internal::PixelView pixels = {};
-        Image::Error acquireError = Image::Error::None;
-        Image::PlatformError platformError = {};
-        if (!Image::Internal::AcquirePixels(image, &pixels, &acquireError, &platformError))
-        {
-            return nullptr;
-        }
+        Image::PlatformError error = {};
+        const auto allocation = Backend::AllocateImageTexture(view, mipmaps && (view.Width > 1 || view.Height > 1), &error);
+        entry.Texture = allocation.Texture;
+        if (entry.Texture && !allocation.Initialized && !Backend::UploadImageTexture(entry.Texture, view, &error))
+            Backend::ReleaseTexture(&entry.Texture);
 
-        texture->HandleGeneration = image.Generation;
-
-        const u32 maximumDimension = Backend::MaxImageTextureDimension();
-        if (pixels.Width > maximumDimension || pixels.Height > maximumDimension)
-        {
-            texture->UploadFailed = true;
-            Image::Internal::SetRendererError(image, Image::Error::TextureTooLarge, Backend::ImageTooLargeError());
-            Image::Internal::ReleasePixels(image, false);
-            Log::Error("Image upload rejected: %ux%u exceeds this device's %u-pixel limit", pixels.Width, pixels.Height, maximumDimension);
-            return nullptr;
-        }
-
-        Image::PlatformError uploadError = {};
-        TextureHandle created = Backend::CreateImageTexture(pixels, &uploadError);
-        if (!created)
-        {
-            ReleaseTexture(texture);
-            texture->HandleGeneration = image.Generation;
-            texture->UploadFailed = true;
-            Image::Internal::SetRendererError(image, Image::Error::UploadFailed, uploadError);
-            Image::Internal::ReleasePixels(image, false);
-            Log::Error("Image texture creation failed (code %lld)", (long long)uploadError.Code);
-            return nullptr;
-        }
-
-        texture->Texture = created;
-        Image::Internal::ReleasePixels(image, true);
-        Image::Internal::SetRendererReady(image);
-        if (outInfo)
-        {
-            outInfo->Width = pixels.Width;
-            outInfo->Height = pixels.Height;
-            Image::GetInfo(image, outInfo);
-        }
-        return created;
+        Image::Internal::FinishUpload(image, entry.Texture ? Image::Error::None : Image::Error::UploadFailed, error);
+        if (!entry.Texture) Log::Error("Image texture upload failed (code %lld)", (long long)error.Code);
+        return entry.Texture;
     }
 }

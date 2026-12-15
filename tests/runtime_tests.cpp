@@ -515,7 +515,8 @@ namespace
         u8* png = nullptr;
         u32 size = 0;
         Image::Pixels decoded = {};
-        const bool ok = Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &png, &size)
+        const Image::PixelView input = { 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight };
+        const bool ok = Image::EncodePng(arena, input, &png, &size)
             && Image::DecodePixels(arena, png, size, &decoded) && decoded.Width == 2 && decoded.Height == 2;
         Expect(ok, "a 2x2 image encodes and decodes");
         if (ok)
@@ -527,11 +528,11 @@ namespace
 
         u8* untouchedPng = (u8*)1;
         u32 untouchedSize = 42;
-        Expect(!Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, &untouchedSize) && untouchedSize == 0,
+        Expect(!Image::EncodePng(arena, input, nullptr, &untouchedSize) && untouchedSize == 0,
             "EncodePng rejects null outData and zeroes outSize");
-        Expect(!Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, &untouchedPng, nullptr) && untouchedPng == nullptr,
+        Expect(!Image::EncodePng(arena, input, &untouchedPng, nullptr) && untouchedPng == nullptr,
             "EncodePng rejects null outSize and zeroes outData");
-        Expect(!Image::EncodePng(arena, 2, 2, 8, pixels, Image::PixelFormat::BGRA8Straight, nullptr, nullptr),
+        Expect(!Image::EncodePng(arena, input, nullptr, nullptr),
             "EncodePng rejects both null outputs");
         SArena_Release(arena);
     }

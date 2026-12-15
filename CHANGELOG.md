@@ -10,6 +10,17 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** [Image drawing](docs/ui.md#images) now uses `Renderer::DrawImage(image, destination, options)`.
+  Replace positional source, sampling and tint arguments with `Renderer::ImageDrawOptions` fields.
+  Replace `DrawImageRepeat` with `.Repeat = Renderer::ImageTile{ x, y, width, height }`.
+- **Breaking:** `Image::GetInfo(handle)` now returns dimensions, status, error and platform details
+  in one snapshot. It replaces the output parameter, `GetStatus` and `GetError`.
+- **Breaking:** `Image::LoadFromPixels` and `Image::EncodePng` now take `Image::PixelView`.
+  Pass `Image::PixelOptions` to `LoadFromPixels` for storage settings. For encoded images, set
+  orientation, color management and size limits on `Image::LoadOptions::Decode`.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

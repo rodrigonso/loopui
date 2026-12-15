@@ -32,6 +32,16 @@ static float LoopUIEllipseDistance(float2 position, float2 semiAxes)
     return (k1 - 1.0) * k1 / k2;
 }
 
+static float4 LoopUIShadeImage(LoopUIQuadFragmentInput input, texture2d<float> texture, sampler pointClamp,
+    sampler pointRepeat, sampler imageLinear)
+{
+    float4 image;
+    if ((input.Flags & LoopUIDrawFlagImageRepeat) != 0) image = texture.sample(pointRepeat, input.RectUV);
+    else if ((input.Flags & LoopUIDrawFlagImageLinear) != 0) image = texture.sample(imageLinear, input.RectUV);
+    else image = texture.sample(pointClamp, input.RectUV);
+    return image * input.Color;
+}
+
 // The premultiplied colour of the quad before clipping.
 static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> primaryTexture, texture2d<float> glyphTexture,
     texture2d<float> backdropTexture, texture2d<float> noiseTexture, sampler pointClamp, sampler linearClamp, sampler pointRepeat,
@@ -92,9 +102,7 @@ static float4 LoopUIShadeQuad(LoopUIQuadFragmentInput input, texture2d<float> pr
 
     if (shadingType == LoopUIShadingTypeTextured)
     {
-        if ((input.Flags & LoopUIDrawFlagImageRepeat) != 0) return primaryTexture.sample(pointRepeat, input.RectUV) * input.Color;
-        if ((input.Flags & LoopUIDrawFlagImageLinear) != 0) return primaryTexture.sample(imageLinear, input.RectUV) * input.Color;
-        return primaryTexture.sample(pointClamp, input.RectUV) * input.Color;
+        return LoopUIShadeImage(input, primaryTexture, pointClamp, pointRepeat, imageLinear);
     }
 
     if (shadingType == LoopUIShadingTypeEllipse)

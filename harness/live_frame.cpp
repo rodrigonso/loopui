@@ -215,9 +215,9 @@ namespace Harness::LiveFrame
         if (!viewport.Width || !viewport.Height) return false;
 
         SArena_Reset(Scratch);
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(
             host, { 0, 0, (i32)viewport.Width, (i32)viewport.Height }, Scratch);
-        if (!frame.Pixels || !frame.Width || !frame.Height || !frame.Stride) return false;
+        if (!frame.Data || !frame.Width || !frame.Height || !frame.Stride) return false;
 
         const u64 byteCount = (u64)frame.Stride * (u64)frame.Height;
         if (!EnsurePixelMapping(byteCount)) return false;
@@ -227,7 +227,7 @@ namespace Harness::LiveFrame
         const u32 nextSlot = curSlot ^ 1u;
 
         u8* dst = static_cast<u8*>(Pixels.View) + (size_t)nextSlot * (size_t)CurrentSlotCapacity;
-        memcpy(dst, frame.Pixels, (size_t)byteCount);
+        memcpy(dst, frame.Data, (size_t)byteCount);
 
         const f32 scale = Host::Offscreen::GetScale(host);
         SlotMeta& meta = ctrl->Slots[nextSlot];

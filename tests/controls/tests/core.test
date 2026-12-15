@@ -45,7 +45,9 @@ click checkbox_button --wait
 assert checkbox_button.checked == true
 assert badge_count.label == "99+"
 assert hotkey
-assert logo
+assert logo.data.ready == true
+assert logo_cover.data.fit == cover
+assert logo_cover.data.source.height == 512
 assert image_fallback
 assert matrix_grid
 assert grid_cell:0

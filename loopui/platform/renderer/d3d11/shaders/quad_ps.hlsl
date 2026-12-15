@@ -67,6 +67,15 @@ struct P
 #ifdef LOOPUI_OPAQUE
 float4 main(P p) : SV_Target0 { return p.color; }
 #else
+float4 ShadeImage(P p)
+{
+    float4 image;
+    if ((p.flags & LoopUIDrawFlagImageRepeat) != 0) image = rectTex.Sample(noiseSamp, p.rectUV);
+    else if ((p.flags & LoopUIDrawFlagImageLinear) != 0) image = rectTex.Sample(imageSamp, p.rectUV);
+    else image = rectTex.Sample(samp, p.rectUV);
+    return image * p.color;
+}
+
 struct O
 {
     float4 color : SV_Target0;
@@ -186,11 +195,7 @@ O main(P p)
     }
     else if (shadingType == LoopUIShadingTypeTextured)
     {
-        float4 image;
-        if ((p.flags & LoopUIDrawFlagImageRepeat) != 0) image = rectTex.Sample(noiseSamp, p.rectUV);
-        else if ((p.flags & LoopUIDrawFlagImageLinear) != 0) image = rectTex.Sample(imageSamp, p.rectUV);
-        else image = rectTex.Sample(samp, p.rectUV);
-        result = image * p.color;
+        result = ShadeImage(p);
     }
     else if (shadingType == LoopUIShadingTypeEllipse)
     {

@@ -818,11 +818,11 @@ namespace Renderer
 
     void SetGpuTimingEnabled(bool) {}
 
-    FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena)
+    Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena)
     {
         @autoreleasepool
         {
-            FramePixels result = {};
+            Image::Pixels result = {};
             S_FAIL_IF(g_rendererState->FrameActive, S("A render target is read between frames"));
             id<MTLTexture> texture = MetalObject(target->TextureHandle);
             if (!texture || !target->HasCompletedFrame || !arena) return result;
@@ -857,8 +857,7 @@ namespace Renderer
             [commandBuffer waitUntilCompleted];
             if (commandBuffer.status != MTLCommandBufferStatusCompleted) return result;
 
-            result = { width, height, stride, (byte*)SArena_AllocRaw(arena, (size_t)stride * height, 4) };
-            memcpy(result.Pixels, readback.contents, (size_t)stride * height);
+            result = Image::Internal::CopyToArena(arena, { width, height, stride, readback.contents });
             return result;
         }
     }
@@ -1014,74 +1013,7 @@ namespace Renderer
         }
     }
 
-    namespace
-    {
-        static_assert(Image::Internal::c_maxImageDimension <= 16384);
-
-        u32 MipmapLevelCount(u32 width, u32 height)
-        {
-            u32 levels = 1;
-            u32 dimension = max(width, height);
-            while (dimension > 1)
-            {
-                dimension >>= 1;
-                levels++;
-            }
-            return levels;
-        }
-
-        id<MTLTexture> CreateMetalImageTexture(const Image::Internal::PixelView& pixels, i64* outErrorCode)
-        {
-            LoopUIMetalOwner* owner = MetalOwner();
-            const bool generateMipmaps = pixels.GenerateMipmaps && (pixels.Width > 1 || pixels.Height > 1);
-
-            MTLTextureDescriptor* descriptor = [[MTLTextureDescriptor alloc] init];
-            descriptor.textureType = MTLTextureType2D;
-            descriptor.pixelFormat = MTLPixelFormatBGRA8Unorm;
-            descriptor.width = pixels.Width;
-            descriptor.height = pixels.Height;
-            descriptor.depth = 1;
-            descriptor.mipmapLevelCount = generateMipmaps ? MipmapLevelCount(pixels.Width, pixels.Height) : 1;
-            descriptor.arrayLength = 1;
-            descriptor.sampleCount = 1;
-            descriptor.storageMode = MTLStorageModeShared;
-            descriptor.usage = MTLTextureUsageShaderRead | (generateMipmaps ? MTLTextureUsageRenderTarget : 0);
-
-            id<MTLTexture> texture = [owner.Device newTextureWithDescriptor:descriptor];
-            if (!texture)
-            {
-                *outErrorCode = -2;
-                return nil;
-            }
-            texture.label = @"LoopUI image";
-            [texture replaceRegion:MTLRegionMake2D(0, 0, pixels.Width, pixels.Height)
-                       mipmapLevel:0
-                         withBytes:pixels.Pixels
-                       bytesPerRow:pixels.Stride];
-
-            if (generateMipmaps)
-            {
-                id<MTLCommandBuffer> commandBuffer = [owner.CommandQueue commandBuffer];
-                if (!commandBuffer)
-                {
-                    *outErrorCode = -3;
-                    return nil;
-                }
-                commandBuffer.label = @"LoopUI image mip upload";
-                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
-                if (!blit)
-                {
-                    *outErrorCode = -4;
-                    return nil;
-                }
-                [blit generateMipmapsForTexture:texture];
-                [blit endEncoding];
-                [commandBuffer commit];
-            }
-            *outErrorCode = 0;
-            return texture;
-        }
-    }
+    static_assert(Image::Internal::c_maxImageDimension <= 16384);
 
     u32 Backend::MaxImageTextureDimension()
     {
@@ -1093,22 +1025,60 @@ namespace Renderer
         return 8192;
     }
 
-    TextureHandle Backend::CreateImageTexture(const Image::Internal::PixelView& pixels, Image::PlatformError* outError)
+    Backend::ImageAllocation Backend::AllocateImageTexture(const Image::PixelView& pixels, bool mipmaps,
+        Image::PlatformError* outError)
     {
         @autoreleasepool
         {
-            i64 errorCode = 0;
-            id<MTLTexture> texture = CreateMetalImageTexture(pixels, &errorCode);
+            MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                                 width:pixels.Width
+                                                                                                height:pixels.Height
+                                                                                             mipmapped:mipmaps];
+            descriptor.storageMode = MTLStorageModeShared;
+            descriptor.usage = MTLTextureUsageShaderRead | (mipmaps ? MTLTextureUsageRenderTarget : 0);
+            id<MTLTexture> texture = [MetalOwner().Device newTextureWithDescriptor:descriptor];
             if (!texture)
             {
-                if (outError) *outError = { S("metal"), errorCode };
-                return nullptr;
+                if (outError) *outError = { S("metal"), -2 };
+                return {};
             }
-            return MetalRetainObject(texture);
+            texture.label = @"LoopUI image";
+            return { MetalRetainObject(texture), false };
         }
     }
 
-    void Backend::DestroyImageTexture(TextureHandle* texture) { MetalReleaseObject(texture); }
+    bool Backend::UploadImageTexture(TextureHandle handle, const Image::PixelView& pixels, Image::PlatformError* outError)
+    {
+        @autoreleasepool
+        {
+            id<MTLTexture> texture = (__bridge id<MTLTexture>)handle;
+            [texture replaceRegion:MTLRegionMake2D(0, 0, pixels.Width, pixels.Height)
+                       mipmapLevel:0
+                         withBytes:pixels.Data
+                       bytesPerRow:pixels.Stride];
+
+            if (texture.mipmapLevelCount > 1)
+            {
+                id<MTLCommandBuffer> commandBuffer = [MetalOwner().CommandQueue commandBuffer];
+                if (!commandBuffer)
+                {
+                    if (outError) *outError = { S("metal"), -3 };
+                    return false;
+                }
+                commandBuffer.label = @"LoopUI image mip upload";
+                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+                if (!blit)
+                {
+                    if (outError) *outError = { S("metal"), -4 };
+                    return false;
+                }
+                [blit generateMipmapsForTexture:texture];
+                [blit endEncoding];
+                [commandBuffer commit];
+            }
+            return true;
+        }
+    }
 
     Image::PlatformError Backend::ImageTooLargeError() { return { S("metal"), -1 }; }
 }

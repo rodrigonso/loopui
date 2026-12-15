@@ -24,6 +24,28 @@ namespace Image
         RGBA8Straight,
     };
 
+    // Borrowed input. Stride is in bytes, including any padding between rows.
+    struct PixelView
+    {
+        u32 Width = 0;
+        u32 Height = 0;
+        u32 Stride = 0;
+        const void* Data = nullptr;
+        PixelFormat Format = PixelFormat::BGRA8Premultiplied;
+    };
+
+    // Writable decode and readback results belong to the caller's arena.
+    struct Pixels
+    {
+        u32 Width = 0;
+        u32 Height = 0;
+        u32 Stride = 0;
+        u8* Data = nullptr;
+        PixelFormat Format = PixelFormat::BGRA8Premultiplied;
+
+        constexpr operator PixelView() const { return { Width, Height, Stride, Data, Format }; }
+    };
+
     enum class Sampling : u8
     {
         Linear,
@@ -60,24 +82,38 @@ namespace Image
         Lost,
     };
 
-    struct Info
-    {
-        u32 Width = 0;
-        u32 Height = 0;
-    };
-
     struct PlatformError
     {
         const SChar* Domain = nullptr;
         i64 Code = 0;
     };
 
-    struct LoadOptions
+    struct Info
+    {
+        u32 Width = 0;
+        u32 Height = 0;
+        Image::Status Status = Image::Status::Invalid;
+        Image::Error Error = Image::Error::None;
+        PlatformError Platform = {};
+    };
+
+    struct DecodeOptions
     {
         u32 MaxEncodedBytes = 0;
         u64 MaxDecodedBytes = 0;
         u8 ApplyOrientation : 1 = true;
         u8 ManageColor : 1 = true;
+    };
+
+    struct LoadOptions
+    {
+        DecodeOptions Decode = {};
+        u8 GenerateMipmaps : 1 = true;
+    };
+
+    struct PixelOptions
+    {
+        u64 MaxDecodedBytes = 0;
         u8 GenerateMipmaps : 1 = true;
         u8 DiscardPixels : 1 = false;
     };
@@ -94,22 +130,12 @@ namespace Image
     LoadResult LoadFromFile(const SChar* path, const LoadOptions& options = {});
     LoadResult LoadFromMemory(const void* encodedBytes, u32 encodedByteCount, const LoadOptions& options = {});
     LoadResult LoadFromResource(const SChar* relativePath, const LoadOptions& options = {});
-    LoadResult LoadFromPixels(u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, const LoadOptions& options = {});
+    LoadResult LoadFromPixels(const PixelView& pixels, const PixelOptions& options = {});
 
-    bool GetInfo(Handle image, Info* outInfo);
-    Status GetStatus(Handle image);
-    Error GetError(Handle image, PlatformError* outPlatform = nullptr);
+    Info GetInfo(Handle image);
     void Release(Handle* image);
     u32 LostCount();
 
-    struct Pixels
-    {
-        u32 Width = 0;
-        u32 Height = 0;
-        u32 Stride = 0;
-        u8* Data = nullptr;
-    };
-
-    bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, u8** outData, u32* outSize);
+    bool EncodePng(SArena* arena, const PixelView& pixels, u8** outData, u32* outSize);
     bool DecodePixels(SArena* arena, const void* encodedBytes, u32 encodedByteCount, Pixels* outPixels);
 }

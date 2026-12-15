@@ -9,6 +9,7 @@
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/platform/http/http.h"
@@ -2208,7 +2209,7 @@ namespace
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 320 && frame.Height == 200);
             SArena_EndScratch(pixels);
         }
@@ -2244,7 +2245,7 @@ namespace
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 480 && frame.Height == 300);
             SArena_EndScratch(pixels);
         }
@@ -3976,7 +3977,7 @@ namespace
         return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
     }
 
-    bool FrameBoxesEqual(Automation::Engine* engine, const Renderer::FramePixels& frame, const SChar* aId, const SChar* bId)
+    bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId)
     {
         const u64 ax = QueryBorderDim(engine, aId, S("x")), ay = QueryBorderDim(engine, aId, S("y"));
         const u64 aw = QueryBorderDim(engine, aId, S("width")), ah = QueryBorderDim(engine, aId, S("height"));
@@ -3985,8 +3986,8 @@ namespace
         if (aw != bw || ah != bh) return false;
         for (u64 dy = 0; dy < ah; ++dy)
         {
-            const byte* ra = frame.Pixels + (ay + dy) * frame.Stride + ax * 4;
-            const byte* rb = frame.Pixels + (by + dy) * frame.Stride + bx * 4;
+            const byte* ra = frame.Data + (ay + dy) * frame.Stride + ax * 4;
+            const byte* rb = frame.Data + (by + dy) * frame.Stride + bx * 4;
             if (memcmp(ra, rb, (size_t)aw * 4) != 0) return false;
         }
         return true;
@@ -3995,7 +3996,7 @@ namespace
     bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId)
     {
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         const bool equal = FrameBoxesEqual(app->Engine, frame, aId, bId);
         SArena_EndScratch(pixels);
         return equal;
@@ -4906,7 +4907,7 @@ namespace
 
         // Verify the rasterized ink mass increases monotonically across Light < Regular < SemiBold < Bold.
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         auto inkMass = [&](const SChar* id) -> u64
         {
             SChar cmd[128];
@@ -4918,7 +4919,7 @@ namespace
             u64 mass = 0;
             for (u64 py = y; py < y + h && py < frame.Height; ++py)
             {
-                const byte* row = frame.Pixels + py * frame.Stride;
+                const byte* row = frame.Data + py * frame.Stride;
                 for (u64 px = x; px < x + w && px < frame.Width; ++px)
                     mass += (u64)(255 - row[px * 4]);
             }
@@ -5014,7 +5015,7 @@ namespace
         // Compare rendered ink of clamped boxes to verify ellipsis placement, paragraph extension,
         // hard-break boundary preservation, empty-line ellipsis, and height-clamped parity.
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         auto rowInkMass = [&](const SChar* id, u64 yStart, u64 yEnd) -> u64
         {
             const u64 x = QueryBorderDim(app->Engine, id, S("x"));
@@ -5024,7 +5025,7 @@ namespace
             u64 mass = 0;
             for (u64 dy = yStart; dy < yEnd && dy < h; ++dy)
             {
-                const byte* row = frame.Pixels + (y + dy) * frame.Stride + x * 4;
+                const byte* row = frame.Data + (y + dy) * frame.Stride + x * 4;
                 for (u64 dx = 0; dx < w; ++dx) mass += (u64)(255 - row[dx * 4]);
             }
             return mass;
@@ -5188,7 +5189,7 @@ namespace
         DO(app->Engine, "assert deco_dashed.data.style contains dashedUnderline");
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_none")));
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_solid")));
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_dashed"), S("deco_none")));
@@ -5205,8 +5206,8 @@ namespace
             bool topRowMatches = true;
             for (u64 dy = 0; dy < 40; ++dy)
             {
-                const byte* ra = frame.Pixels + (sy + dy) * frame.Stride + sx * 4;
-                const byte* rb = frame.Pixels + (my + dy) * frame.Stride + mx * 4;
+                const byte* ra = frame.Data + (sy + dy) * frame.Stride + sx * 4;
+                const byte* rb = frame.Data + (my + dy) * frame.Stride + mx * 4;
                 if (memcmp(ra, rb, (size_t)sw * 4) != 0) { topRowMatches = false; break; }
             }
             CHECK(topRowMatches);
@@ -5714,7 +5715,7 @@ namespace
         // 1. Decoration color & thickness pixel verification across UI::Text, UI::RichText, and UI::TextEditor.
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             auto countColor = [&](const SChar* id, bool redChannel) -> u32
             {
                 const u64 x = QueryBorderDim(app->Engine, id, S("x")), y = QueryBorderDim(app->Engine, id, S("y"));
@@ -5722,7 +5723,7 @@ namespace
                 u32 count = 0;
                 for (u64 dy = 0; dy < h; ++dy)
                 {
-                    const byte* row = frame.Pixels + (y + dy) * frame.Stride + x * 4;
+                    const byte* row = frame.Data + (y + dy) * frame.Stride + x * 4;
                     for (u64 dx = 0; dx < w; ++dx)
                     {
                         const byte b = row[dx * 4 + 0];
@@ -8006,7 +8007,7 @@ namespace
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             const byte pixels[] = { 255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255 };
-            Bitmap = Image::LoadFromPixels(4, 1, 16, pixels, Image::PixelFormat::RGBA8Premultiplied).Image;
+            Bitmap = Image::LoadFromPixels({ 4, 1, 16, pixels, Image::PixelFormat::RGBA8Premultiplied }).Image;
             CHECK(Image::IsValid(Bitmap));
             Icons::RegisterCatalog(Icons::SemanticCatalog, [](u32 value) -> Icons::Symbol
             {
@@ -9637,11 +9638,11 @@ namespace
         DO(engine, "perf draw.instances < 500");
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
             u32 greenPixels = 0;
             for (u32 y = 0; y < frame.Height; y++)
             {
-                const u8* row = frame.Pixels + y * frame.Stride;
+                const u8* row = frame.Data + y * frame.Stride;
                 for (u32 x = 0; x < frame.Width; x++)
                 {
                     if (row[x * 4 + 1] > 180 && row[x * 4 + 0] < 60 && row[x * 4 + 2] < 80) greenPixels++;
@@ -9876,6 +9877,95 @@ namespace
         SArena_Release(arena);
     }
 
+    void ImageCacheRecovery()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        const u8 pixels[] = { 255, 255, 255, 255, 0, 0, 0, 255 };
+        const SArenaTemp scratch = SArena_BeginScratch();
+        u8* png = nullptr;
+        u32 size = 0;
+        CHECK(Image::EncodePng(scratch.Arena, { 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied }, &png, &size));
+        CHECK(Image::LoadFromMemory(png, size, { .Decode = { .MaxDecodedBytes = 7 } }).Error == Image::Error::DecodedDataTooLarge);
+        Image::Handle encoded = Image::LoadFromMemory(png, size).Image;
+        SArena_EndScratch(scratch);
+        Image::Handle discarded = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
+            { .GenerateMipmaps = false, .DiscardPixels = true }).Image;
+        CHECK(Image::IsValid(encoded) && Image::IsValid(discarded));
+
+        auto draw = [&]()
+        {
+            Renderer::BeginFrame(target, { 16, 8 }, 1.0f, Color(0, 0, 0));
+            Renderer::DrawImage(encoded, { 0, 0, 8, 8 });
+            Renderer::DrawImage(discarded, { 8, 0, 16, 8 });
+            const u32 count = Renderer::Internal::CurrentDrawList().Instances.Count;
+            Renderer::EndFrame();
+            return count;
+        };
+        CHECK(draw() == 2);
+        CHECK(draw() == 2);
+        Renderer::ClearImageTextures();
+        CHECK(draw() == 1);
+        CHECK(Image::GetInfo(encoded).Status == Image::Status::Ready);
+        CHECK(Image::GetInfo(discarded).Status == Image::Status::Lost);
+        Image::Release(&discarded);
+        Image::Release(&encoded);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void ImageDrawingAndLifetime()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        const u8 pixels[] = { 255, 255, 255, 255, 0, 0, 0, 255 };
+        Image::Handle image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
+            { .GenerateMipmaps = false }).Image;
+        CHECK(Image::IsValid(image));
+        Renderer::BeginFrame(target, { 32, 16 }, 1.0f, Color(0, 0, 0));
+        Renderer::PushClipRect({ 2, 0, 8, 8 });
+        Renderer::DrawImage(image, { 0, 0, 12, 8 },
+            { .Source = Rect32f{ -1, 0, 1, 1 }, .Sampling = Image::Sampling::Nearest, .Tint = Color(128, 128, 128) });
+        Renderer::PopClipRect();
+        Renderer::DrawImage(image, { 8, 0, 24, 8 }, { .Repeat = Renderer::ImageTile{ 10, 0, 8, 8 } });
+        Renderer::DrawImage(image, { 0, 8, 16, 16 });
+        Renderer::DrawImage(image, { 0, 0, 8, 8 }, { .Source = Rect32f{ 2, 0, 3, 1 } });
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        CHECK(list.Instances.Count == 3 && list.Commands.Count == 1);
+
+        // A recorded draw owns its texture even when a new image reuses the slot.
+        const Image::Handle old = image;
+        Image::Release(&image);
+        image = Image::LoadFromPixels({ 1, 1, 4, pixels, Image::PixelFormat::BGRA8Premultiplied }).Image;
+        CHECK(image.Index == old.Index && image.Generation != old.Generation);
+        const auto stale = Image::GetInfo(old);
+        CHECK(stale.Status == Image::Status::Invalid && stale.Error == Image::Error::InvalidArgument);
+        CHECK(stale.Width == 0 && stale.Height == 0);
+        Renderer::DrawImage(image, { 24, 0, 32, 8 });
+        Renderer::DrawImage(old, { 24, 8, 32, 16 });
+        CHECK(list.Instances.Count == 4 && list.Commands.Count == 2);
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto frame = Renderer::ReadTarget(target, { 0, 0, 32, 16 }, scratch.Arena);
+        CHECK(frame.Width == 32 && frame.Height == 16);
+        auto value = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4]; };
+        CHECK(value(1, 4) == 0 && value(7, 4) == 128);
+        CHECK(value(9, 4) == 0 && value(11, 4) == 255 && value(15, 4) == 0 && value(19, 4) == 255);
+        CHECK(value(7, 12) > 0 && value(7, 12) < 255);
+        CHECK(value(28, 4) == 255 && value(28, 12) == 0);
+        SArena_EndScratch(scratch);
+        Image::Release(&image);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
     void PixelSnappingAndQuadAA()
     {
         Host::Config config = {};
@@ -9918,14 +10008,14 @@ namespace
         Session* app = OpenApp(config, { 200, 200 });
         DO(app->Engine, "wait --frames 1");
 
-        auto pixelR = [](const Renderer::FramePixels& frame, u32 x, u32 y) -> u8
+        auto pixelR = [](const Image::Pixels& frame, u32 x, u32 y) -> u8
         {
-            return frame.Pixels[y * frame.Stride + x * 4 + 0];
+            return frame.Data[y * frame.Stride + x * 4 + 0];
         };
 
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
             CHECK(frame.Width == 200 && frame.Height == 200);
 
             const u8 aaLeft = pixelR(frame, 10, 15);
@@ -9948,7 +10038,7 @@ namespace
         }
 
         const u32 pixels[4] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
-        const Image::LoadResult img = Image::LoadFromPixels(2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied);
+        const Image::LoadResult img = Image::LoadFromPixels({ 2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied });
         CHECK(img.Succeeded());
 
         Renderer::Target* target = Renderer::CreateTextureTarget();
@@ -10038,7 +10128,7 @@ namespace
         Renderer::EndFrame();
         {
             const SArenaTemp readArena = SArena_BeginScratch(pathArena.Arena);
-            const Renderer::FramePixels frame = Renderer::ReadTarget(target, { 0, 0, 200, 200 }, readArena.Arena);
+            const Image::Pixels frame = Renderer::ReadTarget(target, { 0, 0, 200, 200 }, readArena.Arena);
             const u8 poleOutTop = pixelR(frame, 100, 89);
             const u8 poleOutBot = pixelR(frame, 100, 110);
             CHECK(poleOutTop > 0 && poleOutTop < 255);
@@ -10388,7 +10478,7 @@ namespace
 
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
             u32 editorGreen = 0;
             u32 editorBlue = 0;
             u32 editorYellowBg = 0;
@@ -10402,7 +10492,7 @@ namespace
 
             for (u32 y = 0; y < frame.Height; y++)
             {
-                const u8* row = frame.Pixels + y * frame.Stride;
+                const u8* row = frame.Data + y * frame.Stride;
                 for (u32 x = 0; x < frame.Width; x++)
                 {
                     const u8 b = row[x * 4 + 0];
@@ -10627,8 +10717,8 @@ namespace
             for (u32 y = 0; y < size.Height; ++y)
                 for (u32 x = 0; x < size.Width; ++x)
                     pixels[y][x] = ((x + y) % 2 ? 0xffff0000u : 0xff000000u) | (y << 8) | x;
-            bitmap = Image::LoadFromPixels(size.Width, size.Height, sizeof(pixels[0]), pixels,
-                Image::PixelFormat::BGRA8Premultiplied, { .GenerateMipmaps = false }).Image;
+            bitmap = Image::LoadFromPixels({ size.Width, size.Height, sizeof(pixels[0]), pixels },
+                { .GenerateMipmaps = false }).Image;
             CHECK(Image::IsValid(bitmap));
         };
         config.Build = []
@@ -10650,12 +10740,12 @@ namespace
             const i32 y = (i32)roundf(centerY * dpi - (f32)h * 0.5f);
             const SArenaTemp arena = SArena_BeginScratch();
             const auto frame = Host::Offscreen::ReadFrame(app->Host, { x, y, x + w, y + h }, arena.Arena);
-            if (CHECK(frame.Pixels && frame.Width == (u32)w && frame.Height == (u32)h))
+            if (CHECK(frame.Data && frame.Width == (u32)w && frame.Height == (u32)h))
             {
                 u32 mismatches = 0;
                 for (u32 row = 0; row < frame.Height; ++row)
                     for (u32 col = 0; col < frame.Width; ++col)
-                        if (memcmp(frame.Pixels + row * frame.Stride + col * 4, &pixels[row / multiple][col / multiple], 4))
+                        if (memcmp(frame.Data + row * frame.Stride + col * 4, &pixels[row / multiple][col / multiple], 4))
                             ++mismatches;
                 CHECK(mismatches == 0);
             }
@@ -10716,9 +10806,9 @@ namespace
         CHECK(got.Width == 320 && got.Height == 240);
         const auto currentFrame = [&]() { return Host::Offscreen::GetLastOutput(app->Host).Frame; };
         CHECK(got.FrameNumber == currentFrame() && got.Pid == Harness::Platform::CurrentProcessID() && got.Dark);
-        const Renderer::FramePixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
+        const Image::Pixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
         CHECK(ref.Width == got.Width && ref.Height == got.Height && ref.Stride == got.Stride);
-        CHECK(memcmp(ref.Pixels, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
+        CHECK(memcmp(ref.Data, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
 
         CHECK(!sub.Read(&got, subArena));
         DO(app->Engine, "wait --frames 1");
@@ -13095,8 +13185,8 @@ namespace
         const u64 sh = QueryNumber(engine, S("query shadow_cutout --fields geometry.border"), { S("geometry"), S("border"), S("height") });
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
-            auto sampleR = [&](u64 x, u64 y) { return frame.Pixels[y * frame.Stride + x * 4 + 2]; };
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
+            auto sampleR = [&](u64 x, u64 y) { return frame.Data[y * frame.Stride + x * 4 + 2]; };
             const u8 interior = sampleR(sx + sw / 2, sy + sh / 2);
             const u8 outsideShadow = sampleR(sx + sw / 2, sy + sh + 3);
             CHECK(interior >= 198 && interior <= 202);
@@ -13134,8 +13224,8 @@ namespace
         DO(engine, "prefer motion reduced --wait");
         DO(engine, "prefer theme dark --wait");
 
-        auto lumaAt = [](const Renderer::FramePixels& frame, u64 x, u64 y) {
-            const u8* px = frame.Pixels + y * frame.Stride + x * 4;
+        auto lumaAt = [](const Image::Pixels& frame, u64 x, u64 y) {
+            const u8* px = frame.Data + y * frame.Stride + x * 4;
             return (i32)px[0] + (i32)px[1] + (i32)px[2];
         };
 
@@ -13161,7 +13251,7 @@ namespace
 
         // Dark mode: Neutral Primary (#ececf0) top rim + Danger (#b5333c) border & top rim.
         i32 pRestMid = 0, dRestMid = 0, dRestEdge = 0, dtRest = 0;
-        withFrame([&](const Renderer::FramePixels& frame) {
+        withFrame([&](const Image::Pixels& frame) {
             pRestMid = lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2);
             CHECK(lumaAt(frame, pBox.X + pBox.W / 2, pBox.Y + 1) > pRestMid + 15);
             dRestMid = lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2);
@@ -13172,22 +13262,22 @@ namespace
         });
 
         DO(engine, "hover primary --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) < pRestMid - 30); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) < pRestMid - 30); });
 
         DO(engine, "hover danger --wait");
-        withFrame([&](const Renderer::FramePixels& frame) {
+        withFrame([&](const Image::Pixels& frame) {
             CHECK(lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2) > dRestMid + 15);
             CHECK(lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y) > dRestEdge + 25);
         });
 
         DO(engine, "hover toggle_on --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) < dtRest - 20); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) < dtRest - 20); });
 
         // Light mode: Neutral Primary (#1c1c21) & Danger (#b52d36) framing borders, top rims, and hover lift.
         DO(engine, "hover ghost --wait");
         DO(engine, "prefer theme light --wait");
         i32 lpRestMid = 0, ltRest = 0;
-        withFrame([&](const Renderer::FramePixels& frame) {
+        withFrame([&](const Image::Pixels& frame) {
             lpRestMid = lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2);
             CHECK(lumaAt(frame, pBox.X + pBox.W / 2, pBox.Y + 1) > lpRestMid + 40);
             const i32 ldRestMid = lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2);
@@ -13197,10 +13287,10 @@ namespace
         });
 
         DO(engine, "hover primary --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) > lpRestMid + 30); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) > lpRestMid + 30); });
 
         DO(engine, "hover toggle_on --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) > ltRest + 20); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) > ltRest + 20); });
 
         Close(app);
     }
@@ -13623,6 +13713,8 @@ namespace
         { "LiveFrameTransport", LiveFrameTransport },
         { "DesktopRequests", DesktopRequests },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
+        { "ImageCacheRecovery", ImageCacheRecovery },
+        { "ImageDrawingAndLifetime", ImageDrawingAndLifetime },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },
         { "TextHighlightsAndSharedFlattening", TextHighlightsAndSharedFlattening },

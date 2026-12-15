@@ -10,9 +10,9 @@ namespace Renderer
     void InitializeImageResources(SArena* permanentArena);
     void ReleaseImageResources();
 
-    TextureHandle GetImageTexture(Image::Handle image, Image::Info* outInfo);
+    TextureHandle GetImageTexture(Image::Handle image);
 
-    void OnImageDeviceLoss();
+    void ClearImageTextures();
 
     // Releases textures whose image has been freed. Once per frame, before recording.
     void CollectReleasedImageResources();
@@ -21,9 +21,15 @@ namespace Renderer
     {
         u32 MaxImageTextureDimension();
 
-        TextureHandle CreateImageTexture(const Image::Internal::PixelView& pixels, Image::PlatformError* outError);
+        struct ImageAllocation
+        {
+            TextureHandle Texture = nullptr;
+            // Immutable resources require the first upload as part of allocation.
+            bool Initialized = false;
+        };
 
-        void DestroyImageTexture(TextureHandle* texture);
+        ImageAllocation AllocateImageTexture(const Image::PixelView& initial, bool mipmaps, Image::PlatformError* outError);
+        bool UploadImageTexture(TextureHandle texture, const Image::PixelView& pixels, Image::PlatformError* outError);
 
         Image::PlatformError ImageTooLargeError();
     }
