@@ -14,8 +14,8 @@ build/shaderc/shaderc tint.wgsl common.wgsl --target msl -o tint.metal --bind 1:
 ```
 
 Inputs form one module. Declarations can reference functions and structures in
-other input files. Both targets validate the full module but omit unused helpers,
-constants and resource bindings. Diagnostics use the original `filename:line:column`. In C++ link
+other input files. Both targets validate the full module but omit unused structures,
+helpers, constants and resource bindings. Diagnostics use the original `filename:line:column`. In C++ link
 `shaderc_lib`, include `shaderc.h` and call `shaderc::CompileHlsl(sources, bindings)`
 or `shaderc::CompileMsl(sources, bindings)`. The result contains generated `code`
 or an `error`. No framework headers are required.

@@ -139,13 +139,13 @@ namespace shaderc
                 out << "#include <metal_stdlib>\nusing namespace metal;\n\n";
                 for (const auto& [name, st] : module.structs)
                 {
+                    if (!st.used) continue;
                     out << "struct T_" << name << " {\n";
                     for (const auto& f : st.fields)
                         out << "    " << Type(f.type) << " m_" << f.name.text << ";\n";
                     out << "};\n";
                 }
-                for (const auto& c : module.constants)
-                    out << "constant " << Type(c.type) << " g_" << c.token.text << " = " << Expression(c.expr) << ";\n";
+                Constants();
                 out << "\n";
                 for (const auto& name : module.order)
                 {

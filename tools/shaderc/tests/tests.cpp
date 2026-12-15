@@ -52,8 +52,9 @@ int main()
         const factor = base * 2.0;
         const unused = 3.0;
         struct Params { value: f32, }
+        struct Spare { value: f32, }
         @group(0) @binding(0) var<uniform> params: Params;
-        @group(0) @binding(1) var<uniform> spare: Params;
+        @group(0) @binding(1) var<uniform> spare: Spare;
         fn other() -> f32 { return spare.value * unused; }
         fn scale() -> f32 { return params.value * factor; }
         @fragment fn draw() -> @location(0) vec4f { return vec4f(scale()); }
@@ -62,10 +63,25 @@ int main()
     {
         const auto output = compile(shared, {});
         Check(output.error.empty(), output.error);
-        for (const char* live : {"g_base", "g_factor", "g_params", "fn_scale"})
+        for (const char* live : {"g_base", "g_factor", "struct T_Params", "g_params", "fn_scale"})
             Check(output.code.find(live) != std::string::npos, std::string("missing transitive dependency: ") + live);
-        for (const char* dead : {"g_unused", "g_spare", "fn_other", "make_Params"})
+        for (const char* dead : {"g_unused", "T_Spare", "g_spare", "fn_other", "make_Params"})
             Check(output.code.find(dead) == std::string::npos, std::string("unused declaration emitted: ") + dead);
+    }
+    const shaderc::Source shadow[] = {{"shadow.wgsl", R"(
+        struct Value { x: f32, }
+        fn select(v: Value) -> f32 { return v.x; }
+        @fragment fn draw() -> @location(0) f32 {
+            var v: Value;
+            return select(v);
+        }
+    )"}};
+    for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+    {
+        const auto output = compile(shadow, {});
+        Check(output.error.empty(), output.error);
+        Check(output.code.find("struct T_Value") != std::string::npos && output.code.find("fn_select(v_v)") != std::string::npos,
+              "a user-defined function must take precedence over a builtin with the same name");
     }
     Reject("fn unused() -> u32 { return false; } @compute @workgroup_size(1) fn f() {}", "expected u32");
     const auto fragment = shaderc::CompileMsl(sources, {{{0, 4}, 1}});

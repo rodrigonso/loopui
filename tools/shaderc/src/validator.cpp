@@ -5,21 +5,10 @@ namespace shaderc
     namespace
     {
         using Type = std::string;
-        const Type planes = "array<f32,4>";
-        const Type sampled = "texture_2d<f32>";
-        const Type writable = "texture_storage_2d<rgba16float,write>";
 
-        bool Scalar(const Type& t)
-        {
-            return t == "bool" || t == "u32" || t == "i32" || t == "f32";
-        }
         bool Integer(const Type& t)
         {
             return t == "u32" || t == "i32";
-        }
-        int Width(const Type& t)
-        {
-            return Vector(t) ? t[3] - '0' : 1;
         }
         Type Base(const Type& t)
         {
@@ -33,10 +22,6 @@ namespace shaderc
         bool Numeric(const Type& t)
         {
             return Base(t) == "f32" || Integer(Base(t));
-        }
-        Type Element(const Type& array)
-        {
-            return array.substr(6, array.size() - 7);
         }
 
         Type Literal(const Token& token)
@@ -98,7 +83,7 @@ namespace shaderc
             Type Resolve(const Token& at, Type type) const
             {
                 if (module.aliases.contains(type)) type = module.aliases.at(type);
-                if (Scalar(type) || Vector(type) || type == planes || module.structs.contains(type)) return type;
+                if (Scalar(type) || Vector(type) || type == ClipDistances || module.structs.contains(type)) return type;
                 Fail(at, "unknown or unsupported value type '" + type + "'");
             }
             Type Member(const Expr& e) const
@@ -118,7 +103,7 @@ namespace shaderc
                 }
                 Fail(e.token, "invalid member '" + name + "' of " + type);
             }
-            Type Call(const Expr& e, bool constant)
+            Type Call(Expr& e, bool constant)
             {
                 auto name = e.token.text;
                 const auto& args = e.args;
@@ -128,21 +113,24 @@ namespace shaderc
                 if (module.aliases.contains(name)) name = module.aliases.at(name);
                 if (auto it = module.structs.find(name); it != module.structs.end())
                 {
+                    e.symbol = Expr::Symbol::Structure;
                     const auto& fields = it->second.fields;
                     count(fields.size());
                     for (size_t i = 0; i < fields.size(); ++i)
                         Require(args[i], fields[i].type);
                     return name;
                 }
-                if (name == planes)
+                if (name == ClipDistances)
                 {
+                    e.symbol = Expr::Symbol::Constructor;
                     count(4);
                     for (const auto& arg : args)
                         Require(arg, "f32");
-                    return planes;
+                    return ClipDistances;
                 }
                 if (Vector(name) || Scalar(name))
                 {
+                    e.symbol = Expr::Symbol::Constructor;
                     int width = 0;
                     for (const auto& arg : args)
                     {
@@ -158,6 +146,7 @@ namespace shaderc
                 if (constant) Fail(e.token, "expected a constant expression");
                 if (auto it = module.functions.find(name); it != module.functions.end())
                 {
+                    e.symbol = Expr::Symbol::Function;
                     const auto& fn = it->second;
                     if (!fn.attrs.values.empty()) Fail(e.token, "cannot call an entry point");
                     count(fn.params.size());
@@ -167,18 +156,19 @@ namespace shaderc
                     current->resources.insert(fn.resources.begin(), fn.resources.end());
                     return fn.result.type;
                 }
+                e.symbol = Expr::Symbol::Builtin;
                 if (args.empty()) Fail(e.token, "unknown call or missing arguments: " + name);
                 const auto& t = args[0].type;
                 if (name == "textureDimensions")
                 {
                     count(1);
-                    Require(args[0], sampled);
+                    Require(args[0], SampledTexture);
                     return "vec2u";
                 }
                 if (name == "textureSample" || name == "textureSampleLevel")
                 {
                     count(name == "textureSample" ? 3 : 4);
-                    Require(args[0], sampled);
+                    Require(args[0], SampledTexture);
                     Require(args[1], "sampler");
                     Require(args[2], "vec2f");
                     if (args.size() == 4) Require(args[3], "f32");
@@ -188,7 +178,7 @@ namespace shaderc
                 {
                     count(3);
                     const bool load = name == "textureLoad";
-                    Require(args[0], load ? sampled : writable);
+                    Require(args[0], load ? SampledTexture : StorageTexture);
                     if (args[1].type != "vec2u") Require(args[1], "vec2i");
                     Require(args[2], load ? "i32" : "vec4f");
                     return load ? "vec4f" : "void";
@@ -243,6 +233,16 @@ namespace shaderc
                 Fail(e.token, "unsupported function or argument type: " + name + "(" + t + ")");
             }
 
+            void ReferenceType(const Type& type)
+            {
+                if (auto it = module.structs.find(type); it != module.structs.end()) it->second.used = true;
+            }
+            void Reference(const Expr& e)
+            {
+                if (e.symbol != Expr::Symbol::Global && e.symbol != Expr::Symbol::Structure) return;
+                module.referenced.insert(e.token.text);
+                ReferenceType(e.type.starts_with("array<") ? ArrayElement(e.type) : e.type);
+            }
             void Infer(Expr& e, const Scope& scope, bool constant = false)
             {
                 for (auto& arg : e.args)
@@ -254,10 +254,15 @@ namespace shaderc
                     e.type = Literal(e.token);
                     break;
                 case Expr::Name:
-                    e.global = !scope.contains(name);
-                    if (e.global && !globals.contains(name)) Fail(e.token, "unknown identifier '" + name + "'");
-                    e.type = (e.global ? globals : scope).at(name).type;
-                    if (current && e.global && module.resources.contains(name)) current->resources.insert(name);
+                    if (auto it = scope.find(name); it != scope.end())
+                        e.type = it->second.type;
+                    else
+                    {
+                        if (!globals.contains(name)) Fail(e.token, "unknown identifier '" + name + "'");
+                        e.symbol = Expr::Symbol::Global;
+                        e.type = globals.at(name).type;
+                        if (current && module.resources.contains(name)) current->resources.insert(name);
+                    }
                     break;
                 case Expr::Member:
                     e.type = Member(e);
@@ -266,10 +271,10 @@ namespace shaderc
                     if (!Integer(e.args[1].type)) Fail(e.token, "expected integer index");
                     if (Vector(e.args[0].type))
                         e.type = Base(e.args[0].type);
-                    else if (e.args[0].type == planes)
+                    else if (e.args[0].type == ClipDistances)
                         e.type = "f32";
                     else if (e.args[0].type.starts_with("array<"))
-                        e.type = Element(e.args[0].type);
+                        e.type = ArrayElement(e.args[0].type);
                     else
                         Fail(e.token, "expected array or vector");
                     break;
@@ -287,7 +292,7 @@ namespace shaderc
                     e.type = Binary(e.token, e.args[0].type, e.args[1].type);
                     break;
                 }
-                if (reachable && !constant && (e.global || e.kind == Expr::Call)) module.referenced.insert(name);
+                if (reachable && !constant) Reference(e);
             }
 
             void Declare(Statement& s, Scope& scope, bool constant)
@@ -303,6 +308,7 @@ namespace shaderc
                 }
                 if (!scope.emplace(s.token.text, Variable{s.type, s.kind == Statement::Var}).second)
                     Fail(s.token, "duplicate variable '" + s.token.text + "'");
+                if (reachable && !constant) ReferenceType(s.type);
             }
 
             bool Block(std::vector<Statement>& statements, Scope scope, const Type& result)
@@ -344,7 +350,7 @@ namespace shaderc
                     case Statement::Increment: {
                         auto& lhs = s.kind == Statement::Assign ? s.expr.args[0] : s.expr;
                         Infer(lhs, scope);
-                        if (lhs.kind != Expr::Name || lhs.global || !scope.at(lhs.token.text).writable)
+                        if (lhs.kind != Expr::Name || lhs.symbol != Expr::Symbol::Local || !scope.at(lhs.token.text).writable)
                             Fail(lhs.token, "expected mutable local variable");
                         if (s.kind == Statement::Increment)
                         {
@@ -385,11 +391,17 @@ namespace shaderc
                 current = caller;
                 visiting.erase(name.text);
                 checked.insert(name.text);
-                if (reachable) module.order.push_back(name.text);
+                if (reachable)
+                {
+                    ReferenceType(fn.result.type);
+                    for (const auto& p : fn.params)
+                        ReferenceType(p.type);
+                    module.order.push_back(name.text);
+                }
             }
             void ReferenceInitializer(const Expr& e)
             {
-                if (e.global || e.kind == Expr::Call) module.referenced.insert(e.token.text);
+                Reference(e);
                 for (const auto& arg : e.args)
                     ReferenceInitializer(arg);
             }
@@ -416,7 +428,7 @@ namespace shaderc
                 {
                     key = a.Get("builtin");
                     const bool position = key == "position" && field.type == "vec4f" && stage.Has(output ? "vertex" : "fragment");
-                    const bool clip = key == "clip_distances" && field.type == planes && output && stage.Has("vertex") &&
+                    const bool clip = key == "clip_distances" && field.type == ClipDistances && output && stage.Has("vertex") &&
                                       module.extensions.contains("clip_distances");
                     const bool id = key == "global_invocation_id" && field.type == "vec3u" && !output && stage.Has("compute");
                     if (!position && !clip && !id) Fail(name, "invalid or unsupported builtin '" + key + "'");
@@ -481,8 +493,8 @@ namespace shaderc
                     auto it = bindings.find({group, binding});
                     r.slot = it == bindings.end() ? binding : it->second;
                     const bool valid = r.space == "uniform"   ? module.structs.contains(t)
-                                       : r.space == "storage" ? t.starts_with("array<") && module.structs.contains(Element(t))
-                                                              : t == sampled || t == writable || t == "sampler";
+                                       : r.space == "storage" ? t.starts_with("array<") && module.structs.contains(ArrayElement(t))
+                                                              : t == SampledTexture || t == StorageTexture || t == "sampler";
                     if (!valid) Fail(f.name, "unsupported resource type or address space");
                     globals.emplace(name, Variable{t, false});
                 }
@@ -495,7 +507,7 @@ namespace shaderc
                     std::set<std::string> inputs, outputs;
                     for (auto& p : fn.params)
                     {
-                        if (p.type != sampled && p.type != "sampler") p.type = Resolve(p.name, p.type);
+                        if (p.type != SampledTexture && p.type != "sampler") p.type = Resolve(p.name, p.type);
                         Interface(p, a, false, inputs);
                     }
                     if (fn.result.type != "void") fn.result.type = Resolve(fn.result.name, fn.result.type);

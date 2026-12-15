@@ -20,7 +20,7 @@ namespace shaderc
         {
             if (r.space == "uniform") return 'b';
             if (r.field.type == "sampler") return 's';
-            return r.field.type.starts_with("texture_storage") ? 'u' : 't';
+            return r.field.type == StorageTexture ? 'u' : 't';
         }
 
         class HlslWriter : public Writer
@@ -71,9 +71,8 @@ namespace shaderc
             string Run()
             {
                 for (const auto& [name, st] : module.structs)
-                    Struct(st);
-                for (const auto& c : module.constants)
-                    out << "static const " << Type(c.type) << " g_" << c.token.text << " = " << Expression(c.expr) << ";\n";
+                    if (st.used) Struct(st);
+                Constants();
                 std::set<std::pair<char, unsigned>> used;
                 for (const auto& [name, resource] : module.resources)
                 {

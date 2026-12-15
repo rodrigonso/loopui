@@ -10,13 +10,13 @@ namespace shaderc
         if (type == "f32") return "float";
         if (type == "u32") return "uint";
         if (type == "i32") return "int";
-        if (type == "array<f32,4>") return "float4";
+        if (type == ClipDistances) return "float4";
         if (type == "sampler") return metal ? "sampler" : "SamplerState";
-        if (type == "texture_2d<f32>") return metal ? "texture2d<float, access::sample>" : "Texture2D<float4>";
-        if (type == "texture_storage_2d<rgba16float,write>") return metal ? "texture2d<float, access::write>" : "RWTexture2D<float4>";
+        if (type == SampledTexture) return metal ? "texture2d<float, access::sample>" : "Texture2D<float4>";
+        if (type == StorageTexture) return metal ? "texture2d<float, access::write>" : "RWTexture2D<float4>";
         if (type.starts_with("array<"))
         {
-            const auto element = Type(type.substr(6, type.size() - 7));
+            const auto element = Type(ArrayElement(type));
             return metal ? "const device " + element + "*" : "StructuredBuffer<" + element + ">";
         }
         if (Vector(type))
@@ -27,48 +27,55 @@ namespace shaderc
         return "T_" + type;
     }
 
+    void Writer::Constants()
+    {
+        for (const auto& c : module.constants)
+            out << (metal ? "constant " : "static const ") << Type(c.type) << " g_" << c.token.text << " = " << Expression(c.expr) << ";\n";
+    }
+
     string Writer::Call(const Expr& e)
     {
         const auto& name = e.token.text;
         std::vector<string> args;
         for (const auto& arg : e.args)
             args.push_back(Expression(arg));
-        if (name == "select" && (!metal || e.args[2].type == "bool")) return "(" + args[2] + " ? " + args[1] + " : " + args[0] + ")";
-        if (name == "textureDimensions")
+        string callee = name;
+        size_t first = 0;
+        if (e.symbol == Expr::Symbol::Structure)
+            callee = (metal ? "T_" : "make_") + name;
+        else if (e.symbol == Expr::Symbol::Constructor)
+        {
+            callee = Type(e.type);
+            if (!metal && args.size() == 1) return "((" + callee + ")(" + args[0] + "))";
+        }
+        else if (e.symbol == Expr::Symbol::Function)
+        {
+            callee = "fn_" + name;
+            if (metal)
+                for (const auto& r : module.functions.at(name).resources)
+                    args.push_back("g_" + r);
+        }
+        else if (name == "select" && (!metal || e.args[2].type == "bool"))
+            return "(" + args[2] + " ? " + args[1] + " : " + args[0] + ")";
+        else if (name == "textureDimensions")
         {
             if (metal) return "uint2(" + args[0] + ".get_width(), " + args[0] + ".get_height())";
             dimensions = true;
             return "wg_dimensions(" + args[0] + ")";
         }
-        if (name == "textureLoad")
+        else if (name == "textureLoad")
             return metal ? args[0] + ".read(uint2(" + args[1] + "), " + args[2] + ")" : args[0] + ".Load(int3(" + args[1] + ", " + args[2] + "))";
-        if (name == "textureStore")
+        else if (name == "textureStore")
             return metal ? args[0] + ".write(" + args[2] + ", uint2(" + args[1] + "))" : args[0] + "[" + args[1] + "] = " + args[2];
-        string callee = name;
-        size_t first = 0;
-        if (name == "textureSample" || name == "textureSampleLevel")
+        else if (name == "textureSample" || name == "textureSampleLevel")
         {
             callee = args[0] + (metal ? ".sample" : name == "textureSample" ? ".Sample" : ".SampleLevel");
             if (metal && name == "textureSampleLevel") args[3] = "level(" + args[3] + ")";
             first = 1;
         }
-        else if (module.structs.contains(name))
-            callee = (metal ? "T_" : "make_") + name;
-        else if (auto it = module.functions.find(name); it != module.functions.end())
-        {
-            callee = "fn_" + name;
-            if (metal)
-                for (const auto& r : it->second.resources)
-                    args.push_back("g_" + r);
-        }
-        else if (module.aliases.contains(name) || Vector(name) || name == "f32" || name == "u32" || name == "i32" || name == "bool")
-        {
-            callee = Type(e.type);
-            if (!metal && args.size() == 1) return "((" + callee + ")(" + args[0] + "))";
-        }
         else if (!metal && name == "mix")
             callee = "lerp";
-        const bool aggregate = metal && module.structs.contains(name);
+        const bool aggregate = metal && e.symbol == Expr::Symbol::Structure;
         string result = callee + (aggregate ? "{" : "(");
         for (size_t i = first; i < args.size(); ++i)
             result += (i == first ? "" : ", ") + args[i];
@@ -87,7 +94,7 @@ namespace shaderc
             }
             return s.ends_with('i') ? s.substr(0, s.size() - 1) : s;
         case Expr::Name:
-            return (e.global ? "g_" : "v_") + s;
+            return (e.symbol == Expr::Symbol::Global ? "g_" : "v_") + s;
         case Expr::Call:
             return Call(e);
         case Expr::Unary:
@@ -176,14 +183,14 @@ namespace shaderc
         const bool uniform = r.space == "uniform";
         if (!uniform && r.space != "storage") return;
         const auto& type = r.field.type;
-        const auto& st = module.structs.at(uniform ? type : type.substr(6, type.size() - 7));
+        const auto& st = module.structs.at(uniform ? type : ArrayElement(type));
         unsigned offset = 0, alignment = 1, native = 0;
         for (const auto& field : st.fields)
         {
             const auto& t = field.type;
             if (t == "bool" || t.ends_with('b') || t.starts_with("array<") || !field.attrs.values.empty())
                 Fail(field.name, "buffer members must be unannotated numeric scalars or vectors");
-            const unsigned width = Vector(t) ? t[3] - '0' : 1;
+            const unsigned width = Width(t);
             const unsigned align = width == 3 ? 4 : width;
             if (align > alignment) alignment = align;
             offset = (offset + align - 1) / align * align;

@@ -17,6 +17,7 @@ namespace shaderc
 
         Writer(const Module& m, bool msl) : metal(msl), module(m) {}
         std::string Type(const std::string& type) const;
+        void Constants();
         std::string Expression(const Expr& e);
         void Block(const std::vector<Statement>& body, const std::string& indent);
         void CheckLayout(const Resource& r) const;

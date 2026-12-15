@@ -92,7 +92,7 @@ namespace shaderc
                         if (element.text != "f32") Fail(element, "only array<f32, 4> is supported as a value array");
                         Expect("4");
                         Expect(">");
-                        return "array<f32,4>";
+                        return ClipDistances;
                     }
                     Expect(">");
                     return "array<" + element.text + ">";
@@ -103,12 +103,12 @@ namespace shaderc
                     Expect(",");
                     Expect("write");
                     Expect(">");
-                    return "texture_storage_2d<rgba16float,write>";
+                    return StorageTexture;
                 }
                 if (name.text == "texture_2d" && element.text == "f32")
                 {
                     Expect(">");
-                    return "texture_2d<f32>";
+                    return SampledTexture;
                 }
                 Fail(name, "unsupported template type '" + name.text + "'");
             }
@@ -294,7 +294,7 @@ namespace shaderc
                     Declare(name);
                     Expect("=");
                     const auto type = Type();
-                    if (type != "array<f32,4>") Fail(name, "only four-plane array aliases are supported");
+                    if (type != ClipDistances) Fail(name, "only four-plane array aliases are supported");
                     module.aliases.emplace(name.text, type);
                     Expect(";");
                     return;

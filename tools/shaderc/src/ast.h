@@ -56,11 +56,20 @@ namespace shaderc
             Unary,
             Binary
         };
+        enum class Symbol
+        {
+            Local,
+            Global,
+            Structure,
+            Constructor,
+            Function,
+            Builtin
+        };
         Kind kind = Name;
+        Symbol symbol = Symbol::Local;
         Token token;
         std::vector<Expr> args;
         std::string type;
-        bool global = false;
     };
 
     struct Statement
@@ -98,6 +107,7 @@ namespace shaderc
         Token name;
         std::vector<Field> fields;
         bool fragmentOutput = false;
+        bool used = false;
     };
 
     struct Resource
@@ -124,9 +134,28 @@ namespace shaderc
     Module Validate(std::span<const Source> sources, const Bindings& bindings);
     unsigned Decimal(const Token& token);
 
+    inline constexpr char ClipDistances[] = "array<f32,4>";
+    inline constexpr char SampledTexture[] = "texture_2d<f32>";
+    inline constexpr char StorageTexture[] = "texture_storage_2d<rgba16float,write>";
+
+    inline bool Scalar(std::string_view type)
+    {
+        return type == "bool" || type == "u32" || type == "i32" || type == "f32";
+    }
+
     inline bool Vector(std::string_view type)
     {
         return type.size() == 5 && type.starts_with("vec") && type[3] >= '2' && type[3] <= '4' &&
                std::string_view("fuib").find(type[4]) != std::string_view::npos;
+    }
+
+    inline int Width(std::string_view type)
+    {
+        return Vector(type) ? type[3] - '0' : 1;
+    }
+
+    inline std::string ArrayElement(const std::string& type)
+    {
+        return type.substr(6, type.size() - 7);
     }
 }
