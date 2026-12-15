@@ -62,13 +62,59 @@ namespace Renderer
             return function;
         }
 
-        id<MTLRenderPipelineState> CreateRenderPipeline(NSString* label, NSString* vertexName, NSString* fragmentName)
+        enum class BoundPipeline : u8
         {
+            None,
+            Quad,
+            Path,
+        };
+
+        MTLVertexDescriptor* VertexLayout(BoundPipeline pipeline)
+        {
+            MTLVertexDescriptor* layout = [MTLVertexDescriptor vertexDescriptor];
+            auto attribute = [&](u32 index, MTLVertexFormat format, size_t offset, u32 buffer)
+            {
+                layout.attributes[index].format = format;
+                layout.attributes[index].offset = offset;
+                layout.attributes[index].bufferIndex = buffer;
+            };
+            if (pipeline == BoundPipeline::Path)
+            {
+                layout.layouts[LoopUIBufferIndexPathVertices].stride = sizeof(LoopUIPathVertex);
+                attribute(0, MTLVertexFormatFloat2, offsetof(LoopUIPathVertex, X), LoopUIBufferIndexPathVertices);
+                attribute(1, MTLVertexFormatUInt, offsetof(LoopUIPathVertex, Color), LoopUIBufferIndexPathVertices);
+                attribute(2, MTLVertexFormatUInt, offsetof(LoopUIPathVertex, ClipIndex), LoopUIBufferIndexPathVertices);
+            }
+            else
+            {
+                layout.layouts[LoopUIBufferIndexQuadVertices].stride = sizeof(LoopUIQuadVertex);
+                layout.layouts[LoopUIBufferIndexInstances].stride = sizeof(LoopUIDrawInstance);
+                layout.layouts[LoopUIBufferIndexInstances].stepFunction = MTLVertexStepFunctionPerInstance;
+                attribute(0, MTLVertexFormatFloat2, 0, LoopUIBufferIndexQuadVertices);
+                attribute(1, MTLVertexFormatFloat2, offsetof(LoopUIDrawInstance, PosX), LoopUIBufferIndexInstances);
+                attribute(2, MTLVertexFormatFloat2, offsetof(LoopUIDrawInstance, SizeW), LoopUIBufferIndexInstances);
+                attribute(3, MTLVertexFormatFloat2, offsetof(LoopUIDrawInstance, TexX), LoopUIBufferIndexInstances);
+                attribute(4, MTLVertexFormatFloat2, offsetof(LoopUIDrawInstance, TexW), LoopUIBufferIndexInstances);
+                attribute(5, MTLVertexFormatUInt, offsetof(LoopUIDrawInstance, Color), LoopUIBufferIndexInstances);
+                attribute(6, MTLVertexFormatUInt, offsetof(LoopUIDrawInstance, Color2), LoopUIBufferIndexInstances);
+                attribute(7, MTLVertexFormatFloat4, offsetof(LoopUIDrawInstance, CornerRadii), LoopUIBufferIndexInstances);
+                attribute(8, MTLVertexFormatFloat, offsetof(LoopUIDrawInstance, BorderThickness), LoopUIBufferIndexInstances);
+                attribute(9, MTLVertexFormatUInt, offsetof(LoopUIDrawInstance, Flags), LoopUIBufferIndexInstances);
+                attribute(10, MTLVertexFormatUInt, offsetof(LoopUIDrawInstance, ClipIndex), LoopUIBufferIndexInstances);
+            }
+            return layout;
+        }
+
+        id<MTLRenderPipelineState> CreateRenderPipeline(BoundPipeline pipelineKind)
+        {
+            const bool path = pipelineKind == BoundPipeline::Path;
+            NSString* label = path ? @"LoopUI paths" : @"LoopUI quads";
             LoopUIMetalOwner* owner = MetalOwner();
             MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
             descriptor.label = label;
-            descriptor.vertexFunction = LoadFunction(vertexName);
-            descriptor.fragmentFunction = LoadFunction(fragmentName);
+            descriptor.vertexFunction = LoadFunction(path ? @"loopui_path_vertex" : @"loopui_quad_vertex");
+            descriptor.fragmentFunction = LoadFunction(path ? @"loopui_path_fragment" : @"loopui_quad_fragment");
+            descriptor.vertexDescriptor = VertexLayout(pipelineKind);
             descriptor.rasterSampleCount = 1;
             MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
             color.pixelFormat = MTLPixelFormatBGRA8Unorm;
@@ -399,7 +445,7 @@ namespace Renderer
         LoopUIMetalOwner* owner = MetalOwner();
         if (owner.QuadPipeline) return;
 
-        owner.QuadPipeline = CreateRenderPipeline(@"LoopUI quads", @"loopui_quad_vertex", @"loopui_quad_fragment");
+        owner.QuadPipeline = CreateRenderPipeline(BoundPipeline::Quad);
 
         const LoopUIQuadVertex quadVertices[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
         const u16 quadIndices[6] = { 0, 1, 2, 0, 2, 3 };
@@ -887,7 +933,7 @@ namespace Renderer
         {
             if (!owner.PathPipeline)
             {
-                owner.PathPipeline = CreateRenderPipeline(@"LoopUI paths", @"loopui_path_vertex", @"loopui_path_fragment");
+                owner.PathPipeline = CreateRenderPipeline(BoundPipeline::Path);
             }
             EnsurePathBufferCapacity(drawList.PathVertices.Count, drawList.PathIndices.Count);
             memcpy(owner.PathVertexBuffer.contents, drawList.PathVertices.Data,
@@ -900,12 +946,6 @@ namespace Renderer
         quadUniforms.ViewportH = (f32)viewportHeight;
         LoopUIPathUniforms pathUniforms = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
 
-        enum class BoundPipeline : u8
-        {
-            None,
-            Quad,
-            Path,
-        };
         id<MTLRenderCommandEncoder> encoder = nil;
         BoundPipeline bound = BoundPipeline::None;
         void* boundTextures[4] = {};
@@ -919,6 +959,9 @@ namespace Renderer
             bound = BoundPipeline::None;
             [encoder setVertexBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
+            const u32 clipBytes = (u32)owner.ClipBuffer.length;
+            [encoder setVertexBytes:&clipBytes length:sizeof(clipBytes) atIndex:LoopUIBufferIndexStorageSizes];
+            [encoder setFragmentBytes:&clipBytes length:sizeof(clipBytes) atIndex:LoopUIBufferIndexStorageSizes];
             [encoder setFragmentSamplerState:owner.PointClampSampler atIndex:LoopUISamplerIndexPointClamp];
             [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexLinearClamp];
             [encoder setFragmentSamplerState:owner.PointRepeatSampler atIndex:LoopUISamplerIndexPointRepeat];

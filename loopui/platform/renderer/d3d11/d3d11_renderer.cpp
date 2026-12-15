@@ -316,10 +316,10 @@ namespace Renderer
 
             S_FAIL_IF_FAILED(device->CreateVertexShader(g_path_vs, sizeof(g_path_vs), nullptr, &pipeline.VS));
 
-            D3D11_INPUT_ELEMENT_DESC layout[] = {
-                { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(PathInternal::MeshVertex, X), D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "COLOR", 0, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, Color), D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "CLIP", 0, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, ClipIndex), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            const D3D11_INPUT_ELEMENT_DESC layout[] = {
+                { "LOC", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(PathInternal::MeshVertex, X), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "LOC", 1, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, Color), D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "LOC", 2, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, ClipIndex), D3D11_INPUT_PER_VERTEX_DATA, 0 },
             };
             S_FAIL_IF_FAILED(device->CreateInputLayout(layout, _countof(layout), g_path_vs, sizeof(g_path_vs), &pipeline.InputLayout));
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_path_ps, sizeof(g_path_ps), nullptr, &pipeline.PS));
@@ -358,21 +358,19 @@ namespace Renderer
 
             S_FAIL_IF_FAILED(device->CreateVertexShader(g_quad_vs, sizeof(g_quad_vs), nullptr, &g_rendererState->Pipeline.VS));
 
-            D3D11_INPUT_ELEMENT_DESC layout[] = {
-                { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "INST_POS", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, PosX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_SIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, SizeW), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_TEXPOS", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_TEXSIZE", 0, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexW), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_COLOR", 0, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Color), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_ENDCOLOR", 0, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Color2), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_RADII", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(DrawInstance, CornerRadii), D3D11_INPUT_PER_INSTANCE_DATA,
-                    1 },
-                { "INST_BORDER", 0, DXGI_FORMAT_R32_FLOAT, 1, offsetof(DrawInstance, BorderThickness), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_FLAGS", 0, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Flags), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "INST_CLIP", 0, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, ClipIndex), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+            const D3D11_INPUT_ELEMENT_DESC layout[] = {
+                { "LOC", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "LOC", 1, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, PosX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 2, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, SizeW), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 3, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 4, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexW), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 5, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Color), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 6, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Color2), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(DrawInstance, CornerRadii), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 8, DXGI_FORMAT_R32_FLOAT, 1, offsetof(DrawInstance, BorderThickness), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 9, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Flags), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+                { "LOC", 10, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, ClipIndex), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
             };
-
             S_FAIL_IF_FAILED(
                 device->CreateInputLayout(layout, _countof(layout), g_quad_vs, sizeof(g_quad_vs), &g_rendererState->Pipeline.InputLayout));
 

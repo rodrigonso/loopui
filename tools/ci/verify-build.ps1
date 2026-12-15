@@ -92,6 +92,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "Ninja command inspection failed with exit code $LASTEXITCODE."
 }
 $commandText = $commands -join "`n"
+$expectedTranslations = [regex]::Matches($cmakeText, '(?m)^loopui_translate_shader\(').Count
+$translations = @($commands | Where-Object { $_ -match 'loopui-naga\.exe.*\.wgsl.*\.hlsl' })
+$compilations = @($commands | Where-Object { $_ -match 'fxc\.exe.*generated[\\/]shaders[\\/].*\.hlsl' })
+if ($translations.Count -ne $expectedTranslations -or $compilations.Count -ne $expectedHeaders.Count) {
+    throw "Expected $expectedTranslations WGSL translations and $($expectedHeaders.Count) FXC compilations from generated HLSL."
+}
 $compilerCommands = @($commands | Where-Object {
     $_ -match '(?i)clang-cl\.exe(?:"|\s|$)' -and
     $_ -match '(?i)(^|\s)-TP(\s|$)'

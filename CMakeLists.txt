@@ -358,68 +358,98 @@ endif()
 set(LOOPUI_SHADER_ABI_HEADER
     "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/internal/shader_abi.h")
 
+# The translator is a host tool, even when cross-compiling for Windows ARM64.
+find_program(LOOPUI_CARGO cargo REQUIRED)
+set(_naga_dir "${CMAKE_CURRENT_SOURCE_DIR}/tools/naga")
+set(_naga_target "${CMAKE_CURRENT_BINARY_DIR}/naga")
+set(_translator "${_naga_target}/debug/loopui-naga${CMAKE_EXECUTABLE_SUFFIX}")
+add_custom_command(
+    OUTPUT "${_translator}"
+    COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB --unset=INCLUDE
+            "${LOOPUI_CARGO}" build --locked --manifest-path "${_naga_dir}/Cargo.toml"
+            --target-dir "${_naga_target}"
+    DEPENDS "${_naga_dir}/Cargo.toml" "${_naga_dir}/Cargo.lock"
+            "${_naga_dir}/src/main.rs" "${_naga_dir}/src/d3d11.rs"
+    VERBATIM)
+
+if(WIN32)
+    set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
+    set(_shader_extension hlsl)
+else()
+    set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/macos/$<CONFIG>/metal")
+    set(_shader_extension metal)
+endif()
+
+function(loopui_translate_shader name source)
+    set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
+    set(_input "${_dir}/${source}.wgsl")
+    set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${name}.${_shader_extension}")
+    set(_includes)
+    if(NOT name MATCHES "_cs$")
+        list(APPEND _includes "${LOOPUI_SHADER_ABI_HEADER}")
+    endif()
+    foreach(_module IN LISTS ARGN)
+        list(APPEND _includes "${_dir}/${_module}.wgsl")
+    endforeach()
+    add_custom_command(
+        OUTPUT "${_translated}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
+        COMMAND "${_translator}" "${_input}" "${_translated}" ${_includes}
+        DEPENDS "${_input}" "${_translator}" ${_includes}
+        VERBATIM)
+    set(_translated_shaders ${_translated_shaders} "${_translated}" PARENT_SCOPE)
+endfunction()
+
+set(_translated_shaders)
+loopui_translate_shader(kawase_blur_cs kawase_blur_cs)
+loopui_translate_shader(compose_cs compose_cs)
+loopui_translate_shader(downscale_cs downscale_cs)
+loopui_translate_shader(path_vs path_vs clip clip_vertex vertex)
+loopui_translate_shader(path_ps path_ps clip box coverage)
+loopui_translate_shader(quad_vs quad_vertex clip clip_vertex vertex quad_vs)
+if(WIN32)
+    set(_fragment quad_dwrite)
+else()
+    set(_fragment quad_coretext)
+endif()
+loopui_translate_shader(quad_ps ${_fragment} clip box coverage quad_ps quad_fragment)
+
 if(WIN32)
     find_program(LOOPUI_FXC NAMES fxc REQUIRED)
-    set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
 
-    function(loopui_compile_shader filename profile)
-        cmake_parse_arguments(SHADER "" "SOURCE;DEFINE" "" ${ARGN})
-        if(NOT SHADER_SOURCE)
-            set(SHADER_SOURCE "${filename}")
-        endif()
-        set(_extra_defs)
-        if(SHADER_DEFINE)
-            set(_extra_defs /D "${SHADER_DEFINE}")
-        endif()
-        set(_source "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/d3d11/shaders/${SHADER_SOURCE}.hlsl")
+    function(loopui_compile_shader filename profile entry source)
+        set(_source "${LOOPUI_SHADER_OUTPUT_DIR}/${source}.hlsl")
         set(_header "${LOOPUI_SHADER_OUTPUT_DIR}/${filename}.h")
         add_custom_command(
             OUTPUT "${_header}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
-            # FXC offers no way to tell HLSL apart from MSL or C++ inside the shared
-            # ABI header, so the build says which language is compiling.
-            COMMAND "${LOOPUI_FXC}" /nologo /E main /T "${profile}" /O3
-                    /I "${CMAKE_CURRENT_SOURCE_DIR}" /D LOOPUI_HLSL=1 ${_extra_defs}
+            COMMAND "${LOOPUI_FXC}" /nologo /WX /E "${entry}" /T "${profile}" /O3
                     /Fh "${_header}" /Vn "g_${filename}" "${_source}"
-            DEPENDS "${_source}" "${LOOPUI_SHADER_ABI_HEADER}"
+            DEPENDS "${_source}"
             VERBATIM)
         set_property(GLOBAL APPEND PROPERTY LOOPUI_SHADER_OUTPUTS "${_header}")
     endfunction()
 
-    loopui_compile_shader(quad_vs vs_5_0)
-    loopui_compile_shader(quad_ps ps_5_0)
-    loopui_compile_shader(quad_alpha_ps ps_5_0 SOURCE quad_ps DEFINE LOOPUI_SINGLE_SOURCE=1)
-    loopui_compile_shader(quad_opaque_ps ps_5_0 SOURCE quad_ps DEFINE LOOPUI_OPAQUE=1)
-    loopui_compile_shader(path_vs vs_5_0)
-    loopui_compile_shader(path_ps ps_5_0)
-    loopui_compile_shader(kawase_blur_cs cs_5_0)
-    loopui_compile_shader(compose_cs cs_5_0)
-    loopui_compile_shader(downscale_cs cs_5_0)
+    loopui_compile_shader(quad_vs vs_5_0 loopui_quad_vertex quad_vs)
+    loopui_compile_shader(quad_ps ps_5_0 loopui_quad_fragment quad_ps)
+    loopui_compile_shader(quad_alpha_ps ps_5_0 loopui_quad_alpha quad_ps)
+    loopui_compile_shader(quad_opaque_ps ps_5_0 loopui_quad_opaque quad_ps)
+    loopui_compile_shader(path_vs vs_5_0 loopui_path_vertex path_vs)
+    loopui_compile_shader(path_ps ps_5_0 loopui_path_fragment path_ps)
+    loopui_compile_shader(kawase_blur_cs cs_5_0 loopui_kawase_blur kawase_blur_cs)
+    loopui_compile_shader(compose_cs cs_5_0 loopui_compose compose_cs)
+    loopui_compile_shader(downscale_cs cs_5_0 loopui_downscale downscale_cs)
     get_property(LOOPUI_SHADER_OUTPUTS GLOBAL PROPERTY LOOPUI_SHADER_OUTPUTS)
     set(LOOPUI_LIBRARY_SHADER_SOURCES ${LOOPUI_SHADER_OUTPUTS})
 elseif(APPLE)
     find_program(LOOPUI_XCRUN xcrun REQUIRED)
-    set(LOOPUI_SHADER_OUTPUT_DIR
-        "${CMAKE_CURRENT_BINARY_DIR}/generated/macos/$<CONFIG>/metal")
-    set(_loopui_metal_shader_names
-        quad_vs
-        quad_ps
-        path_vs
-        path_ps
-        kawase_blur_cs
-        compose_cs
-        downscale_cs)
     set(_loopui_air_outputs)
-    foreach(_shader IN LISTS _loopui_metal_shader_names)
-        set(_source
-            "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/metal/shaders/${_shader}.metal")
-        set(_air "${LOOPUI_SHADER_OUTPUT_DIR}/${_shader}.air")
+    foreach(_source IN LISTS _translated_shaders)
+        cmake_path(REPLACE_EXTENSION _source .air OUTPUT_VARIABLE _air)
         add_custom_command(
             OUTPUT "${_air}"
-            COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
             COMMAND "${LOOPUI_XCRUN}" -sdk macosx metal -c
                     -mmacosx-version-min=14.0 "${_source}" -o "${_air}"
-            DEPENDS "${_source}" "${LOOPUI_SHADER_ABI_HEADER}"
+            DEPENDS "${_source}"
             VERBATIM)
         list(APPEND _loopui_air_outputs "${_air}")
     endforeach()

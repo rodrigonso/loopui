@@ -191,8 +191,11 @@ if [ -n "$non_objc_commands" ] &&
     fail "ARC leaked into a C++ compile command"
 fi
 
-metal_sources=$(find "$repo_root/loopui/platform/renderer/metal/shaders" -type f -name '*.metal' | wc -l | tr -d ' ')
-metal_count=$(printf '%s\n' "$commands" | grep -Ec 'xcrun.*-sdk macosx metal -c')
+metal_sources=$(grep -c '^loopui_translate_shader(' "$repo_root/CMakeLists.txt")
+wgsl_count=$(printf '%s\n' "$commands" | grep -Ec 'loopui-naga.*\.wgsl.*\.metal')
+[ "$wgsl_count" -eq "$metal_sources" ] ||
+    fail "expected $metal_sources WGSL-to-Metal commands, found $wgsl_count"
+metal_count=$(printf '%s\n' "$commands" | grep -Ec "xcrun.*-sdk macosx metal -c.*generated/macos/$configuration/metal/.*\\.metal")
 [ "$metal_sources" -gt 0 ] && [ "$metal_count" -eq "$metal_sources" ] ||
     fail "expected $metal_sources Metal-to-AIR commands, one per shader, found $metal_count"
 metallib_count=$(printf '%s\n' "$commands" | grep -Ec 'xcrun.*-sdk macosx metallib ')

@@ -1,0 +1,10 @@
+[package]
+name = "loopui-naga"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+publish = false
+
+[dependencies]
+naga = { version = "31", features = ["wgsl-in", "hlsl-out", "msl-out"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }

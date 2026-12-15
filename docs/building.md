@@ -7,6 +7,9 @@ git clone https://github.com/rodrigonso/loopui.git
 cd loopui
 ```
 
+Both platforms require Rust 1.87+ and Cargo on `PATH` to build the host
+[shader translator](#shaders). The first build fetches the locked dependencies.
+
 ## Windows
 
 ```powershell
@@ -59,7 +62,7 @@ cmake --preset macos-arm64
 cmake --build --preset macos-arm64-debug
 ```
 
-Seven checked-in Metal shader sources compile offline with `xcrun metal` into one
+Seven generated Metal shader sources compile offline with `xcrun metal` into one
 `LoopUI.metallib`, which every app bundle embeds. `./tools/ci/verify-build.sh Debug|Release`
 inspects the archive, executable architecture, deployment target, frameworks, bundle metadata,
 resources, metallib and Ninja commands without launching the app.
@@ -79,6 +82,24 @@ See [Contributing](contributing.md#tests) for the test suites.
 
 See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 [reload and restart behaviour](harness.md#hot-reload) and [release builds](harness.md#release-builds).
+
+## Shaders
+
+Edit `loopui/platform/renderer/shaders/*.wgsl`. CMake builds `tools/naga` with
+`cargo build --locked`, then assembles each shader from WGSL modules and the constants
+in `shader_abi.h`. FXC compiles generated HLSL for D3D11; Xcode compiles generated MSL
+for Metal. Only the compiled shaders ship with the app. There is no native shader fallback.
+
+The Windows quad fragment entry points implement dual-source ClearType, alpha and opaque
+output. The Metal entry point samples CoreText masks. Glyph rasterization, vertex layouts
+and pipeline state remain native.
+
+The D3D11 adapter packs four clip distances into one register and converts Naga's
+sampler heaps and raw clip reads to Shader Model 5 samplers and a structured buffer.
+It checks the WGSL load before specializing it. When updating Naga, run
+`cargo test --locked --manifest-path tools/naga/Cargo.toml` and build on both platforms:
+the adapter depends on Naga's generated resource declarations, and translation alone
+does not verify the GPU drivers or native compilers.
 
 ## Releases
 

@@ -1,26 +1,12 @@
-// FXC does not understand #pragma once and warns on it (X3568), so this header
-// alone uses a classic include guard.
-#ifndef LOOPUI_SHADER_ABI_H
-#define LOOPUI_SHADER_ABI_H
+#pragma once
 
-// Read by C++, HLSL and MSL. FXC rejects enum, constexpr and static_assert, so constants go
-// through LOOPUI_ABI_CONST and the layout structs stay out of the HLSL branch.
-
-#if defined(LOOPUI_HLSL)
-#define LOOPUI_ABI_CONST(name, value) static const uint name = value
-#define LOOPUI_ABI_CONSTF(name, value) static const float name = value
-#elif defined(__METAL_VERSION__)
-#include <metal_stdlib>
-using namespace metal;
-#define LOOPUI_ABI_CONST(name, value) constant uint name = value
-#define LOOPUI_ABI_CONSTF(name, value) constant float name = value
-#else
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
+
+// loopui-naga imports these declarations as WGSL constants.
 #define LOOPUI_ABI_CONST(name, value) inline constexpr unsigned int name = value
 #define LOOPUI_ABI_CONSTF(name, value) inline constexpr float name = value
-#endif
 
 LOOPUI_ABI_CONST(LoopUIShadingTypeMask, 0xFF);
 
@@ -51,7 +37,8 @@ LOOPUI_ABI_CONSTF(LoopUIShadowEdgeCutoff, 0.1353352832);
 
 LOOPUI_ABI_CONST(LoopUIMaxClipDepth, 32);
 
-#if !defined(LOOPUI_HLSL)
+#undef LOOPUI_ABI_CONST
+#undef LOOPUI_ABI_CONSTF
 
 enum LoopUIBufferIndex
 {
@@ -59,6 +46,7 @@ enum LoopUIBufferIndex
     LoopUIBufferIndexInstances = 1,
     LoopUIBufferIndexUniforms = 2,
     LoopUIBufferIndexClips = 3,
+    LoopUIBufferIndexStorageSizes = 4,
     LoopUIBufferIndexPathVertices = 0,
     LoopUIBufferIndexComputeParams = 0,
 };
@@ -188,120 +176,6 @@ struct LoopUIDownscaleParams
     int DestinationH;
 };
 
-#endif
-
-#if defined(__METAL_VERSION__)
-struct LoopUIQuadVertexOutput
-{
-    float4 Position [[position]];
-    float ClipDistance [[clip_distance]][4];
-    float2 RectUV [[user(locn0)]];
-    float2 LocalPosition [[user(locn1)]];
-    float4 Color [[user(locn2), flat]];
-    float4 Color2 [[user(locn3), flat]];
-    float4 CornerRadii [[user(locn4), flat]];
-    float2 HalfSize [[user(locn5), flat]];
-    float BorderThickness [[user(locn6), flat]];
-    uint Flags [[user(locn7), flat]];
-    float4 Extra [[user(locn8), flat]];
-    uint ClipMask [[user(locn9), flat]];
-};
-
-struct LoopUIQuadFragmentInput
-{
-    float4 Position [[position]];
-    float2 RectUV [[user(locn0)]];
-    float2 LocalPosition [[user(locn1)]];
-    float4 Color [[user(locn2), flat]];
-    float4 Color2 [[user(locn3), flat]];
-    float4 CornerRadii [[user(locn4), flat]];
-    float2 HalfSize [[user(locn5), flat]];
-    float BorderThickness [[user(locn6), flat]];
-    uint Flags [[user(locn7), flat]];
-    float4 Extra [[user(locn8), flat]];
-    uint ClipMask [[user(locn9), flat]];
-};
-
-struct LoopUIPathVertexOutput
-{
-    float4 Position [[position]];
-    float ClipDistance [[clip_distance]][4];
-    float4 Color [[user(locn0)]];
-    uint ClipMask [[user(locn1), flat]];
-};
-
-struct LoopUIPathFragmentInput
-{
-    float4 Position [[position]];
-    float4 Color [[user(locn0)]];
-    uint ClipMask [[user(locn1), flat]];
-};
-
-static float LoopUIRoundedClipDistance(float2 position, float2 halfSize, float4 radii)
-{
-    const float2 pair = position.x > 0.0 ? radii.yz : radii.xw;
-    const float radius = position.y > 0.0 ? pair.y : pair.x;
-    const float2 q = abs(position) - halfSize + radius;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-}
-
-static float LoopUIClipCoverage(float2 position, uint mask, const device LoopUIClip* clips)
-{
-    float coverage = 1.0;
-    for (uint depth = 0; mask != 0 && depth < LoopUIMaxClipDepth; ++depth)
-    {
-        const device LoopUIClip& clip = clips[mask];
-        const float2 center = float2(clip.CenterX, clip.CenterY);
-        const float2 halfSize = float2(clip.HalfW, clip.HalfH);
-        const float4 radii = float4(clip.Radii[0], clip.Radii[1], clip.Radii[2], clip.Radii[3]);
-        coverage *= saturate(0.5 - LoopUIRoundedClipDistance(position - center, halfSize, radii));
-        mask = clip.ParentMask;
-    }
-    return coverage;
-}
-
-static float4 LoopUIClipDistances(float2 position, const device LoopUIClip& clip)
-{
-    return float4(position.x - clip.Left, position.y - clip.Top, clip.Right - position.x, clip.Bottom - position.y);
-}
-#elif defined(LOOPUI_HLSL)
-struct LoopUIClipData
-{
-    float4 Rect;
-    float4 Shape;
-    float4 Radii;
-    uint4 Link;
-};
-StructuredBuffer<LoopUIClipData> LoopUIClips : register(t4);
-
-float LoopUIRoundedClipDistance(float2 position, float2 halfSize, float4 radii)
-{
-    float2 pair = position.x > 0.0 ? radii.yz : radii.xw;
-    float radius = position.y > 0.0 ? pair.y : pair.x;
-    float2 q = abs(position) - halfSize + radius;
-    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;
-}
-
-float LoopUIClipCoverage(float2 position, uint mask)
-{
-    float coverage = 1.0;
-    [loop] for (uint depth = 0; mask != 0 && depth < LoopUIMaxClipDepth; ++depth)
-    {
-        LoopUIClipData clip = LoopUIClips[mask];
-        coverage *= saturate(0.5 - LoopUIRoundedClipDistance(position - clip.Shape.xy, clip.Shape.zw, clip.Radii));
-        mask = clip.Link.y;
-    }
-    return coverage;
-}
-
-float4 LoopUIClipDistances(float2 position, uint clipIndex)
-{
-    float4 rect = LoopUIClips[clipIndex].Rect;
-    return float4(position - rect.xy, rect.zw - position);
-}
-
-uint LoopUIClipMask(uint clipIndex) { return LoopUIClips[clipIndex].Link.x; }
-#else
 static_assert(std::is_standard_layout_v<LoopUIQuadVertex>);
 static_assert(std::is_standard_layout_v<LoopUIDrawInstance>);
 static_assert(std::is_standard_layout_v<LoopUIClip>);
@@ -329,6 +203,3 @@ static_assert(offsetof(LoopUIQuadUniforms, GammaRatios) == 16);
 static_assert(offsetof(LoopUIQuadUniforms, PixelGeometry) == 44);
 static_assert(offsetof(LoopUIKawaseParams, Offset) == 16);
 static_assert(offsetof(LoopUIComposeParams, TextureW) == 32);
-#endif
-
-#endif

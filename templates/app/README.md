@@ -7,6 +7,7 @@ A desktop app for Windows and macOS, built on [LoopUI](https://github.com/rodrig
 - The `loopui` CLI (`loopui doctor` checks your toolchain):
   - **Windows:** `irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex`
   - **macOS:** `curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh`
+- Rust 1.87+ and Cargo on `PATH` for shader compilation.
 - **Windows:** LLVM (`clang-cl`, `lld-link`), CMake 3.25+, Ninja and the Windows SDK.
 - **macOS:** Apple Silicon with the Xcode toolchain, CMake 3.25+ and Ninja.
 
