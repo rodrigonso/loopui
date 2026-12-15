@@ -77,7 +77,7 @@ namespace Renderer
 
     struct MaterialPassData
     {
-        u32 SrcX, SrcY, SrcW, SrcH;
+        LoopUIDownscaleParams Source;
         Color TintColor;
         f32 TintOpacity;
         f32 LuminosityOpacity;

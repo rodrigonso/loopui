@@ -66,7 +66,6 @@
 @property(nonatomic, strong) id<MTLComputePipelineState> DownscalePipeline;
 @property(nonatomic, strong) id<MTLComputePipelineState> KawasePipeline;
 @property(nonatomic, strong) id<MTLComputePipelineState> ComposePipeline;
-@property(nonatomic, strong) id<MTLTexture> MaterialFullTexture;
 @property(nonatomic, strong) id<MTLTexture> MaterialDownTexture;
 @property(nonatomic, strong) id<MTLTexture> MaterialOutputTexture;
 
@@ -106,8 +105,6 @@ namespace Renderer
 
     struct MaterialResources
     {
-        u32 FullWidth = 0;
-        u32 FullHeight = 0;
         u32 DownWidth = 0;
         u32 DownHeight = 0;
     };
@@ -140,7 +137,6 @@ namespace Renderer
         bool ClipShrinkPending[c_maxFramesInFlight] = {};
         bool PathVertexShrinkPending[c_maxFramesInFlight] = {};
         bool PathIndexShrinkPending[c_maxFramesInFlight] = {};
-        bool MaterialFullShrinkPending = false;
         bool MaterialDownShrinkPending = false;
     };
 

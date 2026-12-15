@@ -12,6 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Frosted surfaces now read directly from the render target on Direct3D 11 and
+  Metal, eliminating a full-resolution backdrop copy and its temporary texture.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a

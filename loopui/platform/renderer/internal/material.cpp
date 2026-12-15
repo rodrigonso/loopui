@@ -99,16 +99,6 @@ namespace Renderer
         return params;
     }
 
-    LoopUIDownscaleParams ComputeDownscaleParams(const MaterialPassData& pass, const BlurPlan& plan)
-    {
-        LoopUIDownscaleParams params = {};
-        params.SourceW = (i32)pass.SrcW;
-        params.SourceH = (i32)pass.SrcH;
-        params.DestinationW = (i32)plan.DownWidth;
-        params.DestinationH = (i32)plan.DownHeight;
-        return params;
-    }
-
     void FillNoiseTexture(u8* outPixels, u32 dimension)
     {
         u32 rngState = 0x9E3779B9u;
@@ -172,17 +162,14 @@ namespace Renderer
         if (srcRight <= srcLeft || srcBottom <= srcTop) return;
 
         MaterialPassData pass = {};
-        pass.SrcX = (u32)srcLeft;
-        pass.SrcY = (u32)srcTop;
-        pass.SrcW = (u32)(srcRight - srcLeft);
-        pass.SrcH = (u32)(srcBottom - srcTop);
+        pass.Source = { (u32)srcLeft, (u32)srcTop, (u32)(srcRight - srcLeft), (u32)(srcBottom - srcTop) };
         pass.TintColor = tintColor;
         pass.TintOpacity = tintOpacity;
         pass.LuminosityOpacity = luminosityOpacity;
         pass.BlurSigma = desc.BlurSigma * dpi;
         pass.SaturationBoost = desc.SaturationBoost;
 
-        const BlurPlan plan = ComputeBlurPlan(pass.SrcW, pass.SrcH, pass.BlurSigma);
+        const BlurPlan plan = ComputeBlurPlan(pass.Source.Width, pass.Source.Height, pass.BlurSigma);
         DrawInstance* inst = DrawListPushMaterial(pass);
         inst->PosX = quadX;
         inst->PosY = quadY;
@@ -190,8 +177,8 @@ namespace Renderer
         inst->SizeH = quadH;
         inst->TexX = quadX - (f32)srcLeft;
         inst->TexY = quadY - (f32)srcTop;
-        inst->TexW = (f32)plan.DownWidth / (f32)pass.SrcW;
-        inst->TexH = (f32)plan.DownHeight / (f32)pass.SrcH;
+        inst->TexW = (f32)plan.DownWidth / (f32)pass.Source.Width;
+        inst->TexH = (f32)plan.DownHeight / (f32)pass.Source.Height;
         inst->Color = PackPremulColor(Color(255, 255, 255, 255), g_frameState->CurrentOpacity);
         inst->BorderThickness = desc.NoiseStrength;
         inst->ClipIndex = DrawListResolveClip(quadX, quadY, quadW, quadH);

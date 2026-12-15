@@ -90,6 +90,7 @@ namespace Renderer
     {
         ID3D11Texture2D* Texture = nullptr;
         ID3D11RenderTargetView* RTV = nullptr;
+        ID3D11ShaderResourceView* SRV = nullptr;
         IPresentationBuffer* PresentationBuffer = nullptr;
         HANDLE AvailableEvent = nullptr;
         u32 AllocatedWidth = 0;
@@ -176,19 +177,15 @@ namespace Renderer
         ID3D11ComputeShader* KawaseBlurCS = nullptr;
         ID3D11ComputeShader* ComposeCS = nullptr;
         ID3D11ComputeShader* DownscaleCS = nullptr;
-        ID3D11Texture2D* BlurTempTexture = nullptr;
         ID3D11Texture2D* BlurOutputTexture = nullptr;
         ID3D11Texture2D* BlurDownTexture = nullptr;
         ID3D11UnorderedAccessView* BlurOutputUAV = nullptr;
         ID3D11UnorderedAccessView* BlurDownUAV = nullptr;
-        ID3D11ShaderResourceView* BlurTempSRV = nullptr;
         ID3D11ShaderResourceView* BlurOutputSRV = nullptr;
         ID3D11ShaderResourceView* BlurDownSRV = nullptr;
         ID3D11Buffer* BlurConstBuffer = nullptr;
         ID3D11Buffer* ComposeConstBuffer = nullptr;
         ID3D11Buffer* DownscaleConstBuffer = nullptr;
-        u32 BlurTexWidth = 0;
-        u32 BlurTexHeight = 0;
         u32 BlurDownWidth = 0;
         u32 BlurDownHeight = 0;
     };

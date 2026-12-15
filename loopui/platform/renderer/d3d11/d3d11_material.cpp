@@ -18,7 +18,7 @@ namespace Renderer
 
     namespace
     {
-        void MaterialEnsureResources(ID3D11Device* device, u32 reqW, u32 reqH)
+        void MaterialEnsureResources(ID3D11Device* device, u32 downW, u32 downH)
         {
             if (!g_rendererState->Material.KawaseBlurCS)
             {
@@ -51,37 +51,6 @@ namespace Renderer
             EnsureConstants(g_rendererState->Material.ComposeConstBuffer, sizeof(LoopUIComposeParams));
             EnsureConstants(g_rendererState->Material.DownscaleConstBuffer, sizeof(LoopUIDownscaleParams));
 
-            ResizeAction blurTempAction = ShouldResize2D(g_rendererState->Material.BlurTexWidth, g_rendererState->Material.BlurTexHeight,
-                reqW, reqH, g_rendererState->Material.BlurTempTexture != nullptr, g_frameState->ShrinkTriggered);
-
-            if (blurTempAction != ResizeAction::None)
-            {
-                u32 allocW = (blurTempAction == ResizeAction::Shrink) ? reqW : max(reqW, g_rendererState->Material.BlurTexWidth);
-                u32 allocH = (blurTempAction == ResizeAction::Shrink) ? reqH : max(reqH, g_rendererState->Material.BlurTexHeight);
-
-                S_RELEASE_AND_NULL(g_rendererState->Material.BlurTempSRV);
-                S_RELEASE_AND_NULL(g_rendererState->Material.BlurTempTexture);
-
-                D3D11_TEXTURE2D_DESC texDesc = {};
-                texDesc.Width = allocW;
-                texDesc.Height = allocH;
-                texDesc.MipLevels = 1;
-                texDesc.ArraySize = 1;
-                texDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-                texDesc.SampleDesc.Count = 1;
-                texDesc.Usage = D3D11_USAGE_DEFAULT;
-                texDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-                S_FAIL_IF_FAILED(device->CreateTexture2D(&texDesc, nullptr, &g_rendererState->Material.BlurTempTexture));
-                S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Material.BlurTempTexture, nullptr,
-                    &g_rendererState->Material.BlurTempSRV));
-
-                g_rendererState->Material.BlurTexWidth = allocW;
-                g_rendererState->Material.BlurTexHeight = allocH;
-            }
-
-            u32 downW = (reqW + 3) / 4;
-            u32 downH = (reqH + 3) / 4;
             ResizeAction blurDownAction = ShouldResize2D(g_rendererState->Material.BlurDownWidth, g_rendererState->Material.BlurDownHeight,
                 downW, downH, g_rendererState->Material.BlurDownTexture != nullptr, g_frameState->ShrinkTriggered);
 
@@ -132,19 +101,15 @@ namespace Renderer
         S_RELEASE_AND_NULL(g_rendererState->Material.KawaseBlurCS);
         S_RELEASE_AND_NULL(g_rendererState->Material.ComposeCS);
         S_RELEASE_AND_NULL(g_rendererState->Material.DownscaleCS);
-        S_RELEASE_AND_NULL(g_rendererState->Material.BlurTempSRV);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurOutputSRV);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurDownSRV);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurOutputUAV);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurDownUAV);
-        S_RELEASE_AND_NULL(g_rendererState->Material.BlurTempTexture);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurOutputTexture);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurDownTexture);
         S_RELEASE_AND_NULL(g_rendererState->Material.BlurConstBuffer);
         S_RELEASE_AND_NULL(g_rendererState->Material.ComposeConstBuffer);
         S_RELEASE_AND_NULL(g_rendererState->Material.DownscaleConstBuffer);
-        g_rendererState->Material.BlurTexWidth = 0;
-        g_rendererState->Material.BlurTexHeight = 0;
         g_rendererState->Material.BlurDownWidth = 0;
         g_rendererState->Material.BlurDownHeight = 0;
     }
@@ -156,14 +121,10 @@ namespace Renderer
         const Target* target = g_rendererState->CurrentTarget;
         if (!target || !target->Current) return;
 
-        ID3D11Texture2D* presentationTex = target->Current->Texture;
-        MaterialEnsureResources(dr->Device, pass.SrcW, pass.SrcH);
-
-        D3D11_BOX srcBox = { pass.SrcX, pass.SrcY, 0, pass.SrcX + pass.SrcW, pass.SrcY + pass.SrcH, 1 };
-        ctx->CopySubresourceRegion(g_rendererState->Material.BlurTempTexture, 0, 0, 0, 0, presentationTex, 0, &srcBox);
+        const BlurPlan plan = ComputeBlurPlan(pass.Source.Width, pass.Source.Height, pass.BlurSigma);
+        MaterialEnsureResources(dr->Device, plan.DownWidth, plan.DownHeight);
 
         MaterialResources& material = g_rendererState->Material;
-        const BlurPlan plan = ComputeBlurPlan(pass.SrcW, pass.SrcH, pass.BlurSigma);
         auto Dispatch = [&](ID3D11Buffer* buffer, const auto& params, ID3D11ShaderResourceView* input, ID3D11UnorderedAccessView* output)
         {
             D3D11_MAPPED_SUBRESOURCE mapped;
@@ -182,7 +143,9 @@ namespace Renderer
 
         ctx->CSSetShader(material.DownscaleCS, nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &material.DownscaleConstBuffer);
-        Dispatch(material.DownscaleConstBuffer, ComputeDownscaleParams(pass, plan), material.BlurTempSRV, material.BlurDownUAV);
+        ctx->OMSetRenderTargets(0, nullptr, nullptr);
+        Dispatch(material.DownscaleConstBuffer, pass.Source, target->Current->SRV, material.BlurDownUAV);
+        ctx->OMSetRenderTargets(1, &target->Current->RTV, nullptr);
 
         ctx->CSSetShader(material.KawaseBlurCS, nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &material.BlurConstBuffer);

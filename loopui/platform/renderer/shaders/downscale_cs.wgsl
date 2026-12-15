@@ -1,6 +1,6 @@
 struct DownscaleParams {
+    origin: vec2u,
     source_size: vec2u,
-    destination_size: vec2u,
 }
 
 @group(0) @binding(0) var<uniform> params: DownscaleParams;
@@ -18,9 +18,10 @@ fn add_row(sum: vec4f, p: vec2u, hi: vec2u) -> vec4f {
 
 @compute @workgroup_size(16, 16)
 fn loopui_downscale(@builtin(global_invocation_id) id: vec3u) {
-    if any(id.xy >= params.destination_size) { return; }
-    let base = id.xy * 4u;
-    let hi = params.source_size - 1u;
+    let offset = id.xy * 4u;
+    if any(offset >= params.source_size) { return; }
+    let base = params.origin + offset;
+    let hi = params.origin + params.source_size - 1u;
     var sum = add_row(vec4f(0.0), base, hi);
     sum = add_row(sum, base + vec2u(0, 1), hi);
     sum = add_row(sum, base + vec2u(0, 2), hi);

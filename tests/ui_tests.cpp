@@ -9939,6 +9939,34 @@ namespace
         Close(app);
     }
 
+    void MaterialBackdropBounds()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 32, 24 }, 1.0f, Color(255, 0, 0));
+        const Rect32 region = { 11, 7, 14, 10 };
+        Renderer::FillRect(region, Color(0, 255, 0));
+        Renderer::FillRect({ 13, 7, 14, 10 }, Color(0, 0, 255));
+        Renderer::DrawMaterial(region,
+            { .TintColor = {}, .TintOpacity = 0.0f, .LuminosityOpacity = 0.0f, .NoiseStrength = 0.0f });
+        Renderer::FillRect({ 15, 7, 16, 10 }, Color(255, 255, 255));
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto row = Renderer::ReadTarget(target, { 12, 8, 16, 9 }, scratch.Arena);
+        CHECK(row.Width == 4 && row.Height == 1);
+        const u8* bgra = row.Data;
+        CHECK(bgra[0] >= 127 && bgra[0] <= 128 && bgra[1] >= 127 && bgra[1] <= 128 && bgra[2] == 0);
+        CHECK(bgra[8] == 0 && bgra[9] == 0 && bgra[10] == 255);
+        CHECK(bgra[12] == 255 && bgra[13] == 255 && bgra[14] == 255);
+        SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
     void FlatAlphaFills()
     {
         Host::Config config = {};
@@ -13793,6 +13821,7 @@ namespace
         { "DesktopRequests", DesktopRequests },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "ImageCacheRecovery", ImageCacheRecovery },
+        { "MaterialBackdropBounds", MaterialBackdropBounds },
         { "FlatAlphaFills", FlatAlphaFills },
         { "ImageDrawingAndLifetime", ImageDrawingAndLifetime },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },

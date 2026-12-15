@@ -166,10 +166,10 @@ struct LoopUIComposeParams
 
 struct LoopUIDownscaleParams
 {
-    int SourceW;
-    int SourceH;
-    int DestinationW;
-    int DestinationH;
+    unsigned int X;
+    unsigned int Y;
+    unsigned int Width;
+    unsigned int Height;
 };
 
 static_assert(std::is_standard_layout_v<LoopUIQuadVertex>);

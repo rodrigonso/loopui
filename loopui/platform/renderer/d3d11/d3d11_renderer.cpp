@@ -492,6 +492,7 @@ namespace Renderer
         {
             S_CLOSEHANDLE_AND_NULL(buffer->AvailableEvent);
             S_RELEASE_AND_NULL(buffer->PresentationBuffer);
+            S_RELEASE_AND_NULL(buffer->SRV);
             S_RELEASE_AND_NULL(buffer->RTV);
             S_RELEASE_AND_NULL(buffer->Texture);
             buffer->AllocatedWidth = 0;
@@ -512,6 +513,7 @@ namespace Renderer
                 S_FAIL_IF_FAILED(buffer->PresentationBuffer->GetAvailableEvent(&buffer->AvailableEvent));
             }
             S_FAIL_IF_FAILED(deviceResources->Device->CreateRenderTargetView(buffer->Texture, nullptr, &buffer->RTV));
+            S_FAIL_IF_FAILED(deviceResources->Device->CreateShaderResourceView(buffer->Texture, nullptr, &buffer->SRV));
 
             buffer->AllocatedWidth = allocateWidth;
             buffer->AllocatedHeight = allocateHeight;

@@ -395,7 +395,6 @@ namespace Renderer
                 state->PathVertexShrinkPending[slot] = pending;
                 state->PathIndexShrinkPending[slot] = pending;
             }
-            state->MaterialFullShrinkPending = pending;
             state->MaterialDownShrinkPending = pending;
         }
 
