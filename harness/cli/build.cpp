@@ -72,7 +72,7 @@ namespace Harness::Cli
             u64 size = 0;
             Json::Value value;
             if (!path || !path[0] || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
-                || !Automation::Protocol::Decode(g_arena, (const char*)data, (u32)size, &value))
+                || !Json::FromUtf8(g_arena, (const char*)data, (u32)size, &value))
                 return manifest;
             if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
             if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;

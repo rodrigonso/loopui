@@ -4,7 +4,6 @@
 #include "harness/common.h"
 #include "harness/crash.h"
 #include "harness/platform.h"
-#include "loopui/automation/protocol_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/platform/filesystem/filesystem.h"
 

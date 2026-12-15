@@ -117,7 +117,7 @@ namespace Harness::Cli
         }
         else if (!Json::IsNull(&g_result)) Set(&entry, S("result"), DetailJson(g_result));
         u32 length = 0;
-        const char* text = Automation::Protocol::Encode(g_arena, entry, &length);
+        const char* text = Json::ToUtf8(g_arena, entry, &length, false);
         Platform::AppendFile(path, text, length);
     }
 }

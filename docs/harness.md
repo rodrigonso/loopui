@@ -643,8 +643,8 @@ the same engine, so agents, scripts and tests share one language.
 The app listens on a private, per-session local endpoint: a named pipe restricted to the current
 user on Windows, a Unix-domain socket in a private directory on macOS. Each CLI invocation (or
 `run` script) connects, reads a hello, `{"protocolVersion":2,"pid":N,"frame":N}`, exchanges JSON
-lines, and disconnects. Both ends encode and decode lines with
-`loopui/automation/protocol_internal.h`. In the app a transport thread reads the connection and
+lines, and disconnects. Both ends encode and decode lines with `Json::ToUtf8` and
+`Json::FromUtf8`. In the app a transport thread reads the connection and
 hands each line to the thread that runs frames, which replies before taking the next:
 
 | Message | Reply |

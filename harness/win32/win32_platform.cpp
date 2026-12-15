@@ -1,7 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/win32.h"
 #include <bcrypt.h>
-#include <sddl.h>
 #include <shellapi.h>
 #include "harness/platform.h"
 #include "loopui/core/types/arena.h"
@@ -390,14 +389,6 @@ namespace Harness::Platform
     {
         const DWORD length = GetFullPathNameW((LPCWSTR)path, capacity, (LPWSTR)out, nullptr);
         return length && length < capacity;
-    }
-
-    bool TempDirectory(SChar* out, u32 capacity)
-    {
-        DWORD length = GetTempPathW(capacity, (LPWSTR)out);
-        if (!length || length >= capacity) return false;
-        if (length > 3 && (out[length - 1] == u'\\' || out[length - 1] == u'/')) out[length - 1] = 0;
-        return true;
     }
 
     bool NewestFile(const SChar* directory, const SChar* suffix, SChar* out, u32 capacity)

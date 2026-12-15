@@ -170,8 +170,7 @@ set(LOOPUI_AUTOMATION_SOURCES
     loopui/automation/app.cpp
     loopui/automation/automation.cpp
     loopui/automation/command.cpp
-    loopui/automation/live_frame.cpp
-    loopui/automation/protocol.cpp)
+    loopui/automation/live_frame.cpp)
 
 set(LOOPUI_IMAGE_SOURCES
     loopui/platform/image/image_internal.cpp)

@@ -285,7 +285,7 @@ namespace Harness::Cli::ViewApp
         {
             if (!length) return;
             Json::Value entry;
-            if (!Automation::Protocol::Decode(state->ScratchArena, bytes, length, &entry) || !Json::IsObject(&entry)) return;
+            if (!Json::FromUtf8(state->ScratchArena, bytes, length, &entry) || !Json::IsObject(&entry)) return;
             const auto* command = Field(&entry, S("command"));
             if (!String(command)) return;
 

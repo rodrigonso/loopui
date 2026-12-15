@@ -299,7 +299,7 @@ namespace Harness::Cli
                 if (dataDirectory[0] && FileSystem::Exists(dataDirectory)) Set(&report, S("dataDir"), Text(dataDirectory));
             }
             u32 length = 0;
-            const char* text = Automation::Protocol::Encode(g_arena, report, &length);
+            const char* text = Json::ToUtf8(g_arena, report, &length, false);
             Platform::WriteOutput(text, length);
             return code;
         }

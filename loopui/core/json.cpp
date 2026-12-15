@@ -785,4 +785,26 @@ namespace Json
         WriteChar(w, u'\0');
         return w.Buf;
     }
+
+    bool FromUtf8(SArena* arena, const char* bytes, u32 length, Value* value)
+    {
+        auto* text = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
+        const u32 units = SStr_FromUtf8(bytes, length, text, length);
+        text[units] = 0;
+        bool parsed = false;
+        *value = Parse(arena, text, units, &parsed);
+        return parsed;
+    }
+
+    char* ToUtf8(SArena* arena, const Value& value, u32* length, bool pretty)
+    {
+        const SChar* text = Serialize(arena, value, pretty);
+        const u32 units = SStr_Length(text);
+        const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
+        auto* output = SArena_PushArrayRaw<char>(arena, (size_t)bytes + 1);
+        SStr_ToUtf8(text, units, output, bytes);
+        output[bytes] = '\n';
+        *length = bytes + 1;
+        return output;
+    }
 }

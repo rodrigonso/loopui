@@ -54,7 +54,7 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             return FileSystem::ReadEntireFile(path, arena, &data, &size, 1 << 20)
-                && Automation::Protocol::Decode(arena, (const char*)data, (u32)size, out)
+                && Json::FromUtf8(arena, (const char*)data, (u32)size, out)
                 && Json::IsObject(out);
         }
 
@@ -136,7 +136,7 @@ namespace Harness::Cli
         {
             if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
             u32 length = 0;
-            const char* bytes = Automation::Protocol::Encode(g_arena, SessionInfo(false), &length, true);
+            const char* bytes = Json::ToUtf8(g_arena, SessionInfo(false), &length, true);
             g_session.Exists = true;
             return FileSystem::WriteEntireFileAtomic(g_session.File, bytes, length) || FailTransport(S("session_failed"));
         }
@@ -203,12 +203,14 @@ namespace Harness::Cli
             if (!g_connected) return FailNotRunning();
             SArena* replyArena = ReplyArena();
             SArena_Reset(replyArena);
-            const auto written = Automation::Protocol::Send(replyArena, g_connection, message, c_replyTimeoutMs);
+            u32 messageLength = 0;
+            const char* bytes = Json::ToUtf8(replyArena, message, &messageLength, false);
+            const auto written = Ipc::Write(g_connection, bytes, messageLength, c_replyTimeoutMs);
             if (written != Result::Success) return Lost(written);
             const char* line = nullptr;
             u32 length = 0;
             if (!ReadLine(replyArena, &line, &length, c_replyTimeoutMs)) return false;
-            return (Automation::Protocol::Decode(replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
+            return (Json::FromUtf8(replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
         }
 
         bool Connect(const SChar* endpoint, u32 timeoutMs, u32 helloTimeoutMs = c_replyTimeoutMs)
@@ -222,14 +224,14 @@ namespace Harness::Cli
             SArena_Reset(replyArena);
             if (!ReadLine(replyArena, &line, &length, helloTimeoutMs)) return false;
             Json::Value hello;
-            const bool parsed = Automation::Protocol::Decode(replyArena, line, length, &hello);
+            const bool parsed = Json::FromUtf8(replyArena, line, length, &hello);
             const auto* version = parsed ? Field(&hello, S("protocolVersion")) : nullptr;
             const auto* frame = parsed ? Field(&hello, S("frame")) : nullptr;
             if (!version || !Json::IsNumber(version) || !frame || !Json::IsNumber(frame)) return FailTransport(S("protocol_error"));
-            if (version->NumberValue != Automation::Protocol::Version)
+            if (version->NumberValue != Automation::ProtocolVersion)
             {
                 Detail(S("appVersion"), Json::MakeNumber(version->NumberValue));
-                Detail(S("cliVersion"), Json::MakeNumber(Automation::Protocol::Version));
+                Detail(S("cliVersion"), Json::MakeNumber(Automation::ProtocolVersion));
                 return FailTransport(S("protocol_mismatch"));
             }
             g_frame = (u32)frame->NumberValue;

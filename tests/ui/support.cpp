@@ -1,5 +1,4 @@
 #include "tests/ui/support.h"
-#include "loopui/automation/protocol_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 
@@ -11,7 +10,7 @@ namespace UiTests
     {
         const SArenaTemp arena = SArena_BeginScratch();
         u32 length = 0;
-        const char* text = Automation::Protocol::Encode(arena.Arena, value, &length);
+        const char* text = Json::ToUtf8(arena.Arena, value, &length, false);
         printf("%.*s", (int)length, text);
         SArena_EndScratch(arena);
     }

@@ -1,21 +1,16 @@
 #include "loopui/pch_platform.h"
+#include "loopui/macos.h"
 #include "harness/platform.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/time.h"
-#include <sys/socket.h>
-#include <sys/un.h>
+#include "loopui/platform/filesystem/filesystem.h"
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <sys/mman.h>
-#include <mach-o/dyld.h>
-#include <mach-o/loader.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
-#include <dlfcn.h>
 #include <spawn.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <stdio.h>
@@ -41,25 +36,6 @@ namespace Harness::Platform
                 bytes += written;
                 length -= (u32)written;
             }
-            return true;
-        }
-
-        bool Utf8(const SChar* text, char* out, u32 capacity)
-        {
-            const u32 units = SStr_Length(text);
-            const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-            if (bytes >= capacity) return false;
-            SStr_ToUtf8(text, units, out, bytes);
-            out[bytes] = 0;
-            return true;
-        }
-        bool FromUtf8(const char* text, SChar* out, u32 capacity)
-        {
-            const u32 length = (u32)strlen(text);
-            const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
-            if (units >= capacity) return false;
-            SStr_FromUtf8(text, length, out, units);
-            out[units] = 0;
             return true;
         }
 
@@ -91,7 +67,7 @@ namespace Harness::Platform
 
         void RecordTreeFile(const char* path, u64 modified, Tree* tree)
         {
-            if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
+            if (modified > tree->Newest && MacOS::FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
                 tree->Newest = modified;
         }
 
@@ -110,7 +86,7 @@ namespace Harness::Platform
                 if (accept)
                 {
                     SChar wideName[NAME_MAX + 1];
-                    if (!FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
+                    if (!MacOS::FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
                 }
                 RecordTreeFile(path, Nanoseconds(info.st_mtimespec), tree);
             });
@@ -147,7 +123,7 @@ namespace Harness::Platform
                 }
                 const u32 length = (u32)strlen(path);
                 auto* text = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
-                if (FromUtf8(path, text, length + 1)) (*paths)[(*count)++] = text;
+                if (MacOS::FromUtf8(path, text, length + 1)) (*paths)[(*count)++] = text;
             });
         }
 
@@ -265,7 +241,7 @@ namespace Harness::Platform
         bool launched = false;
         posix_spawn_file_actions_t actions;
         posix_spawnattr_t attributes;
-        if (Utf8(outputPath, output, sizeof(output)) && !posix_spawn_file_actions_init(&actions))
+        if (MacOS::ToUtf8(outputPath, output, sizeof(output)) && !posix_spawn_file_actions_init(&actions))
         {
             if (!posix_spawnattr_init(&attributes))
             {
@@ -361,26 +337,16 @@ namespace Harness::Platform
             return true;
         }
         char directory[PATH_MAX];
-        if (!getcwd(directory, sizeof(directory)) || !FromUtf8(directory, out, capacity)) return false;
+        if (!getcwd(directory, sizeof(directory)) || !MacOS::FromUtf8(directory, out, capacity)) return false;
         const u32 length = SStr_Length(out);
         return SStr_Format(out + length, capacity - length, S("/%s"), path) < capacity - length - 1;
-    }
-
-    bool TempDirectory(SChar* out, u32 capacity)
-    {
-        char directory[PATH_MAX] = {};
-        const size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, directory, sizeof(directory));
-        if (!length || length > sizeof(directory)) strcpy(directory, "/tmp");
-        size_t end = strlen(directory);
-        while (end > 1 && directory[end - 1] == '/') directory[--end] = 0;
-        return FromUtf8(directory, out, capacity);
     }
 
     bool NewestFile(const SChar* directory, const SChar* suffix, SChar* out, u32 capacity)
     {
         char path[PATH_MAX];
         char ending[64];
-        if (!Utf8(directory, path, sizeof(path)) || !Utf8(suffix, ending, sizeof(ending))) return false;
+        if (!MacOS::ToUtf8(directory, path, sizeof(path)) || !MacOS::ToUtf8(suffix, ending, sizeof(ending))) return false;
         char newest[PATH_MAX] = {};
         u64 newestTime = 0;
         bool found = false;
@@ -394,7 +360,7 @@ namespace Harness::Platform
             newestTime = modified;
             found = true;
         });
-        return found && FromUtf8(newest, out, capacity);
+        return found && MacOS::FromUtf8(newest, out, capacity);
     }
 
     bool ListFiles(const SChar* directory, const SChar* suffix, bool recursive, SArena* arena, const SChar*** paths, u32* count)
@@ -404,7 +370,7 @@ namespace Harness::Platform
         u32 capacity = 0;
         char path[PATH_MAX];
         char ending[64];
-        return Utf8(directory, path, sizeof(path)) && Utf8(suffix, ending, sizeof(ending))
+        return MacOS::ToUtf8(directory, path, sizeof(path)) && MacOS::ToUtf8(suffix, ending, sizeof(ending))
             && AddFiles(path, ending, recursive, arena, paths, count, &capacity);
     }
 
@@ -412,33 +378,33 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        return Utf8(path, name, sizeof(name)) && !stat(name, &info) && !chmod(name, (info.st_mode & 07777) | ((info.st_mode & 0444) >> 2));
+        return MacOS::ToUtf8(path, name, sizeof(name)) && !stat(name, &info) && !chmod(name, (info.st_mode & 07777) | ((info.st_mode & 0444) >> 2));
     }
 
     bool RemoveEmptyDirectory(const SChar* directory)
     {
         char path[PATH_MAX];
-        return Utf8(directory, path, sizeof(path)) && !rmdir(path);
+        return MacOS::ToUtf8(directory, path, sizeof(path)) && !rmdir(path);
     }
 
     bool RemoveTree(const SChar* directory)
     {
         char path[PATH_MAX];
-        return Utf8(directory, path, sizeof(path)) && RemoveTreeAt(path);
+        return MacOS::ToUtf8(directory, path, sizeof(path)) && RemoveTreeAt(path);
     }
 
     bool GetEnv(const SChar* name, SChar* out, u32 capacity)
     {
         if (!name || !out || !capacity) return false;
         char key[256];
-        if (!Utf8(name, key, sizeof(key))) return false;
+        if (!MacOS::ToUtf8(name, key, sizeof(key))) return false;
         const char* value = getenv(key);
         if (!value || !value[0])
         {
             out[0] = 0;
             return false;
         }
-        return FromUtf8(value, out, capacity);
+        return MacOS::FromUtf8(value, out, capacity);
     }
 
     bool CurrentDirectory(SChar* out, u32 capacity)
@@ -450,7 +416,7 @@ namespace Harness::Platform
             out[0] = 0;
             return false;
         }
-        return FromUtf8(cwd, out, capacity);
+        return MacOS::FromUtf8(cwd, out, capacity);
     }
 
     bool HomeDirectory(SChar* out, u32 capacity)
@@ -467,7 +433,7 @@ namespace Harness::Platform
         *names = nullptr;
         *count = 0;
         char dirPath[PATH_MAX];
-        if (!Utf8(directory, dirPath, sizeof(dirPath))) return false;
+        if (!MacOS::ToUtf8(directory, dirPath, sizeof(dirPath))) return false;
         DIR* dir = opendir(dirPath);
         if (!dir) return false;
         u32 capacity = 0;
@@ -499,7 +465,7 @@ namespace Harness::Platform
     u32 RenameDirectory(const SChar* from, const SChar* to)
     {
         char src[PATH_MAX], dst[PATH_MAX];
-        if (!Utf8(from, src, sizeof(src)) || !Utf8(to, dst, sizeof(dst))) return ENAMETOOLONG;
+        if (!MacOS::ToUtf8(from, src, sizeof(src)) || !MacOS::ToUtf8(to, dst, sizeof(dst))) return ENAMETOOLONG;
         return rename(src, dst) ? (u32)errno : 0;
     }
 
@@ -508,7 +474,7 @@ namespace Harness::Platform
         if (!path || !hexOut || capacity < 65) return false;
         hexOut[0] = 0;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_RDONLY | O_CLOEXEC);
         if (fd < 0) return false;
         CC_SHA256_CTX ctx;
@@ -539,7 +505,7 @@ namespace Harness::Platform
     void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
     {
         char path[PATH_MAX], skipped[PATH_MAX];
-        if (!Utf8(directory, path, sizeof(path)) || (skip && !Utf8(skip, skipped, sizeof(skipped)))) return;
+        if (!MacOS::ToUtf8(directory, path, sizeof(path)) || (skip && !MacOS::ToUtf8(skip, skipped, sizeof(skipped)))) return;
         AddToTree(path, skip ? skipped : nullptr, accept, tree);
     }
 
@@ -547,7 +513,7 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        if (!Utf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
+        if (!MacOS::ToUtf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
         RecordTreeFile(name, Nanoseconds(info.st_mtimespec), tree);
     }
 
@@ -555,14 +521,14 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        if (!Utf8(path, name, sizeof(name)) || stat(name, &info)) return 0;
+        if (!MacOS::ToUtf8(path, name, sizeof(name)) || stat(name, &info)) return 0;
         return Nanoseconds(info.st_mtimespec);
     }
 
     bool SetModifiedTime(const SChar* path, u64 time)
     {
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const timespec times[2] = { { 0, UTIME_OMIT }, { (time_t)(time / 1000000000ull), (long)(time % 1000000000ull) } };
         return !utimensat(AT_FDCWD, name, times, 0);
     }
@@ -579,7 +545,7 @@ namespace Harness::Platform
         *bytes = nullptr;
         *length = 0;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_RDONLY | O_CLOEXEC);
         if (fd < 0) return false;
         struct stat info = {};
@@ -602,7 +568,7 @@ namespace Harness::Platform
         *length = 0;
         *size = 0;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_RDONLY | O_CLOEXEC);
         if (fd < 0) return false;
         struct stat info = {};
@@ -624,7 +590,7 @@ namespace Harness::Platform
     bool AppendFile(const SChar* path, const char* bytes, u32 length)
     {
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
         if (fd < 0) return false;
         const bool ok = WriteAll(fd, bytes, length);
@@ -637,10 +603,10 @@ namespace Harness::Platform
         for (u32 i = 0; i < count; ++i) symbols[i] = {};
         if (!count) return;
 
-        SChar directory[PATH_MAX], output[PATH_MAX], name[64], load[32];
-        if (!TempDirectory(directory, PATH_MAX)) return;
-        SStr_Format(name, S("/loopui-atos-%llu.txt"), (unsigned long long)getpid());
-        if (SStr_Copy(output, PATH_MAX, directory) >= PATH_MAX || SStr_Append(output, PATH_MAX, name) >= PATH_MAX) return;
+        SChar output[PATH_MAX], name[64], load[32];
+        const SChar* directory = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
+        SStr_Format(name, S("loopui-atos-%llu.txt"), (unsigned long long)getpid());
+        if (!directory || !FileSystem::JoinPath(directory, name, output, PATH_MAX)) return;
         SStr_Format(load, S("0x%llx"), (unsigned long long)base);
 
         auto** arguments = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 6);
@@ -659,7 +625,7 @@ namespace Harness::Platform
         }
 
         char path[PATH_MAX];
-        if (!Utf8(output, path, sizeof(path))) return;
+        if (!MacOS::ToUtf8(output, path, sizeof(path))) return;
         unlink(path);
         Process process;
         if (!Launch(arguments, words, output, &process)) return;

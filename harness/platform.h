@@ -40,7 +40,6 @@ namespace Harness::Platform
 
     bool FullPath(const SChar* path, SChar* out, u32 capacity);
     bool CurrentDirectory(SChar* out, u32 capacity);
-    bool TempDirectory(SChar* out, u32 capacity);
     bool HomeDirectory(SChar* out, u32 capacity);
     bool GetEnv(const SChar* name, SChar* out, u32 capacity);
     bool NewestFile(const SChar* directory, const SChar* suffix, SChar* out, u32 capacity);

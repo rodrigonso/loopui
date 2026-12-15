@@ -131,4 +131,8 @@ namespace Json
 
     Value Parse(SArena* arena, const SChar* json, u32 length, bool* outSuccess = nullptr);
     const SChar* Serialize(SArena* arena, const Value& value, bool pretty = true);
+
+    // UTF-8 text, as files and connections carry it. ToUtf8 ends the text with a newline.
+    bool FromUtf8(SArena* arena, const char* bytes, u32 length, Value* value);
+    char* ToUtf8(SArena* arena, const Value& value, u32* length, bool pretty);
 }

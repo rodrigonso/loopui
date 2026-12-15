@@ -1,4 +1,5 @@
 #include "loopui/pch_platform.h"
+#include "loopui/macos.h"
 #include "loopui/platform/module/module_internal.h"
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -9,34 +10,12 @@
 
 namespace Module
 {
-    namespace
-    {
-        bool Utf8(const SChar* text, char* out, u32 capacity)
-        {
-            const u32 units = SStr_Length(text);
-            const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-            if (bytes >= capacity) return false;
-            SStr_ToUtf8(text, units, out, bytes);
-            out[bytes] = 0;
-            return true;
-        }
-        bool FromUtf8(const char* text, SChar* out, u32 capacity)
-        {
-            const u32 length = (u32)strlen(text);
-            const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
-            if (units >= capacity) return false;
-            SStr_FromUtf8(text, length, out, units);
-            out[units] = 0;
-            return true;
-        }
-    }
-
     bool Open(const SChar* path, Library* library)
     {
         if (!path || !library) return false;
         library->Value = nullptr;
         char utf8[PATH_MAX];
-        if (!Utf8(path, utf8, sizeof(utf8))) return false;
+        if (!MacOS::ToUtf8(path, utf8, sizeof(utf8))) return false;
         void* handle = dlopen(utf8, RTLD_NOW | RTLD_LOCAL);
         if (!handle) return false;
         library->Value = handle;
@@ -97,6 +76,6 @@ namespace Module
         char canonical[PATH_MAX] = {};
         u32 size = sizeof(executable);
         if (_NSGetExecutablePath(executable, &size)) return false;
-        return FromUtf8(realpath(executable, canonical) ? canonical : executable, out, capacity);
+        return MacOS::FromUtf8(realpath(executable, canonical) ? canonical : executable, out, capacity);
     }
 }

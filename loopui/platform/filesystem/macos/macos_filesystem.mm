@@ -27,15 +27,7 @@ namespace
 
     bool ToNativePath(const SChar* path, NativePath* outPath)
     {
-        if (!path || !*path || !outPath) return false;
-
-        u32 sourceLength = SStr_Length(path);
-        u32 required = SStr_ToUtf8(path, sourceLength, nullptr, 0);
-        if (required == 0 || required >= sizeof(outPath->Bytes)) return false;
-        if (SStr_ToUtf8(path, sourceLength, outPath->Bytes, required) != required) return false;
-
-        outPath->Bytes[required] = '\0';
-        return true;
+        return path && *path && outPath && MacOS::ToUtf8(path, outPath->Bytes, sizeof(outPath->Bytes));
     }
 
     bool ReadExact(int fd, void* buffer, u64 size)

@@ -52,7 +52,7 @@ namespace Harness::Cli::ViewApp
             {
                 exists = true;
                 Json::Value value;
-                if (Automation::Protocol::Decode(scratch, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
+                if (Json::FromUtf8(scratch, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
                 {
                     const SChar* app = StringField(&value, S("app"));
                     if (app && app[0]) SStr_Copy(appName, appNameCap, app);

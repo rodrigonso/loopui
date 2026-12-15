@@ -393,7 +393,7 @@ namespace Harness::Cli
         u64 size = 0;
         Json::Value root;
         if (!FileSystem::ReadEntireFile(file, alloc, &data, &size, 256 * 1024)
-            || !Automation::Protocol::Decode(alloc, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
+            || !Json::FromUtf8(alloc, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
             return false;
         project->Found = true;
         SStr_Copy(project->Root, c_maxPath, full);
@@ -466,7 +466,7 @@ namespace Harness::Cli
         u64 size = 0;
         Json::Value json;
         bool ok = downloaded && FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
-            && Automation::Protocol::Decode(g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
+            && Json::FromUtf8(g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
         FileSystem::RemoveFile(path);
         if (!ok)
         {
@@ -981,7 +981,7 @@ namespace Harness::Cli
                 if (sha256[0]) Set(&sdk, S("sha256"), Text(sha256));
                 Set(&root, S("sdk"), sdk);
                 u32 length = 0;
-                const char* bytes = Automation::Protocol::Encode(g_arena, root, &length, true);
+                const char* bytes = Json::ToUtf8(g_arena, root, &length, true);
                 if (!FileSystem::WriteEntireFileAtomic(project.File, bytes, length))
                 {
                     Detail(S("file"), Text(project.File));

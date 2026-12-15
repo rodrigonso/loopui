@@ -1,4 +1,5 @@
 #include "loopui/pch_platform.h"
+#include "loopui/macos.h"
 #include "loopui/platform/ipc/ipc_internal.h"
 #include "loopui/core/time.h"
 #include <sys/socket.h>
@@ -84,15 +85,6 @@ namespace Ipc
         {
             const u64 now = Time::GetTickCountUs() / 1000;
             return Ready(fd, events, now < deadline ? (u32)(deadline - now) : 0);
-        }
-        bool Utf8(const SChar* text, char* out, u32 capacity)
-        {
-            const u32 units = SStr_Length(text);
-            const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-            if (bytes >= capacity) return false;
-            SStr_ToUtf8(text, units, out, bytes);
-            out[bytes] = 0;
-            return true;
         }
     }
 
@@ -206,7 +198,7 @@ namespace Ipc
         *out = {};
         if (!path || !path[0] || !size) return false;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int flags = (writable ? O_RDWR : O_RDONLY) | (create ? O_CREAT : 0) | O_CLOEXEC;
         const int fd = open(name, flags, 0600);
         if (fd < 0) return false;

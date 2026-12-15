@@ -374,9 +374,13 @@ namespace Harness::Cli
 
     bool TempPath(const SChar* stem, const SChar* extension, SChar* path)
     {
-        SChar temp[c_maxPath], name[64];
+        SChar name[64];
         SStr_Format(name, S("loopui-%s-%08x%s"), stem, (u32)Random(), extension);
-        return Platform::TempDirectory(temp, c_maxPath) && FileSystem::JoinPath(temp, name, path, c_maxPath);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const SChar* temp = FileSystem::GetDirectory(scratch.Arena, FileSystem::Directory::Temporary);
+        const bool joined = temp && FileSystem::JoinPath(temp, name, path, c_maxPath);
+        SArena_EndScratch(scratch);
+        return joined;
     }
 
     bool Standalone(const SChar* name) { return !Is(name, S("start")) && FindTopCommand(name) != nullptr; }
@@ -406,7 +410,7 @@ namespace Harness::Cli
             if (!Json::IsNull(&g_hint)) Set(&output, S("hint"), g_hint);
         }
         u32 length = 0;
-        const char* text = Automation::Protocol::Encode(g_arena, output, &length);
+        const char* text = Json::ToUtf8(g_arena, output, &length, false);
         Platform::WriteOutput(text, length);
         return ExitCode();
     }

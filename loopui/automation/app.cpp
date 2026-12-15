@@ -3,7 +3,6 @@
 #include "loopui/automation/automation_internal.h"
 #include "loopui/automation/common_internal.h"
 #include "loopui/automation/live_frame_internal.h"
-#include "loopui/automation/protocol_internal.h"
 #include "loopui/core/crash_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/core/perf_internal.h"
@@ -27,15 +26,6 @@ namespace Automation
     {
         using Ipc::Result;
 
-        struct LaunchOptions
-        {
-            Size32 Size = {};
-            f32 Scale = 0;
-            bool Light = false;
-            bool ReducedMotion = false;
-            Time::DateTime Clock = {};
-        };
-
         struct HotModule
         {
             SChar Directory[FileSystem::MaxPathLength] = {};
@@ -58,7 +48,7 @@ namespace Automation
             SChar DataDirectory[FileSystem::MaxPathLength] = {};
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
             HotModule Module = {};
-            LaunchOptions Launch = {};
+            Host::OffscreenDesc Offscreen = {};
             int ExitCode = 0;
 
             Host::Instance* Host = nullptr;
@@ -270,7 +260,7 @@ namespace Automation
         {
             SArena* arena = server->ReplyArena;
             auto hello = Json::MakeObject(arena, 3);
-            Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(Protocol::Version));
+            Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(ProtocolVersion));
             Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)SCurrentProcessId()));
             Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
             return hello;
@@ -286,10 +276,10 @@ namespace Automation
             else
             {
                 Json::Value message;
-                const bool parsed = Protocol::Decode(arena, server->Line, server->RequestLength, &message);
+                const bool parsed = Json::FromUtf8(arena, server->Line, server->RequestLength, &message);
                 reply = parsed ? Respond(server, &message) : Failure(arena, S("invalid_json"));
             }
-            server->Reply = Protocol::Encode(arena, reply, &server->ReplyLength);
+            server->Reply = Json::ToUtf8(arena, reply, &server->ReplyLength, false);
             SAtomicStore(&server->Closing, Closing(server));
         }
 
@@ -365,14 +355,9 @@ namespace Automation
 
         int Serve(Server* server)
         {
-            Host::OffscreenDesc desc = {};
+            Host::OffscreenDesc desc = server->Offscreen;
             desc.App = &server->App;
             desc.AppDataDirectory = server->DataDirectory;
-            if (server->Launch.Size.Width) desc.Size = server->Launch.Size;
-            if (server->Launch.Scale) desc.Scale = server->Launch.Scale;
-            desc.SystemDark = !server->Launch.Light;
-            desc.ReducedMotion = server->Launch.ReducedMotion;
-            desc.Clock = server->Launch.Clock;
             if (server->LivePrefix && server->LivePrefix[0]) server->Live.Open(server->LivePrefix);
             server->Module.ArenaWatermark = SArena_LastCreatedId();
             server->Host = Host::CreateOffscreen(desc);
@@ -413,11 +398,11 @@ namespace Automation
         }
 
         int RunHarness(MakeConfigFn makeConfig, const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix,
-            const LaunchOptions& launch)
+            const Host::OffscreenDesc& offscreen)
         {
             SArena* arena = SArena_Create();
             Server* server = SArena_Push<Server>(arena);
-            server->Launch = launch;
+            server->Offscreen = offscreen;
             server->LivePrefix = livePrefix;
             server->MakeConfig = makeConfig;
             if (SStr_Copy(server->DataDirectory, FileSystem::MaxPathLength, dataDirectory) >= FileSystem::MaxPathLength
@@ -493,8 +478,15 @@ namespace Automation
         const SChar* endpoint = nullptr;
         const SChar* directory = nullptr;
         const SChar* livePrefix = nullptr;
-        LaunchOptions launch = {};
-        bool theme = false;
+        Host::OffscreenDesc offscreen = {};
+        bool light = false;
+        u32 seen = 0;
+        const auto first = [&seen](u32 option)
+        {
+            const bool fresh = !(seen & (1u << option));
+            seen |= 1u << option;
+            return fresh;
+        };
         bool valid = argumentCount > 2;
         if (valid) endpoint = arguments[2];
         for (u32 i = 3; valid && i < argumentCount; ++i)
@@ -503,14 +495,15 @@ namespace Automation
             const bool hasValue = i + 1 < argumentCount;
             if (Is(argument, S("--data-dir")) && !directory && hasValue) directory = arguments[++i];
             else if (Is(argument, S("--live-frame")) && !livePrefix && hasValue) livePrefix = arguments[++i];
-            else if (Is(argument, S("--size")) && !launch.Size.Width && hasValue) valid = ParseSize(arguments[++i], &launch.Size);
-            else if (Is(argument, S("--scale")) && !launch.Scale && hasValue) valid = ParseScale(arguments[++i], &launch.Scale);
-            else if (Is(argument, S("--theme")) && !theme && hasValue) valid = theme = ParseTheme(arguments[++i], &launch.Light);
-            else if (Is(argument, S("--clock")) && !launch.Clock.Year && hasValue) valid = ParseClock(arguments[++i], &launch.Clock);
-            else if (Is(argument, S("--reduced-motion")) && !launch.ReducedMotion) launch.ReducedMotion = true;
+            else if (Is(argument, S("--size")) && first(0) && hasValue) valid = ParseSize(arguments[++i], &offscreen.Size);
+            else if (Is(argument, S("--scale")) && first(1) && hasValue) valid = ParseScale(arguments[++i], &offscreen.Scale);
+            else if (Is(argument, S("--theme")) && first(2) && hasValue) valid = ParseTheme(arguments[++i], &light);
+            else if (Is(argument, S("--clock")) && first(3) && hasValue) valid = ParseClock(arguments[++i], &offscreen.Clock);
+            else if (Is(argument, S("--reduced-motion")) && first(4)) offscreen.ReducedMotion = true;
             else valid = false;
         }
-        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, launch);
+        offscreen.SystemDark = !light;
+        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, offscreen);
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
                "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion]\n");
         return 2;
