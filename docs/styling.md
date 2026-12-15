@@ -168,34 +168,56 @@ semantic name or catalog reference even when a resolver changes the artwork.
 
 ## Themes
 
-`UI::Settings` owns and persists theme, accent, motion, typography and frost choices (`SetThemeMode`,
-`SetThemeId`, `SetAccent`, `SetCustomAccent`, `SetMotionPreference`, `SetTypography`,
-`SetFrostedLayersEnabled`).
-
-Apps can override `Dark`/`Light` or register additional themes in `App::Configure`:
+`UI::Theme::Set` adds or replaces a definition in the current UI context. It copies the
+definition and does not select it. Register startup themes in `App::Initialize`, before LoopUI
+applies the user's saved selection:
 
 ```cpp
-const UI::Theme::Definition& AppDarkTheme()
+void App::Initialize(SArena*, SArena*, const SChar*)
 {
-    static const UI::Theme::Definition theme = [] {
-        UI::Theme::Definition result = UI::Theme::GetBuiltInDark();
-        result.Colors[(u8)UI::Theme::ColorToken::Accent] = Color{0xe94560};
-        return result;
-    }();
-    return theme;
-}
-
-void App::Configure(Host::Config& config)
-{
-    config.AppName = S("MyApp");
-    config.Themes.DarkOverride = &AppDarkTheme();
+    auto ocean = UI::Theme::GetBuiltInDark();
+    SStr_Copy(ocean.Name, S("Ocean"));
+    ocean.Colors[(u8)UI::Theme::ColorToken::Background] = Color(0x081824);
+    UI::Theme::Set(UI::Theme::IdOf(S("Ocean")), ocean);
 }
 ```
 
-- Start from `GetBuiltInDark()` or `GetBuiltInLight()`, set `Appearance`, a non-empty `Name`, and
-  a non-zero `FontSize`. Keep theme IDs stable across releases (`System` is reserved).
-- App themes keep their authored accent unless `Definition::FollowsAccent = true` (check
-  `UI::Settings::IsAccentApplied()` when building an accent picker).
+Select it with `UI::Settings::SetTheme(UI::Theme::IdOf(S("Ocean")))`. For live editing,
+start with the registered definition, not the colors currently on screen:
+
+```cpp
+const auto id = UI::Theme::IdOf(S("Ocean"));
+UI::Theme::Definition draft;
+if (UI::Theme::Get(id, &draft))
+{
+    draft.Radii.Control = 12;
+    UI::Theme::Set(id, draft, false);
+}
+```
+
+Use these APIs on the UI thread. Registry changes are immediate. Once a frame starts, its
+appearance stays fixed through `App::End`; edits appear on the next frame. Colors normally
+transition. Pass `false` to skip the transition, e.g. while dragging a color picker. Keep a
+copy of the original definition and `Set` it again to cancel. Identical updates do nothing.
+
+- `IdOf` interns a case-sensitive name (1–63 UTF-16 code units) for the process lifetime.
+  `GetName(id)` returns that name even after `Remove(id)`. Reuse IDs when editing.
+- `GetCount()` and `GetId(index)` enumerate definitions in registration order. Keep IDs, not
+  indices. `Settings::GetThemeOptionCount`, `GetThemeOptionId` and `GetThemeOptionLabel`
+  include `Theme::System` first. Copy labels before modifying the registry.
+- `Theme::System` follows the OS and cannot be registered. `Theme::Dark` and `Theme::Light`
+  can be edited but must retain their appearance and cannot be removed. `GetBuiltInDark()`
+  and `GetBuiltInLight()` always return the original templates.
+- `Set` returns `false` without replacing the previous definition for an invalid ID, empty or
+  unterminated display name, invalid appearance, zero font size, or opaque Hover/Pressed overlay.
+- `Get` returns a copy without user overrides. Set `FollowsAccent` to apply the user's accent;
+  the default registered Dark and Light themes opt in. Typography and corner preferences apply
+  to every theme.
+- `Remove(id)` returns `false` for the selected theme. Select another theme first, for example
+  with `UI::Settings::SetTheme(UI::Theme::System)`, then remove the old ID.
+- `UI::Settings::GetTheme()` returns the selected ID. LoopUI persists its name and user
+  preferences, not definitions. If the saved theme is missing when initialization ends,
+  Settings selects and saves `Theme::System`.
 
 ## Motion & frosted layers
 

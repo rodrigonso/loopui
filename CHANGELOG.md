@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
+  Replace `config.Themes` with `UI::Theme::Set` in `App::Initialize`. Use `UI::Settings::SetTheme`
+  with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.
 - **Breaking:** Create [font families](docs/styling.md#font-families) with `Font::FamilyOf(name)`.
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
 

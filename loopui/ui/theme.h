@@ -2,8 +2,6 @@
 #include "loopui/platform/renderer/types.h"
 #include "loopui/core/types/schar.h"
 
-struct SArena;
-
 namespace UI
 {
     enum class ComponentSize : u8
@@ -97,6 +95,7 @@ namespace UI::Theme
         Renderer::ShadowStyle Ambient = { Color(0, 0, 0, 0), 0.0f, 0.0f, 0.0f, 0.0f };
 
         constexpr bool IsVisible() const { return Key.ShadowColor.A > 0 || Ambient.ShadowColor.A > 0; }
+        constexpr bool operator==(const ElevationShadow&) const = default;
     };
 
     struct Radii
@@ -104,6 +103,8 @@ namespace UI::Theme
         u8 Control = 6;
         u8 Panel = 10;
         u8 Surface = 12;
+
+        constexpr bool operator==(const Radii&) const = default;
     };
 
     inline constexpr Accent DefaultAccent = Accent::Neutral;
@@ -154,29 +155,33 @@ namespace UI::Theme
         // The user's accent replaces Accent, AccentSubtle, AccentForeground, FocusRing, and
         // BorderFocus. The built-in Dark and Light themes always follow it.
         bool FollowsAccent = false;
+
+        constexpr bool operator==(const Definition&) const = default;
     };
 
-    struct App
+    struct Id
     {
-        const SChar* Id = nullptr;
-        const Definition* Value = nullptr;
+        u32 Value = 0;
+
+        constexpr explicit operator bool() const { return Value != 0; }
+        constexpr bool operator==(const Id&) const = default;
     };
 
-    struct AppCatalog
-    {
-        const Definition* DarkOverride = nullptr;
-        const Definition* LightOverride = nullptr;
-        const App* AdditionalThemes = nullptr;
-        u32 AdditionalThemeCount = 0;
-    };
+    inline constexpr Id System{ 1 };
+    inline constexpr Id Dark{ 2 };
+    inline constexpr Id Light{ 3 };
+
+    Id IdOf(const SChar* name);
+    const SChar* GetName(Id id);
+
+    bool Set(Id id, const Definition& theme, bool animate = true);
+    bool Get(Id id, Definition* out);
+    bool Remove(Id id);
+    u32 GetCount();
+    Id GetId(u32 index);
 
     const SChar* AccentName(Accent accent);
     bool AccentFromName(const SChar* name, Accent* accent);
-
-    u32 GetRegisteredCount();
-    const SChar* GetRegisteredId(u32 index);
-    const Definition* GetRegisteredDefinition(u32 index);
-    const Definition* FindRegistered(const SChar* id);
 
     Color GetColor(ColorToken token);
     u32 FontSize();

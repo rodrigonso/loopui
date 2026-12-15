@@ -11,6 +11,8 @@ namespace Renderer
         f32 OffsetX = 0.0f;
         f32 OffsetY = 4.0f;
         f32 Spread = 0.0f;
+
+        constexpr bool operator==(const ShadowStyle&) const = default;
     };
 
     struct MaterialStyle
@@ -22,6 +24,8 @@ namespace Renderer
         f32 SaturationBoost = 1.0f;
         f32 NoiseStrength = 0.02f;
         f32 MaxOverlayOpacity = 0.65f;
+
+        constexpr bool operator==(const MaterialStyle&) const = default;
     };
 
     struct GradientStyle

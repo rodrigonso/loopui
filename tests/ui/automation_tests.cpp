@@ -183,11 +183,11 @@ namespace UiTests
             && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
         CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
 
-        CHECK(UI::Settings::SetThemeId(S("Dark")));
+        CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("dark"))
             && Json::AsBool(Json::Get(result, S("themeOverridden"))) && text(result, S("appTheme"), S("Dark")));
-        CHECK(UI::Settings::SetThemeId(S("System")));
+        CHECK(UI::Settings::SetTheme(UI::Theme::System));
 
         DO(app->Engine, "resize 320x200");
         result = Automation::Result(DO(app->Engine, "prefer scale 1.5"));

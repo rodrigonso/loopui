@@ -106,9 +106,9 @@ namespace Harness::Cli::GalleryApp
                     UI::BeginContainer(S("col_theme"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
                     SectionLabel(S("lbl"), S("APPEARANCE"));
                     const SChar* themes[] = { S("System"), S("Dark"), S("Light") };
-                    const i32 curTheme = UI::Settings::IsFollowingSystemTheme() ? 0 : (UI::Settings::IsEffectiveThemeDark() ? 1 : 2);
+                    const i32 curTheme = (i32)UI::Settings::GetSelectedThemeOptionIndex();
                     const i32 picked = Segmented(S("seg_theme"), themes, curTheme);
-                    if (picked >= 0) UI::Settings::SetThemeMode((UI::Settings::ThemeMode)picked);
+                    if (picked >= 0) UI::Settings::SetTheme(UI::Settings::GetThemeOptionId(picked));
                     UI::EndContainer();
 
                     UI::BeginContainer(S("col_size"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
@@ -179,7 +179,7 @@ namespace Harness::Cli::GalleryApp
                         UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
                     if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset")), UI::Button::Options{}.Small().Ghost()).Activated())
                     {
-                        UI::Settings::SetThemeMode(UI::Settings::ThemeMode::System);
+                        UI::Settings::SetTheme(UI::Theme::System);
                         UI::Settings::SetAccent(UI::Theme::Accent::Neutral);
                         UI::Settings::SetDefaultComponentSize(UI::ComponentSize::Medium);
                         UI::Settings::SetMotionPreference(UI::Settings::MotionPreference::System);

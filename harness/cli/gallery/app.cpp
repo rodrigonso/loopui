@@ -239,7 +239,7 @@ namespace Harness::Cli::GalleryApp
                         isDark ? UI::IconId::Brightness : UI::IconId::Contrast, UI::Button::Options{}.Ghost().Small());
                     UI::Tooltip::Build(S("bar_theme_tip"), themeBtn, Label(isDark ? S("Switch to Light theme") : S("Switch to Dark theme")), UI::Tooltip::Options{}.Top());
                     if (themeBtn.Activated())
-                        UI::Settings::SetThemeMode(isDark ? UI::Settings::ThemeMode::Light : UI::Settings::ThemeMode::Dark);
+                        UI::Settings::SetTheme(isDark ? UI::Theme::Light : UI::Theme::Dark);
 
                     const UI::Button::Result studioBtn = UI::Button::BuildIcon(S("bar_studio"), UI::IconId::Settings, UI::Button::Options{}.Ghost().Small());
                     g->StudioAnchor = UI::DropdownMenu::Params::FromResult(studioBtn).AnchorRect;
@@ -260,9 +260,9 @@ namespace Harness::Cli::GalleryApp
                 UI::Text(S("sp_title"), Label(S("Quick Appearance")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
 
                 const SChar* themes[] = { S("System"), S("Dark"), S("Light") };
-                const i32 curTheme = UI::Settings::IsFollowingSystemTheme() ? 0 : (UI::Settings::IsEffectiveThemeDark() ? 1 : 2);
+                const i32 curTheme = (i32)UI::Settings::GetSelectedThemeOptionIndex();
                 const i32 pt = Segmented(S("sp_theme"), themes, curTheme);
-                if (pt >= 0) UI::Settings::SetThemeMode((UI::Settings::ThemeMode)pt);
+                if (pt >= 0) UI::Settings::SetTheme(UI::Settings::GetThemeOptionId(pt));
 
                 const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
                 const i32 ps = Segmented(S("sp_size"), sizes, (i32)UI::Settings::GetDefaultComponentSize());
