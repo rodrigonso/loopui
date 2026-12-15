@@ -2678,10 +2678,10 @@ namespace Automation
             return nullptr;
         }
 
-        Http::Internal::Route AnswerRequest(Engine* engine, HttpRequest* request, Http::Internal::Scripted* response)
+        Http::Internal::Route AnswerRequest(Engine* engine, HttpRequest* request, Http::Internal::Scripted* response, bool live = true)
         {
             const HttpRule* rule = FindRule(engine, request->Method, request->Url, false);
-            if (!rule && !engine->Offline)
+            if (!rule && !engine->Offline && live)
             {
                 request->Served = S("live");
                 return Http::Internal::Route::Live;
@@ -2814,8 +2814,8 @@ namespace Automation
                 --g->HeldCount;
                 ++released;
                 Http::Internal::Scripted response;
-                if (AnswerRequest(g, &entry, &response) == Http::Internal::Route::Respond) Http::Internal::Deliver(Http::RequestId(entry.Id), response);
-                else Http::Internal::Resume(Http::RequestId(entry.Id));
+                AnswerRequest(g, &entry, &response, false);
+                Http::Internal::Deliver(Http::RequestId(entry.Id), response);
             }
             if (c.RequestId && !released)
             {
@@ -2885,7 +2885,6 @@ namespace Automation
         {
             switch (change)
             {
-            case FileSystem::Internal::Change::Directory: return S("directory");
             case FileSystem::Internal::Change::Write: return S("write");
             case FileSystem::Internal::Change::Delete: return S("delete");
             case FileSystem::Internal::Change::Rename: return S("rename");

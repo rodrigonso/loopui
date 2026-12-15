@@ -174,6 +174,14 @@ namespace UiTests
         const Json::Value& cancelled = DO(app->Engine, "http requests");
         CHECK(IsText(Item(cancelled, 1, S("error")), S("cancelled")));
         CHECK(Item(cancelled, 1, S("held")) == nullptr);
+
+        DO(app->Engine, "http live");
+        DO(app->Engine, "http hold https://api.example.test/save");
+        DO(app->Engine, "click save --wait");
+        DO(app->Engine, "http release --wait");
+        DO(app->Engine, "assert state.text == failed");
+        const Json::Value& unanswered = DO(app->Engine, "http requests --url *save");
+        CHECK(IsText(Item(unanswered, 0, S("error")), S("transport")));
         Close(app);
     }
 

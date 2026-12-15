@@ -3,7 +3,7 @@
 
 namespace FileSystem::Internal
 {
-    enum class Change : u8 { Directory, Write, Delete, Rename };
+    enum class Change : u8 { Write, Delete, Rename };
     using Observer = void (*)(void* user, Change change, const SChar* path, const SChar* to);
 
     // Every user directory GetDirectory returns lies under root, made as it is first asked for. Null restores the real ones.

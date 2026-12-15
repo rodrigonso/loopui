@@ -612,7 +612,8 @@ answers with `--status` (200 by default), a body from `--json` (which also sets
 `Content-Type: application/json`) or the file `--body`, and the `--headers` given as a JSON object;
 `fail` fails the request with a transport error. `hold` keeps it in flight, as a slow server would,
 so the app's loading state can be checked: a held request does not keep `wait` from settling.
-`http release [ID] [--wait]` lets one held request, or all, go on to the other rules.
+`http release [ID] [--wait]` answers one held request, or all, by the other rules; one that no rule
+answers fails as it would offline, since a held request never goes to the network.
 
 A request no rule takes goes to the network, unless the session is offline, when it fails with a
 transport error. `loopui test` runs every test offline; `start` runs live; `http offline` and
@@ -630,8 +631,8 @@ the order they are given. `Http::GetResponseHeader` reads the scripted headers.
 made as they are first asked for, so the app never sees or changes the user's own. `files put
 folders/Documents/report.txt --from report.txt` puts a file there, or anywhere in the data
 directory, before the app looks for it. `files changes` lists every file the app wrote, renamed or
-deleted, and every directory it made, through `FileSystem`, since it started or the last
-`--reset`: its `change` (`write`, `rename`, `delete` or `directory`), its `path`, relative to the
+deleted through `FileSystem` since it started or the last `--reset`: its `change` (`write`,
+`rename` or `delete`), its `path`, relative to the
 data directory when inside it, and a rename's `to`. Dialogs that pick files are scripted with
 [`desktop files`](#commands).
 

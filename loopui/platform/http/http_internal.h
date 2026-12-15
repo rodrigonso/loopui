@@ -47,10 +47,6 @@ namespace Http::Internal
         u32 Index;
 
         u32 Intercepted;
-        Method RequestMethod;
-        Header* RequestHeaders;
-        u32 RequestHeaderCount;
-        u32 PreallocateResponseBytes;
         Header* ResponseHeaders;
         u32 ResponseHeaderCount;
 
@@ -101,9 +97,8 @@ namespace Http::Internal
     };
 
     void Bind(const Interceptor* interceptor);
-    // A held request: answered with a response, or sent to the network.
+    // Answers a held request.
     bool Deliver(RequestId id, const Scripted& response);
-    bool Resume(RequestId id);
 }
 
 namespace Http::Backend

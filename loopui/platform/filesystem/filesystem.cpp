@@ -62,12 +62,7 @@ const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
     return path && Internal::NativeMakeDirectory(g_sandbox) && Internal::NativeMakeDirectory(path) ? path : nullptr;
 }
 
-bool FileSystem::MakeDirectory(const SChar* path)
-{
-    const bool existed = Exists(path);
-    const bool made = Internal::NativeMakeDirectory(path);
-    return existed ? made : Notify(made, Internal::Change::Directory, path);
-}
+bool FileSystem::MakeDirectory(const SChar* path) { return Internal::NativeMakeDirectory(path); }
 
 bool FileSystem::RemoveFile(const SChar* path)
 {
