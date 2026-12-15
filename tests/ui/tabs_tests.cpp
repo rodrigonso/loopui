@@ -314,7 +314,7 @@ namespace UiTests
         DO(app->Engine, "wait --frames 3");
         CHECK(App::Drag.Active && App::Drag.OutsideBar && App::Drag.StableID == 2);
 
-        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto* queue = Host::GetEvents(app->Host);
         EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
         EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
         DO(app->Engine, "wait --frames 1");

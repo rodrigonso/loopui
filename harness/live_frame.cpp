@@ -203,19 +203,19 @@ namespace Harness::LiveFrame
         return true;
     }
 
-    bool Publisher::Publish(Host::Offscreen::Instance* host, bool force)
+    bool Publisher::Publish(Host::Instance* host, bool force)
     {
         if (!host || !Control.View) return false;
-        const Host::FrameOutput& output = Host::Offscreen::GetLastOutput(host);
+        const Host::FrameOutput& output = Host::GetLastOutput(host);
         if (!output.Frame) return false;
         const u64 nowUs = Time::GetTickCountUs();
         if (!ShouldPublish(nowUs, force)) return false;
 
-        const Size32 viewport = Host::Offscreen::GetEnvironment(host).Viewport;
+        const Size32 viewport = Host::GetEnvironment(host).Viewport;
         if (!viewport.Width || !viewport.Height) return false;
 
         SArena_Reset(Scratch);
-        const Image::Pixels frame = Host::Offscreen::ReadFrame(
+        const Image::Pixels frame = Host::ReadFrame(
             host, { 0, 0, (i32)viewport.Width, (i32)viewport.Height }, Scratch);
         if (!frame.Data || !frame.Width || !frame.Height || !frame.Stride) return false;
 
@@ -229,7 +229,7 @@ namespace Harness::LiveFrame
         u8* dst = static_cast<u8*>(Pixels.View) + (size_t)nextSlot * (size_t)CurrentSlotCapacity;
         memcpy(dst, frame.Data, (size_t)byteCount);
 
-        const f32 scale = Host::Offscreen::GetScale(host);
+        const f32 scale = Host::GetScale(host);
         SlotMeta& meta = ctrl->Slots[nextSlot];
         meta.Generation = CurrentGeneration;
         meta.Width = frame.Width;

@@ -285,7 +285,7 @@ namespace UiTests
         FAILS(app->Engine, "assert inherited_semibold.data.style contains bold", "assertion_failed");
 
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         auto inkMass = [&](const SChar* id) -> u64
         {
             SChar cmd[128];
@@ -391,7 +391,7 @@ namespace UiTests
         DO(app->Engine, "assert rich_2.data.truncated == true");
 
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         auto rowInkMass = [&](const SChar* id, u64 yStart, u64 yEnd) -> u64
         {
             const u64 x = QueryBorderDim(app->Engine, id, S("x"));
@@ -554,7 +554,7 @@ namespace UiTests
         DO(app->Engine, "assert deco_dashed.data.style contains dashedUnderline");
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_none")));
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_solid")));
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_dashed"), S("deco_none")));

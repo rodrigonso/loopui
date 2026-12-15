@@ -100,7 +100,7 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 |---|---|---|
 | `Host::RunWindow` | `host/host.h` | In a native window, on the system clock, with OS input. `LoopUIEntry` uses it. |
 | `Host::RunHeadless` | `host/host.h` | With no window, renderer or UI, for background processes. A frame dispatches work handed back from other threads and calls `Begin`; `Build` and `End` never run. `LoopUIHeadlessEntry` uses it. |
-| `Host::Offscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
+| `Host::CreateOffscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
 
 Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
 hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
@@ -128,8 +128,12 @@ Drags from other apps come through the queue too: `PostDropEnter`, `PostDropMove
 window posts what the OS gives it; under the offscreen host, the harness's `drop` and tests post
 their own.
 
-The offscreen host gives tests and tools full control. `Create` takes the app, a logical size and
-a scale; `Step(host, deltaUs)` advances the clock by exactly `deltaUs` and runs one frame;
+The window and offscreen hosts are both a `Host::Instance`, and `Host::Step` runs one frame of
+either: a window host waits for its next frame on the system clock and reads the OS's settings,
+an offscreen host advances its clock by exactly `deltaUs`.
+
+The offscreen host gives tests and tools full control. `CreateOffscreen` takes the app, a logical
+size and a scale; `Step(host, deltaUs)` runs one frame;
 `GetEvents(host)` is the queue to post input to; `Resize` changes the viewport; and
 `ReadFrame(host, region, arena)` copies a device-pixel region of the last frame as premultiplied
 BGRA, top-down and tightly packed. The host keeps a clipboard of its own, and the window commands

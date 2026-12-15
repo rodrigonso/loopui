@@ -189,19 +189,19 @@ namespace
         *(volatile u8*)secondSlab = 1;
     }
 
-    Host::Offscreen::Instance* OpenHost(const SChar* directory, Host::Config& config)
+    Host::Instance* OpenHost(const SChar* directory, Host::Config& config)
     {
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
         config.AppName = S("LoopUICrashTests");
-        return Host::Offscreen::Create({ .App = &config });
+        return Host::CreateOffscreen({ .App = &config });
     }
 
     S_NOINLINE int DieLeakedState(const SChar* directory)
     {
         Host::Config config = { .Initialize = [](SArena*, SArena*, const SChar*) { (void)UI::TextInput::MakeState(); }, .Build = [] {} };
         auto* host = OpenHost(directory, config);
-        Host::Offscreen::Step(host, 16667);
-        Host::Offscreen::Destroy(host);
+        Host::Step(host, 16667);
+        Host::Destroy(host);
         return 0;
     }
 
@@ -240,7 +240,7 @@ namespace
     {
         Host::Config config = { .Initialize = GuardFrameMemory, .Build = build };
         auto* host = OpenHost(directory, config);
-        for (int frame = 0; frame < 3; ++frame) Host::Offscreen::Step(host, 16667);
+        for (int frame = 0; frame < 3; ++frame) Host::Step(host, 16667);
         return 0;
     }
 

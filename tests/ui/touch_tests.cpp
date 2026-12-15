@@ -238,7 +238,7 @@ namespace UiTests
         TouchGestureApp::Reset();
         Session* app = OpenFor<TouchGestureApp>({ 640, 320 }, false);
         Automation::Engine* engine = app->Engine;
-        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::GetEvents(app->Host);
         DO(engine, "wait --frames 2");
 
         auto ListScrollY = [&]()

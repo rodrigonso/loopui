@@ -99,11 +99,11 @@ namespace Host::Settings::Internal
     void CompleteInitialization();
 }
 
-namespace Host::Offscreen
+namespace Host
 {
     struct Instance;
 
-    struct Desc
+    struct OffscreenDesc
     {
         const Config* App = nullptr;
         const SChar* AppDataDirectory = nullptr;
@@ -116,7 +116,7 @@ namespace Host::Offscreen
         Time::DateTime Clock = {};
     };
 
-    Instance* Create(const Desc& desc);
+    Instance* CreateOffscreen(const OffscreenDesc& desc);
     void Destroy(Instance* instance);
 
     void DestroyApp(Instance* instance, const void* unloadingModuleBase = nullptr, u64 unloadingModuleSize = 0);
@@ -128,6 +128,8 @@ namespace Host::Offscreen
 
     const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
+    const UI::Environment& GetEnvironment(Instance* instance);
+    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 
     void Resize(Instance* instance, Size32 size, f32 scale);
     Size32 GetSize(Instance* instance);
@@ -136,11 +138,8 @@ namespace Host::Offscreen
     // The OS settings the app sees from the next frame, as when a person changes them.
     void SetSystemDark(Instance* instance, bool dark);
     void SetReducedMotion(Instance* instance, bool reduced);
-    const UI::Environment& GetEnvironment(Instance* instance);
 
     // The app's local time: Time::GetLocalDateTime. Setting it moves it there; it keeps moving with frame time.
     void SetClock(Instance* instance, const Time::DateTime& time);
     Time::DateTime GetClock(Instance* instance);
-
-    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 }

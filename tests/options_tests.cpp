@@ -611,12 +611,12 @@ namespace
         Image::Pixels Pixels = {};
     };
 
-    Frame Capture(Host::Offscreen::Instance* host, u32 option, Value value, SArena* arena)
+    Frame Capture(Host::Instance* host, u32 option, Value value, SArena* arena)
     {
         g_option = option;
         g_value = value;
-        Host::Offscreen::Step(host, 16667);
-        Host::Offscreen::Step(host, 16667);
+        Host::Step(host, 16667);
+        Host::Step(host, 16667);
         Frame frame;
         const UI::FrameSnapshot snapshot = UI::CaptureFrame(arena);
         const Json::Value* elements = Json::Get(&snapshot.Root, S("elements"));
@@ -636,8 +636,8 @@ namespace
             }
             frame.Elements = Json::Serialize(arena, shown, false);
         }
-        const Size32 size = Host::Offscreen::GetSize(host);
-        frame.Pixels = Host::Offscreen::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
+        const Size32 size = Host::GetSize(host);
+        frame.Pixels = Host::ReadFrame(host, { 0, 0, (i32)size.Width, (i32)size.Height }, arena);
         return frame;
     }
 
@@ -665,11 +665,11 @@ namespace UiTests
         for (const Component& component : c_components)
         {
             g_component = &component;
-            Host::Offscreen::Desc desc = {};
+            Host::OffscreenDesc desc = {};
             desc.App = &config;
             desc.Size = { 640, 480 };
             desc.ReducedMotion = true;
-            Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+            Host::Instance* host = Host::CreateOffscreen(desc);
 
             for (u32 option = 0; option < OptionCount; ++option)
             {
@@ -685,7 +685,7 @@ namespace UiTests
                 printf("  FAIL %s: %s.%s %s\n", LoopTest::g_currentCase, component.Name, c_optionNames[option], does ? "(exempt-but-works)" : "(does nothing)");
                 ++(does ? stale : inert);
             }
-            Host::Offscreen::Destroy(host);
+            Host::Destroy(host);
         }
         SArena_Release(arena);
         LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");

@@ -26,6 +26,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.
 - **Breaking:** Create [font families](docs/styling.md#font-families) with `Font::FamilyOf(name)`.
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
+- **Breaking:** the window and offscreen hosts are one `Host::Instance`, stepped by `Host::Step`.
+  In C++ tests, replace `Host::Offscreen::Create(desc)` with `Host::CreateOffscreen(desc)`,
+  `Host::Offscreen::Desc` with `Host::OffscreenDesc`, and every other `Host::Offscreen::` with `Host::`.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
 - **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and

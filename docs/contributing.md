@@ -41,17 +41,17 @@ Use C++ when the test needs a custom fixture, internal state, raw events or mult
 An interaction test reads like an agent's session:
 
 ```cpp
-Host::Offscreen::Desc desc = {};
+Host::OffscreenDesc desc = {};
 desc.App = &app;
 desc.Size = { 640, 480 };
-Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+Host::Instance* host = Host::CreateOffscreen(desc);
 Harness::Automation::Engine* engine = Harness::Automation::Create({ host });
 
 const Json::Value& reply = Harness::Automation::Run(engine, S("click increment --wait"));
 CHECK(Harness::Automation::Succeeded(reply));
 
 Harness::Automation::Destroy(engine);
-Host::Offscreen::Destroy(host);
+Host::Destroy(host);
 ```
 
 ## Conventions

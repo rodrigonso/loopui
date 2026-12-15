@@ -94,19 +94,19 @@ namespace UiTests
     void Animation_SkippedFrames_CatchesUpToFrameTime()
     {
         Session* app = OpenFor<AnimationFrameTimeApp>({ 320, 240 }, false);
-        Host::Offscreen::Step(app->Host, 16667);
+        Host::Step(app->Host, 16667);
 
         for (int frame = 1; frame <= 8; ++frame)
         {
             AnimationFrameTimeApp::MovingTarget = 1.0f + (f32)frame * 0.001f;
             AnimationFrameTimeApp::AnimateSkipped = frame == 1;
-            Host::Offscreen::Step(app->Host, 16667);
+            Host::Step(app->Host, 16667);
         }
         CHECK(AnimationFrameTimeApp::Moving.Value > 0.5f);
         CHECK(AnimationFrameTimeApp::Skipped.Value == 0.0f);
 
         AnimationFrameTimeApp::AnimateSkipped = true;
-        Host::Offscreen::Step(app->Host, 16667);
+        Host::Step(app->Host, 16667);
         CHECK(AnimationFrameTimeApp::Skipped.Finished && AnimationFrameTimeApp::Skipped.Value == 1.0f);
         Close(app);
     }
@@ -133,7 +133,7 @@ namespace UiTests
     void Timers_VirtualTime_FiresAndCancelsScheduledWork()
     {
         Session* app = OpenFor<TimerSchedulingApp>();
-        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::GetEvents(app->Host);
         DO(app->Engine, "clock set 2026-01-15T09:30");
         DO(app->Engine, "click delay");
         CHECK(Tasks::Internal::Waiting(events, nullptr) == 1 && Tasks::InFlight(events) == 0);

@@ -12,7 +12,7 @@ namespace UiTests
     struct Session
     {
         Host::Config App = {};
-        Host::Offscreen::Instance* Host = nullptr;
+        Host::Instance* Host = nullptr;
         Automation::Engine* Engine = nullptr;
     };
 

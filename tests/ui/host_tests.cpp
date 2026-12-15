@@ -31,21 +31,21 @@ namespace UiTests
         Session* a = Open<0>();
         Session* b = Open<1>();
         int dataA = 11, dataB = 22;
-        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        Host::BindContext(Host::GetContext(a->Host));
         CHECK(Host::GetAppData() == nullptr);
         CHECK(Host::GetAppData<int>() == nullptr);
         Host::SetAppData(&dataA);
-        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        Host::BindContext(Host::GetContext(b->Host));
         CHECK(Host::GetAppData<int>() == nullptr);
         Host::SetAppData(&dataB);
-        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        Host::BindContext(Host::GetContext(a->Host));
         CHECK(Host::GetAppData() == &dataA);
         CHECK(Host::GetAppData<int>() == &dataA);
-        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        Host::BindContext(Host::GetContext(b->Host));
         CHECK(Host::GetAppData<int>() == &dataB);
         DO(a->Engine, "click submit_slow_task");
-        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(a->Host)) == 1);
-        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(b->Host)) == 0);
+        CHECK(Tasks::InFlight(Host::GetEvents(a->Host)) == 1);
+        CHECK(Tasks::InFlight(Host::GetEvents(b->Host)) == 0);
         DO(b->Engine, "wait --timeout-ms 1000");
         Close(a);
         DO(b->Engine, "click submit_task");
@@ -141,7 +141,7 @@ namespace UiTests
         DO(app->Engine, "wait --frames 1");
         CHECK(calls == 4);
 
-        Host::Offscreen::SetDesktopResponder(app->Host, [](void*, const Desktop::Internal::Options& o, SArena*, Desktop::Result*)
+        Host::SetDesktopResponder(app->Host, [](void*, const Desktop::Internal::Options& o, SArena*, Desktop::Result*)
         {
             CHECK(SStr_Compare(o.Title, S("Title")) == 0);
             CHECK(SStr_Compare(o.Filters[0].Extensions[0], S("png")) == 0);
@@ -195,7 +195,7 @@ namespace UiTests
             const i32 x = (i32)roundf(centerX * dpi - (f32)w * 0.5f);
             const i32 y = (i32)roundf(centerY * dpi - (f32)h * 0.5f);
             const SArenaTemp arena = SArena_BeginScratch();
-            const auto frame = Host::Offscreen::ReadFrame(app->Host, { x, y, x + w, y + h }, arena.Arena);
+            const auto frame = Host::ReadFrame(app->Host, { x, y, x + w, y + h }, arena.Arena);
             if (CHECK(frame.Data && frame.Width == (u32)w && frame.Height == (u32)h))
             {
                 u32 mismatches = 0;
@@ -260,9 +260,9 @@ namespace UiTests
         Harness::LiveFrame::Frame got = {};
         CHECK(sub.Read(&got, subArena));
         CHECK(got.Width == 320 && got.Height == 240);
-        const auto currentFrame = [&]() { return Host::Offscreen::GetLastOutput(app->Host).Frame; };
+        const auto currentFrame = [&]() { return Host::GetLastOutput(app->Host).Frame; };
         CHECK(got.FrameNumber == currentFrame() && got.Pid == Harness::Platform::CurrentProcessID() && got.Dark);
-        const Image::Pixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
+        const Image::Pixels ref = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
         CHECK(ref.Width == got.Width && ref.Height == got.Height && ref.Stride == got.Stride);
         CHECK(memcmp(ref.Data, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
 

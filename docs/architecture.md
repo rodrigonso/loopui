@@ -185,7 +185,8 @@ framed. Other threads reach a context only through its event queue.
   move; a drop's data is read there while the OS lends it, and posted with the drop.
 - **Headless host** (`host/host.cpp`): the calling thread runs frames, at most one
   every 4 ms, so chained frame requests and chatty worker wakes cannot spin a core.
-- **Offscreen host** (`host/offscreen.cpp`): the caller's thread runs one frame per `Step`.
+- **Offscreen host** (`host/host.cpp`): the caller's thread runs one frame per `Host::Step`, the
+  same call the window host's render thread loops on.
 
 ```
 Wait -> Frame(time, delta, environment, target)

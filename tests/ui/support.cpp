@@ -51,12 +51,12 @@ namespace UiTests
     {
         auto* session = new Session();
         session->App = app;
-        Host::Offscreen::Desc desc = {};
+        Host::OffscreenDesc desc = {};
         desc.App = &session->App;
         desc.AppDataDirectory = dataDirectory;
         desc.Size = size;
         desc.ReducedMotion = reducedMotion;
-        session->Host = Host::Offscreen::Create(desc);
+        session->Host = Host::CreateOffscreen(desc);
         session->Engine = Automation::Create({ .Host = session->Host, .ImageDirectory = imageDirectory });
         return session;
     }
@@ -64,7 +64,7 @@ namespace UiTests
     void Close(Session* session)
     {
         Automation::Destroy(session->Engine);
-        Host::Offscreen::Destroy(session->Host);
+        Host::Destroy(session->Host);
         delete session;
     }
 
@@ -125,7 +125,7 @@ namespace UiTests
     bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId)
     {
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         const bool equal = FrameBoxesEqual(app->Engine, frame, aId, bId);
         SArena_EndScratch(pixels);
         return equal;
@@ -133,7 +133,7 @@ namespace UiTests
 
     void DragBurst(Session* app, const SChar* id, i32 dx, i32 dy, bool returnToOrigin)
     {
-        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto* queue = Host::GetEvents(app->Host);
         const i32 x = (i32)(QueryBorderDim(app->Engine, id, S("x")) + QueryBorderDim(app->Engine, id, S("width")) / 2);
         const i32 y = (i32)(QueryBorderDim(app->Engine, id, S("y")) + QueryBorderDim(app->Engine, id, S("height")) / 2);
         EventQueue::PostPointerMove(queue, x, y);

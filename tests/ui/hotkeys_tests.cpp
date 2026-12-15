@@ -134,7 +134,7 @@ namespace UiTests
         CHECK(!UI::Input::BeginCapture(HotkeyBindingApp::s_save, 3));
 
         DO(app->Engine, "type capture_field a");
-        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::GetEvents(app->Host);
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
         EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
@@ -168,7 +168,7 @@ namespace UiTests
     {
         Session* app = OpenFor<HotkeyBindingApp>();
         DO(app->Engine, "wait --frames 1");
-        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::GetEvents(app->Host);
         const u16 primary = Input::GetPrimaryModifier();
         for (u32 i = 0; i < 3; i++)
         {

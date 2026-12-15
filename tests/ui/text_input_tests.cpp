@@ -27,7 +27,7 @@ namespace UiTests
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
         DO(app->Engine, "wait --frames 1");
-        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::GetEvents(app->Host);
         for (u32 i = 0; i < 3; i++) EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.caret == 0");
@@ -88,7 +88,7 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "type name a");
-        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto* queue = Host::GetEvents(app->Host);
         auto burst = [&](u32 count)
         {
             for (u32 i = 0; i < count; ++i)

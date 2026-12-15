@@ -180,7 +180,7 @@ namespace UiTests
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 320 && frame.Height == 200);
             SArena_EndScratch(pixels);
         }
@@ -203,7 +203,7 @@ namespace UiTests
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("light"))
             && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
-        CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
+        CHECK(!Host::GetLastOutput(app->Host).Dark);
 
         CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
@@ -216,13 +216,13 @@ namespace UiTests
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 480 && frame.Height == 300);
             SArena_EndScratch(pixels);
         }
 
         result = Automation::Result(DO(app->Engine, "prefer motion full"));
-        CHECK(text(result, S("motion"), S("full")) && !Host::Offscreen::GetEnvironment(app->Host).ReducedMotion);
+        CHECK(text(result, S("motion"), S("full")) && !Host::GetEnvironment(app->Host).ReducedMotion);
 
         FAILS(app->Engine, "prefer scale 0.75", "invalid_arguments");
         FAILS(app->Engine, "prefer scale 1.255", "invalid_arguments");

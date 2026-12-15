@@ -47,7 +47,7 @@ namespace Harness
             LaunchOptions Launch = {};
             int ExitCode = 0;
 
-            Host::Offscreen::Instance* Host = nullptr;
+            Host::Instance* Host = nullptr;
             Automation::Engine* Engine = nullptr;
             LiveFrame::Publisher Live = {};
             const SChar* LivePrefix = nullptr;
@@ -64,7 +64,7 @@ namespace Harness
         void PublishLatestFrame(Server* server)
         {
             if (!server->Live.IsOpen() || !server->Host) return;
-            const u32 current = Host::Offscreen::GetLastOutput(server->Host).Frame;
+            const u32 current = Host::GetLastOutput(server->Host).Frame;
             if (current && current != server->Live.LastPublishedFrame()) server->Live.Publish(server->Host, true);
         }
 
@@ -137,8 +137,8 @@ namespace Harness
 
         bool Closing(Server* server)
         {
-            return !server->Host || !Host::Offscreen::GetContext(server->Host)
-                || Host::Offscreen::GetLastOutput(server->Host).ShutdownRequested;
+            return !server->Host || !Host::GetContext(server->Host)
+                || Host::GetLastOutput(server->Host).ShutdownRequested;
         }
 
         void RequestShutdown(void*) { Host::RequestShutdown(); }
@@ -146,8 +146,8 @@ namespace Harness
         void Quit(Server* server)
         {
             if (Closing(server)) return;
-            EventQueue::Call(Host::Offscreen::GetEvents(server->Host), RequestShutdown, nullptr);
-            Host::Offscreen::Step(server->Host, Automation::DefaultFrameDeltaUs);
+            EventQueue::Call(Host::GetEvents(server->Host), RequestShutdown, nullptr);
+            Host::Step(server->Host, Automation::DefaultFrameDeltaUs);
         }
 
         Json::Value Failure(SArena* arena, const SChar* code)
@@ -184,7 +184,7 @@ namespace Harness
                 const SChar* sourcePath = requestedPath[0] ? requestedPath : server->HotSourcePath;
                 if (requestedPath[0]) SStr_Copy(server->HotSourcePath, requestedPath);
 
-                Host::Offscreen::DestroyApp(server->Host, server->HotModuleBase, server->HotModuleSize);
+                Host::DestroyApp(server->Host, server->HotModuleBase, server->HotModuleSize);
                 Image::Internal::ReleaseOwnedBy(nullptr);
                 SArena_CheckModuleReleased(server->HotModuleBase, server->HotModuleSize, server->HotArenaWatermark);
                 if (server->HotModuleBase && server->HotModuleSize)
@@ -202,12 +202,12 @@ namespace Harness
                 server->HotArenaWatermark = SArena_LastCreatedId();
                 constexpr bool moduleReloaded = true;
 #else
-                Host::Offscreen::DestroyApp(server->Host);
+                Host::DestroyApp(server->Host);
                 Image::Internal::ReleaseOwnedBy(nullptr);
                 server->App = Host::MakeAppConfig();
                 constexpr bool moduleReloaded = false;
 #endif
-                Host::Offscreen::CreateApp(server->Host, &server->App, server->DataDirectory);
+                Host::CreateApp(server->Host, &server->App, server->DataDirectory);
                 server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
                 if (server->Live.IsOpen()) server->Live.Publish(server->Host, true);
 
@@ -216,7 +216,7 @@ namespace Harness
                 Json::ObjectSet(arena, &result, S("moduleReloaded"), Json::MakeBool(moduleReloaded));
                 auto reply = Json::MakeObject(arena, 3);
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
-                Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Host::Offscreen::GetLastOutput(server->Host).Frame));
+                Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
                 Json::ObjectSet(arena, &reply, S("result"), result);
                 return reply;
             }
@@ -256,7 +256,7 @@ namespace Harness
             auto hello = Json::MakeObject(arena, 3);
             Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(Protocol::Version));
             Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)Platform::CurrentProcessID()));
-            Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::Offscreen::GetLastOutput(server->Host).Frame));
+            Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
             if (!Send(server, connection, hello)) return;
             u32 length = 0;
             u64 closingSinceUs = 0;
@@ -295,7 +295,7 @@ namespace Harness
 
         int Serve(Server* server)
         {
-            Host::Offscreen::Desc desc = {};
+            Host::OffscreenDesc desc = {};
             desc.App = &server->App;
             desc.AppDataDirectory = server->DataDirectory;
             if (server->Launch.Size.Width) desc.Size = server->Launch.Size;
@@ -307,7 +307,7 @@ namespace Harness
 #if defined(LOOPUI_HOT_RELOAD)
             server->HotArenaWatermark = SArena_LastCreatedId();
 #endif
-            server->Host = Host::Offscreen::Create(desc);
+            server->Host = Host::CreateOffscreen(desc);
 
             server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
             PublishLatestFrame(server);
@@ -334,7 +334,7 @@ namespace Harness
             Host::BeginProcessShutdown();
             server->Live.Close();
             if (server->Engine) Automation::Destroy(server->Engine);
-            if (server->Host) Host::Offscreen::Destroy(server->Host);
+            if (server->Host) Host::Destroy(server->Host);
             return server->ExitCode;
         }
 

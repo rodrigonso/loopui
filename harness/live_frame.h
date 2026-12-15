@@ -5,7 +5,7 @@
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/filesystem/filesystem.h"
 
-namespace Host::Offscreen
+namespace Host
 {
     struct Instance;
 }
@@ -35,7 +35,7 @@ namespace Harness::LiveFrame
         bool ViewerActive(u64 nowUs) const;
         bool ShouldPublish(u64 nowUs, bool force) const;
 
-        bool Publish(Host::Offscreen::Instance* host, bool force);
+        bool Publish(Host::Instance* host, bool force);
 
         u32 LastPublishedFrame() const { return PublishedFrame; }
 

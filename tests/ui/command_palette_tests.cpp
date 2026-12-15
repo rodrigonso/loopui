@@ -120,7 +120,7 @@ namespace UiTests
         DO(engine, "assert __cp_content.cursorIndex == 0");
         auto downTwice = [&]
         {
-            auto* queue = Host::Offscreen::GetEvents(app->Host);
+            auto* queue = Host::GetEvents(app->Host);
             EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
             EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Repeat, 0);
             DO(engine, "wait --frames 1");

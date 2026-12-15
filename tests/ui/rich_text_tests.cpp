@@ -106,15 +106,15 @@ namespace UiTests
 
         DO(engine, "hover wrapped --offset 48,8");
         CHECK(RichTextSelectionApp::LastHoveredLink && RichTextSelectionApp::LastHoveredLink.Value == 42u);
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).Cursor == UI::Cursor::Hand);
+        CHECK(Host::GetLastOutput(app->Host).Cursor == UI::Cursor::Hand);
         DO(engine, "assert wrapped.hoveredLink == 42");
 
         DO(engine, "hover wrapped --offset 12,8");
         CHECK(!RichTextSelectionApp::LastHoveredLink);
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).Cursor == UI::Cursor::IBeam);
+        CHECK(Host::GetLastOutput(app->Host).Cursor == UI::Cursor::IBeam);
 
         DO(engine, "hover sel_plain");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).Cursor == UI::Cursor::IBeam);
+        CHECK(Host::GetLastOutput(app->Host).Cursor == UI::Cursor::IBeam);
 
         DO(engine, "hover wrapped --offset 48,8");
 
@@ -359,7 +359,7 @@ namespace UiTests
         DO(engine, "perf draw.instances < 500");
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
             u32 greenPixels = 0;
             for (u32 y = 0; y < frame.Height; y++)
             {

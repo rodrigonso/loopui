@@ -33,7 +33,7 @@ namespace Harness::Automation
     struct Engine
     {
         SArena* Permanent = nullptr;
-        Host::Offscreen::Instance* Host = nullptr;
+        Host::Instance* Host = nullptr;
         SChar ImageDirectory[c_maxPath] = {};
         bool HasImageDirectory = false;
         void (*OnFrame)(void* user) = nullptr;
@@ -117,8 +117,8 @@ namespace Harness::Automation
         Report Current()
         {
             Report report;
-            EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
-            report.Output = Host::Offscreen::GetLastOutput(g->Host);
+            EventQueue::Queue* events = Host::GetEvents(g->Host);
+            report.Output = Host::GetLastOutput(g->Host);
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
             report.Requests = Http::InFlight(events);
@@ -126,12 +126,12 @@ namespace Harness::Automation
             return report;
         }
 
-        bool Closed() { return Host::Offscreen::GetLastOutput(g->Host).ShutdownRequested; }
+        bool Closed() { return Host::GetLastOutput(g->Host).ShutdownRequested; }
 
         bool Step(u64 deltaUs = DefaultFrameDeltaUs)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            const Host::FrameOutput& output = Host::Offscreen::Step(g->Host, deltaUs);
+            const Host::FrameOutput& output = Host::Step(g->Host, deltaUs);
             g->HasRoot = false;
             if (output.ShutdownRequested) return FailFatal(S("app_closed"));
             g->Frame = output.Frame;
@@ -147,7 +147,7 @@ namespace Harness::Automation
                 FailFatal(S("app_closed"));
                 return &g->EmptyRoot;
             }
-            Host::BindContext(Host::Offscreen::GetContext(g->Host));
+            Host::BindContext(Host::GetContext(g->Host));
             SArena_Reset(g->SnapshotArena);
             const bool counting = Perf::IsEnabled();
             Perf::Enable(false);
@@ -160,7 +160,7 @@ namespace Harness::Automation
         bool Push(const Event& event)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            return EventQueue::Post(Host::Offscreen::GetEvents(g->Host), event) || Fail(S("queue_full"));
+            return EventQueue::Post(Host::GetEvents(g->Host), event) || Fail(S("queue_full"));
         }
 
         const Json::Value* Elements()
@@ -925,7 +925,7 @@ namespace Harness::Automation
             g->Dragging = false;
             Input::Internal::Drop::Release(g->HeldDrop);
             g->HeldDrop = nullptr;
-            EventQueue::PostDropLeave(Host::Offscreen::GetEvents(g->Host));
+            EventQueue::PostDropLeave(Host::GetEvents(g->Host));
             return Step() && Follow();
         }
 
@@ -975,7 +975,7 @@ namespace Harness::Automation
             }
             if (carries) g->HeldDrop = payload;
             const Point32 physical = Physical(at);
-            EventQueue::Queue* events = Host::Offscreen::GetEvents(g->Host);
+            EventQueue::Queue* events = Host::GetEvents(g->Host);
             if (!g->Dragging) EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
             else EventQueue::PostDropMove(events, physical.X, physical.Y);
             g->Dragging = true;
@@ -1447,7 +1447,7 @@ namespace Harness::Automation
                 if (background) Platform::Pause(16);
                 // Nothing moves until a delayed task is due, so skip straight to it.
                 u64 deltaUs = DefaultFrameDeltaUs;
-                const u64 nowUs = EventQueue::Now(Host::Offscreen::GetEvents(g->Host));
+                const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));
                 if (idle && report.NextTimerUs != UINT64_MAX && report.NextTimerUs > nowUs + deltaUs) deltaUs = report.NextTimerUs - nowUs;
                 if (!Step(deltaUs)) return Waited::Failed;
                 ++i;
@@ -1467,7 +1467,7 @@ namespace Harness::Automation
 
         bool Resize(Size32 size)
         {
-            Host::Offscreen::Resize(g->Host, size, Host::Offscreen::GetScale(g->Host));
+            Host::Resize(g->Host, size, Host::GetScale(g->Host));
             return Step() && SettleWindow();
         }
 
@@ -1504,7 +1504,7 @@ namespace Harness::Automation
         {
             if (Closed()) return FailFatal(S("app_closed"));
             SArena_Reset(g->PixelArena);
-            *pixels = Host::Offscreen::ReadFrame(g->Host, *region, g->PixelArena);
+            *pixels = Host::ReadFrame(g->Host, *region, g->PixelArena);
             if (!pixels->Data) return Fail(S("outside_frame"));
             region->Right = region->Left + (i32)pixels->Width;
             region->Bottom = region->Top + (i32)pixels->Height;
@@ -1905,24 +1905,24 @@ namespace Harness::Automation
 
         void PreferCommand(const Command& c)
         {
-            Host::Offscreen::Instance* host = g->Host;
+            Host::Instance* host = g->Host;
             if (c.Preference != Preference::None)
             {
                 switch (c.Preference)
                 {
-                case Preference::Theme: Host::Offscreen::SetSystemDark(host, !c.Light); break;
-                case Preference::Scale: Host::Offscreen::Resize(host, Host::Offscreen::GetSize(host), c.Scale); break;
-                case Preference::Motion: Host::Offscreen::SetReducedMotion(host, c.Reduced); break;
+                case Preference::Theme: Host::SetSystemDark(host, !c.Light); break;
+                case Preference::Scale: Host::Resize(host, Host::GetSize(host), c.Scale); break;
+                case Preference::Motion: Host::SetReducedMotion(host, c.Reduced); break;
                 default: break;
                 }
                 if (!Step() || !SettleWindow()) return;
             }
             if (!Settle(c)) return;
-            const UI::Environment& environment = Host::Offscreen::GetEnvironment(host);
+            const UI::Environment& environment = Host::GetEnvironment(host);
             const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
-            Set(&g->Result, S("effectiveTheme"), Text(Host::Offscreen::GetLastOutput(host).Dark ? S("dark") : S("light")));
+            Set(&g->Result, S("effectiveTheme"), Text(Host::GetLastOutput(host).Dark ? S("dark") : S("light")));
             Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
             if (!followsSystem) Set(&g->Result, S("appTheme"), Text(UI::Theme::GetName(UI::Settings::GetTheme())));
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
@@ -1962,11 +1962,11 @@ namespace Harness::Automation
         {
             if (c.SetClock)
             {
-                Host::Offscreen::SetClock(g->Host, c.Clock);
+                Host::SetClock(g->Host, c.Clock);
                 if (!Step()) return;
             }
             if (!Settle(c)) return;
-            const Time::DateTime now = Host::Offscreen::GetClock(g->Host);
+            const Time::DateTime now = Host::GetClock(g->Host);
             SChar text[32];
             SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
                 now.Milliseconds);
@@ -2336,7 +2336,7 @@ namespace Harness::Automation
             UI::Internal::MemorySnapshot memSnapshot = {};
             if (!Closed())
             {
-                Host::BindContext(Host::Offscreen::GetContext(g->Host));
+                Host::BindContext(Host::GetContext(g->Host));
                 memSnapshot = UI::Internal::SnapshotMemory(g->Arena);
             }
 
@@ -2679,7 +2679,7 @@ namespace Harness::Automation
         engine->SnapshotArena = SArena_Create();
         engine->PixelArena = SArena_Create();
         engine->DesktopArena = SArena_Create({ .Name = "desktop script" });
-        Host::Offscreen::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
+        Host::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
         engine->EmptyRoot = Json::MakeObject(engine->Permanent, 1);
         Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
@@ -2687,7 +2687,7 @@ namespace Harness::Automation
         g = engine;
         Perf::Enable(true);
         Perf::Reset();
-        const Host::FrameOutput& output = Host::Offscreen::GetLastOutput(engine->Host);
+        const Host::FrameOutput& output = Host::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;
         if (!output.Frame && !output.ShutdownRequested && Step()) SettleWindow();
         g = nullptr;
@@ -2701,7 +2701,7 @@ namespace Harness::Automation
         SArena_Release(engine->Arena);
         SArena_Release(engine->LineArena);
         SArena_Release(engine->SnapshotArena);
-        Host::Offscreen::SetDesktopResponder(engine->Host, nullptr, nullptr);
+        Host::SetDesktopResponder(engine->Host, nullptr, nullptr);
         SArena_Release(engine->DesktopArena);
         SArena_Release(engine->PixelArena);
         SArena* permanent = engine->Permanent;
@@ -2711,7 +2711,7 @@ namespace Harness::Automation
     const Json::Value& Execute(Engine* engine, const SChar* const* words, u32 count)
     {
         BeginExecution(engine);
-        if (Host::Offscreen::GetLastOutput(engine->Host).Frame) engine->Frame = Host::Offscreen::GetLastOutput(engine->Host).Frame;
+        if (Host::GetLastOutput(engine->Host).Frame) engine->Frame = Host::GetLastOutput(engine->Host).Frame;
 
         Command command;
         Json::Value error;
