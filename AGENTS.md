@@ -42,8 +42,9 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `build_failed` and `compilerWarnings` on success. Treat every compiler warning as a bug.
 - **Never run `loopui view` or `loopui gallery`:** they open interactive desktop windows for a person.
 - **Automation is a runtime switch:** an app is drivable in every configuration once
-  `App::Configure` sets `config.Automation = Host::AutomationMode::Launch`; otherwise `start`
-  fails with `automation_disabled`.
+  `App::Configure` sets `config.Automation` to `Host::AutomationMode::Launch` or `Attach`.
+  `Attach` also allows `loopui attach PID` in a real window. Only do this when authorized;
+  use `detach` to leave it running. The window runs in real time with real data.
 - **HTTP & files:** `loopui test` is offline; script responses with `http route|fail|hold`,
   check them with `http requests --count N`, and inspect writes with `files changes`. User
   folders are sandboxed under the data directory's `folders`.

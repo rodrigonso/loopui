@@ -271,6 +271,13 @@ namespace Host
         bool HasDeadline = false;
         bool ShutdownRequested = false;
         bool FrameOpen = false;
+
+        u64 HoldUntilUs = 0;
+        static constexpr u32 MaxHeldInput = 256;
+        EventQueue::Event* HeldInput = nullptr;
+        Point32 NativePosition = { -32768, -32768 };
+        bool AutomatedPointer = false;
+        u32 HeldInputCount = 0;
     };
 
     namespace
@@ -299,24 +306,63 @@ namespace Host
             else RequestShutdown();
         }
 
+        u64 NowUs() { return Time::GetTickCountUs(); }
+
+        void Deliver(Context* context, const EventQueue::Event& evt)
+        {
+            if (context->Headless)
+            {
+                Input::Internal::Drop::Release(evt.Input.DropPayload);
+                return;
+            }
+            if (evt.Input.Kind == Input::EventKind::Text && (evt.Input.CodePoint < 32 || evt.Input.CodePoint == 0x7F)) return;
+            if (context->HostServices.Window.IsValid())
+            {
+                using Input::EventKind;
+                const EventKind kind = evt.Input.Kind;
+                if (kind == EventKind::MouseMove)
+                {
+                    context->AutomatedPointer = evt.Automated;
+                    if (!evt.Automated) context->NativePosition = evt.Input.Position;
+                }
+                else if (context->AutomatedPointer && !evt.Automated &&
+                    (kind == EventKind::PointerDown || kind == EventKind::Scroll || kind == EventKind::Magnify))
+                {
+                    UI::Internal::PushEvent({ .Kind = EventKind::MouseMove, .Position = context->NativePosition, .TimestampUs = evt.Input.TimestampUs });
+                    context->AutomatedPointer = false;
+                }
+            }
+            UI::Internal::PushEvent(evt.Input);
+        }
+
+        void FlushInput(Context* context)
+        {
+            for (u32 i = 0; i < context->HeldInputCount; ++i) Deliver(context, context->HeldInput[i]);
+            context->HeldInputCount = 0;
+            context->HoldUntilUs = 0;
+        }
+
         void Dispatch(Context* context)
         {
             Desktop::Internal::Dispatch();
+            if (context->HeldInputCount && context->HoldUntilUs <= NowUs()) FlushInput(context);
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
-                if (evt.IsCall)
+                if (evt.IsCall) evt.Fn(evt.Data);
+                else
                 {
-                    evt.Fn(evt.Data);
-                    continue;
+                    if (context->HoldUntilUs && !evt.Automated)
+                    {
+                        if (context->HoldUntilUs > NowUs() && context->HeldInputCount < Context::MaxHeldInput)
+                        {
+                            context->HeldInput[context->HeldInputCount++] = evt;
+                            continue;
+                        }
+                        FlushInput(context);
+                    }
+                    Deliver(context, evt);
                 }
-                if (context->Headless)
-                {
-                    Input::Internal::Drop::Release(evt.Input.DropPayload);
-                    continue;
-                }
-                if (evt.Input.Kind == Input::EventKind::Text && (evt.Input.CodePoint < 32 || evt.Input.CodePoint == 0x7F)) continue;
-                UI::Internal::PushEvent(evt.Input);
             }
         }
 
@@ -348,24 +394,23 @@ namespace Host
                 (u64)SArena_Peak(context->FrameArena));
         }
 
-        u64 NowUs() { return Time::GetTickCountUs(); }
-
         u64 Clock(void*) { return NowUs(); }
 
         void WakeEvent(void* user) { SEventSignal((SEvent*)user); }
 
-        bool WaitForFrame(SEvent* wake, const FrameOutput& last)
+        bool WaitForFrame(SEvent* wake, const FrameOutput& last, u64 maxWaitUs = 0)
         {
             if (last.Reasons) return false;
-            if (!last.WakeAtUs)
+            if (!last.WakeAtUs && !maxWaitUs)
             {
                 SEventWait(wake);
                 return true;
             }
 
             const u64 now = NowUs();
-            if (last.WakeAtUs <= now) return false;
-            const u64 remainingUs = last.WakeAtUs - now;
+            if (last.WakeAtUs && last.WakeAtUs <= now) return false;
+            u64 remainingUs = last.WakeAtUs ? last.WakeAtUs - now : maxWaitUs;
+            if (maxWaitUs && remainingUs > maxWaitUs) remainingUs = maxWaitUs;
             const u64 timeoutMs = remainingUs / 1000 + (remainingUs % 1000 != 0 ? 1 : 0);
             SEventWaitFor(wake, timeoutMs > UINT32_MAX ? UINT32_MAX : (u32)timeoutMs);
             return true;
@@ -504,6 +549,7 @@ namespace Host
         Crash::NotePhase(Crash::Phase::None);
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
+        for (u32 i = 0; i < context->HeldInputCount; ++i) Input::Internal::Drop::Release(context->HeldInput[i].Input.DropPayload);
         Clipboard::Internal::Shutdown();
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         Image::Internal::ReleaseOwnedBy(context);
@@ -627,6 +673,7 @@ namespace Host
         SEvent Wake = {};
         bool Shown = false;
         bool Dark = true;
+        WindowHooks Hooks = {};
 
         Size32 Size = {};
         // The local time, in Time::Internal::ToLocalMs's milliseconds, when TimeUs was c_startTimeUs.
@@ -730,9 +777,15 @@ namespace Host
             instance->Target = Renderer::CreateWindowTarget(instance->Window);
             instance->Environment = ReadWindowEnvironment(instance);
             instance->Context = CreateInstanceContext(instance, instance->App, instance->AppDataDirectory);
+            const WindowHooks& hooks = instance->Hooks;
+            if (hooks.Started) hooks.Started(hooks.User, instance);
 
-            while (!Step(instance, 0).ShutdownRequested) {}
+            while (!Step(instance, 0).ShutdownRequested)
+            {
+                if (hooks.Between) hooks.Between(hooks.User);
+            }
 
+            if (hooks.Stopping) hooks.Stopping(hooks.User);
             BeginProcessShutdown();
             DestroyContext(instance->Context);
             Renderer::DestroyTarget(instance->Target);
@@ -828,7 +881,7 @@ namespace Host
         u32 metricsGeneration = 0;
         if (instance->Windowed)
         {
-            const bool waited = WaitForFrame(&instance->Wake, instance->Last);
+            const bool waited = WaitForFrame(&instance->Wake, instance->Last, deltaUs);
             Renderer::WaitForTarget(instance->Target);
             const u64 now = NowUs();
             const u64 elapsedUs = instance->TimeUs && now > instance->TimeUs ? now - instance->TimeUs : 0;
@@ -856,7 +909,7 @@ namespace Host
 
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
     {
-        return Renderer::ReadTarget(Offscreen(instance)->Target, region, arena);
+        return Renderer::ReadTarget(instance->Target, region, arena);
     }
 
     void Resize(Instance* instance, Size32 size, f32 scale)
@@ -881,13 +934,28 @@ namespace Host
         PublishClock(instance);
     }
 
-    Time::DateTime GetClock(Instance* instance) { return Time::Internal::FromLocalMs(LocalMs(Offscreen(instance))); }
+    Time::DateTime GetClock(Instance* instance)
+    {
+        return instance->Windowed ? Time::GetLocalDateTime() : Time::Internal::FromLocalMs(LocalMs(instance));
+    }
 
-    int RunWindow(const Config& config)
+    void HoldNativeInput(Instance* instance, u64 durationUs)
+    {
+        if (!instance->Context) return;
+        Context* context = instance->Context;
+        if (durationUs && !context->HeldInput) context->HeldInput = SArena_PushArrayRaw<EventQueue::Event>(context->PermanentArena, Context::MaxHeldInput);
+        context->HoldUntilUs = durationUs ? NowUs() + durationUs : 0;
+        if (!durationUs && context->HeldInputCount) EventQueue::Wake(instance->Events);
+    }
+
+    int RunWindow(const Config& config) { return RunWindow(config, {}); }
+
+    int RunWindow(const Config& config, const WindowHooks& hooks)
     {
         SArena* arena = SArena_Create({ .Name = "window host" });
         Instance* instance = SArena_Push<Instance>(arena);
         instance->Arena = arena;
+        instance->Hooks = hooks;
         instance->Windowed = true;
         instance->Last.Reasons = UI::FrameReason::Window;
         instance->App = &config;

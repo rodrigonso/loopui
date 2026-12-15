@@ -152,6 +152,12 @@ endif()
 
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
 set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
+if(TARGET LoopUICli)
+    loopui_add_test(LoopUIAttachTests SOURCES attach_tests.cpp)
+    add_dependencies(LoopUIAttachTests LoopUICli)
+    set_tests_properties(LoopUIAttachTests PROPERTIES ENVIRONMENT "LOOPUI_TEST_CLI=$<TARGET_FILE:LoopUICli>" TIMEOUT 90 LABELS "window")
+    list(APPEND _gpu_tests LoopUIAttachTests)
+endif()
 if(TARGET LoopUIGalleryTests)
     list(APPEND _gpu_tests LoopUIGalleryTests)
 endif()

@@ -54,6 +54,29 @@ namespace UiTests
         Close(b);
     }
 
+    void Host_InputGate_DefersNativeEventsAndKeepsOrder()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "click name");
+        auto* queue = Host::GetEvents(app->Host);
+        Host::HoldNativeInput(app->Host, 250000);
+        EventQueue::PostText(queue, u'b');
+        CHECK(EventQueue::Post(queue, { .Kind = Input::EventKind::Text, .CodePoint = u'a' }, true));
+        EventQueue::PostText(queue, u'c');
+        Host::Step(app->Host, 16667);
+        DO(app->Engine, "assert name.value == a");
+        Host::HoldNativeInput(app->Host, 0);
+        EventQueue::PostText(queue, u'd');
+        Host::Step(app->Host, 16667);
+        DO(app->Engine, "assert name.value == abcd");
+        Host::HoldNativeInput(app->Host, 1);
+        SThreadSleep(2);
+        EventQueue::PostText(queue, u'e');
+        Host::Step(app->Host, 16667);
+        DO(app->Engine, "assert name.value == abcde");
+        Close(app);
+    }
+
     void Host_OffscreenFrame_CreatesNoWindow()
     {
         Session* app = Open<0>();

@@ -18,6 +18,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   the Gallery's **Theme Studio → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
+- [Live window automation](docs/harness.md#driving-a-live-window): opt in with
+  `Host::AutomationMode::Attach`, use `loopui attach PID` and `loopui detach`, and show the
+  connection state via `config.Driven`. Same-user clients can drive opted-in windows without
+  a consent prompt. `Off` remains the default.
 
 ### Changed
 

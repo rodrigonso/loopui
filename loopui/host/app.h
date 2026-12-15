@@ -6,7 +6,7 @@ struct SArena;
 
 namespace Host
 {
-    enum class AutomationMode : u8 { Off, Launch };
+    enum class AutomationMode : u8 { Off, Launch, Attach };
 
     struct Config
     {
@@ -22,6 +22,7 @@ namespace Host
         void (*Begin)() = nullptr;
         void (*Build)() = nullptr;
         void (*End)() = nullptr;
+        void (*Driven)(bool driven) = nullptr;
         // Overrides native close requests. Call Host::RequestShutdown() to confirm, now or later.
         void (*CloseRequested)() = nullptr;
         void (*Shutdown)() = nullptr;

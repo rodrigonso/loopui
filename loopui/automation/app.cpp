@@ -51,6 +51,9 @@ namespace Automation
             HotModule Module = {};
             Host::OffscreenDesc Offscreen = {};
             bool Offline = false;
+            bool Attached = false;
+            bool Driven = false;
+            SChar InstanceId[48] = {};
             int ExitCode = 0;
 
             Host::Instance* Host = nullptr;
@@ -245,6 +248,7 @@ namespace Automation
             const auto* quit = Json::IsObject(message) ? Json::Get(message, S("quit")) : nullptr;
             if (quit && Json::IsBool(quit) && quit->BoolValue && message->ObjectValue.Count == 1)
             {
+                if (server->Attached) return Failure(arena, S("attach_unsupported"));
                 Quit(server);
                 auto reply = Json::MakeObject(arena, 1);
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
@@ -252,7 +256,10 @@ namespace Automation
             }
             const auto* reload = Json::IsObject(message) ? Json::Get(message, S("reload")) : nullptr;
             if (reload && message->ObjectValue.Count == 1 && (Json::IsString(reload) || (Json::IsBool(reload) && reload->BoolValue)))
+            {
+                if (server->Attached) return Failure(arena, S("attach_unsupported"));
                 return Reload(server, Json::IsString(reload) ? Json::AsString(reload) : S(""));
+            }
             if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
             const u32 count = args->ArrayValue.Count;
             auto** words = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 1);
@@ -262,7 +269,7 @@ namespace Automation
                 if (!Json::IsString(word)) return Failure(arena, S("unknown_message"));
                 words[i] = Json::AsString(word);
             }
-            Crash::NoteCommand(words, count);
+            if (!server->Attached) Crash::NoteCommand(words, count);
             const Json::Value& reply = Automation::Execute(server->Engine, words, count);
             PublishLatestFrame(server);
             return reply;
@@ -275,6 +282,11 @@ namespace Automation
             Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(ProtocolVersion));
             Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)SCurrentProcessId()));
             Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+            if (server->Attached)
+            {
+                Json::ObjectSet(arena, &hello, S("instance"), Json::MakeString(arena, server->InstanceId));
+                Json::ObjectSet(arena, &hello, S("app"), Json::MakeString(arena, server->App.AppName));
+            }
             return hello;
         }
 
@@ -295,11 +307,17 @@ namespace Automation
             SAtomicStore(&server->Closing, Closing(server));
         }
 
+        void Wake(Server* server)
+        {
+            if (server->Attached) EventQueue::Wake(Host::GetEvents(server->Host));
+            else SEventSignal(&server->Wake);
+        }
+
         bool Exchange(Server* server, Ipc::Connection connection, Request request, u32 length)
         {
             server->RequestLength = length;
             SAtomicStore(&server->Pending, (u32)request);
-            SEventSignal(&server->Wake);
+            Wake(server);
             while (SAtomicLoad(&server->Pending))
             {
                 if (SAtomicLoad(&server->Stopping)) return false;
@@ -349,7 +367,7 @@ namespace Automation
             while (!SAtomicLoad(&server->Stopping))
             {
                 Ipc::Connection connection;
-                const auto accepted = Ipc::Accept(&connection, 10);
+                const auto accepted = Ipc::Accept(&connection, server->Attached ? 100 : 10);
                 if (accepted == Result::Waiting) continue;
                 if (accepted != Result::Success)
                 {
@@ -360,9 +378,19 @@ namespace Automation
                 Converse(server, connection);
                 Ipc::Close(&connection);
                 SAtomicStore(&server->Connected, 0);
-                SEventSignal(&server->Wake);
+                Wake(server);
             }
-            SEventSignal(&server->Wake);
+            Wake(server);
+        }
+
+        bool ProcessRequest(Server* server)
+        {
+            const auto request = (Request)SAtomicLoad(&server->Pending);
+            if (request == Request::None) return false;
+            Answer(server, request);
+            SAtomicStore(&server->Pending, 0);
+            SEventSignal(&server->Replied);
+            return true;
         }
 
         int Serve(Server* server)
@@ -381,13 +409,7 @@ namespace Automation
             SThreadStart(&server->Transport, TransportMain, server);
             for (;;)
             {
-                if (const auto request = (Request)SAtomicLoad(&server->Pending); request != Request::None)
-                {
-                    Answer(server, request);
-                    SAtomicStore(&server->Pending, 0);
-                    SEventSignal(&server->Replied);
-                    continue;
-                }
+                if (ProcessRequest(server)) continue;
                 if (SAtomicLoad(&server->Failed))
                 {
                     Report("The harness endpoint failed.\n");
@@ -465,9 +487,84 @@ namespace Automation
             return result;
         }
 
+        void AttachStarted(void* user, Host::Instance* instance)
+        {
+            auto* server = static_cast<Server*>(user);
+            server->Host = instance;
+            SThreadStart(&server->Transport, TransportMain, server);
+        }
+
+        void SetDriven(Server* server, bool driven)
+        {
+            if (server->Driven == driven) return;
+            server->Driven = driven;
+            if (driven && !server->Engine)
+                server->Engine = Automation::Create({ .Host = server->Host, .ImageDirectory = server->ImageDirectory, .Attached = true });
+            else Automation::Observe(server->Engine, driven);
+            if (server->App.Driven)
+            {
+                server->App.Driven(driven);
+                EventQueue::Wake(Host::GetEvents(server->Host));
+            }
+        }
+
+        void AttachBetween(void* user)
+        {
+            auto* server = static_cast<Server*>(user);
+            if (SAtomicLoad(&server->Pending))
+            {
+                SetDriven(server, true);
+                ProcessRequest(server);
+            }
+            else if (!SAtomicLoad(&server->Connected)) SetDriven(server, false);
+        }
+
+        void AttachStopping(void* user)
+        {
+            auto* server = static_cast<Server*>(user);
+            SAtomicStore(&server->Stopping, 1);
+            SEventSignal(&server->Replied);
+            SThreadJoin(&server->Transport);
+            SetDriven(server, false);
+            if (server->Engine) Automation::Destroy(server->Engine);
+        }
+
+        int RunAttachable(const Host::Config& config)
+        {
+            SArena* arena = SArena_Create();
+            Server* server = SArena_Push<Server>(arena);
+            server->App = config;
+            server->Attached = true;
+            SChar endpoint[Ipc::MaxEndpointLength];
+            WindowEndpoint(endpoint, SCurrentProcessId());
+            SStr_Format(server->InstanceId, S("%llu-%llu"), (unsigned long long)SCurrentProcessId(), (unsigned long long)Time::GetHighResTicks());
+            const SChar* temporary = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
+            if (temporary) FileSystem::JoinPath(temporary, endpoint, server->ImageDirectory, FileSystem::MaxPathLength);
+            if (Ipc::Listen(endpoint) != Result::Success)
+            {
+                SArena_Release(arena);
+                Report("The app could not open its automation endpoint, so it runs without one.\n");
+                return Host::RunWindow(config);
+            }
+            server->ReplyArena = SArena_Create();
+            Perf::ExcludeArena(server->ReplyArena);
+            const Host::WindowHooks hooks = { server, AttachStarted, AttachBetween, AttachStopping };
+            const int result = Host::RunWindow(server->App, hooks);
+            Ipc::StopListening();
+            Perf::IncludeArena(server->ReplyArena);
+            SArena_Release(server->ReplyArena);
+            SArena_Release(arena);
+            return result;
+        }
+
+        int RunInWindow(const Host::Config& config)
+        {
+            return config.Automation == Host::AutomationMode::Attach ? RunAttachable(config) : Host::RunWindow(config);
+        }
+
         int RunWindow(MakeConfigFn makeConfig)
         {
-            if (makeConfig) return Host::RunWindow(makeConfig());
+            if (makeConfig) return RunInWindow(makeConfig());
 
             HotModule module = {};
             SArena* arena = SArena_Create();
@@ -481,7 +578,7 @@ namespace Automation
                 Report("Could not load the app hot-reload module.\n");
                 return 2;
             }
-            const int result = Host::RunWindow(config);
+            const int result = RunInWindow(config);
             Module::Close(&module.Library);
             return result;
         }

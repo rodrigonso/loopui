@@ -106,6 +106,8 @@ namespace Automation
         u32 RequestsDropped = 0;
         u32 HeldCount = 0;
 
+        bool Attached = false;
+
         SChar DataDirectory[c_maxPath] = {};
         SLock FilesLock = {};
         SArena* FilesArena = nullptr;
@@ -218,7 +220,7 @@ namespace Automation
         bool Push(const Event& event)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            return EventQueue::Post(Host::GetEvents(g->Host), event) || Fail(S("queue_full"));
+            return EventQueue::Post(Host::GetEvents(g->Host), event, true) || Fail(S("queue_full"));
         }
 
         const Json::Value* Elements()
@@ -1497,6 +1499,12 @@ namespace Automation
                     return Waited::TimedOut;
                 }
                 const bool idle = !blocking && !report.Events;
+                if (!EventQueue::HasVirtualTime(Host::GetEvents(g->Host)))
+                {
+                    if (!Step()) return Waited::Failed;
+                    ++i;
+                    continue;
+                }
                 if (idle && background)
                 {
                     SThreadSleep(1);
@@ -1679,6 +1687,7 @@ namespace Automation
         bool Settle(const Command& c)
         {
             if (!c.Wait) return true;
+            if (g->Attached) Host::HoldNativeInput(g->Host, 0);
             u32 frames = 0;
             Report busy;
             const Waited waited = Until(nullptr, 600, 5000, &frames, &busy);
@@ -2708,8 +2717,16 @@ namespace Automation
             HttpRequest local = {};
             HttpRequest* entry = engine->RequestCount < c_maxHttpRequests ? &engine->Requests[engine->RequestCount++] : &local;
             if (entry == &local) ++engine->RequestsDropped;
-            const u32 length = SStr_Length(request.Url);
-            *entry = { id.Value, request.Method, SArena_PushCopy(engine->RequestArena, request.Url, (size_t)length + 1) };
+            const SChar* url = request.Url;
+            if (entry != &local)
+            {
+                u32 length = 0;
+                while (url[length] && (!engine->Attached || (length < 2048 && url[length] != u'?' && url[length] != u'#'))) ++length;
+                auto* copy = SArena_PushArrayRaw<SChar>(engine->RequestArena, (size_t)length + 1);
+                SStr_CopyCounted(copy, length + 1, url, length);
+                url = copy;
+            }
+            *entry = { id.Value, request.Method, url };
             if (entry != &local && FindRule(engine, request.Method, request.Url, true))
             {
                 entry->Served = S("hold");
@@ -2860,6 +2877,7 @@ namespace Automation
             for (u32 i = 0; i < g->RequestCount; ++i)
                 if (g->Requests[i].Held) g->Requests[kept++] = g->Requests[i];
             g->RequestCount = kept;
+            if (!kept) SArena_Reset(g->RequestArena);
             g->RequestsDropped = 0;
         }
 
@@ -2976,18 +2994,49 @@ namespace Automation
             }
         }
 
-        void RunCommand(const Command& c)
+        enum class WindowAccess { Unsupported, Observe, Act };
+
+        WindowAccess Access(const Command& c)
         {
-            if (Closed())
+            switch (c.Verb)
             {
-                FailFatal(S("app_closed"));
-                return;
+            case Verb::Click:
+            case Verb::Hover:
+            case Verb::Drag:
+            case Verb::Type:
+            case Verb::Key:
+            case Verb::Scroll:
+            case Verb::Magnify: return WindowAccess::Act;
+            case Verb::Query:
+            case Verb::Assert:
+            case Verb::Screenshot:
+            case Verb::Ink:
+            case Verb::Perf: return WindowAccess::Observe;
+            case Verb::Prefer: if (c.Preference == Preference::None) return WindowAccess::Observe; break;
+            case Verb::Clock: if (!c.SetClock) return WindowAccess::Observe; break;
+            case Verb::Wait: if (!c.Frames) return WindowAccess::Observe; break;
+            case Verb::Http: if (c.Http == HttpAction::Requests) return WindowAccess::Observe; break;
+            case Verb::Files: if (!c.PutFile) return WindowAccess::Observe; break;
+            default: break;
             }
-            if (c.HasFrame && c.Frame != g->Frame)
+            return WindowAccess::Unsupported;
+        }
+
+        bool AwaitUserPointer()
+        {
+            const u64 deadline = Time::GetTickCountUs() + 5000000;
+            if (!EventQueue::IsEmpty(Host::GetEvents(g->Host)) && !Step()) return false;
+            while (UI::IsMouseButtonDown(Input::PointerButton::Left) || UI::IsMouseButtonDown(Input::PointerButton::Middle)
+                || UI::IsMouseButtonDown(Input::PointerButton::Right))
             {
-                Fail(S("stale_frame"));
-                return;
+                if (Time::GetTickCountUs() >= deadline) return Fail(S("pointer_busy"));
+                if (!Step()) return false;
             }
+            return true;
+        }
+
+        void RunVerb(const Command& c)
+        {
             switch (c.Verb)
             {
             case Verb::Resize: ResizeCommand(c); break;
@@ -3012,6 +3061,28 @@ namespace Automation
             case Verb::Desktop: DesktopCommand(c); break;
             case Verb::Http: HttpCommand(c); break;
             case Verb::Files: FilesCommand(c); break;
+            }
+        }
+
+        void RunCommand(const Command& c)
+        {
+            if (Closed()) return (void)FailFatal(S("app_closed"));
+            if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
+            if (!g->Attached) return RunVerb(c);
+            switch (Access(c))
+            {
+            case WindowAccess::Unsupported:
+                Detail(S("message"), Text(S("This command requires an offscreen session.")));
+                Fail(S("attach_unsupported"));
+                break;
+            case WindowAccess::Observe: RunVerb(c); break;
+            case WindowAccess::Act:
+                if (!AwaitUserPointer()) return;
+                if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
+                Host::HoldNativeInput(g->Host, 250000);
+                RunVerb(c);
+                Host::HoldNativeInput(g->Host, 0);
+                break;
             }
         }
 
@@ -3048,6 +3119,13 @@ namespace Automation
         }
     }
 
+    void Observe(Engine* engine, bool enabled)
+    {
+        Host::SetHttpInterceptor(engine->Host, { engine, enabled ? InterceptHttp : nullptr, CompletedHttp });
+        FileSystem::Internal::SetObserver(enabled ? ObserveFile : nullptr, engine);
+        Perf::Enable(enabled);
+    }
+
     Engine* Create(const EngineDesc& desc)
     {
         S_FAIL_IF(!desc.Host, S("An automation engine drives a host"));
@@ -3072,16 +3150,15 @@ namespace Automation
         engine->RequestArena = SArena_Create({ .Name = "http requests" });
         engine->FilesArena = SArena_Create({ .Name = "file changes" });
         engine->Offline = desc.Offline;
+        engine->Attached = desc.Attached;
         if (desc.DataDirectory) SStr_Copy(engine->DataDirectory, c_maxPath, desc.DataDirectory);
-        Host::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
-        Host::SetHttpInterceptor(engine->Host, { engine, InterceptHttp, CompletedHttp });
-        FileSystem::Internal::SetObserver(ObserveFile, engine);
+        if (!engine->Attached) Host::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
         engine->EmptyRoot = Json::MakeObject(engine->Permanent, 1);
         Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
 
         g = engine;
-        Perf::Enable(true);
+        Observe(engine, true);
         Perf::Reset();
         const Host::FrameOutput& output = Host::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;
@@ -3097,7 +3174,7 @@ namespace Automation
         SArena_Release(engine->Arena);
         SArena_Release(engine->LineArena);
         SArena_Release(engine->SnapshotArena);
-        Host::SetDesktopResponder(engine->Host, nullptr, nullptr);
+        if (!engine->Attached) Host::SetDesktopResponder(engine->Host, nullptr, nullptr);
         Host::SetHttpInterceptor(engine->Host, {});
         FileSystem::Internal::SetObserver(nullptr, engine);
         SArena_Release(engine->DesktopArena);

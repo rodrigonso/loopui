@@ -102,6 +102,11 @@ namespace Harness::Cli
             const BuildOptions& build = options.Build;
 
             if (!LoadSession()) return;
+            if (g_session.Attached())
+            {
+                Invalid(S("Detach from the window before starting an offscreen session."));
+                return;
+            }
 
             // Raw executable path: verify staleness and launch directly without building.
             if (app && IsPath(app))

@@ -14,7 +14,8 @@ void App::Configure(Host::Config& config)
 }
 ```
 
-Launched normally, the app runs in its window exactly as before and listens to nothing; an app
+With `Launch`, the app listens to nothing in a normal window. For [live windows](#driving-a-live-window),
+use `Attach` instead. An app
 that leaves the setting `Off` fails `loopui start` with `automation_disabled`. See
 [Automation](writing-an-app.md#automation). The build also produces
 the `loopui` CLI (`build/cmake/<preset>/harness/<Config>/loopui.exe`, also in an app that adds
@@ -59,7 +60,10 @@ loopui [--session NAME] <command> [arguments]
 | Command | Does |
 |---|---|
 | `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. See [Edit, build, look](#edit-build-look). |
-| `stop` | Quits the app through normal shutdown, waits for it to exit (ending it after 10 s with `forced: true`), and removes the session's files. |
+| `attach PID` | Select an existing [live window](#driving-a-live-window) by process ID. |
+| `attach APP\|PATH` | Open an already built app in a real window and select it. Does not build. |
+| `detach` | Forget the selected window without quitting it. |
+| `stop` | For attached windows, the same as `detach`. Otherwise quits the app through normal shutdown, waits for it to exit (ending it after 10 s with `forced: true`), and removes the session's files. |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
 | `test [app] [file\|dir ...] [--only TEXT] [--no-build] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
@@ -162,7 +166,7 @@ session, so each build tree keeps its own sessions: agents working in two checko
 worktrees of one, can both use `default` without reaching each other's apps. Two agents sharing
 one build tree still need a `--session` each.
 
-**Data directory.** Commands perform real application actions and can save or delete data, so
+**Offscreen data directory.** Commands perform real application actions and can save or delete data, so
 the app never uses your normal app-data directory. `start` creates a fresh temporary directory
 unless `--data-dir` is given. The app's log, its captured stdout/stderr (`output.txt`) and
 images (`screenshots/screenshot-N.png`, `screenshots/diff-N.png`) are written there, and the
@@ -171,7 +175,7 @@ stdout and stderr are redirected to `output.txt`, Windows apps spawning ConPTY c
 must set `STARTF_USESTDHANDLES` with null standard handles so children bind to the pseudoconsole
 rather than inheriting the log file.
 
-**Offscreen.** The app runs offscreen, so it needs no desktop window and never takes OS input.
+**Offscreen.** `start` runs the app offscreen, so it needs no desktop window and never takes OS input.
 To see what it looks like, take a `screenshot`, or attach `loopui view` to watch the live screen.
 
 **Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
@@ -187,6 +191,48 @@ linear filtering. Zooming never changes the app's scale or `screenshot` output.
 
 When no viewer is attached, frame publishing does zero readback work and never perturbs `perf`
 counts. The viewer stays open across `stop`, `reload`, and `start` until you close it.
+
+## Driving a live window
+
+`Host::AutomationMode::Attach` allows both `start` and `attach`. Use a separate session for a
+window; `attach` refuses to replace a running session (`session_busy`). For example, with the
+Controls test app already running as PID 1234:
+
+```sh
+loopui --session live attach 1234
+loopui --session live query --interactive
+loopui --session live type field Hello
+loopui --session live assert field.value == Hello
+loopui --session live screenshot --out window.png
+loopui --session live detach
+```
+
+**Use only with trusted local clients.** An opted-in window listens on a local, same-user
+endpoint in Debug and Release. There is no authorization prompt yet. Any process running as
+that user can inspect the UI, capture pixels and act with the app's privileges. This is the
+real app: clicks and keystrokes can change real data. Attaching does not restart it or redirect
+its files, clipboard, desktop requests or network. `UI::IsAutomated()` stays false.
+
+The CLI stores the PID and an instance identifier so it won't reconnect to another window if
+the PID is reused. It opens a connection per command, or one for an entire `run` script.
+`config.Driven(bool)` notifies the app on the frame thread while connected; it is not consent.
+Use `run` for a continuous indication. `attach` and `detach` are standalone commands. `stop`
+never quits or force-terminates a window, even if `attach APP` opened it. Close it normally.
+
+- `query`, `assert`, `click`, `hover`, `drag`, `type`, `key`, `scroll` and `magnify` use the same
+  targets and checks as `start`. If a mouse button is down, actions wait up to five seconds for
+  release (`pointer_busy`). During an action, native input is queued for up to 250 ms or 256
+  events, then delivered in order. This does not lock out the user during `--wait`.
+- `wait` and `--wait` run on real time, without advancing timers. `perf` counts real frames and
+  is not deterministic. A frame may change between commands, so `--frame` may fail often.
+- `screenshot` and `ink` read the app's last rendered frame, not the desktop. Without `--out`,
+  captures go to `loopui-attach-PID` in the temporary directory. Watch the window itself;
+  the shared-memory viewer and automatic activity log are for offscreen sessions.
+- `clock` and `prefer` report only. `http requests` and `files changes` observe operations while
+  connected, not a history of the user's activity before attach. Window request URLs omit query
+  and fragment. `reload`, `resize`, `logs`, `desktop`, `clock set`, preference changes, `wait
+  --frames`, HTTP scripting, `files put`, raw `pointer`, `touch` and external `drop` are refused
+  (`attach_unsupported`).
 
 ## Edit, build, look
 
@@ -552,7 +598,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `automation_disabled`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
+| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `automation_disabled`, `session_busy`, `not_attachable`, `window_changed`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and
@@ -592,8 +638,9 @@ it. Names need the `.pdb` beside the executable on Windows, which every build wr
 
 ## HTTP and files
 
-The harness answers the app's HTTP requests and gives it folders of its own, as it gives it a
-clock, so a test does not depend on a server or touch the user's files.
+In an offscreen session the harness can answer the app's LoopUI HTTP requests and redirects
+user-folder lookups. These are framework hooks, not an OS sandbox: explicit paths, native APIs
+and third-party clients can still access real files and servers.
 
 **HTTP.** Every request the app starts with `Http::Start` is matched against the rules the session
 has set, newest first:
@@ -628,7 +675,7 @@ the order they are given. `Http::GetResponseHeader` reads the scripted headers.
 
 **Files.** `FileSystem::GetDirectory` gives a harnessed app folders under the data directory's
 `folders` (`folders/Documents`, `folders/Downloads`, `folders/Home`, `folders/Temporary` and so on),
-made as they are first asked for, so the app never sees or changes the user's own. `files put
+made as they are first asked for. `files put
 folders/Documents/report.txt --from report.txt` puts a file there, or anywhere in the data
 directory, before the app looks for it. `files changes` lists every file the app wrote, renamed or
 deleted through `FileSystem` since it started or the last `--reset`: its `change` (`write`,
@@ -678,7 +725,7 @@ the one element that would take the drag.
 
 ## How it drives the app
 
-Under the CLI, the app runs in an [offscreen host](writing-an-app.md#hosts-and-the-context), and an
+`start` runs the app in an [offscreen host](writing-an-app.md#hosts-and-the-context), and an
 **automation engine** inside the app process drives it (`loopui/automation/`). The engine plays
 the part of the operating system and of a person: it finds elements in the frame's UI snapshot,
 aims the pointer at them, posts the events a native backend would into the host's queue, and steps

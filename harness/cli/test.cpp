@@ -317,6 +317,12 @@ namespace Harness::Cli
         const u32 allowed = Bit(OOnly) | Bit(ONoBuild) | c_buildOptions;
         BuildOptions buildOpts;
         if (!Parse(arguments, allowed, 0, c_maxPositionals) || !ParseBuildOptions(&buildOpts)) return Usage();
+        if (!LoadSession()) return Emit(0);
+        if (g_session.Attached())
+        {
+            Invalid(S("Detach from the window before testing in this session."));
+            return Usage();
+        }
         const u64 started = Time::GetTickCountUs();
         const SChar* only = g_values[OOnly];
         const bool build = !buildOpts.NoBuild;

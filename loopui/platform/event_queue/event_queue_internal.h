@@ -13,6 +13,7 @@ namespace EventQueue
         void (*Fn)(void* data) = nullptr;
         void* Data = nullptr;
         bool IsCall = false;
+        bool Automated = false;
     };
 
     struct QueueDesc
@@ -36,7 +37,7 @@ namespace EventQueue
 
     // Any thread. The queue grows while the context's thread is busy; this returns false only
     // when 65536 events are already waiting, as when that thread has stopped running frames.
-    bool Post(Queue* queue, const Input::Event& event);
+    bool Post(Queue* queue, const Input::Event& event, bool automated = false);
 
     // Any thread. Past that limit, input is dropped with a warning in the log, and a Call fails:
     // work handed back from another thread can't be dropped.

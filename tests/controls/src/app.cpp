@@ -15,6 +15,7 @@ namespace App
         {
             UI::ComboBox::State* Accent = nullptr;
             i32 Page = 0;
+            bool Driven = false;
         };
 
         State* g = nullptr;
@@ -72,7 +73,8 @@ namespace App
     void Configure(Host::Config& config)
     {
         config.AppName = S("Controls");
-        config.Automation = Host::AutomationMode::Launch;
+        config.Automation = Host::AutomationMode::Attach;
+        config.Driven = [](bool driven) { g->Driven = driven; };
     }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
@@ -89,6 +91,7 @@ namespace App
         UI::AppBar::Begin(S("app_bar"));
         {
             UI::Text(S("title"), Label(S("Controls")));
+            if (g->Driven) UI::Text(S("driven"), Label(S("Driven by an agent")));
             UI::AppBar::PlatformControls();
         }
         UI::AppBar::End();

@@ -96,6 +96,7 @@ namespace Renderer
         SurfaceSlot Surfaces[c_surfaceRingCount] = {};
         u32 NextSurfaceIndex = 0;
         u32 ActiveSurfaceIndex = UINT32_MAX;
+        u32 CompletedSurfaceIndex = UINT32_MAX;
         u32 Width = 0;
         u32 Height = 0;
         bool HasCompletedFrame = false;

@@ -209,6 +209,7 @@ Every app links the automation engine the [`loopui` CLI](harness.md) drives, and
 |---|---|
 | `Off` (default) | Refuses to be driven: `loopui start` fails with `automation_disabled`. |
 | `Launch` | Serves the process that launched it with `--harness`, [offscreen](harness.md#how-it-drives-the-app), on a private endpoint. Launched any other way it runs in its window and listens to nothing. |
+| `Attach` | Allows `Launch` and [driving a real window](harness.md#driving-a-live-window) by PID. Same-user processes can connect without a consent prompt. |
 
 ```cpp
 void App::Configure(Host::Config& config)
@@ -217,6 +218,10 @@ void App::Configure(Host::Config& config)
     config.Automation = Host::AutomationMode::Launch;
 }
 ```
+
+For a live window, set `config.Driven` to a `void (*)(bool)` callback to show when a client is
+connected. Update app state there and draw the indicator in `App::Build`, as in
+`tests/controls/src/app.cpp`. The callback runs between frames, not inside `Build`.
 
 The setting applies to every configuration, so a Release build is driven exactly as it ships.
 An app that should only be drivable during development sets it under `#if !defined(NDEBUG)`.

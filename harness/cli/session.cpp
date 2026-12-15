@@ -117,6 +117,12 @@ namespace Harness::Cli
             Set(&info, S("pid"), Json::MakeNumber((f64)g_session.Pid));
             Set(&info, S("endpoint"), Text(g_session.Endpoint));
             Set(&info, S("dataDir"), Text(g_session.DataDirectory));
+            if (g_session.Attached())
+            {
+                Set(&info, S("attached"), Json::MakeBool(true));
+                Set(&info, S("instance"), Text(g_session.WindowInstance));
+                return info;
+            }
             const LaunchOptions& launch = g_session.Launch;
             Set(&info, S("reducedMotion"), Json::MakeBool(launch.ReducedMotion));
             if (launch.Size.Width)
@@ -150,7 +156,7 @@ namespace Harness::Cli
                 if (Platform::WaitForExit(process, 2000, &code) == Result::Success) Detail(S("exitCode"), Json::MakeNumber(code));
                 Platform::Release(&process);
             }
-            Diagnose(20);
+            if (!g_session.Attached()) Diagnose(20);
             return FailTransport(S("app_exited"));
         }
 
@@ -213,7 +219,7 @@ namespace Harness::Cli
             return (Json::FromUtf8(replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
         }
 
-        bool Connect(const SChar* endpoint, u32 timeoutMs, u32 helloTimeoutMs = c_replyTimeoutMs)
+        bool Connect(const SChar* endpoint, u32 timeoutMs, u32 helloTimeoutMs = c_replyTimeoutMs, bool attachWindow = false)
         {
             const auto connected = Ipc::Connect(endpoint, &g_connection, timeoutMs);
             if (connected != Result::Success) return false;
@@ -234,6 +240,16 @@ namespace Harness::Cli
                 Detail(S("cliVersion"), Json::MakeNumber(Automation::ProtocolVersion));
                 return FailTransport(S("protocol_mismatch"));
             }
+            const auto* instance = StringField(&hello, S("instance"));
+            if (attachWindow || g_session.Attached())
+            {
+                if (!instance[0] || Json::AsNumber(Field(&hello, S("pid"))) != (f64)g_session.Pid
+                    || (!attachWindow && !Is(instance, g_session.WindowInstance)))
+                    return FailTransport(S("window_changed"));
+                g_session.WindowInstance = Text(instance).StringValue.Chars;
+                g_session.App = Text(StringField(&hello, S("app"))).StringValue.Chars;
+            }
+            else if (instance[0]) return FailTransport(S("protocol_mismatch"));
             g_frame = (u32)frame->NumberValue;
             return true;
         }
@@ -368,7 +384,7 @@ namespace Harness::Cli
             for (u32 f = 0; f < fileCount; ++f)
             {
                 Json::Value value;
-                if (!ReadSessionJson(scratch, files[f], &value)) continue;
+                if (!ReadSessionJson(scratch, files[f], &value) || Field(&value, S("instance"))) continue;
                 const u64 pid = (u64)Json::AsNumber(Field(&value, S("pid")));
                 if (!pid || !ProcessAlive(pid)) continue;
 
@@ -414,6 +430,7 @@ namespace Harness::Cli
         g_session.Endpoint = StringField(&value, S("endpoint"));
         g_session.DataDirectory = StringField(&value, S("dataDir"));
         g_session.Pid = (u64)Json::AsNumber(pid);
+        g_session.WindowInstance = StringField(&value, S("instance"));
         LaunchOptions& launch = g_session.Launch;
         launch.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
         if (width && height) launch.Size = { Json::AsUInt(width), Json::AsUInt(height) };
@@ -519,7 +536,7 @@ namespace Harness::Cli
     {
         auto result = Object();
         Set(&result, S("running"), Json::MakeBool(false));
-        if (!g_session.Exists || !g_session.Pid) return result;
+        if (g_session.Attached() || !g_session.Exists || !g_session.Pid) return result;
         Disconnect();
         Platform::Process process;
         if (Platform::FindProcess(g_session.Pid, &process))
@@ -618,6 +635,7 @@ namespace Harness::Cli
         g_session.Endpoint = Text(endpoint).StringValue.Chars;
         g_session.DataDirectory = Text(directory).StringValue.Chars;
         g_session.Pid = process.Id;
+        g_session.WindowInstance = S("");
         g_session.Launch = launch;
         bool ok = SaveSession();
         const u64 deadline = Time::GetTickCountUs() + (u64)c_replyTimeoutMs * 1000;
@@ -702,9 +720,76 @@ namespace Harness::Cli
     void Stop()
     {
         if (!LoadSession()) return;
+        if (g_session.Attached()) return Detach();
         g_result = StopApp();
         CleanupSession(g_session.Name);
         g_session.Exists = false;
+    }
+
+    void AttachWindow()
+    {
+        if (!LoadSession()) return;
+        const SChar* target = g_positionals[0];
+        i64 id = 0;
+        SChar executable[c_maxPath] = {}, output[c_maxPath], endpoint[Ipc::MaxEndpointLength];
+        const SChar* name = S("");
+        Platform::Process process = {};
+        if (g_session.Pid && ProcessAlive(g_session.Pid))
+        {
+            Detail(S("message"), Text(S("This session is in use. Choose another --session, stop or detach first.")));
+            FailTransport(S("session_busy"));
+            return;
+        }
+        if (Automation::ParseInteger(target, 1, INT32_MAX, &id)) process.Id = (u64)id;
+        else
+        {
+            if (!ResolveApp(target, executable, &name) || !CheckBuilt(executable)) return;
+            const SChar* arguments[] = { executable };
+            if (!TempPath(g_session.Name, S("-output.txt"), output) || !Platform::Launch(arguments, 1, output, &process))
+            {
+                Detail(S("executable"), Text(executable));
+                FailTransport(S("launch_failed"));
+                return;
+            }
+        }
+        g_session.Pid = process.Id;
+        Automation::WindowEndpoint(endpoint, process.Id);
+        const u64 deadline = Time::GetTickCountUs() + (id ? 2000000ull : 10000000ull);
+        bool connected = false;
+        while (!(connected = Connect(endpoint, 250, 5000, true)) && !g_error && Remaining(deadline) && ProcessAlive(process.Id))
+            SThreadSleep(20);
+        Platform::Release(&process);
+        if (!connected)
+        {
+            if (!g_error)
+            {
+                Detail(S("pid"), Json::MakeNumber((f64)g_session.Pid));
+                Detail(S("message"), Text(S("No app with that process id lets a client attach: it must set config.Automation = Host::AutomationMode::Attach.")));
+                FailTransport(S("not_attachable"));
+            }
+            return;
+        }
+        g_session.Executable = Text(executable).StringValue.Chars;
+        g_session.Endpoint = Text(endpoint).StringValue.Chars;
+        g_session.DataDirectory = S("");
+        g_session.Launch = {};
+        if (SaveSession()) g_result = Running();
+    }
+
+    void Detach()
+    {
+        if (!LoadSession()) return;
+        Disconnect();
+        const bool attached = g_session.Exists && g_session.Attached();
+        if (!attached && g_session.Exists && g_session.Pid)
+        {
+            Invalid(S("This session launched its app: stop it instead."));
+            return;
+        }
+        CleanupSession(g_session.Name);
+        g_session.Exists = false;
+        g_result = Object();
+        Set(&g_result, S("attached"), Json::MakeBool(false));
     }
 
     void Reload()
@@ -730,6 +815,7 @@ namespace Harness::Cli
         i64 lines = 0;
         if (!OptionInteger(OTail, 1, 10000, 50, &lines, S("--tail takes a line count from 1 to 10000.")) || !LoadSession()) return;
         if (!g_session.Exists) { FailNotRunning(); return; }
+        if (g_session.Attached()) { FailTransport(S("attach_unsupported")); return; }
         g_result = Object();
         SChar log[c_maxPath], output[c_maxPath];
         const bool found = Platform::NewestFile(g_session.DataDirectory, S(".log"), log, c_maxPath);

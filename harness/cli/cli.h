@@ -14,7 +14,7 @@ namespace Harness::Cli
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
     constexpr const SChar* c_sizeMessage = S("--size takes WxH in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
-        S("run, view, gallery, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
+        S("run, attach, detach, view, gallery, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
     constexpr const SChar* c_version = LOOPUI_CLI_WIDEN(LOOPUI_VERSION);
 
@@ -124,6 +124,8 @@ namespace Harness::Cli
         const SChar* Endpoint = S("");
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
+        const SChar* WindowInstance = S("");
+        bool Attached() const { return WindowInstance[0] != 0; }
         LaunchOptions Launch = {};
     };
     extern Session g_session;
@@ -154,6 +156,8 @@ namespace Harness::Cli
     bool ReloadApp(const SChar* libraryPath);
     void StartInScript();
     void Stop();
+    void AttachWindow();
+    void Detach();
     void Reload();
     void Status();
     void Logs();

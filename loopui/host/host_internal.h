@@ -125,6 +125,17 @@ namespace Host
 
     void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
     void SetHttpInterceptor(Instance* instance, const Http::Internal::Interceptor& interceptor);
+
+    void HoldNativeInput(Instance* instance, u64 durationUs);
+
+    struct WindowHooks
+    {
+        void* User = nullptr;
+        void (*Started)(void* user, Instance* instance) = nullptr;
+        void (*Between)(void* user) = nullptr;
+        void (*Stopping)(void* user) = nullptr;
+    };
+    int RunWindow(const Config& config, const WindowHooks& hooks);
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 

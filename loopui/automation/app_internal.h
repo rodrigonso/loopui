@@ -6,5 +6,10 @@ namespace Automation
     constexpr int DisabledExitCode = 78;
     constexpr u32 ProtocolVersion = 2;
 
+    template <size_t N> void WindowEndpoint(SChar (&out)[N], u64 pid)
+    {
+        SStr_Format(out, LOOPUI_S("loopui-attach-%llu"), (unsigned long long)pid);
+    }
+
     int RunApp(Host::Config (*makeConfig)(), u32 argumentCount, const SChar* const* arguments);
 }

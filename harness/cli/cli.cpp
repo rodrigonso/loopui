@@ -61,6 +61,8 @@ namespace Harness::Cli
         constexpr Command c_commands[] = {
             { S("start"), StartInScript, Bit(ONoBuild) | Bit(ORestart) | Bit(ODataDir) | c_buildOptions | c_launchOptions, 0, 1 },
             { S("stop"), Stop, 0, 0, 0 },
+            { S("attach"), AttachWindow, 0, 1, 1 },
+            { S("detach"), Detach, 0, 0, 0 },
             { S("reload"), Reload, 0, 0, 0 },
             { S("status"), Status, 0, 0, 0 },
             { S("logs"), Logs, Bit(OTail), 0, 0 },
@@ -89,10 +91,13 @@ namespace Harness::Cli
             "                                                are newer). --scale, --theme and --reduced-motion set\n"
             "                                                the display scale (1 by default), system theme (dark)\n"
             "                                                and motion; --clock sets local time (e.g. 2026-01-15T09:30).\n"
-            "  stop                                          Quit the app.\n"
+            "  stop                                          Quit a launched app, or detach from a window.\n"
             "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
             "                                                keeping the same process and data directory; unloads and\n"
             "                                                reloads the module in hot-reload builds).\n"
+            "  attach <pid|app|path>                         Drive an app in its window: one running, by process id,\n"
+            "                                                or one launched for it. The app must allow Attach.\n"
+            "  detach                                        Leave an attached app running and end the session.\n"
             "  status                                        Show the running app.\n"
             "  logs [--tail N]                               Show the end of the app's log.\n"
             "  view [--tail N] [--foreground]                Open a live window to watch and switch between active sessions.\n"
@@ -383,7 +388,7 @@ namespace Harness::Cli
         return joined;
     }
 
-    bool Standalone(const SChar* name) { return !Is(name, S("start")) && FindTopCommand(name) != nullptr; }
+    bool Standalone(const SChar* name) { return Is(name, S("attach")) || Is(name, S("detach")) || (!Is(name, S("start")) && FindTopCommand(name) != nullptr); }
     bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
 
     int ExitCode() { return g_error ? (g_transport ? 2 : 1) : 0; }
@@ -459,7 +464,7 @@ namespace Harness::Cli
         else if (!command) Invalid(arguments.Count > 1 ? S("Unknown command.") : S("No command given."));
         else if (Parse(arguments, command->Options, command->MinPositionals, command->MaxPositionals))
             command->Run();
-        if (!Is(name, S("stop")) || g_error) Record(arguments, g_session.Name);
+        if (!g_session.Attached() && (!Is(name, S("stop")) || g_error)) Record(arguments, g_session.Name);
     }
 
     int Execute(const Platform::Arguments& arguments, u32 line)
