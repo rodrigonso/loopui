@@ -1925,11 +1925,7 @@ namespace Harness::Automation
             Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
             Set(&g->Result, S("effectiveTheme"), Text(Host::Offscreen::GetLastOutput(host).Dark ? S("dark") : S("light")));
             Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
-            if (!followsSystem)
-            {
-                const SChar* appTheme = UI::Settings::GetThemeId();
-                if (appTheme && appTheme[0]) Set(&g->Result, S("appTheme"), Text(appTheme));
-            }
+            if (!followsSystem) Set(&g->Result, S("appTheme"), Text(UI::Theme::GetName(UI::Settings::GetTheme())));
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
             Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
         }

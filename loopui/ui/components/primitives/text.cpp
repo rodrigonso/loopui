@@ -552,7 +552,8 @@ namespace UI
         Internal::TextSliceOf(&data, &textBase, &textLen);
         const Json::Value textVal = textBase ? Json::MakeString(arena, textBase) : Json::MakeString(arena, S(""));
         Json::ObjectSet(arena, &value, S("text"), textVal);
-        Json::ObjectSet(arena, &value, S("fontFamily"), data.Font.Family ? Json::MakeString(arena, data.Font.Family.Name()) : Json::MakeNull());
+        Json::ObjectSet(arena, &value, S("fontFamily"),
+            data.Font.Family ? Json::MakeString(arena, Font::GetName(data.Font.Family)) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("fontSize"), Json::MakeNumber(data.Font.Size));
         Json::ObjectSet(arena, &value, S("fontWeight"), Json::MakeNumber(data.Font.ResolvedWeight()));
         Json::ObjectSet(arena, &value, S("color"), CaptureColor(arena, data.TextColor));

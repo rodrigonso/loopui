@@ -33,21 +33,22 @@ namespace Font
         const SChar* const* end() const { return Count ? Data + Count : Data; }
     };
 
-    class Family
+    struct Family
     {
-        u32 Id = 0;
-
-    public:
         constexpr Family() = default;
         constexpr Family(decltype(nullptr)) {}
-        constexpr explicit Family(Renderer::Typography::FontRole role) : Id((u32)role + 1) {}
-        explicit Family(const SChar* name);
+        constexpr explicit Family(Renderer::Typography::FontRole role)
+            : Id(role <= Renderer::Typography::FontRole::Serif ? (u32)role + 1 : 0) {}
 
         constexpr explicit operator bool() const { return Id != 0; }
         constexpr bool operator==(const Family&) const = default;
-        constexpr u32 Hash() const { return Id; }
-        const SChar* Name() const;
-        FamilyNames Names() const;
+
+    private:
+        u32 Id = 0;
+        friend Family FamilyOf(const SChar* name);
+        friend const SChar* GetName(Family family);
+        friend FamilyNames GetNames(Family family);
+        friend constexpr u32 Hash(Family family);
     };
 
     inline constexpr Family SystemUI{ Renderer::Typography::FontRole::UI };
@@ -55,5 +56,8 @@ namespace Font
     inline constexpr Family Serif{ Renderer::Typography::FontRole::Serif };
     inline constexpr Family Emoji{ Renderer::Typography::FontRole::Emoji };
 
-    inline Family FamilyOf(const SChar* name) { return Family(name); }
+    Family FamilyOf(const SChar* name);
+    const SChar* GetName(Family family);
+    FamilyNames GetNames(Family family);
+    constexpr u32 Hash(Family family) { return family.Id; }
 }

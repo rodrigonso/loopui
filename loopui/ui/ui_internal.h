@@ -14,7 +14,7 @@ namespace UI::Internal
     struct Context;
 
     // Lifecycle. A host context owns its UI and drives these; apps never call them.
-    Context* Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
+    Context* Create(SArena* permanentArena, SArena* frameArena,
         const Environment& initialEnv = {}, const HostCallbacks& host = {});
     void Destroy(Context* context);
     void Bind(Context* context);

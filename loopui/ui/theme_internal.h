@@ -1,19 +1,29 @@
 #pragma once
 #include "loopui/ui/theme.h"
 
+struct SArena;
+
 namespace UI::Theme::Internal
 {
-    struct State;
-    State* Create(SArena* permanentArena, const AppCatalog& appThemes);
-    void Bind(State* theme);
+    struct Preferences
+    {
+        Id Selected = System;
+        Accent Accent = DefaultAccent;
+        Opt<Color> CustomAccent;
+        Font::Family FontFamily;
+        u32 FontSize = 0;
+        bool UseRoundedCorners = true;
+    };
 
-    // UI::Settings owns these selections and persists them; apps change them through it.
-    // SetAccent only records the accent: the next SetRegistered applies it.
-    void SetAccent(Accent accent, Opt<Color> custom);
-    // Like SetAccent: an empty family or a size of 0 keeps the theme's own.
-    void SetTypography(Font::Family fontFamily, u32 fontSize);
-    void SetRoundedCorners(bool enabled);
-    bool SetRegistered(const SChar* id);
+    struct State;
+    State* Create(SArena* permanentArena, const Preferences* preferences);
+    void Bind(State* theme);
+    void CompleteInitialization();
+    void BeginFrame();
+    void EndFrame();
+    void Apply(bool animate = true);
+    const Definition* Find(Id id);
+
     struct ForegroundEdge
     {
         Color Border;
@@ -32,5 +42,4 @@ namespace UI::Theme::Internal
     bool IsActiveDark();
     ForegroundEdge ResolveForegroundEdge(Color fill, Color border, bool needHoverBorder);
     StateOverlays ResolveStateOverlays(Color fill);
-    void UpdateTransitions();
 }

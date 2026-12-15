@@ -1,7 +1,9 @@
 #include "loopui/pch.h"
-#include "loopui/platform/text/text.h"
+#include "loopui/core/types/sarray.h"
 #include "loopui/ui/animations.h"
+#include "loopui/ui/frame.h"
 #include "loopui/ui/theme_internal.h"
+#include <iterator>
 
 namespace UI::Theme
 {
@@ -243,230 +245,237 @@ namespace UI::Theme
         const Definition c_darkTheme = MakeDarkTheme();
         const Definition c_lightTheme = MakeLightTheme();
 
-        struct RegisteredTheme
+        struct Names
         {
-            SChar Id[IdCapacity];
+            SArena* Arena = SArena_Create({ .Name = "theme names", .Reserve = 64ull << 20, .Flags = SArenaFlag::Untracked });
+            SArray<const SChar*> Items = SArray_Make<const SChar*>(Arena);
+
+            Names()
+            {
+                SArray_Push<const SChar*>(&Items, S("System"));
+                SArray_Push<const SChar*>(&Items, S("Dark"));
+                SArray_Push<const SChar*>(&Items, S("Light"));
+            }
+
+            ~Names() { SArena_Release(Arena); }
+        };
+
+        Names& NamePool()
+        {
+            static Names pool;
+            return pool;
+        }
+
+        struct Entry
+        {
+            Id Key;
             Definition Value;
         };
     }
 
+    Id IdOf(const SChar* name)
+    {
+        const u32 length = name ? SStr_Length(name) : 0;
+        if (!length || length >= IdCapacity)
+        {
+            Log::Error(S("Theme: ID must contain 1 to %u characters"), IdCapacity - 1);
+            return {};
+        }
+        Names& pool = NamePool();
+        for (u32 i = 0; i < pool.Items.Count; ++i)
+            if (SStr_Compare(pool.Items.Data[i], name) == 0) return { i + 1 };
+
+        const SChar* copy = SArena_PushCopy(pool.Arena, name, length + 1);
+        SArray_Push(&pool.Items, copy);
+        return { pool.Items.Count };
+    }
+
+    const SChar* GetName(Id id)
+    {
+        const auto& names = NamePool().Items;
+        return id && id.Value <= names.Count ? names.Data[id.Value - 1] : S("");
+    }
+
     struct Internal::State
     {
+        const Preferences* Prefs = nullptr;
+        SArray<Entry> Entries = {};
         Definition Active = {};
-        Accent Accent = DefaultAccent;
-        Opt<Color> CustomAccent = {};
-        Font::Family FontFamilyOverride = {};
-        u32 FontSizeOverride = 0;
-        RegisteredTheme* Registered = nullptr;
-        u32 RegisteredCount = 0;
-        u32 RegisteredCapacity = 0;
         Color Presented[(u8)ColorToken::Count] = {};
         Color TransitionStart[(u8)ColorToken::Count] = {};
         AnimFloat Transition = {};
-        bool HasResolvedInitialTheme = false;
-        bool UseRoundedCorners = true;
+        bool Ready = false;
+        bool InFrame = false;
+        Opt<bool> PendingAnimation;
     };
 
     namespace
     {
         Internal::State* g_theme = nullptr;
 
-        void CopyPresentedColorsFrom(const Definition& theme)
+        Id SelectedId()
         {
-            for (u8 i = 0; i < (u8)ColorToken::Count; i++)
-            {
-                g_theme->Presented[i] = theme.Colors[i];
-            }
+            if (g_theme->Prefs->Selected != System) return g_theme->Prefs->Selected;
+            return UI::GetEnvironment().SystemDark ? Dark : Light;
         }
 
-        const RegisteredTheme* FindRegisteredEntry(const SChar* id)
+        Entry* FindEntry(Id id)
         {
-            if (!id || id[0] == u'\0') return nullptr;
-            for (u32 i = 0; i < g_theme->RegisteredCount; i++)
-            {
-                if (SStr_Compare(g_theme->Registered[i].Id, id) == 0)
-                {
-                    return &g_theme->Registered[i];
-                }
-            }
+            for (u32 i = 0; i < GetCount(); ++i)
+                if (g_theme->Entries.Data[i].Key == id) return &g_theme->Entries.Data[i];
             return nullptr;
         }
 
-        RegisteredTheme* AddRegisteredTheme(const SChar* id, const Definition* data)
+        void Present(const Definition& theme, bool animate)
         {
-            if (!id || id[0] == u'\0' || !data)
+            const bool colorsChanged = memcmp(theme.Colors, g_theme->Active.Colors, sizeof(theme.Colors)) != 0;
+            g_theme->Active = theme;
+            if (animate && !colorsChanged) return;
+            if (animate && memcmp(theme.Colors, g_theme->Presented, sizeof(theme.Colors)) != 0)
             {
-                Log::Error(S("Theme: app theme registration requires an ID and UI::Theme::Definition"));
-                return nullptr;
+                memcpy(g_theme->TransitionStart, g_theme->Presented, sizeof(theme.Colors));
+                AnimateFrom(&g_theme->Transition, 0.0f, 1.0f, Motion::Expand);
             }
-
-            if (SStr_Length(id) >= IdCapacity)
-            {
-                Log::Error(S("Theme: app theme ID '%s' exceeds %u characters"), id, IdCapacity - 1);
-                return nullptr;
-            }
-
-            if (SStr_Compare(id, S("System")) == 0)
-            {
-                Log::Error(S("Theme: 'System' is reserved and cannot be registered"));
-                return nullptr;
-            }
-
-            if (data->Name[0] == u'\0')
-            {
-                Log::Error(S("Theme: app theme '%s' requires a display name"), id);
-                return nullptr;
-            }
-
-            if (data->Appearance != Appearance::Dark && data->Appearance != Appearance::Light)
-            {
-                Log::Error(S("Theme: app theme '%s' has an invalid appearance"), id);
-                return nullptr;
-            }
-
-            if (data->FontSize == 0)
-            {
-                Log::Error(S("Theme: app theme '%s' requires a font size"), id);
-                return nullptr;
-            }
-
-            if (data->Colors[(u8)ColorToken::Hover].A == 255 || data->Colors[(u8)ColorToken::Pressed].A == 255)
-            {
-                Log::Error(S("Theme: app theme '%s' must use translucent alpha (< 255) for Hover and Pressed overlays"), id);
-                return nullptr;
-            }
-
-            if (FindRegisteredEntry(id))
-            {
-                Log::Error(S("Theme: duplicate app theme ID '%s'"), id);
-                return nullptr;
-            }
-
-            if (g_theme->RegisteredCount >= g_theme->RegisteredCapacity)
-            {
-                Log::Error(S("Theme: registration capacity reached while adding '%s'"), id);
-                return nullptr;
-            }
-
-            RegisteredTheme* entry = &g_theme->Registered[g_theme->RegisteredCount++];
-            SStr_Copy(entry->Id, id);
-            entry->Value = *data;
-            return entry;
-        }
-
-        void AddStandardTheme(const SChar* id, const Definition* overrideTheme, const Definition& builtIn)
-        {
-            if (overrideTheme && AddRegisteredTheme(id, overrideTheme)) return;
-            if (RegisteredTheme* entry = AddRegisteredTheme(id, &builtIn)) entry->Value.FollowsAccent = true;
-        }
-
-        const Definition* ValidateOverride(const Definition* overrideTheme, Appearance expected, const SChar* slot)
-        {
-            if (!overrideTheme) return nullptr;
-
-            if (overrideTheme->Appearance != expected)
-            {
-                Log::Error(S("Theme: %s override has the wrong appearance; using the LoopUI built-in"), slot);
-                return nullptr;
-            }
-            return overrideTheme;
+            else Snap(&g_theme->Transition, 1.0f);
+            if (g_theme->Transition.Finished) memcpy(g_theme->Presented, theme.Colors, sizeof(theme.Colors));
         }
     }
 
-    Internal::State* Internal::Create(SArena* permanentArena, const AppCatalog& appThemes)
+    Internal::State* Internal::Create(SArena* permanentArena, const Preferences* preferences)
     {
         State* theme = SArena_Push<State>(permanentArena);
-        Bind(theme);
-
-        constexpr u32 builtInCount = 2;
-        g_theme->RegisteredCapacity = builtInCount + appThemes.AdditionalThemeCount;
-        g_theme->Registered = SArena_PushArray<RegisteredTheme>(permanentArena, g_theme->RegisteredCapacity);
-
-        AddStandardTheme(S("Dark"), ValidateOverride(appThemes.DarkOverride, Appearance::Dark, S("Dark")), c_darkTheme);
-        AddStandardTheme(S("Light"), ValidateOverride(appThemes.LightOverride, Appearance::Light, S("Light")), c_lightTheme);
-
-        if (appThemes.AdditionalThemeCount > 0 && !appThemes.AdditionalThemes)
-        {
-            Log::Error(S("Theme: AdditionalThemeCount requires an AdditionalThemes array"));
-        }
-
-        for (u32 i = 0; appThemes.AdditionalThemes && i < appThemes.AdditionalThemeCount; i++)
-        {
-            const App& appTheme = appThemes.AdditionalThemes[i];
-            AddRegisteredTheme(appTheme.Id, appTheme.Value);
-        }
-
-        theme->Active = c_darkTheme;
-        theme->Active.FollowsAccent = true;
-        CopyPresentedColorsFrom(theme->Active);
+        theme->Prefs = preferences;
+        theme->Entries = SArray_Make<Entry>(permanentArena, 4);
+        SArray_Push(&theme->Entries, { Dark, c_darkTheme })->Value.FollowsAccent = true;
+        SArray_Push(&theme->Entries, { Light, c_lightTheme })->Value.FollowsAccent = true;
+        theme->Active = theme->Entries.Data[0].Value;
+        memcpy(theme->Presented, theme->Active.Colors, sizeof(theme->Presented));
         return theme;
     }
 
     void Internal::Bind(State* theme) { g_theme = theme; }
 
-    namespace
+    void Internal::CompleteInitialization()
     {
-        void Present(const Definition& theme)
+        g_theme->Ready = true;
+        Apply(false);
+    }
+
+    const Definition* Internal::Find(Id id)
+    {
+        const Entry* entry = FindEntry(id);
+        return entry ? &entry->Value : nullptr;
+    }
+
+    u32 GetCount() { return g_theme ? g_theme->Entries.Count : 0; }
+
+    Id GetId(u32 index) { return index < GetCount() ? g_theme->Entries.Data[index].Key : Id{}; }
+
+    bool Get(Id id, Definition* out)
+    {
+        const Definition* theme = Internal::Find(id);
+        if (!theme || !out) return false;
+        *out = *theme;
+        return true;
+    }
+
+    bool Set(Id id, const Definition& theme, bool animate)
+    {
+        const SChar* name = GetName(id);
+        if (!g_theme || !*name || id == System)
         {
-            bool shouldAnimate = g_theme->HasResolvedInitialTheme;
-            g_theme->Active = theme;
-
-            if (!shouldAnimate)
-            {
-                CopyPresentedColorsFrom(g_theme->Active);
-                Snap(&g_theme->Transition, 1.0f);
-                g_theme->HasResolvedInitialTheme = true;
-            }
-            else
-            {
-                bool hasColorChange = false;
-                for (u8 i = 0; i < (u8)ColorToken::Count; i++)
-                {
-                    g_theme->TransitionStart[i] = g_theme->Presented[i];
-                    if (g_theme->Presented[i] != theme.Colors[i]) hasColorChange = true;
-                }
-
-                if (hasColorChange) AnimateFrom(&g_theme->Transition, 0.0f, 1.0f, Motion::Expand);
-                else Snap(&g_theme->Transition, 1.0f);
-                UI::RequestNextFrame(UI::FrameReason::Animation);
-
-                if (g_theme->Transition.Finished)
-                {
-                    CopyPresentedColorsFrom(g_theme->Active);
-                }
-            }
+            Log::Error(S("Theme: Set requires a UI context and a valid ID other than System"));
+            return false;
+        }
+        u32 length = 0;
+        while (length < std::size(theme.Name) && theme.Name[length]) ++length;
+        if (!length || length == std::size(theme.Name))
+        {
+            Log::Error(S("Theme: '%s' requires a nonempty, terminated display name"), name);
+            return false;
+        }
+        if ((theme.Appearance != Appearance::Dark && theme.Appearance != Appearance::Light)
+            || (id == Dark && theme.Appearance != Appearance::Dark) || (id == Light && theme.Appearance != Appearance::Light))
+        {
+            Log::Error(S("Theme: '%s' has an invalid appearance"), name);
+            return false;
+        }
+        if (!theme.FontSize)
+        {
+            Log::Error(S("Theme: '%s' requires a font size"), name);
+            return false;
+        }
+        if (theme.Colors[(u8)ColorToken::Hover].A == 255 || theme.Colors[(u8)ColorToken::Pressed].A == 255)
+        {
+            Log::Error(S("Theme: '%s' must use translucent Hover and Pressed overlays"), name);
+            return false;
         }
 
-        void Activate(const Definition& theme)
+        Definition value = theme;
+        for (u32 i = length + 1; i < std::size(value.Name); ++i) value.Name[i] = 0;
+        if (Entry* entry = FindEntry(id))
         {
-            Definition active = theme;
-            if (theme.FollowsAccent)
-            {
-                ApplyAccent(&active, g_theme->CustomAccent
-                    ? CustomAccentColors(active.Appearance, *g_theme->CustomAccent)
-                    : PresetAccent(active.Appearance, g_theme->Accent));
-            }
-            if (g_theme->FontFamilyOverride) active.FontFamily = g_theme->FontFamilyOverride;
-            if (g_theme->FontSizeOverride > 0) active.FontSize = g_theme->FontSizeOverride;
-            Present(active);
+            if (entry->Value == value) return true;
+            entry->Value = value;
         }
+        else SArray_Push(&g_theme->Entries, { id, value });
+
+        if (g_theme->Ready)
+        {
+            if (id == SelectedId()) Internal::Apply(animate);
+            else UI::RequestNextFrame(UI::FrameReason::Window);
+        }
+        return true;
     }
 
-    void Internal::SetAccent(Accent accent, Opt<Color> custom)
+    bool Remove(Id id)
     {
-        g_theme->Accent = accent < Accent::Count ? accent : DefaultAccent;
-        g_theme->CustomAccent = custom;
+        const Entry* entry = FindEntry(id);
+        if (!entry || id == Dark || id == Light)
+        {
+            Log::Error(S("Theme: '%s' is not a registered custom theme"), GetName(id));
+            return false;
+        }
+        if (g_theme->Prefs->Selected == id)
+        {
+            Log::Error(S("Theme: select another theme before removing '%s'"), GetName(id));
+            return false;
+        }
+        SArray_RemoveAt(&g_theme->Entries, (u32)(entry - g_theme->Entries.Data));
+        if (g_theme->Ready) UI::RequestNextFrame(UI::FrameReason::Window);
+        return true;
     }
 
-    void Internal::SetTypography(Font::Family fontFamily, u32 fontSize)
+    void Internal::Apply(bool animate)
     {
-        g_theme->FontFamilyOverride = fontFamily;
-        g_theme->FontSizeOverride = fontSize;
+        if (!g_theme->Ready) return;
+        if (g_theme->InFrame)
+        {
+            g_theme->PendingAnimation = animate;
+            return;
+        }
+        const Preferences& prefs = *g_theme->Prefs;
+        Definition active = *Find(SelectedId());
+        if (active.FollowsAccent)
+        {
+            ApplyAccent(&active, prefs.CustomAccent ? CustomAccentColors(active.Appearance, *prefs.CustomAccent)
+                                                    : PresetAccent(active.Appearance, prefs.Accent));
+        }
+        if (prefs.FontFamily) active.FontFamily = prefs.FontFamily;
+        if (prefs.FontSize) active.FontSize = prefs.FontSize;
+        if (!prefs.UseRoundedCorners) active.Radii = { 0, 0, 0 };
+        if (active == g_theme->Active && g_theme->Transition.Initialized) return;
+        Present(active, animate);
+        UI::RequestNextFrame(UI::FrameReason::Layout);
     }
 
-    void Internal::SetRoundedCorners(bool enabled)
+    void Internal::EndFrame()
     {
-        if (g_theme) g_theme->UseRoundedCorners = enabled;
+        g_theme->InFrame = false;
+        if (!g_theme->PendingAnimation) return;
+        const bool animate = *g_theme->PendingAnimation;
+        g_theme->PendingAnimation = {};
+        Apply(animate);
     }
 
     bool Internal::IsAccentApplied() { return g_theme->Active.FollowsAccent; }
@@ -486,36 +495,9 @@ namespace UI::Theme
         return false;
     }
 
-    bool Internal::SetRegistered(const SChar* id)
+    void Internal::BeginFrame()
     {
-        const RegisteredTheme* entry = FindRegisteredEntry(id);
-        if (!entry) return false;
-        Activate(entry->Value);
-        return true;
-    }
-
-    u32 GetRegisteredCount() { return g_theme->RegisteredCount; }
-
-    const SChar* GetRegisteredId(u32 index)
-    {
-        if (index >= g_theme->RegisteredCount) return nullptr;
-        return g_theme->Registered[index].Id;
-    }
-
-    const Definition* GetRegisteredDefinition(u32 index)
-    {
-        if (index >= g_theme->RegisteredCount) return nullptr;
-        return &g_theme->Registered[index].Value;
-    }
-
-    const Definition* FindRegistered(const SChar* id)
-    {
-        const RegisteredTheme* entry = FindRegisteredEntry(id);
-        return entry ? &entry->Value : nullptr;
-    }
-
-    void Internal::UpdateTransitions()
-    {
+        g_theme->InFrame = true;
         if (g_theme->Transition.Finished) return;
 
         const f32 t = Animate(&g_theme->Transition, 1.0f, Motion::Expand);
@@ -537,7 +519,7 @@ namespace UI::Theme
     {
         u16 ScaledRadius(u8 design)
         {
-            if ((g_theme && !g_theme->UseRoundedCorners) || design == 0) return 0;
+            if (design == 0) return 0;
             const u16 scaled = Sp(design);
             return scaled ? scaled : 1;
         }

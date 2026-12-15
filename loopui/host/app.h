@@ -1,7 +1,6 @@
 #pragma once
 
 #include "loopui/core/types/schar.h"
-#include "loopui/ui/theme.h"
 
 struct SArena;
 
@@ -15,8 +14,6 @@ namespace Host
         const SChar* AppIconResource = nullptr;
         const u8* AppIconPng = nullptr;
         u32 AppIconPngSize = 0;
-
-        UI::Theme::AppCatalog Themes = {};
 
         void (*Initialize)(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory) = nullptr;
         void (*Begin)() = nullptr;

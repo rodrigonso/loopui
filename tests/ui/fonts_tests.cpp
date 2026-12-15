@@ -226,7 +226,7 @@ namespace UiTests
                     SChar expected[32];
                     SStr_Format(expected, S("InternedFamily_%02u"), i);
                     CHECK(Interned[i] == Font::FamilyOf(expected));
-                    CHECK(SStr_Compare(Interned[i].Name(), expected) == 0);
+                    CHECK(SStr_Compare(Font::GetName(Interned[i]), expected) == 0);
                 }
 
                 const UI::TextCore::Layout* before = UI::TextCore::ResolveLayout(TextState, frame, 200.0f, { nullptr, 14 });
@@ -402,15 +402,20 @@ namespace UiTests
             CHECK(Renderer::SanitizeDecorationThickness(99.0f) == 32.0f);
             CHECK(Renderer::SanitizeDecorationThickness(3.0f) == 3.0f);
 
-            const Font::Family chain = Font::FamilyOf(S("  'Custom Font' , , \"Consolas\" , serif  "));
-            const auto names = chain.Names();
+            const SChar* request = S("  'Custom Font' , , \"Consolas\" , serif  ");
+            const Font::Family chain = Font::FamilyOf(request);
+            CHECK(SStr_Compare(Font::GetName(chain), request) == 0);
+            const auto names = Font::GetNames(chain);
             CHECK(names.Count == 3);
             CHECK(SStr_Compare(names.Data[0], S("Custom Font")) == 0);
             CHECK(SStr_Compare(names.Data[1], S("Consolas")) == 0);
             CHECK(SStr_Compare(names.Data[2], Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
-            CHECK(SStr_Compare(Font::FamilyOf(S("sans-serif")).Names().Data[0], Font::SystemUI.Names().Data[0]) == 0);
+            CHECK(Font::GetNames(Font::FamilyOf(request)).Data == names.Data);
+
+            const auto sans = Font::GetNames(Font::FamilyOf(S("sans-serif")));
+            const auto system = Font::GetNames(Font::SystemUI);
+            CHECK(sans.Count == 1 && system.Count == 1 && SStr_Compare(sans.Data[0], system.Data[0]) == 0);
             CHECK(Font::FamilyOf(S("monospace")) == Font::Monospace);
-            CHECK(Font::FamilyOf(chain.Name()).Names().Data == names.Data);
 
             const SChar* longChainA = S(
                 "MissingFamilyNameOne, MissingFamilyNameTwo, MissingFamilyNameThree, MissingFamilyNameFour, "
@@ -421,8 +426,8 @@ namespace UiTests
             const Font::Family a = Font::FamilyOf(longChainA);
             CHECK(a == Font::FamilyOf(longChainA));
             CHECK(a != Font::FamilyOf(longChainB));
-            CHECK(SStr_Compare(a.Name(), longChainA) == 0);
-            const auto longNames = a.Names();
+            CHECK(SStr_Compare(Font::GetName(a), longChainA) == 0);
+            const auto longNames = Font::GetNames(a);
             CHECK(longNames.Count == 7 && SStr_Compare(longNames.Data[6], S("FontAlpha")) == 0);
 
             const SArenaTemp scratch = SArena_BeginScratch();
