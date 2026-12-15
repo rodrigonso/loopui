@@ -110,7 +110,7 @@ namespace UI::Settings
         }
         Json::ObjectSet(arena, &root, S("accent"),
             Json::MakeString(arena, g_settings->CustomAccent ? customAccent : Theme::AccentName(g_settings->Accent)));
-        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, g_settings->FontFamily.Name()));
+        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, Font::GetName(g_settings->FontFamily)));
         Json::ObjectSet(arena, &root, S("fontSize"), Json::MakeNumber(g_settings->FontSize));
         Json::ObjectSet(arena, &root, S("motion"),
             Json::MakeString(arena, EnumName(c_motionNames, g_settings->Motion, MotionPreference::System)));

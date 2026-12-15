@@ -93,13 +93,13 @@ static const Font::Family body = Font::FamilyOf(S("Inter, 'Segoe UI', sans-serif
 UI::Text(S("title"), title, UI::TextOptions{}.FontFamily(body));
 ```
 
-Font APIs take handles, not raw strings. Replace `.FontFamily(S("Inter"))` with
-`.FontFamily(body)` using a handle created once as above. For a runtime choice, call
-`Font::FamilyOf(name)` when the selection changes, not on every frame.
-LoopUI stores each distinct request for the process lifetime and parses its comma-separated
-names once, trimming whitespace and matching quotes. A handle identifies the exact
-request, not the installed face, so registering a font later still takes effect.
-Persist `family.Name()`, not the handle. `Font::Family{}` inherits the default;
+Call `Font::FamilyOf(name)` when the selection changes, not every frame. LoopUI stores each
+distinct request for the process lifetime and parses it once. The handle identifies the request,
+not an installed face, so registering a font later still takes effect.
+
+Persist the original request from `Font::GetName(family)`. `Font::GetNames(family)` returns the
+fallback list with whitespace and matching quotes trimmed and generic tokens resolved to native names.
+`Font::Family{}` inherits the default;
 `UI::Settings::SetTypography({}, 0)` restores the theme's family and size.
 
 ## Component chrome & icons

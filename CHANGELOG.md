@@ -10,6 +10,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Create [font families](docs/styling.md#font-families) with `Font::FamilyOf(name)`.
+  Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

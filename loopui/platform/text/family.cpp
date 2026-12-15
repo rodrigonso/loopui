@@ -31,10 +31,10 @@ namespace Font
 
         void Parse(SArena* arena, Entry& entry)
         {
-            u32 count = 1;
+            u32 capacity = 1;
             for (const SChar* p = entry.Name; *p; ++p)
-                if (*p == ',') ++count;
-            entry.Names = SArena_PushArrayRaw<const SChar*>(arena, count);
+                if (*p == ',') ++capacity;
+            entry.Names = SArena_PushArrayRaw<const SChar*>(arena, capacity);
             const SChar* p = entry.Name;
             while (*p)
             {
@@ -100,40 +100,39 @@ namespace Font
         }
     }
 
-    Family::Family(const SChar* name)
+    Family FamilyOf(const SChar* name)
     {
-        if (!name || !*name) return;
+        if (!name || !*name) return {};
         for (u32 i = 0; i < std::size(c_generic); ++i)
-            if (!SStr_Compare(name, c_generic[i]))
-            {
-                Id = i + 1;
-                return;
-            }
+            if (!SStr_Compare(name, c_generic[i])) return Family((FontRole)i);
+
         Families& pool = Pool();
+        Family family;
         SLockAcquire(&pool.Lock);
-        Id = pool.Intern(name);
+        family.Id = pool.Intern(name);
         SLockRelease(&pool.Lock);
+        return family;
     }
 
-    const SChar* Family::Name() const
+    const SChar* GetName(Family family)
     {
-        if (!Id) return S("");
-        return Id < c_firstCustomId ? c_generic[Id - 1] : Pool().Get(Id).Name;
+        if (!family) return S("");
+        return family.Id < c_firstCustomId ? c_generic[family.Id - 1] : Pool().Get(family.Id).Name;
     }
 
-    FamilyNames Family::Names() const
+    FamilyNames GetNames(Family family)
     {
-        if (!Id) return {};
-        if (Id < c_firstCustomId)
+        if (!family) return {};
+        if (family.Id < c_firstCustomId)
         {
             static const auto names = [] {
                 std::array<const SChar*, std::size(c_generic)> result;
                 for (u32 i = 0; i < result.size(); ++i) result[i] = FamilyName((FontRole)i);
                 return result;
             }();
-            return { &names[Id - 1], 1 };
+            return { &names[family.Id - 1], 1 };
         }
-        const Entry& entry = Pool().Get(Id);
+        const Entry& entry = Pool().Get(family.Id);
         return { entry.Names, entry.Count };
     }
 }
