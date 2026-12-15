@@ -252,7 +252,12 @@ namespace Harness::Cli
             Reset();
             SChar dataDirectory[c_maxPath] = {};
             if (!TempPath(g_session.Name, S(""), dataDirectory)) FailTransport(S("launch_failed"));
-            else if (LoadSession()) StartApp(app, executable, dataDirectory, test.Launch);
+            else if (LoadSession())
+            {
+                LaunchOptions launch = test.Launch;
+                launch.Offline = true;
+                StartApp(app, executable, dataDirectory, launch);
+            }
             Record(test.Header.Arguments, g_session.Name);
             if (g_error) fail(&test.Header);
             for (u32 i = 0; ok && i < test.SetupCount + test.BodyCount; ++i)

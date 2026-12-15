@@ -12,7 +12,7 @@ namespace Automation
             OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
-            OUnit, OPhase, ODelta, OIntoView,
+            OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -26,6 +26,8 @@ namespace Automation
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false }, { S("--interactive"), false },
             { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true }, { S("--into-view"), false },
+            { S("--method"), true }, { S("--status"), true }, { S("--body"), true }, { S("--json"), true }, { S("--headers"), true },
+            { S("--times"), true }, { S("--from"), true },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
@@ -358,6 +360,115 @@ namespace Automation
                 else if (PositionalCount == 1 && Is(action, S("fail"))) answer.Outcome = Desktop::Status::Failed;
                 else if (PositionalCount != 1 || !Is(action, S("accept"))) return Invalid(S("Expected files PATH[,PATH...], button INDEX, cancel, fail or accept."));
                 return true;
+            }
+
+            bool Only(u64 allowed, const SChar* message)
+            {
+                for (u32 o = 0; o < OptionCount; ++o)
+                    if (Values[o] && !(allowed & Bit((Option)o))) return Invalid(message, c_options[o].Name);
+                return true;
+            }
+
+            bool HttpCommand()
+            {
+                constexpr u64 c_rule = c_frame | Bit(OMethod) | Bit(OTimes);
+                constexpr u64 c_response = c_rule | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders);
+                const SChar* action = Positionals[0];
+                constexpr const SChar* c_usage = S("http takes route, fail or hold and a URL pattern, release [ID], offline, live or requests.");
+                const bool rule = Is(action, S("route")) || Is(action, S("fail")) || Is(action, S("hold"));
+                if (rule)
+                {
+                    Out->Http = Is(action, S("route")) ? HttpAction::Route : Is(action, S("fail")) ? HttpAction::Fail : HttpAction::Hold;
+                    if (PositionalCount != 2) return Invalid(S("http route, fail and hold take a URL pattern, such as https://api.example.com/items*."));
+                    if (!Only(Out->Http == HttpAction::Route ? c_response : c_rule, S("Only http route takes a response.")))
+                        return false;
+                    Out->Pattern = Positionals[1];
+                    if (Has(OMethod))
+                    {
+                        constexpr Http::Method c_methods[] = { Http::Method::Get, Http::Method::Post, Http::Method::Put, Http::Method::Patch,
+                            Http::Method::Delete };
+                        constexpr const SChar* c_names[] = { S("GET"), S("POST"), S("PUT"), S("PATCH"), S("DELETE") };
+                        u32 m = 0;
+                        while (m < 5 && SStr_CompareIgnoreCaseAscii(Value(OMethod), c_names[m])) ++m;
+                        if (m == 5) return Invalid(S("--method takes GET, POST, PUT, PATCH or DELETE."), S("--method"));
+                        Out->HasMethod = true;
+                        Out->Method = c_methods[m];
+                    }
+                    i64 number = 0;
+                    if (!OptionInteger(OTimes, 1, 1000000, 0, &number, S("--times takes how many requests the rule answers, from 1."))) return false;
+                    Out->Times = (u32)number;
+                    if (!OptionInteger(OStatus, 100, 599, 200, &number, S("--status takes an HTTP status from 100 to 599."))) return false;
+                    Out->Status = (u32)number;
+                    if (Has(OBody) && Has(OJson)) return Invalid(S("Give the body as --body FILE or --json TEXT, not both."));
+                    Out->BodyPath = Value(OBody);
+                    Out->BodyJson = Value(OJson);
+                    bool parsed = true;
+                    if (Out->BodyJson) Json::Parse(Arena, Out->BodyJson, SStr_Length(Out->BodyJson), &parsed);
+                    if (!parsed) return Invalid(S("--json takes JSON, such as {\"items\":[]}."), S("--json"));
+                    if (Has(OHeaders))
+                    {
+                        Out->Headers = Json::Parse(Arena, Value(OHeaders), SStr_Length(Value(OHeaders)), &parsed);
+                        bool strings = parsed && Json::IsObject(&Out->Headers);
+                        for (u32 i = 0; strings && i < Out->Headers.ObjectValue.Count; ++i)
+                            strings = Json::IsString(&Out->Headers.ObjectValue.Members[i].Value);
+                        if (!strings) return Invalid(S("--headers takes a JSON object of names and values, such as {\"ETag\":\"v2\"}."), S("--headers"));
+                    }
+                    return true;
+                }
+                if (Is(action, S("release")))
+                {
+                    Out->Http = HttpAction::Release;
+                    i64 id = 0;
+                    if (PositionalCount == 2 && !ParseInteger(Positionals[1], 1, UINT32_MAX, &id))
+                        return Invalid(S("http release takes the id of a held request, or nothing for all of them."));
+                    Out->RequestId = (u32)id;
+                    return Only(c_frame | Bit(OWait), S("http release takes only --wait."));
+                }
+                if (PositionalCount != 1) return Invalid(c_usage);
+                if (Is(action, S("offline")) || Is(action, S("live")))
+                {
+                    Out->Http = Is(action, S("live")) ? HttpAction::Live : HttpAction::Offline;
+                    return Only(c_frame, S("http offline and live take no options."));
+                }
+                if (!Is(action, S("requests"))) return Invalid(c_usage);
+                Out->Http = HttpAction::Requests;
+                if (!Only(c_frame | Bit(OUrl) | Bit(OCount) | Bit(OReset), S("http requests takes --url, --count and --reset."))) return false;
+                Out->Pattern = Value(OUrl);
+                Out->Reset = Has(OReset);
+                i64 count = 0;
+                if (!OptionInteger(OCount, 0, 1000000, 0, &count, S("--count takes how many requests are expected."))) return false;
+                Out->HasExpectedCount = Has(OCount);
+                Out->ExpectedCount = (u32)count;
+                return true;
+            }
+
+            bool FilesCommand()
+            {
+                const SChar* action = Positionals[0];
+                if (Is(action, S("changes")) && PositionalCount == 1)
+                {
+                    Out->Reset = Has(OReset);
+                    return Only(c_frame | Bit(OReset), S("files changes takes only --reset."));
+                }
+                if (!Is(action, S("put")) || PositionalCount != 2 || !Has(OFrom))
+                    return Invalid(S("files takes changes [--reset], or put PATH --from FILE."));
+                if (!Only(c_frame | Bit(OFrom), S("files put takes only --from."))) return false;
+                Out->PutFile = true;
+                Out->Path = Positionals[1];
+                Out->From = Value(OFrom);
+                for (const SChar* part = Out->Path;;)
+                {
+                    const SChar* end = part;
+                    while (*end && *end != u'/' && *end != u'\\') ++end;
+                    const u32 length = (u32)(end - part);
+                    const bool dots = (length == 1 && part[0] == u'.') || (length == 2 && part[0] == u'.' && part[1] == u'.');
+                    bool colon = false;
+                    for (const SChar* c = part; c < end; ++c) colon = colon || *c == u':';
+                    if (!length || dots || colon)
+                        return Invalid(S("files put takes a path inside the data directory, such as folders/Documents/notes.txt."));
+                    if (!*end) return true;
+                    part = end + 1;
+                }
             }
 
             bool Clock()
@@ -758,6 +869,10 @@ namespace Automation
             { S("prefer"), Verb::Prefer, &Parser::Prefer, c_frame | Bit(OWait), 0, 2 },
             { S("desktop"), Verb::Desktop, &Parser::DesktopResponse, c_frame, 1, 2 },
             { S("clock"), Verb::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2 },
+            { S("http"), Verb::Http, &Parser::HttpCommand,
+                c_frame | Bit(OWait) | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
+                    | Bit(OCount) | Bit(OReset), 1, 2 },
+            { S("files"), Verb::Files, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -898,7 +1013,7 @@ namespace Automation
     bool TakesPath(const SChar* option)
     {
         return Is(option, S("--out")) || Is(option, S("--reference")) || Is(option, S("--files")) || Is(option, S("--virtual"))
-            || Is(option, S("--image"));
+            || Is(option, S("--image")) || Is(option, S("--body")) || Is(option, S("--from"));
     }
 
     const SChar* ResolvePaths(SArena* arena, const SChar* option, const SChar* value,

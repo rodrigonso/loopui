@@ -47,8 +47,10 @@ namespace Automation
             Host::Config App = {};
             SChar DataDirectory[FileSystem::MaxPathLength] = {};
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
+            SChar Folders[FileSystem::MaxPathLength] = {};
             HotModule Module = {};
             Host::OffscreenDesc Offscreen = {};
+            bool Offline = false;
             int ExitCode = 0;
 
             Host::Instance* Host = nullptr;
@@ -81,6 +83,16 @@ namespace Automation
         {
             auto* server = static_cast<Server*>(user);
             if (server->Live.IsOpen()) server->Live.Publish(server->Host, false);
+        }
+
+        Automation::Engine* CreateEngine(Server* server)
+        {
+            return Automation::Create({ .Host = server->Host,
+                .ImageDirectory = server->ImageDirectory,
+                .OnFrame = OnAutomationFrame,
+                .OnFrameUser = server,
+                .DataDirectory = server->DataDirectory,
+                .Offline = server->Offline });
         }
 
         void PublishLatestFrame(Server* server)
@@ -213,7 +225,7 @@ namespace Automation
                 server->App = server->MakeConfig();
             }
             Host::CreateApp(server->Host, &server->App, server->DataDirectory);
-            server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
+            server->Engine = CreateEngine(server);
             if (server->Live.IsOpen()) server->Live.Publish(server->Host, true);
 
             auto result = Json::MakeObject(arena, 2);
@@ -362,7 +374,7 @@ namespace Automation
             server->Module.ArenaWatermark = SArena_LastCreatedId();
             server->Host = Host::CreateOffscreen(desc);
 
-            server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
+            server->Engine = CreateEngine(server);
             PublishLatestFrame(server);
             SAtomicStore(&server->Closing, Closing(server));
 
@@ -398,17 +410,19 @@ namespace Automation
         }
 
         int RunHarness(MakeConfigFn makeConfig, const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix,
-            const Host::OffscreenDesc& offscreen)
+            const Host::OffscreenDesc& offscreen, bool offline)
         {
             SArena* arena = SArena_Create();
             Server* server = SArena_Push<Server>(arena);
             server->Offscreen = offscreen;
+            server->Offline = offline;
             server->LivePrefix = livePrefix;
             server->MakeConfig = makeConfig;
             if (SStr_Copy(server->DataDirectory, FileSystem::MaxPathLength, dataDirectory) >= FileSystem::MaxPathLength
                 || !FileSystem::MakeDirectory(server->DataDirectory)
                 || !FileSystem::JoinPath(server->DataDirectory, S("screenshots"), server->ImageDirectory, FileSystem::MaxPathLength)
-                || !FileSystem::JoinPath(server->DataDirectory, S("hot"), server->Module.Directory, FileSystem::MaxPathLength))
+                || !FileSystem::JoinPath(server->DataDirectory, S("hot"), server->Module.Directory, FileSystem::MaxPathLength)
+                || !FileSystem::JoinPath(server->DataDirectory, S("folders"), server->Folders, FileSystem::MaxPathLength))
             {
                 Report("The harness data directory is invalid.\n");
                 SArena_Release(arena);
@@ -437,7 +451,9 @@ namespace Automation
                 Perf::ExcludeArena(server->ReplyArena);
 
                 Host::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
+                FileSystem::Internal::SetSandbox(server->Folders);
                 result = Serve(server);
+                FileSystem::Internal::SetSandbox(nullptr);
                 Host::ShutdownProcess();
 
                 Ipc::StopListening();
@@ -480,6 +496,7 @@ namespace Automation
         const SChar* livePrefix = nullptr;
         Host::OffscreenDesc offscreen = {};
         bool light = false;
+        bool offline = false;
         u32 seen = 0;
         const auto first = [&seen](u32 option)
         {
@@ -500,12 +517,13 @@ namespace Automation
             else if (Is(argument, S("--theme")) && first(2) && hasValue) valid = ParseTheme(arguments[++i], &light);
             else if (Is(argument, S("--clock")) && first(3) && hasValue) valid = ParseClock(arguments[++i], &offscreen.Clock);
             else if (Is(argument, S("--reduced-motion")) && first(4)) offscreen.ReducedMotion = true;
+            else if (Is(argument, S("--offline")) && first(5)) offline = true;
             else valid = false;
         }
         offscreen.SystemDark = !light;
-        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, offscreen);
+        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, offscreen, offline);
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
-               "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion]\n");
+               "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--offline]\n");
         return 2;
     }
 }

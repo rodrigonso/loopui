@@ -576,7 +576,7 @@ namespace Harness::Cli
         if (SessionScopeDirectory(scopeDirectory, false)) CleanupLiveFiles(scopeDirectory, g_session.Name, false);
         if (FileSystem::JoinPath(directory, S("hot"), hotDirectory, c_maxPath)) Platform::RemoveTree(hotDirectory);
         SStr_Format(endpoint, S("loopui-%016llx"), (unsigned long long)Random());
-        const SChar* arguments[16] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
+        const SChar* arguments[20] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
         u32 count = 5;
         if (SessionFile(g_session.Name, S(""), livePrefix))
         {
@@ -606,6 +606,7 @@ namespace Harness::Cli
             arguments[count++] = launch.Clock;
         }
         if (launch.ReducedMotion) arguments[count++] = S("--reduced-motion");
+        if (launch.Offline) arguments[count++] = S("--offline");
         Platform::Process process;
         if (!Platform::Launch(arguments, count, output, &process))
         {

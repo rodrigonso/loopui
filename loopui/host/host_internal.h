@@ -7,6 +7,7 @@
 #include "loopui/host/host.h"
 #include "loopui/host/settings.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/ui/frame.h"
 
@@ -123,6 +124,7 @@ namespace Host
     void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory);
 
     void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
+    void SetHttpInterceptor(Instance* instance, const Http::Internal::Interceptor& interceptor);
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 

@@ -3,6 +3,7 @@
 #include "loopui/platform/desktop/desktop.h"
 #include "loopui/core/time.h"
 #include "loopui/core/types/schar.h"
+#include "loopui/platform/http/http.h"
 #include "loopui/platform/input/input.h"
 
 namespace Automation
@@ -31,6 +32,19 @@ namespace Automation
         Prefer,
         Clock,
         Desktop,
+        Http,
+        Files,
+    };
+
+    enum class HttpAction : u8
+    {
+        Route,
+        Fail,
+        Hold,
+        Release,
+        Offline,
+        Live,
+        Requests,
     };
 
     // A system setting `prefer` changes in the running app, as a person would in the OS's settings.
@@ -123,6 +137,21 @@ namespace Automation
         const SChar* ImagePath = nullptr;
         bool Hold = false;
         bool Leave = false;
+        HttpAction Http = HttpAction::Requests;
+        const SChar* Pattern = nullptr;
+        bool HasMethod = false;
+        Http::Method Method = Http::Method::Get;
+        u32 Status = 200;
+        const SChar* BodyPath = nullptr;
+        const SChar* BodyJson = nullptr;
+        Json::Value Headers = {};
+        u32 Times = 0;
+        u32 RequestId = 0;
+        bool HasExpectedCount = false;
+        u32 ExpectedCount = 0;
+        bool PutFile = false;
+        const SChar* Path = nullptr;
+        const SChar* From = nullptr;
     };
 
     bool Parse(SArena* arena, const SChar* const* words, u32 count, Command* command, Json::Value* error);

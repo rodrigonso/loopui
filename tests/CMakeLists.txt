@@ -24,6 +24,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     options_tests.cpp
     "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp"
     ui/accordion_tests.cpp
+    ui/automation_io_tests.cpp
     ui/automation_tests.cpp
     ui/buttons_tests.cpp
     ui/collections_tests.cpp

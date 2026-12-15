@@ -43,6 +43,9 @@ callback to decode and parse the largest body many times over.
 platforms. On Windows, the user's Windows credentials are offered automatically only to intranet
 hosts, as WinHTTP does by default, never to an arbitrary server that asks for them.
 
+**Automation.** Under the [harness](harness.md#http-and-files), requests can be answered,
+failed or held by the session instead of a server; `loopui test` sends none to the network.
+
 **Logging.** A request that gets no usable answer is logged as a warning, and an error status as
 info, by its URL up to the query string, which often carries keys. The body is never logged.
 
@@ -231,6 +234,9 @@ process:
   half-written file.
 - `MakeDirectory` creates one directory (parents must exist); `ResolveAppDataDirectory` creates
   `%APPDATA%\<appName>` (Windows) or `~/Library/Application Support/<appName>` (macOS).
+
+Under the [harness](harness.md#http-and-files), `GetDirectory` returns folders under the session's
+data directory instead of the user's, and the session can list what the app changed.
 
 The app's own data directory is passed to `App::Initialize` as `appDataDirectory` (`Host::Config::AppDataDirectory`
 when set, or the resolved directory otherwise). Keep app files there; `config.json` and the logs

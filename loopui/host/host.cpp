@@ -243,6 +243,7 @@ namespace Host
         Services HostServices = {};
         Desktop::Internal::Context DesktopState = {};
         Clipboard::Internal::Context ClipboardState = {};
+        Http::Internal::Interceptor HttpInterceptor = {};
         EventQueue::Queue* Events = nullptr;
         SChar AppDataDirectory[FileSystem::MaxPathLength] = {};
         bool HasAppDataDirectory = false;
@@ -388,6 +389,7 @@ namespace Host
     {
         g_current = context;
         Desktop::Internal::Bind(context ? &context->DesktopState : nullptr);
+        Http::Internal::Bind(context ? &context->HttpInterceptor : nullptr);
         Clipboard::Internal::Bind(context && !context->Headless ? &context->ClipboardState : nullptr);
         EventQueue::Bind(context ? context->Events : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
@@ -808,6 +810,11 @@ namespace Host
     {
         instance->Context->DesktopState.Respond = respond;
         instance->Context->DesktopState.User = user;
+    }
+
+    void SetHttpInterceptor(Instance* instance, const Http::Internal::Interceptor& interceptor)
+    {
+        if (instance->Context) instance->Context->HttpInterceptor = interceptor;
     }
 
     EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }

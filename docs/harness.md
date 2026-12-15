@@ -76,6 +76,8 @@ loopui [--session NAME] <command> [arguments]
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `desktop files PATH[,PATH...]`, `desktop button INDEX`, `desktop cancel`, `desktop fail`, `desktop accept` | Script the next desktop request. Button indices are zero-based; `accept` is for opening or revealing external targets. A later command replaces an unused response. Without a script the result is `Unsupported`. No native windows or external apps open. |
 | `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
+| `http route PATTERN [--method M] [--status N] [--json TEXT \| --body FILE] [--headers JSON] [--times N]`, `http fail PATTERN`, `http hold PATTERN`, `http release [ID]`, `http offline \| live`, `http requests [--url PATTERN] [--count N] [--reset]` | Answer, fail or hold the app's HTTP requests, and list them. See [HTTP and files](#http-and-files). |
+| `files changes [--reset]`, `files put PATH --from FILE` | List the files the app wrote, renamed or deleted, or put a file in the data directory. See [HTTP and files](#http-and-files). |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
 | `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags including `disabled`/`selected`/`clipped`/`scrollable`/`draggable`/`droppable`/`focused`, and scalar values) of visible interactive elements unless `--fields` is specified. Unknown top-level keys in `--fields` attach `hint.unknownFields` and `hint.availableFields`. |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
@@ -163,7 +165,8 @@ one build tree still need a `--session` each.
 **Data directory.** Commands perform real application actions and can save or delete data, so
 the app never uses your normal app-data directory. `start` creates a fresh temporary directory
 unless `--data-dir` is given. The app's log, its captured stdout/stderr (`output.txt`) and
-images (`screenshots/screenshot-N.png`, `screenshots/diff-N.png`) are written there. Because
+images (`screenshots/screenshot-N.png`, `screenshots/diff-N.png`) are written there, and the
+user's folders the app asks for ([HTTP and files](#http-and-files)) are under `folders`. Because
 stdout and stderr are redirected to `output.txt`, Windows apps spawning ConPTY child processes
 must set `STARTF_USESTDHANDLES` with null standard handles so children bind to the pseudoconsole
 rather than inheriting the log file.
@@ -277,7 +280,8 @@ ones `run` takes, except `start` and `stop`, since the runner starts and stops e
 
 `test` reads every file first, and checks every line as `run` would parse it, so a mistake fails
 with `invalid_test`, naming the `file` and `line`, before any app starts. It then builds the app,
-unless `--no-build`, and runs each test in its own app, with a new temporary data directory: the
+unless `--no-build`, and runs each test in its own app, with a new temporary data directory and
+[HTTP offline](#http-and-files): the
 setup lines, then the test's lines, stopping at the first failure. Then it stops the app, which
 must quit cleanly: a test whose app crashed, or had to be ended, fails with `unclean_exit` and
 the tails of its log and output.
@@ -586,6 +590,51 @@ A frame with no name appears as `module+0xoffset`: the module has no debugging i
 it. Names need the `.pdb` beside the executable on Windows, which every build writes, and the
 `.dSYM` or the build's object files on macOS.
 
+## HTTP and files
+
+The harness answers the app's HTTP requests and gives it folders of its own, as it gives it a
+clock, so a test does not depend on a server or touch the user's files.
+
+**HTTP.** Every request the app starts with `Http::Start` is matched against the rules the session
+has set, newest first:
+
+```text
+http route https://api.example.com/items* --json '{"items":[]}' --headers '{"ETag":"v2"}'
+http route https://api.example.com/avatar.png --body avatar.png --status 200 --times 1
+http fail https://api.example.com/save --method POST
+http hold https://api.example.com/*
+http release
+```
+
+A `PATTERN` is the whole URL, with `*` for any run of characters. `--method` narrows a rule to
+`GET`, `POST`, `PUT`, `PATCH` or `DELETE`, and `--times N` retires it after N requests. `route`
+answers with `--status` (200 by default), a body from `--json` (which also sets
+`Content-Type: application/json`) or the file `--body`, and the `--headers` given as a JSON object;
+`fail` fails the request with a transport error. `hold` keeps it in flight, as a slow server would,
+so the app's loading state can be checked: a held request does not keep `wait` from settling.
+`http release [ID] [--wait]` lets one held request, or all, go on to the other rules.
+
+A request no rule takes goes to the network, unless the session is offline, when it fails with a
+transport error. `loopui test` runs every test offline; `start` runs live; `http offline` and
+`http live` switch. `http requests` lists every request, in order, with its `id`, `method`, `url`,
+how it was `served` (`route`, `fail`, `hold`, `live` or `offline`), whether it is `held`, and once
+answered its `status` or `error`. `--url PATTERN` filters the list, `--count N` fails with
+`assertion_failed` unless N requests match, and `--reset` empties it. Bodies are never listed.
+
+A scripted response runs the app's parse and response callbacks as a real one does, the response
+callback in a later frame; the parse callback runs on the harness's thread, so responses arrive in
+the order they are given. `Http::GetResponseHeader` reads the scripted headers.
+
+**Files.** `FileSystem::GetDirectory` gives a harnessed app folders under the data directory's
+`folders` (`folders/Documents`, `folders/Downloads`, `folders/Home`, `folders/Temporary` and so on),
+made as they are first asked for, so the app never sees or changes the user's own. `files put
+folders/Documents/report.txt --from report.txt` puts a file there, or anywhere in the data
+directory, before the app looks for it. `files changes` lists every file the app wrote, renamed or
+deleted, and every directory it made, through `FileSystem`, since it started or the last
+`--reset`: its `change` (`write`, `rename`, `delete` or `directory`), its `path`, relative to the
+data directory when inside it, and a rename's `to`. Dialogs that pick files are scripted with
+[`desktop files`](#commands).
+
 ## Drops from other apps
 
 `drop` plays the part of another app dragging something in: a file manager's files, a browser's
@@ -717,8 +766,8 @@ there would reach; otherwise it is null.
 The harness controls input and time; it only reads what the app rendered. Frame time drives
 animations, delayed and periodic tasks, and the local clock (`Time::GetLocalDateTime`, which
 `UI::Calendar::Today` reads): it starts at the system's time, or at `--clock`, and `clock set` moves it.
-Task work, HTTP and the file system still run for real: this is controlled frame execution,
-**not deterministic replay of external I/O**. It needs native fonts and the native GPU renderer (a software device will do),
+Task work runs for real; HTTP and the user's folders are the harness's to script
+([HTTP and files](#http-and-files)). It needs native fonts and the native GPU renderer (a software device will do),
 but no desktop window. It counts the app's work (see [Perf](#perf)), but is not a profiler: it
 reports frame times without sampling where they go.
 

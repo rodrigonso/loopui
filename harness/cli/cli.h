@@ -96,6 +96,7 @@ namespace Harness::Cli
         // The local time the app starts at, as --clock takes it, or null for the system's.
         const SChar* Clock = nullptr;
         bool ReducedMotion = false;
+        bool Offline = false;
     };
     bool ParseLaunchOptions(LaunchOptions* options);
 

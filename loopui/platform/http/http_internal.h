@@ -46,6 +46,14 @@ namespace Http::Internal
         u32 RequestBodyLength;
         u32 Index;
 
+        u32 Intercepted;
+        Method RequestMethod;
+        Header* RequestHeaders;
+        u32 RequestHeaderCount;
+        u32 PreallocateResponseBytes;
+        Header* ResponseHeaders;
+        u32 ResponseHeaderCount;
+
         u32 CompletionClaimed;
         u32 EventPosted; // 0 = not posted, 1 = queued on EventQueue, 2 = completed or abandoned
         u32 Abandoned;
@@ -63,6 +71,7 @@ namespace Http::Internal
 
     SChar* CopyString(SArena* arena, const SChar* source, u32 length);
     SChar* CopySChar(SArena* arena, const SChar* source);
+    Header* CopyHeaders(SArena* arena, const Header* headers, u32 count);
 
     void SetHttpStatusLocked(Slot* slot, u32 statusCode);
     bool ClaimCompletionLocked(Slot* slot, bool setError = false, Error error = Error::None, const SChar* domain = nullptr,
@@ -70,6 +79,31 @@ namespace Http::Internal
     void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
     void ReleaseSlot(Slot* slot);
     void ReleaseQueue(EventQueue::Queue* queue);
+
+    struct Scripted
+    {
+        u32 StatusCode = 0;
+        Http::Error Error = Http::Error::None;
+        const Header* Headers = nullptr;
+        u32 HeaderCount = 0;
+        const void* Body = nullptr;
+        u64 BodyLengthBytes = 0;
+    };
+
+    enum class Route : u8 { Live, Respond, Hold };
+
+    // Lets the automation engine answer a context's requests. Both run on the context's frame thread.
+    struct Interceptor
+    {
+        void* User = nullptr;
+        Route (*Intercept)(void* user, RequestId id, const Request& request, Scripted* response) = nullptr;
+        void (*Completed)(void* user, const Response& response) = nullptr;
+    };
+
+    void Bind(const Interceptor* interceptor);
+    // A held request: answered with a response, or sent to the network.
+    bool Deliver(RequestId id, const Scripted& response);
+    bool Resume(RequestId id);
 }
 
 namespace Http::Backend

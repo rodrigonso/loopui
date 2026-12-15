@@ -18,6 +18,10 @@ namespace Automation
         const SChar* ImageDirectory = nullptr;
         void (*OnFrame)(void* user) = nullptr;
         void* OnFrameUser = nullptr;
+        // Where `files` puts files and what its paths are relative to.
+        const SChar* DataDirectory = nullptr;
+        // Requests no `http route` answers fail instead of going to the network.
+        bool Offline = false;
     };
 
     Engine* Create(const EngineDesc& desc);

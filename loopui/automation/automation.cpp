@@ -6,6 +6,7 @@
 #include "loopui/core/time.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop_internal.h"
@@ -28,6 +29,45 @@ namespace Automation
     namespace
     {
         constexpr u32 c_maxPath = FileSystem::MaxPathLength;
+        constexpr u32 c_maxHttpRules = 64;
+        constexpr u32 c_maxHttpRequests = 1024;
+        constexpr u32 c_maxFileChanges = 1024;
+
+        struct HttpRule
+        {
+            enum Type : u8 { Respond, Fail, Hold };
+            Type Kind = Respond;
+            const SChar* Pattern = nullptr;
+            bool HasMethod = false;
+            Http::Method Method = Http::Method::Get;
+            u32 Times = 0;
+            u32 Used = 0;
+            bool Spent = false;
+            u32 Status = 200;
+            const void* Body = nullptr;
+            u64 BodyLength = 0;
+            Http::Header* Headers = nullptr;
+            u32 HeaderCount = 0;
+        };
+
+        struct HttpRequest
+        {
+            u32 Id = 0;
+            Http::Method Method = Http::Method::Get;
+            const SChar* Url = nullptr;
+            const SChar* Served = nullptr;
+            u32 Status = 0;
+            Http::Error Error = Http::Error::None;
+            bool Held = false;
+            bool Done = false;
+        };
+
+        struct FileChange
+        {
+            FileSystem::Internal::Change Kind;
+            const SChar* Path;
+            const SChar* To;
+        };
     }
 
     struct Engine
@@ -55,6 +95,23 @@ namespace Automation
 
         bool Dragging = false;
         Input::DropPayload* HeldDrop = nullptr;
+
+        SArena* HttpArena = nullptr;
+        HttpRule Rules[c_maxHttpRules] = {};
+        u32 RuleCount = 0;
+        bool Offline = false;
+        SArena* RequestArena = nullptr;
+        HttpRequest Requests[c_maxHttpRequests] = {};
+        u32 RequestCount = 0;
+        u32 RequestsDropped = 0;
+        u32 HeldCount = 0;
+
+        SChar DataDirectory[c_maxPath] = {};
+        SLock FilesLock = {};
+        SArena* FilesArena = nullptr;
+        FileChange Changes[c_maxFileChanges] = {};
+        u32 ChangeCount = 0;
+        u32 ChangesDropped = 0;
 
         u32 Frame = 0;
         UI::FrameSnapshot Snapshot = {};
@@ -122,6 +179,7 @@ namespace Automation
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
             report.Requests = Http::InFlight(events);
+            report.Requests -= report.Requests > g->HeldCount ? g->HeldCount : report.Requests;
             report.Timers = Tasks::Internal::Waiting(events, &report.NextTimerUs);
             return report;
         }
@@ -2580,9 +2638,339 @@ namespace Automation
             g->Result = report;
         }
 
+        bool Glob(const SChar* pattern, const SChar* text)
+        {
+            const SChar* star = nullptr;
+            const SChar* resume = nullptr;
+            while (*text)
+            {
+                if (*pattern == u'*')
+                {
+                    star = pattern++;
+                    resume = text;
+                }
+                else if (*pattern == *text)
+                {
+                    ++pattern;
+                    ++text;
+                }
+                else if (star)
+                {
+                    pattern = star + 1;
+                    text = ++resume;
+                }
+                else return false;
+            }
+            while (*pattern == u'*') ++pattern;
+            return !*pattern;
+        }
+
+        HttpRule* FindRule(Engine* engine, Http::Method method, const SChar* url, bool hold)
+        {
+            for (u32 i = engine->RuleCount; i-- > 0;)
+            {
+                HttpRule& rule = engine->Rules[i];
+                if ((rule.Kind == HttpRule::Hold) != hold || rule.Spent || (rule.HasMethod && rule.Method != method) || !Glob(rule.Pattern, url))
+                    continue;
+                if (rule.Times && ++rule.Used == rule.Times) rule.Spent = true;
+                return &rule;
+            }
+            return nullptr;
+        }
+
+        Http::Internal::Route AnswerRequest(Engine* engine, HttpRequest* request, Http::Internal::Scripted* response)
+        {
+            const HttpRule* rule = FindRule(engine, request->Method, request->Url, false);
+            if (!rule && !engine->Offline)
+            {
+                request->Served = S("live");
+                return Http::Internal::Route::Live;
+            }
+            *response = {};
+            if (!rule || rule->Kind == HttpRule::Fail)
+            {
+                response->Error = Http::Error::Transport;
+                request->Served = rule ? S("fail") : S("offline");
+                return Http::Internal::Route::Respond;
+            }
+            response->StatusCode = rule->Status;
+            response->Headers = rule->Headers;
+            response->HeaderCount = rule->HeaderCount;
+            response->Body = rule->Body;
+            response->BodyLengthBytes = rule->BodyLength;
+            request->Served = S("route");
+            return Http::Internal::Route::Respond;
+        }
+
+        Http::Internal::Route InterceptHttp(void* user, Http::RequestId id, const Http::Request& request, Http::Internal::Scripted* response)
+        {
+            auto* engine = (Engine*)user;
+            HttpRequest local = {};
+            HttpRequest* entry = engine->RequestCount < c_maxHttpRequests ? &engine->Requests[engine->RequestCount++] : &local;
+            if (entry == &local) ++engine->RequestsDropped;
+            const u32 length = SStr_Length(request.Url);
+            *entry = { id.Value, request.Method, SArena_PushCopy(engine->RequestArena, request.Url, (size_t)length + 1) };
+            if (entry != &local && FindRule(engine, request.Method, request.Url, true))
+            {
+                entry->Served = S("hold");
+                entry->Held = true;
+                ++engine->HeldCount;
+                return Http::Internal::Route::Hold;
+            }
+            return AnswerRequest(engine, entry, response);
+        }
+
+        void CompletedHttp(void* user, const Http::Response& response)
+        {
+            auto* engine = (Engine*)user;
+            for (u32 i = engine->RequestCount; i-- > 0;)
+            {
+                HttpRequest& entry = engine->Requests[i];
+                if (entry.Id != response.Id.Value) continue;
+                if (entry.Held) --engine->HeldCount;
+                entry.Held = false;
+                entry.Done = true;
+                entry.Status = response.StatusCode;
+                entry.Error = response.Error;
+                return;
+            }
+        }
+
+        const SChar* HttpErrorName(Http::Error error)
+        {
+            switch (error)
+            {
+            case Http::Error::None: return nullptr;
+            case Http::Error::Transport: return S("transport");
+            case Http::Error::InvalidResponse: return S("invalidResponse");
+            case Http::Error::HttpStatus: return S("httpStatus");
+            case Http::Error::Cancelled: return S("cancelled");
+            }
+            return nullptr;
+        }
+
+        bool AddRule(const Command& c)
+        {
+            if (g->RuleCount == c_maxHttpRules)
+            {
+                Detail(S("limit"), Json::MakeNumber(c_maxHttpRules));
+                return Fail(S("too_many_rules"));
+            }
+            SArena* arena = g->HttpArena;
+            HttpRule rule = {};
+            rule.Kind = c.Http == HttpAction::Route ? HttpRule::Respond : c.Http == HttpAction::Fail ? HttpRule::Fail : HttpRule::Hold;
+            rule.Pattern = SArena_PushCopy(arena, c.Pattern, (size_t)SStr_Length(c.Pattern) + 1);
+            rule.HasMethod = c.HasMethod;
+            rule.Method = c.Method;
+            rule.Times = c.Times;
+            rule.Status = c.Status;
+            if (c.BodyPath)
+            {
+                u8* data = nullptr;
+                u64 size = 0;
+                if (!FileSystem::ReadEntireFile(c.BodyPath, arena, &data, &size, 32ull << 20))
+                {
+                    Detail(S("path"), Text(c.BodyPath));
+                    return Fail(S("io_failed"));
+                }
+                rule.Body = data;
+                rule.BodyLength = size;
+            }
+            else if (c.BodyJson)
+            {
+                const u32 units = SStr_Length(c.BodyJson);
+                const u32 bytes = SStr_ToUtf8(c.BodyJson, units, nullptr, 0);
+                char* body = SArena_PushArrayRaw<char>(arena, (size_t)bytes + 1);
+                SStr_ToUtf8(c.BodyJson, units, body, bytes);
+                rule.Body = body;
+                rule.BodyLength = bytes;
+            }
+            const u32 given = Json::IsObject(&c.Headers) ? c.Headers.ObjectValue.Count : 0;
+            bool typed = false;
+            for (u32 i = 0; i < given; ++i) typed = typed || !SStr_CompareIgnoreCaseAscii(c.Headers.ObjectValue.Members[i].Key, S("Content-Type"));
+            const bool json = c.BodyJson && !typed;
+            rule.HeaderCount = given + (json ? 1 : 0);
+            rule.Headers = rule.HeaderCount ? SArena_PushArray<Http::Header>(arena, rule.HeaderCount) : nullptr;
+            for (u32 i = 0; i < given; ++i)
+            {
+                const auto& member = c.Headers.ObjectValue.Members[i];
+                const SChar* value = Json::AsString(&member.Value);
+                rule.Headers[i] = { SArena_PushCopy(arena, member.Key, (size_t)SStr_Length(member.Key) + 1),
+                    SArena_PushCopy(arena, value, (size_t)SStr_Length(value) + 1) };
+            }
+            if (json) rule.Headers[given] = { S("Content-Type"), S("application/json") };
+            g->Rules[g->RuleCount++] = rule;
+            return true;
+        }
+
+        void ReleaseRequests(const Command& c)
+        {
+            u32 released = 0;
+            for (u32 i = 0; i < g->RequestCount; ++i)
+            {
+                HttpRequest& entry = g->Requests[i];
+                if (!entry.Held || (c.RequestId && entry.Id != c.RequestId)) continue;
+                entry.Held = false;
+                --g->HeldCount;
+                ++released;
+                Http::Internal::Scripted response;
+                if (AnswerRequest(g, &entry, &response) == Http::Internal::Route::Respond) Http::Internal::Deliver(Http::RequestId(entry.Id), response);
+                else Http::Internal::Resume(Http::RequestId(entry.Id));
+            }
+            if (c.RequestId && !released)
+            {
+                Detail(S("id"), Json::MakeNumber(c.RequestId));
+                Fail(S("unknown_request"));
+                return;
+            }
+            if (!Settle(c)) return;
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("released"), Json::MakeNumber(released));
+        }
+
+        void ListRequests(const Command& c)
+        {
+            auto list = Json::MakeArray(g->Arena, g->RequestCount);
+            for (u32 i = 0; i < g->RequestCount; ++i)
+            {
+                const HttpRequest& entry = g->Requests[i];
+                if (c.Pattern && !Glob(c.Pattern, entry.Url)) continue;
+                auto item = Object();
+                Set(&item, S("id"), Json::MakeNumber(entry.Id));
+                Set(&item, S("method"), Text(Http::Internal::MethodName(entry.Method)));
+                Set(&item, S("url"), Text(entry.Url));
+                Set(&item, S("served"), Text(entry.Served));
+                if (entry.Held) Set(&item, S("held"), Json::MakeBool(true));
+                if (entry.Done && entry.Status) Set(&item, S("status"), Json::MakeNumber(entry.Status));
+                if (entry.Done && HttpErrorName(entry.Error)) Set(&item, S("error"), Text(HttpErrorName(entry.Error)));
+                Json::ArrayPush(g->Arena, &list, item);
+            }
+            if (g->RequestsDropped) Detail(S("dropped"), Json::MakeNumber(g->RequestsDropped));
+            if (c.HasExpectedCount && list.ArrayValue.Count != c.ExpectedCount)
+            {
+                Detail(S("expected"), Json::MakeNumber(c.ExpectedCount));
+                Detail(S("actual"), Json::MakeNumber(list.ArrayValue.Count));
+                Detail(S("requests"), list);
+                Fail(S("assertion_failed"));
+                return;
+            }
+            g->Result = list;
+            if (!c.Reset) return;
+            u32 kept = 0;
+            for (u32 i = 0; i < g->RequestCount; ++i)
+                if (g->Requests[i].Held) g->Requests[kept++] = g->Requests[i];
+            g->RequestCount = kept;
+            g->RequestsDropped = 0;
+        }
+
+        void HttpCommand(const Command& c)
+        {
+            switch (c.Http)
+            {
+            case HttpAction::Route:
+            case HttpAction::Fail:
+            case HttpAction::Hold: AddRule(c); break;
+            case HttpAction::Release: ReleaseRequests(c); break;
+            case HttpAction::Offline:
+            case HttpAction::Live:
+                g->Offline = c.Http == HttpAction::Offline;
+                g->Result = Object();
+                Set(&g->Result, S("offline"), Json::MakeBool(g->Offline));
+                break;
+            case HttpAction::Requests: ListRequests(c); break;
+            }
+        }
+
+        const SChar* ChangeName(FileSystem::Internal::Change change)
+        {
+            switch (change)
+            {
+            case FileSystem::Internal::Change::Directory: return S("directory");
+            case FileSystem::Internal::Change::Write: return S("write");
+            case FileSystem::Internal::Change::Delete: return S("delete");
+            case FileSystem::Internal::Change::Rename: return S("rename");
+            }
+            return nullptr;
+        }
+
+        const SChar* ShownPath(Engine* engine, const SChar* path)
+        {
+            const SChar* rest = path;
+            const bool inside = engine->DataDirectory[0] && Under(path, engine->DataDirectory, &rest);
+            const u32 length = SStr_Length(rest);
+            SChar* copy = SArena_PushCopy(engine->FilesArena, rest, (size_t)length + 1);
+            for (u32 i = 0; inside && i < length; ++i)
+                if (copy[i] == u'\\') copy[i] = u'/';
+            return copy;
+        }
+
+        void ObserveFile(void* user, FileSystem::Internal::Change change, const SChar* path, const SChar* to)
+        {
+            auto* engine = (Engine*)user;
+            SLockAcquire(&engine->FilesLock);
+            if (engine->ChangeCount < c_maxFileChanges)
+                engine->Changes[engine->ChangeCount++] = { change, ShownPath(engine, path), to ? ShownPath(engine, to) : nullptr };
+            else ++engine->ChangesDropped;
+            SLockRelease(&engine->FilesLock);
+        }
+
+        void ListChanges(const Command& c)
+        {
+            SLockAcquire(&g->FilesLock);
+            auto list = Json::MakeArray(g->Arena, g->ChangeCount);
+            for (u32 i = 0; i < g->ChangeCount; ++i)
+            {
+                const FileChange& change = g->Changes[i];
+                auto item = Object();
+                Set(&item, S("change"), Text(ChangeName(change.Kind)));
+                Set(&item, S("path"), Text(change.Path));
+                if (change.To) Set(&item, S("to"), Text(change.To));
+                Json::ArrayPush(g->Arena, &list, item);
+            }
+            if (g->ChangesDropped) Detail(S("dropped"), Json::MakeNumber(g->ChangesDropped));
+            if (c.Reset)
+            {
+                g->ChangeCount = 0;
+                g->ChangesDropped = 0;
+                SArena_Reset(g->FilesArena);
+            }
+            SLockRelease(&g->FilesLock);
+            g->Result = list;
+        }
+
+        void PutFile(const Command& c)
+        {
+            SChar path[c_maxPath];
+            if (!g->DataDirectory[0]) return (void)Fail(S("no_data_directory"));
+            if (!FileSystem::JoinPath(g->DataDirectory, c.Path, path, c_maxPath)) return (void)Invalid(S("The path is too long."));
+            for (u32 i = SStr_Length(g->DataDirectory) + 1; path[i]; ++i)
+            {
+                if (path[i] != u'/' && path[i] != u'\\') continue;
+                const SChar separator = path[i];
+                path[i] = 0;
+                FileSystem::Internal::NativeMakeDirectory(path);
+                path[i] = separator;
+            }
+            if (!FileSystem::Internal::CopyFileTo(c.From, path))
+            {
+                Detail(S("from"), Text(c.From));
+                Detail(S("path"), Text(c.Path));
+                return (void)Fail(S("io_failed"));
+            }
+            g->Result = Object();
+            Set(&g->Result, S("path"), Text(c.Path));
+        }
+
+        void FilesCommand(const Command& c)
+        {
+            if (c.PutFile) PutFile(c);
+            else ListChanges(c);
+        }
+
         void ExcludeArenas(Engine* engine, bool exclude)
         {
-            for (const SArena* arena : { engine->Permanent, engine->Arena, engine->LineArena, engine->SnapshotArena, engine->PixelArena, engine->DesktopArena })
+            for (const SArena* arena : { engine->Permanent, engine->Arena, engine->LineArena, engine->SnapshotArena, engine->PixelArena, engine->DesktopArena,
+                     engine->HttpArena, engine->RequestArena, engine->FilesArena })
             {
                 if (exclude) Perf::ExcludeArena(arena);
                 else Perf::IncludeArena(arena);
@@ -2623,6 +3011,8 @@ namespace Automation
             case Verb::Prefer: PreferCommand(c); break;
             case Verb::Clock: ClockCommand(c); break;
             case Verb::Desktop: DesktopCommand(c); break;
+            case Verb::Http: HttpCommand(c); break;
+            case Verb::Files: FilesCommand(c); break;
             }
         }
 
@@ -2679,7 +3069,14 @@ namespace Automation
         engine->SnapshotArena = SArena_Create();
         engine->PixelArena = SArena_Create();
         engine->DesktopArena = SArena_Create({ .Name = "desktop script" });
+        engine->HttpArena = SArena_Create({ .Name = "http script" });
+        engine->RequestArena = SArena_Create({ .Name = "http requests" });
+        engine->FilesArena = SArena_Create({ .Name = "file changes" });
+        engine->Offline = desc.Offline;
+        if (desc.DataDirectory) SStr_Copy(engine->DataDirectory, c_maxPath, desc.DataDirectory);
         Host::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
+        Host::SetHttpInterceptor(engine->Host, { engine, InterceptHttp, CompletedHttp });
+        FileSystem::Internal::SetObserver(ObserveFile, engine);
         engine->EmptyRoot = Json::MakeObject(engine->Permanent, 1);
         Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
@@ -2702,7 +3099,12 @@ namespace Automation
         SArena_Release(engine->LineArena);
         SArena_Release(engine->SnapshotArena);
         Host::SetDesktopResponder(engine->Host, nullptr, nullptr);
+        Host::SetHttpInterceptor(engine->Host, {});
+        FileSystem::Internal::SetObserver(nullptr, engine);
         SArena_Release(engine->DesktopArena);
+        SArena_Release(engine->HttpArena);
+        SArena_Release(engine->RequestArena);
+        SArena_Release(engine->FilesArena);
         SArena_Release(engine->PixelArena);
         SArena* permanent = engine->Permanent;
         SArena_Release(permanent);

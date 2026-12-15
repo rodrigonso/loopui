@@ -2,6 +2,97 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
 
+namespace
+{
+    SChar g_sandbox[FileSystem::MaxPathLength] = {};
+    SLock g_observerLock = {};
+    FileSystem::Internal::Observer g_observe = nullptr;
+    void* g_observeUser = nullptr;
+
+    bool Notify(bool done, FileSystem::Internal::Change change, const SChar* path, const SChar* to = nullptr)
+    {
+        if (!done) return false;
+        SLockAcquire(&g_observerLock);
+        if (g_observe) g_observe(g_observeUser, change, path, to);
+        SLockRelease(&g_observerLock);
+        return true;
+    }
+
+    const SChar* SandboxName(FileSystem::Directory directory)
+    {
+        using FileSystem::Directory;
+        switch (directory)
+        {
+        case Directory::Home: return S("Home");
+        case Directory::Desktop: return S("Desktop");
+        case Directory::Documents: return S("Documents");
+        case Directory::Downloads: return S("Downloads");
+        case Directory::Pictures: return S("Pictures");
+        case Directory::Music: return S("Music");
+        case Directory::Videos: return S("Videos");
+        case Directory::AppData: return S("AppData");
+        case Directory::Cache: return S("Cache");
+        case Directory::Temporary: return S("Temporary");
+        }
+        return nullptr;
+    }
+}
+
+void FileSystem::Internal::SetSandbox(const SChar* root)
+{
+    g_sandbox[0] = 0;
+    if (root) SStr_Copy(g_sandbox, MaxPathLength, root);
+}
+
+void FileSystem::Internal::SetObserver(Observer observe, void* user)
+{
+    SLockAcquire(&g_observerLock);
+    if (observe || g_observeUser == user)
+    {
+        g_observe = observe;
+        g_observeUser = observe ? user : nullptr;
+    }
+    SLockRelease(&g_observerLock);
+}
+
+const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
+{
+    if (!g_sandbox[0]) return Internal::NativeGetDirectory(arena, directory);
+    const SChar* path = arena ? JoinPath(arena, g_sandbox, SandboxName(directory)) : nullptr;
+    return path && Internal::NativeMakeDirectory(g_sandbox) && Internal::NativeMakeDirectory(path) ? path : nullptr;
+}
+
+bool FileSystem::MakeDirectory(const SChar* path)
+{
+    const bool existed = Exists(path);
+    const bool made = Internal::NativeMakeDirectory(path);
+    return existed ? made : Notify(made, Internal::Change::Directory, path);
+}
+
+bool FileSystem::RemoveFile(const SChar* path)
+{
+    const bool existed = Exists(path);
+    const bool removed = Internal::NativeRemoveFile(path);
+    return existed ? Notify(removed, Internal::Change::Delete, path) : removed;
+}
+
+bool FileSystem::RenameFile(const SChar* from, const SChar* to)
+{
+    return Notify(Internal::NativeRenameFile(from, to), Internal::Change::Rename, from, to);
+}
+
+bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+{
+    return Notify(Internal::NativeWriteEntireFileAtomic(path, data, size), Internal::Change::Write, path);
+}
+
+FileSystem::File FileSystem::CreateForWrite(const SChar* path)
+{
+    const File file = Internal::NativeCreateForWrite(path);
+    Notify(file.IsValid(), Internal::Change::Write, path);
+    return file;
+}
+
 bool FileSystem::Internal::IsSinglePathComponent(const SChar* name)
 {
     if (!name || name[0] == u'\0') return false;

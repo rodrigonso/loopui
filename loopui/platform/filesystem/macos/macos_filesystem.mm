@@ -114,7 +114,7 @@ SChar FileSystem::Internal::PathSeparator() { return u'/'; }
 
 u32 FileSystem::Internal::RootLength(const SChar* path, u32) { return path[0] == '/' ? 1 : 0; }
 
-bool FileSystem::MakeDirectory(const SChar* path)
+bool FileSystem::Internal::NativeMakeDirectory(const SChar* path)
 {
     if (!path) return false;
 
@@ -129,7 +129,7 @@ bool FileSystem::MakeDirectory(const SChar* path)
     }
 }
 
-bool FileSystem::RemoveFile(const SChar* path)
+bool FileSystem::Internal::NativeRemoveFile(const SChar* path)
 {
     if (!path) return false;
 
@@ -146,7 +146,7 @@ bool FileSystem::RemoveFile(const SChar* path)
     }
 }
 
-bool FileSystem::RenameFile(const SChar* from, const SChar* to)
+bool FileSystem::Internal::NativeRenameFile(const SChar* from, const SChar* to)
 {
     NativePath nativeFrom = {};
     NativePath nativeTo = {};
@@ -238,7 +238,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     return true;
 }
 
-bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
     if (!path || (size > 0 && !data)) return false;
 
@@ -309,7 +309,7 @@ bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 
     return directorySynced;
 }
 
-FileSystem::File FileSystem::CreateForWrite(const SChar* path)
+FileSystem::File FileSystem::Internal::NativeCreateForWrite(const SChar* path)
 {
     NativePath native = {};
     if (!ToNativePath(path, &native)) return {};
@@ -340,7 +340,7 @@ void FileSystem::Close(File* file)
     file->Value = nullptr;
 }
 
-const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
+const SChar* FileSystem::Internal::NativeGetDirectory(SArena* arena, Directory directory)
 {
     if (!arena) return nullptr;
     @autoreleasepool

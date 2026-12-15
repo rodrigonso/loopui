@@ -36,6 +36,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with `automation_disabled`, which replaces `harness_disabled`. Remove `HARNESS` from
   `loopui_add_app`, and `-ReleaseHarness`, `--release-harness` and `LOOPUI_RELEASE_HARNESS` from
   build commands.
+- The harness [scripts HTTP and the user's folders](docs/harness.md#http-and-files): `http route`,
+  `fail` and `hold` answer the app's requests, `http requests` lists them, and `files changes`
+  lists what the app wrote. **Breaking:** `loopui test` runs offline, so a request no rule answers
+  fails, and `FileSystem::GetDirectory` returns folders under the data directory in a harnessed app.
 - **Breaking:** the automation engine is part of the framework, in `loopui/automation/`. C++ tests
   link `LoopUI::Harness` instead of `LoopUI::Automation`, include
   `loopui/automation/automation_internal.h`, and use `Automation::` instead of `Harness::Automation::`.

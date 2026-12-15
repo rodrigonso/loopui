@@ -44,6 +44,9 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 - **Automation is a runtime switch:** an app is drivable in every configuration once
   `App::Configure` sets `config.Automation = Host::AutomationMode::Launch`; otherwise `start`
   fails with `automation_disabled`.
+- **HTTP & files:** `loopui test` is offline; script responses with `http route|fail|hold`,
+  check them with `http requests --count N`, and inspect writes with `files changes`. User
+  folders are sandboxed under the data directory's `folders`.
 - **Sessions & settings:** `--session NAME` (before or after the command) isolates parallel
   instances (required when multiple agents share one build tree). Check layouts across sizes
   (`--size`, `resize`), themes (`--theme light|dark`, `prefer theme`), scales (`--scale 1.5`,
