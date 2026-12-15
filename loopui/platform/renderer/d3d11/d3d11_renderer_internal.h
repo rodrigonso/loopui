@@ -132,7 +132,7 @@ namespace Renderer
         ID3D11VertexShader* VS = nullptr;
         ID3D11PixelShader* PS = nullptr;
         ID3D11PixelShader* AlphaPS = nullptr;
-        ID3D11PixelShader* OpaquePS = nullptr;
+        ID3D11PixelShader* FlatPS = nullptr;
         ID3D11InputLayout* InputLayout = nullptr;
         ID3D11Buffer* VertexBuffer = nullptr;
         ID3D11Buffer* IndexBuffer = nullptr;

@@ -51,7 +51,6 @@ namespace Renderer
         }
 
         constexpr i64 c_minSplitArea = 256 * 256;
-        constexpr f32 c_minOpaqueFillArea = (f32)c_minSplitArea;
 
         DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii, bool snap, bool expandAA)
         {
@@ -73,11 +72,22 @@ namespace Renderer
                 (f32)(position.Bottom - position.Top), color, type, radii, snap, !snap);
         }
 
+        QuadBlend FillBlend(f32 x, f32 y, f32 w, f32 h, Color color, const ClipData& clip)
+        {
+            if (w * h < c_minSplitArea || clip.Mask || g_frameState->CurrentOpacity < 1.0f) return QuadBlend::Blended;
+            if (color.A == 255) return QuadBlend::Opaque;
+
+            const Size32 viewport = g_frameState->CurrentFrameSize;
+            const f32 viewportArea = (f32)viewport.Width * (f32)viewport.Height;
+            const f32 visibleW = min(x + w, clip.Right) - max(x, clip.Left);
+            const f32 visibleH = min(y + h, clip.Bottom) - max(y, clip.Top);
+            return visibleW * visibleH >= max((f32)c_minSplitArea, viewportArea / 8.0f) ? QuadBlend::FlatAlpha : QuadBlend::Blended;
+        }
+
         void PushPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip)
         {
-            const bool unmasked = g_frameState->DrawList.Clips.Data[clip].Mask == 0;
-            const bool opaque = color.A == 255 && g_frameState->CurrentOpacity >= 1.0f && unmasked && (w * h) >= c_minOpaqueFillArea;
-            DrawInstance* inst = DrawListPushQuad(nullptr, clip, opaque ? QuadBlend::Opaque : QuadBlend::Blended);
+            const QuadBlend blend = FillBlend(x, y, w, h, color, g_frameState->DrawList.Clips.Data[clip]);
+            DrawInstance* inst = DrawListPushQuad(nullptr, clip, blend);
             WriteRect(inst, x, y, w, h, color, ShadingType::SolidRect, {});
             inst->Flags |= LoopUIDrawFlagNoSDF;
         }
@@ -90,7 +100,7 @@ namespace Renderer
             const u32 clip = DrawListResolveClip(x, y, w, h);
             const DrawList& dl = g_frameState->DrawList;
             const u32 mask = dl.Clips.Data[clip].Mask;
-            if (mask != 0 && (w * h) >= c_minOpaqueFillArea)
+            if (mask != 0 && w * h >= c_minSplitArea)
             {
                 const ClipData& c = dl.Clips.Data[mask];
                 const f32 cT = c.CenterY - c.HalfH;

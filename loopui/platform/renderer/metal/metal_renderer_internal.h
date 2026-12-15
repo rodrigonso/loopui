@@ -47,6 +47,7 @@
 @property(nonatomic, strong) id<MTLRenderCommandEncoder> RenderEncoder;
 
 @property(nonatomic, strong) id<MTLRenderPipelineState> QuadPipeline;
+@property(nonatomic, strong) id<MTLRenderPipelineState> FlatAlphaPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> PathPipeline;
 
 @property(nonatomic, strong) id<MTLBuffer> QuadVertexBuffer;

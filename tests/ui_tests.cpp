@@ -9939,6 +9939,62 @@ namespace
         Close(app);
     }
 
+    void FlatAlphaFills()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 1024, 640 }, 1.0f, Color(0, 0, 0));
+        const Rect32 viewport = { 0, 0, 1024, 640 };
+        Renderer::FillRect(viewport, Color(255, 0, 0));
+        Renderer::PushClipRect({ 0, 0, 320, 256 });
+        Renderer::FillRect(viewport, Color(0, 255, 0, 128));
+        Renderer::PopClipRect();
+        Renderer::FillRect({ 160, 0, 480, 256 }, Color(0, 0, 255, 128));
+
+        const Color white(255, 255, 255, 128);
+        Renderer::PushClipRect({ 0, 300, 319, 556 });
+        Renderer::FillRect(viewport, white);
+        Renderer::PopClipRect();
+
+        const Rect32 lower = { 0, 300, 500, 600 };
+        Renderer::PushOpacity(0.5f);
+        Renderer::FillRect(lower, white);
+        Renderer::PopOpacity();
+        const bool snapping = Renderer::SetPixelSnapping(false);
+        Renderer::FillRect(lower, white);
+        Renderer::SetPixelSnapping(snapping);
+
+        Renderer::PushClipRect({ 600, 0, 1000, 400 }, 200, 200, 200, 200);
+        Renderer::FillRect({ 600, 0, 1000, 400 }, white);
+        Renderer::PopClipRect();
+
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        CHECK(commands.Count == 3);
+        CHECK(commands.Data[0].Blend == Renderer::QuadBlend::Opaque);
+        CHECK(commands.Data[1].Blend == Renderer::QuadBlend::FlatAlpha && commands.Data[1].Count == 2);
+        CHECK(commands.Data[2].Blend == Renderer::QuadBlend::Blended && commands.Data[2].Count == 4);
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto frame = Renderer::ReadTarget(target, { 0, 0, 1024, 1 }, scratch.Arena);
+        CHECK(frame.Width == 1024 && frame.Height == 1);
+        auto pixel = [&](u32 x)
+        {
+            const u8* bgra = frame.Data + x * 4;
+            return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
+        };
+        CHECK(pixel(159) == Color(127, 128, 0));
+        CHECK(pixel(319) == Color(63, 64, 128));
+        CHECK(pixel(320) == Color(127, 0, 128));
+        CHECK(pixel(600) == Color(255, 0, 0));
+        SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
     void ImageDrawingAndLifetime()
     {
         Host::Config config = {};
@@ -13737,6 +13793,7 @@ namespace
         { "DesktopRequests", DesktopRequests },
         { "OverlayPrimitivesAndNativeHandle", OverlayPrimitivesAndNativeHandle },
         { "ImageCacheRecovery", ImageCacheRecovery },
+        { "FlatAlphaFills", FlatAlphaFills },
         { "ImageDrawingAndLifetime", ImageDrawingAndLifetime },
         { "PixelSnappingAndQuadAA", PixelSnappingAndQuadAA },
         { "SameFrameReleaseAndMutation", SameFrameReleaseAndMutation },

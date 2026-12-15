@@ -22,6 +22,11 @@ struct QuadFragment {
 
 const ShadowEdgeCutoff: f32 = 0.1353352832;
 
+@fragment
+fn loopui_quad_flat(p: QuadFragment) -> @location(0) vec4f {
+    return p.color;
+}
+
 fn ellipse_distance(p: vec2f, axes: vec2f) -> f32 {
     let k1 = length(p / axes);
     let k2 = length(p / (axes * axes));

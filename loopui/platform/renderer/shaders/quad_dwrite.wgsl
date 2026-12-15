@@ -66,8 +66,3 @@ fn loopui_quad_alpha(p: QuadFragment) -> @location(0) vec4f {
     let clip = clip_coverage(p.position.xy, p.mask);
     return shade(p) * clip;
 }
-
-@fragment
-fn loopui_quad_opaque(p: QuadFragment) -> @location(0) vec4f {
-    return p.color;
-}

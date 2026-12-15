@@ -12,6 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Large translucent overlays such as dialog backdrops now use a simpler shader
+  on Direct3D 11 and Metal.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
   short, rounded accent that rotates once per second. The GPU draws both in one
   quad instead of rebuilding a path each frame.

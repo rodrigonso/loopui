@@ -94,11 +94,13 @@ Windows uses graphics binding numbers directly and maps compute resources to `b0
 `t0`, `u0` and `s0`. FXC compiles the resulting HLSL into nine Shader Model 5 entry
 points. On macOS, viewport and clip buffers use slots 2 and 3. Compute passes use
 buffer 0, textures 0 and 1, and sampler 0. Xcode compiles the generated MSL to AIR
-and links the seven entry points into `LoopUI.metallib`.
+and links the eight entry points into `LoopUI.metallib`.
 
-The Windows quad fragment entry points implement dual-source ClearType, alpha and opaque
-output. The Metal entry point samples CoreText masks. Glyph rasterization, vertex layouts
-and pipeline state remain native.
+Windows uses separate quad fragment entry points for dual-source ClearType and
+ordinary alpha blending. Metal samples CoreText masks. Both backends use a
+color-only entry point for large, pixel-snapped translucent fills without a
+rounded clip mask. Windows also uses it for large opaque fills with blending
+disabled. Glyph rasterization, vertex layouts and pipeline state remain native.
 
 For renderer comparisons use the handwritten shader baseline at `0708c33`.
 Compare identical Gallery and Controls captures at zero pixel tolerance, and alternate native and candidate

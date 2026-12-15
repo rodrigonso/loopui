@@ -62,6 +62,7 @@ namespace Renderer
     {
         Blended = 0,
         Opaque = 1,
+        FlatAlpha = 2,
     };
 
     struct DrawCommand

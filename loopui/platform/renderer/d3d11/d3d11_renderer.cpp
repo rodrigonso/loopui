@@ -22,7 +22,7 @@
 #include "quad_vs.h"
 #include "quad_ps.h"
 #include "quad_alpha_ps.h"
-#include "quad_opaque_ps.h"
+#include "quad_flat_ps.h"
 #include "path_vs.h"
 #include "path_ps.h"
 
@@ -268,7 +268,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.VS);
             S_RELEASE_AND_NULL(pl.PS);
             S_RELEASE_AND_NULL(pl.AlphaPS);
-            S_RELEASE_AND_NULL(pl.OpaquePS);
+            S_RELEASE_AND_NULL(pl.FlatPS);
             S_RELEASE_AND_NULL(pl.InputLayout);
             S_RELEASE_AND_NULL(pl.VertexBuffer);
             S_RELEASE_AND_NULL(pl.IndexBuffer);
@@ -367,8 +367,7 @@ namespace Renderer
 
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_ps, sizeof(g_quad_ps), nullptr, &g_rendererState->Pipeline.PS));
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_alpha_ps, sizeof(g_quad_alpha_ps), nullptr, &g_rendererState->Pipeline.AlphaPS));
-            S_FAIL_IF_FAILED(
-                device->CreatePixelShader(g_quad_opaque_ps, sizeof(g_quad_opaque_ps), nullptr, &g_rendererState->Pipeline.OpaquePS));
+            S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_flat_ps, sizeof(g_quad_flat_ps), nullptr, &g_rendererState->Pipeline.FlatPS));
 
             D3D11_BUFFER_DESC vbDesc = {};
             vbDesc.ByteWidth = sizeof(LoopUIQuadVertices);
@@ -1208,23 +1207,26 @@ namespace Renderer
         ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
         ctx->PSSetShaderResources(0, _countof(boundTextures), boundTextures);
 
-        enum class BoundPipeline : u8
+        ID3D11VertexShader* boundVS = nullptr;
+        ID3D11PixelShader* boundPS = nullptr;
+        ID3D11BlendState* boundBlend = nullptr;
+        auto BindPixelShader = [&](ID3D11PixelShader* shader, ID3D11BlendState* blend)
         {
-            None,
-            Quad,
-            Path
-        } bound = BoundPipeline::None;
-        enum class QuadPassMode : u8
-        {
-            None,
-            Opaque,
-            Alpha,
-            DualSource
-        } quadMode = QuadPassMode::None;
+            if (boundBlend != blend)
+            {
+                ctx->OMSetBlendState(blend, nullptr, 0xFFFFFFFF);
+                boundBlend = blend;
+            }
+            if (boundPS != shader)
+            {
+                ctx->PSSetShader(shader, nullptr, 0);
+                boundPS = shader;
+            }
+        };
 
-        auto BindQuadPipeline = [&](QuadPassMode mode)
+        auto BindQuadPipeline = [&](const DrawCommand& command)
         {
-            if (bound != BoundPipeline::Quad)
+            if (boundVS != pl.VS)
             {
                 ctx->IASetInputLayout(pl.InputLayout);
                 ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
@@ -1233,42 +1235,27 @@ namespace Renderer
                 ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
                 ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
                 ctx->VSSetShader(pl.VS, nullptr, 0);
-                bound = BoundPipeline::Quad;
-                quadMode = QuadPassMode::None;
+                boundVS = pl.VS;
             }
-            if (quadMode == mode) return;
-            switch (mode)
-            {
-            case QuadPassMode::Opaque:
-                ctx->OMSetBlendState(pl.OpaqueBlendState, nullptr, 0xFFFFFFFF);
-                ctx->PSSetShader(pl.OpaquePS, nullptr, 0);
-                break;
-            case QuadPassMode::Alpha:
-                ctx->OMSetBlendState(pl.AlphaBlendState, nullptr, 0xFFFFFFFF);
-                ctx->PSSetShader(pl.AlphaPS, nullptr, 0);
-                break;
-            case QuadPassMode::DualSource:
-            default:
-                ctx->OMSetBlendState(pl.BlendState, nullptr, 0xFFFFFFFF);
-                ctx->PSSetShader(pl.PS, nullptr, 0);
-                break;
-            }
-            quadMode = mode;
+            if (command.Blend != QuadBlend::Blended)
+                BindPixelShader(pl.FlatPS, command.Blend == QuadBlend::Opaque ? pl.OpaqueBlendState : pl.AlphaBlendState);
+            else if (command.GlyphTexture)
+                BindPixelShader(pl.PS, pl.BlendState);
+            else
+                BindPixelShader(pl.AlphaPS, pl.AlphaBlendState);
         };
 
         auto BindPathPipeline = [&]()
         {
-            if (bound == BoundPipeline::Path) return;
-            ctx->OMSetBlendState(pl.AlphaBlendState, nullptr, 0xFFFFFFFF);
+            if (boundVS == pp.VS) return;
             ctx->IASetInputLayout(pp.InputLayout);
             ctx->IASetIndexBuffer(pp.IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
             const UINT stride = sizeof(PathInternal::MeshVertex);
             const UINT offset = 0;
             ctx->IASetVertexBuffers(0, 1, &pp.VertexBuffer, &stride, &offset);
             ctx->VSSetShader(pp.VS, nullptr, 0);
-            ctx->PSSetShader(pp.PS, nullptr, 0);
-            bound = BoundPipeline::Path;
-            quadMode = QuadPassMode::None;
+            boundVS = pp.VS;
+            BindPixelShader(pp.PS, pl.AlphaBlendState);
         };
 
         auto BindTexture = [&](u32 slot, ID3D11ShaderResourceView* texture)
@@ -1285,10 +1272,7 @@ namespace Renderer
             {
             case DrawCommandKind::Quads:
             {
-                const QuadPassMode mode = command.Blend == QuadBlend::Opaque
-                                              ? QuadPassMode::Opaque
-                                              : (command.GlyphTexture ? QuadPassMode::DualSource : QuadPassMode::Alpha);
-                BindQuadPipeline(mode);
+                BindQuadPipeline(command);
                 BindTexture(LoopUITextureIndexPrimary, (ID3D11ShaderResourceView*)command.Texture);
                 BindTexture(LoopUITextureIndexGlyph, (ID3D11ShaderResourceView*)command.GlyphTexture);
                 ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), command.Count, 0, 0, command.Start);
@@ -1305,7 +1289,7 @@ namespace Renderer
                 const MaterialPassData& pass = dl.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 EnsureNoiseTexture();
-                BindQuadPipeline(QuadPassMode::Alpha);
+                BindQuadPipeline(command);
                 BindTexture(LoopUITextureIndexBackdrop, g_rendererState->Material.BlurOutputSRV);
                 BindTexture(LoopUITextureIndexNoise, pl.NoiseTextureSRV);
                 ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, pass.InstanceIndex);
