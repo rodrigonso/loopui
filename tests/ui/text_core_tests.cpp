@@ -1,0 +1,389 @@
+#include "tests/ui/support.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/ui/components/controls/rich_text.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/input/actions.h"
+#include "loopui/ui/components/internal/text_core.h"
+
+namespace UiTests
+{
+    struct TextCorePreparedRangeApp
+    {
+        static inline SArena* Arena = nullptr;
+        static inline bool Done = false;
+        static inline bool Kept = false;
+
+        static void Build()
+        {
+            if (Done) return;
+            Done = true;
+            Arena = SArena_Create({ .Name = "prepared ranges" });
+            UI::TextCore::State* state = UI::TextCore::MakeState();
+            UI::TextCore::SetText(state, S("prepared"), 8);
+            const UI::TextCore::Layout* layout = UI::TextCore::ResolveLayout(state, UI::GetArena(), 0.0f, { nullptr, 14 });
+            UI::TextCore::PreparedLines prepared = {};
+            UI::TextCore::PrepareLines(layout, 0, layout ? layout->LineCount : 0, &prepared, Arena);
+            UI::TextCore::ShapedRange before = {};
+            const bool hadRange = UI::TextCore::GetShapedRange(layout, 0, &prepared, &before);
+            const f32 width = hadRange && before.Text ? UI::TextCore::Measure(*before.Text, 0, 8) : 0.0f;
+            UI::TextCore::ReleaseState(state);
+
+            UI::TextCore::ShapedRange after = {};
+            Kept = hadRange && UI::TextCore::GetShapedRange(layout, 0, &prepared, &after)
+                && after.Text == before.Text && width > 0.0f && UI::TextCore::Measure(*after.Text, 0, 8) == width
+                && SStr_Compare(UI::TextCore::RunText(*after.Text), S("prepared")) == 0;
+            UI::TextCore::ReleasePreparedLines(&prepared);
+            SArena_Release(Arena);
+            Arena = nullptr;
+        }
+    };
+
+    void TextCore_ReleasedState_KeepsPreparedRangesValid()
+    {
+        TextCorePreparedRangeApp::Done = false;
+        TextCorePreparedRangeApp::Kept = false;
+        Session* app = OpenFor<TextCorePreparedRangeApp>();
+        DO(app->Engine, "wait");
+        CHECK(TextCorePreparedRangeApp::Done && TextCorePreparedRangeApp::Kept);
+        Close(app);
+    }
+    struct TextCoreReusedLinesApp
+    {
+        static inline bool Done = false;
+        static inline bool Matched = false;
+
+        static bool SameLines(const UI::TextCore::Layout* a, const UI::TextCore::Layout* b)
+        {
+            if (!a || !b || a->LineCount != b->LineCount) return false;
+            for (u32 i = 0; i < a->LineCount; i++)
+            {
+                const UI::TextCore::Line& x = a->Lines[i];
+                const UI::TextCore::Line& y = b->Lines[i];
+                if (x.Start != y.Start || x.Length != y.Length || x.ParagraphIndex != y.ParagraphIndex) return false;
+            }
+            return true;
+        }
+
+        static void Build()
+        {
+            if (Done) return;
+            Done = true;
+            const SArenaTemp scratch = SArena_BeginScratch();
+            UI::TextCore::State* kept = UI::TextCore::MakeState();
+            const SChar* texts[] = {
+                S("first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
+                S("XX first paragraph wraps over a few lines here\nsecond one wraps as well, more than once\nthird"),
+                S("XX first\nsecond one wraps as well, more than once\nthird"),
+                S("XX first\nsecond one wraps as well, more than once\nthird and a new tail that wraps too"),
+                S("first\nsecond one wraps as well, more than once\nthird and a new tail that wraps too"),
+            };
+            Matched = true;
+            for (const SChar* text : texts)
+            {
+                UI::TextCore::SetText(kept, text, SStr_Length(text));
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, { nullptr, 14 });
+                UI::TextCore::State* fresh = UI::TextCore::MakeState();
+                UI::TextCore::SetText(fresh, text, SStr_Length(text));
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, { nullptr, 14 });
+                Matched = Matched && expected->LineCount > 3 && SameLines(reused, expected);
+                UI::TextCore::ReleaseState(fresh);
+            }
+
+            const Renderer::Text::StyleSpan spans[] = { { 50, 12, { nullptr, 30, Renderer::FontStyle_None } } };
+            for (const SChar* text : texts)
+            {
+                UI::TextCore::SetText(kept, text, SStr_Length(text));
+                const UI::TextCore::Layout* reused = UI::TextCore::ResolveLayout(kept, scratch.Arena, 90.0f, { nullptr, 14 }, spans, 1);
+                UI::TextCore::State* fresh = UI::TextCore::MakeState();
+                UI::TextCore::SetText(fresh, text, SStr_Length(text));
+                const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, { nullptr, 14 }, spans, 1);
+                bool sameWidths = SameLines(reused, expected);
+                for (u32 i = 0; sameWidths && i < expected->LineCount; i++)
+                    sameWidths = fabsf(reused->Lines[i].Width - expected->Lines[i].Width) < 0.01f;
+                Matched = Matched && sameWidths;
+                UI::TextCore::ReleaseState(fresh);
+            }
+            UI::TextCore::ReleaseState(kept);
+            SArena_EndScratch(scratch);
+        }
+    };
+
+    void TextCore_ReusedLines_FollowEditedParagraphs()
+    {
+        TextCoreReusedLinesApp::Done = false;
+        TextCoreReusedLinesApp::Matched = false;
+        Session* app = OpenFor<TextCoreReusedLinesApp>();
+        DO(app->Engine, "wait");
+        CHECK(TextCoreReusedLinesApp::Done && TextCoreReusedLinesApp::Matched);
+        Close(app);
+    }
+    struct TextCoreLayoutGrowthApp
+    {
+        static inline bool Done = false;
+        static inline bool Grew = false;
+
+        static void Build()
+        {
+            if (Done) return;
+            Done = true;
+            constexpr u32 c_lines = 800000;
+            const SArenaTemp arena = SArena_BeginScratch();
+            const SArenaTemp scratch = SArena_BeginScratch(arena.Arena);
+            SChar* breaks = SArena_PushArrayRaw<SChar>(arena.Arena, c_lines);
+            for (u32 i = 0; i < c_lines; i++) breaks[i] = '\n';
+            UI::TextCore::State* state = UI::TextCore::MakeState();
+            UI::TextCore::SetText(state, S("a"), 1);
+            const u32 small = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, { nullptr, 14 })->LineCount;
+
+            UI::TextCore::SetText(state, breaks, c_lines);
+            const u32 large = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, { nullptr, 14 })->LineCount;
+            UI::TextCore::SetText(state, S("b"), 1);
+            const u32 again = UI::TextCore::ResolveLayout(state, scratch.Arena, 400.0f, { nullptr, 14 })->LineCount;
+            Grew = small == 1 && large == c_lines + 1 && again == 1;
+            UI::TextCore::ReleaseState(state);
+            SArena_EndScratch(scratch);
+            SArena_EndScratch(arena);
+        }
+    };
+
+    void TextCore_LargeLayout_GrowsPastInitialReserve()
+    {
+        TextCoreLayoutGrowthApp::Done = false;
+        TextCoreLayoutGrowthApp::Grew = false;
+        Session* app = OpenFor<TextCoreLayoutGrowthApp>();
+        DO(app->Engine, "wait");
+        CHECK(TextCoreLayoutGrowthApp::Done && TextCoreLayoutGrowthApp::Grew);
+        Close(app);
+    }
+
+    struct TextHighlightRevisionApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline UI::TextInput::State* Input = nullptr;
+        static inline UI::TextInput::State* PasswordInput = nullptr;
+        static inline UI::TextVisibleRange LastEditorRange = {};
+        static inline u32 PasswordCallbackCalls = 0;
+        static inline bool MutateAndRelease = false;
+
+        static void EditorHighlights(void*, const UI::TextVisibleRange& range, UI::TextHighlightSink* sink)
+        {
+            LastEditorRange = range;
+            sink->Add({ .Start = 0, .Length = 5, .TextColor = Color(0, 230, 0, 255) });
+            sink->Add({ .Start = 4, .Length = 6, .BackgroundColor = Color(220, 210, 0, 255) });
+            sink->Add({
+                .Start = 6,
+                .Length = 4,
+                .TextColor = Color(0, 110, 255, 255),
+                .Decorations = Renderer::TextDecoration_Underline,
+                .DecorationColor = Color(255, 30, 30, 255),
+            });
+            sink->AddLineBackground(1, Color(140, 20, 160, 255));
+        }
+
+        static void InputHighlights(void*, const UI::TextVisibleRange&, UI::TextHighlightSink* sink)
+        {
+            sink->Add({
+                .Start = 0,
+                .Length = 5,
+                .TextColor = Color(0, 230, 0, 255),
+                .BackgroundColor = Color(0, 180, 200, 255),
+            });
+        }
+
+        static void PasswordHighlights(void*, const UI::TextVisibleRange&, UI::TextHighlightSink*)
+        {
+            PasswordCallbackCalls++;
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            LastEditorRange = {};
+            PasswordCallbackCalls = 0;
+            MutateAndRelease = false;
+            Editor = UI::TextEditor::MakeState();
+            const SChar* initial = S("alpha beta\nsecond line");
+            UI::TextEditor::SetText(Editor, initial, SStr_Length(initial));
+            Input = UI::TextInput::MakeState();
+            UI::TextInput::SetText(Input, S("hello world"), 11);
+            PasswordInput = UI::TextInput::MakeState();
+            UI::TextInput::SetText(PasswordInput, S("secret"), 6);
+        }
+
+        static void Shutdown()
+        {
+            if (Editor) { UI::TextEditor::ReleaseState(Editor); Editor = nullptr; }
+            if (Input) { UI::TextInput::ReleaseState(Input); Input = nullptr; }
+            if (PasswordInput) { UI::TextInput::ReleaseState(PasswordInput); PasswordInput = nullptr; }
+        }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("root"),
+                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(8)).Gap(8));
+            if (Editor)
+            {
+                UI::TextEditor::Build(S("hl_editor"), Editor,
+                    UI::TextEditor::Options{}
+                        .LineNumbers()
+                        .Width(UI::SizePixels(360))
+                        .Height(UI::SizePixels(90))
+                        .Highlights(EditorHighlights));
+            }
+            if (Input)
+            {
+                UI::TextInput::Build(S("hl_input"), Input,
+                    UI::TextInput::Options{}.Width(UI::SizePixels(360)).Highlights(InputHighlights));
+            }
+            if (PasswordInput)
+            {
+                UI::TextInput::Build(S("hl_password"), PasswordInput,
+                    UI::TextInput::Options{}.Width(UI::SizePixels(360)).Password().Highlights(PasswordHighlights));
+            }
+            const UI::RichText::Span richSpans[] = {
+                { .Start = 0, .Length = 10, .TextColor = Color(0, 220, 220, 255) },
+                {
+                    .Start = 2,
+                    .Length = 6,
+                    .DecorationColor = Color(255, 130, 0, 255),
+                    .Decorations = Renderer::TextDecoration_Underline,
+                },
+            };
+            UI::RichText::Build(S("hl_rich"), SString_Literal(frame, S("underlined")), richSpans, 2,
+                UI::RichText::Options{}.Width(UI::SizePixels(360)));
+            UI::EndContainer();
+
+            if (MutateAndRelease && Editor)
+            {
+                MutateAndRelease = false;
+                UI::TextEditor::SetText(Editor, S("replaced"), 8);
+                UI::TextEditor::ReleaseState(Editor);
+                Editor = nullptr;
+            }
+        }
+    };
+
+    void TextHighlights_EditsAndUndo_RefreshRangesAndPaint()
+    {
+        Session* app = OpenFor<TextHighlightRevisionApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+
+        DO(engine, "wait --frames 2");
+        CHECK(TextHighlightRevisionApp::LastEditorRange.TextLength == 22);
+        CHECK(TextHighlightRevisionApp::LastEditorRange.Start == 0);
+        CHECK(TextHighlightRevisionApp::LastEditorRange.Length == 22);
+        CHECK(TextHighlightRevisionApp::LastEditorRange.FirstLine == 0);
+        CHECK(TextHighlightRevisionApp::LastEditorRange.LastLine == 2);
+        CHECK(TextHighlightRevisionApp::LastEditorRange.Revision == UI::TextEditor::Revision(TextHighlightRevisionApp::Editor));
+        CHECK(TextHighlightRevisionApp::PasswordCallbackCalls == 0);
+
+        {
+            const SArenaTemp readArena = SArena_BeginScratch();
+            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
+            u32 editorGreen = 0;
+            u32 editorBlue = 0;
+            u32 editorYellowBg = 0;
+            u32 editorRedUnderline = 0;
+            u32 editorMagentaLine = 0;
+            u32 editorMagentaLeftEdge = 0;
+            u32 editorMagentaRightEdge = 0;
+            u32 inputCyanBg = 0;
+            u32 richOrangeUnderline = 0;
+            u32 richCyanText = 0;
+
+            for (u32 y = 0; y < frame.Height; y++)
+            {
+                const u8* row = frame.Pixels + y * frame.Stride;
+                for (u32 x = 0; x < frame.Width; x++)
+                {
+                    const u8 b = row[x * 4 + 0];
+                    const u8 g = row[x * 4 + 1];
+                    const u8 r = row[x * 4 + 2];
+                    if (y < 105)
+                    {
+                        if (g > 160 && r < 80 && b < 80) editorGreen++;
+                        if (b > 170 && r < 90 && g < 160) editorBlue++;
+                        if (r > 180 && g > 170 && b < 60) editorYellowBg++;
+                        if (r > 180 && g < 80 && b < 80) editorRedUnderline++;
+                        if (r > 110 && g < 50 && b > 130)
+                        {
+                            if (x > 250) editorMagentaLine++;
+                            if (x >= 10 && x <= 15) editorMagentaLeftEdge++;
+                            if (x >= 361 && x <= 366) editorMagentaRightEdge++;
+                        }
+                    }
+                    else if (y < 165)
+                    {
+                        if (r < 60 && g > 140 && b > 160) inputCyanBg++;
+                    }
+                    else
+                    {
+                        if (r > 200 && g > 90 && g < 170 && b < 60) richOrangeUnderline++;
+                        if (r < 60 && g > 160 && b > 160) richCyanText++;
+                    }
+                }
+            }
+            CHECK(editorGreen > 10);
+            CHECK(editorBlue > 10);
+            CHECK(editorYellowBg > 50);
+            CHECK(editorRedUnderline > 8);
+            CHECK(editorMagentaLine > 100);
+            CHECK(editorMagentaLeftEdge > 10);
+            CHECK(editorMagentaRightEdge > 10);
+            CHECK(inputCyanBg > 40);
+            CHECK(richOrangeUnderline > 8);
+            CHECK(richCyanText > 10);
+            SArena_EndScratch(readArena);
+        }
+
+        const u64 revBefore = UI::TextEditor::Revision(TextHighlightRevisionApp::Editor);
+        DO(engine, "click hl_editor --wait");
+        DO(engine, "type hl_editor X --wait");
+        const u64 revAfterType = UI::TextEditor::Revision(TextHighlightRevisionApp::Editor);
+        CHECK(revAfterType > revBefore);
+        CHECK(TextHighlightRevisionApp::LastEditorRange.Revision == revAfterType);
+
+        DO(engine, "key --action edit.undo --wait");
+        const u64 revAfterUndo = UI::TextEditor::Revision(TextHighlightRevisionApp::Editor);
+        CHECK(revAfterUndo > revAfterType);
+
+        const u64 inputRevBefore = UI::TextInput::Revision(TextHighlightRevisionApp::Input);
+        DO(engine, "type hl_input ! --wait");
+        CHECK(UI::TextInput::Revision(TextHighlightRevisionApp::Input) > inputRevBefore);
+        CHECK(TextHighlightRevisionApp::PasswordCallbackCalls == 0);
+
+        TextHighlightRevisionApp::MutateAndRelease = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert hl_editor missing");
+
+        Close(app);
+    }
+
+    void TextCore_FractionalLineHeights_TileWithoutOverlap()
+    {
+        const f32 heights[] = { 16.0f, 16.3f, 17.5f, 18.75f };
+        for (f32 lh : heights)
+        {
+            for (u32 firstLine : { 0u, 5u })
+            {
+                UI::TextCore::Block block = {};
+                block.Content = { 0, 10, 400, 600 };
+                block.Top = 10;
+                block.LineHeight = lh;
+                block.FirstLine = firstLine;
+                Rect32 prev = UI::TextCore::LineRect(block, 0);
+                CHECK(prev.Bottom > prev.Top);
+                for (u32 i = 1; i < 30; i++)
+                {
+                    Rect32 cur = UI::TextCore::LineRect(block, i);
+                    CHECK(cur.Top == prev.Bottom);
+                    CHECK(cur.Bottom > cur.Top);
+                    prev = cur;
+                }
+            }
+        }
+    }
+}

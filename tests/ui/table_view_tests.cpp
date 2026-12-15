@@ -1,0 +1,237 @@
+#include "tests/ui/support.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/composites/collections/table_view.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/input/actions.h"
+
+namespace UiTests
+{
+    struct TableCellDefaultsApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline const u64 RowID = 7;
+        static inline u32 Submits = 0, Copies = 0, Typed = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); Submits = Copies = Typed = 0; }
+        static void Shutdown() { UI::TableView::ReleaseState(Table); }
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::TableView::Column columns[2] = {};
+            columns[0].Header = S("Description");
+            columns[1].Header = S("Size");
+            columns[1].Alignment = Renderer::TextAlign::MiddleRight;
+            UI::TableView::Params params = {};
+            params.ItemCount = 1;
+            params.RowIDs = &RowID;
+            params.RowHeight = 24;
+            params.Columns = columns;
+            params.ColumnCount = 2;
+            UI::TableView::Begin(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
+            for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
+            {
+                UI::TableView::BeginRow(Table, row, RowID);
+                UI::TableView::BeginCell(Table, 0);
+                UI::Text(S("description"), SString_Literal(frame, S("Markdown source file, with a description far too long for its column")));
+                UI::TableView::EndCell(Table);
+                UI::TableView::BeginCell(Table, 1);
+                UI::Text(S("size"), SString_Literal(frame, S("42 KB")), UI::TextOptions{}.Width(UI::SizeFill()));
+                UI::TableView::EndCell(Table);
+                UI::TableView::EndRow(Table);
+            }
+            const UI::TableView::Result tableResult = UI::TableView::End(Table);
+            for (const UI::KeyboardOp& op : tableResult.Keyboard)
+            {
+                if (op.Kind == UI::KeyboardOpKind::Submit) ++Submits;
+                else if (op.Kind == UI::KeyboardOpKind::Edit && op.Edit.Op == UI::Input::EditOp::Copy) ++Copies;
+                else if (op.Kind == UI::KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) ++Typed;
+            }
+            UI::Text(S("after"), SString_Literal(frame, S("After the table")));
+        }
+    };
+
+    void TableView_ResizeAndAutoFit_PreservesColumnWidth()
+    {
+        Session* app = OpenFor<TableCellDefaultsApp>({ 640, 400 }, false);
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait");
+        const SChar* width = S("query __col_hdr:0 --fields geometry.border");
+        const u64 initial = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
+
+        DO(engine, "drag __col_resize:0 --by 40,0");
+        DO(engine, "wait --frames 5");
+        const u64 dragged = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
+        CHECK(initial != UINT64_MAX && dragged + 1 >= initial + 40 && dragged <= initial + 41);
+
+        DO(engine, "click __col_resize:0 --count 2");
+        DO(engine, "wait --frames 5");
+        const u64 fitted = QueryNumber(engine, width, { S("geometry"), S("border"), S("width") });
+        CHECK(fitted != UINT64_MAX && fitted > dragged);
+        DO(engine, "click description --wait");
+        DO(engine, "key --action edit.copy --wait");
+        DO(engine, "key enter --wait");
+        DO(engine, "key a --wait");
+        CHECK(TableCellDefaultsApp::Copies == 1 && TableCellDefaultsApp::Submits == 1 && TableCellDefaultsApp::Typed == 1);
+        Close(app);
+    }
+
+    void TableView_CellDefaults_ScopeAlignmentAndTruncation()
+    {
+        Session* app = OpenFor<TableCellDefaultsApp>({ 640, 400 });
+        DO(app->Engine, "wait");
+
+        DO(app->Engine, "assert description.wrap == false");
+        DO(app->Engine, "assert description.overflow == ellipsis");
+        DO(app->Engine, "assert description.truncated == true");
+        DO(app->Engine, "assert description.alignment == middleLeft");
+        DO(app->Engine, "assert size.alignment == middleRight");
+        DO(app->Engine, "assert size.overflow == ellipsis");
+
+        DO(app->Engine, "assert after.wrap == true");
+        DO(app->Engine, "assert after.overflow == hidden");
+        Close(app);
+    }
+
+    struct TableColumnReorderApp
+    {
+        static inline UI::TableView::State* Table = nullptr;
+        static inline u32 Order[4] = { 0, 1, 2, 3 };
+        static inline const u64 RowIDs[4] = { 1, 2, 3, 4 };
+        static inline bool HideSecond = true;
+        static inline i32 LastReorderFrom = -1;
+        static inline i32 LastReorderTo = -1;
+        static inline u32 ReorderCount = 0, SortCount = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); }
+        static void Shutdown()
+        {
+            UI::TableView::ReleaseState(Table);
+            Table = nullptr;
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            SArena* arena = GetArena();
+            const SChar* names[4] = { S("Col0"), S("Col1"), S("Col2"), S("Col3") };
+            Collections::Column cols[4] = {};
+            for (u32 i = 0; i < 4; i++)
+            {
+                const u32 id = Order[i];
+                cols[i].Header = names[id];
+                cols[i].Sortable = true;
+                cols[i].ColumnKey = id + 1;
+                cols[i].SizeKind = Collections::ColumnSizeKind::Pixels;
+                cols[i].PixelWidth = 120;
+                cols[i].Hidden = (id == 1) && HideSecond;
+            }
+
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(8));
+
+            BeginContainer(S("actions"), ElementOptions{}.Row().Gap(8).Height(SizeFit()));
+            if (Button::Build(S("select_all"), SString_Literal(arena, S("Select All"))).Activated()) TableView::SelectAll(Table);
+            if (Button::Build(S("clear_sel"), SString_Literal(arena, S("Clear"))).Activated()) TableView::ClearSelection(Table);
+            if (Button::Build(S("toggle_hide"), SString_Literal(arena, S("Toggle Hide"))).Activated()) HideSecond = !HideSecond;
+            EndContainer();
+
+            TableView::Params params = {};
+            params.Columns = cols;
+            params.ColumnCount = 4;
+            params.ItemCount = 4;
+            params.RowIDs = RowIDs;
+            params.MultiSelect = true;
+            params.FrozenColumnCount = 1;
+            params.AllowColumnReorder = true;
+
+            TableView::Begin(S("tbl"), Table, params, TableView::Options{}.Width(SizeFill()).Height(SizePixels(240)));
+            for (i64 r = TableView::FirstVisibleRow(Table); r < TableView::LastVisibleRow(Table); r++)
+            {
+                TableView::BeginRow(Table, r, RowIDs[r]);
+                for (u32 c = 0; c < 4; c++)
+                {
+                    TableView::BeginCell(Table, c);
+                    SChar buf[24] = {};
+                    SStr_Format(buf, S("R%uC%u"), (u32)r, Order[c]);
+                    Text(S("v"), SString_FromCStr(arena, buf));
+                    TableView::EndCell(Table);
+                }
+                TableView::EndRow(Table);
+            }
+            const TableView::Result endRes = TableView::End(Table);
+            if (endRes.SortChanged) SortCount++;
+            if (endRes.ColumnsReordered && endRes.ReorderFromColumn >= 0 && endRes.ReorderToColumn >= 0)
+            {
+                LastReorderFrom = endRes.ReorderFromColumn;
+                LastReorderTo = endRes.ReorderToColumn;
+                ReorderCount++;
+                const u32 from = (u32)endRes.ReorderFromColumn;
+                const u32 to = (u32)endRes.ReorderToColumn;
+                const u32 moved = Order[from];
+                if (from < to)
+                {
+                    for (u32 i = from; i < to; i++) Order[i] = Order[i + 1];
+                }
+                else
+                {
+                    for (u32 i = from; i > to; i--) Order[i] = Order[i - 1];
+                }
+                Order[to] = moved;
+            }
+
+            EndContainer();
+        }
+    };
+
+    void TableView_ColumnReorder_RespectsHiddenAndFrozenColumns()
+    {
+        TableColumnReorderApp::Order[0] = 0;
+        TableColumnReorderApp::Order[1] = 1;
+        TableColumnReorderApp::Order[2] = 2;
+        TableColumnReorderApp::Order[3] = 3;
+        TableColumnReorderApp::HideSecond = true;
+        TableColumnReorderApp::LastReorderFrom = -1;
+        TableColumnReorderApp::LastReorderTo = -1;
+        TableColumnReorderApp::ReorderCount = TableColumnReorderApp::SortCount = 0;
+
+        Session* app = OpenFor<TableColumnReorderApp>({ 720, 420 });
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+
+        DO(engine, "assert __col_hdr:0.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:1 missing");
+        DO(engine, "assert __col_hdr:2.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:3.geometry.border.width > 0");
+
+        DO(engine, "click select_all");
+        CHECK(UI::TableView::SelectionCount(TableColumnReorderApp::Table) == 4);
+        DO(engine, "click clear_sel");
+        CHECK(UI::TableView::SelectionCount(TableColumnReorderApp::Table) == 0);
+
+        DragBurst(app, S("__col_hdr:2"), 2, 0);
+        CHECK(TableColumnReorderApp::SortCount == 1);
+        DragBurst(app, S("__col_hdr:2"), 20, 0, true);
+        CHECK(TableColumnReorderApp::SortCount == 1 && !TableColumnReorderApp::ReorderCount);
+
+        DO(engine, "drag __col_hdr:2 --to __col_hdr:3");
+        CHECK(TableColumnReorderApp::ReorderCount == 1);
+        CHECK(TableColumnReorderApp::LastReorderFrom == 2);
+        CHECK(TableColumnReorderApp::LastReorderTo == 3);
+        CHECK(TableColumnReorderApp::Order[2] == 3);
+        CHECK(TableColumnReorderApp::Order[3] == 2);
+
+        DO(engine, "drag __col_hdr:0 --to __col_hdr:2");
+        CHECK(TableColumnReorderApp::ReorderCount == 1);
+        CHECK(TableColumnReorderApp::Order[0] == 0);
+        DragBurst(app, S("__col_hdr:3"), -120, 0);
+        CHECK((Host::Offscreen::GetLastOutput(app->Host).Reasons & UI::FrameReason::Input) != 0);
+        CHECK(TableColumnReorderApp::ReorderCount == 2 && TableColumnReorderApp::SortCount == 1);
+
+        DO(engine, "click toggle_hide");
+        DO(engine, "assert __col_hdr:1 exists");
+        DO(engine, "assert __col_hdr:1.geometry.border.width > 0");
+
+        Close(app);
+    }
+}

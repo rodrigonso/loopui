@@ -1,0 +1,252 @@
+#include "tests/ui/support.h"
+#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/primitives/scrollbar.h"
+#include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/composites/overlays/modal.h"
+#include "loopui/ui/components/primitives/text.h"
+
+namespace UiTests
+{
+    struct FocusRevealApp
+    {
+        static constexpr const SChar* c_outer[6] = { S("o0"), S("o1"), S("o2"), S("o3"), S("o4"), S("o5") };
+        static constexpr const SChar* c_inner[6] = { S("i0"), S("i1"), S("i2"), S("i3"), S("i4"), S("i5") };
+
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::BeginContainer(S("outer"), UI::ElementOptions{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)).Column().Gap(UI::Sp(40)).Overflow(UI::Overflow::Auto));
+            for (u32 i = 0; i < 6; ++i) UI::Button::Build(c_outer[i], SString_Literal(frame, S("Outer")));
+            UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(90)).FlexShrink(0).Column().Gap(UI::Sp(30)).Overflow(UI::Overflow::Auto));
+            for (u32 i = 0; i < 6; ++i) UI::Button::Build(c_inner[i], SString_Literal(frame, S("Inner")));
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void Focus_TabTraversal_RevealsNestedTargets()
+    {
+        using App = FocusRevealApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait --frames 2");
+
+        auto Box = [&](const SChar* line, i64* top, i64* bottom)
+        {
+            const Json::Value* found = Automation::Result(Automation::Run(app->Engine, line));
+            const Json::Value* border = found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::Get(Json::Get(&found->ArrayValue.Items[0], S("geometry")), S("border")) : nullptr;
+            const Json::Value* y = Json::Get(border, S("y"));
+            const Json::Value* h = Json::Get(border, S("height"));
+            *top = (i64)Json::AsNumber(y, -1);
+            *bottom = *top + (i64)Json::AsNumber(h);
+        };
+        i64 outerTop = 0, outerBottom = 0, innerTop = 0, innerBottom = 0;
+        Box(S("query outer --fields geometry.border"), &outerTop, &outerBottom);
+
+        u32 hidden = 0, inside = 0;
+        bool reachedLast = false;
+        for (u32 step = 0; step < 14 && !reachedLast; ++step)
+        {
+            DO(app->Engine, "key tab --wait");
+            const Json::Value* root = Automation::Result(Automation::Run(app->Engine, S("query --depth 0 --fields focus")));
+            const Json::Value* focus = Json::Get(root, S("focus"));
+            SChar line[96];
+            SStr_Format(line, S("query --element %s --fields id,geometry.border"), Json::IsString(focus) ? Json::AsString(focus) : S("0x0"));
+            const Json::Value* found = Automation::Result(Automation::Run(app->Engine, line));
+            SChar id[32] = {};
+            SStr_Copy(id, found && Json::IsArray(found) && found->ArrayValue.Count == 1 ? Json::AsString(Json::Get(&found->ArrayValue.Items[0], S("id"))) : S(""));
+            i64 top = 0, bottom = 0;
+            Box(line, &top, &bottom);
+            if (top < outerTop || bottom > outerBottom) hidden++;
+            if (id[0] == u'i')
+            {
+                inside++;
+                Box(S("query inner --fields geometry.border"), &innerTop, &innerBottom);
+                if (top < innerTop || bottom > innerBottom) hidden++;
+            }
+            reachedLast = !SStr_Compare(id, S("i5"));
+        }
+        CHECK(reachedLast && inside == 6 && hidden == 0);
+        CHECK(QueryNumber(app->Engine, S("query outer --fields scroll"), { S("scroll"), S("y") }) > 0);
+        CHECK(QueryNumber(app->Engine, S("query inner --fields scroll"), { S("scroll"), S("y") }) > 0);
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        DO(app->Engine, "key shift+tab --wait");
+        CHECK(QueryNumber(app->Engine, S("query inner --fields scroll"), { S("scroll"), S("y") }) == 0);
+        Close(app);
+    }
+
+    struct FocusEmptyScopeApp
+    {
+        static inline UI::Modal::State* Modal = nullptr;
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Modal = UI::Modal::MakeState();
+            UI::Modal::Open(Modal);
+        }
+        static void Shutdown()
+        {
+            UI::Modal::ReleaseState(Modal);
+            Modal = nullptr;
+        }
+        static void Build()
+        {
+            SArena* frame = UI::GetArena();
+            UI::Button::Build(S("bg_btn"), SString_Literal(frame, S("Background")));
+            UI::Modal::Begin(S("empty_modal"), Modal, UI::Modal::Options{}.Dismissable(false));
+            if (UI::Modal::AcceptsContent(Modal))
+            {
+                UI::Text(S("line_a"), SString_Literal(frame, S("One")));
+                UI::Text(S("line_b"), SString_Literal(frame, S("Two")));
+            }
+            UI::Modal::End(Modal);
+            CHECK(!UI::Modal::AcceptsContent(Modal));
+        }
+    };
+
+    void Focus_EmptyModalScope_StopsTabWithoutEscaping()
+    {
+        Session* app = OpenFor<FocusEmptyScopeApp>();
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "key tab --wait");
+        DO(app->Engine, "key Shift+tab --wait");
+        DO(app->Engine, "assert bg_btn.state.keyboardFocus == none");
+        Close(app);
+    }
+
+    struct ScrollRoutingApp
+    {
+        static void Lines(const SChar* id, u32 count)
+        {
+            static constexpr const SChar* c_ids[12] = { S("l0"), S("l1"), S("l2"), S("l3"), S("l4"), S("l5"), S("l6"), S("l7"), S("l8"), S("l9"), S("l10"), S("l11") };
+            UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(12)).FlexShrink(0));
+            for (u32 i = 0; i < count; ++i) UI::Text(c_ids[i], SString_Literal(UI::GetArena(), S("Line of text")));
+            UI::EndContainer();
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().Gap(UI::Sp(20)));
+            UI::BeginContainer(S("outer"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(240)).Column().Gap(UI::Sp(10)).Overflow(UI::Overflow::Auto));
+            Lines(S("above"), 4);
+            UI::BeginContainer(S("inner"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(100)).FlexShrink(0).Column().Overflow(UI::Overflow::Auto));
+            Lines(S("inside"), 12);
+            UI::EndContainer();
+            Lines(S("below"), 12);
+            UI::EndContainer();
+            UI::BeginContainer(S("wide"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(150)).Column().Overflow(UI::Overflow::Auto));
+            UI::BeginContainer(S("sheet"), UI::ElementOptions{}.Width(UI::SizePixels(500)).Height(UI::SizePixels(400)).FlexShrink(0));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::BeginContainer(S("strip"), UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(150)).Row().Overflow(UI::Overflow::Auto));
+            UI::BeginContainer(S("tile"), UI::ElementOptions{}.Width(UI::SizePixels(500)).Height(UI::SizePixels(400)).FlexShrink(0));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void Scroll_NestedOverflow_RoutesDeltasByAxisAndBoundary()
+    {
+        using App = ScrollRoutingApp;
+        Session* app = OpenFor<App>({ 900, 480 });
+        DO(app->Engine, "wait --frames 2");
+        auto Scroll = [&](const SChar* id, const SChar* axis)
+        {
+            SChar line[64];
+            SStr_Format(line, S("query %s --fields scroll"), id);
+            return QueryNumber(app->Engine, line, { S("scroll"), axis });
+        };
+
+        DO(app->Engine, "pointer move 100,20");
+        DO(app->Engine, "key page-down --wait");
+        CHECK(Scroll(S("outer"), S("y")) > 100);
+        DO(app->Engine, "key end --wait");
+        CHECK(Scroll(S("outer"), S("y")) == QueryNumber(app->Engine, S("query outer --fields scroll"), { S("scroll"), S("overflowHeight") }));
+        DO(app->Engine, "key home --wait");
+        CHECK(Scroll(S("outer"), S("y")) == 0);
+
+        DO(app->Engine, "scroll inner --by 0,2000 --wait");
+        const u64 innerEnd = Scroll(S("inner"), S("y"));
+        CHECK(innerEnd > 0 && Scroll(S("outer"), S("y")) == 0);
+        DO(app->Engine, "scroll inner --by 0,120 --wait");
+        CHECK(Scroll(S("inner"), S("y")) == innerEnd && Scroll(S("outer"), S("y")) > 0);
+
+        CHECK(QueryCount(app->Engine, S("query --type scrollbar --in wide")) == 2);
+        SChar horizontalBar[32] = {};
+        u32 horizontalBars = 0;
+        const Json::Value* bars = Automation::Result(Automation::Run(app->Engine, S("query --type scrollbar --in wide --fields data.horizontal")));
+        for (u32 i = 0; bars && Json::IsArray(bars) && i < bars->ArrayValue.Count; ++i)
+        {
+            const Json::Value* bar = &bars->ArrayValue.Items[i];
+            if (!Json::AsBool(Json::Get(Json::Get(bar, S("data")), S("horizontal")))) continue;
+            horizontalBars++;
+            SStr_Copy(horizontalBar, Json::AsString(Json::Get(bar, S("elementId"))));
+        }
+        CHECK(horizontalBars == 1);
+        SChar drag[96];
+        SStr_Format(drag, S("drag --element %s --offset 20,4 --by 60,0 --wait"), horizontalBar);
+        Do(app->Engine, drag, __LINE__);
+        CHECK(Scroll(S("wide"), S("x")) > 0);
+
+        DO(app->Engine, "scroll strip --by 0,120 --wait");
+        CHECK(Scroll(S("strip"), S("y")) > 0 && Scroll(S("strip"), S("x")) == 0);
+        Close(app);
+    }
+
+    struct ScrollbarDragApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Row().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(8)));
+            UI::Element& log = UI::BeginContainer(S("log"),
+                UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Column().Overflow(UI::Overflow::Scroll).HideScrollbar());
+            UI::BeginContainer(S("entries"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().FlexShrink(0));
+            for (u32 i = 0; i < 20; i++) UI::Text(UI::KeyedID(S("entry"), i), SString_Literal(UI::GetArena(), S("Entry")));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::BeginContainer(S("rail"), UI::ElementOptions{}.Width(UI::SizePixels(12)).Height(UI::SizePixels(100)));
+            UI::Scrollbar(&log);
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void Scrollbar_DragThumb_ScrollsContent()
+    {
+        Session* app = OpenFor<ScrollbarDragApp>();
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "drag --type scrollbar --in rail --offset 4,4 --by 0,40 --wait");
+        DO(app->Engine, "assert log.scroll.y > 0");
+        Close(app);
+    }
+
+    struct ScrollbarPaddingApp
+    {
+        static inline u16 Inset = 0;
+
+        static void Build()
+        {
+            Inset = UI::Sp(UI::ScrollbarOverlayInsetDesign);
+            UI::BeginContainer(S("padded"),
+                UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(100)).Column().Padding(UI::Padding(20)).Overflow(UI::Overflow::Scroll));
+            for (u32 i = 0; i < 20; i++) UI::Text(UI::KeyedID(S("entry"), i), SString_Literal(UI::GetArena(), S("Entry")));
+            UI::EndContainer();
+        }
+    };
+
+    void Scrollbar_PaddedContainer_AlignsToBorder()
+    {
+        Session* app = OpenFor<ScrollbarPaddingApp>();
+        DO(app->Engine, "wait --frames 2");
+        auto Border = [&](const SChar* selector, const SChar* field) { return QueryBorderDim(app->Engine, selector, field); };
+        const SChar* box = S("padded");
+        const SChar* bar = S("--type scrollbar --in padded");
+        CHECK(Border(bar, S("y")) == Border(box, S("y")));
+        CHECK(Border(bar, S("height")) == Border(box, S("height")));
+        CHECK(Border(bar, S("x")) + Border(bar, S("width")) + ScrollbarPaddingApp::Inset == Border(box, S("x")) + Border(box, S("width")));
+        Close(app);
+    }
+}

@@ -10,14 +10,14 @@ assert drop_zone.state.dropTarget == false
 assert drop_status.text == "Drop anything here"
 assert drop_kinds missing
 
-test "files dropped from a file manager" --size 1280x1400 --reduced-motion
+test "files dropped from a file manager appear in order" --size 1280x1400 --reduced-motion
 drop drop_zone --files photos/cat.png,photos/dog.png
 assert drop_kinds.text contains files
 assert drop_file:0.text contains cat.png
 assert drop_file:1.text contains dog.png
 assert drop_zone.state.dropTarget == false
 
-test "a link and its image from a browser" --size 1280x1400 --reduced-motion
+test "a browser drop shows the link, decoded image URL and thumbnail" --size 1280x1400 --reduced-motion
 drop drop_status --url https://example.com/cat.png --html "<img alt=cat src=\"https://example.com/cat.png?w=1&amp;h=2\">" --image ../src/assets/logo.png
 assert drop_kinds.text contains url
 assert drop_kinds.text contains html
@@ -27,11 +27,11 @@ assert drop_html_image.text == "https://example.com/cat.png?w=1&h=2"
 assert drop_image.text contains "512x512 PNG"
 assert drop_thumbnail
 
-test "a browser's image as a virtual file" --size 1280x1400 --reduced-motion
+test "a virtual file drop reports the image name and byte count" --size 1280x1400 --reduced-motion
 drop drop_zone --virtual ../src/assets/logo.png
 assert drop_kinds.text contains virtual
 assert drop_virtual:0.text == "logo.png, 95707 bytes"
 
-test "text from another app" --size 1280x1400 --reduced-motion
+test "text dropped from another app appears unchanged" --size 1280x1400 --reduced-motion
 drop drop_zone --plain "Some dragged text"
 assert drop_text.text == "Some dragged text"

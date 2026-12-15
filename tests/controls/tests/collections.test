@@ -6,7 +6,7 @@ drag --in notes --id __row:1 --by 0,36 --wait
 assert --in notes --id __row:1 .index == 1
 assert collections_event.text == "Design review"
 
-test "palette, filterable list, reorderable notes, tree view and sortable table" --reduced-motion --size 1280x1000
+test "collections update selection, order and expansion after filtering and navigation" --reduced-motion --size 1280x1000
 click open_palette --wait
 type "zzz" --wait
 assert __cp_content.count == 0

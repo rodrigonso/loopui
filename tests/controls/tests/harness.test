@@ -1,4 +1,4 @@
-test "commands at full motion and startup size" --size 900x600
+test "the harness applies the startup size and resizes the window at full motion" --size 900x600
 assert --id __root .geometry.border.width == 900
 type field "Smoke test"
 assert field.value == "Smoke test"
@@ -32,7 +32,7 @@ ink --at 1,1
 click __maximize --wait
 wait --max-frames 120
 
-test "touch scroll, momentum, and tap" --size 900x600
+test "touch scrolling continues with momentum and reverses back to the top" --size 900x600
 click --in page_nav --text Inputs --wait
 assert page.scroll.y == 0
 touch down 1 500,450
