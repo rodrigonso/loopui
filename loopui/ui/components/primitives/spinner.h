@@ -5,10 +5,12 @@ namespace UI
 {
     struct SpinnerOptions : OptionsBase<SpinnerOptions, OptionCap::Control>
     {
+        static constexpr f32 DefaultPeriodMs = 1000.0f;
+
         u16 _Diameter = 0;
         f32 _Thickness = 0.0f;
-        f32 _PeriodMs = 500.0f;
-        f32 _Sweep = 0.78f;
+        f32 _PeriodMs = DefaultPeriodMs;
+        f32 _Sweep = 0.23f;
         Opt<Color> _Color = {};
         Opt<Color> _TrackColor = {};
 
@@ -54,7 +56,6 @@ namespace UI
             f32 Sweep = 0.0f;
             Color ArcColor = {};
             Color TrackColor = {};
-            bool HasTrack = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

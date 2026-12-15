@@ -2201,6 +2201,28 @@ namespace
         Close(app);
     }
 
+    void SpinnerRing()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []()
+        {
+            UI::Spinner(S("ring"), UI::SpinnerOptions{}.Diameter(64).Thickness(8).Sweep(0.75f)
+                .Color(Color(255, 0, 0)).TrackColor(Color(0, 255, 0)));
+        };
+        Session* app = OpenApp(config, { 64, 64 });
+        auto* engine = app->Engine;
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf draw.pathTriangles == 0");
+        DO(engine, "perf requested.looping == 0");
+        auto inkColor = [](const Json::Value& reply) { return Json::Get(Automation::Result(reply), S("color")); };
+        CHECK(IsText(inkColor(DO(engine, "ink --at 34,4")), S("#ff0000ff")));
+        CHECK(IsText(inkColor(DO(engine, "ink --at 32,60")), S("#ff0000ff")));
+        CHECK(IsText(inkColor(DO(engine, "ink --at 51,12")), S("#00ff00ff")));
+        Close(app);
+    }
+
     void Resize()
     {
         Session* app = Open<0>();
@@ -13634,6 +13656,7 @@ namespace
         { "TargetErrors", TargetErrors },
         { "WaitReportsSettling", WaitReportsSettling },
         { "LoopingAnimationsDoNotBlockSettle", LoopingAnimationsDoNotBlockSettle },
+        { "SpinnerRing", SpinnerRing },
         { "Resize", Resize },
         { "Prefer", Prefer },
         { "TimersFollowVirtualTime", TimersFollowVirtualTime },

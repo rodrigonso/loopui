@@ -38,6 +38,7 @@ namespace Renderer
         CompositeBackdrop = LoopUIShadingTypeCompositeBackdrop,
         Shadow = LoopUIShadingTypeShadow,
         LinearGradient = LoopUIShadingTypeLinearGradient,
+        RingArc = LoopUIShadingTypeRingArc,
         ColorGlyph = LoopUIShadingTypeColorGlyph,
         GlyphClearType = LoopUIShadingTypeGlyphClearType,
         AsymmetricBorder = LoopUIShadingTypeAsymmetricBorder,

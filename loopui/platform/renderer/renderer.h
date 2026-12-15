@@ -22,6 +22,7 @@ namespace Renderer
     void FillGradient(Rect32 rect, const GradientStyle& gradient, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color);
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth);
+    void DrawRingArc(f32 centerX, f32 centerY, f32 radius, f32 strokeWidth, f32 startRadians, f32 sweepRadians, Color color, Color track);
     void DrawPath(PathView path, const PathStyle& style);
     void DrawString(SString string, Rect32 rect, Color color, FontSpec font = {}, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u8 decorations = TextDecoration_None, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);
     void DrawString(SString string, Rect32 rect, Color defaultColor, const TextSpan* spans, u32 spanCount, FontSpec font = {}, TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible, u8 decorations = TextDecoration_None, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f);

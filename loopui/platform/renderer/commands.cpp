@@ -373,6 +373,24 @@ namespace Renderer
         if (inst) inst->BorderThickness = strokeWidth * PhysicalLengthScale();
     }
 
+    void DrawRingArc(f32 centerX, f32 centerY, f32 radius, f32 strokeWidth, f32 startRadians, f32 sweepRadians, Color color, Color track)
+    {
+        if (radius <= 0.0f || strokeWidth <= 0.0f || (color.A == 0 && track.A == 0)) return;
+        const f32 outer = radius + strokeWidth * 0.5f;
+        DrawInstance* inst = EmitRect(centerX - outer, centerY - outer, outer * 2.0f, outer * 2.0f, color,
+            ShadingType::RingArc, {}, false, true);
+        if (!inst) return;
+
+        const f32 middle = startRadians + sweepRadians * 0.5f;
+        const f32 halfSweep = min(fabsf(sweepRadians) * 0.5f, PI);
+        inst->TexX = cosf(middle);
+        inst->TexY = sinf(middle);
+        inst->TexW = cosf(halfSweep);
+        inst->TexH = sinf(halfSweep);
+        inst->BorderThickness = strokeWidth * PhysicalLengthScale();
+        inst->Color2 = PackPremulColor(track, g_frameState->CurrentOpacity);
+    }
+
     void DrawRect(Rect32 position, Color color, i16 strokeWidth, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
     {
         if (color.A == 0) return;

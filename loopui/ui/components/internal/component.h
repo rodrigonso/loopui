@@ -52,6 +52,14 @@ namespace UI
 
     inline u16 ComponentGap(ComponentSize size) { return GetComponentMetrics(size).Gap; }
 
+    inline f32 LoopPhase(f32 periodMs, f32 heldPhase)
+    {
+        if (Settings::IsMotionReduced()) return heldPhase;
+        RequestNextFrame(FrameReason::Looping);
+        const u64 periodUs = (u64)(periodMs * 1000.0f);
+        return (f32)(GetFrameTimeUs() % periodUs) / (f32)periodUs;
+    }
+
     struct CheckboxMetrics
     {
         u16 Box, Glyph;

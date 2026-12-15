@@ -91,6 +91,17 @@ fn shade(f: QuadFragment) -> vec4f {
         let outer = 1.0 - smoothstep(-1.0, 1.0, d);
         let inner = 1.0 - smoothstep(-1.0, 1.0, d + border);
         result = color * (outer - inner);
+    } else if kind == ShadingTypeRingArc {
+        let p = (local - extent) * vec2f(1.0, extent.x / extent.y);
+        let bisector = extra.xy;
+        let folded = vec2f(dot(p, bisector), abs(dot(p, vec2f(-bisector.y, bisector.x))));
+        let radius = extent.x - 0.5 * border;
+        let r = length(p);
+        let ring = abs(r - radius);
+        let arc = select(length(folded - radius * extra.zw), ring, folded.x >= r * extra.z);
+        let edge = 0.5 * border + 0.5;
+        let accent = saturate(edge - arc);
+        result = color * accent + f.color2 * (saturate(edge - ring) - color.a * accent);
     } else if kind == ShadingTypeCompositeBackdrop {
         let content = ceil(extra.xy + 2.0 * extent) * extra.zw;
         let texel = clamp((local + extra.xy) * extra.zw, vec2f(0.5), max(content - 0.5, vec2f(0.5)));

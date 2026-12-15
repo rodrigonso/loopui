@@ -447,6 +447,19 @@ Baseline alignment only applies to horizontal containers. It falls back to `Star
 for `SizeFill` or `SizePercent` cross sizes. LoopUI centres a baseline-sharing group when its line
 is taller, but individual item centres can still differ; fixed-height control rows use `Center`.
 
+## Spinners
+
+`UI::Spinner(S("busy"))` and loading buttons show a thin ring with a rounded accent
+that turns once per second. Reduced motion holds the accent at the top. The track
+defaults to the accent at 19% opacity. Pass `TrackColor(Color{})` to hide it.
+
+```cpp
+UI::Spinner(S("busy"), UI::SpinnerOptions{}.Diameter(24).Thickness(2).Period(1200).Sweep(0.25f));
+```
+
+`Period` is in milliseconds and `Sweep` is the fraction of a full turn. The renderer
+draws the accent and track together in one quad, without tessellating a path.
+
 ## Scrollbars
 
 Scrolling containers, `ListView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:

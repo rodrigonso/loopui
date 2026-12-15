@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
+  short, rounded accent that rotates once per second. The GPU draws both in one
+  quad instead of rebuilding a path each frame.
 - LoopUI builds all [renderer shaders](docs/building.md#shaders) from WGSL with a standalone
   C++20 translator on Windows and macOS. The Metal quad shader applies clipping after
   shading to [reduce GPU time](docs/benchmarks/metal-wgsl.md).
