@@ -166,6 +166,13 @@ set(LOOPUI_PLATFORM_SOURCES
 set(LOOPUI_HOST_SOURCES
     loopui/host/host.cpp)
 
+set(LOOPUI_AUTOMATION_SOURCES
+    loopui/automation/app.cpp
+    loopui/automation/automation.cpp
+    loopui/automation/command.cpp
+    loopui/automation/live_frame.cpp
+    loopui/automation/protocol.cpp)
+
 set(LOOPUI_IMAGE_SOURCES
     loopui/platform/image/image_internal.cpp)
 
@@ -269,6 +276,8 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/image/wic/wic_image.cpp
     loopui/platform/icons/win32/win32_icons.cpp
     loopui/platform/input/win32/win32_input.cpp
+    loopui/platform/ipc/win32/win32_ipc.cpp
+    loopui/platform/module/win32/win32_module.cpp
     loopui/platform/windowing/win32/win32_direct_manipulation.cpp
     loopui/platform/windowing/win32/win32_drop.cpp
     loopui/platform/windowing/win32/win32_windowing.cpp
@@ -313,6 +322,8 @@ if(APPLE)
         loopui/platform/icons/macos/macos_icons.cpp
         ${LOOPUI_IMAGEIO_SOURCE}
         loopui/platform/input/macos/macos_input.mm
+        loopui/platform/ipc/macos/macos_ipc.cpp
+        loopui/platform/module/macos/macos_module.cpp
         loopui/platform/windowing/macos/macos_windowing.mm
         loopui/platform/tasks/macos/macos_tasks.mm
         loopui/core/memory/macos/macos_memory.cpp
@@ -510,6 +521,7 @@ add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_CORE_SOURCES}
     ${LOOPUI_PLATFORM_SOURCES}
     ${LOOPUI_HOST_SOURCES}
+    ${LOOPUI_AUTOMATION_SOURCES}
     ${LOOPUI_IMAGE_SOURCES}
     ${LOOPUI_RENDERER_SOURCES}
     ${LOOPUI_UI_SOURCES})
@@ -613,19 +625,20 @@ if(LOOPUI_BUILD_HEADER_CHECKS)
     add_dependencies(LoopUI LoopUIHeaderChecks)
 endif()
 
-add_library(LoopUIEntry OBJECT loopui/host/entry.cpp)
+add_library(LoopUIEntry OBJECT loopui/automation/entry.cpp)
 target_link_libraries(LoopUIEntry PRIVATE LoopUI::LoopUI)
+if(LOOPUI_HOT_RELOAD)
+    target_compile_definitions(LoopUIEntry PRIVATE LOOPUI_HOT_RELOAD=1)
+endif()
 target_precompile_headers(LoopUIEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 loopui_configure_compilation(LoopUIEntry)
 
-add_library(LoopUIHeadlessEntry OBJECT loopui/host/entry.cpp)
+add_library(LoopUIHeadlessEntry OBJECT loopui/automation/entry.cpp)
 target_link_libraries(LoopUIHeadlessEntry PRIVATE LoopUI::LoopUI)
 target_compile_definitions(LoopUIHeadlessEntry PRIVATE LOOPUI_HEADLESS_ENTRY=1)
 target_precompile_headers(LoopUIHeadlessEntry PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHeadlessEntry)
 
-option(LOOPUI_RELEASE_HARNESS
-    "Link the harness into Release builds of HARNESS apps, so the loopui CLI can drive them" OFF)
 include(cmake/LoopUIApp.cmake)
 
 loopui_add_shader(LoopUI LoopUIBlur loopui/ui/effects/blur.wgsl MODULES loopui/ui/effects/kawase.wgsl)

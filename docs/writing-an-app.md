@@ -6,7 +6,7 @@ In a static build the app links LoopUI into an executable or macOS bundle.
 ```
 LoopUI static library (loopui/**)     Your executable / bundle
 ───────────────────────────────────    ──────────────────────────────────
-native entry (host/entry.cpp)     ───►  App::Configure(Host::Config&)
+native entry (automation/entry.cpp) ──►  App::Configure(Host::Config&)
 host + frame context                    App::Initialize
 UI, renderer, tasks, HTTP               App::Begin / Build / End   ◄── your UI
 App:: contract (host/app.h)             App::Shutdown
@@ -14,9 +14,10 @@ App:: contract (host/app.h)             App::Shutdown
 
 The entry point is compiled as the `LoopUIEntry` object target and linked into each
 application. It supplies `wWinMain` on Windows and `main` on macOS with no custom linker
-entry-point override, and runs the app in a window. An app declared `HEADLESS` links
-`LoopUIHeadlessEntry`, which runs it with no window; one built with `HARNESS` takes its entry
-point from the [harness](harness.md) instead. See [hosts](#hosts-and-the-context).
+entry-point override, and runs the app in a window, or offscreen for the
+[`loopui` CLI](harness.md) when the CLI launched it and the app
+[allows automation](#automation). An app declared `HEADLESS` links `LoopUIHeadlessEntry`, which
+runs it with no window. See [hosts](#hosts-and-the-context).
 
 ## The `App::` contract
 
@@ -161,7 +162,6 @@ object, the PCH, platform app metadata, packaged resources and the transitive ba
 find_package(LoopUI REQUIRED)
 
 loopui_add_app(MyApp
-    HARNESS
     TESTS
     SOURCES
         src/app.cpp
@@ -194,15 +194,32 @@ Start from `cmake/windows/LoopUIApp.manifest` and add to it: a replacement that 
 `dpiAwareness` or no `supportedOS` is rejected at configure time, since LoopUI lays out in
 device-independent pixels and reports the Windows 10 feature level.
 
-The `HARNESS` flag opts the app into the [harness](harness.md), so agents can drive it from a CLI.
-Release builds leave the harness out unless built with
-`loopui build --config Release --release-harness` ([Release builds](harness.md#release-builds)).
-`TESTS` (requires `HARNESS`) enables CTest and registers the app's `tests/*.test` files
-automatically. `HEADLESS` runs the app with no window, renderer or UI, for a background process;
-`HARNESS` and `HEADLESS` cannot be combined.
+`TESTS` enables CTest and registers the app's `tests/*.test` files automatically. `HEADLESS` runs
+the app with no window, renderer or UI, for a background process; it cannot be combined with `TESTS`.
 
-`loopui_add_test(Target SOURCES ...)` builds a C++ test executable linking `LoopUI::Automation`
+`loopui_add_test(Target SOURCES ...)` builds a C++ test executable linking `LoopUI::Harness`
 and registers it with CTest. See [Contributing](contributing.md#tests).
+
+### Automation
+
+Every app links the automation engine the [`loopui` CLI](harness.md) drives, and
+`Host::Config::Automation` decides whether it may be used:
+
+| `Host::AutomationMode` | The app |
+|---|---|
+| `Off` (default) | Refuses to be driven: `loopui start` fails with `automation_disabled`. |
+| `Launch` | Serves the process that launched it with `--harness`, [offscreen](harness.md#how-it-drives-the-app), on a private endpoint. Launched any other way it runs in its window and listens to nothing. |
+
+```cpp
+void App::Configure(Host::Config& config)
+{
+    config.AppName = S("MyApp");
+    config.Automation = Host::AutomationMode::Launch;
+}
+```
+
+The setting applies to every configuration, so a Release build is driven exactly as it ships.
+An app that should only be drivable during development sets it under `#if !defined(NDEBUG)`.
 
 The consuming build must use LoopUI's Windows LLVM toolchain contract or the macOS
 AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain discovery and CMake
@@ -216,7 +233,7 @@ configure with `-DLOOPUI_WARNINGS_AS_ERRORS=OFF`.
 
 ## Hot reload
 
-With [hot reload enabled](building.md#build-options), Debug builds of `HARNESS` apps
+With [hot reload enabled](building.md#build-options), Debug builds of apps with a UI
 link LoopUI as a shared library.
 
 **Lifecycle on reload.** When `loopui start` hot-reloads an app (or `loopui reload` / a `.test`
@@ -237,7 +254,7 @@ process stays alive across reloads:
 - `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
   `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).
 
-**CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp HARNESS ...)` builds a
+**CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp ...)` builds a
 thin host executable `MyApp` plus a reloadable shared library `MyApp_module`. Standard CMake calls
 on `MyApp` work the same way in hot-reload and Release builds:
 

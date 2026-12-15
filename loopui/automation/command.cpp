@@ -1,9 +1,9 @@
 #include "loopui/pch.h"
-#include "harness/automation/command.h"
-#include "harness/common.h"
+#include "loopui/automation/command_internal.h"
+#include "loopui/automation/common_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
 
-namespace Harness::Automation
+namespace Automation
 {
     namespace
     {

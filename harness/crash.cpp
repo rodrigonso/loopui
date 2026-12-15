@@ -2,7 +2,7 @@
 #include "harness/crash.h"
 #include "harness/common.h"
 #include "harness/platform.h"
-#include "harness/protocol.h"
+#include "loopui/automation/protocol_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
 
 namespace Harness
@@ -109,7 +109,7 @@ namespace Harness
         Json::Value report;
         if (!path || !FileSystem::ReadEntireFile(path, arena, &data, &size, 1 << 20)) return false;
         while (size && (data[size - 1] == '\n' || data[size - 1] == '\r')) --size;
-        if (!Protocol::Decode(arena, (const char*)data, (u32)size, &report) || !Json::IsObject(&report)) return false;
+        if (!Automation::Protocol::Decode(arena, (const char*)data, (u32)size, &report) || !Json::IsObject(&report)) return false;
 
         *crash = Json::MakeObject(arena, 16);
         CopyString(arena, report, S("kind"), crash, S("kind"));

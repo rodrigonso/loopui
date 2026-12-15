@@ -7,7 +7,6 @@ endif()
 loopui_configure_compilation(HotReloadHelper)
 
 loopui_add_app(HotReloadApp
-    HARNESS
     SOURCES
         src/app.cpp
         $<$<PLATFORM_ID:Windows>:src/version.rc>)

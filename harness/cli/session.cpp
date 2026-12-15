@@ -9,7 +9,7 @@ namespace Harness::Cli
         constexpr u32 c_replyTimeoutMs = 30000;
 
         SArena* g_replyArena = nullptr;
-        Platform::Connection g_connection = {};
+        Ipc::Connection g_connection = {};
 
         SArena* ReplyArena()
         {
@@ -37,7 +37,7 @@ namespace Harness::Cli
             else
             {
                 SChar self[c_maxPath];
-                if (!Platform::ExecutablePath(self, c_maxPath)) return false;
+                if (!Module::ExecutablePath(self, c_maxPath)) return false;
                 ParentDirectory(self, out->Home);
             }
             SChar normalized[c_maxPath] = {};
@@ -54,7 +54,7 @@ namespace Harness::Cli
             byte* data = nullptr;
             u64 size = 0;
             return FileSystem::ReadEntireFile(path, arena, &data, &size, 1 << 20)
-                && Protocol::Decode(arena, (const char*)data, (u32)size, out)
+                && Automation::Protocol::Decode(arena, (const char*)data, (u32)size, out)
                 && Json::IsObject(out);
         }
 
@@ -136,7 +136,7 @@ namespace Harness::Cli
         {
             if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
             u32 length = 0;
-            const char* bytes = Protocol::Encode(g_arena, SessionInfo(false), &length, true);
+            const char* bytes = Automation::Protocol::Encode(g_arena, SessionInfo(false), &length, true);
             g_session.Exists = true;
             return FileSystem::WriteEntireFileAtomic(g_session.File, bytes, length) || FailTransport(S("session_failed"));
         }
@@ -177,7 +177,7 @@ namespace Harness::Cli
                 static char s_buffer[65536];
                 u32 count = 0;
                 const u32 remaining = Remaining(deadline);
-                const auto read = remaining ? Platform::ReadSome(g_connection, s_buffer, sizeof(s_buffer), &count, remaining)
+                const auto read = remaining ? Ipc::ReadSome(g_connection, s_buffer, sizeof(s_buffer), &count, remaining)
                                             : Result::Timeout;
                 if (read != Result::Success) return Lost(read);
                 if (count > c_maxReplyBytes - total)
@@ -203,17 +203,17 @@ namespace Harness::Cli
             if (!g_connected) return FailNotRunning();
             SArena* replyArena = ReplyArena();
             SArena_Reset(replyArena);
-            const auto written = Protocol::Send(replyArena, g_connection, message, c_replyTimeoutMs);
+            const auto written = Automation::Protocol::Send(replyArena, g_connection, message, c_replyTimeoutMs);
             if (written != Result::Success) return Lost(written);
             const char* line = nullptr;
             u32 length = 0;
             if (!ReadLine(replyArena, &line, &length, c_replyTimeoutMs)) return false;
-            return (Protocol::Decode(replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
+            return (Automation::Protocol::Decode(replyArena, line, length, reply) && Json::IsObject(reply)) || FailTransport(S("protocol_error"));
         }
 
         bool Connect(const SChar* endpoint, u32 timeoutMs, u32 helloTimeoutMs = c_replyTimeoutMs)
         {
-            const auto connected = Platform::Connect(endpoint, &g_connection, timeoutMs);
+            const auto connected = Ipc::Connect(endpoint, &g_connection, timeoutMs);
             if (connected != Result::Success) return false;
             g_connected = true;
             const char* line = nullptr;
@@ -222,14 +222,14 @@ namespace Harness::Cli
             SArena_Reset(replyArena);
             if (!ReadLine(replyArena, &line, &length, helloTimeoutMs)) return false;
             Json::Value hello;
-            const bool parsed = Protocol::Decode(replyArena, line, length, &hello);
+            const bool parsed = Automation::Protocol::Decode(replyArena, line, length, &hello);
             const auto* version = parsed ? Field(&hello, S("protocolVersion")) : nullptr;
             const auto* frame = parsed ? Field(&hello, S("frame")) : nullptr;
             if (!version || !Json::IsNumber(version) || !frame || !Json::IsNumber(frame)) return FailTransport(S("protocol_error"));
-            if (version->NumberValue != Protocol::Version)
+            if (version->NumberValue != Automation::Protocol::Version)
             {
                 Detail(S("appVersion"), Json::MakeNumber(version->NumberValue));
-                Detail(S("cliVersion"), Json::MakeNumber(Protocol::Version));
+                Detail(S("cliVersion"), Json::MakeNumber(Automation::Protocol::Version));
                 return FailTransport(S("protocol_mismatch"));
             }
             g_frame = (u32)frame->NumberValue;
@@ -500,7 +500,7 @@ namespace Harness::Cli
 
     void Disconnect()
     {
-        if (g_connected) Platform::Close(&g_connection);
+        if (g_connected) Ipc::Close(&g_connection);
         g_connected = false;
     }
 
@@ -570,6 +570,9 @@ namespace Harness::Cli
             Detail(S("message"), Text(S("Could not create the data directory.")));
             return FailTransport(S("launch_failed"));
         }
+        SChar scopeDirectory[c_maxPath] = {}, hotDirectory[c_maxPath];
+        if (SessionScopeDirectory(scopeDirectory, false)) CleanupLiveFiles(scopeDirectory, g_session.Name, false);
+        if (FileSystem::JoinPath(directory, S("hot"), hotDirectory, c_maxPath)) Platform::RemoveTree(hotDirectory);
         SStr_Format(endpoint, S("loopui-%016llx"), (unsigned long long)Random());
         const SChar* arguments[16] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
         u32 count = 5;
@@ -622,14 +625,25 @@ namespace Harness::Cli
             if (g_error) ok = false;
             else if (Platform::WaitForExit(process, 0, &code) == Result::Success)
             {
-                Detail(S("exitCode"), Json::MakeNumber(code));
-                Diagnose(20);
-                ok = FailTransport(S("app_exited"));
+                if (code == Automation::DisabledExitCode)
+                {
+                    Detail(S("executable"), Text(executable));
+                    Detail(S("message"),
+                        Text(S("This app does not allow automation. Set config.Automation = Host::AutomationMode::Launch in "
+                               "App::Configure.")));
+                    ok = FailTransport(S("automation_disabled"));
+                }
+                else
+                {
+                    Detail(S("exitCode"), Json::MakeNumber(code));
+                    Diagnose(20);
+                    ok = FailTransport(S("app_exited"));
+                }
             }
             else if (!Remaining(deadline)) ok = FailTransport(S("timeout"));
             else
             {
-                Platform::Pause(pauseMs);
+                SThreadSleep(pauseMs);
                 pauseMs = pauseMs < 10 ? pauseMs * 2 : 20;
             }
         }

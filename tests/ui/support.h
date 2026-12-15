@@ -1,13 +1,12 @@
 #pragma once
 
 #include "tests/test_common.h"
-#include "harness/automation/automation.h"
+#include "loopui/automation/automation_internal.h"
 #include "loopui/host/host_internal.h"
 #include <initializer_list>
 
 namespace UiTests
 {
-    namespace Automation = Harness::Automation;
 
     struct Session
     {

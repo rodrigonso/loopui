@@ -1,0 +1,518 @@
+#include "loopui/pch.h"
+#include "loopui/automation/app_internal.h"
+#include "loopui/automation/automation_internal.h"
+#include "loopui/automation/common_internal.h"
+#include "loopui/automation/live_frame_internal.h"
+#include "loopui/automation/protocol_internal.h"
+#include "loopui/core/crash_internal.h"
+#include "loopui/core/json.h"
+#include "loopui/core/perf_internal.h"
+#include "loopui/core/types/arena_internal.h"
+#include "loopui/core/types/synchronization.h"
+#include "loopui/core/time.h"
+#include "loopui/platform/crash/crash_internal.h"
+#include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/filesystem/filesystem_internal.h"
+#include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/ipc/ipc_internal.h"
+#include "loopui/platform/module/module_internal.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/host/host.h"
+#include "loopui/host/host_internal.h"
+#include <stdio.h>
+
+namespace Automation
+{
+    namespace
+    {
+        using Ipc::Result;
+
+        struct LaunchOptions
+        {
+            Size32 Size = {};
+            f32 Scale = 0;
+            bool Light = false;
+            bool ReducedMotion = false;
+            Time::DateTime Clock = {};
+        };
+
+        struct HotModule
+        {
+            SChar Directory[FileSystem::MaxPathLength] = {};
+            SChar SourcePath[FileSystem::MaxPathLength] = {};
+            Module::Library Library = {};
+            void* Base = nullptr;
+            u64 Size = 0;
+            u32 Generation = 0;
+            u32 ArenaWatermark = 0;
+        };
+
+        enum class Request : u32 { None, Hello, Line, TooLarge };
+
+        using MakeConfigFn = Host::Config (*)();
+
+        struct Server
+        {
+            MakeConfigFn MakeConfig = nullptr;
+            Host::Config App = {};
+            SChar DataDirectory[FileSystem::MaxPathLength] = {};
+            SChar ImageDirectory[FileSystem::MaxPathLength] = {};
+            HotModule Module = {};
+            LaunchOptions Launch = {};
+            int ExitCode = 0;
+
+            Host::Instance* Host = nullptr;
+            Automation::Engine* Engine = nullptr;
+            LiveFrame::Publisher Live = {};
+            const SChar* LivePrefix = nullptr;
+            SArena* ReplyArena = nullptr;
+
+            SThread Transport = {};
+            SEvent Wake = {};
+            SEvent Replied = {};
+            u32 Pending = 0;
+            u32 Connected = 0;
+            u32 Closing = 0;
+            u32 Stopping = 0;
+            u32 Failed = 0;
+            u32 RequestLength = 0;
+            const char* Reply = nullptr;
+            u32 ReplyLength = 0;
+            char Line[65536] = {};
+        };
+
+        void Report(const char* message)
+        {
+            fputs(message, stderr);
+            fflush(stderr);
+        }
+
+        void OnAutomationFrame(void* user)
+        {
+            auto* server = static_cast<Server*>(user);
+            if (server->Live.IsOpen()) server->Live.Publish(server->Host, false);
+        }
+
+        void PublishLatestFrame(Server* server)
+        {
+            if (!server->Live.IsOpen() || !server->Host) return;
+            const u32 current = Host::GetLastOutput(server->Host).Frame;
+            if (current && current != server->Live.LastPublishedFrame()) server->Live.Publish(server->Host, true);
+        }
+
+        using GetAppConfigFn = void (*)(Host::Config* out);
+
+        bool DefaultHotModulePath(SChar* out, u32 capacity)
+        {
+            SChar exe[FileSystem::MaxPathLength];
+            if (!Module::ExecutablePath(exe, FileSystem::MaxPathLength)) return false;
+            u32 len = SStr_Length(exe);
+            u32 sep = len;
+            while (sep > 0 && exe[sep - 1] != u'\\' && exe[sep - 1] != u'/') --sep;
+            if (!sep) return false;
+            exe[sep - 1] = 0;
+            const SChar* file = exe + sep;
+#if S_PLATFORM_WINDOWS
+            u32 stemLen = SStr_Length(file);
+            if (stemLen > 4 && !SStr_CompareIgnoreCaseAscii(file + stemLen - 4, S(".exe"))) stemLen -= 4;
+            SChar stem[256];
+            if (stemLen >= 256) return false;
+            SStr_CopyRaw(stem, file, stemLen);
+            stem[stemLen] = 0;
+            return SStr_Format(out, capacity, S("%s\\%s_module.dll"), exe, stem) < capacity;
+#else
+            return SStr_Format(out, capacity, S("%s/lib%s_module.dylib"), exe, file) < capacity;
+#endif
+        }
+
+        constexpr const char* c_unloadedHotModule =
+            "an unloaded hot-reload module. A background thread, timer, callback, or pointer from before reload outlived "
+            "App::Shutdown(). Stop and join all app threads and unregister external callbacks in App::Shutdown().";
+
+        bool LoadHotModule(HotModule* module, const SChar* sourcePath, u32 generation, Host::Config* outConfig)
+        {
+            if (!sourcePath || !sourcePath[0] || !module->Directory[0]) return false;
+            FileSystem::MakeDirectory(module->Directory);
+            SChar copyPath[FileSystem::MaxPathLength];
+#if S_PLATFORM_WINDOWS
+            if (SStr_Format(copyPath, FileSystem::MaxPathLength, S("%s\\hot.%u.dll"), module->Directory, generation)
+                >= FileSystem::MaxPathLength)
+                return false;
+#else
+            if (SStr_Format(copyPath, FileSystem::MaxPathLength, S("%s/hot.%u.dylib"), module->Directory, generation)
+                >= FileSystem::MaxPathLength)
+                return false;
+#endif
+            if (!FileSystem::Internal::CopyFileTo(sourcePath, copyPath)) return false;
+            Module::Library library = {};
+            if (!Module::Open(copyPath, &library)) return false;
+            auto getConfig = reinterpret_cast<GetAppConfigFn>(Module::FindSymbol(library, "LoopUI_GetAppConfig"));
+            if (!getConfig)
+            {
+                Module::Close(&library);
+                return false;
+            }
+            module->Base = nullptr;
+            module->Size = 0;
+            if (Module::GetRange(library, reinterpret_cast<void*>(getConfig), &module->Base, &module->Size))
+                Crash::ForgetOverlappingRegions(module->Base, module->Size);
+            module->Library = library;
+            *outConfig = {};
+            getConfig(outConfig);
+            return true;
+        }
+
+        bool Closing(Server* server)
+        {
+            return !server->Host || !Host::GetContext(server->Host) || Host::GetLastOutput(server->Host).ShutdownRequested;
+        }
+
+        void RequestShutdown(void*) { Host::RequestShutdown(); }
+
+        void Quit(Server* server)
+        {
+            if (Closing(server)) return;
+            EventQueue::Call(Host::GetEvents(server->Host), RequestShutdown, nullptr);
+            Host::Step(server->Host, DefaultFrameDeltaUs);
+        }
+
+        Json::Value Failure(SArena* arena, const SChar* code)
+        {
+            auto error = Json::MakeObject(arena, 1);
+            Json::ObjectSet(arena, &error, S("code"), Json::MakeString(arena, code));
+            auto reply = Json::MakeObject(arena, 2);
+            Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(false));
+            Json::ObjectSet(arena, &reply, S("error"), error);
+            return reply;
+        }
+
+        Json::Value Reload(Server* server, const SChar* requestedPath)
+        {
+            SArena* arena = server->ReplyArena;
+            const bool hot = !server->MakeConfig;
+            if (!hot && requestedPath[0]) return Failure(arena, S("reload_failed"));
+            if (server->Engine)
+            {
+                Automation::Destroy(server->Engine);
+                server->Engine = nullptr;
+            }
+            if (hot)
+            {
+                HotModule* module = &server->Module;
+                if (requestedPath[0]) SStr_Copy(module->SourcePath, requestedPath);
+
+                Host::DestroyApp(server->Host, module->Base, module->Size);
+                Image::Internal::ReleaseOwnedBy(nullptr);
+                SArena_CheckModuleReleased(module->Base, module->Size, module->ArenaWatermark);
+                if (module->Base && module->Size) Crash::NoteRegion(module->Base, module->Size, c_unloadedHotModule);
+                Module::Close(&module->Library);
+                module->Base = nullptr;
+                module->Size = 0;
+
+                if (!LoadHotModule(module, module->SourcePath, ++module->Generation, &server->App))
+                {
+                    server->ExitCode = 2;
+                    return Failure(arena, S("reload_failed"));
+                }
+                module->ArenaWatermark = SArena_LastCreatedId();
+            }
+            else
+            {
+                Host::DestroyApp(server->Host);
+                Image::Internal::ReleaseOwnedBy(nullptr);
+                server->App = server->MakeConfig();
+            }
+            Host::CreateApp(server->Host, &server->App, server->DataDirectory);
+            server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
+            if (server->Live.IsOpen()) server->Live.Publish(server->Host, true);
+
+            auto result = Json::MakeObject(arena, 2);
+            Json::ObjectSet(arena, &result, S("reloaded"), Json::MakeBool(true));
+            Json::ObjectSet(arena, &result, S("moduleReloaded"), Json::MakeBool(hot));
+            auto reply = Json::MakeObject(arena, 3);
+            Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
+            Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+            Json::ObjectSet(arena, &reply, S("result"), result);
+            return reply;
+        }
+
+        Json::Value Respond(Server* server, const Json::Value* message)
+        {
+            SArena* arena = server->ReplyArena;
+            const auto* args = Json::IsObject(message) ? Json::Get(message, S("args")) : nullptr;
+            const auto* quit = Json::IsObject(message) ? Json::Get(message, S("quit")) : nullptr;
+            if (quit && Json::IsBool(quit) && quit->BoolValue && message->ObjectValue.Count == 1)
+            {
+                Quit(server);
+                auto reply = Json::MakeObject(arena, 1);
+                Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
+                return reply;
+            }
+            const auto* reload = Json::IsObject(message) ? Json::Get(message, S("reload")) : nullptr;
+            if (reload && message->ObjectValue.Count == 1 && (Json::IsString(reload) || (Json::IsBool(reload) && reload->BoolValue)))
+                return Reload(server, Json::IsString(reload) ? Json::AsString(reload) : S(""));
+            if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
+            const u32 count = args->ArrayValue.Count;
+            auto** words = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 1);
+            for (u32 i = 0; i < count; ++i)
+            {
+                const auto* word = &args->ArrayValue.Items[i];
+                if (!Json::IsString(word)) return Failure(arena, S("unknown_message"));
+                words[i] = Json::AsString(word);
+            }
+            Crash::NoteCommand(words, count);
+            const Json::Value& reply = Automation::Execute(server->Engine, words, count);
+            PublishLatestFrame(server);
+            return reply;
+        }
+
+        Json::Value Hello(Server* server)
+        {
+            SArena* arena = server->ReplyArena;
+            auto hello = Json::MakeObject(arena, 3);
+            Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(Protocol::Version));
+            Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)SCurrentProcessId()));
+            Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+            return hello;
+        }
+
+        void Answer(Server* server, Request request)
+        {
+            SArena* arena = server->ReplyArena;
+            SArena_Reset(arena);
+            Json::Value reply;
+            if (request == Request::Hello) reply = Hello(server);
+            else if (request == Request::TooLarge) reply = Failure(arena, S("message_too_large"));
+            else
+            {
+                Json::Value message;
+                const bool parsed = Protocol::Decode(arena, server->Line, server->RequestLength, &message);
+                reply = parsed ? Respond(server, &message) : Failure(arena, S("invalid_json"));
+            }
+            server->Reply = Protocol::Encode(arena, reply, &server->ReplyLength);
+            SAtomicStore(&server->Closing, Closing(server));
+        }
+
+        bool Exchange(Server* server, Ipc::Connection connection, Request request, u32 length)
+        {
+            server->RequestLength = length;
+            SAtomicStore(&server->Pending, (u32)request);
+            SEventSignal(&server->Wake);
+            while (SAtomicLoad(&server->Pending))
+            {
+                if (SAtomicLoad(&server->Stopping)) return false;
+                SEventWaitFor(&server->Replied, 50);
+            }
+            return Ipc::Write(connection, server->Reply, server->ReplyLength, 5000) == Result::Success;
+        }
+
+        void Converse(Server* server, Ipc::Connection connection)
+        {
+            if (!Exchange(server, connection, Request::Hello, 0)) return;
+            u32 length = 0;
+            u64 closingSinceUs = 0;
+            while (!SAtomicLoad(&server->Stopping))
+            {
+                if (auto* end = (char*)memchr(server->Line, '\n', length))
+                {
+                    const u32 consumed = (u32)(end - server->Line) + 1;
+                    if (!Exchange(server, connection, Request::Line, consumed - 1)) return;
+                    memmove(server->Line, server->Line + consumed, length - consumed);
+                    length -= consumed;
+                    continue;
+                }
+                if (length == sizeof(server->Line))
+                {
+                    Exchange(server, connection, Request::TooLarge, 0);
+                    return;
+                }
+                if (SAtomicLoad(&server->Closing))
+                {
+                    const u64 now = Time::GetTickCountUs();
+                    if (!closingSinceUs) closingSinceUs = now;
+                    else if (now - closingSinceUs > 5000000) return;
+                }
+                u32 count = 0;
+                const auto read = Ipc::ReadSome(connection, server->Line + length, sizeof(server->Line) - length, &count, 100);
+                if (read == Result::Timeout) continue;
+                if (read != Result::Success) return;
+                length += count;
+            }
+        }
+
+        void TransportMain(void* user)
+        {
+            auto* server = static_cast<Server*>(user);
+            Crash::PrepareThread();
+            while (!SAtomicLoad(&server->Stopping))
+            {
+                Ipc::Connection connection;
+                const auto accepted = Ipc::Accept(&connection, 10);
+                if (accepted == Result::Waiting) continue;
+                if (accepted != Result::Success)
+                {
+                    SAtomicStore(&server->Failed, 1);
+                    break;
+                }
+                SAtomicStore(&server->Connected, 1);
+                Converse(server, connection);
+                Ipc::Close(&connection);
+                SAtomicStore(&server->Connected, 0);
+                SEventSignal(&server->Wake);
+            }
+            SEventSignal(&server->Wake);
+        }
+
+        int Serve(Server* server)
+        {
+            Host::OffscreenDesc desc = {};
+            desc.App = &server->App;
+            desc.AppDataDirectory = server->DataDirectory;
+            if (server->Launch.Size.Width) desc.Size = server->Launch.Size;
+            if (server->Launch.Scale) desc.Scale = server->Launch.Scale;
+            desc.SystemDark = !server->Launch.Light;
+            desc.ReducedMotion = server->Launch.ReducedMotion;
+            desc.Clock = server->Launch.Clock;
+            if (server->LivePrefix && server->LivePrefix[0]) server->Live.Open(server->LivePrefix);
+            server->Module.ArenaWatermark = SArena_LastCreatedId();
+            server->Host = Host::CreateOffscreen(desc);
+
+            server->Engine = Automation::Create({ server->Host, server->ImageDirectory, OnAutomationFrame, server });
+            PublishLatestFrame(server);
+            SAtomicStore(&server->Closing, Closing(server));
+
+            SThreadStart(&server->Transport, TransportMain, server);
+            for (;;)
+            {
+                if (const auto request = (Request)SAtomicLoad(&server->Pending); request != Request::None)
+                {
+                    Answer(server, request);
+                    SAtomicStore(&server->Pending, 0);
+                    SEventSignal(&server->Replied);
+                    continue;
+                }
+                if (SAtomicLoad(&server->Failed))
+                {
+                    Report("The harness endpoint failed.\n");
+                    server->ExitCode = 2;
+                    break;
+                }
+                if (Closing(server) && !SAtomicLoad(&server->Connected)) break;
+                PublishLatestFrame(server);
+                if (server->Live.IsOpen()) SEventWaitFor(&server->Wake, 10);
+                else SEventWait(&server->Wake);
+            }
+            SAtomicStore(&server->Stopping, 1);
+            SThreadJoin(&server->Transport);
+
+            Host::BeginProcessShutdown();
+            server->Live.Close();
+            if (server->Engine) Automation::Destroy(server->Engine);
+            if (server->Host) Host::Destroy(server->Host);
+            return server->ExitCode;
+        }
+
+        int RunHarness(MakeConfigFn makeConfig, const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix,
+            const LaunchOptions& launch)
+        {
+            SArena* arena = SArena_Create();
+            Server* server = SArena_Push<Server>(arena);
+            server->Launch = launch;
+            server->LivePrefix = livePrefix;
+            server->MakeConfig = makeConfig;
+            if (SStr_Copy(server->DataDirectory, FileSystem::MaxPathLength, dataDirectory) >= FileSystem::MaxPathLength
+                || !FileSystem::MakeDirectory(server->DataDirectory)
+                || !FileSystem::JoinPath(server->DataDirectory, S("screenshots"), server->ImageDirectory, FileSystem::MaxPathLength)
+                || !FileSystem::JoinPath(server->DataDirectory, S("hot"), server->Module.Directory, FileSystem::MaxPathLength))
+            {
+                Report("The harness data directory is invalid.\n");
+                SArena_Release(arena);
+                return 2;
+            }
+            if (makeConfig) server->App = makeConfig();
+            else if (!DefaultHotModulePath(server->Module.SourcePath, FileSystem::MaxPathLength)
+                || !LoadHotModule(&server->Module, server->Module.SourcePath, ++server->Module.Generation, &server->App))
+            {
+                Report("Could not load the app hot-reload module.\n");
+                SArena_Release(arena);
+                return 2;
+            }
+            int result = DisabledExitCode;
+            if (server->App.Automation == Host::AutomationMode::Off)
+                Report("This app does not allow automation. Set config.Automation = Host::AutomationMode::Launch in App::Configure.\n");
+            else if (const Result listening = Ipc::Listen(endpoint); listening != Result::Success)
+            {
+                Report(listening == Result::AlreadyExists ? "The harness endpoint is already in use.\n"
+                                                           : "Could not create the harness endpoint.\n");
+                result = 2;
+            }
+            else
+            {
+                server->ReplyArena = SArena_Create();
+                Perf::ExcludeArena(server->ReplyArena);
+
+                Host::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
+                result = Serve(server);
+                Host::ShutdownProcess();
+
+                Ipc::StopListening();
+                Perf::IncludeArena(server->ReplyArena);
+                SArena_Release(server->ReplyArena);
+            }
+            Module::Close(&server->Module.Library);
+            SArena_Release(arena);
+            return result;
+        }
+
+        int RunWindow(MakeConfigFn makeConfig)
+        {
+            if (makeConfig) return Host::RunWindow(makeConfig());
+
+            HotModule module = {};
+            SArena* arena = SArena_Create();
+            const SChar* temporary = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
+            const bool located = temporary && DefaultHotModulePath(module.SourcePath, FileSystem::MaxPathLength)
+                && FileSystem::JoinPath(temporary, S("loopui-hot-window"), module.Directory, FileSystem::MaxPathLength);
+            SArena_Release(arena);
+            Host::Config config = {};
+            if (!located || !LoadHotModule(&module, module.SourcePath, (u32)SCurrentProcessId(), &config))
+            {
+                Report("Could not load the app hot-reload module.\n");
+                return 2;
+            }
+            const int result = Host::RunWindow(config);
+            Module::Close(&module.Library);
+            return result;
+        }
+    }
+
+    int RunApp(Host::Config (*makeConfig)(), u32 argumentCount, const SChar* const* arguments)
+    {
+        if (argumentCount < 2 || !Is(arguments[1], S("--harness"))) return RunWindow(makeConfig);
+
+        const SChar* endpoint = nullptr;
+        const SChar* directory = nullptr;
+        const SChar* livePrefix = nullptr;
+        LaunchOptions launch = {};
+        bool theme = false;
+        bool valid = argumentCount > 2;
+        if (valid) endpoint = arguments[2];
+        for (u32 i = 3; valid && i < argumentCount; ++i)
+        {
+            const SChar* argument = arguments[i];
+            const bool hasValue = i + 1 < argumentCount;
+            if (Is(argument, S("--data-dir")) && !directory && hasValue) directory = arguments[++i];
+            else if (Is(argument, S("--live-frame")) && !livePrefix && hasValue) livePrefix = arguments[++i];
+            else if (Is(argument, S("--size")) && !launch.Size.Width && hasValue) valid = ParseSize(arguments[++i], &launch.Size);
+            else if (Is(argument, S("--scale")) && !launch.Scale && hasValue) valid = ParseScale(arguments[++i], &launch.Scale);
+            else if (Is(argument, S("--theme")) && !theme && hasValue) valid = theme = ParseTheme(arguments[++i], &launch.Light);
+            else if (Is(argument, S("--clock")) && !launch.Clock.Year && hasValue) valid = ParseClock(arguments[++i], &launch.Clock);
+            else if (Is(argument, S("--reduced-motion")) && !launch.ReducedMotion) launch.ReducedMotion = true;
+            else valid = false;
+        }
+        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, launch);
+        Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
+               "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion]\n");
+        return 2;
+    }
+}

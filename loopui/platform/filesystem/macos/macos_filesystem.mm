@@ -373,3 +373,34 @@ const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
         return MacOS::CopyString(arena, url.path);
     }
 }
+
+bool FileSystem::Internal::CopyFileTo(const SChar* source, const SChar* destination)
+{
+    NativePath from, to;
+    if (!ToNativePath(source, &from) || !ToNativePath(destination, &to)) return false;
+    const int input = ::open(from.Bytes, O_RDONLY | O_CLOEXEC);
+    if (input < 0) return false;
+    const int output = ::open(to.Bytes, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755);
+    if (output < 0)
+    {
+        ::close(input);
+        return false;
+    }
+    byte buffer[65536];
+    bool ok = true;
+    for (;;)
+    {
+        const ssize_t count = ::read(input, buffer, sizeof(buffer));
+        if (count == 0) break;
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 || !WriteExact(output, buffer, (u64)count))
+        {
+            ok = false;
+            break;
+        }
+    }
+    ::close(input);
+    ::close(output);
+    if (!ok) ::unlink(to.Bytes);
+    return ok;
+}

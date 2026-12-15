@@ -54,7 +54,7 @@ namespace LoopTest
         explicit TempDir(const SChar* tag)
         {
             SChar temp[FileSystem::MaxPathLength], name[96];
-            SStr_Format(name, S("loopui-test-%s-%llu"), tag, (unsigned long long)Harness::Platform::CurrentProcessID());
+            SStr_Format(name, S("loopui-test-%s-%llu"), tag, (unsigned long long)SCurrentProcessId());
             Ready = Harness::Platform::TempDirectory(temp, FileSystem::MaxPathLength)
                 && FileSystem::JoinPath(temp, name, Path, FileSystem::MaxPathLength)
                 && (!FileSystem::Exists(Path) || Harness::Platform::RemoveTree(Path)) && FileSystem::MakeDirectory(Path);

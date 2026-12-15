@@ -18,6 +18,8 @@
 │   │   ├── desktop/                    #     Owner-bound native dialogs and external actions
 │   │   ├── resources/                  #     Packaged app files and native lookup
 │   │   ├── windowing/                  #     Window contract and native message loop
+│   │   ├── ipc/                        #     Private local endpoints and shared memory, for automation
+│   │   ├── module/                     #     Dynamic libraries, for hot reload
 │   │   ├── tasks/                      #     Asynchronous and periodic work
 │   │   ├── text/                       #     Encoding and typography
 │   │   ├── icons/                      #     Semantic icons and generated mappings
@@ -25,10 +27,11 @@
 │   │   ├── http/                       #     Async HTTP API + WinHTTP/NSURLSession
 │   │   └── renderer/                   #     Drawing API + d3d11/ and metal/
 │   ├── ui/                             #   UI, presentation settings, themes, input actions, components
-│   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay, entry.cpp
+│   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay
+│   ├── automation/                     #   Automation engine, its command language and server, hot-reload loader, entry.cpp
 │   ├── win32.h                         #   Windows helpers, for backends only
 │   └── macos.h                         #   macOS helpers, for backends only
-├── harness/                            # Opt-in CLI harness, viewer (`loopui view`), and gallery (`loopui gallery`) — see "Harness"
+├── harness/                            # The `loopui` CLI, viewer (`loopui view`), and gallery (`loopui gallery`) — see "Harness"
 ├── tests/                              # Unit, UI, crash, stress, hot-reload, and component/packaging fixture (`tests/controls`)
 ├── cmake/                              # Toolchain and app-target helper
 ├── tools/                              # Build wrappers, layering check, icon generator
@@ -36,16 +39,17 @@
 └── CMakePresets.json                   # Windows and macOS Debug/Release presets
 ```
 
-## Four layers, strictly downward
+## Five layers, strictly downward
 
-Dependencies flow strictly downward: `apps / harness / tests` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
+Dependencies flow strictly downward: `apps / harness / tests` → `automation/` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
 
 | Layer | Contains | OS dependency |
 |---|---|---|
 | `core/` | Pure leaf foundations everything else builds on (types, arenas, virtual memory, crash checks/notes, strings, sync, time, JSON) | Virtual memory & crash trap isolated behind `core/memory/` |
 | `platform/` | One subdirectory per OS capability, each a portable contract plus its backends | Isolated to the backend directories |
 | `ui/` | The immediate-mode toolkit, presentation settings, themes, actions, and components | None |
-| `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay, entry point | A native entry point only |
+| `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay | None |
+| `automation/` | The engine that drives a host as a person would, its command language, the server the `loopui` CLI talks to, the hot-reload loader, and the entry point | A native entry point only |
 
 Within `ui/components/`, primitives stay flat; controls and composites use their own
 namespaces. The [composition contract](composition.md) defines which regions callers
@@ -56,7 +60,7 @@ implementations in named backend subdirectories:
 
 | | |
 |---|---|
-| **Portable** — may **not** include native OS or backend headers | All of `core/` (except `core/memory/win32|macos`), `ui/`, `host/` (except `entry.cpp`), and every capability contract directly under `platform/` |
+| **Portable** — may **not** include native OS or backend headers | All of `core/` (except `core/memory/win32|macos`), `ui/`, `host/`, `automation/` (except `entry.cpp`), and every capability contract directly under `platform/` |
 | **Backends** — may include native APIs | `win32/` and `macos/` directories, renderer `d3d11/` and `metal/`, HTTP `winhttp/` and `nsurlsession/`, image `wic/` and `imageio/`, plus `loopui/win32.h` and `loopui/macos.h` |
 
 Backend files are named `<platform>_<module>` after the directory they live in —
@@ -69,16 +73,16 @@ that language. PCH reliance is limited to compiled target sources: backend *head
 their prerequisites explicitly, because a header must compile on its own terms.
 
 The rule has a second direction: **nothing under `platform/` may depend on `ui/` or `host/`, and
-nothing under `ui/` may depend on `host/`.** A capability exists to be called by the layers above
+nothing under `ui/` may depend on `host/`, and nothing but `automation/` may depend on `automation/`.** A capability exists to be called by the layers above
 it, so one that reads higher-layer state back could not be reimplemented for another platform
 without dragging those layers along. Values a backend needs are pushed in through its own contract
 — `Windowing::RefreshAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
 or passed per frame, as the clear colour is.
 
-`host/entry.cpp` is the one file outside backend directories that touches a native header, and
+`automation/entry.cpp` is the one file outside backend directories that touches a native header, and
 deliberately: it is the program entry point, not a backend. A backend implements a portable
 declaration and is called by portable code, whereas `entry.cpp` implements nothing and calls a
-host itself — the only place where a native file is the caller rather than the callee.
+host itself, or the automation server — the only place where a native file is the caller rather than the callee.
 Since the platform difference is one function signature, it is selected with `#if` instead of a
 backend directory, exactly as `core/time.cpp` selects `localtime_s`/`localtime_r`.
 

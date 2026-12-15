@@ -72,10 +72,10 @@ Use `-ConfigureOnly` (`--configure-only`) to reconfigure explicitly. On Windows,
 independent failures in one run. A failed step sets the script's exit code.
 See [Contributing](contributing.md#tests) for the test suites.
 
-| `HARNESS` app | Default | Override |
+| App | Default | Override |
 |---|---|---|
 | Debug | SDK apps use hot reload; framework checkouts use a static build. | Enable `LOOPUI_HOT_RELOAD` with `-HotReload` or `./tools/build.sh Debug --hot-reload`. For a static SDK build use `loopui build --no-hot-reload`. |
-| Release | Static with full LTO, no harness. | `-ReleaseHarness` or `--release-harness` includes the harness for that build tree until the next wrapper run without it. |
+| Release | Static with full LTO. | None. |
 
 See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 [reload and restart behaviour](harness.md#hot-reload) and [release builds](harness.md#release-builds).

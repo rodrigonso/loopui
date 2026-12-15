@@ -1,9 +1,10 @@
 #pragma once
-#include "harness/automation/command.h"
+#include "loopui/automation/app_internal.h"
+#include "loopui/automation/command_internal.h"
 #include "harness/common.h"
 #include "harness/crash.h"
 #include "harness/platform.h"
-#include "harness/protocol.h"
+#include "loopui/automation/protocol_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/platform/filesystem/filesystem.h"
 
@@ -53,12 +54,12 @@ namespace Harness::Cli
     enum Option : u32
     {
         ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
-        OSdk, OConfig, OArch, OReleaseHarness, ORestart, ONoHotReload, ORaw, OForeground,
+        OSdk, OConfig, OArch, ORestart, ONoHotReload, ORaw, OForeground,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
     constexpr u32 c_launchOptions = Bit(OSize) | Bit(OScale) | Bit(OTheme) | Bit(OClock) | Bit(OReducedMotion);
-    constexpr u32 c_buildOptions = Bit(OConfig) | Bit(OArch) | Bit(OReleaseHarness) | Bit(OSdk);
+    constexpr u32 c_buildOptions = Bit(OConfig) | Bit(OArch) | Bit(OSdk);
     constexpr u32 c_maxPositionals = 256;
     extern const SChar* g_values[OptionCount];
     extern const SChar* g_positionals[c_maxPositionals];
@@ -107,7 +108,6 @@ namespace Harness::Cli
         bool HasConfig = false;
         bool HasArch = false;
         bool IsRelease = false;
-        bool ReleaseHarness = false;
         bool NoBuild = false;
         bool NoHotReload = false;
         bool KeepGoing = false;
@@ -235,8 +235,8 @@ namespace Harness::Cli
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
     bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
         bool* isLocalOut = nullptr, bool reportError = true);
-    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
-        bool hotReload, const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut = nullptr);
+    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool hotReload,
+        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut = nullptr);
 
     int StartCmd(const Platform::Arguments& arguments);
     int BuildCmd(const Platform::Arguments& arguments);

@@ -52,9 +52,9 @@ namespace UiTests
         }
 
         static void Work(void*) {}
-        static void SlowWork(void*) { Harness::Platform::Pause(300); }
+        static void SlowWork(void*) { SThreadSleep(300); }
         static void Completed(void*) { ++g->Completions; }
-        static void VerySlowWork(void*) { Harness::Platform::Pause(2000); }
+        static void VerySlowWork(void*) { SThreadSleep(2000); }
         static void SpinningCompleted(void*)
         {
             g->SpinningTask = false;

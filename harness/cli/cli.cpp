@@ -11,7 +11,7 @@ namespace Harness::Cli
             { S("--theme"), true }, { S("--clock"), true },
             { S("--tail"), true }, { S("--keep-going"), false }, { S("--reduced-motion"), false },
             { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
-            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false },
+            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false }, { S("--foreground"), false },
         };
 
@@ -77,7 +77,7 @@ namespace Harness::Cli
             "\n"
             "Session (--session NAME may appear before or after the command)\n"
             "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
-            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--data-dir DIR]\n"
+            "        [--sdk VER|PATH] [--script FILE] [--data-dir DIR]\n"
             "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
             "                                                Build (or hot-reload if running) and launch the app\n"
             "                                                offscreen at WxH logical pixels (1280x800 by default).\n"
@@ -109,7 +109,7 @@ namespace Harness::Cli
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
             "Test\n"
             "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64]\n"
-            "       [--release-harness] [--sdk VER|PATH]\n"
+            "       [--sdk VER|PATH]\n"
             "                                                Build the app and run its .test files, from its\n"
             "                                                tests directory unless named, each test in a fresh\n"
             "                                                app with fresh data. In an SDK app with loopui.json,\n"
@@ -118,7 +118,7 @@ namespace Harness::Cli
             "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
             "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
             "                                                pinned to the SDK in loopui.json, then build and test it.\n"
-            "  build [app] [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload]\n"
+            "  build [app] [--config Debug|Release] [--arch x64|arm64] [--no-hot-reload]\n"
             "        [--keep-going] [--sdk VER|PATH]\n"
             "                                                Ensure the pinned SDK is installed and build the app.\n"
             "  sdk [list | install [ver] | upgrade [ver] | remove <ver>]\n"
@@ -365,7 +365,7 @@ namespace Harness::Cli
 
     u64 Random()
     {
-        static u64 s_state = Time::GetHighResTicks() ^ (Platform::CurrentProcessID() << 32);
+        static u64 s_state = Time::GetHighResTicks() ^ (SCurrentProcessId() << 32);
         u64 z = (s_state += 0x9E3779B97F4A7C15ull);
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
@@ -406,7 +406,7 @@ namespace Harness::Cli
             if (!Json::IsNull(&g_hint)) Set(&output, S("hint"), g_hint);
         }
         u32 length = 0;
-        const char* text = Protocol::Encode(g_arena, output, &length);
+        const char* text = Automation::Protocol::Encode(g_arena, output, &length);
         Platform::WriteOutput(text, length);
         return ExitCode();
     }
@@ -467,7 +467,7 @@ namespace Harness::Cli
     int RelaunchDetached(const Platform::Arguments& arguments, bool includeSession)
     {
         SChar exe[c_maxPath] = {};
-        if (!Platform::ExecutablePath(exe, c_maxPath))
+        if (!Module::ExecutablePath(exe, c_maxPath))
         {
             FailTransport(S("launch_failed"));
             return Emit(0);

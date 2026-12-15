@@ -29,6 +29,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** the window and offscreen hosts are one `Host::Instance`, stepped by `Host::Step`.
   In C++ tests, replace `Host::Offscreen::Create(desc)` with `Host::CreateOffscreen(desc)`,
   `Host::Offscreen::Desc` with `Host::OffscreenDesc`, and every other `Host::Offscreen::` with `Host::`.
+- **Breaking:** [automation](docs/writing-an-app.md#automation) is a runtime setting instead of a
+  build flavour. Every app links the engine the `loopui` CLI drives, about 290 KB in a Release
+  build, and is driven in Release as in Debug. Set `config.Automation = Host::AutomationMode::Launch`
+  in `App::Configure` to allow it; an app that leaves it `Off`, the default, fails `loopui start`
+  with `automation_disabled`, which replaces `harness_disabled`. Remove `HARNESS` from
+  `loopui_add_app`, and `-ReleaseHarness`, `--release-harness` and `LOOPUI_RELEASE_HARNESS` from
+  build commands.
+- **Breaking:** the automation engine is part of the framework, in `loopui/automation/`. C++ tests
+  link `LoopUI::Harness` instead of `LoopUI::Automation`, include
+  `loopui/automation/automation_internal.h`, and use `Automation::` instead of `Harness::Automation::`.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
 - **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and

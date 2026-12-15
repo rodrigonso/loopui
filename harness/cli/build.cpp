@@ -43,17 +43,6 @@ namespace Harness::Cli
             Set(result, S("compilerWarnings"), diagnostics.Warnings);
             Set(result, S("compilerWarningCount"), Json::MakeNumber(diagnostics.WarningCount));
         }
-
-        bool CheckHarness(const Json::Value& app, const SChar* executable)
-        {
-            const auto* harness = Field(&app, S("harness"));
-            if (!Json::IsBool(harness) || Json::AsBool(harness)) return true;
-            Detail(S("executable"), Text(executable));
-            Detail(S("message"),
-                Text(S("Release builds leave the harness out of apps, so they ship without it. Drive the Debug build, or build "
-                       "with tools/build.ps1 -ReleaseHarness (tools/build.sh Release --release-harness) to drive Release.")));
-            return FailTransport(S("harness_disabled"));
-        }
     }
 
     void DiscardBuildOutput()
@@ -83,7 +72,7 @@ namespace Harness::Cli
             u64 size = 0;
             Json::Value value;
             if (!path || !path[0] || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
-                || !Protocol::Decode(g_arena, (const char*)data, (u32)size, &value))
+                || !Automation::Protocol::Decode(g_arena, (const char*)data, (u32)size, &value))
                 return manifest;
             if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
             if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
@@ -98,7 +87,7 @@ namespace Harness::Cli
     Manifest LoadSelfManifest()
     {
         SChar self[c_maxPath], directory[c_maxPath], path[c_maxPath];
-        if (!Platform::ExecutablePath(self, c_maxPath)) return {};
+        if (!Module::ExecutablePath(self, c_maxPath)) return {};
         ParentDirectory(self, directory);
         if (!FileSystem::JoinPath(directory, S("loopui-apps.json"), path, c_maxPath)) return {};
         return LoadManifestFile(path);
@@ -125,7 +114,7 @@ namespace Harness::Cli
         if (config && config[0])
         {
             SChar self[c_maxPath], cfgDir[c_maxPath], harnessDir[c_maxPath], targetDir[c_maxPath], path[c_maxPath];
-            if (Platform::ExecutablePath(self, c_maxPath))
+            if (Module::ExecutablePath(self, c_maxPath))
             {
                 ParentDirectory(self, cfgDir);
                 ParentDirectory(cfgDir, harnessDir);
@@ -174,7 +163,6 @@ namespace Harness::Cli
             if (sources) *sources = StringField(&member.Value, S("sources"));
             if (hotModule) *hotModule = StringField(&member.Value, S("hotModule"));
             if (hotLibrary) *hotLibrary = StringField(&member.Value, S("hotLibrary"));
-            if (!CheckHarness(member.Value, executable)) return false;
             if (!built || FileSystem::Exists(executable)) return true;
             Detail(S("executable"), Text(executable));
             Detail(S("message"), Text(S("The app has not been built.")));
@@ -300,7 +288,6 @@ namespace Harness::Cli
         options->Arch = arch;
 
         options->Sdk = g_values[OSdk];
-        options->ReleaseHarness = Has(OReleaseHarness);
         options->NoBuild = Has(ONoBuild);
         options->NoHotReload = Has(ONoHotReload);
         options->KeepGoing = Has(OKeepGoing);
@@ -319,7 +306,6 @@ namespace Harness::Cli
             const auto* path = Field(&member.Value, S("executable"));
             if (!String(path) || !Platform::FullPath(Json::AsString(path), candidate, c_maxPath) || SStr_CompareIgnoreCaseAscii(candidate, full))
                 continue;
-            if (!CheckHarness(member.Value, full)) return false;
             static Sources s_sources;
             FindSources(manifest, member.Key, &s_sources);
             const Platform::Tree tree = Scan(s_sources);

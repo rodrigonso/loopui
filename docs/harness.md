@@ -2,19 +2,24 @@
 
 The **harness** lets an AI agent (or a script) drive a real app from the command line: launch it,
 inspect UI state, send real input, step frames and assert on the result, with no manual clicking.
-It is an opt-in add-on in the repository's `harness/` directory, not part of the framework. An
-app opts in with one flag:
+The engine that drives the app is part of the framework (`loopui/automation/`) and of every app;
+the `loopui` CLI that talks to it is in the repository's `harness/` directory. An app allows it
+with one setting, off by default:
 
-```cmake
-loopui_add_app(MyApp HARNESS SOURCES src/app.cpp)
+```cpp
+void App::Configure(Host::Config& config)
+{
+    config.AppName = S("MyApp");
+    config.Automation = Host::AutomationMode::Launch;
+}
 ```
 
-`HARNESS` swaps the framework's `LoopUIEntry` for the harness entry point and links
-`LoopUI::Harness`. Launched normally, the app runs in its window exactly as before. Release builds
-leave the harness out: see [Release builds](#release-builds). The build also produces
+Launched normally, the app runs in its window exactly as before and listens to nothing; an app
+that leaves the setting `Off` fails `loopui start` with `automation_disabled`. See
+[Automation](writing-an-app.md#automation). The build also produces
 the `loopui` CLI (`build/cmake/<preset>/harness/<Config>/loopui.exe`, also in an app that adds
 LoopUI as a subdirectory) and, next to it,
-`loopui-apps.json`, which gives each `HARNESS` app's executable and source directory by its
+`loopui-apps.json`, which gives each app's executable and source directory by its
 target name, and the command that builds a target. Build once with `tools/build.ps1` (or
 `tools/build.sh`), which also builds the CLI; after that `loopui start` rebuilds an app.
 
@@ -53,11 +58,11 @@ loopui [--session NAME] <command> [arguments]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. See [Edit, build, look](#edit-build-look). |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. See [Edit, build, look](#edit-build-look). |
 | `stop` | Quits the app through normal shutdown, waits for it to exit (ending it after 10 s with `forced: true`), and removes the session's files. |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
-| `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
-| `test [app] [file\|dir ...] [--only TEXT] [--no-build] [--config Debug\|Release] [--arch x64\|arm64] [--release-harness] [--sdk VER\|PATH]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
+| `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
+| `test [app] [file\|dir ...] [--only TEXT] [--no-build] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
 | `new <Name> [--path DIR] [--sdk VER\|PATH] [--no-build]` | Makes a new app from LoopUI's template with `loopui.json`, then builds it and runs its tests. It takes no session. See [Making an app](#making-an-app). |
 | `sdk [list \| install [ver] \| upgrade [ver] \| remove <ver>]` | Lists installed source SDKs under `LOOPUI_HOME` (along with the active SDK's `path` and `docs`), installs (SHA-256 verified) or removes a release, or upgrades `loopui.json` to the newest (or named) release. See [Upgrading LoopUI](#upgrading-loopui). |
 | `docs [topic\|symbol [query]] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory, reads a guide, filters its `##` sections by `query`, or searches the compiler-generated `api.md` reference directly when given a symbol/header name (for example `loopui docs TextInput --raw` or `loopui docs api TextInput --raw`). `--raw` prints plain text/Markdown instead of JSON. |
@@ -267,7 +272,7 @@ ones `run` takes, except `start` and `stop`, since the runner starts and stops e
 & $loopui test Controls tests\controls\tests\pages.test   # these files, or the .test files in these directories
 & $loopui test Controls --only overlays          # only the tests whose name contains the text
 & $loopui test Controls --no-build               # as built: a stale build fails with stale_build
-& $loopui test --config Release --release-harness # build and test a harness-enabled Release binary
+& $loopui test --config Release                  # build and test the Release binary
 ```
 
 `test` reads every file first, and checks every line as `run` would parse it, so a mistake fails
@@ -315,7 +320,7 @@ The app is initialized as a git repository (when `git` is installed), with its f
 | `loopui.json` | The app's name and pinned LoopUI SDK version + SHA-256 (or local path during framework development) |
 | `src/app.cpp` | A counter: the `App::` lifecycle, and ids such as `count` and `increment` to target |
 | `tests/app.test` | Its tests, which `loopui test` and CTest run |
-| `CMakeLists.txt` | The `HARNESS` app, using `find_package(LoopUI REQUIRED)` and `loopui_add_app(... HARNESS TESTS ...)` |
+| `CMakeLists.txt` | The app, using `find_package(LoopUI REQUIRED)` and `loopui_add_app(... TESTS ...)` |
 | `AGENTS.md` | How an agent builds, drives and tests the app |
 | `.github/workflows/build.yml` | Installs the `loopui` CLI and runs `loopui test` on Windows and macOS |
 
@@ -332,28 +337,21 @@ earlier failure removes what `new` made: `sdk_missing` or `io_failed`.
 
 ## Release builds
 
-Release builds, the ones that ship, leave the harness out of `HARNESS` apps: they take
-`LoopUIEntry`, as an app without the flag does, and link no automation code. Only Debug builds
-can be driven, and the Release CLI reports `harness_disabled` for an app without the harness.
-
-To drive a Release build, to measure it or to test what ships, build with the harness in:
+A Release build is driven like a Debug one, so what is measured and tested is what ships:
 
 ```powershell
-.\tools\build.ps1 -Configuration Release -ReleaseHarness
+.\tools\build.ps1 -Configuration Release
 & .\build\cmake\windows-x64\harness\Release\loopui.exe start Controls
 ```
 
 ```sh
-./tools/build.sh Release --release-harness
+./tools/build.sh Release
 ```
 
-The switch sets the CMake option `LOOPUI_RELEASE_HARNESS` for the build tree, and `loopui start`
-and `loopui test` keep it. A build script run without the switch takes the harness back out,
-so build what you ship without it. `tools/ci/verify-build` fails if the Release `Controls` app links the
-harness while the option is off.
+Whether a shipped app can be driven is the app's choice: `config.Automation` holds in every
+configuration, and an app that wants it during development only sets it under `#if !defined(NDEBUG)`.
 
-An app registers its `.test` files with CTest through `loopui_add_harness_test`, which leaves
-them out of the configurations without the harness:
+An app registers its `.test` files with CTest through `loopui_add_harness_test`:
 
 ```cmake
 loopui_add_harness_test(MyAppTests COMMAND test MyApp --session ctest PROPERTIES TIMEOUT 300)
@@ -550,7 +548,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `harness_disabled`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
+| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `automation_disabled`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and
@@ -631,21 +629,23 @@ the one element that would take the drag.
 ## How it drives the app
 
 Under the CLI, the app runs in an [offscreen host](writing-an-app.md#hosts-and-the-context), and an
-**automation engine** inside the app process drives it (`harness/automation/`). The engine plays
+**automation engine** inside the app process drives it (`loopui/automation/`). The engine plays
 the part of the operating system and of a person: it finds elements in the frame's UI snapshot,
 aims the pointer at them, posts the events a native backend would into the host's queue, and steps
 the host's clock, so logical time — and with it animations and timers — moves only by each step.
 Commands run between frames, so a snapshot or screenshot never races one.
 
 The CLI keeps sessions, launches, rebuilds and stops apps, runs scripts and records activity. Every other
-command it checks with the command language (`harness/automation/command.h`), so a mistake fails
+command it checks with the command language (`loopui/automation/command_internal.h`), so a mistake fails
 without an app, then forwards to the engine. C++ tests run the same commands in-process through
 the same engine, so agents, scripts and tests share one language.
 
 The app listens on a private, per-session local endpoint: a named pipe restricted to the current
 user on Windows, a Unix-domain socket in a private directory on macOS. Each CLI invocation (or
 `run` script) connects, reads a hello, `{"protocolVersion":2,"pid":N,"frame":N}`, exchanges JSON
-lines, and disconnects. Both ends encode and decode lines with `harness/protocol.h`:
+lines, and disconnects. Both ends encode and decode lines with
+`loopui/automation/protocol_internal.h`. In the app a transport thread reads the connection and
+hands each line to the thread that runs frames, which replies before taking the next:
 
 | Message | Reply |
 |---|---|

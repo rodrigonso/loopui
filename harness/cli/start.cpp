@@ -86,8 +86,7 @@ namespace Harness::Cli
                 return Invalid(S("--script takes a file."));
             if (options->App && IsPath(options->App))
             {
-                if (options->Restart || options->Build.HasConfig || options->Build.HasArch
-                    || options->Build.ReleaseHarness || options->Build.Sdk)
+                if (options->Restart || options->Build.HasConfig || options->Build.HasArch || options->Build.Sdk)
                     return Invalid(S("Starting an executable path does not build, so build options cannot be used."));
             }
             return true;
@@ -137,13 +136,6 @@ namespace Harness::Cli
                 }
             }
 
-            if (build.IsRelease && !build.NoBuild && project.Found && !build.ReleaseHarness)
-            {
-                Invalid(S("Release builds leave the harness out by default. Pass --release-harness with --config Release to build and "
-                          "start a harness-enabled Release binary, or --no-build to start an existing one."));
-                return;
-            }
-
             // --no-build: resolve from the existing manifest, check staleness, and launch.
             if (build.NoBuild)
             {
@@ -185,7 +177,7 @@ namespace Harness::Cli
                         StopApp();
                         g_frame = 0;
                         const u64 buildStarted = Platform::FileTimeNow();
-                        ok = BuildProject(project, build.Sdk, build.Config, build.Arch, build.ReleaseHarness, !build.IsRelease, app, false,
+                        ok = BuildProject(project, build.Sdk, build.Config, build.Arch, !build.IsRelease, app, false,
                             false, &elapsedMs);
                         prebuilt = ok;
                         if (ok)

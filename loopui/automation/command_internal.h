@@ -5,7 +5,7 @@
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/input/input.h"
 
-namespace Harness::Automation
+namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
 
@@ -47,8 +47,8 @@ namespace Harness::Automation
         const SChar* Group;
         const SChar* Name;
     };
-    constexpr PerfElementCounter PerfElementCounters[] = { { S("elements"), S("built") }, { S("elements"), S("created") },
-        { S("layout"), S("computed") }, { S("text"), S("requests") }, { S("text"), S("shaped") } };
+    constexpr PerfElementCounter PerfElementCounters[] = { { LOOPUI_S("elements"), LOOPUI_S("built") }, { LOOPUI_S("elements"), LOOPUI_S("created") },
+        { LOOPUI_S("layout"), LOOPUI_S("computed") }, { LOOPUI_S("text"), LOOPUI_S("requests") }, { LOOPUI_S("text"), LOOPUI_S("shaped") } };
     constexpr u32 PerfElementCounterCount = sizeof(PerfElementCounters) / sizeof(PerfElementCounters[0]);
     u32 FindPerfElementCounter(const Json::Value& names);
 
@@ -135,9 +135,9 @@ namespace Harness::Automation
     bool ParseTheme(const SChar* text, bool* light);
     // A local date and time from 1970 to 9999: 2026-01-15T09:30, with :SS optional, or a date alone for midnight.
     bool ParseClock(const SChar* text, Time::DateTime* time);
-    constexpr const SChar* c_scaleMessage = S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
-    constexpr const SChar* c_themeMessage = S("--theme takes light or dark.");
-    constexpr const SChar* c_clockMessage = S("--clock takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15.");
+    constexpr const SChar* c_scaleMessage = LOOPUI_S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
+    constexpr const SChar* c_themeMessage = LOOPUI_S("--theme takes light or dark.");
+    constexpr const SChar* c_clockMessage = LOOPUI_S("--clock takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15.");
 
     bool IsCommand(const SChar* name);
     bool TakesValue(const SChar* option);

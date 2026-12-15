@@ -1,5 +1,5 @@
 #pragma once
-#include "harness/platform.h"
+#include "loopui/platform/ipc/ipc_internal.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
@@ -10,7 +10,7 @@ namespace Host
     struct Instance;
 }
 
-namespace Harness::LiveFrame
+namespace Automation::LiveFrame
 {
     struct Frame
     {
@@ -41,12 +41,11 @@ namespace Harness::LiveFrame
 
     private:
         bool EnsurePixelMapping(u64 requiredSlotBytes);
-        void CleanupStaleFiles();
 
         SChar Prefix[FileSystem::MaxPathLength] = {};
         SChar PixelPath[FileSystem::MaxPathLength] = {};
-        Platform::MappedFile Control = {};
-        Platform::MappedFile Pixels = {};
+        Ipc::MappedFile Control = {};
+        Ipc::MappedFile Pixels = {};
         SArena* Scratch = nullptr;
         u32 CurrentGeneration = 0;
         u64 CurrentSlotCapacity = 0;
@@ -70,8 +69,8 @@ namespace Harness::LiveFrame
         bool EnsurePixelMapping(u32 generation, u64 slotCapacity);
 
         SChar Prefix[FileSystem::MaxPathLength] = {};
-        Platform::MappedFile Control = {};
-        Platform::MappedFile Pixels = {};
+        Ipc::MappedFile Control = {};
+        Ipc::MappedFile Pixels = {};
         u32 MappedGeneration = 0;
         u64 MappedSlotCapacity = 0;
         u32 LastSeq = 0;

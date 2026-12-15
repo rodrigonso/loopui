@@ -31,7 +31,6 @@ target_include_directories(SdkHelper PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/helper"
 add_custom_target(SdkGenDep)
 
 loopui_add_app(SdkHotApp
-    HARNESS
     SOURCES
         src/app.cpp
         $<$<PLATFORM_ID:Windows>:src/version.rc>)
@@ -150,7 +149,6 @@ function(_expect_not_contains prop needle)
 endfunction()
 
 _expect_contains(HOST_LINK_LIBRARIES "LoopUI::LoopUI")
-_expect_contains(HOST_LINK_LIBRARIES "LoopUI::Harness")
 _expect_not_contains(HOST_LINK_LIBRARIES "SdkHelper")
 _expect_contains(HOST_SOURCES "SdkHotApp.loopui_host.cpp")
 _expect_not_contains(HOST_SOURCES "src/extra.cpp")
@@ -164,7 +162,6 @@ if(NOT "${PROP_MOD_CXX_STANDARD}" STREQUAL "20")
 endif()
 _expect_contains(MOD_LINK_LIBRARIES "LoopUI::LoopUI")
 _expect_contains(MOD_LINK_LIBRARIES "SdkHelper")
-_expect_not_contains(MOD_LINK_LIBRARIES "LoopUI::Harness")
 _expect_contains(MOD_SOURCES "src/app.cpp")
 _expect_contains(MOD_SOURCES "src/extra.cpp")
 _expect_not_contains(MOD_SOURCES "SdkHotApp.loopui_host.cpp")

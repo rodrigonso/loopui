@@ -299,7 +299,7 @@ namespace Harness::Cli
                 if (dataDirectory[0] && FileSystem::Exists(dataDirectory)) Set(&report, S("dataDir"), Text(dataDirectory));
             }
             u32 length = 0;
-            const char* text = Protocol::Encode(g_arena, report, &length);
+            const char* text = Automation::Protocol::Encode(g_arena, report, &length);
             Platform::WriteOutput(text, length);
             return code;
         }
@@ -346,12 +346,6 @@ namespace Harness::Cli
             return Usage();
         }
 
-        if (buildOpts.IsRelease && build && project.Found && !buildOpts.ReleaseHarness)
-        {
-            Invalid(S("Release builds leave the harness out by default. Pass --release-harness with --config Release to build and test a harness-enabled Release binary, or --no-build to test an existing one."));
-            return Usage();
-        }
-
         Manifest manifest;
         const SChar* manifestConfig = buildOpts.HasConfig ? buildOpts.Config : (project.Found ? S("Debug") : nullptr);
         const SChar* manifestArch = buildOpts.HasArch ? buildOpts.Arch : nullptr;
@@ -362,7 +356,7 @@ namespace Harness::Cli
             // Always build via BuildProject so loopui.json SDK changes take effect immediately.
             if (LoadSession()) StopApp();
             const u64 buildStarted = Platform::FileTimeNow();
-            ok = BuildProject(project, buildOpts.Sdk, buildOpts.Config, buildOpts.Arch, buildOpts.ReleaseHarness, !buildOpts.IsRelease,
+            ok = BuildProject(project, buildOpts.Sdk, buildOpts.Config, buildOpts.Arch, !buildOpts.IsRelease,
                 appArg, false, false, &buildMs);
             prebuilt = ok;
             if (ok)

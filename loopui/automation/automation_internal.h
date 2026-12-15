@@ -1,5 +1,5 @@
 #pragma once
-#include "harness/automation/command.h"
+#include "loopui/automation/command_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/schar.h"
 
@@ -8,7 +8,7 @@ namespace Host
     struct Instance;
 }
 
-namespace Harness::Automation
+namespace Automation
 {
     struct Engine;
 

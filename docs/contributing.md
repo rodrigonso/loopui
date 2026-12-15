@@ -45,12 +45,12 @@ Host::OffscreenDesc desc = {};
 desc.App = &app;
 desc.Size = { 640, 480 };
 Host::Instance* host = Host::CreateOffscreen(desc);
-Harness::Automation::Engine* engine = Harness::Automation::Create({ host });
+Automation::Engine* engine = Automation::Create({ host });
 
-const Json::Value& reply = Harness::Automation::Run(engine, S("click increment --wait"));
-CHECK(Harness::Automation::Succeeded(reply));
+const Json::Value& reply = Automation::Run(engine, S("click increment --wait"));
+CHECK(Automation::Succeeded(reply));
 
-Harness::Automation::Destroy(engine);
+Automation::Destroy(engine);
 Host::Destroy(host);
 ```
 

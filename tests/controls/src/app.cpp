@@ -69,7 +69,11 @@ namespace App
         }
     }
 
-    void Configure(Host::Config& config) { config.AppName = S("Controls"); }
+    void Configure(Host::Config& config)
+    {
+        config.AppName = S("Controls");
+        config.Automation = Host::AutomationMode::Launch;
+    }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {

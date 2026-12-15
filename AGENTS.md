@@ -41,8 +41,9 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 - **Compiler diagnostics:** `start`, `build`, and `test` return structured `compilerErrors` on
   `build_failed` and `compilerWarnings` on success. Treat every compiler warning as a bug.
 - **Never run `loopui view` or `loopui gallery`:** they open interactive desktop windows for a person.
-- **Release builds strip the harness** (`harness_disabled`) unless opted in with
-  `tools/build.ps1 -Configuration Release -ReleaseHarness` (`build.sh Release --release-harness`).
+- **Automation is a runtime switch:** an app is drivable in every configuration once
+  `App::Configure` sets `config.Automation = Host::AutomationMode::Launch`; otherwise `start`
+  fails with `automation_disabled`.
 - **Sessions & settings:** `--session NAME` (before or after the command) isolates parallel
   instances (required when multiple agents share one build tree). Check layouts across sizes
   (`--size`, `resize`), themes (`--theme light|dark`, `prefer theme`), scales (`--scale 1.5`,

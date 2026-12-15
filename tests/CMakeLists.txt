@@ -103,7 +103,6 @@ loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctes
 
 # The app template loopui new copies, built and tested as an app named LoopUITemplateApp.
 loopui_add_app(LoopUITemplateApp
-    HARNESS
     SOURCES
         "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
     WINDOWS_ICON

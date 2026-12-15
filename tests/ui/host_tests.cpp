@@ -1,7 +1,8 @@
 #include "tests/ui/interaction_app.h"
 #include "loopui/platform/clipboard/clipboard.h"
 #include "harness/cli/view/preview.h"
-#include "harness/live_frame.h"
+#include "loopui/automation/app_internal.h"
+#include "loopui/automation/live_frame_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
@@ -239,7 +240,7 @@ namespace UiTests
         SChar prefix[FileSystem::MaxPathLength];
         dir.Join(S("sess"), prefix, FileSystem::MaxPathLength);
 
-        Harness::LiveFrame::Publisher pub = {};
+        Automation::LiveFrame::Publisher pub = {};
         CHECK(pub.Open(prefix));
 
         const u64 nowUs = Time::GetTickCountUs();
@@ -247,7 +248,7 @@ namespace UiTests
         CHECK(!pub.ViewerActive(nowUs));
         CHECK(!pub.Publish(app->Host, true));
 
-        Harness::LiveFrame::Subscriber sub = {};
+        Automation::LiveFrame::Subscriber sub = {};
         CHECK(sub.Open(prefix));
         CHECK(sub.LatestSeq() == 0);
         CHECK(pub.ViewerActive(Time::GetTickCountUs()));
@@ -257,11 +258,11 @@ namespace UiTests
 
         SArena* subArena = SArena_Create({ .Name = "live_frame_sub", .Reserve = 16ull << 20 });
         SArena* refArena = SArena_Create({ .Name = "live_frame_ref", .Reserve = 16ull << 20 });
-        Harness::LiveFrame::Frame got = {};
+        Automation::LiveFrame::Frame got = {};
         CHECK(sub.Read(&got, subArena));
         CHECK(got.Width == 320 && got.Height == 240);
         const auto currentFrame = [&]() { return Host::GetLastOutput(app->Host).Frame; };
-        CHECK(got.FrameNumber == currentFrame() && got.Pid == Harness::Platform::CurrentProcessID() && got.Dark);
+        CHECK(got.FrameNumber == currentFrame() && got.Pid == SCurrentProcessId() && got.Dark);
         const Image::Pixels ref = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
         CHECK(ref.Width == got.Width && ref.Height == got.Height && ref.Stride == got.Stride);
         CHECK(memcmp(ref.Data, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
@@ -281,7 +282,7 @@ namespace UiTests
         CHECK(got.Width == 1600 && got.Height == 1000 && got.FrameNumber == currentFrame());
 
         pub.Close();
-        Harness::LiveFrame::Publisher pub2 = {};
+        Automation::LiveFrame::Publisher pub2 = {};
         CHECK(pub2.Open(prefix));
         sub.TouchHeartbeat(Time::GetTickCountUs());
         DO(app->Engine, "wait --frames 1");
@@ -295,5 +296,16 @@ namespace UiTests
         SArena_Release(subArena);
         SArena_Release(refArena);
         Close(app);
+    }
+
+    void Harness_AutomationOff_RefusesToServe()
+    {
+        const LoopTest::TempDir directory(S("automation-off"));
+        CHECK(directory.Ready);
+        const auto makeConfig = []() { return Host::Config{}; };
+        const SChar* launch[] = { S("App"), S("--harness"), S("loopui-test-automation-off"), S("--data-dir"), directory.Path };
+        CHECK(Automation::RunApp(makeConfig, 5, launch) == Automation::DisabledExitCode);
+        const SChar* incomplete[] = { S("App"), S("--harness") };
+        CHECK(Automation::RunApp(makeConfig, 2, incomplete) == 2);
     }
 }

@@ -1,10 +1,10 @@
 #include "loopui/pch.h"
-#include "harness/automation/automation.h"
-#include "harness/automation/command.h"
-#include "harness/common.h"
-#include "harness/platform.h"
+#include "loopui/automation/automation_internal.h"
+#include "loopui/automation/command_internal.h"
+#include "loopui/automation/common_internal.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
+#include "loopui/core/types/synchronization.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/image/image.h"
@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <math.h>
 
-namespace Harness::Automation
+namespace Automation
 {
     namespace
     {
@@ -1441,10 +1441,10 @@ namespace Harness::Automation
                 const bool idle = !blocking && !report.Events;
                 if (idle && background)
                 {
-                    Platform::Pause(1);
+                    SThreadSleep(1);
                     continue;
                 }
-                if (background) Platform::Pause(16);
+                if (background) SThreadSleep(16);
                 // Nothing moves until a delayed task is due, so skip straight to it.
                 u64 deltaUs = DefaultFrameDeltaUs;
                 const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));

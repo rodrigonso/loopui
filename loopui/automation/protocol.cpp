@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
-#include "harness/protocol.h"
+#include "loopui/automation/protocol_internal.h"
 
-namespace Harness::Protocol
+namespace Automation::Protocol
 {
     namespace
     {
@@ -47,11 +47,11 @@ namespace Harness::Protocol
         return output;
     }
 
-    Platform::Result Send(SArena* arena, Platform::Connection connection, const Json::Value& value, u32 timeoutMs)
+    Ipc::Result Send(SArena* arena, Ipc::Connection connection, const Json::Value& value, u32 timeoutMs)
     {
         u32 length = 0;
         const char* bytes = Encode(arena, value, &length);
-        return Platform::Write(connection, bytes, length, timeoutMs);
+        return Ipc::Write(connection, bytes, length, timeoutMs);
     }
 
     bool Decode(SArena* arena, const char* bytes, u32 length, Json::Value* value)

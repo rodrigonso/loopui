@@ -1,7 +1,7 @@
 #include "tests/test_common.h"
 #include "harness/common.h"
 #include "harness/crash.h"
-#include "harness/protocol.h"
+#include "loopui/automation/protocol_internal.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/core/types/spool.h"
@@ -420,7 +420,7 @@ namespace
             if (LoopTest::g_failures != before)
             {
                 u32 length = 0;
-                const char* text = Protocol::Encode(g_arena, crash, &length, true);
+                const char* text = Automation::Protocol::Encode(g_arena, crash, &length, true);
                 printf("%.*s", (int)length, text);
             }
         }
@@ -442,7 +442,7 @@ int main(int argc, char** argv)
     }
 
     SChar self[FileSystem::MaxPathLength];
-    if (!Platform::ExecutablePath(self, FileSystem::MaxPathLength))
+    if (!Module::ExecutablePath(self, FileSystem::MaxPathLength))
     {
         fprintf(stderr, "Could not locate the crash test executable\n");
         return 1;

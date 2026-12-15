@@ -240,3 +240,8 @@ const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
     ::CoTaskMemFree(path);
     return result;
 }
+
+bool FileSystem::Internal::CopyFileTo(const SChar* source, const SChar* destination)
+{
+    return source && destination && ::CopyFileW((LPCWSTR)source, (LPCWSTR)destination, FALSE) != FALSE;
+}

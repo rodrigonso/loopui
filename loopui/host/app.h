@@ -6,6 +6,8 @@ struct SArena;
 
 namespace Host
 {
+    enum class AutomationMode : u8 { Off, Launch };
+
     struct Config
     {
         const SChar* AppName = LOOPUI_S("App");
@@ -14,6 +16,7 @@ namespace Host
         const SChar* AppIconResource = nullptr;
         const u8* AppIconPng = nullptr;
         u32 AppIconPngSize = 0;
+        AutomationMode Automation = AutomationMode::Off;
 
         void (*Initialize)(SArena* permanentArena, SArena* frameArena, const SChar* appDataDirectory) = nullptr;
         void (*Begin)() = nullptr;
