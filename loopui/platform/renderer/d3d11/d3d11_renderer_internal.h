@@ -146,10 +146,9 @@ namespace Renderer
         ID3D11BlendState* AlphaBlendState = nullptr;
         ID3D11BlendState* OpaqueBlendState = nullptr;
         ID3D11RasterizerState* RasterizerState = nullptr;
-        ID3D11SamplerState* Sampler = nullptr;
-        ID3D11SamplerState* BackdropSampler = nullptr;
-        ID3D11SamplerState* NoiseSampler = nullptr;
-        ID3D11SamplerState* ImageSampler = nullptr;
+        ID3D11SamplerState* PointClampSampler = nullptr;
+        ID3D11SamplerState* LinearClampSampler = nullptr;
+        ID3D11SamplerState* PointRepeatSampler = nullptr;
         ID3D11Texture2D* WhiteTexture = nullptr;
         ID3D11ShaderResourceView* WhiteTextureSRV = nullptr;
         ID3D11Texture2D* NoiseTexture = nullptr;
@@ -180,7 +179,6 @@ namespace Renderer
         ID3D11Texture2D* BlurTempTexture = nullptr;
         ID3D11Texture2D* BlurOutputTexture = nullptr;
         ID3D11Texture2D* BlurDownTexture = nullptr;
-        ID3D11UnorderedAccessView* BlurTempUAV = nullptr;
         ID3D11UnorderedAccessView* BlurOutputUAV = nullptr;
         ID3D11UnorderedAccessView* BlurDownUAV = nullptr;
         ID3D11ShaderResourceView* BlurTempSRV = nullptr;
@@ -189,7 +187,6 @@ namespace Renderer
         ID3D11Buffer* BlurConstBuffer = nullptr;
         ID3D11Buffer* ComposeConstBuffer = nullptr;
         ID3D11Buffer* DownscaleConstBuffer = nullptr;
-        ID3D11SamplerState* BlurSampler = nullptr;
         u32 BlurTexWidth = 0;
         u32 BlurTexHeight = 0;
         u32 BlurDownWidth = 0;
@@ -205,7 +202,6 @@ namespace Renderer
         ID3D11Buffer* IndexBuffer = nullptr;
         u32 VertexBufferCapacity = 0;
         u32 IndexBufferCapacity = 0;
-        ID3D11Buffer* ConstantBuffer = nullptr;
         u8 Initialized : 1 = false;
     };
 

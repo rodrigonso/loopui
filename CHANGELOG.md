@@ -12,8 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
-- LoopUI builds all renderer shaders from WGSL. [Source and SDK builds](docs/building.md#shaders)
-  now require Rust 1.87+ and Cargo on the build host, not on end-user machines.
+- LoopUI builds all [renderer shaders](docs/building.md#shaders) from WGSL with a standalone
+  C++20 translator on Windows and macOS.
 - **Breaking:** [Image drawing](docs/ui.md#images) now uses `Renderer::DrawImage(image, destination, options)`.
   Replace positional source, sampling and tint arguments with `Renderer::ImageDrawOptions` fields.
   Replace `DrawImageRepeat` with `.Repeat = Renderer::ImageTile{ x, y, width, height }`.

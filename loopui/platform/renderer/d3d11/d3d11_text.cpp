@@ -458,8 +458,6 @@ namespace Renderer
             return translationOnly ? ShadingType::GlyphClearType : ShadingType::GlyphGrayscale;
         }
 
-        static_assert(GlyphAtlas::c_pageDimension == LoopUIGlyphAtlasDimension);
-
         // The atlas key and DirectWrite face must use the same ceiled physical em size.
         u16 PhysicalSize64ForDraw(f32 logicalSize)
         {

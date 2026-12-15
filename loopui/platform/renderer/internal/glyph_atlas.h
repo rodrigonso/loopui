@@ -2,7 +2,6 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/core/types/arena.h"
-#include "loopui/platform/renderer/internal/shader_abi.h"
 
 namespace Renderer::GlyphAtlas
 {
@@ -15,7 +14,7 @@ namespace Renderer::GlyphAtlas
     // Pages are fixed-size so that quad UVs, which are normalized when the quad is recorded
     // and consumed a whole frame later at submit, can use a compile-time reciprocal. A
     // growable atlas makes every recorded UV a hostage to the next allocation.
-    inline constexpr u16 c_pageDimension = (u16)LoopUIGlyphAtlasDimension;
+    inline constexpr u16 c_pageDimension = 1024;
 
     inline constexpr u16 c_plotDimension = 256;
 

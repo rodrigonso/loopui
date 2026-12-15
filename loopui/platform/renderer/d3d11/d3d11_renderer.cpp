@@ -280,10 +280,9 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.AlphaBlendState);
             S_RELEASE_AND_NULL(pl.OpaqueBlendState);
             S_RELEASE_AND_NULL(pl.RasterizerState);
-            S_RELEASE_AND_NULL(pl.Sampler);
-            S_RELEASE_AND_NULL(pl.BackdropSampler);
-            S_RELEASE_AND_NULL(pl.NoiseSampler);
-            S_RELEASE_AND_NULL(pl.ImageSampler);
+            S_RELEASE_AND_NULL(pl.PointClampSampler);
+            S_RELEASE_AND_NULL(pl.LinearClampSampler);
+            S_RELEASE_AND_NULL(pl.PointRepeatSampler);
             S_RELEASE_AND_NULL(pl.WhiteTextureSRV);
             S_RELEASE_AND_NULL(pl.WhiteTexture);
             S_RELEASE_AND_NULL(pl.NoiseTextureSRV);
@@ -301,7 +300,6 @@ namespace Renderer
             S_RELEASE_AND_NULL(pipeline.InputLayout);
             S_RELEASE_AND_NULL(pipeline.VertexBuffer);
             S_RELEASE_AND_NULL(pipeline.IndexBuffer);
-            S_RELEASE_AND_NULL(pipeline.ConstantBuffer);
             pipeline.VertexBufferCapacity = 0;
             pipeline.IndexBufferCapacity = 0;
             pipeline.Initialized = false;
@@ -340,13 +338,6 @@ namespace Renderer
             indexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
             S_FAIL_IF_FAILED(device->CreateBuffer(&indexDesc, nullptr, &pipeline.IndexBuffer));
 
-            D3D11_BUFFER_DESC constantDesc = {};
-            constantDesc.ByteWidth = 16;
-            constantDesc.Usage = D3D11_USAGE_DYNAMIC;
-            constantDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            constantDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            S_FAIL_IF_FAILED(device->CreateBuffer(&constantDesc, nullptr, &pipeline.ConstantBuffer));
-
             pipeline.Initialized = true;
         }
 
@@ -379,27 +370,25 @@ namespace Renderer
             S_FAIL_IF_FAILED(
                 device->CreatePixelShader(g_quad_opaque_ps, sizeof(g_quad_opaque_ps), nullptr, &g_rendererState->Pipeline.OpaquePS));
 
-            f32 quadVerts[] = { 0, 0, 1, 0, 1, 1, 0, 1 };
             D3D11_BUFFER_DESC vbDesc = {};
-            vbDesc.ByteWidth = sizeof(quadVerts);
+            vbDesc.ByteWidth = sizeof(LoopUIQuadVertices);
             vbDesc.Usage = D3D11_USAGE_IMMUTABLE;
             vbDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-            D3D11_SUBRESOURCE_DATA vbData = { quadVerts, 0, 0 };
+            D3D11_SUBRESOURCE_DATA vbData = { LoopUIQuadVertices, 0, 0 };
             S_FAIL_IF_FAILED(device->CreateBuffer(&vbDesc, &vbData, &g_rendererState->Pipeline.VertexBuffer));
 
-            u16 quadIndices[] = { 0, 1, 2, 0, 2, 3 };
             D3D11_BUFFER_DESC ibDesc = {};
-            ibDesc.ByteWidth = sizeof(quadIndices);
+            ibDesc.ByteWidth = sizeof(LoopUIQuadIndices);
             ibDesc.Usage = D3D11_USAGE_IMMUTABLE;
             ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-            D3D11_SUBRESOURCE_DATA ibData = { quadIndices, 0, 0 };
+            D3D11_SUBRESOURCE_DATA ibData = { LoopUIQuadIndices, 0, 0 };
             S_FAIL_IF_FAILED(device->CreateBuffer(&ibDesc, &ibData, &g_rendererState->Pipeline.IndexBuffer));
 
             EnsureQuadInstanceBufferCapacity(c_initialDrawInstanceCapacity);
             EnsureClipBufferCapacity(c_initialClipCapacity);
 
             D3D11_BUFFER_DESC cbDesc = {};
-            cbDesc.ByteWidth = 48;
+            cbDesc.ByteWidth = sizeof(LoopUIQuadUniforms);
             cbDesc.Usage = D3D11_USAGE_DYNAMIC;
             cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
             cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -438,7 +427,7 @@ namespace Renderer
             sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
             sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
             sampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&sampDesc, &g_rendererState->Pipeline.Sampler));
+            S_FAIL_IF_FAILED(device->CreateSamplerState(&sampDesc, &g_rendererState->Pipeline.PointClampSampler));
 
             D3D11_SAMPLER_DESC linSampDesc = {};
             linSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -446,8 +435,7 @@ namespace Renderer
             linSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
             linSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
             linSampDesc.MaxLOD = D3D11_FLOAT32_MAX;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&linSampDesc, &g_rendererState->Pipeline.BackdropSampler));
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&linSampDesc, &g_rendererState->Pipeline.ImageSampler));
+            S_FAIL_IF_FAILED(device->CreateSamplerState(&linSampDesc, &g_rendererState->Pipeline.LinearClampSampler));
 
             u32 whitePixel = 0xFFFFFFFF;
             D3D11_TEXTURE2D_DESC whiteDesc = {};
@@ -471,7 +459,7 @@ namespace Renderer
             noiseSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
             noiseSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
             noiseSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.NoiseSampler));
+            S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.PointRepeatSampler));
 
             g_rendererState->Pipeline.Initialized = true;
         }
@@ -1180,36 +1168,17 @@ namespace Renderer
         Upload(pl.InstanceBuffer, dl.Instances.Data, dl.Instances.Count * sizeof(DrawInstance));
         Upload(pl.ClipBuffer, dl.Clips.Data, dl.Clips.Count * sizeof(ClipData));
 
-        const bool hasPath = dl.PathIndices.Count > 0;
-        if (hasPath)
+        if (dl.PathIndices.Count > 0)
         {
             EnsurePathPipeline();
             EnsurePathBufferCapacity(dl.PathVertices.Count, dl.PathIndices.Count);
             Upload(pp.VertexBuffer, dl.PathVertices.Data, dl.PathVertices.Count * sizeof(PathInternal::MeshVertex));
             Upload(pp.IndexBuffer, dl.PathIndices.Data, dl.PathIndices.Count * sizeof(u32));
-
-            struct
-            {
-                f32 viewW, viewH, pad0, pad1;
-            } pathConstants = { (f32)viewportW, (f32)viewportH, 0.0f, 0.0f };
-            Upload(pp.ConstantBuffer, &pathConstants, sizeof(pathConstants));
         }
 
-        struct alignas(16) QuadCB
-        {
-            f32 viewW, viewH, pad0, pad1;
-            f32 gammaRatios[4];
-            f32 clearTypeEnhancedContrast;
-            f32 grayscaleEnhancedContrast;
-            f32 clearTypeLevel;
-            u32 pixelGeometry;
-        };
         const TextRenderingState& textRendering = target->TextRendering;
-        const QuadCB quadConstants = {
-            (f32)viewportW,
-            (f32)viewportH,
-            0.0f,
-            0.0f,
+        const LoopUIQuadUniforms quadConstants = {
+            { (f32)viewportW, (f32)viewportH, 0.0f, 0.0f },
             {
                 textRendering.GammaRatios[0],
                 textRendering.GammaRatios[1],
@@ -1229,10 +1198,15 @@ namespace Renderer
         ctx->RSSetViewports(1, &viewport);
         ctx->RSSetState(pl.RasterizerState);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        // Both vertex shaders read the viewport prefix. Only DirectWrite needs the rest.
+        ctx->VSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
+        ctx->PSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
+        ID3D11SamplerState* samplers[] = { pl.PointClampSampler, pl.LinearClampSampler, pl.PointRepeatSampler };
+        ctx->PSSetSamplers(0, _countof(samplers), samplers);
         ctx->VSSetShaderResources(4, 1, &pl.ClipBufferSRV);
         ctx->PSSetShaderResources(4, 1, &pl.ClipBufferSRV);
-        ID3D11ShaderResourceView* white[4] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
-        ctx->PSSetShaderResources(0, 4, white);
+        ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
+        ctx->PSSetShaderResources(0, _countof(boundTextures), boundTextures);
 
         enum class BoundPipeline : u8
         {
@@ -1247,7 +1221,6 @@ namespace Renderer
             Alpha,
             DualSource
         } quadMode = QuadPassMode::None;
-        ID3D11ShaderResourceView* boundTextures[4] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
 
         auto BindQuadPipeline = [&](QuadPassMode mode)
         {
@@ -1255,15 +1228,11 @@ namespace Renderer
             {
                 ctx->IASetInputLayout(pl.InputLayout);
                 ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
-                const UINT strides[2] = { sizeof(f32) * 2, sizeof(DrawInstance) };
+                const UINT strides[2] = { sizeof(LoopUIQuadVertex), sizeof(DrawInstance) };
                 const UINT offsets[2] = { 0, 0 };
                 ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
                 ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
                 ctx->VSSetShader(pl.VS, nullptr, 0);
-                ctx->VSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
-                ctx->PSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
-                ID3D11SamplerState* samplers[4] = { pl.Sampler, pl.BackdropSampler, pl.NoiseSampler, pl.ImageSampler };
-                ctx->PSSetSamplers(0, 4, samplers);
                 bound = BoundPipeline::Quad;
                 quadMode = QuadPassMode::None;
             }
@@ -1297,7 +1266,6 @@ namespace Renderer
             const UINT offset = 0;
             ctx->IASetVertexBuffers(0, 1, &pp.VertexBuffer, &stride, &offset);
             ctx->VSSetShader(pp.VS, nullptr, 0);
-            ctx->VSSetConstantBuffers(0, 1, &pp.ConstantBuffer);
             ctx->PSSetShader(pp.PS, nullptr, 0);
             bound = BoundPipeline::Path;
             quadMode = QuadPassMode::None;
@@ -1321,9 +1289,9 @@ namespace Renderer
                                               ? QuadPassMode::Opaque
                                               : (command.GlyphTexture ? QuadPassMode::DualSource : QuadPassMode::Alpha);
                 BindQuadPipeline(mode);
-                BindTexture(0, (ID3D11ShaderResourceView*)command.Texture);
-                BindTexture(3, (ID3D11ShaderResourceView*)command.GlyphTexture);
-                ctx->DrawIndexedInstanced(6, command.Count, 0, 0, command.Start);
+                BindTexture(LoopUITextureIndexPrimary, (ID3D11ShaderResourceView*)command.Texture);
+                BindTexture(LoopUITextureIndexGlyph, (ID3D11ShaderResourceView*)command.GlyphTexture);
+                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), command.Count, 0, 0, command.Start);
                 break;
             }
 
@@ -1338,12 +1306,12 @@ namespace Renderer
                 SubmitMaterialPass(pass);
                 EnsureNoiseTexture();
                 BindQuadPipeline(QuadPassMode::Alpha);
-                BindTexture(1, g_rendererState->Material.BlurOutputSRV);
-                BindTexture(2, pl.NoiseTextureSRV);
-                ctx->DrawIndexedInstanced(6, 1, 0, 0, pass.InstanceIndex);
+                BindTexture(LoopUITextureIndexBackdrop, g_rendererState->Material.BlurOutputSRV);
+                BindTexture(LoopUITextureIndexNoise, pl.NoiseTextureSRV);
+                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, pass.InstanceIndex);
                 ID3D11ShaderResourceView* none = nullptr;
-                ctx->PSSetShaderResources(1, 1, &none);
-                boundTextures[1] = nullptr;
+                ctx->PSSetShaderResources(LoopUITextureIndexBackdrop, 1, &none);
+                boundTextures[LoopUITextureIndexBackdrop] = nullptr;
                 break;
             }
             }

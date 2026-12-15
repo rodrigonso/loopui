@@ -93,7 +93,10 @@ if ($LASTEXITCODE -ne 0) {
 }
 $commandText = $commands -join "`n"
 $expectedTranslations = [regex]::Matches($cmakeText, '(?m)^loopui_translate_shader\(').Count
-$translations = @($commands | Where-Object { $_ -match 'loopui-naga\.exe.*\.wgsl.*\.hlsl' })
+$translations = @($commands | Where-Object { $_ -match 'shaderc\.exe.*\.wgsl.*--target hlsl.*\.hlsl' })
+if ($commandText -match 'cargo\.exe') {
+    throw 'Windows shader builds must not depend on Cargo.'
+}
 $compilations = @($commands | Where-Object { $_ -match 'fxc\.exe.*generated[\\/]shaders[\\/].*\.hlsl' })
 if ($translations.Count -ne $expectedTranslations -or $compilations.Count -ne $expectedHeaders.Count) {
     throw "Expected $expectedTranslations WGSL translations and $($expectedHeaders.Count) FXC compilations from generated HLSL."
@@ -134,7 +137,7 @@ $forbidden = @(
     '(?i)(?<!clang-)cl\.exe',
     '(?i)(?<!lld-)link\.exe',
     '(?i)(?<!llvm-)lib\.exe',
-    '(?i)(?<!llvm-)rc\.exe',
+    '(?i)(^|[\s"\\/])rc\.exe(?=$|[\s"])',
     '(?i)\b(vcvarsall|VsDevCmd)\b',
     '(?i)\bvs_link_exe\b',
     '(?i)/ENTRY:wWinMainCRTStartup'

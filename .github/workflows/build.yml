@@ -61,8 +61,6 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          cargo test --locked --manifest-path tools/naga/Cargo.toml --target-dir build/cmake/windows-x64/naga
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/build.ps1 -Architecture x64 -Configuration Debug -Test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Debug

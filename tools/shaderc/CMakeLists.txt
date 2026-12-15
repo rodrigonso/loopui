@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.25)
+project(shaderc LANGUAGES CXX)
+
+add_library(shaderc_lib STATIC src/lexer.cpp src/parser.cpp src/validator.cpp src/writer.cpp src/hlsl.cpp src/msl.cpp)
+target_include_directories(shaderc_lib PUBLIC include)
+target_compile_features(shaderc_lib PUBLIC cxx_std_20)
+add_executable(shaderc src/main.cpp)
+target_link_libraries(shaderc PRIVATE shaderc_lib)
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    set(SHADERC_BUILD_TESTS ${BUILD_TESTING})
+endif()
+if(SHADERC_BUILD_TESTS)
+    add_executable(shaderc_tests tests/tests.cpp)
+    target_link_libraries(shaderc_tests PRIVATE shaderc_lib)
+    add_test(NAME shaderc_tests COMMAND shaderc_tests)
+endif()

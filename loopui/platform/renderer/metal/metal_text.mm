@@ -567,8 +567,6 @@ namespace Renderer
             return (u16)min(65535u, (u32)lroundf(physical * 64.0f));
         }
 
-        static_assert(GlyphAtlas::c_pageDimension == LoopUIGlyphAtlasDimension);
-
         void PushAtlasEntry(const GlyphAtlas::Entry* entry, f32 positionX, f32 positionY, u32 packedColor, bool cpuCull)
         {
             if (!entry) return;

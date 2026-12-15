@@ -46,11 +46,6 @@ namespace Harness::Cli
             const SChar* a[] = { S("tar"), S("--version") };
             Set(&tools, S("tar"), ProbeTool(a, 2, S("tar not found on PATH (needed to extract SDKs)."), &issues));
         }
-        {
-            const SChar* a[] = { S("cargo"), S("--version") };
-            Set(&tools, S("cargo"), ProbeTool(a, 2, S("Install Rust 1.87+ with Cargo to build LoopUI shaders."), &issues));
-        }
-
 #if defined(_WIN32)
         // Check clang-cl via PATH or default LLVM install location.
         {

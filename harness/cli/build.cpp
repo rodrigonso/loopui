@@ -198,14 +198,12 @@ namespace Harness::Cli
         bool IsSourceFile(const SChar* name)
         {
             if (!SStr_CompareIgnoreCaseAscii(name, S("CMakeLists.txt"))
-                || !SStr_CompareIgnoreCaseAscii(name, S("Cargo.toml"))
-                || !SStr_CompareIgnoreCaseAscii(name, S("Cargo.lock"))
                 || !SStr_CompareIgnoreCaseAscii(name, S("loopui.json")))
                 return true;
             constexpr const SChar* c_extensions[] = {
                 S(".c"), S(".cc"), S(".cpp"), S(".cxx"),
                 S(".h"), S(".hh"), S(".hpp"), S(".hxx"), S(".inl"), S(".inc"),
-                S(".m"), S(".mm"), S(".wgsl"), S(".rs"),
+                S(".m"), S(".mm"), S(".wgsl"),
                 S(".hlsl"), S(".metal"), S(".glsl"), S(".vert"), S(".frag"), S(".comp"),
                 S(".cmake"), S(".in"), S(".rc"), S(".manifest"), S(".plist"), S(".def"), S(".natvis"),
                 S(".ico"), S(".icns"),

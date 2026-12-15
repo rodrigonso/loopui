@@ -8,6 +8,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/utils.h"
 #include "loopui/platform/renderer/path_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/renderer/types.h"
 
@@ -17,10 +18,9 @@ namespace Renderer
     inline constexpr u32 c_initialClipCapacity = 256;
     inline constexpr u32 c_initialPathVertexCapacity = 2048;
     inline constexpr u32 c_initialPathIndexCapacity = 4096;
-    inline constexpr u8 c_maxClipDepth = 32;
+    inline constexpr u8 c_maxClipDepth = LoopUIMaxClipDepth;
     inline constexpr u8 c_maxTransformDepth = 32;
     inline constexpr u8 c_maxOpacityDepth = 16;
-    static_assert(c_maxClipDepth == LoopUIMaxClipDepth);
 
     using TextureHandle = void*;
 
@@ -134,10 +134,6 @@ namespace Renderer
     };
 
     static_assert(std::is_trivially_destructible_v<FrameState>);
-    static_assert(sizeof(PathInternal::MeshVertex) == sizeof(LoopUIPathVertex));
-    static_assert(offsetof(PathInternal::MeshVertex, X) == offsetof(LoopUIPathVertex, X));
-    static_assert(offsetof(PathInternal::MeshVertex, Color) == offsetof(LoopUIPathVertex, Color));
-    static_assert(offsetof(PathInternal::MeshVertex, ClipIndex) == offsetof(LoopUIPathVertex, ClipIndex));
 
     inline FrameState* g_frameState = nullptr;
 
@@ -336,7 +332,7 @@ namespace Renderer
         DrawList* dl = &g_frameState->DrawList;
         const u32 clipIndex = DrawListResolveClip(x, y, (f32)width, (f32)height);
         DrawListAddQuads(dl, 1, nullptr, page);
-        constexpr f32 c_atlasScale = 1.0f / (f32)LoopUIGlyphAtlasDimension;
+        constexpr f32 c_atlasScale = 1.0f / (f32)GlyphAtlas::c_pageDimension;
         SArray_Push(&dl->Instances, DrawInstance{
                                         .PosX = x,
                                         .PosY = y,

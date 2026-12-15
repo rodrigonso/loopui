@@ -447,13 +447,11 @@ namespace Renderer
 
         owner.QuadPipeline = CreateRenderPipeline(BoundPipeline::Quad);
 
-        const LoopUIQuadVertex quadVertices[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-        const u16 quadIndices[6] = { 0, 1, 2, 0, 2, 3 };
-        owner.QuadVertexBuffer = [owner.Device newBufferWithBytes:quadVertices
-                                                           length:sizeof(quadVertices)
+        owner.QuadVertexBuffer = [owner.Device newBufferWithBytes:LoopUIQuadVertices
+                                                           length:sizeof(LoopUIQuadVertices)
                                                           options:MTLResourceStorageModeShared];
-        owner.QuadIndexBuffer = [owner.Device newBufferWithBytes:quadIndices
-                                                          length:sizeof(quadIndices)
+        owner.QuadIndexBuffer = [owner.Device newBufferWithBytes:LoopUIQuadIndices
+                                                          length:sizeof(LoopUIQuadIndices)
                                                          options:MTLResourceStorageModeShared];
         if (!owner.QuadVertexBuffer || !owner.QuadIndexBuffer)
         {
@@ -928,8 +926,7 @@ namespace Renderer
         }
         memcpy(owner.ClipBuffer.contents, drawList.Clips.Data, drawList.Clips.Count * sizeof(ClipData));
 
-        const bool hasPath = drawList.PathIndices.Count > 0;
-        if (hasPath)
+        if (drawList.PathIndices.Count > 0)
         {
             if (!owner.PathPipeline)
             {
@@ -941,10 +938,7 @@ namespace Renderer
             memcpy(owner.PathIndexBuffer.contents, drawList.PathIndices.Data, drawList.PathIndices.Count * sizeof(u32));
         }
 
-        LoopUIQuadUniforms quadUniforms = {};
-        quadUniforms.ViewportW = (f32)viewportWidth;
-        quadUniforms.ViewportH = (f32)viewportHeight;
-        LoopUIPathUniforms pathUniforms = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
+        const LoopUIViewport viewport = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
 
         id<MTLRenderCommandEncoder> encoder = nil;
         BoundPipeline bound = BoundPipeline::None;
@@ -957,15 +951,12 @@ namespace Renderer
 
             encoder = current;
             bound = BoundPipeline::None;
+            [encoder setVertexBytes:&viewport length:sizeof(viewport) atIndex:LoopUIBufferIndexUniforms];
             [encoder setVertexBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
-            const u32 clipBytes = (u32)owner.ClipBuffer.length;
-            [encoder setVertexBytes:&clipBytes length:sizeof(clipBytes) atIndex:LoopUIBufferIndexStorageSizes];
-            [encoder setFragmentBytes:&clipBytes length:sizeof(clipBytes) atIndex:LoopUIBufferIndexStorageSizes];
             [encoder setFragmentSamplerState:owner.PointClampSampler atIndex:LoopUISamplerIndexPointClamp];
             [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexLinearClamp];
             [encoder setFragmentSamplerState:owner.PointRepeatSampler atIndex:LoopUISamplerIndexPointRepeat];
-            [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexImageLinear];
             id<MTLTexture> initialTextures[4] = {
                 owner.WhiteTexture,
                 owner.MaterialOutputTexture ? owner.MaterialOutputTexture : owner.WhiteTexture,
@@ -986,7 +977,6 @@ namespace Renderer
             if (bound == BoundPipeline::Quad) return current;
             [current setRenderPipelineState:owner.QuadPipeline];
             [current setVertexBuffer:owner.QuadVertexBuffer offset:0 atIndex:LoopUIBufferIndexQuadVertices];
-            [current setVertexBytes:&quadUniforms length:sizeof(quadUniforms) atIndex:LoopUIBufferIndexUniforms];
             bound = BoundPipeline::Quad;
             return current;
         };
@@ -997,7 +987,6 @@ namespace Renderer
             if (bound == BoundPipeline::Path) return current;
             [current setRenderPipelineState:owner.PathPipeline];
             [current setVertexBuffer:owner.PathVertexBuffer offset:0 atIndex:LoopUIBufferIndexPathVertices];
-            [current setVertexBytes:&pathUniforms length:sizeof(pathUniforms) atIndex:LoopUIBufferIndexUniforms];
             bound = BoundPipeline::Path;
             return current;
         };
@@ -1013,7 +1002,7 @@ namespace Renderer
         {
             [current setVertexBuffer:owner.InstanceBuffer offset:start * sizeof(DrawInstance) atIndex:LoopUIBufferIndexInstances];
             [current drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                indexCount:6
+                                indexCount:sizeof(LoopUIQuadIndices) / sizeof(LoopUIQuadIndices[0])
                                  indexType:MTLIndexTypeUInt16
                                indexBuffer:owner.QuadIndexBuffer
                          indexBufferOffset:0

@@ -9,6 +9,6 @@ struct PathOutput {
 
 @vertex
 fn loopui_path_vertex(@location(0) p: vec2f, @location(1) color: u32, @location(2) index: u32) -> PathOutput {
-    let clip = load_clip(index);
-    return PathOutput(project(p, viewport.size), distances(p, clip.rect), quad_unpack(color), clip.links.x);
+    let clip = clips[index];
+    return PathOutput(project(p), distances(p, clip.rect), unpack_color(color), clip.links.x);
 }

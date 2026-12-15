@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <type_traits>
 
-// loopui-naga imports these declarations as WGSL constants.
+// The shader build imports these declarations as WGSL constants.
 #define LOOPUI_ABI_CONST(name, value) inline constexpr unsigned int name = value
 #define LOOPUI_ABI_CONSTF(name, value) inline constexpr float name = value
 
@@ -30,10 +30,7 @@ LOOPUI_ABI_CONST(LoopUIDrawFlagImageRepeat, 0x800);
 LOOPUI_ABI_CONST(LoopUIDrawFlagExpandAA, 0x1000);
 LOOPUI_ABI_CONST(LoopUIDrawFlagShadowCutout, 0x2000);
 
-LOOPUI_ABI_CONST(LoopUIGlyphAtlasDimension, 1024);
-
 LOOPUI_ABI_CONSTF(LoopUIShadowSigmaWindow, 2.0);
-LOOPUI_ABI_CONSTF(LoopUIShadowEdgeCutoff, 0.1353352832);
 
 LOOPUI_ABI_CONST(LoopUIMaxClipDepth, 32);
 
@@ -46,7 +43,6 @@ enum LoopUIBufferIndex
     LoopUIBufferIndexInstances = 1,
     LoopUIBufferIndexUniforms = 2,
     LoopUIBufferIndexClips = 3,
-    LoopUIBufferIndexStorageSizes = 4,
     LoopUIBufferIndexPathVertices = 0,
     LoopUIBufferIndexComputeParams = 0,
 };
@@ -66,7 +62,6 @@ enum LoopUISamplerIndex
     LoopUISamplerIndexPointClamp = 0,
     LoopUISamplerIndexLinearClamp = 1,
     LoopUISamplerIndexPointRepeat = 2,
-    LoopUISamplerIndexImageLinear = 3,
     LoopUISamplerIndexComputeLinear = 0,
 };
 
@@ -75,6 +70,9 @@ struct LoopUIQuadVertex
     float X;
     float Y;
 };
+
+inline constexpr LoopUIQuadVertex LoopUIQuadVertices[] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+inline constexpr std::uint16_t LoopUIQuadIndices[] = { 0, 1, 2, 0, 2, 3 };
 
 struct LoopUIDrawInstance
 {
@@ -119,25 +117,22 @@ struct LoopUIPathVertex
     unsigned int ClipIndex;
 };
 
-struct LoopUIQuadUniforms
+struct LoopUIViewport
 {
     float ViewportW;
     float ViewportH;
     float _Pad0;
     float _Pad1;
+};
+
+struct LoopUIQuadUniforms
+{
+    LoopUIViewport Viewport;
     float GammaRatios[4];
     float ClearTypeEnhancedContrast;
     float GrayscaleEnhancedContrast;
     float ClearTypeLevel;
     unsigned int PixelGeometry;
-};
-
-struct LoopUIPathUniforms
-{
-    float ViewportW;
-    float ViewportH;
-    float _Pad0;
-    float _Pad1;
 };
 
 struct LoopUIKawaseParams
@@ -185,7 +180,7 @@ static_assert(sizeof(LoopUIDrawInstance) == 68);
 static_assert(sizeof(LoopUIClip) == 64);
 static_assert(sizeof(LoopUIPathVertex) == 16);
 static_assert(sizeof(LoopUIQuadUniforms) == 48);
-static_assert(sizeof(LoopUIPathUniforms) == 16);
+static_assert(sizeof(LoopUIViewport) == 16);
 static_assert(sizeof(LoopUIKawaseParams) == 32);
 static_assert(sizeof(LoopUIComposeParams) == 48);
 static_assert(sizeof(LoopUIDownscaleParams) == 16);

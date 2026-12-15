@@ -7,9 +7,6 @@ git clone https://github.com/rodrigonso/loopui.git
 cd loopui
 ```
 
-Both platforms require Rust 1.87+ and Cargo on `PATH` to build the host
-[shader translator](#shaders). The first build fetches the locked dependencies.
-
 ## Windows
 
 ```powershell
@@ -85,21 +82,29 @@ See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 
 ## Shaders
 
-Edit `loopui/platform/renderer/shaders/*.wgsl`. CMake builds `tools/naga` with
-`cargo build --locked`, then assembles each shader from WGSL modules and the constants
-in `shader_abi.h`. FXC compiles generated HLSL for D3D11; Xcode compiles generated MSL
-for Metal. Only the compiled shaders ship with the app. There is no native shader fallback.
+Edit `loopui/platform/renderer/shaders/*.wgsl`. CMake assembles seven shaders per platform
+from WGSL modules and the constants in `shader_abi.h`. Only the compiled shaders ship
+with the app. There is no native shader fallback.
+
+Both platforms build [shaderc](../tools/shaderc/README.md) as a native C++20 host
+tool, including when cross-compiling for Windows ARM64. CMake generates `constants.wgsl`
+and supplies the native binding map.
+
+Windows uses graphics binding numbers directly and maps compute resources to `b0`,
+`t0`, `u0` and `s0`. FXC compiles the resulting HLSL into nine Shader Model 5 entry
+points. On macOS, viewport and clip buffers use slots 2 and 3. Compute passes use
+buffer 0, textures 0 and 1, and sampler 0. Xcode compiles the generated MSL to AIR
+and links the seven entry points into `LoopUI.metallib`.
 
 The Windows quad fragment entry points implement dual-source ClearType, alpha and opaque
 output. The Metal entry point samples CoreText masks. Glyph rasterization, vertex layouts
 and pipeline state remain native.
 
-The D3D11 adapter packs four clip distances into one register and converts Naga's
-sampler heaps and raw clip reads to Shader Model 5 samplers and a structured buffer.
-It checks the WGSL load before specializing it. When updating Naga, run
-`cargo test --locked --manifest-path tools/naga/Cargo.toml` and build on both platforms:
-the adapter depends on Naga's generated resource declarations, and translation alone
-does not verify the GPU drivers or native compilers.
+For renderer comparisons use the handwritten shader baseline at `0708c33`.
+Compare identical Gallery and Controls captures at zero pixel tolerance, and alternate native and candidate
+GPU timestamp measurements, including RGB/BGR text and 1–32 levels of clipping.
+Check timing outliers against native/native controls and reverse the order before
+treating a repeatable difference over 1% as a regression.
 
 ## Releases
 

@@ -47,9 +47,7 @@ with a command-line harness that lets an agent or a script build, drive and test
 | Platform | Toolchain | Targets |
 |---|---|---|
 | Windows 10/11 | CMake 3.25+, Ninja, standalone LLVM (`clang-cl`, `lld-link`), Windows SDK | x64, ARM64 |
-| macOS 14+ | CMake 3.25+, Ninja, Xcode (AppleClang) | Apple Silicon |
-
-Both platforms also need Rust 1.87+ and Cargo to compile shaders at build time.
+| macOS 14+ | CMake 3.25+, Ninja, Xcode (AppleClang and Metal) | Apple Silicon |
 
 No Visual Studio developer shell or MSBuild is needed on Windows: `tools/build.ps1` finds the
 tools. See [Building](docs/building.md) for details.

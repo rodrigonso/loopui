@@ -358,67 +358,110 @@ endif()
 set(LOOPUI_SHADER_ABI_HEADER
     "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/internal/shader_abi.h")
 
-# The translator is a host tool, even when cross-compiling for Windows ARM64.
-find_program(LOOPUI_CARGO cargo REQUIRED)
-set(_naga_dir "${CMAKE_CURRENT_SOURCE_DIR}/tools/naga")
-set(_naga_target "${CMAKE_CURRENT_BINARY_DIR}/naga")
-set(_translator "${_naga_target}/debug/loopui-naga${CMAKE_EXECUTABLE_SUFFIX}")
-add_custom_command(
-    OUTPUT "${_translator}"
-    COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB --unset=INCLUDE
-            "${LOOPUI_CARGO}" build --locked --manifest-path "${_naga_dir}/Cargo.toml"
-            --target-dir "${_naga_target}"
-    DEPENDS "${_naga_dir}/Cargo.toml" "${_naga_dir}/Cargo.lock"
-            "${_naga_dir}/src/main.rs" "${_naga_dir}/src/d3d11.rs"
-    VERBATIM)
-
+option(LOOPUI_BUILD_TESTS "Build the LoopUI tests" ${PROJECT_IS_TOP_LEVEL})
+if(LOOPUI_BUILD_TESTS)
+    enable_testing()
+endif()
 if(WIN32)
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
     set(_shader_extension hlsl)
+    set(_shaderc_build "${CMAKE_CURRENT_BINARY_DIR}/shaderc")
+    set(_translator "${_shaderc_build}/shaderc.exe")
+    file(GLOB _shaderc_inputs CONFIGURE_DEPENDS
+        "tools/shaderc/src/*.cpp" "tools/shaderc/src/*.h" "tools/shaderc/include/*.h" "tools/shaderc/tests/*.cpp")
+    set(_shaderc_outputs "${_translator}")
+    if(LOOPUI_BUILD_TESTS)
+        list(APPEND _shaderc_outputs "${_shaderc_build}/shaderc_tests.exe")
+        add_test(NAME LoopUIShaderCompilerTests COMMAND "${_shaderc_build}/shaderc_tests.exe")
+    endif()
+    add_custom_command(
+        OUTPUT ${_shaderc_outputs}
+        COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" "-DBUILD=${_shaderc_build}"
+            "-DNINJA=${CMAKE_MAKE_PROGRAM}" "-DLLVM=${LOOPUI_LLVM_ROOT}" "-DTARGET_ARCH=${LOOPUI_ARCH}"
+            "-DHOST_ARCH=${CMAKE_HOST_SYSTEM_PROCESSOR}" "-DTESTS=${LOOPUI_BUILD_TESTS}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_shaderc.cmake"
+        DEPENDS ${_shaderc_inputs} tools/shaderc/CMakeLists.txt cmake/build_shaderc.cmake cmake/toolchains/windows-llvm.cmake
+        VERBATIM)
 else()
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/macos/$<CONFIG>/metal")
     set(_shader_extension metal)
+    set(SHADERC_BUILD_TESTS ${LOOPUI_BUILD_TESTS})
+    add_subdirectory(tools/shaderc)
+    loopui_configure_compilation(shaderc_lib)
+    loopui_configure_compilation(shaderc)
+    if(LOOPUI_BUILD_TESTS)
+        loopui_configure_compilation(shaderc_tests)
+    endif()
+    set(_translator shaderc)
 endif()
 
-function(loopui_translate_shader name source)
+set(_shader_constants "${LOOPUI_SHADER_OUTPUT_DIR}/constants.wgsl")
+add_custom_command(
+    OUTPUT "${_shader_constants}"
+    COMMAND "${CMAKE_COMMAND}" "-DINPUT=${LOOPUI_SHADER_ABI_HEADER}" "-DOUTPUT=${_shader_constants}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/shader_constants.cmake"
+    DEPENDS "${LOOPUI_SHADER_ABI_HEADER}" cmake/shader_constants.cmake
+    VERBATIM)
+
+function(loopui_translate_shader name)
     set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
-    set(_input "${_dir}/${source}.wgsl")
+    set(_input "${_dir}/${name}.wgsl")
     set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${name}.${_shader_extension}")
     set(_includes)
-    if(NOT name MATCHES "_cs$")
-        list(APPEND _includes "${LOOPUI_SHADER_ABI_HEADER}")
+    set(_hlsl_bindings)
+    if(name MATCHES "_cs$")
+        # Metal shares one texture slot space; D3D11 separates SRVs and UAVs.
+        set(_hlsl_bindings --bind 0:1=0 --bind 0:2=0 --bind 0:3=0)
+        set(_metal_bindings --bind 0:1=0 --bind 0:2=1 --bind 0:3=0)
+    else()
+        set(_metal_bindings --bind 1:0=2 --bind 1:4=3)
+        list(APPEND _includes "${_shader_constants}" "${_dir}/clip.wgsl")
     endif()
     foreach(_module IN LISTS ARGN)
         list(APPEND _includes "${_dir}/${_module}.wgsl")
     endforeach()
+    set(_metal_input "${_input}")
+    if(name STREQUAL "quad_ps")
+        list(APPEND _includes "${_input}")
+        set(_input "${_dir}/quad_dwrite.wgsl")
+        set(_metal_input "${_dir}/quad_coretext.wgsl")
+    endif()
+    if(WIN32)
+        set(_args --target hlsl ${_hlsl_bindings})
+        if(LOOPUI_BUILD_TESTS)
+            add_test(NAME LoopUIShaderMetal_${name} COMMAND "${_translator}" "${_metal_input}"
+                --target msl -o "${_shaderc_build}/${name}.metal" ${_metal_bindings} ${_includes})
+        endif()
+    else()
+        set(_input "${_metal_input}")
+        set(_args --target msl ${_metal_bindings})
+    endif()
     add_custom_command(
         OUTPUT "${_translated}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
-        COMMAND "${_translator}" "${_input}" "${_translated}" ${_includes}
+        COMMAND "${_translator}" "${_input}" ${_includes} ${_args} -o "${_translated}"
         DEPENDS "${_input}" "${_translator}" ${_includes}
         VERBATIM)
     set(_translated_shaders ${_translated_shaders} "${_translated}" PARENT_SCOPE)
 endfunction()
 
 set(_translated_shaders)
-loopui_translate_shader(kawase_blur_cs kawase_blur_cs)
-loopui_translate_shader(compose_cs compose_cs)
-loopui_translate_shader(downscale_cs downscale_cs)
-loopui_translate_shader(path_vs path_vs clip clip_vertex vertex)
-loopui_translate_shader(path_ps path_ps clip box coverage)
-loopui_translate_shader(quad_vs quad_vertex clip clip_vertex vertex quad_vs)
-if(WIN32)
-    set(_fragment quad_dwrite)
-else()
-    set(_fragment quad_coretext)
-endif()
-loopui_translate_shader(quad_ps ${_fragment} clip box coverage quad_ps quad_fragment)
+loopui_translate_shader(kawase_blur_cs)
+loopui_translate_shader(compose_cs)
+loopui_translate_shader(downscale_cs)
+loopui_translate_shader(path_vs vertex)
+loopui_translate_shader(path_ps box coverage)
+loopui_translate_shader(quad_vs vertex)
+loopui_translate_shader(quad_ps box coverage)
 
 if(WIN32)
     find_program(LOOPUI_FXC NAMES fxc REQUIRED)
 
-    function(loopui_compile_shader filename profile entry source)
-        set(_source "${LOOPUI_SHADER_OUTPUT_DIR}/${source}.hlsl")
+    function(loopui_compile_shader filename profile entry)
+        set(_source "${LOOPUI_SHADER_OUTPUT_DIR}/${filename}.hlsl")
+        if(ARGC GREATER 3)
+            set(_source "${LOOPUI_SHADER_OUTPUT_DIR}/${ARGV3}.hlsl")
+        endif()
         set(_header "${LOOPUI_SHADER_OUTPUT_DIR}/${filename}.h")
         add_custom_command(
             OUTPUT "${_header}"
@@ -426,19 +469,19 @@ if(WIN32)
                     /Fh "${_header}" /Vn "g_${filename}" "${_source}"
             DEPENDS "${_source}"
             VERBATIM)
-        set_property(GLOBAL APPEND PROPERTY LOOPUI_SHADER_OUTPUTS "${_header}")
+        set(LOOPUI_SHADER_OUTPUTS ${LOOPUI_SHADER_OUTPUTS} "${_header}" PARENT_SCOPE)
     endfunction()
 
-    loopui_compile_shader(quad_vs vs_5_0 loopui_quad_vertex quad_vs)
-    loopui_compile_shader(quad_ps ps_5_0 loopui_quad_fragment quad_ps)
+    set(LOOPUI_SHADER_OUTPUTS)
+    loopui_compile_shader(quad_vs vs_5_0 loopui_quad_vertex)
+    loopui_compile_shader(quad_ps ps_5_0 loopui_quad_fragment)
     loopui_compile_shader(quad_alpha_ps ps_5_0 loopui_quad_alpha quad_ps)
     loopui_compile_shader(quad_opaque_ps ps_5_0 loopui_quad_opaque quad_ps)
-    loopui_compile_shader(path_vs vs_5_0 loopui_path_vertex path_vs)
-    loopui_compile_shader(path_ps ps_5_0 loopui_path_fragment path_ps)
-    loopui_compile_shader(kawase_blur_cs cs_5_0 loopui_kawase_blur kawase_blur_cs)
-    loopui_compile_shader(compose_cs cs_5_0 loopui_compose compose_cs)
-    loopui_compile_shader(downscale_cs cs_5_0 loopui_downscale downscale_cs)
-    get_property(LOOPUI_SHADER_OUTPUTS GLOBAL PROPERTY LOOPUI_SHADER_OUTPUTS)
+    loopui_compile_shader(path_vs vs_5_0 loopui_path_vertex)
+    loopui_compile_shader(path_ps ps_5_0 loopui_path_fragment)
+    loopui_compile_shader(kawase_blur_cs cs_5_0 loopui_kawase_blur)
+    loopui_compile_shader(compose_cs cs_5_0 loopui_compose)
+    loopui_compile_shader(downscale_cs cs_5_0 loopui_downscale)
     set(LOOPUI_LIBRARY_SHADER_SOURCES ${LOOPUI_SHADER_OUTPUTS})
 elseif(APPLE)
     find_program(LOOPUI_XCRUN xcrun REQUIRED)
@@ -621,8 +664,6 @@ option(LOOPUI_RELEASE_HARNESS
     "Link the harness into Release builds of HARNESS apps, so the loopui CLI can drive them" OFF)
 include(cmake/LoopUIApp.cmake)
 add_subdirectory(harness)
-option(LOOPUI_BUILD_TESTS "Build the LoopUI tests" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_TESTS)
-    enable_testing()
     add_subdirectory(tests)
 endif()

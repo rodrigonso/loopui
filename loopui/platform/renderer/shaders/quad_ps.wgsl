@@ -1,3 +1,27 @@
+struct QuadFragment {
+    @builtin(position) position: vec4f,
+    @location(0) uv: vec2f,
+    @location(1) local: vec2f,
+    @location(2) @interpolate(flat) color: vec4f,
+    @location(3) @interpolate(flat) color2: vec4f,
+    @location(4) @interpolate(flat) radii: vec4f,
+    @location(5) @interpolate(flat) extent: vec2f,
+    @location(6) @interpolate(flat) border: f32,
+    @location(7) @interpolate(flat) flags: u32,
+    @location(8) @interpolate(flat) extra: vec4f,
+    @location(9) @interpolate(flat) mask: u32,
+}
+
+@group(2) @binding(0) var image: texture_2d<f32>;
+@group(2) @binding(1) var backdrop: texture_2d<f32>;
+@group(2) @binding(2) var noise: texture_2d<f32>;
+@group(2) @binding(3) var glyphs: texture_2d<f32>;
+@group(3) @binding(0) var point_clamp: sampler;
+@group(3) @binding(1) var linear_clamp: sampler;
+@group(3) @binding(2) var point_repeat: sampler;
+
+const ShadowEdgeCutoff: f32 = 0.1353352832;
+
 fn ellipse_distance(p: vec2f, axes: vec2f) -> f32 {
     let k1 = length(p / axes);
     let k2 = length(p / (axes * axes));
@@ -15,45 +39,18 @@ fn glyph_grayscale(mask: f32, color: vec4f, clip: f32) -> vec4f {
 }
 
 // Color glyphs are already premultiplied. Only opacity applies, not the text tint.
-fn glyph_color(atlas: texture_2d<f32>, point: sampler, uv: vec2f, opacity: f32) -> vec4f {
-    return textureSample(atlas, point, uv) * opacity;
+fn shade_color_glyph(p: QuadFragment) -> vec4f {
+    return textureSample(glyphs, point_clamp, p.uv) * p.color.a;
 }
 
-fn glyph_enhance(mask: vec3f, color: vec3f, enhanced: f32) -> vec3f {
-    let contrast = enhanced * saturate(dot(color, vec3f(0.30, 0.59, 0.11) * -4.0) + 3.0);
-    return mask * (contrast + 1.0) / (mask * contrast + 1.0);
-}
-
-fn glyph_correct(a: vec3f, foreground: vec3f, gamma: vec4f) -> vec3f {
-    return a + a * (1.0 - a) * ((gamma.x * foreground + gamma.y) * a + (gamma.z * foreground + gamma.w));
-}
-
-fn glyph_gray_coverage(mask: f32, color: vec3f, enhanced: f32, gamma: vec4f) -> f32 {
-    let coverage = glyph_enhance(vec3f(mask), color, enhanced);
-    let intensity = dot(color, vec3f(0.25, 0.50, 0.25));
-    return glyph_correct(coverage, vec3f(intensity), gamma).x;
-}
-
-// A dual-source blend attenuates the destination by a separate weight per subpixel.
-struct GlyphBlend {
-    color: vec4f,
-    weights: vec4f,
-}
-
-fn glyph_cleartype(glyph: vec4f, color: vec4f, clip: f32, bgr: bool, gamma: vec4f,
-                   enhanced: f32, gray_enhanced: f32, level: f32) -> GlyphBlend {
-    let mask = select(glyph.rgb, glyph.bgr, bgr);
-    let corrected = glyph_correct(glyph_enhance(mask, color.rgb, enhanced), color.rgb, gamma);
-    let gray = glyph_gray_coverage(glyph.a, color.rgb, gray_enhanced, gamma);
-    let weights = mix(vec3f(gray), corrected, saturate(level)) * (color.a * clip);
-    let alpha = max(weights.r, max(weights.g, weights.b));
-    return GlyphBlend(vec4f(color.rgb * weights, alpha), vec4f(weights, alpha));
-}
-
-fn quad_shade(position: vec2f, uv: vec2f, local: vec2f, color: vec4f, color2: vec4f,
-              radii: vec4f, extent: vec2f, border: f32, flags: u32, extra: vec4f,
-              image: texture_2d<f32>, backdrop: texture_2d<f32>, noise: texture_2d<f32>,
-              point_clamp: sampler, linear_clamp: sampler, point_repeat: sampler, image_linear: sampler) -> vec4f {
+fn shade(f: QuadFragment) -> vec4f {
+    let local = f.local;
+    let extent = f.extent;
+    let radii = f.radii;
+    let border = f.border;
+    let flags = f.flags;
+    let extra = f.extra;
+    let color = f.color;
     let kind = flags & ShadingTypeMask;
     // Keep distances branch-local: a shared center stays live even on the texture path.
     var result: vec4f;
@@ -80,11 +77,11 @@ fn quad_shade(position: vec2f, uv: vec2f, local: vec2f, color: vec4f, color2: ve
     } else if kind == ShadingTypeTextured {
         var pixel: vec4f;
         if (flags & DrawFlagImageRepeat) != 0u {
-            pixel = textureSample(image, point_repeat, uv);
+            pixel = textureSample(image, point_repeat, f.uv);
         } else if (flags & DrawFlagImageLinear) != 0u {
-            pixel = textureSample(image, image_linear, uv);
+            pixel = textureSample(image, linear_clamp, f.uv);
         } else {
-            pixel = textureSample(image, point_clamp, uv);
+            pixel = textureSample(image, point_clamp, f.uv);
         }
         result = pixel * color;
     } else if kind == ShadingTypeEllipse {
@@ -99,7 +96,7 @@ fn quad_shade(position: vec2f, uv: vec2f, local: vec2f, color: vec4f, color2: ve
         let texel = clamp((local + extra.xy) * extra.zw, vec2f(0.5), max(content - 0.5, vec2f(0.5)));
         let backdrop_uv = texel / vec2f(textureDimensions(backdrop));
         let base = textureSampleLevel(backdrop, linear_clamp, backdrop_uv, 0.0).rgb;
-        let grain = textureSampleLevel(noise, point_repeat, position / 256.0, 0.0).r;
+        let grain = textureSampleLevel(noise, point_repeat, f.position.xy / 256.0, 0.0).r;
         let rgb = mix(base, vec3f(grain), border);
         let mask = coverage(box_distance(local - extent, extent, radii));
         result = vec4f(rgb * mask, mask) * color.a;
@@ -109,14 +106,14 @@ fn quad_shade(position: vec2f, uv: vec2f, local: vec2f, color: vec4f, color2: ve
         var p = local - extent;
         if (flags & DrawFlagShadowGlobal) != 0u {
             original = extra.zw;
-            p = position - extra.xy;
+            p = f.position.xy - extra.xy;
         }
         let d = box_distance(p, original, radii);
         // Remap the Gaussian to zero exactly at the edge of the shadow quad.
         let gauss = exp(-0.5 * (d * d) / (sigma * sigma));
         var alpha = select(saturate((gauss - ShadowEdgeCutoff) / (1.0 - ShadowEdgeCutoff)), 1.0, d <= 0.0);
         if (flags & DrawFlagShadowCutout) != 0u {
-            let caster = box_distance(position - extra.xy, extra.zw, radii);
+            let caster = box_distance(f.position.xy - extra.xy, extra.zw, radii);
             alpha *= smoothstep(-0.5, 0.5, caster);
         }
         result = color * alpha;
@@ -125,9 +122,9 @@ fn quad_shade(position: vec2f, uv: vec2f, local: vec2f, color: vec4f, color2: ve
         let dir = vec2f(cos(border), sin(border));
         let half_length = max(abs(extent.x * dir.x) + abs(extent.y * dir.y), 1e-6);
         let t = saturate(dot(center, dir) / (2.0 * half_length) + 0.5);
-        result = mix(color, color2, t) * coverage(box_distance(center, extent, radii));
+        result = mix(color, f.color2, t) * coverage(box_distance(center, extent, radii));
     } else {
-        result = textureSample(image, point_clamp, uv);
+        result = textureSample(image, point_clamp, f.uv);
     }
     return result;
 }

@@ -1,15 +1,10 @@
 #pragma once
+#include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/renderer/path.h"
 
 namespace Renderer::PathInternal
 {
-    struct MeshVertex
-    {
-        f32 X;
-        f32 Y;
-        u32 Color;
-        u32 ClipIndex;
-    };
+    using MeshVertex = LoopUIPathVertex;
 
     struct MeshBlock
     {
