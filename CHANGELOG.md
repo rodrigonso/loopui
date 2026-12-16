@@ -20,6 +20,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   for textures. Use `Renderer::ShaderSource()` for the attached source.
 - Apply [Liquid Glass](docs/ui.md#app-shaders) with `.BackdropShader(UI::Effects::LiquidGlass())`.
   Customize refraction, blur, highlights and tint with `UI::LiquidGlassStyle`.
+  The built-in surface preset shows more of the backdrop with stronger refraction,
+  less blur and lighter tint. Tint now applies before edge lighting.
 - Explore Photo Studio, Liquid Glass, Aurora, Holographic Card and Retro CRT with
   live controls on the Gallery's **Custom shaders** page.
 - [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math

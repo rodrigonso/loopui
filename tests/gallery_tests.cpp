@@ -73,6 +73,10 @@ namespace
             MaybeCapture(engine, S("03_theme_studio.png"));
             DO(engine, "click --in seg_surface --text Frost --wait");
             DO(engine, "assert studio_card.style.backdropShader == true");
+            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            MaybeCapture(engine, S("03_theme_studio_glass_dark.png"));
+            DO(engine, "click --in seg_theme --text Light --wait");
+            MaybeCapture(engine, S("03_theme_studio_glass_light.png"));
             DO(engine, "click --in seg_surface --text Solid --wait");
             DO(engine, "assert studio_card.style.backdropShader == false");
         } },

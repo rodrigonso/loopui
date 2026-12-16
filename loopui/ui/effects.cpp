@@ -127,10 +127,10 @@ namespace UI
 
         const bool dark = Settings::IsEffectiveThemeDark();
         Style.Backdrop = Effects::LiquidGlass({
-            .Refraction = 12,
-            .BlurRadius = 12,
-            .Highlight = dark ? 0.65f : 0.45f,
-            .Tint = Theme::GetColor(Theme::ColorToken::SurfaceRaised).WithOpacity(dark ? 0.88f : 0.84f),
+            .Refraction = 24,
+            .BlurRadius = 10,
+            .Highlight = 0.04f,
+            .Tint = Theme::GetColor(Theme::ColorToken::SurfaceRaised).WithOpacity(dark ? 0.65f : 0.60f),
         });
     }
 }

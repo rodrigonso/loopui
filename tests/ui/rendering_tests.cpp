@@ -240,6 +240,24 @@ namespace UiTests
         CHECK(pixel(110, 0, 0, 0) && pixel(180, 255, 255, 255));
     }
 
+    void Renderer_LiquidGlass_TintPreservesEdgeHighlights()
+    {
+        ShaderTestApp app;
+        Renderer::BeginFrame(app.Target, { 192, 64 }, 1.0f, Color(0x333333));
+        Renderer::FillRect({ 96, 0, 192, 64 }, Color(0xffffff));
+        Renderer::DrawBackdropShader(UI::Effects::LiquidGlass({ .BlurRadius = 0 }), { 0, 0, 96, 64 });
+        const auto tinted = UI::Effects::LiquidGlass({ .BlurRadius = 0, .Tint = Color(0, 0, 0, 204) });
+        Renderer::DrawBackdropShader(tinted, { 96, 0, 192, 64 });
+        Renderer::EndFrame();
+
+        const auto row = app.ReadRow(32, 192);
+        if (!CHECK(row.Data && row.Width == 192)) return;
+        const auto brightness = [&](u32 x) { return (i32)row.Data[x * 4]; };
+        CHECK(brightness(1) > brightness(48) + 64);
+        CHECK(abs(brightness(97) - brightness(1)) <= 1);
+        CHECK(abs(brightness(144) - brightness(48)) <= 1);
+    }
+
     struct RendererSurfaceBackgroundApp
     {
         static void Build()
@@ -282,6 +300,11 @@ namespace UiTests
                 CHECK(pixel(10, 255, 255, 255));
                 const auto* tint = row.Data + 30 * 4;
                 CHECK(solid ? pixel(30, 0, 0, 255) : tint[0] > tint[2] + 32);
+                if (appearance == UI::SurfaceAppearance::LiquidGlass)
+                {
+                    const u8 rimRed = row.Data[38 * 4 + 2];
+                    CHECK(rimRed > tint[2] && rimRed < tint[2] + 16);
+                }
                 CHECK(pixel(60, 255, 0, 0));
                 CHECK(pixel(100, 0, 0, 0));
                 CHECK(pixel(140, 0, 255, 0));

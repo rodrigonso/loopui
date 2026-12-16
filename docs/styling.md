@@ -238,7 +238,9 @@ UI::EndContainer();
 
 `.SurfaceBackground()` replaces any earlier fill and backdrop on the options. Solid fills
 with `ColorToken::SurfaceRaised` without a capture. Frost and Liquid Glass use that color
-as a tint. Child backgrounds keep their own opacity. To always use Frost, set
+as a tint. The Liquid Glass preset uses 24 logical pixels of refraction, a 10-pixel blur
+radius, 0.04 highlight strength and 65% tint in dark themes or 60% in light themes.
+Child backgrounds keep their own opacity. To always use Frost, set
 [`.BackdropShader(UI::Effects::Frost())`](ui.md#app-shaders) instead.
 
 ## New-component checklist

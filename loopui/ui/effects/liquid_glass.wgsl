@@ -19,7 +19,7 @@ fn shade(ctx: ShaderContext, settings: LiquidGlass, source: texture_2d<f32>) -> 
     let light = dot(normal, vec2f(0.45, 0.55));
     let glint = exp(-abs(d + 1.5) * 0.75) * (0.32 + abs(light));
     let sheen = edge * (0.08 - 0.21 * light) + glint;
-    let glass = vec3f(red, green, blue);
+    let glass = mix(vec3f(red, green, blue), settings.tint.rgb, settings.tint.a);
     let lit = saturate(glass + ((1.0 - glass) * 0.08 + sheen) * settings.highlight);
-    return vec4f(mix(lit, settings.tint.rgb, settings.tint.a), 1.0);
+    return vec4f(lit, 1.0);
 }

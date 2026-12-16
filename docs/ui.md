@@ -635,6 +635,8 @@ UI::EndContainer();
 
 Pass a `UI::LiquidGlassStyle` to adjust `Refraction` (26 logical pixels),
 `BlurRadius` (4 logical pixels), `Highlight` (1) and `Tint` (transparent by default).
+Tint colors the refracted backdrop before lighting, so it doesn't dim the rim.
+A fully opaque tint renders as a solid color without capturing the backdrop.
 `UI::Effects::LiquidGlass({ .BlurRadius = 0 })` skips the blur passes.
 
 Use `.SurfaceBackground()` to follow the [surface appearance preference](styling.md#motion--surface-appearance).
