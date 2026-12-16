@@ -100,7 +100,7 @@ namespace Image
                    || ::IsEqualGUID(containerFormat, GUID_ContainerFormatPng) || ::IsEqualGUID(containerFormat, GUID_ContainerFormatTiff);
         }
 
-        bool ConfigureColorSource(IWICImagingFactory* factory, IWICBitmapFrameDecode* frame, const Image::LoadOptions& options,
+        bool ConfigureColorSource(IWICImagingFactory* factory, IWICBitmapFrameDecode* frame, const Image::DecodeOptions& options,
             IWICBitmapSource** outSource, ComObject<IWICColorContext>* sourceContext, ComObject<IWICColorContext>* destinationContext,
             ComObject<IWICColorTransform>* colorTransform, Image::Error* outError, HRESULT* outNativeError)
         {
@@ -167,7 +167,7 @@ namespace Image
             return true;
         }
 
-        bool DecodeEncoded(const byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options, DecodedImage* outImage,
+        bool DecodeEncoded(const byte* encodedBytes, u32 encodedByteCount, const Image::DecodeOptions& options, Pixels* outImage,
             Image::Error* outError, HRESULT* outNativeError)
         {
             *outImage = {};
@@ -274,7 +274,7 @@ namespace Image
 
             u32 stride = 0;
             u32 byteCount = 0;
-            if (!ValidateDimensions(sourceWidth, sourceHeight, options, &stride, &byteCount, outError))
+            if (!ValidateDimensions(sourceWidth, sourceHeight, options.MaxDecodedBytes, &stride, &byteCount, outError))
             {
                 *outNativeError = E_INVALIDARG;
                 return false;
@@ -333,17 +333,13 @@ namespace Image
                 return false;
             }
 
-            outImage->Pixels = pixels;
-            outImage->PixelByteCount = byteCount;
-            outImage->Stride = stride;
-            outImage->Info.Width = orientedWidth;
-            outImage->Info.Height = orientedHeight;
+            *outImage = { orientedWidth, orientedHeight, stride, pixels };
             return true;
         }
     }
 
-    bool Internal::DecodeEncodedImage(const byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options,
-        Internal::DecodedImage* outImage, Image::Error* outError, Image::PlatformError* outPlatform)
+    bool Internal::DecodeEncodedImage(const byte* encodedBytes, u32 encodedByteCount, const Image::DecodeOptions& options,
+        Pixels* outImage, Image::Error* outError, Image::PlatformError* outPlatform)
     {
         HRESULT hr = S_OK;
         bool ok = DecodeEncoded(encodedBytes, encodedByteCount, options, outImage, outError, &hr);
@@ -352,14 +348,9 @@ namespace Image
         return ok;
     }
 
-    bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, byte** outData, u32* outSize)
+    bool Internal::EncodePlatformPng(SArena* arena, const PixelView& view, byte** outData, u32* outSize)
     {
-        if (outData) *outData = nullptr;
-        if (outSize) *outSize = 0;
-        if (!arena || !pixels || !outData || !outSize || !width || !height || width > Internal::c_maxImageDimension
-            || height > Internal::c_maxImageDimension || stride < width * 4)
-            return false;
-
+        const auto& [width, height, stride, pixels, format] = view;
         WICPixelFormatGUID source = GUID_WICPixelFormat32bppPBGRA;
         switch (format)
         {

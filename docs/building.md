@@ -59,8 +59,8 @@ cmake --preset macos-arm64
 cmake --build --preset macos-arm64-debug
 ```
 
-Seven checked-in Metal shader sources compile offline with `xcrun metal` into one
-`LoopUI.metallib`, which every app bundle embeds. `./tools/ci/verify-build.sh Debug|Release`
+LoopUI embeds the offline-compiled `LoopUI.metallib` in the framework library.
+App bundles need no separate shader resource. `./tools/ci/verify-build.sh Debug|Release`
 inspects the archive, executable architecture, deployment target, frameworks, bundle metadata,
 resources, metallib and Ninja commands without launching the app.
 
@@ -79,6 +79,37 @@ See [Contributing](contributing.md#tests) for the test suites.
 
 See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 [reload and restart behaviour](harness.md#hot-reload) and [release builds](harness.md#release-builds).
+
+## Shaders
+
+Edit `loopui/platform/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
+`CMakeLists.txt` registers one `*_vs`, `*_ps` or `*_cs` module, its entry point and
+shared WGSL inputs for both platforms. Only the compiled shaders ship with the app.
+There is no native shader fallback.
+
+Both platforms build [LoopShader](../tools/loopshader/README.md) as a native C++20 host
+tool, including when cross-compiling for Windows ARM64. CMake generates `constants.wgsl`.
+
+Both backends use WGSL binding numbers directly. Graphics uniforms use slot 2
+after Metal's vertex streams, and clips use slot 4 after D3D11's four texture
+slots. Compute passes use buffer 0, input texture 0, output texture 1 and sampler 0
+(`b0`, `t0`, `u1`, `s0` on D3D11). Keep these slots and the vertex attributes in
+`shader_abi.h` in sync with WGSL. FXC compiles the HLSL for Shader Model 5.
+Xcode compiles the MSL to AIR and links it into `LoopUI.metallib`.
+
+Windows uses separate quad fragment entry points for dual-source ClearType and
+ordinary alpha blending. Metal samples CoreText masks. Both backends use a
+color-only entry point for large, pixel-snapped translucent fills without a
+rounded clip mask. Windows also uses it for large opaque fills with blending
+disabled. Both backends batch adjacent rings under `loopui_quad_ring` because
+the arc branch slowed ordinary quads on Metal.
+Glyph rasterization and pipeline state remain native.
+
+For renderer comparisons use the handwritten shader baseline at `0708c33`.
+Compare identical Gallery and Controls captures at zero pixel tolerance, and alternate native and candidate
+GPU timestamp measurements, including RGB/BGR text and 1–32 levels of clipping.
+Check timing outliers against native/native controls and reverse the order before
+treating a repeatable difference over 1% as a regression.
 
 ## Releases
 

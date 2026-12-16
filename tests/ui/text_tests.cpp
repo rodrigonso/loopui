@@ -285,7 +285,7 @@ namespace UiTests
         FAILS(app->Engine, "assert inherited_semibold.data.style contains bold", "assertion_failed");
 
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         auto inkMass = [&](const SChar* id) -> u64
         {
             SChar cmd[128];
@@ -297,7 +297,7 @@ namespace UiTests
             u64 mass = 0;
             for (u64 py = y; py < y + h && py < frame.Height; ++py)
             {
-                const byte* row = frame.Pixels + py * frame.Stride;
+                const byte* row = frame.Data + py * frame.Stride;
                 for (u64 px = x; px < x + w && px < frame.Width; ++px)
                     mass += (u64)(255 - row[px * 4]);
             }
@@ -391,7 +391,7 @@ namespace UiTests
         DO(app->Engine, "assert rich_2.data.truncated == true");
 
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         auto rowInkMass = [&](const SChar* id, u64 yStart, u64 yEnd) -> u64
         {
             const u64 x = QueryBorderDim(app->Engine, id, S("x"));
@@ -401,7 +401,7 @@ namespace UiTests
             u64 mass = 0;
             for (u64 dy = yStart; dy < yEnd && dy < h; ++dy)
             {
-                const byte* row = frame.Pixels + (y + dy) * frame.Stride + x * 4;
+                const byte* row = frame.Data + (y + dy) * frame.Stride + x * 4;
                 for (u64 dx = 0; dx < w; ++dx) mass += (u64)(255 - row[dx * 4]);
             }
             return mass;
@@ -554,7 +554,7 @@ namespace UiTests
         DO(app->Engine, "assert deco_dashed.data.style contains dashedUnderline");
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_none")));
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_wavy"), S("deco_solid")));
             CHECK(!FrameBoxesEqual(app->Engine, frame, S("deco_dashed"), S("deco_none")));
@@ -570,8 +570,8 @@ namespace UiTests
             bool topRowMatches = true;
             for (u64 dy = 0; dy < 40; ++dy)
             {
-                const byte* ra = frame.Pixels + (sy + dy) * frame.Stride + sx * 4;
-                const byte* rb = frame.Pixels + (my + dy) * frame.Stride + mx * 4;
+                const byte* ra = frame.Data + (sy + dy) * frame.Stride + sx * 4;
+                const byte* rb = frame.Data + (my + dy) * frame.Stride + mx * 4;
                 if (memcmp(ra, rb, (size_t)sw * 4) != 0) { topRowMatches = false; break; }
             }
             CHECK(topRowMatches);

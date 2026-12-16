@@ -8,6 +8,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/utils.h"
 #include "loopui/platform/renderer/path_internal.h"
+#include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/renderer/types.h"
 
@@ -17,10 +18,9 @@ namespace Renderer
     inline constexpr u32 c_initialClipCapacity = 256;
     inline constexpr u32 c_initialPathVertexCapacity = 2048;
     inline constexpr u32 c_initialPathIndexCapacity = 4096;
-    inline constexpr u8 c_maxClipDepth = 32;
+    inline constexpr u8 c_maxClipDepth = LoopUIMaxClipDepth;
     inline constexpr u8 c_maxTransformDepth = 32;
     inline constexpr u8 c_maxOpacityDepth = 16;
-    static_assert(c_maxClipDepth == LoopUIMaxClipDepth);
 
     using TextureHandle = void*;
 
@@ -57,30 +57,37 @@ namespace Renderer
         Material,
     };
 
-    enum class QuadBlend : u8
+    enum class QuadMode : u8
     {
-        Blended = 0,
-        Opaque = 1,
+        Standard,
+        Opaque,
+        FlatAlpha,
+        Ring,
     };
 
     struct DrawCommand
     {
         DrawCommandKind Kind = DrawCommandKind::Quads;
-        QuadBlend Blend = QuadBlend::Blended;
+        QuadMode Mode = QuadMode::Standard;
         u32 Start = 0;
         u32 Count = 0;
         TextureHandle Texture = nullptr;
         TextureHandle GlyphTexture = nullptr;
     };
 
+    struct BlurPlan
+    {
+        u32 DownWidth;
+        u32 DownHeight;
+        u32 Iterations;
+        f32 OffsetScale; // Pass i taps at i * OffsetScale texels.
+    };
+
     struct MaterialPassData
     {
-        u32 SrcX, SrcY, SrcW, SrcH;
-        Color TintColor;
-        f32 TintOpacity;
-        f32 LuminosityOpacity;
-        f32 BlurSigma;
-        f32 SaturationBoost;
+        LoopUIDownscaleParams Source;
+        BlurPlan Blur;
+        LoopUIComposeParams Compose;
         u32 InstanceIndex;
     };
 
@@ -134,10 +141,6 @@ namespace Renderer
     };
 
     static_assert(std::is_trivially_destructible_v<FrameState>);
-    static_assert(sizeof(PathInternal::MeshVertex) == sizeof(LoopUIPathVertex));
-    static_assert(offsetof(PathInternal::MeshVertex, X) == offsetof(LoopUIPathVertex, X));
-    static_assert(offsetof(PathInternal::MeshVertex, Color) == offsetof(LoopUIPathVertex, Color));
-    static_assert(offsetof(PathInternal::MeshVertex, ClipIndex) == offsetof(LoopUIPathVertex, ClipIndex));
 
     inline FrameState* g_frameState = nullptr;
 
@@ -282,18 +285,18 @@ namespace Renderer
         return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
     }
 
-    inline DrawCommand* DrawListAddQuads(DrawList* dl, u32 count, TextureHandle texture, TextureHandle glyphTexture,
-        QuadBlend blend = QuadBlend::Blended)
+    inline void DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
-        const bool joins = command && command->Kind == DrawCommandKind::Quads && command->Blend == blend
+        const bool joins = command && command->Kind == DrawCommandKind::Quads && command->Mode == mode
                            && command->Start + command->Count == dl->Instances.Count
                            && (!texture || !command->Texture || command->Texture == texture)
                            && (!glyphTexture || !command->GlyphTexture || command->GlyphTexture == glyphTexture);
         if (!joins)
         {
             command = SArray_PushEmpty(&dl->Commands);
-            *command = { DrawCommandKind::Quads, blend, dl->Instances.Count, 0, nullptr, nullptr };
+            command->Mode = mode;
+            command->Start = dl->Instances.Count;
         }
         if (texture && !command->Texture)
         {
@@ -305,17 +308,15 @@ namespace Renderer
             command->GlyphTexture = glyphTexture;
             *SArray_PushEmpty(&dl->RetainedTextures) = Backend::RetainTexture(glyphTexture);
         }
-        command->Count += count;
-        return command;
+        ++command->Count;
     }
 
-    inline DrawInstance* DrawListPushQuad(TextureHandle texture = nullptr, u32 clipIndex = UINT32_MAX,
-        QuadBlend blend = QuadBlend::Blended)
+    inline DrawInstance* DrawListPushQuad(TextureHandle texture, u32 clipIndex, QuadMode mode = QuadMode::Standard)
     {
         DrawList* dl = &g_frameState->DrawList;
-        DrawListAddQuads(dl, 1, texture, nullptr, blend);
+        DrawListBatchQuad(dl, texture, nullptr, mode);
         DrawInstance* inst = SArray_PushEmpty(&dl->Instances);
-        inst->ClipIndex = clipIndex != UINT32_MAX ? clipIndex : dl->ClipStack[dl->ClipDepth - 1].ClipIndex;
+        inst->ClipIndex = clipIndex;
         return inst;
     }
 
@@ -335,8 +336,8 @@ namespace Renderer
 
         DrawList* dl = &g_frameState->DrawList;
         const u32 clipIndex = DrawListResolveClip(x, y, (f32)width, (f32)height);
-        DrawListAddQuads(dl, 1, nullptr, page);
-        constexpr f32 c_atlasScale = 1.0f / (f32)LoopUIGlyphAtlasDimension;
+        DrawListBatchQuad(dl, nullptr, page, QuadMode::Standard);
+        constexpr f32 c_atlasScale = 1.0f / (f32)GlyphAtlas::c_pageDimension;
         SArray_Push(&dl->Instances, DrawInstance{
                                         .PosX = x,
                                         .PosY = y,
@@ -407,20 +408,6 @@ namespace Renderer
         Shrink
     };
 
-    inline ResizeAction ShouldResize1D(u32 currentCapacity, u32 requiredCapacity, bool hasResource, bool shrinkPending)
-    {
-        if (!hasResource || currentCapacity < requiredCapacity)
-        {
-            return ResizeAction::Grow;
-        }
-
-        if (shrinkPending && currentCapacity > requiredCapacity * 3)
-        {
-            return ResizeAction::Shrink;
-        }
-        return ResizeAction::None;
-    }
-
     inline ResizeAction ShouldResize2D(u32 currentW, u32 currentH, u32 requiredW, u32 requiredH, bool hasResource, bool shrinkPending)
     {
         if (!hasResource || currentW < requiredW || currentH < requiredH)
@@ -435,9 +422,7 @@ namespace Renderer
         return ResizeAction::None;
     }
 
-    inline u32 ShrinkCapacity(u32 required, u32 minCapacity) { return LoopUI::Max(required * 2, minCapacity); }
-
-    u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity);
+    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending);
 
     void DrawListPushClip(Rect32f rect, const f32 radii[4]);
     void DrawListPopClip();

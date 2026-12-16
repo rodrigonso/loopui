@@ -90,6 +90,7 @@ namespace Renderer
     {
         ID3D11Texture2D* Texture = nullptr;
         ID3D11RenderTargetView* RTV = nullptr;
+        ID3D11ShaderResourceView* SRV = nullptr;
         IPresentationBuffer* PresentationBuffer = nullptr;
         HANDLE AvailableEvent = nullptr;
         u32 AllocatedWidth = 0;
@@ -132,7 +133,8 @@ namespace Renderer
         ID3D11VertexShader* VS = nullptr;
         ID3D11PixelShader* PS = nullptr;
         ID3D11PixelShader* AlphaPS = nullptr;
-        ID3D11PixelShader* OpaquePS = nullptr;
+        ID3D11PixelShader* FlatPS = nullptr;
+        ID3D11PixelShader* RingPS = nullptr;
         ID3D11InputLayout* InputLayout = nullptr;
         ID3D11Buffer* VertexBuffer = nullptr;
         ID3D11Buffer* IndexBuffer = nullptr;
@@ -146,15 +148,13 @@ namespace Renderer
         ID3D11BlendState* AlphaBlendState = nullptr;
         ID3D11BlendState* OpaqueBlendState = nullptr;
         ID3D11RasterizerState* RasterizerState = nullptr;
-        ID3D11SamplerState* Sampler = nullptr;
-        ID3D11SamplerState* BackdropSampler = nullptr;
-        ID3D11SamplerState* NoiseSampler = nullptr;
-        ID3D11SamplerState* ImageSampler = nullptr;
+        ID3D11SamplerState* PointClampSampler = nullptr;
+        ID3D11SamplerState* LinearClampSampler = nullptr;
+        ID3D11SamplerState* PointRepeatSampler = nullptr;
         ID3D11Texture2D* WhiteTexture = nullptr;
         ID3D11ShaderResourceView* WhiteTextureSRV = nullptr;
         ID3D11Texture2D* NoiseTexture = nullptr;
         ID3D11ShaderResourceView* NoiseTextureSRV = nullptr;
-        u8 Initialized : 1 = false;
     };
 
     struct ColorGlyphResources
@@ -177,21 +177,15 @@ namespace Renderer
         ID3D11ComputeShader* KawaseBlurCS = nullptr;
         ID3D11ComputeShader* ComposeCS = nullptr;
         ID3D11ComputeShader* DownscaleCS = nullptr;
-        ID3D11Texture2D* BlurTempTexture = nullptr;
         ID3D11Texture2D* BlurOutputTexture = nullptr;
         ID3D11Texture2D* BlurDownTexture = nullptr;
-        ID3D11UnorderedAccessView* BlurTempUAV = nullptr;
         ID3D11UnorderedAccessView* BlurOutputUAV = nullptr;
         ID3D11UnorderedAccessView* BlurDownUAV = nullptr;
-        ID3D11ShaderResourceView* BlurTempSRV = nullptr;
         ID3D11ShaderResourceView* BlurOutputSRV = nullptr;
         ID3D11ShaderResourceView* BlurDownSRV = nullptr;
         ID3D11Buffer* BlurConstBuffer = nullptr;
         ID3D11Buffer* ComposeConstBuffer = nullptr;
         ID3D11Buffer* DownscaleConstBuffer = nullptr;
-        ID3D11SamplerState* BlurSampler = nullptr;
-        u32 BlurTexWidth = 0;
-        u32 BlurTexHeight = 0;
         u32 BlurDownWidth = 0;
         u32 BlurDownHeight = 0;
     };
@@ -205,8 +199,6 @@ namespace Renderer
         ID3D11Buffer* IndexBuffer = nullptr;
         u32 VertexBufferCapacity = 0;
         u32 IndexBufferCapacity = 0;
-        ID3D11Buffer* ConstantBuffer = nullptr;
-        u8 Initialized : 1 = false;
     };
 
     struct RendererState
@@ -238,6 +230,8 @@ namespace Renderer
     };
     inline RendererState* g_rendererState = nullptr;
 
+    ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride = 0);
+    void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size);
     void SubmitFramePasses(u32 viewportW, u32 viewportH);
     void SubmitMaterialPass(const MaterialPassData& pass);
 

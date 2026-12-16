@@ -555,13 +555,9 @@ namespace Harness::Cli::ViewApp
                     }
                     if (gotFrame)
                     {
-                        Image::LoadOptions opts = {};
-                        opts.ApplyOrientation = false;
-                        opts.ManageColor = false;
-                        opts.GenerateMipmaps = false;
-                        opts.DiscardPixels = true;
                         const Image::LoadResult loaded = Image::LoadFromPixels(
-                            frame.Width, frame.Height, frame.Stride, frame.Pixels, Image::PixelFormat::BGRA8Premultiplied, opts);
+                            { frame.Width, frame.Height, frame.Stride, frame.Pixels },
+                            { .GenerateMipmaps = false, .DiscardPixels = true });
                         if (loaded.Succeeded())
                         {
                             if (Image::IsValid(g_view->FrameImage)) Image::Release(&g_view->FrameImage);

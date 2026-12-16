@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/icons/icons.h"
+#include "loopui/platform/renderer/renderer.h"
 #include "loopui/ui/ui.h"
 
 namespace UI
@@ -31,11 +32,9 @@ namespace UI
     {
         ImageFit _Fit = ImageFit::Contain;
         ImageAlignment _Alignment = ImageAlignment::Center;
-        Image::Sampling _Sampling = Image::Sampling::Linear;
-        Opt<Rect32f> _Source = {};
-        Opt<Color> _Tint = {};
+        Renderer::ImageDrawOptions _Draw = {};
         Icons::Icon _FallbackIcon = {};
-        Opt<Color> _FallbackColor = {};
+        Color _FallbackColor = {};
 
         ImageOptions& Fit(ImageFit fit)
         {
@@ -49,17 +48,17 @@ namespace UI
         }
         ImageOptions& Sampling(Image::Sampling sampling)
         {
-            _Sampling = sampling;
+            _Draw.Sampling = sampling;
             return *this;
         }
         ImageOptions& Source(Rect32f source)
         {
-            _Source = source;
+            _Draw.Source = source;
             return *this;
         }
         ImageOptions& Tint(Color tint)
         {
-            _Tint = tint;
+            _Draw.Tint = tint;
             return *this;
         }
         ImageOptions& FallbackIcon(Icons::Icon icon)
@@ -82,9 +81,7 @@ namespace UI
             ::Image::Handle Image = {};
             ImageFit Fit = ImageFit::Contain;
             ImageAlignment Alignment = ImageAlignment::Center;
-            ::Image::Sampling Sampling = ::Image::Sampling::Linear;
-            Rect32f Source = {};
-            Color Tint = Color(255, 255, 255, 255);
+            Renderer::ImageDrawOptions Draw = {};
             Icons::Icon FallbackIcon = {};
             Color FallbackColor = {};
             bool Ready = false;

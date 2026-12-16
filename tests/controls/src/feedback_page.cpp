@@ -177,7 +177,7 @@ namespace Controls
                     pixels[idx + 3] = 255;
                 }
             }
-            const ::Image::LoadResult res = ::Image::LoadFromPixels(32, 32, 32 * 4, pixels, ::Image::PixelFormat::RGBA8Straight);
+            const ::Image::LoadResult res = ::Image::LoadFromPixels({ 32, 32, 32 * 4, pixels, ::Image::PixelFormat::RGBA8Straight });
             if (res.Succeeded()) g->Photo = res.Image;
         }
 

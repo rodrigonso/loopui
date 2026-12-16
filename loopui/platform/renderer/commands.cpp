@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 
 #include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 
 namespace Renderer
@@ -31,57 +30,64 @@ namespace Renderer
             return SnapPhysical(physicalOrigin + (f32)logicalOffset * dpi);
         }
 
-        void WriteRect(DrawInstance* inst, f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii)
+        DrawInstance* PushPhysicalQuad(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip, QuadMode mode)
         {
-            f32 scale = PhysicalLengthScale();
+            DrawInstance* inst = DrawListPushQuad(nullptr, clip, mode);
             inst->PosX = x;
             inst->PosY = y;
             inst->SizeW = w;
             inst->SizeH = h;
-            inst->TexX = inst->TexY = inst->TexW = inst->TexH = 0;
             inst->Color = PackPremulColor(color, g_frameState->CurrentOpacity);
-            inst->Color2 = 0;
-
-            const f32 limit = 0.5f * min(w, h);
-            inst->CornerRadii[0] = min((f32)radii.TopLeft * scale, limit);
-            inst->CornerRadii[1] = min((f32)radii.TopRight * scale, limit);
-            inst->CornerRadii[2] = min((f32)radii.BottomRight * scale, limit);
-            inst->CornerRadii[3] = min((f32)radii.BottomLeft * scale, limit);
-            inst->BorderThickness = 0;
-            inst->Flags = (u32)type;
+            return inst;
         }
 
-        constexpr i64 c_minSplitArea = 256 * 256;
-        constexpr f32 c_minOpaqueFillArea = (f32)c_minSplitArea;
-
-        DrawInstance* EmitRect(f32 x, f32 y, f32 w, f32 h, Color color, ShadingType type, Corners radii, TextureHandle texture, bool snap,
-            bool expandAA)
+        DrawInstance* EmitQuad(f32 x, f32 y, f32 w, f32 h, Color color, bool snap, QuadMode mode = QuadMode::Standard)
         {
-            const f32 pad = expandAA ? 1.0f : 0.0f;
+            const f32 pad = snap ? 0.0f : 1.0f;
             PreparedPhysicalRect phys;
             if (!PreparePhysicalRectForDraw(x, y, w, h, &phys, snap, pad)) return nullptr;
 
             const u32 clip = DrawListResolveClip(phys.X - pad, phys.Y - pad, phys.W + 2.0f * pad, phys.H + 2.0f * pad);
-            DrawInstance* inst = DrawListPushQuad(texture, clip);
-            WriteRect(inst, phys.X, phys.Y, phys.W, phys.H, color, type, radii);
-            if (expandAA) inst->Flags |= LoopUIDrawFlagExpandAA;
+            DrawInstance* inst = PushPhysicalQuad(phys.X, phys.Y, phys.W, phys.H, color, clip, mode);
+            if (!snap) inst->Flags = LoopUIDrawFlagExpandAA;
             return inst;
         }
 
-        DrawInstance* EmitRect(Rect32 position, Color color, ShadingType type, Corners radii = {})
+        DrawInstance* EmitRect(Rect32 position, Color color, ShadingType type, Corners radii)
         {
-            const bool snap = ShouldSnapToPixelGrid();
-            return EmitRect((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
-                (f32)(position.Bottom - position.Top), color, type, radii, nullptr, snap, !snap);
+            DrawInstance* inst = EmitQuad((f32)position.Left, (f32)position.Top, (f32)(position.Right - position.Left),
+                (f32)(position.Bottom - position.Top), color, ShouldSnapToPixelGrid());
+            if (!inst) return nullptr;
+
+            const f32 scale = PhysicalLengthScale();
+            const f32 limit = 0.5f * min(inst->SizeW, inst->SizeH);
+            inst->CornerRadii[0] = min((f32)radii.TopLeft * scale, limit);
+            inst->CornerRadii[1] = min((f32)radii.TopRight * scale, limit);
+            inst->CornerRadii[2] = min((f32)radii.BottomRight * scale, limit);
+            inst->CornerRadii[3] = min((f32)radii.BottomLeft * scale, limit);
+            inst->Flags |= (u32)type;
+            return inst;
+        }
+
+        constexpr i64 c_minSplitArea = 256 * 256;
+
+        QuadMode FillMode(f32 x, f32 y, f32 w, f32 h, Color color, const ClipData& clip)
+        {
+            if (w * h < c_minSplitArea || clip.Mask || g_frameState->CurrentOpacity < 1.0f) return QuadMode::Standard;
+            if (color.A == 255) return QuadMode::Opaque;
+
+            const Size32 viewport = g_frameState->CurrentFrameSize;
+            const f32 viewportArea = (f32)viewport.Width * (f32)viewport.Height;
+            const f32 visibleW = min(x + w, clip.Right) - max(x, clip.Left);
+            const f32 visibleH = min(y + h, clip.Bottom) - max(y, clip.Top);
+            return visibleW * visibleH >= max((f32)c_minSplitArea, viewportArea / 8.0f) ? QuadMode::FlatAlpha : QuadMode::Standard;
         }
 
         void PushPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip)
         {
-            const bool unmasked = g_frameState->DrawList.Clips.Data[clip].Mask == 0;
-            const bool opaque = color.A == 255 && g_frameState->CurrentOpacity >= 1.0f && unmasked && (w * h) >= c_minOpaqueFillArea;
-            DrawInstance* inst = DrawListPushQuad(nullptr, clip, opaque ? QuadBlend::Opaque : QuadBlend::Blended);
-            WriteRect(inst, x, y, w, h, color, ShadingType::SolidRect, {});
-            inst->Flags |= LoopUIDrawFlagNoSDF;
+            const QuadMode mode = FillMode(x, y, w, h, color, g_frameState->DrawList.Clips.Data[clip]);
+            DrawInstance* inst = PushPhysicalQuad(x, y, w, h, color, clip, mode);
+            inst->Flags = (u32)ShadingType::SolidRect | LoopUIDrawFlagNoSDF;
         }
 
         void EmitPhysicalFillRect(f32 x, f32 y, f32 w, f32 h, Color color)
@@ -92,7 +98,7 @@ namespace Renderer
             const u32 clip = DrawListResolveClip(x, y, w, h);
             const DrawList& dl = g_frameState->DrawList;
             const u32 mask = dl.Clips.Data[clip].Mask;
-            if (mask != 0 && (w * h) >= c_minOpaqueFillArea)
+            if (mask != 0 && w * h >= c_minSplitArea)
             {
                 const ClipData& c = dl.Clips.Data[mask];
                 const f32 cT = c.CenterY - c.HalfH;
@@ -353,61 +359,6 @@ namespace Renderer
         }
     }
 
-    void DrawImage(Image::Handle image, Rect32f destination, Image::Sampling sampling, Color tint)
-    {
-        Image::Info info = {};
-        if (!Image::GetInfo(image, &info)) return;
-
-        DrawImage(image, destination, { 0.0f, 0.0f, (f32)info.Width, (f32)info.Height }, sampling, tint);
-    }
-
-    void DrawImage(Image::Handle image, Rect32f destination, Rect32f source, Image::Sampling sampling, Color tint)
-    {
-        Image::Info info = {};
-        TextureHandle texture = GetImageTexture(image, &info);
-        if (!texture || info.Width == 0 || info.Height == 0) return;
-
-        source.Left = fmaxf(0.0f, fminf(source.Left, (f32)info.Width));
-        source.Top = fmaxf(0.0f, fminf(source.Top, (f32)info.Height));
-        source.Right = fmaxf(0.0f, fminf(source.Right, (f32)info.Width));
-        source.Bottom = fmaxf(0.0f, fminf(source.Bottom, (f32)info.Height));
-        if (source.Right <= source.Left || source.Bottom <= source.Top) return;
-
-        f32 destinationWidth = destination.Right - destination.Left;
-        f32 destinationHeight = destination.Bottom - destination.Top;
-        if (destinationWidth == 0.0f || destinationHeight == 0.0f) return;
-
-        DrawInstance* inst = EmitRect(destination.Left, destination.Top, destinationWidth, destinationHeight, tint, ShadingType::Textured,
-            {}, texture, false, false);
-        if (!inst) return;
-        inst->TexX = source.Left / (f32)info.Width;
-        inst->TexY = source.Top / (f32)info.Height;
-        inst->TexW = (source.Right - source.Left) / (f32)info.Width;
-        inst->TexH = (source.Bottom - source.Top) / (f32)info.Height;
-        if (sampling == Image::Sampling::Linear)
-        {
-            inst->Flags |= LoopUIDrawFlagImageLinear;
-        }
-    }
-
-    void DrawImageRepeat(Image::Handle image, Rect32f destination, f32 originX, f32 originY, f32 tileWidth, f32 tileHeight, Color tint)
-    {
-        const f32 width = destination.Right - destination.Left;
-        const f32 height = destination.Bottom - destination.Top;
-        if (width <= 0.0f || height <= 0.0f || tileWidth <= 0.0f || tileHeight <= 0.0f) return;
-
-        TextureHandle texture = GetImageTexture(image, nullptr);
-        if (!texture) return;
-
-        DrawInstance* inst = EmitRect(destination.Left, destination.Top, width, height, tint, ShadingType::Textured, {}, texture, false, false);
-        if (!inst) return;
-        inst->TexX = (destination.Left - originX) / tileWidth;
-        inst->TexY = (destination.Top - originY) / tileHeight;
-        inst->TexW = width / tileWidth;
-        inst->TexH = height / tileHeight;
-        inst->Flags |= LoopUIDrawFlagImageRepeat;
-    }
-
     void FillRect(Rect32 position, Color color, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
     {
         if (color.A == 0) return;
@@ -419,16 +370,34 @@ namespace Renderer
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color)
     {
         if (color.A == 0) return;
-        EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, ShadingType::Ellipse, {}, nullptr, false,
-            true);
+        DrawInstance* inst = EmitQuad(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, false);
+        if (inst) inst->Flags |= (u32)ShadingType::Ellipse;
     }
 
     void DrawEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color, f32 strokeWidth)
     {
         if (color.A == 0) return;
-        DrawInstance* inst = EmitRect(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color,
-            ShadingType::StrokedEllipse, {}, nullptr, false, true);
-        if (inst) inst->BorderThickness = strokeWidth * PhysicalLengthScale();
+        DrawInstance* inst = EmitQuad(centerX - radiusX, centerY - radiusY, radiusX * 2.0f, radiusY * 2.0f, color, false);
+        if (!inst) return;
+        inst->Flags |= (u32)ShadingType::StrokedEllipse;
+        inst->BorderThickness = strokeWidth * PhysicalLengthScale();
+    }
+
+    void DrawRingArc(f32 centerX, f32 centerY, f32 radius, f32 strokeWidth, f32 startRadians, f32 sweepRadians, Color color, Color track)
+    {
+        if (radius <= 0.0f || strokeWidth <= 0.0f || (color.A == 0 && track.A == 0)) return;
+        const f32 outer = radius + strokeWidth * 0.5f;
+        DrawInstance* inst = EmitQuad(centerX - outer, centerY - outer, outer * 2.0f, outer * 2.0f, color, false, QuadMode::Ring);
+        if (!inst) return;
+
+        const f32 middle = startRadians + sweepRadians * 0.5f;
+        const f32 halfSweep = min(fabsf(sweepRadians) * 0.5f, PI);
+        inst->TexX = cosf(middle);
+        inst->TexY = sinf(middle);
+        inst->TexW = cosf(halfSweep);
+        inst->TexH = sinf(halfSweep);
+        inst->BorderThickness = strokeWidth * PhysicalLengthScale();
+        inst->Color2 = PackPremulColor(track, g_frameState->CurrentOpacity);
     }
 
     void DrawRect(Rect32 position, Color color, i16 strokeWidth, u16 crTL, u16 crTR, u16 crBR, u16 crBL)

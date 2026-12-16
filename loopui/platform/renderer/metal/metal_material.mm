@@ -30,9 +30,9 @@ namespace Renderer
             return pipeline;
         }
 
-        id<MTLTexture> CreateMaterialTexture(u32 width, u32 height, MTLPixelFormat format, NSString* label)
+        id<MTLTexture> CreateMaterialTexture(u32 width, u32 height, NSString* label)
         {
-            MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+            MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
                                                                                                   width:width
                                                                                                  height:height
                                                                                               mipmapped:NO];
@@ -48,7 +48,7 @@ namespace Renderer
             return texture;
         }
 
-        void EnsureMaterialResources(u32 requiredWidth, u32 requiredHeight)
+        void EnsureMaterialResources(u32 downWidth, u32 downHeight)
         {
             LoopUIMetalOwner* owner = MetalOwner();
             MaterialResources& resources = g_rendererState->Material;
@@ -57,23 +57,6 @@ namespace Renderer
             if (!owner.KawasePipeline) owner.KawasePipeline = CreateComputePipeline(@"loopui_kawase_blur");
             if (!owner.ComposePipeline) owner.ComposePipeline = CreateComputePipeline(@"loopui_compose");
 
-            ResizeAction fullAction = ShouldResize2D(resources.FullWidth, resources.FullHeight, requiredWidth, requiredHeight,
-                owner.MaterialFullTexture != nil, g_rendererState->MaterialFullShrinkPending);
-            g_rendererState->MaterialFullShrinkPending = false;
-            if (fullAction != ResizeAction::None)
-            {
-                const u32 allocationWidth = fullAction == ResizeAction::Shrink ? requiredWidth : max(requiredWidth, resources.FullWidth);
-                const u32 allocationHeight =
-                    fullAction == ResizeAction::Shrink ? requiredHeight : max(requiredHeight, resources.FullHeight);
-                // The copy of the drawable keeps its format, so the blit can fill it.
-                owner.MaterialFullTexture =
-                    CreateMaterialTexture(allocationWidth, allocationHeight, MTLPixelFormatBGRA8Unorm, @"LoopUI material source");
-                resources.FullWidth = allocationWidth;
-                resources.FullHeight = allocationHeight;
-            }
-
-            const u32 downWidth = (requiredWidth + 3) / 4;
-            const u32 downHeight = (requiredHeight + 3) / 4;
             ResizeAction downAction = ShouldResize2D(resources.DownWidth, resources.DownHeight, downWidth, downHeight,
                 owner.MaterialDownTexture != nil && owner.MaterialOutputTexture != nil, g_rendererState->MaterialDownShrinkPending);
             g_rendererState->MaterialDownShrinkPending = false;
@@ -82,10 +65,8 @@ namespace Renderer
                 const u32 allocationWidth = downAction == ResizeAction::Shrink ? downWidth : max(downWidth, resources.DownWidth);
                 const u32 allocationHeight = downAction == ResizeAction::Shrink ? downHeight : max(downHeight, resources.DownHeight);
                 // Half floats, as on D3D11: 8-bit passes band a dark backdrop.
-                owner.MaterialDownTexture =
-                    CreateMaterialTexture(allocationWidth, allocationHeight, MTLPixelFormatRGBA16Float, @"LoopUI material blur ping");
-                owner.MaterialOutputTexture =
-                    CreateMaterialTexture(allocationWidth, allocationHeight, MTLPixelFormatRGBA16Float, @"LoopUI material blur output");
+                owner.MaterialDownTexture = CreateMaterialTexture(allocationWidth, allocationHeight, @"LoopUI material blur ping");
+                owner.MaterialOutputTexture = CreateMaterialTexture(allocationWidth, allocationHeight, @"LoopUI material blur output");
                 resources.DownWidth = allocationWidth;
                 resources.DownHeight = allocationHeight;
             }
@@ -111,7 +92,6 @@ namespace Renderer
         owner.DownscalePipeline = nil;
         owner.KawasePipeline = nil;
         owner.ComposePipeline = nil;
-        owner.MaterialFullTexture = nil;
         owner.MaterialDownTexture = nil;
         owner.MaterialOutputTexture = nil;
         g_rendererState->Material = {};
@@ -122,62 +102,42 @@ namespace Renderer
         LoopUIMetalOwner* owner = MetalOwner();
         if (!owner.CommandBuffer || !owner.Target) return;
 
-        EnsureMaterialResources(pass.SrcW, pass.SrcH);
-        if (!g_rendererState->RenderPassStarted)
-        {
-            MetalEnsureRenderEncoder(false);
-        }
-        MetalEndRenderEncoder();
-
-        id<MTLBlitCommandEncoder> blit = [owner.CommandBuffer blitCommandEncoder];
-        blit.label = @"LoopUI material backdrop copy";
-        [blit copyFromTexture:owner.Target
-                  sourceSlice:0
-                  sourceLevel:0
-                 sourceOrigin:MTLOriginMake(pass.SrcX, pass.SrcY, 0)
-                   sourceSize:MTLSizeMake(pass.SrcW, pass.SrcH, 1)
-                    toTexture:owner.MaterialFullTexture
-             destinationSlice:0
-             destinationLevel:0
-            destinationOrigin:MTLOriginMake(0, 0, 0)];
-        [blit endEncoding];
-
-        const BlurPlan plan = ComputeBlurPlan(pass.SrcW, pass.SrcH, pass.BlurSigma);
+        const BlurPlan& plan = pass.Blur;
         const u32 downWidth = plan.DownWidth;
         const u32 downHeight = plan.DownHeight;
+        EnsureMaterialResources(downWidth, downHeight);
+        if (!g_rendererState->RenderPassStarted)
+        {
+            MetalEnsureRenderEncoder();
+        }
+        MetalEndRenderEncoder();
 
         id<MTLComputeCommandEncoder> compute = [owner.CommandBuffer computeCommandEncoder];
         compute.label = @"LoopUI material downscale blur compose";
 
-        LoopUIDownscaleParams downscale = ComputeDownscaleParams(pass, plan);
         [compute setComputePipelineState:owner.DownscalePipeline];
-        [compute setTexture:owner.MaterialFullTexture atIndex:LoopUITextureIndexComputeInput];
+        [compute setTexture:owner.Target atIndex:LoopUITextureIndexComputeInput];
         [compute setTexture:owner.MaterialDownTexture atIndex:LoopUITextureIndexComputeOutput];
-        [compute setBytes:&downscale length:sizeof(downscale) atIndex:LoopUIBufferIndexComputeParams];
+        [compute setBytes:&pass.Source length:sizeof(pass.Source) atIndex:LoopUIBufferIndexComputeParams];
         Dispatch(compute, owner.DownscalePipeline, downWidth, downHeight);
 
         [compute setComputePipelineState:owner.KawasePipeline];
         [compute setSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexComputeLinear];
-        for (u32 index = 0; index < plan.Iterations; ++index)
-        {
-            const bool even = (index & 1) == 0;
-            id<MTLTexture> input = even ? owner.MaterialDownTexture : owner.MaterialOutputTexture;
-            id<MTLTexture> output = even ? owner.MaterialOutputTexture : owner.MaterialDownTexture;
-            LoopUIKawaseParams params =
-                ComputeKawaseParams(plan, g_rendererState->Material.DownWidth, g_rendererState->Material.DownHeight, index);
-
-            [compute setTexture:input atIndex:LoopUITextureIndexComputeInput];
-            [compute setTexture:output atIndex:LoopUITextureIndexComputeOutput];
-            [compute setBytes:&params length:sizeof(params) atIndex:LoopUIBufferIndexComputeParams];
-            Dispatch(compute, owner.KawasePipeline, downWidth, downHeight);
-        }
-
-        LoopUIComposeParams compose = ComputeComposeConstants(pass, plan);
+        ForEachBlurPass(plan, g_rendererState->Material.DownWidth, g_rendererState->Material.DownHeight,
+            [&](const LoopUIKawaseParams& params, bool even)
+            {
+                id<MTLTexture> input = even ? owner.MaterialDownTexture : owner.MaterialOutputTexture;
+                id<MTLTexture> output = even ? owner.MaterialOutputTexture : owner.MaterialDownTexture;
+                [compute setTexture:input atIndex:LoopUITextureIndexComputeInput];
+                [compute setTexture:output atIndex:LoopUITextureIndexComputeOutput];
+                [compute setBytes:&params length:sizeof(params) atIndex:LoopUIBufferIndexComputeParams];
+                Dispatch(compute, owner.KawasePipeline, downWidth, downHeight);
+            });
 
         [compute setComputePipelineState:owner.ComposePipeline];
         [compute setTexture:owner.MaterialDownTexture atIndex:LoopUITextureIndexComputeInput];
         [compute setTexture:owner.MaterialOutputTexture atIndex:LoopUITextureIndexComputeOutput];
-        [compute setBytes:&compose length:sizeof(compose) atIndex:LoopUIBufferIndexComputeParams];
+        [compute setBytes:&pass.Compose length:sizeof(pass.Compose) atIndex:LoopUIBufferIndexComputeParams];
         Dispatch(compute, owner.ComposePipeline, downWidth, downHeight);
         [compute endEncoding];
     }

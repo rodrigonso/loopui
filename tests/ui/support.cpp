@@ -106,7 +106,7 @@ namespace UiTests
         return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
     }
 
-    bool FrameBoxesEqual(Automation::Engine* engine, const Renderer::FramePixels& frame, const SChar* aId, const SChar* bId)
+    bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId)
     {
         const u64 ax = QueryBorderDim(engine, aId, S("x")), ay = QueryBorderDim(engine, aId, S("y"));
         const u64 aw = QueryBorderDim(engine, aId, S("width")), ah = QueryBorderDim(engine, aId, S("height"));
@@ -115,8 +115,8 @@ namespace UiTests
         if (aw != bw || ah != bh) return false;
         for (u64 dy = 0; dy < ah; ++dy)
         {
-            const byte* ra = frame.Pixels + (ay + dy) * frame.Stride + ax * 4;
-            const byte* rb = frame.Pixels + (by + dy) * frame.Stride + bx * 4;
+            const byte* ra = frame.Data + (ay + dy) * frame.Stride + ax * 4;
+            const byte* rb = frame.Data + (by + dy) * frame.Stride + bx * 4;
             if (memcmp(ra, rb, (size_t)aw * 4) != 0) return false;
         }
         return true;
@@ -125,7 +125,7 @@ namespace UiTests
     bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId)
     {
         const SArenaTemp pixels = SArena_BeginScratch();
-        const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+        const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
         const bool equal = FrameBoxesEqual(app->Engine, frame, aId, bId);
         SArena_EndScratch(pixels);
         return equal;

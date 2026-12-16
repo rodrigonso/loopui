@@ -1,9 +1,41 @@
 #include "tests/unit/support.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
+#include "loopui/platform/renderer/renderer.h"
 #include <math.h>
 
 namespace UnitTests
 {
+    void DrawBuffer_Resize_PreservesHeadroomAndAvoidsOverflow()
+    {
+        using Renderer::DrawBufferCapacity;
+        const u32 grown = DrawBufferCapacity(0, 513, 128, false);
+        Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false) == grown, "draw buffers keep spare capacity until shrink");
+        Expect(DrawBufferCapacity(grown, 20, 128, true) == 128, "shrink keeps the initial draw buffer allocation");
+        Expect(DrawBufferCapacity(900, 300, 128, true) == 900 && DrawBufferCapacity(901, 300, 128, true) == 600,
+            "shrink requires more than triple the demand and leaves headroom");
+        Expect(DrawBufferCapacity(UINT32_MAX, UINT32_MAX / 2, 128, true) == UINT32_MAX,
+            "large draw counts do not wrap the shrink threshold");
+    }
+
+    void Renderer_AdjacentRings_BatchSeparatelyFromFills()
+    {
+        Renderer::Internal::InitializeFrameState(g_arena);
+        Renderer::Internal::BeginRecording({ 64, 32 });
+        const Color white(255, 255, 255);
+        Renderer::FillRect({ 0, 0, 64, 32 }, white);
+        Renderer::DrawRingArc(16, 16, 12, 2, 0, 1, white, {});
+        Renderer::DrawRingArc(48, 16, 12, 2, 0, -2, white, {});
+        Renderer::FillRect({ 0, 0, 8, 8 }, white);
+
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        Expect(commands.Count == 3 && commands.Data[0].Mode == Renderer::QuadMode::Standard
+                   && commands.Data[1].Mode == Renderer::QuadMode::Ring && commands.Data[1].Count == 2
+                   && commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Start == 3,
+            "adjacent rings batch together without absorbing the surrounding fills");
+        Renderer::Internal::ShutdownFrameState();
+    }
+
     struct PathMesh
     {
         u32 Capacity;

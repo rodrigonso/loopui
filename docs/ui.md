@@ -447,6 +447,19 @@ Baseline alignment only applies to horizontal containers. It falls back to `Star
 for `SizeFill` or `SizePercent` cross sizes. LoopUI centres a baseline-sharing group when its line
 is taller, but individual item centres can still differ; fixed-height control rows use `Center`.
 
+## Spinners
+
+`UI::Spinner(S("busy"))` and loading buttons show a thin ring with a rounded accent
+that turns once per second. Reduced motion holds the accent at the top. The track
+defaults to the accent at 19% opacity. Pass `TrackColor(Color{})` to hide it.
+
+```cpp
+UI::Spinner(S("busy"), UI::SpinnerOptions{}.Diameter(24).Thickness(2).Period(1200).Sweep(0.25f));
+```
+
+`Period` is in milliseconds and `Sweep` is the fraction of a full turn. The renderer
+draws the accent and track together in one quad, without tessellating a path.
+
 ## Scrollbars
 
 Scrolling containers, `ListView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:
@@ -559,13 +572,49 @@ work is cancelled after decoding, release the unpublished handle from the worker
 copies encoded data, normalizes pixels to premultiplied BGRA, applies EXIF orientation by default,
 and uploads GPU textures lazily on the thread that draws frames.
 
-Encoded images free their decoded pixels after upload and re-decode on device loss.
-`LoadFromPixels` keeps its CPU pixel copy unless `LoadOptions::DiscardPixels` is set; with it set,
+For encoded images, `Image::LoadOptions::Decode` holds `ApplyOrientation`, `ManageColor`,
+`MaxEncodedBytes` and `MaxDecodedBytes`. The same decode settings apply when restoring the
+texture after device loss. Encoded images free their decoded pixels after upload.
+
+`Image::GetInfo(handle)` returns a snapshot of `Width`, `Height`, `Status`, `Error` and `Platform`.
+Use `info.Status == Image::Status::Ready` to check readiness. An invalid or released handle
+returns `Status::Invalid` and zero dimensions. `Image::IsValid` checks only the handle's shape.
+
+`Image::LoadFromPixels` and `Image::EncodePng` borrow an `Image::PixelView` for the duration of
+the call. Its stride is in bytes, including row padding. The default format is premultiplied BGRA8.
+
+```cpp
+Image::PixelView input{ width, height, stride, bytes, Image::PixelFormat::RGBA8Straight };
+auto loaded = Image::LoadFromPixels(input, { .GenerateMipmaps = false });
+```
+
+`Image::Pixels` is the writable result of decoding or reading a frame. Its data belongs to the
+supplied arena and can be passed directly to either function before that arena is reset.
+
+`Image::PixelOptions` controls `MaxDecodedBytes` and `DiscardPixels` for raw pixel loads.
+Both load paths accept `GenerateMipmaps` (on by default). Zero byte limits use framework defaults.
+`LoadFromPixels` keeps its CPU pixel copy unless `DiscardPixels` is set; with it set,
 the copy is freed after upload, and after device loss the image becomes `Image::Status::Lost` and
 draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
 
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.
+
+In a custom render callback, pass `Renderer::ImageDrawOptions` to `Renderer::DrawImage`.
+`Source` is a rectangle in image pixels, clipped to the image. Omit it to draw the whole image.
+`Sampling` defaults to linear and `Tint` to opaque white.
+
+```cpp
+Renderer::DrawImage(logo, destination, {
+    .Source = Rect32f{ 0, 0, 32, 32 },
+    .Sampling = Image::Sampling::Nearest,
+    .Tint = Color(255, 255, 255, 180),
+});
+Renderer::DrawImage(logo, destination, { .Repeat = Renderer::ImageTile{ 0, 0, 32, 32 } });
+```
+
+`Repeat` tiles the whole image with nearest-neighbour sampling. Its origin and tile size use
+the same logical coordinates as the destination. Do not combine `Repeat` with `Source`.
 
 For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
 valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.

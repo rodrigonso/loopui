@@ -450,7 +450,7 @@ namespace UiTests
 
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             auto countColor = [&](const SChar* id, bool redChannel) -> u32
             {
                 const u64 x = QueryBorderDim(app->Engine, id, S("x")), y = QueryBorderDim(app->Engine, id, S("y"));
@@ -458,7 +458,7 @@ namespace UiTests
                 u32 count = 0;
                 for (u64 dy = 0; dy < h; ++dy)
                 {
-                    const byte* row = frame.Pixels + (y + dy) * frame.Stride + x * 4;
+                    const byte* row = frame.Data + (y + dy) * frame.Stride + x * 4;
                     for (u64 dx = 0; dx < w; ++dx)
                     {
                         const byte b = row[dx * 4 + 0];

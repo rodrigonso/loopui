@@ -635,8 +635,8 @@ namespace Renderer
 
         f32 ImageIconAspect(Image::Handle image)
         {
-            Image::Info info = {};
-            if (!Image::GetInfo(image, &info) || !info.Height) return 0.0f;
+            const auto info = Image::GetInfo(image);
+            if (!info.Height) return 0.0f;
             return (f32)info.Width / (f32)info.Height;
         }
 
@@ -657,7 +657,7 @@ namespace Renderer
                 const f32 inset = (lineHeight - height) / 2.0f;
                 top = vAlign == 0 ? (f32)rect.Top + inset : (f32)rect.Bottom - height - inset;
             }
-            DrawImage(image, { left, top, left + width, top + height }, Image::Sampling::Linear, Color(255, 255, 255, color.A));
+            DrawImage(image, { left, top, left + width, top + height }, { .Tint = Color(255, 255, 255, color.A) });
         }
 
         bool ShapeGlyphIcon(const Icons::Glyph& glyph, u16 size, SArena* arena, SChar characters[2],

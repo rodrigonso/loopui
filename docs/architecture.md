@@ -224,6 +224,19 @@ Host clock domains are intentionally separate:
   and headless hosts, the stepped clock for the offscreen host.
 - `Time::GetLocalDateTime()` remains the real civil clock.
 
+## Image rendering
+
+`UI::Image` handles layout, fit, alignment and fallback content. `Renderer::DrawImage` in
+`renderer/image.cpp` prepares fractional geometry, clipping, texture coordinates and tint for
+the existing quad batch. Each backend's quad shader isolates image sampling and tinting before
+applying shared clip coverage.
+
+The image system owns source bytes and pins pixels during upload. `internal/image_cache.cpp`
+owns GPU textures by handle generation, including failure and device-loss handling. Backends
+allocate textures and upload pixels separately, except that immutable D3D11 textures take
+their initial data at allocation. Draw commands retain their texture even if the image slot
+is reused before submission.
+
 ## Text rendering
 
 LoopUI uses ClearType for text and font icons in windows, switching to grayscale antialiasing

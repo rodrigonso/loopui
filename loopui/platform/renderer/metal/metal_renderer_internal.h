@@ -26,14 +26,26 @@
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
 
+namespace Renderer
+{
+    inline constexpr u32 c_maxFramesInFlight = 3;
+
+    struct MetalDrawBuffers
+    {
+        __strong id<MTLBuffer> Instances = nil;
+        __strong id<MTLBuffer> Clips = nil;
+        __strong id<MTLBuffer> PathVertices = nil;
+        __strong id<MTLBuffer> PathIndices = nil;
+        bool ShrinkQuads = false;
+        bool ShrinkPaths = false;
+    };
+}
+
 @interface LoopUIMetalOwner : NSObject
 {
   @public
     std::atomic<float> GpuTimeMs;
-    __strong id<MTLBuffer> InstanceBuffers[3];
-    __strong id<MTLBuffer> ClipBuffers[3];
-    __strong id<MTLBuffer> PathVertexBuffers[3];
-    __strong id<MTLBuffer> PathIndexBuffers[3];
+    Renderer::MetalDrawBuffers DrawBuffers[Renderer::c_maxFramesInFlight];
 }
 
 @property(nonatomic, strong) id<MTLDevice> Device;
@@ -47,14 +59,12 @@
 @property(nonatomic, strong) id<MTLRenderCommandEncoder> RenderEncoder;
 
 @property(nonatomic, strong) id<MTLRenderPipelineState> QuadPipeline;
+@property(nonatomic, strong) id<MTLRenderPipelineState> FlatAlphaPipeline;
+@property(nonatomic, strong) id<MTLRenderPipelineState> RingPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> PathPipeline;
 
 @property(nonatomic, strong) id<MTLBuffer> QuadVertexBuffer;
 @property(nonatomic, strong) id<MTLBuffer> QuadIndexBuffer;
-@property(nonatomic, strong) id<MTLBuffer> InstanceBuffer;
-@property(nonatomic, strong) id<MTLBuffer> ClipBuffer;
-@property(nonatomic, strong) id<MTLBuffer> PathVertexBuffer;
-@property(nonatomic, strong) id<MTLBuffer> PathIndexBuffer;
 
 @property(nonatomic, strong) id<MTLSamplerState> PointClampSampler;
 @property(nonatomic, strong) id<MTLSamplerState> LinearClampSampler;
@@ -65,7 +75,6 @@
 @property(nonatomic, strong) id<MTLComputePipelineState> DownscalePipeline;
 @property(nonatomic, strong) id<MTLComputePipelineState> KawasePipeline;
 @property(nonatomic, strong) id<MTLComputePipelineState> ComposePipeline;
-@property(nonatomic, strong) id<MTLTexture> MaterialFullTexture;
 @property(nonatomic, strong) id<MTLTexture> MaterialDownTexture;
 @property(nonatomic, strong) id<MTLTexture> MaterialOutputTexture;
 
@@ -76,9 +85,7 @@
 namespace Renderer
 {
     inline constexpr u32 c_maxTargets = 8;
-    inline constexpr u32 c_maxFramesInFlight = 3;
     inline constexpr u32 c_surfaceRingCount = 3;
-    static_assert(c_maxFramesInFlight == 3);
     static_assert(c_surfaceRingCount == c_maxFramesInFlight);
 
     struct SurfaceSlot
@@ -105,8 +112,6 @@ namespace Renderer
 
     struct MaterialResources
     {
-        u32 FullWidth = 0;
-        u32 FullHeight = 0;
         u32 DownWidth = 0;
         u32 DownHeight = 0;
     };
@@ -130,16 +135,6 @@ namespace Renderer
 
         MaterialResources Material = {};
 
-        u32 InstanceBufferCapacity[c_maxFramesInFlight] = {};
-        u32 ClipBufferCapacity[c_maxFramesInFlight] = {};
-        u32 PathVertexBufferCapacity[c_maxFramesInFlight] = {};
-        u32 PathIndexBufferCapacity[c_maxFramesInFlight] = {};
-
-        bool InstanceShrinkPending[c_maxFramesInFlight] = {};
-        bool ClipShrinkPending[c_maxFramesInFlight] = {};
-        bool PathVertexShrinkPending[c_maxFramesInFlight] = {};
-        bool PathIndexShrinkPending[c_maxFramesInFlight] = {};
-        bool MaterialFullShrinkPending = false;
         bool MaterialDownShrinkPending = false;
     };
 
@@ -166,9 +161,8 @@ namespace Renderer
 
     void SubmitFramePasses(u32 viewportWidth, u32 viewportHeight);
 
-    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder(bool loadExistingColor);
+    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder();
     void MetalEndRenderEncoder();
-    void MetalEnsureCorePipeline();
 
     void InitializeTextResources(SArena* permanentArena);
     void ReleaseTextResources();

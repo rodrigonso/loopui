@@ -15,27 +15,19 @@ namespace Image
         constexpr u32 c_imageBlockSize = 64;
         constexpr u32 c_imageBlockCount = Internal::c_maxImageCount / c_imageBlockSize;
 
-        enum class ImageSourceKind : u8
-        {
-            Encoded,
-            Pixels,
-        };
-
         struct ImageRecord
         {
             byte* EncodedBytes = nullptr;
             u32 EncodedByteCount = 0;
-            byte* Pixels = nullptr;
-            u32 PixelByteCount = 0;
-            u32 Stride = 0;
-            Image::Info Info = {};
-            Image::LoadOptions Options = {};
+            Pixels Buffer = {};
+            Image::DecodeOptions Decode = {};
             Image::Error Error = Image::Error::None;
             Image::PlatformError Platform = {};
             u32 Generation = 1;
             u32 PinCount = 0;
             void* Owner = nullptr;
-            ImageSourceKind SourceKind = ImageSourceKind::Encoded;
+            u8 GenerateMipmaps : 1 = true;
+            u8 DiscardPixels : 1 = false;
             u8 Live : 1 = false;
             u8 PendingRelease : 1 = false;
         };
@@ -82,7 +74,7 @@ namespace Image
             return (byte*)malloc((size_t)byteCount);
         }
 
-        bool ValidateDimensions(u32 width, u32 height, const Image::LoadOptions& options, u32* outStride, u32* outByteCount,
+        bool ValidateDimensions(u32 width, u32 height, u64 maxDecodedBytes, u32* outStride, u32* outByteCount,
             Image::Error* outError)
         {
             if (width == 0 || height == 0 || width > c_maxImageDimension || height > c_maxImageDimension)
@@ -93,7 +85,8 @@ namespace Image
 
             u64 stride = (u64)width * 4ull;
             u64 byteCount = stride * (u64)height;
-            if (stride > 0xFFFFFFFFull || byteCount > 0xFFFFFFFFull || byteCount > MaxDecodedBytes(options))
+            const u64 limit = maxDecodedBytes ? maxDecodedBytes : c_defaultMaxDecodedBytes;
+            if (stride > UINT32_MAX || byteCount > UINT32_MAX || byteCount > limit)
             {
                 if (outError) *outError = Image::Error::DecodedDataTooLarge;
                 return false;
@@ -236,7 +229,7 @@ namespace Image
         void FinalizeRecord(u32 index, ImageRecord* record)
         {
             FreeBuffer((void**)&record->EncodedBytes);
-            FreeBuffer((void**)&record->Pixels);
+            FreeBuffer((void**)&record->Buffer.Data);
 
             u32 nextGeneration = record->Generation + 1;
             if (nextGeneration == 0) nextGeneration = 1;
@@ -245,15 +238,15 @@ namespace Image
             g_imageSystem->FreeList[g_imageSystem->FreeCount++] = index;
         }
 
-        Image::LoadResult StoreImage(byte* encodedBytes, u32 encodedByteCount, DecodedImage* decoded, ImageSourceKind sourceKind,
-            const Image::LoadOptions& options)
+        Image::LoadResult StoreImage(byte* encodedBytes, u32 encodedByteCount, Pixels* decoded,
+            const Image::PixelOptions& options, const Image::DecodeOptions& decode = {})
         {
             SLockAcquire(&g_imageSystem->Lock);
             if (IsShuttingDown())
             {
                 SLockRelease(&g_imageSystem->Lock);
                 FreeBuffer((void**)&encodedBytes);
-                FreeBuffer((void**)&decoded->Pixels);
+                FreeBuffer((void**)&decoded->Data);
                 return MakeError(Image::Error::NotInitialized);
             }
 
@@ -263,22 +256,20 @@ namespace Image
             {
                 SLockRelease(&g_imageSystem->Lock);
                 FreeBuffer((void**)&encodedBytes);
-                FreeBuffer((void**)&decoded->Pixels);
+                FreeBuffer((void**)&decoded->Data);
                 return MakeError(Image::Error::CapacityExceeded);
             }
 
             record->EncodedBytes = encodedBytes;
             record->EncodedByteCount = encodedByteCount;
-            record->Pixels = decoded->Pixels;
-            record->PixelByteCount = decoded->PixelByteCount;
-            record->Stride = decoded->Stride;
-            record->Info = decoded->Info;
-            record->Options = options;
+            record->Buffer = *decoded;
+            record->Decode = decode;
+            record->GenerateMipmaps = options.GenerateMipmaps;
+            record->DiscardPixels = options.DiscardPixels;
             record->Error = Image::Error::None;
             record->Platform = {};
             record->PinCount = 0;
             record->Owner = tls_owner;
-            record->SourceKind = sourceKind;
             record->Live = true;
             record->PendingRelease = false;
 
@@ -286,7 +277,7 @@ namespace Image
             result.Image = { index, record->Generation };
             SLockRelease(&g_imageSystem->Lock);
 
-            decoded->Pixels = nullptr;
+            decoded->Data = nullptr;
             return result;
         }
 
@@ -298,19 +289,18 @@ namespace Image
                 return MakeError(Image::Error::NotInitialized);
             }
 
-            DecodedImage decoded = {};
+            Pixels decoded = {};
             Image::Error error = Image::Error::None;
             Image::PlatformError platformError = {};
-            if (!Internal::DecodeEncodedImage(encodedBytes, encodedByteCount, options, &decoded, &error, &platformError))
+            if (!Internal::DecodeEncodedImage(encodedBytes, encodedByteCount, options.Decode, &decoded, &error, &platformError))
             {
                 FreeBuffer((void**)&encodedBytes);
                 return MakeError(error, platformError);
             }
 
-            return StoreImage(encodedBytes, encodedByteCount, &decoded, ImageSourceKind::Encoded, options);
+            return StoreImage(encodedBytes, encodedByteCount, &decoded,
+                { .GenerateMipmaps = options.GenerateMipmaps, .DiscardPixels = true }, options.Decode);
         }
-
-        u8 Premultiply(u8 color, u8 alpha) { return (u8)(((u32)color * (u32)alpha + 127u) / 255u); }
     }
 
     void Initialize(SArena* permanentArena)
@@ -326,7 +316,7 @@ namespace Image
             return MakeError(Image::Error::InvalidArgument);
         }
 
-        if (encodedByteCount > MaxEncodedBytes(options))
+        if (encodedByteCount > MaxEncodedBytes(options.Decode))
         {
             return MakeError(Image::Error::EncodedDataTooLarge);
         }
@@ -364,7 +354,7 @@ namespace Image
             return MakeError(Image::Error::ResourceReadFailed);
         }
 
-        if (opened.Resource.Size > MaxEncodedBytes(options))
+        if (opened.Resource.Size > MaxEncodedBytes(options.Decode))
         {
             Resources::Close(&opened.Resource);
             return MakeError(Image::Error::EncodedDataTooLarge);
@@ -388,7 +378,7 @@ namespace Image
             return MakeError(Image::Error::FileOpenFailed);
         }
 
-        if (fileSize > MaxEncodedBytes(options))
+        if (fileSize > MaxEncodedBytes(options.Decode))
         {
             return MakeError(Image::Error::EncodedDataTooLarge);
         }
@@ -409,112 +399,97 @@ namespace Image
         return LoadOwnedEncoded(ownedBytes, byteCount, options);
     }
 
-    Image::LoadResult LoadFromPixels(u32 width, u32 height, u32 stride, const void* pixels, Image::PixelFormat format,
-        const Image::LoadOptions& options)
+    namespace
     {
-        if (!g_imageSystem || IsShuttingDown())
+        Error ValidatePixels(const PixelView& pixels, u64 limit)
         {
-            return MakeError(Image::Error::NotInitialized);
+            if (!pixels.Data) return Error::InvalidArgument;
+            if (pixels.Format > PixelFormat::RGBA8Straight) return Error::UnsupportedFormat;
+
+            u32 rowBytes = 0;
+            Error error = Error::None;
+            if (!ValidateDimensions(pixels.Width, pixels.Height, limit, &rowBytes, nullptr, &error)) return error;
+            if (pixels.Stride < rowBytes) return Error::InvalidArgument;
+            if ((u64)pixels.Stride * pixels.Height > UINT32_MAX) return Error::DecodedDataTooLarge;
+            return Error::None;
         }
 
-        if (!pixels)
-        {
-            return MakeError(Image::Error::InvalidArgument);
-        }
+        u8 Premultiply(u8 color, u8 alpha) { return (u8)(((u32)color * (u32)alpha + 127u) / 255u); }
 
-        u32 destinationStride = 0;
-        u32 byteCount = 0;
-        Image::Error validationError = Image::Error::None;
-        if (!ValidateDimensions(width, height, options, &destinationStride, &byteCount, &validationError) || stride < destinationStride)
+        void CopyPixels(const PixelView& source, byte* destination)
         {
-            return MakeError(stride < destinationStride ? Image::Error::InvalidArgument : validationError);
-        }
-
-        byte* destination = AllocateBuffer(byteCount);
-        if (!destination) return MakeError(Image::Error::OutOfMemory);
-
-        const byte* source = (const byte*)pixels;
-        for (u32 y = 0; y < height; y++)
-        {
-            const byte* sourceRow = source + (u64)y * stride;
-            byte* destinationRow = destination + (u64)y * destinationStride;
-            for (u32 x = 0; x < width; x++)
+            const u32 rowBytes = source.Width * 4;
+            const auto* data = static_cast<const byte*>(source.Data);
+            if (source.Format == PixelFormat::BGRA8Premultiplied)
             {
-                const byte* sourcePixel = sourceRow + x * 4;
-                byte* destinationPixel = destinationRow + x * 4;
-
-                u8 red = 0;
-                u8 green = sourcePixel[1];
-                u8 blue = 0;
-                u8 alpha = sourcePixel[3];
-                if (format == Image::PixelFormat::BGRA8Premultiplied || format == Image::PixelFormat::BGRA8Straight)
-                {
-                    blue = sourcePixel[0];
-                    red = sourcePixel[2];
-                }
+                if (source.Stride == rowBytes) memcpy(destination, data, (size_t)rowBytes * source.Height);
                 else
                 {
-                    red = sourcePixel[0];
-                    blue = sourcePixel[2];
+                    for (u32 y = 0; y < source.Height; ++y)
+                        memcpy(destination + (size_t)y * rowBytes, data + (size_t)y * source.Stride, rowBytes);
                 }
+                return;
+            }
 
-                bool premultiplied = format == Image::PixelFormat::BGRA8Premultiplied || format == Image::PixelFormat::RGBA8Premultiplied;
-                destinationPixel[0] = premultiplied ? blue : Premultiply(blue, alpha);
-                destinationPixel[1] = premultiplied ? green : Premultiply(green, alpha);
-                destinationPixel[2] = premultiplied ? red : Premultiply(red, alpha);
-                destinationPixel[3] = alpha;
+            const bool rgba = source.Format == PixelFormat::RGBA8Premultiplied || source.Format == PixelFormat::RGBA8Straight;
+            const bool straight = source.Format == PixelFormat::BGRA8Straight || source.Format == PixelFormat::RGBA8Straight;
+            for (u32 y = 0; y < source.Height; ++y)
+            {
+                const byte* p = data + (size_t)y * source.Stride;
+                for (u32 x = 0; x < source.Width; ++x, p += 4, destination += 4)
+                {
+                    const byte blue = p[rgba ? 2 : 0];
+                    const byte red = p[rgba ? 0 : 2];
+                    destination[0] = straight ? Premultiply(blue, p[3]) : blue;
+                    destination[1] = straight ? Premultiply(p[1], p[3]) : p[1];
+                    destination[2] = straight ? Premultiply(red, p[3]) : red;
+                    destination[3] = p[3];
+                }
             }
         }
-
-        DecodedImage decoded = {};
-        decoded.Pixels = destination;
-        decoded.PixelByteCount = byteCount;
-        decoded.Stride = destinationStride;
-        decoded.Info = { width, height };
-        return StoreImage(nullptr, 0, &decoded, ImageSourceKind::Pixels, options);
     }
 
-    bool GetInfo(Image::Handle image, Image::Info* outInfo)
+    Pixels Internal::CopyToArena(SArena* arena, const PixelView& pixels)
     {
-        if (!g_imageSystem || !outInfo) return false;
-        SLockAcquire(&g_imageSystem->Lock);
-        ImageRecord* record = LookupRecord(image);
-        if (record) *outInfo = record->Info;
-        SLockRelease(&g_imageSystem->Lock);
-        return record != nullptr;
+        if (!arena || ValidatePixels(pixels, UINT32_MAX) != Error::None) return {};
+        const u32 stride = pixels.Width * 4;
+        auto* data = (byte*)SArena_AllocRaw(arena, (size_t)stride * pixels.Height, 16);
+        if (!data) return {};
+        CopyPixels(pixels, data);
+        return { pixels.Width, pixels.Height, stride, data };
     }
 
-    Image::Status GetStatus(Image::Handle image)
+    LoadResult LoadFromPixels(const PixelView& pixels, const PixelOptions& options)
     {
-        if (!g_imageSystem) return Image::Status::Invalid;
+        if (!g_imageSystem || IsShuttingDown()) return MakeError(Error::NotInitialized);
+        const Error error = ValidatePixels(pixels, options.MaxDecodedBytes);
+        if (error != Error::None) return MakeError(error);
+
+        const u32 stride = pixels.Width * 4;
+        Pixels decoded = { pixels.Width, pixels.Height, stride, AllocateBuffer((u64)stride * pixels.Height) };
+        if (!decoded.Data) return MakeError(Error::OutOfMemory);
+        CopyPixels(pixels, decoded.Data);
+        return StoreImage(nullptr, 0, &decoded, options);
+    }
+
+    Info GetInfo(Handle image)
+    {
+        if (!g_imageSystem) return { .Error = Error::NotInitialized };
+        Info info = { .Error = Error::InvalidArgument };
         SLockAcquire(&g_imageSystem->Lock);
-        ImageRecord* record = LookupRecord(image);
-        Image::Status status = Image::Status::Invalid;
-        if (record)
+        if (const ImageRecord* record = LookupRecord(image))
         {
+            info = { record->Buffer.Width, record->Buffer.Height, Status::Ready, record->Error, record->Platform };
             switch (record->Error)
             {
-            case Image::Error::UploadFailed:
-            case Image::Error::TextureTooLarge: status = Image::Status::UploadFailed; break;
-            case Image::Error::PixelsDiscarded: status = Image::Status::Lost; break;
-            default: status = Image::Status::Ready; break;
+            case Error::UploadFailed:
+            case Error::TextureTooLarge: info.Status = Status::UploadFailed; break;
+            case Error::PixelsDiscarded: info.Status = Status::Lost; break;
+            default: break;
             }
         }
         SLockRelease(&g_imageSystem->Lock);
-        return status;
-    }
-
-    Image::Error GetError(Image::Handle image, Image::PlatformError* outPlatform)
-    {
-        if (outPlatform) *outPlatform = {};
-        if (!g_imageSystem) return Image::Error::NotInitialized;
-
-        SLockAcquire(&g_imageSystem->Lock);
-        ImageRecord* record = LookupRecord(image);
-        Image::Error error = record ? record->Error : Image::Error::InvalidArgument;
-        if (record && outPlatform) *outPlatform = record->Platform;
-        SLockRelease(&g_imageSystem->Lock);
-        return error;
+        return info;
     }
 
     void Release(Image::Handle* image)
@@ -542,22 +517,26 @@ namespace Image
 
     u32 LostCount() { return g_imageSystem ? SAtomicLoad(&g_imageSystem->LostCount) : 0; }
 
+    bool EncodePng(SArena* arena, const PixelView& pixels, u8** outData, u32* outSize)
+    {
+        if (outData) *outData = nullptr;
+        if (outSize) *outSize = 0;
+        if (!arena || !outData || !outSize || ValidatePixels(pixels, UINT32_MAX) != Error::None) return false;
+        return Internal::EncodePlatformPng(arena, pixels, outData, outSize);
+    }
+
     bool DecodePixels(SArena* arena, const void* encodedBytes, u32 encodedByteCount, Pixels* outPixels)
     {
+        if (!outPixels) return false;
         *outPixels = {};
         if (!arena || !encodedBytes || !encodedByteCount) return false;
-        Image::LoadOptions options = {};
-        options.ApplyOrientation = false;
-        options.ManageColor = false;
-        DecodedImage decoded = {};
-        Image::Error error = Image::Error::None;
+        const DecodeOptions options = { .ApplyOrientation = false, .ManageColor = false };
+        Pixels decoded = {};
+        Error error = Error::None;
         if (!DecodeEncodedImage((const byte*)encodedBytes, encodedByteCount, options, &decoded, &error, nullptr)) return false;
-        auto* data = (byte*)SArena_AllocRaw(arena, decoded.PixelByteCount, 16);
-        if (data) memcpy(data, decoded.Pixels, decoded.PixelByteCount);
-        FreeBuffer((void**)&decoded.Pixels);
-        if (!data) return false;
-        *outPixels = { decoded.Info.Width, decoded.Info.Height, decoded.Stride, data };
-        return true;
+        *outPixels = CopyToArena(arena, decoded);
+        FreeBuffer((void**)&decoded.Data);
+        return outPixels->Data != nullptr;
     }
 
     namespace Internal
@@ -584,36 +563,18 @@ namespace Image
             SLockRelease(&g_imageSystem->Lock);
         }
 
-        bool AcquirePixels(Image::Handle image, PixelView* outView, Image::Error* outError, Image::PlatformError* outPlatform)
+        PixelView AcquirePixels(Image::Handle image, bool* generateMipmaps)
         {
-            if (outView) *outView = {};
-            if (outError) *outError = Image::Error::None;
-            if (outPlatform) *outPlatform = {};
-            if (!g_imageSystem || !outView) return false;
-
+            if (!g_imageSystem) return {};
             SLockAcquire(&g_imageSystem->Lock);
             ImageRecord* record = LookupRecord(image);
             if (!record)
             {
                 SLockRelease(&g_imageSystem->Lock);
-                if (outError) *outError = Image::Error::InvalidArgument;
-                if (outPlatform) *outPlatform = {};
-                return false;
+                return {};
             }
 
-            if (record->Pixels)
-            {
-                record->PinCount++;
-                outView->Pixels = record->Pixels;
-                outView->Width = record->Info.Width;
-                outView->Height = record->Info.Height;
-                outView->Stride = record->Stride;
-                outView->GenerateMipmaps = record->Options.GenerateMipmaps;
-                SLockRelease(&g_imageSystem->Lock);
-                return true;
-            }
-
-            if (!record->EncodedBytes)
+            if (!record->Buffer.Data && !record->EncodedBytes)
             {
                 if (record->Error != Image::Error::PixelsDiscarded)
                 {
@@ -622,140 +583,62 @@ namespace Image
                     SAtomicFetchAdd(&g_imageSystem->LostCount, 1);
                 }
                 SLockRelease(&g_imageSystem->Lock);
-                if (outError) *outError = Image::Error::PixelsDiscarded;
-                return false;
+                return {};
             }
 
-            const byte* encodedBytes = record->EncodedBytes;
-            u32 encodedByteCount = record->EncodedByteCount;
-            Image::LoadOptions options = record->Options;
-            Image::Info expectedInfo = record->Info;
             record->PinCount++;
-            SLockRelease(&g_imageSystem->Lock);
-
-            DecodedImage decoded = {};
-            Image::Error error = Image::Error::None;
-            Image::PlatformError platformError = {};
-            bool decodedSuccessfully =
-                Internal::DecodeEncodedImage(encodedBytes, encodedByteCount, options, &decoded, &error, &platformError);
-
-            SLockAcquire(&g_imageSystem->Lock);
-            record = LookupRecord(image, true);
-            if (!record)
+            if (!record->Buffer.Data)
             {
+                // The pin keeps the record and its immutable encoded source alive while decoding.
                 SLockRelease(&g_imageSystem->Lock);
-                FreeBuffer((void**)&decoded.Pixels);
-                if (outError) *outError = Image::Error::InvalidArgument;
-                if (outPlatform) *outPlatform = {};
-                return false;
-            }
+                Pixels decoded = {};
+                Image::Error error = Image::Error::None;
+                Image::PlatformError platform = {};
+                const bool ok = DecodeEncodedImage(record->EncodedBytes, record->EncodedByteCount, record->Decode,
+                    &decoded, &error, &platform);
+                SLockAcquire(&g_imageSystem->Lock);
 
-            if (!decodedSuccessfully || decoded.Info.Width != expectedInfo.Width || decoded.Info.Height != expectedInfo.Height)
-            {
-                if (decodedSuccessfully)
+                if (!ok || decoded.Width != record->Buffer.Width || decoded.Height != record->Buffer.Height
+                    || record->PendingRelease)
                 {
-                    error = Image::Error::DecodeFailed;
-                    platformError = {};
+                    FreeBuffer((void**)&decoded.Data);
+                    if (!record->PendingRelease)
+                    {
+                        record->Error = ok ? Image::Error::DecodeFailed : error;
+                        record->Platform = platform;
+                    }
+                    record->PinCount--;
+                    if (record->PendingRelease && !record->PinCount) FinalizeRecord(image.Index, record);
+                    SLockRelease(&g_imageSystem->Lock);
+                    return {};
                 }
 
-                FreeBuffer((void**)&decoded.Pixels);
-                record->Error = error;
-                record->Platform = platformError;
-                record->PinCount--;
-                bool finalize = record->PendingRelease && record->PinCount == 0;
-                if (finalize) FinalizeRecord(image.Index, record);
-                SLockRelease(&g_imageSystem->Lock);
-                if (outError) *outError = error;
-                if (outPlatform) *outPlatform = platformError;
-                return false;
+                if (record->Buffer.Data) FreeBuffer((void**)&decoded.Data);
+                else record->Buffer = decoded;
             }
 
-            if (record->PendingRelease)
-            {
-                FreeBuffer((void**)&decoded.Pixels);
-                record->PinCount--;
-                if (record->PinCount == 0) FinalizeRecord(image.Index, record);
-                SLockRelease(&g_imageSystem->Lock);
-                if (outError) *outError = Image::Error::InvalidArgument;
-                if (outPlatform) *outPlatform = {};
-                return false;
-            }
-
-            if (record->Pixels)
-            {
-                FreeBuffer((void**)&decoded.Pixels);
-            }
-            else
-            {
-                record->Pixels = decoded.Pixels;
-                record->PixelByteCount = decoded.PixelByteCount;
-                record->Stride = decoded.Stride;
-            }
-            outView->Pixels = record->Pixels;
-            outView->Width = record->Info.Width;
-            outView->Height = record->Info.Height;
-            outView->Stride = record->Stride;
-            outView->GenerateMipmaps = record->Options.GenerateMipmaps;
+            const PixelView view = record->Buffer;
+            if (generateMipmaps) *generateMipmaps = record->GenerateMipmaps;
             SLockRelease(&g_imageSystem->Lock);
-            return true;
+            return view;
         }
 
-        void ReleasePixels(Image::Handle image, bool uploadSucceeded)
+        void FinishUpload(Image::Handle image, Image::Error error, Image::PlatformError platform)
         {
-            if (!g_imageSystem) return;
-
             SLockAcquire(&g_imageSystem->Lock);
             ImageRecord* record = LookupRecord(image, true);
-            if (record && record->PinCount > 0)
+            S_FAIL_IF(!record || !record->PinCount, S("Image upload finished without a matching pixel acquisition"));
+            record->Error = error;
+            record->Platform = platform;
+            record->PinCount--;
+            if (!record->PinCount)
             {
-                record->PinCount--;
-                bool discard = record->SourceKind == ImageSourceKind::Encoded || record->Options.DiscardPixels;
-                if (uploadSucceeded && discard && record->PinCount == 0)
+                if (record->PendingRelease) FinalizeRecord(image.Index, record);
+                else if (error == Image::Error::None && record->DiscardPixels)
                 {
-                    FreeBuffer((void**)&record->Pixels);
-                    record->PixelByteCount = 0;
-                    record->Stride = 0;
+                    FreeBuffer((void**)&record->Buffer.Data);
+                    record->Buffer.Stride = 0;
                 }
-
-                if (record->PendingRelease && record->PinCount == 0)
-                {
-                    FinalizeRecord(image.Index, record);
-                }
-            }
-            SLockRelease(&g_imageSystem->Lock);
-        }
-
-        bool IsAlive(Image::Handle image)
-        {
-            if (!g_imageSystem) return false;
-            SLockAcquire(&g_imageSystem->Lock);
-            bool alive = LookupRecord(image) != nullptr;
-            SLockRelease(&g_imageSystem->Lock);
-            return alive;
-        }
-
-        void SetRendererError(Image::Handle image, Image::Error error, const Image::PlatformError& platformError)
-        {
-            if (!g_imageSystem) return;
-            SLockAcquire(&g_imageSystem->Lock);
-            ImageRecord* record = LookupRecord(image);
-            if (record)
-            {
-                record->Error = error;
-                record->Platform = platformError;
-            }
-            SLockRelease(&g_imageSystem->Lock);
-        }
-
-        void SetRendererReady(Image::Handle image)
-        {
-            if (!g_imageSystem) return;
-            SLockAcquire(&g_imageSystem->Lock);
-            ImageRecord* record = LookupRecord(image);
-            if (record)
-            {
-                record->Error = Image::Error::None;
-                record->Platform = {};
             }
             SLockRelease(&g_imageSystem->Lock);
         }

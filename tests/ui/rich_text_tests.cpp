@@ -359,11 +359,11 @@ namespace UiTests
         DO(engine, "perf draw.instances < 500");
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 8, 8, 352, 108 }, readArena.Arena);
             u32 greenPixels = 0;
             for (u32 y = 0; y < frame.Height; y++)
             {
-                const u8* row = frame.Pixels + y * frame.Stride;
+                const u8* row = frame.Data + y * frame.Stride;
                 for (u32 x = 0; x < frame.Width; x++)
                 {
                     if (row[x * 4 + 1] > 180 && row[x * 4 + 0] < 60 && row[x * 4 + 2] < 80) greenPixels++;

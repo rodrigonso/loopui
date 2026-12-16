@@ -140,7 +140,7 @@ namespace Image
             return status == kCGImageStatusUnknownType || ::CGImageSourceGetType(source) == nullptr;
         }
 
-        bool Decode(const byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options, Internal::DecodedImage* outImage,
+        bool Decode(const byte* encodedBytes, u32 encodedByteCount, const Image::DecodeOptions& options, Pixels* outImage,
             Image::Error* outError, Image::PlatformError* outPlatform)
         {
             if (outImage) *outImage = {};
@@ -248,7 +248,7 @@ namespace Image
 
             u32 propertyStride = 0;
             u32 propertyByteCount = 0;
-            if (!ValidateDimensions(propertyWidth, propertyHeight, options, &propertyStride, &propertyByteCount, outError))
+            if (!ValidateDimensions(propertyWidth, propertyHeight, options.MaxDecodedBytes, &propertyStride, &propertyByteCount, outError))
             {
                 ::CFRelease(source);
                 if (outPlatform) *outPlatform = {};
@@ -292,7 +292,7 @@ namespace Image
             u32 height = (u32)nativeHeight;
             u32 stride = 0;
             u32 byteCount = 0;
-            if (!ValidateDimensions(width, height, options, &stride, &byteCount, outError))
+            if (!ValidateDimensions(width, height, options.MaxDecodedBytes, &stride, &byteCount, outError))
             {
                 ::CGImageRelease(image);
                 if (outPlatform) *outPlatform = {};
@@ -364,31 +364,20 @@ namespace Image
                 return false;
             }
 
-            outImage->Pixels = pixels;
-            outImage->PixelByteCount = byteCount;
-            outImage->Stride = stride;
-            outImage->Info.Width = width;
-            outImage->Info.Height = height;
-            *outError = Image::Error::None;
-            if (outPlatform) *outPlatform = {};
+            *outImage = { width, height, stride, pixels };
             return true;
         }
     }
 
-    bool Internal::DecodeEncodedImage(const byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options,
-        Internal::DecodedImage* outImage, Image::Error* outError, Image::PlatformError* outPlatform)
+    bool Internal::DecodeEncodedImage(const byte* encodedBytes, u32 encodedByteCount, const Image::DecodeOptions& options,
+        Pixels* outImage, Image::Error* outError, Image::PlatformError* outPlatform)
     {
         return Decode(encodedBytes, encodedByteCount, options, outImage, outError, outPlatform);
     }
 
-    bool EncodePng(SArena* arena, u32 width, u32 height, u32 stride, const void* pixels, PixelFormat format, byte** outData, u32* outSize)
+    bool Internal::EncodePlatformPng(SArena* arena, const PixelView& view, byte** outData, u32* outSize)
     {
-        if (outData) *outData = nullptr;
-        if (outSize) *outSize = 0;
-        if (!arena || !pixels || !outData || !outSize || !width || !height || width > Internal::c_maxImageDimension
-            || height > Internal::c_maxImageDimension || stride < width * 4)
-            return false;
-
+        const auto& [width, height, stride, pixels, format] = view;
         CGBitmapInfo bitmapInfo = (CGBitmapInfo)kCGBitmapByteOrder32Little | (CGBitmapInfo)kCGImageAlphaPremultipliedFirst;
         switch (format)
         {

@@ -253,8 +253,8 @@ namespace UiTests
         const u64 sh = QueryBorderDim(engine, S("shadow_cutout"), S("height"));
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
-            auto sampleR = [&](u64 x, u64 y) { return frame.Pixels[y * frame.Stride + x * 4 + 2]; };
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
+            auto sampleR = [&](u64 x, u64 y) { return frame.Data[y * frame.Stride + x * 4 + 2]; };
             const u8 interior = sampleR(sx + sw / 2, sy + sh / 2);
             const u8 outsideShadow = sampleR(sx + sw / 2, sy + sh + 3);
             CHECK(interior >= 198 && interior <= 202);
@@ -292,8 +292,8 @@ namespace UiTests
         DO(engine, "prefer motion reduced --wait");
         DO(engine, "prefer theme dark --wait");
 
-        auto lumaAt = [](const Renderer::FramePixels& frame, u64 x, u64 y) {
-            const u8* px = frame.Pixels + y * frame.Stride + x * 4;
+        auto lumaAt = [](const Image::Pixels& frame, u64 x, u64 y) {
+            const u8* px = frame.Data + y * frame.Stride + x * 4;
             return (i32)px[0] + (i32)px[1] + (i32)px[2];
         };
 
@@ -318,7 +318,7 @@ namespace UiTests
         };
 
         i32 pRestMid = 0, dRestMid = 0, dRestEdge = 0, dtRest = 0;
-        withFrame([&](const Renderer::FramePixels& frame) {
+        withFrame([&](const Image::Pixels& frame) {
             pRestMid = lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2);
             CHECK(lumaAt(frame, pBox.X + pBox.W / 2, pBox.Y + 1) > pRestMid + 15);
             dRestMid = lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2);
@@ -329,21 +329,21 @@ namespace UiTests
         });
 
         DO(engine, "hover primary --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) < pRestMid - 30); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) < pRestMid - 30); });
 
         DO(engine, "hover danger --wait");
-        withFrame([&](const Renderer::FramePixels& frame) {
+        withFrame([&](const Image::Pixels& frame) {
             CHECK(lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2) > dRestMid + 15);
             CHECK(lumaAt(frame, dBox.X + dBox.W / 2, dBox.Y) > dRestEdge + 25);
         });
 
         DO(engine, "hover toggle_on --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) < dtRest - 20); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) < dtRest - 20); });
 
         DO(engine, "hover ghost --wait");
         DO(engine, "prefer theme light --wait");
         i32 lpRestMid = 0, ltRest = 0;
-        withFrame([&](const Renderer::FramePixels& frame) {
+        withFrame([&](const Image::Pixels& frame) {
             lpRestMid = lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2);
             CHECK(lumaAt(frame, pBox.X + pBox.W / 2, pBox.Y + 1) > lpRestMid + 40);
             const i32 ldRestMid = lumaAt(frame, dBox.X + 12, dBox.Y + dBox.H / 2);
@@ -353,10 +353,10 @@ namespace UiTests
         });
 
         DO(engine, "hover primary --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) > lpRestMid + 30); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, pBox.X + 12, pBox.Y + pBox.H / 2) > lpRestMid + 30); });
 
         DO(engine, "hover toggle_on --wait");
-        withFrame([&](const Renderer::FramePixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) > ltRest + 20); });
+        withFrame([&](const Image::Pixels& frame) { CHECK(lumaAt(frame, tBox.X + 6, tBox.Y + tBox.H / 2) > ltRest + 20); });
 
         Close(app);
     }

@@ -31,27 +31,15 @@ endif()
 target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHarness)
 
-function(_loopui_embed_asset target input header symbol comment)
-    set(_out "${CMAKE_CURRENT_BINARY_DIR}/generated/${header}")
-    add_custom_command(
-        OUTPUT "${_out}"
-        COMMAND "${CMAKE_COMMAND}"
-            "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/${input}"
-            "-DOUTPUT=${_out}"
-            "-DSYMBOL=${symbol}"
-            -P "${_loopui_root}/cmake/embed_binary.cmake"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${input}" "${_loopui_root}/cmake/embed_binary.cmake"
-        COMMENT "${comment}"
-        VERBATIM)
-    target_sources(${target} PRIVATE "${_out}")
-endfunction()
-
 # The loopui CLI. Built when LoopUI is top-level (or when opted in with LOOPUI_BUILD_CLI=ON).
 # SDK-based apps use the globally installed `loopui` CLI, so they skip linking it.
 set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
 option(LOOPUI_BUILD_CLI "Build the loopui CLI executable" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_CLI)
+    set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    loopui_embed_binary(cli/gallery/gallery.png "${_generated}/loopui_gallery_icon.h" g_loopui_gallery_icon_png)
     add_library(LoopUIGallery STATIC
+        "${_generated}/loopui_gallery_icon.h"
         cli/gallery/app.cpp
         cli/gallery/desktop.cpp
         cli/gallery/foundations.cpp
@@ -66,8 +54,7 @@ if(LOOPUI_BUILD_CLI)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
     loopui_configure_compilation(LoopUIGallery)
-    _loopui_embed_asset(LoopUIGallery "cli/gallery/gallery.png" "loopui_gallery_icon.h" "g_loopui_gallery_icon_png" "Embedding LoopUI Gallery icon")
-    target_include_directories(LoopUIGallery PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_include_directories(LoopUIGallery PRIVATE "${_generated}")
 
     add_executable(LoopUICli
         cli/cli.cpp
@@ -109,8 +96,9 @@ if(LOOPUI_BUILD_CLI)
         target_sources(LoopUICli PRIVATE "${_cli_rc}")
         target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
     elseif(APPLE)
-        _loopui_embed_asset(LoopUICli "cli/view/view.png" "loopui_view_icon.h" "g_loopui_view_icon_png" "Embedding LoopUI View macOS icon")
-        target_include_directories(LoopUICli PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        loopui_embed_binary(cli/view/view.png "${_generated}/loopui_view_icon.h" g_loopui_view_icon_png)
+        target_sources(LoopUICli PRIVATE "${_generated}/loopui_view_icon.h")
+        target_include_directories(LoopUICli PRIVATE "${_generated}")
     endif()
     if(LOOPUI_HOT_RELOAD)
         if(APPLE)

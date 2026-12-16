@@ -134,8 +134,9 @@ a scale; `Step(host, deltaUs)` advances the clock by exactly `deltaUs` and runs 
 `ReadFrame(host, region, arena)` copies a device-pixel region of the last frame as premultiplied
 BGRA, top-down and tightly packed. The host keeps a clipboard of its own, and the window commands
 an app bar sends are kept rather than acted on: closing requests shutdown and maximizing flips the
-environment's `Maximized`. `Image::EncodePng` encodes pixels as a PNG in arena memory, and
-`Image::DecodePixels` decodes an encoded image back into the same layout.
+environment's `Maximized`. Pass the returned `Image::Pixels` directly to
+`Image::EncodePng(arena, pixels, &png, &size)`. `Image::DecodePixels` produces the same
+[arena-backed pixel layout](ui.md#images).
 
 A program that drives offscreen hosts sets up the process itself: `Host::InitializeProcess`
 starts logging, tasks, HTTP, images and, with `Graphics`, the renderer, and
@@ -178,9 +179,9 @@ loopui_add_app(MyApp
 Icons are optional and platform-native: LoopUI packages the active platform's file without
 converting it. Resource names are portable forward-slash paths relative to `RESOURCE_ROOT`, and
 apps use those same names at runtime. Windows generates a private resource script and manifest;
-macOS preserves each path beneath `Contents/Resources`, configures the bundle plist and embeds
-`LoopUI.metallib`. `MACOS_BUNDLE_IDENTIFIER` is validated reverse-DNS; omitted, it defaults to
-`dev.loopui.<sanitized-target-name>`.
+macOS preserves each path beneath `Contents/Resources` and configures the bundle plist.
+Metal shaders are embedded in the LoopUI library. `MACOS_BUNDLE_IDENTIFIER` is validated
+reverse-DNS; omitted, it defaults to `dev.loopui.<sanitized-target-name>`.
 
 `WINDOWS_MANIFEST` replaces the framework manifest for apps that need settings LoopUI does not
 supply, such as a `requestedExecutionLevel` of `requireAdministrator` or extra compatibility GUIDs.

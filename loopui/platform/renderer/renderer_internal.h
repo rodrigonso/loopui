@@ -4,14 +4,6 @@
 
 namespace Renderer
 {
-    struct FramePixels
-    {
-        u32 Width = 0;
-        u32 Height = 0;
-        u32 Stride = 0;
-        u8* Pixels = nullptr;
-    };
-
     struct Target;
 
     void Initialize(SArena* permanentArena);
@@ -26,7 +18,7 @@ namespace Renderer
     bool EndFrame();
     void CancelFrame();
 
-    FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena);
+    Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena);
 
     struct FrameTimings
     {

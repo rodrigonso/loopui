@@ -201,7 +201,8 @@ namespace
             basePtr = &baseRaw;
             baseLabel = fs::path(diffPath).filename().string();
         }
-        const std::string html = FormatHtml(curRaw, basePtr, baseLabel, ArchViewerHtml());
+        const std::string_view viewer(reinterpret_cast<const char*>(ArchViewerHtml), sizeof(ArchViewerHtml));
+        const std::string html = FormatHtml(curRaw, basePtr, baseLabel, viewer);
         if (!WriteTextFile(outHtml, html, err))
         {
             CliError("write_failed", { { "path", outHtml }, { "detail", err } });

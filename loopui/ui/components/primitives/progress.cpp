@@ -6,9 +6,6 @@ namespace UI
 {
     namespace
     {
-        constexpr f32 c_twoPi = 6.28318531f;
-        constexpr f32 c_top = -c_twoPi / 4.0f;
-
         constexpr u16 c_barThicknessDesign[(u32)ComponentSize::Count] = { 4, 6, 8 };
         constexpr u16 c_ringStrokeDesign[(u32)ComponentSize::Count] = { 3, 3, 4 };
 
@@ -22,14 +19,6 @@ namespace UI
         Color KindColor(ProgressKind kind)
         {
             return kind == ProgressKind::Accent ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::StatusColor((Chrome::Status)kind);
-        }
-
-        f32 LoopPhase(f32 periodMs, f32 heldPhase)
-        {
-            if (Settings::IsMotionReduced()) return heldPhase;
-            RequestNextFrame(FrameReason::Looping);
-            const u64 periodUs = (u64)(periodMs * 1000.0f);
-            return (f32)(UI::GetFrameTimeUs() % periodUs) / (f32)periodUs;
         }
 
         f32 ClampUnit(f32 value)
@@ -91,16 +80,16 @@ namespace UI
 
             Renderer::DrawEllipse(cx, cy, radius, radius, Theme::GetColor(Theme::ColorToken::ControlTrack), thickness);
 
-            f32 start = c_top;
+            f32 start = -HALF_PI;
             f32 sweep = 0.0f;
             if (d->Indeterminate)
             {
-                start += LoopPhase(c_ringPeriodMs, 0.0f) * c_twoPi;
-                sweep = c_ringSweep * c_twoPi;
+                start += LoopPhase(c_ringPeriodMs, 0.0f) * TWO_PI;
+                sweep = c_ringSweep * TWO_PI;
             }
             else
             {
-                sweep = Animate(&d->Shown, d->Value, Motion::State) * c_twoPi;
+                sweep = Animate(&d->Shown, d->Value, Motion::State) * TWO_PI;
             }
             if (sweep < 0.001f) return;
 

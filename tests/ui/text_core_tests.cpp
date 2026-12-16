@@ -282,7 +282,7 @@ namespace UiTests
 
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
             u32 editorGreen = 0;
             u32 editorBlue = 0;
             u32 editorYellowBg = 0;
@@ -296,7 +296,7 @@ namespace UiTests
 
             for (u32 y = 0; y < frame.Height; y++)
             {
-                const u8* row = frame.Pixels + y * frame.Stride;
+                const u8* row = frame.Data + y * frame.Stride;
                 for (u32 x = 0; x < frame.Width; x++)
                 {
                     const u8 b = row[x * 4 + 0];

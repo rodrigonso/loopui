@@ -28,6 +28,7 @@ dsym="$bundle.dSYM"
 dsym_binary="$dsym/Contents/Resources/DWARF/Controls"
 plist="$bundle/Contents/Info.plist"
 resources="$bundle/Contents/Resources"
+metal_dir="$build_root/generated/macos/$configuration/metal"
 
 fail() {
     echo "verify-build: $*" >&2
@@ -35,7 +36,7 @@ fail() {
 }
 
 for output in "$library" "$executable" "$dsym_binary" "$plist" \
-    "$resources/app.icns" "$resources/assets/logo.png" "$resources/LoopUI.metallib"; do
+    "$resources/app.icns" "$resources/assets/logo.png" "$metal_dir/LoopUI.metallib" "$metal_dir/loopui_metallib.h"; do
     [ -s "$output" ] || fail "missing or empty output: $output"
 done
 [ -s "$cache" ] || fail "missing CMake cache: $cache"
@@ -46,7 +47,7 @@ else
     file "$library" | grep 'archive' >/dev/null || fail "libLoopUI.a is not an archive"
 fi
 file "$executable" | grep 'Mach-O' >/dev/null || fail "Controls is not Mach-O"
-file "$resources/LoopUI.metallib" >/dev/null
+[ ! -e "$resources/LoopUI.metallib" ] || fail "the bundle contains a duplicate LoopUI.metallib"
 [ "$(lipo -archs "$library")" = arm64 ] ||
     fail "libLoopUI.a is not arm64-only"
 [ "$(lipo -archs "$executable")" = arm64 ] ||
@@ -85,7 +86,7 @@ done
 
 png_magic=$(od -An -tx1 -N8 "$resources/assets/logo.png" | tr -d ' \n')
 [ "$png_magic" = 89504e470d0a1a0a ] || fail "logo.png is not a PNG"
-metal_magic=$(od -An -tx1 -N4 "$resources/LoopUI.metallib" | tr -d ' \n')
+metal_magic=$(od -An -tx1 -N4 "$metal_dir/LoopUI.metallib" | tr -d ' \n')
 [ "$metal_magic" = 4d544c42 ] || fail "LoopUI.metallib has an invalid header"
 
 ninja=$(awk '
@@ -100,12 +101,11 @@ ninja=$(awk '
 [ -x "$ninja" ] || fail "configured Ninja executable is unavailable: $ninja"
 commands=$("$ninja" -C "$build_root" -f "build-$configuration.ninja" -t commands)
 app_executable_rel="tests/controls/$configuration/Controls.app/Contents/MacOS/Controls"
-bundle_metallib_rel="tests/controls/$configuration/Controls.app/Contents/Resources/LoopUI.metallib"
 app_graph=$("$ninja" -C "$build_root" -f "build-$configuration.ninja" \
     -t graph "$app_executable_rel")
 printf '%s\n' "$app_graph" |
-    grep "generated/macos/$configuration/metal/LoopUI.metallib" >/dev/null ||
-    fail "the app build graph does not depend on the generated metallib"
+    grep -F "generated/macos/$configuration/metal/loopui_metallib.h" >/dev/null ||
+    fail "the app build graph does not depend on the embedded metallib"
 
 printf '%s\n' "$commands" | grep 'loopui_check' >/dev/null ||
     fail "source checks do not run the native loopui_check tool"
@@ -191,25 +191,20 @@ if [ -n "$non_objc_commands" ] &&
     fail "ARC leaked into a C++ compile command"
 fi
 
-metal_sources=$(find "$repo_root/loopui/platform/renderer/metal/shaders" -type f -name '*.metal' | wc -l | tr -d ' ')
-metal_count=$(printf '%s\n' "$commands" | grep -Ec 'xcrun.*-sdk macosx metal -c')
+set -- "$repo_root"/loopui/platform/renderer/shaders/*_[cpv]s.wgsl
+[ -f "$1" ] || fail "no WGSL shader modules found"
+metal_sources=$#
+if printf '%s\n' "$commands" | grep -F 'cargo build' >/dev/null; then
+    fail "Metal shader builds must not depend on Cargo"
+fi
+wgsl_count=$(printf '%s\n' "$commands" | grep -Ec 'loopshader.*\.wgsl.*--target msl.*\.metal')
+[ "$wgsl_count" -eq "$metal_sources" ] ||
+    fail "expected $metal_sources WGSL-to-Metal commands, found $wgsl_count"
+metal_count=$(printf '%s\n' "$commands" | grep -Ec "xcrun.*-sdk macosx metal -c.*generated/macos/$configuration/metal/.*\\.metal")
 [ "$metal_sources" -gt 0 ] && [ "$metal_count" -eq "$metal_sources" ] ||
     fail "expected $metal_sources Metal-to-AIR commands, one per shader, found $metal_count"
 metallib_count=$(printf '%s\n' "$commands" | grep -Ec 'xcrun.*-sdk macosx metallib ')
 [ "$metallib_count" -eq 1 ] || fail "expected one AIR-to-metallib command, found $metallib_count"
-printf '%s\n' "$commands" |
-    grep "generated/macos/$configuration/metal/LoopUI.metallib" >/dev/null ||
-    fail "Metal outputs are not isolated under generated/macos/$configuration/metal"
-printf '%s\n' "$commands" |
-    grep -F -- '-E make_directory' |
-    grep -F "tests/controls/$configuration/Controls.app/Contents/Resources" \
-        >/dev/null ||
-    fail "the app does not create its bundle Resources directory"
-printf '%s\n' "$commands" |
-    grep -F -- '-E copy_if_different' |
-    grep -F "generated/macos/$configuration/metal/LoopUI.metallib" |
-    grep -F "$bundle_metallib_rel" >/dev/null ||
-    fail "the app does not copy the generated metallib into its bundle"
 
 if printf '%s\n' "$commands" |
     grep -E 'clang-cl|lld-link|llvm-rc|fxc(\.exe)?|/SUBSYSTEM:WINDOWS' >/dev/null; then

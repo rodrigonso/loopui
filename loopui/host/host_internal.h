@@ -142,5 +142,5 @@ namespace Host::Offscreen
     void SetClock(Instance* instance, const Time::DateTime& time);
     Time::DateTime GetClock(Instance* instance);
 
-    Renderer::FramePixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
+    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 }

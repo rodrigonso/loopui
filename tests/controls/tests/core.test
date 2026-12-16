@@ -27,6 +27,7 @@ assert --path page/buttons/row/btn_outline .style.borderColor == "#0000000e"
 assert segmented.style.borderColor == "#00000007"
 click frost --wait
 click open_dialog --wait
+assert dialog.style.material == frost
 screenshot
 key escape --wait
 click --in size --text Large --wait
@@ -69,7 +70,9 @@ assert checkbox_button.checked == true
 test "the core page shows capped badges, images and grid cells" --reduced-motion
 assert badge_count.label == "99+"
 assert hotkey
-assert logo
+assert logo.data.ready == true
+assert logo_cover.data.fit == cover
+assert logo_cover.data.source.height == 512
 assert image_fallback
 assert matrix_grid
 assert grid_cell:0

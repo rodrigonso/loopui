@@ -1500,18 +1500,18 @@ namespace Harness::Automation
             return true;
         }
 
-        bool Capture(Rect32* region, Renderer::FramePixels* pixels)
+        bool Capture(Rect32* region, Image::Pixels* pixels)
         {
             if (Closed()) return FailFatal(S("app_closed"));
             SArena_Reset(g->PixelArena);
             *pixels = Host::Offscreen::ReadFrame(g->Host, *region, g->PixelArena);
-            if (!pixels->Pixels) return Fail(S("outside_frame"));
+            if (!pixels->Data) return Fail(S("outside_frame"));
             region->Right = region->Left + (i32)pixels->Width;
             region->Bottom = region->Top + (i32)pixels->Height;
             return true;
         }
 
-        const byte* PixelAt(const Renderer::FramePixels& pixels, u32 x, u32 y) { return pixels.Pixels + (size_t)y * pixels.Stride + x * 4; }
+        const byte* PixelAt(const Image::Pixels& pixels, u32 x, u32 y) { return pixels.Data + (size_t)y * pixels.Stride + x * 4; }
 
         Json::Value ColorText(const byte* bgra)
         {
@@ -1542,12 +1542,11 @@ namespace Harness::Automation
             if (y >= bounds->Bottom) bounds->Bottom = y + 1;
         }
 
-        bool WritePng(const Renderer::FramePixels& pixels, const SChar* path)
+        bool WritePng(const Image::Pixels& pixels, const SChar* path)
         {
             byte* png = nullptr;
             u32 size = 0;
-            return Image::EncodePng(g->PixelArena, pixels.Width, pixels.Height, pixels.Stride, pixels.Pixels,
-                       Image::PixelFormat::BGRA8Premultiplied, &png, &size)
+            return Image::EncodePng(g->PixelArena, pixels, &png, &size)
                 && FileSystem::WriteEntireFileAtomic(path, png, size);
         }
 
@@ -2003,12 +2002,12 @@ namespace Harness::Automation
             const f64 scale = Number(Root(), S("scale"));
             const i32 x = (i32)floor((c.Point.X + 0.5) * scale), y = (i32)floor((c.Point.Y + 0.5) * scale);
             Rect32 region = { x, y, x + 1, y + 1 };
-            Renderer::FramePixels frame;
+            Image::Pixels frame;
             if (!Capture(&region, &frame)) return;
             g->Result = Object();
             Set(&g->Result, S("x"), Json::MakeNumber(c.Point.X));
             Set(&g->Result, S("y"), Json::MakeNumber(c.Point.Y));
-            Set(&g->Result, S("color"), ColorText(frame.Pixels));
+            Set(&g->Result, S("color"), ColorText(frame.Data));
         }
 
         void InkCommand(const Command& c)
@@ -2019,7 +2018,7 @@ namespace Harness::Automation
                 return;
             }
             Rect32 region;
-            Renderer::FramePixels frame;
+            Image::Pixels frame;
             if (!Region(Target(c), S("content"), &region) || !Capture(&region, &frame)) return;
             const u32 edgeCount = frame.Width > 2 && frame.Height > 2 ? 2 * (frame.Width + frame.Height) - 4 : frame.Width * frame.Height;
             auto* edge = SArena_PushArrayRaw<u32>(g->PixelArena, edgeCount);
@@ -2054,7 +2053,7 @@ namespace Harness::Automation
         void CompareScreenshot(const Command& c)
         {
             Rect32 region;
-            Renderer::FramePixels frame;
+            Image::Pixels frame;
             SChar diffPath[c_maxPath];
             if (!Region(Target(c), S("border"), &region) || !ImagePath(c.Out, S("diff"), diffPath) || !Capture(&region, &frame)) return;
             byte* encoded = nullptr;
@@ -2088,8 +2087,8 @@ namespace Harness::Automation
                 Fail(S("size_mismatch"));
                 return;
             }
-            Renderer::FramePixels diff = { frame.Width, frame.Height, frame.Width * 4, nullptr };
-            diff.Pixels = (byte*)SArena_AllocRaw(g->PixelArena, (size_t)diff.Stride * diff.Height, 16);
+            Image::Pixels diff = { frame.Width, frame.Height, frame.Width * 4, nullptr };
+            diff.Data = (byte*)SArena_AllocRaw(g->PixelArena, (size_t)diff.Stride * diff.Height, 16);
             Rect32 bounds = {};
             u32 different = 0;
             for (u32 row = 0; row < frame.Height; ++row)
@@ -2097,7 +2096,7 @@ namespace Harness::Automation
                 {
                     const byte* actual = PixelAt(frame, column, row);
                     const byte* wanted = expected.Data + (size_t)(y + row) * expected.Stride + (size_t)(x + column) * 4;
-                    byte* out = diff.Pixels + (size_t)row * diff.Stride + column * 4;
+                    byte* out = diff.Data + (size_t)row * diff.Stride + column * 4;
                     if (Similar(actual, wanted, (i32)c.Tolerance))
                     {
                         const u32 luma = (actual[2] * 77 + actual[1] * 150 + actual[0] * 29) >> 8;
@@ -2135,7 +2134,7 @@ namespace Harness::Automation
                 return;
             }
             Rect32 region;
-            Renderer::FramePixels frame;
+            Image::Pixels frame;
             SChar path[c_maxPath];
             if (!Region(Target(c), S("border"), &region) || !ImagePath(c.Out, S("screenshot"), path) || !Capture(&region, &frame)) return;
             if (!WritePng(frame, path))

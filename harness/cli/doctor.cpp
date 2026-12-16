@@ -46,7 +46,6 @@ namespace Harness::Cli
             const SChar* a[] = { S("tar"), S("--version") };
             Set(&tools, S("tar"), ProbeTool(a, 2, S("tar not found on PATH (needed to extract SDKs)."), &issues));
         }
-
 #if defined(_WIN32)
         // Check clang-cl via PATH or default LLVM install location.
         {

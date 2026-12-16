@@ -32,7 +32,7 @@ namespace UiTests
     bool Contains(const SChar* text, const SChar* part);
     u64 QueryNumber(Automation::Engine* engine, const SChar* line, std::initializer_list<const SChar*> path);
     u64 QueryBorderDim(Automation::Engine* engine, const SChar* selector, const SChar* dim);
-    bool FrameBoxesEqual(Automation::Engine* engine, const Renderer::FramePixels& frame, const SChar* aId, const SChar* bId);
+    bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId);
     bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId);
     void DragBurst(Session* app, const SChar* id, i32 dx, i32 dy, bool returnToOrigin = false);
 

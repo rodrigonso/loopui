@@ -17,6 +17,34 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.
 - **Breaking:** Create [font families](docs/styling.md#font-families) with `Font::FamilyOf(name)`.
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
+- macOS apps now load shaders from the LoopUI library instead of shipping a
+  second copy of `LoopUI.metallib` in the app bundle.
+- Frosted surfaces now read directly from the render target on Direct3D 11 and
+  Metal, eliminating a full-resolution backdrop copy and its temporary texture.
+- Large translucent overlays such as dialog backdrops now use a simpler shader
+  on Direct3D 11 and Metal.
+- [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
+  short, rounded accent that rotates once per second. A dedicated shader draws
+  both in one quad instead of rebuilding a path each frame.
+- LoopUI builds all [renderer shaders](docs/building.md#shaders) from WGSL with
+  [LoopShader](tools/loopshader/README.md), a standalone C++20 translator for Windows
+  and macOS. The Metal quad shader applies clipping after
+  shading to reduce GPU time.
+- **Breaking:** [Image drawing](docs/ui.md#images) now uses `Renderer::DrawImage(image, destination, options)`.
+  Replace positional source, sampling and tint arguments with `Renderer::ImageDrawOptions` fields.
+  Replace `DrawImageRepeat` with `.Repeat = Renderer::ImageTile{ x, y, width, height }`.
+- **Breaking:** `Image::GetInfo(handle)` now returns dimensions, status, error and platform details
+  in one snapshot. It replaces the output parameter, `GetStatus` and `GetError`.
+- **Breaking:** `Image::LoadFromPixels` and `Image::EncodePng` now take `Image::PixelView`.
+  Pass `Image::PixelOptions` to `LoadFromPixels` for storage settings. For encoded images, set
+  orientation, color management and size limits on `Image::LoadOptions::Decode`.
+
+### Fixed
+
+- LoopShader preserves conditional texture writes and `select`
+  evaluation order across backends, infers unsuffixed integer operands, and reports
+  out-of-range literals, invalid constant indices and stage-incompatible texture calls
+  at their WGSL source locations.
 
 ## [0.7.0] - 2026-12-14
 

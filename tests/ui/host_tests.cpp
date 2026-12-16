@@ -173,8 +173,8 @@ namespace UiTests
             for (u32 y = 0; y < size.Height; ++y)
                 for (u32 x = 0; x < size.Width; ++x)
                     pixels[y][x] = ((x + y) % 2 ? 0xffff0000u : 0xff000000u) | (y << 8) | x;
-            bitmap = Image::LoadFromPixels(size.Width, size.Height, sizeof(pixels[0]), pixels,
-                Image::PixelFormat::BGRA8Premultiplied, { .GenerateMipmaps = false }).Image;
+            bitmap = Image::LoadFromPixels({ size.Width, size.Height, sizeof(pixels[0]), pixels },
+                { .GenerateMipmaps = false }).Image;
             CHECK(Image::IsValid(bitmap));
         };
         config.Build = []
@@ -196,12 +196,12 @@ namespace UiTests
             const i32 y = (i32)roundf(centerY * dpi - (f32)h * 0.5f);
             const SArenaTemp arena = SArena_BeginScratch();
             const auto frame = Host::Offscreen::ReadFrame(app->Host, { x, y, x + w, y + h }, arena.Arena);
-            if (CHECK(frame.Pixels && frame.Width == (u32)w && frame.Height == (u32)h))
+            if (CHECK(frame.Data && frame.Width == (u32)w && frame.Height == (u32)h))
             {
                 u32 mismatches = 0;
                 for (u32 row = 0; row < frame.Height; ++row)
                     for (u32 col = 0; col < frame.Width; ++col)
-                        if (memcmp(frame.Pixels + row * frame.Stride + col * 4, &pixels[row / multiple][col / multiple], 4))
+                        if (memcmp(frame.Data + row * frame.Stride + col * 4, &pixels[row / multiple][col / multiple], 4))
                             ++mismatches;
                 CHECK(mismatches == 0);
             }
@@ -262,9 +262,9 @@ namespace UiTests
         CHECK(got.Width == 320 && got.Height == 240);
         const auto currentFrame = [&]() { return Host::Offscreen::GetLastOutput(app->Host).Frame; };
         CHECK(got.FrameNumber == currentFrame() && got.Pid == Harness::Platform::CurrentProcessID() && got.Dark);
-        const Renderer::FramePixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
+        const Image::Pixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
         CHECK(ref.Width == got.Width && ref.Height == got.Height && ref.Stride == got.Stride);
-        CHECK(memcmp(ref.Pixels, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
+        CHECK(memcmp(ref.Data, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
 
         CHECK(!sub.Read(&got, subArena));
         DO(app->Engine, "wait --frames 1");

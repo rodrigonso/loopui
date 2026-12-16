@@ -953,7 +953,7 @@ namespace Host
 
         Time::DateTime GetClock(Instance* instance) { return Time::Internal::FromLocalMs(LocalMs(instance)); }
 
-        Renderer::FramePixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
+        Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
         {
             return Renderer::ReadTarget(instance->Target, region, arena);
         }

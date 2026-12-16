@@ -1,6 +1,7 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
 
@@ -111,6 +112,179 @@ namespace UiTests
         Close(app);
     }
 
+    void Image_TextureCacheReset_ReloadsEncodedImagesAndLosesDiscardedPixels()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        const u8 pixels[] = { 255, 255, 255, 255, 0, 0, 0, 255 };
+        const SArenaTemp scratch = SArena_BeginScratch();
+        u8* png = nullptr;
+        u32 size = 0;
+        CHECK(Image::EncodePng(scratch.Arena, { 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied }, &png, &size));
+        CHECK(Image::LoadFromMemory(png, size, { .Decode = { .MaxDecodedBytes = 7 } }).Error == Image::Error::DecodedDataTooLarge);
+        Image::Handle encoded = Image::LoadFromMemory(png, size).Image;
+        SArena_EndScratch(scratch);
+        Image::Handle discarded = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
+            { .GenerateMipmaps = false, .DiscardPixels = true }).Image;
+        CHECK(Image::IsValid(encoded) && Image::IsValid(discarded));
+
+        auto draw = [&]()
+        {
+            Renderer::BeginFrame(target, { 16, 8 }, 1.0f, Color(0, 0, 0));
+            Renderer::DrawImage(encoded, { 0, 0, 8, 8 });
+            Renderer::DrawImage(discarded, { 8, 0, 16, 8 });
+            const u32 count = Renderer::Internal::CurrentDrawList().Instances.Count;
+            Renderer::EndFrame();
+            return count;
+        };
+        CHECK(draw() == 2);
+        CHECK(draw() == 2);
+        Renderer::ClearImageTextures();
+        CHECK(draw() == 1);
+        CHECK(Image::GetInfo(encoded).Status == Image::Status::Ready);
+        CHECK(Image::GetInfo(discarded).Status == Image::Status::Lost);
+        Image::Release(&discarded);
+        Image::Release(&encoded);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_MaterialBackdrop_ClampsSamplingToRegion()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 32, 24 }, 1.0f, Color(255, 0, 0));
+        const Rect32 region = { 11, 7, 14, 10 };
+        Renderer::FillRect(region, Color(0, 255, 0));
+        Renderer::FillRect({ 13, 7, 14, 10 }, Color(0, 0, 255));
+        Renderer::DrawMaterial(region,
+            { .TintColor = {}, .TintOpacity = 0.0f, .LuminosityOpacity = 0.0f, .NoiseStrength = 0.0f });
+        Renderer::FillRect({ 15, 7, 16, 10 }, Color(255, 255, 255));
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto row = Renderer::ReadTarget(target, { 12, 8, 16, 9 }, scratch.Arena);
+        CHECK(row.Width == 4 && row.Height == 1);
+        const u8* bgra = row.Data;
+        CHECK(bgra[0] >= 127 && bgra[0] <= 128 && bgra[1] >= 127 && bgra[1] <= 128 && bgra[2] == 0);
+        CHECK(bgra[8] == 0 && bgra[9] == 0 && bgra[10] == 255);
+        CHECK(bgra[12] == 255 && bgra[13] == 255 && bgra[14] == 255);
+        SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_FlatAlphaFills_RespectClippingAndBlendOrder()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 1024, 640 }, 1.0f, Color(0, 0, 0));
+        const Rect32 viewport = { 0, 0, 1024, 640 };
+        Renderer::FillRect(viewport, Color(255, 0, 0));
+        Renderer::PushClipRect({ 0, 0, 320, 256 });
+        Renderer::FillRect(viewport, Color(0, 255, 0, 128));
+        Renderer::PopClipRect();
+        Renderer::FillRect({ 160, 0, 480, 256 }, Color(0, 0, 255, 128));
+
+        const Color white(255, 255, 255, 128);
+        Renderer::PushClipRect({ 0, 300, 319, 556 });
+        Renderer::FillRect(viewport, white);
+        Renderer::PopClipRect();
+
+        const Rect32 lower = { 0, 300, 500, 600 };
+        Renderer::PushOpacity(0.5f);
+        Renderer::FillRect(lower, white);
+        Renderer::PopOpacity();
+        const bool snapping = Renderer::SetPixelSnapping(false);
+        Renderer::FillRect(lower, white);
+        Renderer::SetPixelSnapping(snapping);
+
+        Renderer::PushClipRect({ 600, 0, 1000, 400 }, 200, 200, 200, 200);
+        Renderer::FillRect({ 600, 0, 1000, 400 }, white);
+        Renderer::PopClipRect();
+
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        CHECK(commands.Count == 3);
+        CHECK(commands.Data[0].Mode == Renderer::QuadMode::Opaque);
+        CHECK(commands.Data[1].Mode == Renderer::QuadMode::FlatAlpha && commands.Data[1].Count == 2);
+        CHECK(commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Count == 4);
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto frame = Renderer::ReadTarget(target, { 0, 0, 1024, 1 }, scratch.Arena);
+        CHECK(frame.Width == 1024 && frame.Height == 1);
+        auto pixel = [&](u32 x)
+        {
+            const u8* bgra = frame.Data + x * 4;
+            return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
+        };
+        CHECK(pixel(159) == Color(127, 128, 0));
+        CHECK(pixel(319) == Color(63, 64, 128));
+        CHECK(pixel(320) == Color(127, 0, 128));
+        CHECK(pixel(600) == Color(255, 0, 0));
+        SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Image_RecordedDraws_PreserveSamplingAndRetainReusedTextures()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        const u8 pixels[] = { 255, 255, 255, 255, 0, 0, 0, 255 };
+        Image::Handle image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
+            { .GenerateMipmaps = false }).Image;
+        CHECK(Image::IsValid(image));
+        Renderer::BeginFrame(target, { 32, 16 }, 1.0f, Color(0, 0, 0));
+        Renderer::PushClipRect({ 2, 0, 8, 8 });
+        Renderer::DrawImage(image, { 0, 0, 12, 8 },
+            { .Source = Rect32f{ -1, 0, 1, 1 }, .Sampling = Image::Sampling::Nearest, .Tint = Color(128, 128, 128) });
+        Renderer::PopClipRect();
+        Renderer::DrawImage(image, { 8, 0, 24, 8 }, { .Repeat = Renderer::ImageTile{ 10, 0, 8, 8 } });
+        Renderer::DrawImage(image, { 0, 8, 16, 16 });
+        Renderer::DrawImage(image, { 0, 0, 8, 8 }, { .Source = Rect32f{ 2, 0, 3, 1 } });
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        CHECK(list.Instances.Count == 3 && list.Commands.Count == 1);
+
+        // A recorded draw owns its texture even when a new image reuses the slot.
+        const Image::Handle old = image;
+        Image::Release(&image);
+        image = Image::LoadFromPixels({ 1, 1, 4, pixels, Image::PixelFormat::BGRA8Premultiplied }).Image;
+        CHECK(image.Index == old.Index && image.Generation != old.Generation);
+        const auto stale = Image::GetInfo(old);
+        CHECK(stale.Status == Image::Status::Invalid && stale.Error == Image::Error::InvalidArgument);
+        CHECK(stale.Width == 0 && stale.Height == 0);
+        Renderer::DrawImage(image, { 24, 0, 32, 8 });
+        Renderer::DrawImage(old, { 24, 8, 32, 16 });
+        CHECK(list.Instances.Count == 4 && list.Commands.Count == 2);
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto frame = Renderer::ReadTarget(target, { 0, 0, 32, 16 }, scratch.Arena);
+        CHECK(frame.Width == 32 && frame.Height == 16);
+        auto value = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4]; };
+        CHECK(value(1, 4) == 0 && value(7, 4) == 128);
+        CHECK(value(9, 4) == 0 && value(11, 4) == 255 && value(15, 4) == 0 && value(19, 4) == 255);
+        CHECK(value(7, 12) > 0 && value(7, 12) < 255);
+        CHECK(value(28, 4) == 255 && value(28, 12) == 0);
+        SArena_EndScratch(scratch);
+        Image::Release(&image);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
     void Renderer_PixelSnapping_ControlsQuadAndPathAntialiasing()
     {
         Host::Config config = {};
@@ -153,14 +327,14 @@ namespace UiTests
         Session* app = OpenApp(config, { 200, 200 });
         DO(app->Engine, "wait --frames 1");
 
-        auto pixelR = [](const Renderer::FramePixels& frame, u32 x, u32 y) -> u8
+        auto pixelR = [](const Image::Pixels& frame, u32 x, u32 y) -> u8
         {
-            return frame.Pixels[y * frame.Stride + x * 4 + 0];
+            return frame.Data[y * frame.Stride + x * 4 + 0];
         };
 
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Renderer::FramePixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
+            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
             CHECK(frame.Width == 200 && frame.Height == 200);
 
             const u8 aaLeft = pixelR(frame, 10, 15);
@@ -183,7 +357,7 @@ namespace UiTests
         }
 
         const u32 pixels[4] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
-        const Image::LoadResult img = Image::LoadFromPixels(2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied);
+        const Image::LoadResult img = Image::LoadFromPixels({ 2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied });
         CHECK(img.Succeeded());
 
         Renderer::Target* target = Renderer::CreateTextureTarget();
@@ -273,7 +447,7 @@ namespace UiTests
         Renderer::EndFrame();
         {
             const SArenaTemp readArena = SArena_BeginScratch(pathArena.Arena);
-            const Renderer::FramePixels frame = Renderer::ReadTarget(target, { 0, 0, 200, 200 }, readArena.Arena);
+            const Image::Pixels frame = Renderer::ReadTarget(target, { 0, 0, 200, 200 }, readArena.Arena);
             const u8 poleOutTop = pixelR(frame, 100, 89);
             const u8 poleOutBot = pixelR(frame, 100, 110);
             CHECK(poleOutTop > 0 && poleOutTop < 255);

@@ -272,7 +272,8 @@ namespace
             byte* encoded = nullptr;
             u32 encodedSize = 0;
             if (!Drop::DecodeDib(scratch, bitmap.Bytes, (u32)bitmap.Size, &width, &height, &pixels)) continue;
-            if (!Image::EncodePng(scratch, width, height, width * 4, pixels, Image::PixelFormat::BGRA8Straight, &encoded, &encodedSize)) continue;
+            const Image::PixelView view = { width, height, width * 4, pixels, Image::PixelFormat::BGRA8Straight };
+            if (!Image::EncodePng(scratch, view, &encoded, &encodedSize)) continue;
             if (Drop::SetImagePng(payload, encoded, encodedSize)) break;
         }
         SArena_Reset(scratch);

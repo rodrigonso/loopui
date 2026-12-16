@@ -166,7 +166,7 @@ namespace UiTests
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             const byte pixels[] = { 255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255 };
-            Bitmap = Image::LoadFromPixels(4, 1, 16, pixels, Image::PixelFormat::RGBA8Premultiplied).Image;
+            Bitmap = Image::LoadFromPixels({ 4, 1, 16, pixels, Image::PixelFormat::RGBA8Premultiplied }).Image;
             CHECK(Image::IsValid(Bitmap));
             Icons::RegisterCatalog(Icons::SemanticCatalog, [](u32 value) -> Icons::Symbol
             {

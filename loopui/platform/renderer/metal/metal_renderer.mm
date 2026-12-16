@@ -62,13 +62,49 @@ namespace Renderer
             return function;
         }
 
-        id<MTLRenderPipelineState> CreateRenderPipeline(NSString* label, NSString* vertexName, NSString* fragmentName)
+        MTLVertexDescriptor* VertexLayout(DrawCommandKind kind)
+        {
+            MTLVertexDescriptor* layout = [MTLVertexDescriptor vertexDescriptor];
+            auto SetAttributes = [&](const auto& attributes)
+            {
+                u32 index = 0;
+                for (const auto& attribute : attributes)
+                {
+                    MTLVertexAttributeDescriptor* field = layout.attributes[index++];
+                    field.offset = attribute.Offset;
+                    field.bufferIndex = attribute.Buffer;
+                    switch (attribute.Format)
+                    {
+                    case LoopUIVertexFormat::Float: field.format = MTLVertexFormatFloat; break;
+                    case LoopUIVertexFormat::Float2: field.format = MTLVertexFormatFloat2; break;
+                    case LoopUIVertexFormat::Float4: field.format = MTLVertexFormatFloat4; break;
+                    case LoopUIVertexFormat::UInt: field.format = MTLVertexFormatUInt; break;
+                    }
+                }
+            };
+            if (kind == DrawCommandKind::Paths)
+            {
+                layout.layouts[LoopUIBufferIndexPathVertices].stride = sizeof(LoopUIPathVertex);
+                SetAttributes(LoopUIPathAttributes);
+            }
+            else
+            {
+                layout.layouts[LoopUIBufferIndexQuadVertices].stride = sizeof(LoopUIQuadVertex);
+                layout.layouts[LoopUIBufferIndexInstances].stride = sizeof(LoopUIDrawInstance);
+                layout.layouts[LoopUIBufferIndexInstances].stepFunction = MTLVertexStepFunctionPerInstance;
+                SetAttributes(LoopUIQuadAttributes);
+            }
+            return layout;
+        }
+
+        id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment)
         {
             LoopUIMetalOwner* owner = MetalOwner();
             MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
             descriptor.label = label;
-            descriptor.vertexFunction = LoadFunction(vertexName);
-            descriptor.fragmentFunction = LoadFunction(fragmentName);
+            descriptor.vertexFunction = LoadFunction(kind == DrawCommandKind::Paths ? @"loopui_path_vertex" : @"loopui_quad_vertex");
+            descriptor.fragmentFunction = LoadFunction(fragment);
+            descriptor.vertexDescriptor = VertexLayout(kind);
             descriptor.rasterSampleCount = 1;
             MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
             color.pixelFormat = MTLPixelFormatBGRA8Unorm;
@@ -234,94 +270,18 @@ namespace Renderer
             *target = {};
         }
 
-        void EnsureInstanceBufferCapacity(u32 requiredCount)
+        template <typename T>
+        void UploadDrawBuffer(const SArray<T>& data, u32 minimum, bool shrink, id<MTLBuffer> __strong& buffer, NSString* label)
         {
-            if (requiredCount == 0) requiredCount = 1;
-            LoopUIMetalOwner* owner = MetalOwner();
-            const u32 slot = g_rendererState->FrameResourceIndex;
-            u32& capacity = g_rendererState->InstanceBufferCapacity[slot];
-            bool& shrinkPending = g_rendererState->InstanceShrinkPending[slot];
-            id<MTLBuffer> buffer = owner->InstanceBuffers[slot];
-            ResizeAction action = ShouldResize1D(capacity, requiredCount, buffer != nil, shrinkPending);
-            shrinkPending = false;
-            if (action == ResizeAction::None)
+            const u32 capacity = (u32)(buffer.length / sizeof(T));
+            const u32 next = DrawBufferCapacity(capacity, data.Count, minimum, shrink);
+            if (next != capacity)
             {
-                owner.InstanceBuffer = buffer;
-                return;
+                buffer = [MetalOwner().Device newBufferWithLength:next * sizeof(T) options:MTLResourceStorageModeShared];
+                if (!buffer) FailMetal(label.UTF8String);
+                buffer.label = label;
             }
-
-            capacity = action == ResizeAction::Shrink ? ShrinkCapacity(requiredCount, c_initialDrawInstanceCapacity)
-                                                      : GrowBufferCapacity(capacity, c_initialDrawInstanceCapacity, requiredCount);
-            buffer = [owner.Device newBufferWithLength:capacity * sizeof(DrawInstance) options:MTLResourceStorageModeShared];
-            if (!buffer) FailMetal("instance buffer allocation");
-            buffer.label = @"LoopUI quad instances";
-            owner->InstanceBuffers[slot] = buffer;
-            owner.InstanceBuffer = buffer;
-        }
-
-        void EnsureClipBufferCapacity(u32 requiredCount)
-        {
-            if (requiredCount == 0) requiredCount = 1;
-            LoopUIMetalOwner* owner = MetalOwner();
-            const u32 slot = g_rendererState->FrameResourceIndex;
-            u32& capacity = g_rendererState->ClipBufferCapacity[slot];
-            bool& shrinkPending = g_rendererState->ClipShrinkPending[slot];
-            id<MTLBuffer> buffer = owner->ClipBuffers[slot];
-            ResizeAction action = ShouldResize1D(capacity, requiredCount, buffer != nil, shrinkPending);
-            shrinkPending = false;
-            if (action == ResizeAction::None)
-            {
-                owner.ClipBuffer = buffer;
-                return;
-            }
-
-            capacity = action == ResizeAction::Shrink ? ShrinkCapacity(requiredCount, c_initialClipCapacity)
-                                                      : GrowBufferCapacity(capacity, c_initialClipCapacity, requiredCount);
-            buffer = [owner.Device newBufferWithLength:capacity * sizeof(ClipData) options:MTLResourceStorageModeShared];
-            if (!buffer) FailMetal("clip buffer allocation");
-            buffer.label = @"LoopUI clips";
-            owner->ClipBuffers[slot] = buffer;
-            owner.ClipBuffer = buffer;
-        }
-
-        void EnsurePathBufferCapacity(u32 requiredVertexCount, u32 requiredIndexCount)
-        {
-            LoopUIMetalOwner* owner = MetalOwner();
-            const u32 slot = g_rendererState->FrameResourceIndex;
-            u32& vertexCapacity = g_rendererState->PathVertexBufferCapacity[slot];
-            u32& indexCapacity = g_rendererState->PathIndexBufferCapacity[slot];
-            bool& vertexShrinkPending = g_rendererState->PathVertexShrinkPending[slot];
-            bool& indexShrinkPending = g_rendererState->PathIndexShrinkPending[slot];
-            id<MTLBuffer> vertexBuffer = owner->PathVertexBuffers[slot];
-            id<MTLBuffer> indexBuffer = owner->PathIndexBuffers[slot];
-            ResizeAction vertexAction = ShouldResize1D(vertexCapacity, requiredVertexCount, vertexBuffer != nil, vertexShrinkPending);
-            vertexShrinkPending = false;
-            if (vertexAction != ResizeAction::None)
-            {
-                vertexCapacity = vertexAction == ResizeAction::Shrink
-                                     ? ShrinkCapacity(requiredVertexCount, c_initialPathVertexCapacity)
-                                     : GrowBufferCapacity(vertexCapacity, c_initialPathVertexCapacity, requiredVertexCount);
-                vertexBuffer = [owner.Device newBufferWithLength:vertexCapacity * sizeof(PathInternal::MeshVertex)
-                                                         options:MTLResourceStorageModeShared];
-                if (!vertexBuffer) FailMetal("path vertex buffer allocation");
-                vertexBuffer.label = @"LoopUI path vertices";
-                owner->PathVertexBuffers[slot] = vertexBuffer;
-            }
-            owner.PathVertexBuffer = vertexBuffer;
-
-            ResizeAction indexAction = ShouldResize1D(indexCapacity, requiredIndexCount, indexBuffer != nil, indexShrinkPending);
-            indexShrinkPending = false;
-            if (indexAction != ResizeAction::None)
-            {
-                indexCapacity = indexAction == ResizeAction::Shrink
-                                    ? ShrinkCapacity(requiredIndexCount, c_initialPathIndexCapacity)
-                                    : GrowBufferCapacity(indexCapacity, c_initialPathIndexCapacity, requiredIndexCount);
-                indexBuffer = [owner.Device newBufferWithLength:indexCapacity * sizeof(u32) options:MTLResourceStorageModeShared];
-                if (!indexBuffer) FailMetal("path index buffer allocation");
-                indexBuffer.label = @"LoopUI path indices";
-                owner->PathIndexBuffers[slot] = indexBuffer;
-            }
-            owner.PathIndexBuffer = indexBuffer;
+            if (data.Count) memcpy(buffer.contents, data.Data, data.Count * sizeof(T));
         }
 
         id<MTLTexture> EnsureTargetTexture(Target* target, u32 width, u32 height)
@@ -341,17 +301,13 @@ namespace Renderer
         {
             if (!g_frameState->ShrinkTriggered && !g_frameState->ShrinkReset) return;
 
-            RendererState* state = g_rendererState;
             const bool pending = g_frameState->ShrinkTriggered;
-            for (u32 slot = 0; slot < c_maxFramesInFlight; ++slot)
+            for (auto& buffers : MetalOwner()->DrawBuffers)
             {
-                state->InstanceShrinkPending[slot] = pending;
-                state->ClipShrinkPending[slot] = pending;
-                state->PathVertexShrinkPending[slot] = pending;
-                state->PathIndexShrinkPending[slot] = pending;
+                buffers.ShrinkQuads = pending;
+                buffers.ShrinkPaths = pending;
             }
-            state->MaterialFullShrinkPending = pending;
-            state->MaterialDownShrinkPending = pending;
+            g_rendererState->MaterialDownShrinkPending = pending;
         }
 
         void FinishFrame(LoopUIMetalOwner* owner)
@@ -394,20 +350,17 @@ namespace Renderer
         }
     }
 
-    void MetalEnsureCorePipeline()
+    static void InitializeCorePipeline(LoopUIMetalOwner* owner)
     {
-        LoopUIMetalOwner* owner = MetalOwner();
-        if (owner.QuadPipeline) return;
+        owner.QuadPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI quads", @"loopui_quad_fragment");
+        owner.FlatAlphaPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI flat alpha", @"loopui_quad_flat");
+        owner.RingPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI rings", @"loopui_quad_ring");
 
-        owner.QuadPipeline = CreateRenderPipeline(@"LoopUI quads", @"loopui_quad_vertex", @"loopui_quad_fragment");
-
-        const LoopUIQuadVertex quadVertices[4] = { { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f }, { 0.0f, 1.0f } };
-        const u16 quadIndices[6] = { 0, 1, 2, 0, 2, 3 };
-        owner.QuadVertexBuffer = [owner.Device newBufferWithBytes:quadVertices
-                                                           length:sizeof(quadVertices)
+        owner.QuadVertexBuffer = [owner.Device newBufferWithBytes:LoopUIQuadVertices
+                                                           length:sizeof(LoopUIQuadVertices)
                                                           options:MTLResourceStorageModeShared];
-        owner.QuadIndexBuffer = [owner.Device newBufferWithBytes:quadIndices
-                                                          length:sizeof(quadIndices)
+        owner.QuadIndexBuffer = [owner.Device newBufferWithBytes:LoopUIQuadIndices
+                                                          length:sizeof(LoopUIQuadIndices)
                                                          options:MTLResourceStorageModeShared];
         if (!owner.QuadVertexBuffer || !owner.QuadIndexBuffer)
         {
@@ -421,12 +374,9 @@ namespace Renderer
         owner.WhiteTexture = CreateTexture(MTLPixelFormatBGRA8Unorm, 1, 1, MTLTextureUsageShaderRead, MTLStorageModeShared);
         const u32 white = 0xFFFFFFFFu;
         [owner.WhiteTexture replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:&white bytesPerRow:sizeof(white)];
-
-        EnsureInstanceBufferCapacity(c_initialDrawInstanceCapacity);
-        EnsureClipBufferCapacity(c_initialClipCapacity);
     }
 
-    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder(bool loadExistingColor)
+    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder()
     {
         LoopUIMetalOwner* owner = MetalOwner();
         if (owner.RenderEncoder) return owner.RenderEncoder;
@@ -434,7 +384,7 @@ namespace Renderer
 
         MTLRenderPassDescriptor* descriptor = [MTLRenderPassDescriptor renderPassDescriptor];
         descriptor.colorAttachments[0].texture = owner.Target;
-        const bool loadColor = loadExistingColor || g_rendererState->RenderPassStarted;
+        const bool loadColor = g_rendererState->RenderPassStarted;
         descriptor.colorAttachments[0].loadAction = loadColor ? MTLLoadActionLoad : MTLLoadActionClear;
         descriptor.colorAttachments[0].storeAction = MTLStoreActionStore;
 
@@ -489,22 +439,14 @@ namespace Renderer
             owner.CommandQueue.label = @"LoopUI render queue";
 
             NSError* libraryError = nil;
-            NSURL* libraryURL = [[NSBundle mainBundle] URLForResource:@"LoopUI" withExtension:@"metallib"];
-            if (libraryURL)
-            {
-                owner.Library = [owner.Device newLibraryWithURL:libraryURL error:&libraryError];
-            }
-            else
-            {
-                dispatch_data_t data =
-                    dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-                owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
-            }
+            dispatch_data_t data =
+                dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
             if (!owner.Library) FailMetal("offline LoopUI.metallib load", libraryError);
             owner.Library.label = @"LoopUI offline shaders";
 
             g_rendererState->OwnerHandle = MetalRetainObject(owner);
-            MetalEnsureCorePipeline();
+            InitializeCorePipeline(owner);
             InitializeTextResources(permanentArena);
             InitializeImageResources(permanentArena);
         }
@@ -532,12 +474,10 @@ namespace Renderer
             owner.Target = nil;
             owner.PathPipeline = nil;
             owner.QuadPipeline = nil;
+            owner.FlatAlphaPipeline = nil;
+            owner.RingPipeline = nil;
             owner.QuadVertexBuffer = nil;
             owner.QuadIndexBuffer = nil;
-            owner.InstanceBuffer = nil;
-            owner.ClipBuffer = nil;
-            owner.PathVertexBuffer = nil;
-            owner.PathIndexBuffer = nil;
             owner.WhiteTexture = nil;
             owner.NoiseTexture = nil;
             owner.PointClampSampler = nil;
@@ -714,7 +654,7 @@ namespace Renderer
 
             CountFrameDraws();
             SubmitFramePasses(size.Width, size.Height);
-            if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder(false);
+            if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
             MetalEndRenderEncoder();
 
             const Color clearColor = g_rendererState->CurrentClearColor;
@@ -818,11 +758,11 @@ namespace Renderer
 
     void SetGpuTimingEnabled(bool) {}
 
-    FramePixels ReadTarget(Target* target, Rect32 region, SArena* arena)
+    Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena)
     {
         @autoreleasepool
         {
-            FramePixels result = {};
+            Image::Pixels result = {};
             S_FAIL_IF(g_rendererState->FrameActive, S("A render target is read between frames"));
             id<MTLTexture> texture = MetalObject(target->TextureHandle);
             if (!texture || !target->HasCompletedFrame || !arena) return result;
@@ -857,8 +797,7 @@ namespace Renderer
             [commandBuffer waitUntilCompleted];
             if (commandBuffer.status != MTLCommandBufferStatusCompleted) return result;
 
-            result = { width, height, stride, (byte*)SArena_AllocRaw(arena, (size_t)stride * height, 4) };
-            memcpy(result.Pixels, readback.contents, (size_t)stride * height);
+            result = Image::Internal::CopyToArena(arena, { width, height, stride, readback.contents });
             return result;
         }
     }
@@ -874,56 +813,43 @@ namespace Renderer
         if (drawList.Commands.Count == 0) return;
 
         LoopUIMetalOwner* owner = MetalOwner();
-        MetalEnsureCorePipeline();
-        EnsureInstanceBufferCapacity(drawList.Instances.Count);
-        EnsureClipBufferCapacity(drawList.Clips.Count);
-        if (drawList.Instances.Count > 0)
-        {
-            memcpy(owner.InstanceBuffer.contents, drawList.Instances.Data, drawList.Instances.Count * sizeof(DrawInstance));
-        }
-        memcpy(owner.ClipBuffer.contents, drawList.Clips.Data, drawList.Clips.Count * sizeof(ClipData));
+        auto& buffers = owner->DrawBuffers[g_rendererState->FrameResourceIndex];
+        UploadDrawBuffer(drawList.Instances, c_initialDrawInstanceCapacity, buffers.ShrinkQuads, buffers.Instances, @"LoopUI quad instances");
+        UploadDrawBuffer(drawList.Clips, c_initialClipCapacity, buffers.ShrinkQuads, buffers.Clips, @"LoopUI clips");
+        buffers.ShrinkQuads = false;
 
-        const bool hasPath = drawList.PathIndices.Count > 0;
-        if (hasPath)
+        if (drawList.PathIndices.Count > 0)
         {
             if (!owner.PathPipeline)
             {
-                owner.PathPipeline = CreateRenderPipeline(@"LoopUI paths", @"loopui_path_vertex", @"loopui_path_fragment");
+                owner.PathPipeline = CreateRenderPipeline(DrawCommandKind::Paths, @"LoopUI paths", @"loopui_path_fragment");
             }
-            EnsurePathBufferCapacity(drawList.PathVertices.Count, drawList.PathIndices.Count);
-            memcpy(owner.PathVertexBuffer.contents, drawList.PathVertices.Data,
-                drawList.PathVertices.Count * sizeof(PathInternal::MeshVertex));
-            memcpy(owner.PathIndexBuffer.contents, drawList.PathIndices.Data, drawList.PathIndices.Count * sizeof(u32));
+            UploadDrawBuffer(drawList.PathVertices, c_initialPathVertexCapacity, buffers.ShrinkPaths, buffers.PathVertices,
+                @"LoopUI path vertices");
+            UploadDrawBuffer(drawList.PathIndices, c_initialPathIndexCapacity, buffers.ShrinkPaths, buffers.PathIndices,
+                @"LoopUI path indices");
+            buffers.ShrinkPaths = false;
         }
 
-        LoopUIQuadUniforms quadUniforms = {};
-        quadUniforms.ViewportW = (f32)viewportWidth;
-        quadUniforms.ViewportH = (f32)viewportHeight;
-        LoopUIPathUniforms pathUniforms = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
+        const LoopUIViewport viewport = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
 
-        enum class BoundPipeline : u8
-        {
-            None,
-            Quad,
-            Path,
-        };
         id<MTLRenderCommandEncoder> encoder = nil;
-        BoundPipeline bound = BoundPipeline::None;
+        id<MTLRenderPipelineState> bound = nil;
         void* boundTextures[4] = {};
 
         auto Encoder = [&]() -> id<MTLRenderCommandEncoder>
         {
-            id<MTLRenderCommandEncoder> current = MetalEnsureRenderEncoder(g_rendererState->RenderPassStarted);
+            id<MTLRenderCommandEncoder> current = MetalEnsureRenderEncoder();
             if (current == encoder) return current;
 
             encoder = current;
-            bound = BoundPipeline::None;
-            [encoder setVertexBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
-            [encoder setFragmentBuffer:owner.ClipBuffer offset:0 atIndex:LoopUIBufferIndexClips];
+            bound = nil;
+            [encoder setVertexBytes:&viewport length:sizeof(viewport) atIndex:LoopUIBufferIndexUniforms];
+            [encoder setVertexBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
+            [encoder setFragmentBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentSamplerState:owner.PointClampSampler atIndex:LoopUISamplerIndexPointClamp];
             [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexLinearClamp];
             [encoder setFragmentSamplerState:owner.PointRepeatSampler atIndex:LoopUISamplerIndexPointRepeat];
-            [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexImageLinear];
             id<MTLTexture> initialTextures[4] = {
                 owner.WhiteTexture,
                 owner.MaterialOutputTexture ? owner.MaterialOutputTexture : owner.WhiteTexture,
@@ -938,25 +864,16 @@ namespace Renderer
             return encoder;
         };
 
-        auto BindQuadPipeline = [&]() -> id<MTLRenderCommandEncoder>
+        auto BindPipeline = [&](id<MTLRenderPipelineState> pipeline) -> id<MTLRenderCommandEncoder>
         {
             id<MTLRenderCommandEncoder> current = Encoder();
-            if (bound == BoundPipeline::Quad) return current;
-            [current setRenderPipelineState:owner.QuadPipeline];
-            [current setVertexBuffer:owner.QuadVertexBuffer offset:0 atIndex:LoopUIBufferIndexQuadVertices];
-            [current setVertexBytes:&quadUniforms length:sizeof(quadUniforms) atIndex:LoopUIBufferIndexUniforms];
-            bound = BoundPipeline::Quad;
-            return current;
-        };
-
-        auto BindPathPipeline = [&]() -> id<MTLRenderCommandEncoder>
-        {
-            id<MTLRenderCommandEncoder> current = Encoder();
-            if (bound == BoundPipeline::Path) return current;
-            [current setRenderPipelineState:owner.PathPipeline];
-            [current setVertexBuffer:owner.PathVertexBuffer offset:0 atIndex:LoopUIBufferIndexPathVertices];
-            [current setVertexBytes:&pathUniforms length:sizeof(pathUniforms) atIndex:LoopUIBufferIndexUniforms];
-            bound = BoundPipeline::Path;
+            if (bound == pipeline) return current;
+            [current setRenderPipelineState:pipeline];
+            if (pipeline == owner.PathPipeline)
+                [current setVertexBuffer:buffers.PathVertices offset:0 atIndex:LoopUIBufferIndexPathVertices];
+            else if (!bound || bound == owner.PathPipeline)
+                [current setVertexBuffer:owner.QuadVertexBuffer offset:0 atIndex:LoopUIBufferIndexQuadVertices];
+            bound = pipeline;
             return current;
         };
 
@@ -969,9 +886,9 @@ namespace Renderer
 
         auto DrawQuads = [&](id<MTLRenderCommandEncoder> current, u32 start, u32 count)
         {
-            [current setVertexBuffer:owner.InstanceBuffer offset:start * sizeof(DrawInstance) atIndex:LoopUIBufferIndexInstances];
+            [current setVertexBuffer:buffers.Instances offset:start * sizeof(DrawInstance) atIndex:LoopUIBufferIndexInstances];
             [current drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                indexCount:6
+                                indexCount:sizeof(LoopUIQuadIndices) / sizeof(LoopUIQuadIndices[0])
                                  indexType:MTLIndexTypeUInt16
                                indexBuffer:owner.QuadIndexBuffer
                          indexBufferOffset:0
@@ -985,7 +902,15 @@ namespace Renderer
             {
             case DrawCommandKind::Quads:
             {
-                id<MTLRenderCommandEncoder> current = BindQuadPipeline();
+                id<MTLRenderPipelineState> pipeline = nil;
+                switch (command.Mode)
+                {
+                case QuadMode::Standard:
+                case QuadMode::Opaque: pipeline = owner.QuadPipeline; break;
+                case QuadMode::FlatAlpha: pipeline = owner.FlatAlphaPipeline; break;
+                case QuadMode::Ring: pipeline = owner.RingPipeline; break;
+                }
+                id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
                 BindTexture(current, LoopUITextureIndexPrimary, command.Texture);
                 BindTexture(current, LoopUITextureIndexGlyph, command.GlyphTexture);
                 DrawQuads(current, command.Start, command.Count);
@@ -993,11 +918,11 @@ namespace Renderer
             }
 
             case DrawCommandKind::Paths:
-                [BindPathPipeline() drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                               indexCount:command.Count
-                                                indexType:MTLIndexTypeUInt32
-                                              indexBuffer:owner.PathIndexBuffer
-                                        indexBufferOffset:command.Start * sizeof(u32)];
+                [BindPipeline(owner.PathPipeline) drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                                                              indexCount:command.Count
+                                                               indexType:MTLIndexTypeUInt32
+                                                             indexBuffer:buffers.PathIndices
+                                                       indexBufferOffset:command.Start * sizeof(u32)];
                 break;
 
             case DrawCommandKind::Material:
@@ -1005,7 +930,7 @@ namespace Renderer
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 EnsureNoiseTexture();
-                id<MTLRenderCommandEncoder> current = BindQuadPipeline();
+                id<MTLRenderCommandEncoder> current = BindPipeline(owner.QuadPipeline);
                 BindTexture(current, LoopUITextureIndexNoise, (__bridge TextureHandle)owner.NoiseTexture);
                 DrawQuads(current, pass.InstanceIndex, 1);
                 break;
@@ -1014,74 +939,7 @@ namespace Renderer
         }
     }
 
-    namespace
-    {
-        static_assert(Image::Internal::c_maxImageDimension <= 16384);
-
-        u32 MipmapLevelCount(u32 width, u32 height)
-        {
-            u32 levels = 1;
-            u32 dimension = max(width, height);
-            while (dimension > 1)
-            {
-                dimension >>= 1;
-                levels++;
-            }
-            return levels;
-        }
-
-        id<MTLTexture> CreateMetalImageTexture(const Image::Internal::PixelView& pixels, i64* outErrorCode)
-        {
-            LoopUIMetalOwner* owner = MetalOwner();
-            const bool generateMipmaps = pixels.GenerateMipmaps && (pixels.Width > 1 || pixels.Height > 1);
-
-            MTLTextureDescriptor* descriptor = [[MTLTextureDescriptor alloc] init];
-            descriptor.textureType = MTLTextureType2D;
-            descriptor.pixelFormat = MTLPixelFormatBGRA8Unorm;
-            descriptor.width = pixels.Width;
-            descriptor.height = pixels.Height;
-            descriptor.depth = 1;
-            descriptor.mipmapLevelCount = generateMipmaps ? MipmapLevelCount(pixels.Width, pixels.Height) : 1;
-            descriptor.arrayLength = 1;
-            descriptor.sampleCount = 1;
-            descriptor.storageMode = MTLStorageModeShared;
-            descriptor.usage = MTLTextureUsageShaderRead | (generateMipmaps ? MTLTextureUsageRenderTarget : 0);
-
-            id<MTLTexture> texture = [owner.Device newTextureWithDescriptor:descriptor];
-            if (!texture)
-            {
-                *outErrorCode = -2;
-                return nil;
-            }
-            texture.label = @"LoopUI image";
-            [texture replaceRegion:MTLRegionMake2D(0, 0, pixels.Width, pixels.Height)
-                       mipmapLevel:0
-                         withBytes:pixels.Pixels
-                       bytesPerRow:pixels.Stride];
-
-            if (generateMipmaps)
-            {
-                id<MTLCommandBuffer> commandBuffer = [owner.CommandQueue commandBuffer];
-                if (!commandBuffer)
-                {
-                    *outErrorCode = -3;
-                    return nil;
-                }
-                commandBuffer.label = @"LoopUI image mip upload";
-                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
-                if (!blit)
-                {
-                    *outErrorCode = -4;
-                    return nil;
-                }
-                [blit generateMipmapsForTexture:texture];
-                [blit endEncoding];
-                [commandBuffer commit];
-            }
-            *outErrorCode = 0;
-            return texture;
-        }
-    }
+    static_assert(Image::Internal::c_maxImageDimension <= 16384);
 
     u32 Backend::MaxImageTextureDimension()
     {
@@ -1093,22 +951,60 @@ namespace Renderer
         return 8192;
     }
 
-    TextureHandle Backend::CreateImageTexture(const Image::Internal::PixelView& pixels, Image::PlatformError* outError)
+    Backend::ImageAllocation Backend::AllocateImageTexture(const Image::PixelView& pixels, bool mipmaps,
+        Image::PlatformError* outError)
     {
         @autoreleasepool
         {
-            i64 errorCode = 0;
-            id<MTLTexture> texture = CreateMetalImageTexture(pixels, &errorCode);
+            MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                                 width:pixels.Width
+                                                                                                height:pixels.Height
+                                                                                             mipmapped:mipmaps];
+            descriptor.storageMode = MTLStorageModeShared;
+            descriptor.usage = MTLTextureUsageShaderRead | (mipmaps ? MTLTextureUsageRenderTarget : 0);
+            id<MTLTexture> texture = [MetalOwner().Device newTextureWithDescriptor:descriptor];
             if (!texture)
             {
-                if (outError) *outError = { S("metal"), errorCode };
-                return nullptr;
+                if (outError) *outError = { S("metal"), -2 };
+                return {};
             }
-            return MetalRetainObject(texture);
+            texture.label = @"LoopUI image";
+            return { MetalRetainObject(texture), false };
         }
     }
 
-    void Backend::DestroyImageTexture(TextureHandle* texture) { MetalReleaseObject(texture); }
+    bool Backend::UploadImageTexture(TextureHandle handle, const Image::PixelView& pixels, Image::PlatformError* outError)
+    {
+        @autoreleasepool
+        {
+            id<MTLTexture> texture = (__bridge id<MTLTexture>)handle;
+            [texture replaceRegion:MTLRegionMake2D(0, 0, pixels.Width, pixels.Height)
+                       mipmapLevel:0
+                         withBytes:pixels.Data
+                       bytesPerRow:pixels.Stride];
+
+            if (texture.mipmapLevelCount > 1)
+            {
+                id<MTLCommandBuffer> commandBuffer = [MetalOwner().CommandQueue commandBuffer];
+                if (!commandBuffer)
+                {
+                    if (outError) *outError = { S("metal"), -3 };
+                    return false;
+                }
+                commandBuffer.label = @"LoopUI image mip upload";
+                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+                if (!blit)
+                {
+                    if (outError) *outError = { S("metal"), -4 };
+                    return false;
+                }
+                [blit generateMipmapsForTexture:texture];
+                [blit endEncoding];
+                [commandBuffer commit];
+            }
+            return true;
+        }
+    }
 
     Image::PlatformError Backend::ImageTooLargeError() { return { S("metal"), -1 }; }
 }

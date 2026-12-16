@@ -8,7 +8,7 @@ A desktop app for Windows and macOS, built on [LoopUI](https://github.com/rodrig
   - **Windows:** `irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex`
   - **macOS:** `curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh`
 - **Windows:** LLVM (`clang-cl`, `lld-link`), CMake 3.25+, Ninja and the Windows SDK.
-- **macOS:** Apple Silicon with the Xcode toolchain, CMake 3.25+ and Ninja.
+- **macOS:** Apple Silicon with Xcode (AppleClang and Metal), CMake 3.25+ and Ninja.
 
 ## Build and run
 

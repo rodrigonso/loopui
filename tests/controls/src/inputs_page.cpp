@@ -295,8 +295,7 @@ namespace Controls
                 if (decoded.Succeeded())
                 {
                     g->DropThumb = decoded.Image;
-                    ::Image::Info info = {};
-                    ::Image::GetInfo(g->DropThumb, &info);
+                    const auto info = ::Image::GetInfo(g->DropThumb);
                     const u32 w = payload->Image.Width > 0 ? payload->Image.Width : info.Width;
                     const u32 h = payload->Image.Height > 0 ? payload->Image.Height : info.Height;
                     SStr_Format(g->DropImageInfo, S("%ux%u PNG (%u bytes)"), w, h, payload->Image.PngSize);
@@ -371,7 +370,7 @@ namespace Controls
                 if (g->DropText[0]) UI::Text(S("drop_text"), Label(g->DropText));
                 if (g->DropHtmlImage[0]) UI::Text(S("drop_html_image"), Label(g->DropHtmlImage));
                 if (g->DropImageInfo[0]) UI::Text(S("drop_image"), Label(g->DropImageInfo));
-                if (::Image::GetStatus(g->DropThumb) == ::Image::Status::Ready)
+                if (::Image::GetInfo(g->DropThumb).Status == ::Image::Status::Ready)
                     UI::Image(S("drop_thumbnail"), g->DropThumb, UI::ImageOptions{}.Width(UI::SizePixels(UI::Sp(48))).Height(UI::SizePixels(UI::Sp(48))));
                 UI::EndContainer();
             }
