@@ -193,7 +193,7 @@ namespace Harness::Cli
             "field.value == Hello, count.text >= 3. Operators: == != < <= > >= contains. A property is read\n"
             "from data unless it is one of the element's own fields: value is data.value. With target\n"
             "options, write the property as .path: --type modal .open == true.\n"
-            "App commands accept --frame N, which fails with stale_frame if the UI has moved on.\n";
+            "Offscreen only: --frame N fails with stale_frame if the UI has moved on.\n";
         constexpr const char* c_helpHint = "Run 'loopui --help' for usage.\n";
 
         bool ExtractSession(SArena* arena, const Platform::Arguments& input, Platform::Arguments* stripped,

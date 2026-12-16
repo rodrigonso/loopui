@@ -69,6 +69,7 @@ namespace UiTests
         DO(app->Engine, "assert name.value == bacd");
         const auto driver = Host::GetAutomationState();
         CHECK(!driver.Authorized && !driver.Connected && !driver.HasPointer);
+        FAILS(app->Engine, "query --frame 0", "stale_frame");
         FAILS(app->Engine, "wait --user-idle", "invalid_arguments");
         Close(app);
     }
@@ -108,7 +109,8 @@ namespace UiTests
         const auto& idle = DO(engine, "wait --user-idle");
         CHECK(Json::AsBool(Json::Get(Json::Get(&idle, S("hint")), S("observationRequired"))));
         FAILS(engine, "click increment", "observation_required");
-        FAILS(engine, "query --frame 1", "stale_frame");
+        const auto& rejected = FAILS(engine, "query --frame 1", "attach_unsupported");
+        CHECK(Contains(Json::AsString(ErrorDetail(rejected, S("message"))), S("--frame")));
         FAILS(engine, "click increment", "observation_required");
         DO(engine, "query increment");
         DO(engine, "click increment");

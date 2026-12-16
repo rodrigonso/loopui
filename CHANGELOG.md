@@ -56,6 +56,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** the automation engine is part of the framework, in `loopui/automation/`. C++ tests
   link `LoopUI::Harness` instead of `LoopUI::Automation`, include
   `loopui/automation/automation_internal.h`, and use `Automation::` instead of `Harness::Automation::`.
+- `--frame` is offscreen-only. Attached windows return `attach_unsupported` because they advance
+  between commands.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
 - **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and
@@ -91,6 +93,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls
   at their WGSL source locations.
+- `files changes` excludes harness screenshots and image diffs and reports changes beyond the
+  first 1,024 in `hint.dropped`.
 
 ## [0.7.0] - 2026-12-14
 

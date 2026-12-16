@@ -230,15 +230,16 @@ namespace UiTests
         SChar seed[FileSystem::MaxPathLength], command[FileSystem::MaxPathLength + 64];
         CHECK(directory.Join(S("seed source.txt"), seed, FileSystem::MaxPathLength));
         CHECK(FileSystem::WriteEntireFileAtomic(seed, "seed", 4));
-        Session* app = OpenFor<FilesApp>(directory);
+        Session* app = OpenApp(ConfigFor<FilesApp>(), { 640, 480 }, true, directory.Path, directory.Path);
 
         DO(app->Engine, "assert seed.text == no");
         SStr_Format(command, S("files put folders/Documents/seed.txt --from '%s'"), seed);
         Do(app->Engine, command, __LINE__);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert seed.text == yes");
-        const Json::Value& put = DO(app->Engine, "files changes");
-        CHECK(Automation::Result(put) && Automation::Result(put)->ArrayValue.Count == 0);
+        DO(app->Engine, "screenshot");
+        const Json::Value& history = DO(app->Engine, "files changes");
+        CHECK(Automation::Result(history) && Automation::Result(history)->ArrayValue.Count == 0);
         FAILS(app->Engine, "files put ../outside.txt --from seed.txt", "invalid_arguments");
 
         DO(app->Engine, "click write");
@@ -250,6 +251,26 @@ namespace UiTests
         const Json::Value& none = DO(app->Engine, "files changes");
         CHECK(Automation::Result(none) && Automation::Result(none)->ArrayValue.Count == 0);
 
+        Close(app);
+    }
+
+    void Harness_FileHistoryOverflow_ReportsDroppedChangesUntilReset()
+    {
+        const LoopTest::TempDir directory(S("file-history"));
+        SChar path[FileSystem::MaxPathLength];
+        if (!CHECK(directory.Ready && directory.Join(S("note.txt"), path, FileSystem::MaxPathLength))) return;
+        Session* app = OpenFor<FilesApp>(directory);
+        for (u32 i = 0; i < 1025; ++i)
+        {
+            auto file = FileSystem::CreateForWrite(path);
+            if (!CHECK(file.IsValid())) break;
+            FileSystem::Close(&file);
+        }
+        const auto& history = DO(app->Engine, "files changes --reset");
+        CHECK(Automation::Result(history) && Automation::Result(history)->ArrayValue.Count == 1024);
+        CHECK(Json::AsUInt(Json::Get(Json::Get(&history, S("hint")), S("dropped"))) == 1);
+        const auto& cleared = DO(app->Engine, "files changes");
+        CHECK(!Json::Get(&cleared, S("hint")));
         Close(app);
     }
 }

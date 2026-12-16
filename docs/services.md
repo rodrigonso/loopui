@@ -235,8 +235,11 @@ process:
 - `MakeDirectory` creates one directory (parents must exist); `ResolveAppDataDirectory` creates
   `%APPDATA%\<appName>` (Windows) or `~/Library/Application Support/<appName>` (macOS).
 
-Under the [harness](harness.md#http-and-files), `GetDirectory` returns folders under the session's
-data directory instead of the user's, and the session can list what the app changed.
+Under the [offscreen harness](harness.md#http-and-files), `GetDirectory` returns folders under
+the session's data directory instead of the user's, and the session can list what the app changed.
+Each CLI session runs in its own app process. In a process hosting multiple contexts, folder
+redirection and change tracking follow the currently bound context, even on worker threads.
+Use separate processes if background file operations need independent sandboxes.
 
 The app's own data directory is passed to `App::Initialize` as `appDataDirectory` (`Host::Config::AppDataDirectory`
 when set, or the resolved directory otherwise). Keep app files there; `config.json` and the logs

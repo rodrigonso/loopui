@@ -119,8 +119,8 @@ guessing a frame count. The result then says whether the app got there:
 `{"settled":true,"frames":N}` (plus `"looping":[...]` when indeterminate/looping controls such as
 spinners are active), or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
 it was still busy after 600 frames or 5 s. An app that never settles is not an error, since the
-action happened; a plain `wait` that runs out is. Commands that talk to the app accept `--frame N`,
-which fails with `stale_frame` unless N is still the current frame.
+action happened; a plain `wait` that runs out is. In offscreen sessions, `--frame N` fails
+with `stale_frame` unless N is still the current frame.
 
 **Keys.** `key` types the way a US keyboard does. Key names (`enter`, `page-up`) are
 case-insensitive; one character is sent as given. An uppercase letter adds Shift, and a shifted
@@ -260,11 +260,12 @@ loopui --session live query --interactive --depth 5
 
 An observation is shared across commands on the same approved session. New human input invalidates
 it again, even between CLI invocations. Nothing replays or resumes automatically. Animation frames
-alone do not invalidate an observation; `--frame` remains a separate, stricter check.
+alone do not invalidate an observation.
 
 - Targets and action checks are the same as for `start`.
 - `wait` and `--wait` run on real time, without advancing timers. `perf` counts real frames and
-  is not deterministic. A frame may change between commands, so `--frame` may fail often.
+  is not deterministic. Live windows advance between commands, so `--frame` is rejected with
+  `attach_unsupported`.
 - `screenshot` and `ink` read the app's last rendered frame, not the desktop. Without `--out`,
   captures go to `loopui-attach-PID` in the temporary directory. Watch the window itself;
   the shared-memory viewer and automatic activity log are for offscreen sessions.
@@ -718,11 +719,14 @@ the order they are given. `Http::GetResponseHeader` reads the scripted headers.
 `folders` (`folders/Documents`, `folders/Downloads`, `folders/Home`, `folders/Temporary` and so on),
 made as they are first asked for. `files put
 folders/Documents/report.txt --from report.txt` puts a file there, or anywhere in the data
-directory, before the app looks for it. `files changes` lists every file the app wrote, renamed or
-deleted through `FileSystem` since it started or the last `--reset`: its `change` (`write`,
-`rename` or `delete`), its `path`, relative to the
-data directory when inside it, and a rename's `to`. Dialogs that pick files are scripted with
+directory, before the app looks for it. Dialogs that pick files are scripted with
 [`desktop files`](#commands).
+
+`files changes` lists the first 1,024 changes the app made through `FileSystem` since startup
+or the last `--reset`. Each entry has a `change` (`write`, `rename` or `delete`), a `path`
+(relative to the data directory when inside it) and, for a rename, a `to`. Harness screenshots,
+image diffs and `files put` are excluded. If more changes occurred, `hint.dropped` gives the
+number omitted. `--reset` returns the history before clearing it and the dropped count.
 
 ## Drops from other apps
 

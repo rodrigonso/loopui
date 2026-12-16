@@ -1633,7 +1633,7 @@ namespace Automation
             byte* png = nullptr;
             u32 size = 0;
             return Image::EncodePng(g->PixelArena, pixels, &png, &size)
-                && FileSystem::WriteEntireFileAtomic(path, png, size);
+                && FileSystem::Internal::NativeWriteEntireFileAtomic(path, png, size);
         }
 
         Json::Value LogicalBounds(const Rect32& bounds)
@@ -2516,6 +2516,13 @@ namespace Automation
             Set(&g->Result, S("released"), Json::MakeNumber(released));
         }
 
+        void ReportDropped(u32 count)
+        {
+            if (!count) return;
+            if (Json::IsNull(&g->Hint)) g->Hint = Object();
+            Set(&g->Hint, S("dropped"), Json::MakeNumber(count));
+        }
+
         void ListRequests(const Command& c)
         {
             auto list = Json::MakeArray(g->Arena, g->RequestCount);
@@ -2533,11 +2540,7 @@ namespace Automation
                 if (entry.Done && HttpErrorName(entry.Error)) Set(&item, S("error"), Text(HttpErrorName(entry.Error)));
                 Json::ArrayPush(g->Arena, &list, item);
             }
-            if (g->RequestsDropped)
-            {
-                g->Hint = Object();
-                Set(&g->Hint, S("dropped"), Json::MakeNumber(g->RequestsDropped));
-            }
+            ReportDropped(g->RequestsDropped);
             if (c.HasExpectedCount && list.ArrayValue.Count != c.ExpectedCount)
             {
                 Detail(S("expected"), Json::MakeNumber(c.ExpectedCount));
@@ -2600,7 +2603,7 @@ namespace Automation
                 if (change.To) Set(&item, S("to"), Text(change.To));
                 Json::ArrayPush(g->Arena, &list, item);
             }
-            if (g->ChangesDropped) Detail(S("dropped"), Json::MakeNumber(g->ChangesDropped));
+            ReportDropped(g->ChangesDropped);
             if (c.Reset)
             {
                 g->ChangeCount = 0;
@@ -2646,9 +2649,11 @@ namespace Automation
 
         bool PrepareLiveCommand(const Command& c)
         {
-            if (c.Access == WindowAccess::Unsupported)
+            if (c.HasFrame || c.Access == WindowAccess::Unsupported)
             {
-                Detail(S("message"), Text(S("This command requires an offscreen session.")));
+                Detail(S("message"), Text(c.HasFrame
+                    ? S("--frame requires an offscreen session. A live window advances between commands.")
+                    : S("This command requires an offscreen session.")));
                 return Fail(S("attach_unsupported"));
             }
             if (c.Access == WindowAccess::Observe && !c.UserIdle) return true;
