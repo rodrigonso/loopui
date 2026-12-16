@@ -77,7 +77,16 @@ namespace
             DO(engine, "assert studio_popover.style.backdropShader == true");
             DO(engine, "click --in sp_surface --text Solid --wait");
             DO(engine, "assert studio_popover.style.backdropShader == false");
+            DO(engine, "click --in sp_theme --text Light --wait");
+            DO(engine, "click --in sp_size --text Small --wait");
+            DO(engine, "click sp_sw:2 --wait");
+            DO(engine, "click sp_shadows --wait");
             DO(engine, "key Escape --wait");
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "assert --in seg_theme --name Light .behavior.selected == true");
+            DO(engine, "assert --in seg_size --name Small .behavior.selected == true");
+            DO(engine, "assert swatch:2.toggled == true");
+            DO(engine, "assert tog_shadows.on == false");
         } },
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
@@ -108,12 +117,12 @@ namespace
             CHECK(card(S("x")) == x + 150 && card(S("y")) == y - 36);
             DO(engine, "drag scene_canvas --by -30,16 --wait");
             CHECK(card(S("x")) == x + 120 && card(S("y")) == y - 20);
-            DO(engine, "click scene_next --wait");
+            DO(engine, "click --in scene_background --text Grid --wait");
             DO(engine, "assert scene_grid");
             DO(engine, "click --in scene_shape --text Circle --wait");
             CHECK(card(S("width")) == card(S("height")));
             MaybeCapture(engine, S("03_playground_grid.png"));
-            DO(engine, "click scene_previous --wait");
+            DO(engine, "click --in scene_background --text Spectrum --wait");
             DO(engine, "assert scene_spectrum");
             DO(engine, "click --in scene_shape --text Pill --wait");
             DO(engine, "assert studio_card.geometry.border.height < 100");
@@ -126,6 +135,28 @@ namespace
             DO(engine, "click scene_center --wait");
             DO(engine, "click --in scene_shape --text Card --wait");
             CHECK(card(S("x")) == x && card(S("y")) == y);
+        } },
+        { "ThemeStudio_LiquidGlass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "click --in scene_background --text Spectrum --wait");
+            DO(engine, "assert lettering");
+            DO(engine, "click prism --wait");
+            DO(engine, "assert highlight.value == 1.5");
+            DO(engine, "perf --reset");
+            DO(engine, "wait --frames 2");
+            DO(engine, "perf shader.surfaceCreates == 0");
+            DO(engine, "perf shader.surfaceReuses > 0");
+            DO(engine, "drag scene_canvas --by 140,-40 --wait");
+            DO(engine, "click clear_glass --wait");
+            DO(engine, "assert blur_radius.value == 0");
+            MaybeCapture(engine, S("03_glass_clear.png"));
+            DO(engine, "prefer theme light");
+            NarrowViewport(engine, S("glass_tools"));
+            DO(engine, "click frost --wait");
+            DO(engine, "assert blur_radius.value == 22");
+            ScrollTo(engine, S("scene_canvas"));
+            MaybeCapture(engine, S("03_glass_narrow.png"));
         } },
         { "ThemeStudio_SurfacePresets_KeepEditsAndInheritThemeDefaults", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
@@ -335,33 +366,6 @@ namespace
             DO(engine, "assert photo.data.ready == true");
             DO(engine, "click sample --wait");
             DO(engine, "assert photo_error missing");
-        } },
-        { "CustomShaders_LiquidGlass_DragOverContent", [](Automation::Engine* engine) {
-            OpenPage(engine, PageId::CustomShaders, S("liquid_glass"));
-            DO(engine, "assert glass.style.backdropShader == true");
-            DO(engine, "perf --reset");
-            DO(engine, "wait --frames 2");
-            DO(engine, "perf shader.surfaceCreates == 0");
-            DO(engine, "perf shader.surfaceReuses > 0");
-            MaybeCapture(engine, S("15_liquid_glass.png"));
-            DO(engine, "prefer scale 1.25");
-            DO(engine, "click frost --wait");
-            MaybeCapture(engine, S("15_glass_frosted.png"));
-            DO(engine, "prefer scale 1");
-            const u64 startX = QueryBorderDim(engine, S("glass"), S("x"));
-            const u64 startY = QueryBorderDim(engine, S("glass"), S("y"));
-            DO(engine, "drag glass_canvas --by 140,-40 --wait");
-            CHECK(QueryBorderDim(engine, S("glass"), S("x")) == startX + 140);
-            CHECK(QueryBorderDim(engine, S("glass"), S("y")) + 40 == startY);
-            DO(engine, "click clear_glass --wait");
-            DO(engine, "assert blur.value == 0");
-            MaybeCapture(engine, S("15_glass_moved.png"));
-            DO(engine, "prefer theme light");
-            NarrowViewport(engine, S("glass_tools"));
-            DO(engine, "click frost --wait");
-            DO(engine, "assert blur.value == 22");
-            ScrollTo(engine, S("glass_canvas"));
-            MaybeCapture(engine, S("15_glass_narrow.png"));
         } },
         { "CustomShaders_Aurora_RespectsMotionAndPointer", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::CustomShaders, S("aurora"));

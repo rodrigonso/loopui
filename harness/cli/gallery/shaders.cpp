@@ -8,7 +8,7 @@
 #include "loopui_shaders/RetroCrt.h"
 #include "loopui_shaders/Spectrum.h"
 #include "loopui_shaders/Sunset.h"
-#include <iterator>
+#include <initializer_list>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -18,8 +18,6 @@ namespace Harness::Cli::GalleryApp
         constexpr Shaders::AuroraParams c_boreal{ .hue = 0.39f, .folds = 1, .glow = 1 };
         constexpr Shaders::HologramParams c_opal{ .iridescence = 0.85f, .shine = 1, .density = 44 };
         const Shaders::RetroCrtParams c_arcade{ .curvature = 0.1f, .scanlines = 0.62f, .fringing = 1.5f };
-        constexpr const SChar* c_backgrounds[] = { S("Photo"), S("Spectrum"), S("Grid") };
-        constexpr i32 c_backgroundCount = std::size(c_backgrounds);
 
         struct Playground
         {
@@ -40,9 +38,6 @@ namespace Harness::Cli::GalleryApp
             Image::Handle Custom = {};
             const SChar* PhotoError = nullptr;
             Shaders::PhotoParams Photo = GoldenHour(0.5f);
-            f32 PanelX = 0.5f;
-            f32 PanelY = 0.5f;
-            UI::LiquidGlassStyle Glass = {};
             Shaders::AuroraParams Sky = c_boreal;
             Shaders::HologramParams Foil = c_opal;
             Shaders::RetroCrtParams Crt = c_arcade;
@@ -68,6 +63,18 @@ namespace Harness::Cli::GalleryApp
             return UI::Button::Build(id, Label(label), UI::Button::Options{}.Small()).Activated();
         }
 
+        template <typename T>
+        struct Preset { const SChar* Id; const SChar* Name; T Value; };
+
+        template <typename T>
+        void PresetRow(const SChar* id, T& value, std::initializer_list<Preset<T>> presets)
+        {
+            UI::BeginContainer(id, WrapRowOptions().Width(UI::SizeFit()));
+            for (const auto& preset : presets)
+                if (Button(preset.Id, preset.Name)) value = preset.Value;
+            UI::EndContainer();
+        }
+
         UI::ElementOptions CanvasOptions(u16 height = 350)
         {
             return UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(height)))
@@ -82,27 +89,9 @@ namespace Harness::Cli::GalleryApp
                 .SetCursor(cursor);
         }
 
-        Rect32 BeginDragCanvas(const SChar* id, f32& x, f32* y = nullptr)
+        UI::ElementOptions Cover(Point32 offset = {})
         {
-            const auto& canvas = UI::BeginContainer(id, DragCanvasOptions(y ? UI::Cursor::SizeAll : UI::Cursor::SizeWE));
-            const auto drag = UI::GetDragState(canvas.ID);
-            const auto rect = canvas.Geometry.ContentRect;
-            if ((!drag.DragID && !drag.Released) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return rect;
-            const Point32 p = UI::GetMousePositionInScrollSpace(&canvas);
-            x = fminf(1, fmaxf(0, (f32)(p.X - rect.Left) / (rect.Right - rect.Left)));
-            if (y) *y = fminf(1, fmaxf(0, (f32)(p.Y - rect.Top) / (rect.Bottom - rect.Top)));
-            return rect;
-        }
-
-        UI::ElementOptions Cover(i32 dx = 0, i32 dy = 0)
-        {
-            return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(dy, -dx, -dy, dx));
-        }
-
-        void BeginPanel(const SChar* id, i32 dx, i32 dy)
-        {
-            UI::BeginContainer(id, Cover(dx, dy)
-                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
+            return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(offset.Y, -offset.X, -offset.Y, offset.X));
         }
 
         void BeginSliders()
@@ -178,7 +167,12 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
 
             if (g->PhotoError) UI::Text(S("photo_error"), Label(g->PhotoError), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Danger)));
-            BeginDragCanvas(S("photo_canvas"), p.split);
+            const auto& canvas = UI::BeginContainer(S("photo_canvas"), DragCanvasOptions(UI::Cursor::SizeWE));
+            const auto drag = UI::GetDragState(canvas.ID);
+            const auto rect = canvas.Geometry.ContentRect;
+            const i32 width = rect.Right - rect.Left;
+            if ((drag.DragID || drag.Released) && width > 0)
+                p.split = (f32)clamp(UI::GetMousePositionInScrollSpace(&canvas).X - rect.Left, 0, width) / width;
             UI::Image(S("photo"), Image::IsValid(g->Custom) ? g->Custom : SamplePhoto(), UI::ImageOptions{}
                 .Width(UI::SizeFill()).Height(UI::SizeFill()).Fit(UI::ImageFit::Cover).Shader(Shaders::Photo(p)));
             UI::EndContainer();
@@ -203,20 +197,24 @@ namespace Harness::Cli::GalleryApp
             const i32 margin = UI::Sp(80);
             const i32 pan = (i32)roundf(margin * sinf(preview.Phase * TWO_PI));
             UI::BeginContainer(S("scene_backdrop"), UI::ElementOptions{}.Position(UI::Position::Absolute)
-                .Inset(UI::Inset(0, -margin - pan, 0, -margin + pan)));
+                .Inset(UI::Inset(0, -margin - pan, 0, -margin + pan))
+                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
             if (preview.Background == 0)
                 UI::Image(S("scene_photo"), SamplePhoto(), UI::ImageOptions{}
                     .Width(UI::SizeFill()).Height(UI::SizeFill()).Fit(UI::ImageFit::Cover));
             else if (preview.Background == 1)
+            {
                 UI::Shader(S("scene_spectrum"), Shaders::Spectrum(), Cover());
+                UI::Text(S("lettering"), Label(S("Spectrum")), UI::TextOptions{}.FontSize(UI::Sp(86))
+                    .FontWeight(Renderer::FontWeight::Black).FontColor(Color(255, 255, 255)));
+            }
             else
                 UI::Shader(S("scene_grid"), Shaders::Grid(), Cover());
             UI::EndContainer();
         }
 
-        void ScenePlayer(Playground& preview, const UI::Element& canvas)
+        void SceneSurface(Playground& preview, const UI::Element& canvas)
         {
-            const SChar* titles[c_backgroundCount] = { S("St. Mary Lake"), S("Spectrum"), S("Grid Study") };
             const bool card = preview.Shape == 0;
             const bool pill = preview.Shape == 1;
             const u16 width = UI::Sp(card ? 288 : pill ? 236 : 180);
@@ -234,41 +232,20 @@ namespace Harness::Cli::GalleryApp
             const i32 maxY = max(0, (rect.Bottom - rect.Top - height) / 2);
             preview.Offset.X = clamp(preview.Offset.X, -maxX, maxX);
             preview.Offset.Y = clamp(preview.Offset.Y, -maxY, maxY);
-            BeginPanel(S("scene_position"), preview.Offset.X, preview.Offset.Y);
+            UI::BeginContainer(S("scene_position"), Cover(preview.Offset)
+                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
             UI::BeginContainer(S("studio_card"), UI::ElementOptions{}.Width(UI::SizePixels(width))
-                .MaxWidth(UI::SizePercent(96)).Height(UI::SizePixels(height)).Column()
-                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center).Gap(UI::Sp(8))
+                .MaxWidth(UI::SizePercent(96)).Height(UI::SizePixels(height)).Column().Gap(UI::Sp(8))
+                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center)
                 .SurfaceBackground().BorderRadius(UI::BorderRadius(radius))
                 .Border(UI::Border(1)).BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
                 .BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::Floating)));
+            if (preview.Background == 0)
             {
-                if (!pill)
-                {
-                    UI::Text(S("scene_label"), Label(S("NOW SHOWING")), SecondaryText()
-                        .FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::Medium));
-                    UI::Text(S("scene_title"), Label(titles[preview.Background]), UI::TextOptions{}
-                        .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
-                    UI::BeginContainer(S("scene_steps"), UI::ElementOptions{}.Row().Gap(UI::Sp(4)));
-                    for (i32 i = 0; i < c_backgroundCount; ++i)
-                        UI::MakeElement(UI::KeyedID(S("step"), i), UI::ElementOptions{}
-                            .Width(UI::SizePixels(UI::Sp(20))).Height(UI::SizePixels(UI::Sp(3)))
-                            .BorderRadius(UI::BorderRadius(UI::Sp(2))).BackgroundColor(UI::Theme::GetColor(
-                                i == preview.Background ? UI::Theme::ColorToken::Accent : UI::Theme::ColorToken::Border)));
-                    UI::EndContainer();
-                }
-                UI::BeginContainer(S("scene_controls"), UI::ElementOptions{}.Row()
-                    .AlignItems(UI::AlignItems::Center).Gap(UI::Sp(12)));
-                const auto previous = UI::Button::BuildIcon(S("scene_previous"), UI::IconId::Previous, UI::Button::Options{}.Ghost());
-                const auto play = UI::Button::BuildIcon(S("scene_play"), preview.Playing ? UI::IconId::Pause : UI::IconId::Play,
-                    UI::Button::Options{}.Primary().Disabled(UI::Settings::IsMotionReduced()));
-                const auto next = UI::Button::BuildIcon(S("scene_next"), UI::IconId::Next, UI::Button::Options{}.Ghost());
-                UI::Tooltip::Build(S("previous_tip"), previous, Label(S("Previous background")));
-                UI::Tooltip::Build(S("play_tip"), play, Label(preview.Playing ? S("Pause background") : S("Animate background")));
-                UI::Tooltip::Build(S("next_tip"), next, Label(S("Next background")));
-                if (previous.Activated()) preview.Background = (preview.Background + c_backgroundCount - 1) % c_backgroundCount;
-                if (play.Activated()) preview.Playing = !preview.Playing;
-                if (next.Activated()) preview.Background = (preview.Background + 1) % c_backgroundCount;
-                UI::EndContainer();
+                UI::Text(S("scene_label"), Label(S("GLACIER NATIONAL PARK")), UI::TextOptions{}
+                    .FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::Medium));
+                UI::Text(S("scene_title"), Label(S("St. Mary Lake")), UI::TextOptions{}
+                    .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
             }
             UI::EndContainer();
             UI::EndContainer();
@@ -302,77 +279,14 @@ namespace Harness::Cli::GalleryApp
             OpacitySlider(S("tint_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity());
         }
 
-        void GlassSliders(UI::LiquidGlassStyle& style, const SChar* blurId, f32 maxHighlight)
-        {
-            Slider(S("refraction"), S("Refraction"), style.Refraction, 0, 60, 1, 0);
-            Slider(blurId, S("Blur radius"), style.BlurRadius, 0, 28, 1, 0);
-            Slider(S("highlight"), S("Highlight"), style.Highlight, 0, maxHighlight);
-        }
-
-        void PresetControls(UI::SurfaceAppearance appearance, bool reset)
-        {
-            BeginSliders();
-            if (appearance == UI::SurfaceAppearance::Frost)
-            {
-                auto style = reset ? UI::FrostStyle{} : UI::Effects::GetFrostPreset();
-                PresetTint(style);
-                OpacitySlider(S("luminosity"), S("Luminosity opacity"), style.LuminosityOpacity, style.ResolvedLuminosityOpacity());
-                Slider(S("blur_sigma"), S("Blur sigma"), style.BlurSigma, 0, 60, 1, 0);
-                Slider(S("saturation_boost"), S("Saturation"), style.SaturationBoost, 0, 2);
-                Slider(S("noise_strength"), S("Noise strength"), style.NoiseStrength, 0, 0.2f);
-                UI::Effects::SetFrostPreset(style);
-            }
-            else
-            {
-                auto style = reset ? UI::LiquidGlassStyle{} : UI::Effects::GetLiquidGlassPreset();
-                PresetTint(style);
-                GlassSliders(style, S("blur_radius"), 1);
-                UI::Effects::SetLiquidGlassPreset(style);
-            }
-            UI::EndGrid();
-        }
-
-        void LiquidGlass()
-        {
-            UI::BeginContainer(S("glass_tools"), WrapRowOptions());
-            auto& p = g->Glass;
-            if (Button(S("clear_glass"), S("Clear"))) p = { .TintOpacity = 0, .Refraction = 14, .BlurRadius = 0, .Highlight = 0.75f };
-            if (Button(S("prism"), S("Prism"))) p = { .TintOpacity = 0, .Refraction = 42, .BlurRadius = 2, .Highlight = 1.5f };
-            if (Button(S("frost"), S("Frosted"))) p = { .TintOpacity = 0, .Refraction = 12, .BlurRadius = 22, .Highlight = 0.6f };
-            if (Button(S("reset_glass"), S("Reset"))) { g->PanelX = g->PanelY = 0.5f; p = {}; }
-            UI::EndContainer();
-
-            const auto canvas = BeginDragCanvas(S("glass_canvas"), g->PanelX, &g->PanelY);
-            {
-                UI::Shader(S("spectrum"), Shaders::Spectrum(), Cover());
-                UI::Text(S("lettering"), Label(S("Spectrum")), UI::TextOptions{}.FontSize(UI::Sp(86))
-                    .FontWeight(Renderer::FontWeight::Black).FontColor(Color(255, 255, 255)));
-
-                const i32 dx = (i32)roundf((canvas.Right - canvas.Left) * (g->PanelX - 0.5f));
-                const i32 dy = (i32)roundf((canvas.Bottom - canvas.Top) * (g->PanelY - 0.5f));
-                BeginPanel(S("glass_position"), dx, dy);
-                UI::MakeElement(S("glass"), UI::ElementOptions{}
-                    .Width(UI::SizePercent(88)).MaxWidth(UI::SizePixels(316)).Height(UI::SizePixels(178))
-                    .BorderRadius(UI::BorderRadius(44))
-                    .BoxShadow(Renderer::ShadowStyle{ .ShadowColor = Color(10, 5, 41, 64), .BlurRadius = 14 })
-                    .BackdropShader(UI::Effects::LiquidGlass(p)));
-                UI::EndContainer();
-            }
-            UI::EndContainer();
-
-            BeginSliders();
-            GlassSliders(p, S("blur"), 2);
-            UI::EndGrid();
-        }
-
         void Aurora()
         {
             auto& p = g->Sky;
-            UI::BeginContainer(S("aurora_tools"), WrapRowOptions());
-            if (Button(S("boreal"), S("Boreal"))) p = c_boreal;
-            if (Button(S("orchid"), S("Orchid"))) p = { 0.62f, 1.25f, 0.95f };
-            if (Button(S("ember"), S("Ember"))) p = { 0.94f, 0.65f, 1.2f };
-            UI::EndContainer();
+            PresetRow(S("aurora_tools"), p, {
+                { S("boreal"), S("Boreal"), c_boreal },
+                { S("orchid"), S("Orchid"), { 0.62f, 1.25f, 0.95f } },
+                { S("ember"), S("Ember"), { 0.94f, 0.65f, 1.2f } },
+            });
 
             UI::Shader(S("aurora_sky"), Shaders::Aurora(p), CanvasOptions());
 
@@ -386,11 +300,11 @@ namespace Harness::Cli::GalleryApp
         void HolographicCard()
         {
             auto& p = g->Foil;
-            UI::BeginContainer(S("foil_tools"), WrapRowOptions());
-            if (Button(S("opal"), S("Opal"))) p = c_opal;
-            if (Button(S("chrome"), S("Chrome"))) p = { 0, 1.3f, 56 };
-            if (Button(S("rainbow"), S("Rainbow"))) p = { 1.6f, 0.8f, 32 };
-            UI::EndContainer();
+            PresetRow(S("foil_tools"), p, {
+                { S("opal"), S("Opal"), c_opal },
+                { S("chrome"), S("Chrome"), { 0, 1.3f, 56 } },
+                { S("rainbow"), S("Rainbow"), { 1.6f, 0.8f, 32 } },
+            });
 
             const auto corners = UI::BorderRadius(UI::Sp(18));
             UI::BeginContainer(S("card_stage"), CanvasOptions().BackgroundColor(Color(22, 24, 40)));
@@ -419,11 +333,11 @@ namespace Harness::Cli::GalleryApp
         void RetroCrt()
         {
             auto& p = g->Crt;
-            UI::BeginContainer(S("crt_tools"), WrapRowOptions());
-            if (Button(S("arcade"), S("Arcade"))) p = c_arcade;
-            if (Button(S("vhs"), S("VHS"))) p = { 0.18f, 0.85f, 4 };
-            if (Button(S("original"), S("Original"))) p = {};
-            UI::EndContainer();
+            PresetRow(S("crt_tools"), p, {
+                { S("arcade"), S("Arcade"), c_arcade },
+                { S("vhs"), S("VHS"), { 0.18f, 0.85f, 4 } },
+                { S("original"), S("Original"), {} },
+            });
 
             auto scene = Shaders::Sunset();
             if (p.curvature || p.scanlines || p.fringing)
@@ -456,9 +370,6 @@ namespace Harness::Cli::GalleryApp
             StoryHeader(S("GRAPHICS"), S("Custom shaders"), S("Explore image filters, interactive materials and animated scenes built with WGSL."));
             Example(S("photo_studio"), S("Photo Studio"),
                 S("Drag the divider to compare the original on the left with your edits on the right."), PhotoStudio);
-            UI::Divider(S("glass_divider"));
-            Example(S("liquid_glass"), S("Liquid Glass"),
-                S("Drag the glass across the lettering to see how the edges bend the backdrop."), LiquidGlass);
             UI::Divider(S("aurora_divider"));
             Example(S("aurora"), S("Aurora"), S("Move your pointer across the sky to bend the ribbons of light."), Aurora);
             UI::Divider(S("card_divider"));
@@ -477,21 +388,53 @@ namespace Harness::Cli::GalleryApp
             : S("Drag the surface to compare effects. Press Play to animate the background.")), SecondaryText());
         const auto& canvas = UI::BeginContainer(S("scene_canvas"), DragCanvasOptions(UI::Cursor::SizeAll, 280));
         SceneBackdrop(preview);
-        ScenePlayer(preview, canvas);
+        SceneSurface(preview, canvas);
         UI::EndContainer();
 
         UI::BeginContainer(S("scene_tools"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
+        const SChar* backgrounds[] = { S("Photo"), S("Spectrum"), S("Grid") };
         const SChar* shapes[] = { S("Card"), S("Pill"), S("Circle") };
-        const i32 background = Segmented(S("scene_background"), c_backgrounds, preview.Background);
+        const i32 background = Segmented(S("scene_background"), backgrounds, preview.Background);
         const i32 shape = Segmented(S("scene_shape"), shapes, preview.Shape);
         if (background >= 0) preview.Background = background;
         if (shape >= 0) preview.Shape = shape;
+        if (UI::Button::Build(S("scene_play"), Label(preview.Playing ? S("Pause") : S("Play")),
+                UI::Button::Options{}.Small().Disabled(UI::Settings::IsMotionReduced())).Activated())
+            preview.Playing = !preview.Playing;
         if (Button(S("scene_center"), S("Center"))) preview.Offset = {};
         const auto appearance = UI::Settings::GetSurfaceAppearance();
-        const bool hasEffect = appearance != UI::SurfaceAppearance::Solid;
-        const bool reset = hasEffect && Button(S("reset_effect"), S("Reset effect"));
+        auto glass = UI::Effects::GetLiquidGlassPreset();
+        if (appearance == UI::SurfaceAppearance::LiquidGlass)
+            PresetRow(S("glass_tools"), glass, {
+                { S("clear_glass"), S("Clear"), { .TintOpacity = 0, .Refraction = 14, .BlurRadius = 0, .Highlight = 0.75f } },
+                { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 42, .BlurRadius = 2, .Highlight = 1.5f } },
+                { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 12, .BlurRadius = 22, .Highlight = 0.6f } },
+            });
+        const bool reset = appearance != UI::SurfaceAppearance::Solid && Button(S("reset_effect"), S("Reset effect"));
         UI::EndContainer();
-        if (hasEffect) PresetControls(appearance, reset);
+        if (appearance == UI::SurfaceAppearance::Solid) return;
+
+        BeginSliders();
+        if (appearance == UI::SurfaceAppearance::Frost)
+        {
+            auto frost = reset ? UI::FrostStyle{} : UI::Effects::GetFrostPreset();
+            PresetTint(frost);
+            OpacitySlider(S("luminosity"), S("Luminosity opacity"), frost.LuminosityOpacity, frost.ResolvedLuminosityOpacity());
+            Slider(S("blur_sigma"), S("Blur sigma"), frost.BlurSigma, 0, 60, 1, 0);
+            Slider(S("saturation_boost"), S("Saturation"), frost.SaturationBoost, 0, 2);
+            Slider(S("noise_strength"), S("Noise strength"), frost.NoiseStrength, 0, 0.2f);
+            UI::Effects::SetFrostPreset(frost);
+        }
+        else
+        {
+            if (reset) glass = {};
+            PresetTint(glass);
+            Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 60, 1, 0);
+            Slider(S("blur_radius"), S("Blur radius"), glass.BlurRadius, 0, 28, 1, 0);
+            Slider(S("highlight"), S("Highlight"), glass.Highlight, 0, 2);
+            UI::Effects::SetLiquidGlassPreset(glass);
+        }
+        UI::EndGrid();
     }
 
     const DomainModule ShadersModule = { .Initialize = Initialize, .BuildPage = BuildPage, .Shutdown = Shutdown };
