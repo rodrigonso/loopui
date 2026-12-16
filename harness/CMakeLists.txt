@@ -51,6 +51,7 @@ if(LOOPUI_BUILD_CLI)
         cli/gallery/overview.cpp
         cli/gallery/pickers.cpp)
     target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI)
+    loopui_add_image_shader(LoopUIGallery Grayscale cli/gallery/grayscale.wgsl)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
     loopui_configure_compilation(LoopUIGallery)

@@ -681,6 +681,45 @@ extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Host::Config* out) { *ou
     endif()
 endfunction()
 
+function(loopui_add_image_shader target name source)
+    if(NOT TARGET "${target}" OR NOT name MATCHES "^[A-Za-z][A-Za-z0-9_]*$")
+        message(FATAL_ERROR "loopui_add_image_shader requires an existing target and a shader identifier.")
+    endif()
+    get_target_property(_module "${target}" LOOPUI_HOT_MODULE)
+    if(_module)
+        set(target "${_module}")
+    endif()
+    get_target_property(_translator loopui_shaders LOOPUI_TRANSLATOR)
+    get_target_property(_constants loopui_shaders LOOPUI_CONSTANTS)
+    set(_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../loopui/platform/renderer/shaders")
+    cmake_path(ABSOLUTE_PATH source)
+    set(_inputs "${source}" "${_dir}/image_effect.wgsl" "${_dir}/image.wgsl" "${_constants}"
+        "${_dir}/clip.wgsl" "${_dir}/box.wgsl" "${_dir}/coverage.wgsl")
+    set(_out "${CMAKE_CURRENT_BINARY_DIR}/image_shaders/${target}/$<CONFIG>")
+    set(_base "${_out}/${name}")
+    set(_header "${_out}/loopui_shaders/${name}.h")
+    add_dependencies(${target} loopui_shaders)
+    loopui_translate_shader(_translated "${_translator}" "${_base}" ${_inputs})
+    if(WIN32)
+        set(_binary "${_base}.cso")
+        add_custom_command(OUTPUT "${_binary}"
+            COMMAND "${LOOPUI_FXC}" /nologo /WX /E loopui_image_fragment /T ps_5_0 /O3 /Fo "${_binary}" "${_translated}"
+            DEPENDS "${_translated}" VERBATIM)
+        if(LOOPUI_BUILD_TESTS)
+            add_test(NAME LoopUIShaderMetal_${target}_${name}
+                COMMAND "${_translator}" ${_inputs} --target msl -o "${_base}.metal")
+        endif()
+    else()
+        set(_binary "${_base}.metallib")
+        add_custom_command(OUTPUT "${_binary}"
+            COMMAND "${LOOPUI_XCRUN}" -sdk macosx metallib "${_translated}" -o "${_binary}"
+            DEPENDS "${_translated}" VERBATIM)
+    endif()
+    loopui_embed_binary("${_binary}" "${_header}" "g_loopui_shader_${name}" "-DIMAGE_SHADER=${name}")
+    target_sources(${target} PRIVATE "${_header}")
+    target_include_directories(${target} PRIVATE "${_out}")
+endfunction()
+
 # Registers a CTest test that runs the loopui CLI with COMMAND's arguments, such as
 # `test MyApp --session ctest`, in the configurations whose HARNESS apps have the harness: all
 # but Release, unless LOOPUI_RELEASE_HARNESS. PROPERTIES are set on the test.

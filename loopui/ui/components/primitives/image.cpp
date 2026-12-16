@@ -89,7 +89,7 @@ namespace UI
 
     Json::Value ImageResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 8);
         constexpr const SChar* fits[] = { S("fill"), S("contain"), S("cover"), S("none"), S("scaleDown") };
         Json::ObjectSet(arena, &value, S("fit"), Json::MakeString(arena, fits[(u8)data.Fit]));
         Json::ObjectSet(arena, &value, S("alignment"), Json::MakeString(arena, c_anchors[(u8)data.Alignment].Name));
@@ -102,6 +102,12 @@ namespace UI
         Json::ObjectSet(arena, &source, S("height"), Json::MakeNumber(draw.Source->Bottom - draw.Source->Top));
         Json::ObjectSet(arena, &value, S("source"), source);
         Json::ObjectSet(arena, &value, S("tint"), CaptureColor(arena, draw.Tint));
+        const auto& m = draw.Transform;
+        Json::Value transform = Json::MakeArray(arena, 6);
+        const f32 values[] = { m.M11, m.M12, m.M21, m.M22, m.M31, m.M32 };
+        for (f32 v : values) Json::ArrayPush(arena, &transform, Json::MakeNumber(v));
+        Json::ObjectSet(arena, &value, S("transform"), transform);
+        Json::ObjectSet(arena, &value, S("customShader"), Json::MakeBool(draw.Effect.Shader.Data != nullptr));
         Json::ObjectSet(arena, &value, S("ready"), Json::MakeBool(data.Ready));
         return value;
     }

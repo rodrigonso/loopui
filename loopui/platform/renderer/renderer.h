@@ -59,6 +59,8 @@ namespace Renderer
         Color Tint = Color(255, 255, 255);
         // Repeats the whole image with point sampling, instead of sampling a source rectangle.
         Opt<ImageTile> Repeat = {};
+        Matrix3x2 Transform = {};
+        ImageEffect Effect = {};
     };
 
     void DrawImage(Image::Handle image, Rect32f destination, const ImageDrawOptions& options = {});

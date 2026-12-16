@@ -45,19 +45,39 @@ namespace Renderer
             return true;
         }
 
-        bool PrepareImageGeometry(DrawInstance& quad, Rect32f destination)
+        bool PrepareImageGeometry(DrawInstance& quad, Rect32f destination, Matrix3x2 transform)
         {
-            // Images retain fractional physical coordinates regardless of UI pixel snapping.
-            PreparedPhysicalRect bounds;
-            if (!PreparePhysicalRectForDraw(destination.Left, destination.Top, destination.Right - destination.Left,
-                    destination.Bottom - destination.Top, &bounds, false))
-                return false;
+            const f32 width = destination.Right - destination.Left;
+            const f32 height = destination.Bottom - destination.Top;
+            if (width <= 0 || height <= 0) return false;
+            if (!IsTranslationOnly(transform))
+            {
+                const f32 cx = destination.Left + width * 0.5f;
+                const f32 cy = destination.Top + height * 0.5f;
+                transform = Matrix3x2::Translation(-cx, -cy) * transform * Matrix3x2::Translation(cx, cy);
+            }
+            const Matrix3x2& parent = g_frameState->CurrentTransform;
+            const Matrix3x2 m = transform == Matrix3x2{} ? parent : transform * parent;
+            if (m.M11 * m.M22 == m.M12 * m.M21) return false;
 
-            quad.PosX = bounds.X;
-            quad.PosY = bounds.Y;
-            quad.SizeW = bounds.W;
-            quad.SizeH = bounds.H;
-            quad.ClipIndex = DrawListResolveClip(bounds.X, bounds.Y, bounds.W, bounds.H);
+            const f32 dpi = g_frameState->DpiScale;
+            TransformPoint(destination.Left, destination.Top, m, quad.PosX, quad.PosY);
+            quad.PosX *= dpi;
+            quad.PosY *= dpi;
+            quad.SizeW = width * m.M11 * dpi;
+            quad.SizeH = height * m.M22 * dpi;
+            const f32 skewX = height * m.M21 * dpi;
+            const f32 skewY = width * m.M12 * dpi;
+            quad.CornerRadii[0] = skewX;
+            quad.CornerRadii[1] = skewY;
+
+            const f32 x = quad.PosX + fminf(0, quad.SizeW) + fminf(0, skewX);
+            const f32 y = quad.PosY + fminf(0, quad.SizeH) + fminf(0, skewY);
+            const f32 w = fabsf(quad.SizeW) + fabsf(skewX);
+            const f32 h = fabsf(quad.SizeH) + fabsf(skewY);
+            if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h)) return false;
+            if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return false;
+            quad.ClipIndex = DrawListResolveClip(x, y, w, h);
             return true;
         }
     }
@@ -70,11 +90,14 @@ namespace Renderer
 
         DrawInstance quad = {};
         quad.Flags = (u32)ShadingType::Textured;
-        if (!PrepareImageUV(quad, destination, info, options) || !PrepareImageGeometry(quad, destination)) return;
+        if (!PrepareImageUV(quad, destination, info, options) || !PrepareImageGeometry(quad, destination, options.Transform)) return;
 
         TextureHandle texture = GetImageTexture(image, info.Revision);
         if (!texture) return;
         quad.Color = PackPremulColor(options.Tint, g_frameState->CurrentOpacity);
-        *DrawListPushQuad(texture, quad.ClipIndex) = quad;
+        DrawList& dl = g_frameState->DrawList;
+        const ImageEffect* effect = options.Effect.Shader.Data ? &options.Effect : nullptr;
+        DrawListBatchQuad(&dl, texture, nullptr, effect ? QuadMode::ImageEffect : QuadMode::Standard, effect);
+        SArray_Push(&dl.Instances, quad);
     }
 }

@@ -14,6 +14,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - [`Image::UpdatePixels`](docs/ui.md#images) replaces the pixels of a fixed-size `LoadFromPixels`
   image without recreating its handle or GPU texture.
+- `UI::Image` and `Renderer::DrawImage` support [rotation, mirroring and skew](docs/ui.md#affine-image-transforms).
+- Apps can compile [custom WGSL image shaders](docs/ui.md#custom-image-shaders) at build time and
+  change their parameters per draw without uploading new pixels.
 
 ### Changed
 

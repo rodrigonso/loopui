@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "harness/cli/gallery/state.h"
+#include "loopui_shaders/Grayscale.h"
 
 namespace Harness::Cli::GalleryApp
 {
@@ -84,6 +85,19 @@ namespace Harness::Cli::GalleryApp
             }
             UI::EndGrid();
             UI::EndContainer();
+
+            if (::Image::IsValid(g->Host->Logo))
+            {
+                SectionLabel(S("effects_lbl"), S("IMAGE TRANSFORMS AND SHADERS"));
+                UI::BeginContainer(S("effects"), WrapRowOptions());
+                const auto side = UI::SizePixels(UI::Sp(56));
+                UI::Image(S("mirrored"), g->Host->Logo, UI::ImageOptions{}.Width(side).Height(side).Transform(Matrix3x2::Scale(-1, 1)));
+                UI::Image(S("skewed"), g->Host->Logo, UI::ImageOptions{}.Width(side).Height(side).Transform({ 0.75f, 0, -0.25f, 1 }));
+                UI::Image(S("rotated_gray"), g->Host->Logo, UI::ImageOptions{}.Width(side).Height(side)
+                    .Transform(Matrix3x2::Scale(0.75f, 0.75f) * Matrix3x2::Rotation(LoopUI::PI / 6))
+                    .Shader(ImageShaders::Grayscale, { 1 }));
+                UI::EndContainer();
+            }
         }
 
         void BuildThemeStudio()

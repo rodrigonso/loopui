@@ -144,6 +144,7 @@ namespace Renderer
         ID3D11ShaderResourceView* ClipBufferSRV = nullptr;
         u32 ClipBufferCapacity = 0;
         ID3D11Buffer* ConstantBuffer = nullptr;
+        ID3D11Buffer* ImageParams = nullptr;
         ID3D11BlendState* BlendState = nullptr;
         ID3D11BlendState* AlphaBlendState = nullptr;
         ID3D11BlendState* OpaqueBlendState = nullptr;

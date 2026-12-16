@@ -15,9 +15,16 @@ namespace Renderer
             u32 LastDrawFrame = 0;
         };
 
+        struct CachedShader
+        {
+            u64 Key;
+            ImageShaderHandle Pipeline;
+        };
+
         struct ImageResourceState
         {
             ImageTexture Textures[Image::Internal::c_maxImageCount] = {};
+            SArray<CachedShader> Shaders = {};
         };
 
         static_assert(std::is_trivially_destructible_v<ImageResourceState>);
@@ -34,18 +41,33 @@ namespace Renderer
     void InitializeImageResources(SArena* permanentArena)
     {
         g_imageResources = SArena_Push<ImageResourceState>(permanentArena);
+        g_imageResources->Shaders = SArray_Make<CachedShader>(permanentArena, 4);
     }
 
     void ReleaseImageResources()
     {
-        ClearImageTextures();
+        ClearImageResources();
         g_imageResources = nullptr;
     }
 
-    void ClearImageTextures()
+    void ClearImageResources()
     {
         if (!g_imageResources) return;
         for (auto& entry : g_imageResources->Textures) ReleaseTexture(entry);
+        auto& shaders = g_imageResources->Shaders;
+        for (u32 i = 0; i < shaders.Count; ++i) Backend::ReleaseImageShader(shaders.Data[i].Pipeline);
+        SArray_Clear(&shaders);
+    }
+
+    ImageShaderHandle GetImageShader(const ImageShader& shader)
+    {
+        auto& shaders = g_imageResources->Shaders;
+        for (u32 i = 0; i < shaders.Count; ++i)
+            if (shaders.Data[i].Key == shader.Key) return shaders.Data[i].Pipeline;
+
+        ImageShaderHandle pipeline = Backend::CreateImageShader(shader);
+        SArray_Push(&shaders, CachedShader{ shader.Key, pipeline });
+        return pipeline;
     }
 
     void CollectReleasedImageResources()

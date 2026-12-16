@@ -356,7 +356,7 @@ function(loopui_embed_binary input output symbol)
     set(_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cmake/embed_binary.cmake")
     add_custom_command(
         OUTPUT "${output}"
-        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DSYMBOL=${symbol}" -P "${_script}"
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DSYMBOL=${symbol}" ${ARGN} -P "${_script}"
         DEPENDS "${input}" "${_script}"
         VERBATIM)
 endfunction()
@@ -375,8 +375,6 @@ endif()
 if(WIN32)
     find_program(LOOPUI_FXC NAMES fxc REQUIRED)
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
-    set(_shader_extension hlsl)
-    set(_shader_target hlsl)
     set(_loopshader_build "${CMAKE_CURRENT_BINARY_DIR}/loopshader")
     set(_translator "${_loopshader_build}/loopshader.exe")
     file(GLOB _loopshader_inputs CONFIGURE_DEPENDS
@@ -398,8 +396,6 @@ if(WIN32)
 else()
     find_program(LOOPUI_XCRUN xcrun REQUIRED)
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/macos/$<CONFIG>/metal")
-    set(_shader_extension metal)
-    set(_shader_target msl)
     set(LOOPSHADER_BUILD_TESTS ${LOOPUI_BUILD_TESTS})
     add_subdirectory(tools/loopshader)
     loopui_configure_compilation(loopshader_lib)
@@ -429,10 +425,37 @@ function(loopui_fxc source stage name entry)
     set(_shader_outputs ${_shader_outputs} "${_header}" PARENT_SCOPE)
 endfunction()
 
+function(loopui_translate_shader output translator base)
+    cmake_path(GET base PARENT_PATH _dir)
+    if(WIN32)
+        set(_language hlsl)
+        set(_source "${base}.hlsl")
+    else()
+        set(_language msl)
+        set(_source "${base}.metal")
+    endif()
+    add_custom_command(
+        OUTPUT "${_source}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_dir}"
+        COMMAND "${translator}" ${ARGN} --target ${_language} -o "${_source}"
+        DEPENDS "${translator}" ${ARGN}
+        VERBATIM)
+    if(APPLE)
+        add_custom_command(
+            OUTPUT "${base}.air"
+            COMMAND "${LOOPUI_XCRUN}" -sdk macosx metal -c
+                    -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET} "${_source}" -o "${base}.air"
+            DEPENDS "${_source}"
+            VERBATIM)
+        set(${output} "${base}.air" PARENT_SCOPE)
+    else()
+        set(${output} "${_source}" PARENT_SCOPE)
+    endif()
+endfunction()
+
 function(loopui_shader name stage entry)
     set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
     set(_stem "${name}_${stage}")
-    set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${_stem}.${_shader_extension}")
     set(_shared)
     if(NOT stage STREQUAL "cs")
         list(APPEND _shared "${_shader_constants}" "${_dir}/clip.wgsl")
@@ -454,13 +477,7 @@ function(loopui_shader name stage entry)
         add_test(NAME LoopUIShaderMetal_${_stem} COMMAND "${_translator}" ${_metal_sources}
             --target msl -o "${_loopshader_build}/${_stem}.metal")
     endif()
-    add_custom_command(
-        OUTPUT "${_translated}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
-        COMMAND "${_translator}" ${_sources} --target ${_shader_target} -o "${_translated}"
-        DEPENDS "${_translator}" ${_sources}
-        VERBATIM)
-
+    loopui_translate_shader(_translated "${_translator}" "${LOOPUI_SHADER_OUTPUT_DIR}/${_stem}" ${_sources})
     if(WIN32)
         loopui_fxc("${_translated}" ${stage} ${_stem} ${entry})
         if(_stem STREQUAL "quad_ps")
@@ -469,14 +486,7 @@ function(loopui_shader name stage entry)
             loopui_fxc("${_translated}" ps quad_ring_ps loopui_quad_ring)
         endif()
     else()
-        set(_air "${LOOPUI_SHADER_OUTPUT_DIR}/${_stem}.air")
-        add_custom_command(
-            OUTPUT "${_air}"
-            COMMAND "${LOOPUI_XCRUN}" -sdk macosx metal -c
-                    -mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET} "${_translated}" -o "${_air}"
-            DEPENDS "${_translated}"
-            VERBATIM)
-        list(APPEND _shader_outputs "${_air}")
+        list(APPEND _shader_outputs "${_translated}")
     endif()
     set(_shader_outputs ${_shader_outputs} PARENT_SCOPE)
 endfunction()
@@ -488,7 +498,7 @@ loopui_shader(downscale cs loopui_downscale)
 loopui_shader(path vs loopui_path_vertex vertex)
 loopui_shader(path ps loopui_path_fragment box coverage)
 loopui_shader(quad vs loopui_quad_vertex vertex)
-loopui_shader(quad ps loopui_quad_fragment box coverage)
+loopui_shader(quad ps loopui_quad_fragment box coverage image)
 
 if(APPLE)
     set(_metallib "${LOOPUI_SHADER_OUTPUT_DIR}/LoopUI.metallib")
@@ -501,6 +511,9 @@ if(APPLE)
     loopui_embed_binary("${_metallib}" "${_shader_outputs}" g_loopui_metallib)
 endif()
 add_custom_target(loopui_shaders DEPENDS ${_shader_outputs})
+set_target_properties(loopui_shaders PROPERTIES
+    LOOPUI_TRANSLATOR "${_translator}"
+    LOOPUI_CONSTANTS "${_shader_constants}")
 
 option(LOOPUI_HOT_RELOAD "Build LoopUI as a shared library for app hot reload" OFF)
 set(_loopui_lib_type STATIC)

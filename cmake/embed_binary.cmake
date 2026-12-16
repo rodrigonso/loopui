@@ -15,3 +15,13 @@ file(WRITE "${OUTPUT}"
 "inline constexpr unsigned char ${SYMBOL}[] = {\n"
 "    ${_formatted}\n"
 "};\n")
+
+if(DEFINED IMAGE_SHADER)
+    file(SHA256 "${INPUT}" _hash)
+    string(SUBSTRING "${_hash}" 0 16 _key)
+    file(APPEND "${OUTPUT}"
+        "#include \"loopui/platform/renderer/types.h\"\n"
+        "namespace ImageShaders {\n"
+        "inline constexpr Renderer::ImageShader ${IMAGE_SHADER}{ ${SYMBOL}, sizeof(${SYMBOL}), 0x${_key}ULL };\n"
+        "}\n")
+endif()

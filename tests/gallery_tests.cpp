@@ -33,6 +33,7 @@ namespace
         { "Overview_ThemeSwitch_ShowsFeaturedGridAndStudioPopover", [](Automation::Engine* engine) {
             DO(engine, "assert overview_hero.geometry.border.width > 100");
             DO(engine, "assert featured_grid.geometry.border.width > 100");
+            DO(engine, "assert rotated_gray.data.customShader == true");
             MaybeCapture(engine, S("01_overview_dark.png"));
 
             DO(engine, "click bar_theme --wait");

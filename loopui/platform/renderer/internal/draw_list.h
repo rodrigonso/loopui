@@ -63,6 +63,7 @@ namespace Renderer
         Opaque,
         FlatAlpha,
         Ring,
+        ImageEffect,
     };
 
     struct DrawCommand
@@ -73,6 +74,7 @@ namespace Renderer
         u32 Count = 0;
         TextureHandle Texture = nullptr;
         TextureHandle GlyphTexture = nullptr;
+        const ImageEffect* Effect = nullptr;
     };
 
     struct BlurPlan
@@ -285,18 +287,21 @@ namespace Renderer
         return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
     }
 
-    inline void DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode)
+    inline void DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode,
+        const ImageEffect* effect = nullptr)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
         const bool joins = command && command->Kind == DrawCommandKind::Quads && command->Mode == mode
                            && command->Start + command->Count == dl->Instances.Count
                            && (!texture || !command->Texture || command->Texture == texture)
-                           && (!glyphTexture || !command->GlyphTexture || command->GlyphTexture == glyphTexture);
+                           && (!glyphTexture || !command->GlyphTexture || command->GlyphTexture == glyphTexture)
+                           && (!effect || (command->Effect->Shader.Key == effect->Shader.Key && command->Effect->Params == effect->Params));
         if (!joins)
         {
             command = SArray_PushEmpty(&dl->Commands);
             command->Mode = mode;
             command->Start = dl->Instances.Count;
+            if (effect) command->Effect = SArena_PushCopy(g_frameState->FrameArena, effect, 1);
         }
         if (texture && !command->Texture)
         {
@@ -311,10 +316,10 @@ namespace Renderer
         ++command->Count;
     }
 
-    inline DrawInstance* DrawListPushQuad(TextureHandle texture, u32 clipIndex, QuadMode mode = QuadMode::Standard)
+    inline DrawInstance* DrawListPushQuad(u32 clipIndex, QuadMode mode = QuadMode::Standard)
     {
         DrawList* dl = &g_frameState->DrawList;
-        DrawListBatchQuad(dl, texture, nullptr, mode);
+        DrawListBatchQuad(dl, nullptr, nullptr, mode);
         DrawInstance* inst = SArray_PushEmpty(&dl->Instances);
         inst->ClipIndex = clipIndex;
         return inst;

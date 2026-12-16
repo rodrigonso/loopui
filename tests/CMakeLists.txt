@@ -61,6 +61,8 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/timing_tests.cpp
     ui/touch_tests.cpp
     ui/tree_view_tests.cpp)
+loopui_add_image_shader(LoopUIUiTests Grayscale "${PROJECT_SOURCE_DIR}/harness/cli/gallery/grayscale.wgsl")
+loopui_add_image_shader(LoopUIUiTests Adjust ui/adjust.wgsl)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 if(TARGET LoopUIGallery)
     loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp ui/support.cpp)

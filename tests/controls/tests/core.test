@@ -73,6 +73,12 @@ assert hotkey
 assert logo.data.ready == true
 assert logo_cover.data.fit == cover
 assert logo_cover.data.source.height == 512
+assert logo_effect.data.customShader == true
+click grayscale --wait
+key home --wait
+assert grayscale.value == 0
+key end --wait
+assert grayscale.value == 1
 assert image_fallback
 assert matrix_grid
 assert grid_cell:0

@@ -32,7 +32,7 @@ namespace Renderer
 
         DrawInstance* PushPhysicalQuad(f32 x, f32 y, f32 w, f32 h, Color color, u32 clip, QuadMode mode)
         {
-            DrawInstance* inst = DrawListPushQuad(nullptr, clip, mode);
+            DrawInstance* inst = DrawListPushQuad(clip, mode);
             inst->PosX = x;
             inst->PosY = y;
             inst->SizeW = w;
@@ -425,7 +425,7 @@ namespace Renderer
         if (w <= 0.0f || h <= 0.0f) return;
         if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return;
 
-        DrawInstance* inst = DrawListPushQuad(nullptr, DrawListResolveClip(x, y, w, h));
+        DrawInstance* inst = DrawListPushQuad(DrawListResolveClip(x, y, w, h));
 
         inst->PosX = x;
         inst->PosY = y;

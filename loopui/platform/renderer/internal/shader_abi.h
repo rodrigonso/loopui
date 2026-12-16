@@ -42,6 +42,7 @@ enum LoopUIBufferIndex : unsigned int
     LoopUIBufferIndexQuadVertices = 0,
     LoopUIBufferIndexInstances = 1,
     LoopUIBufferIndexUniforms = 2,
+    LoopUIBufferIndexImageParams = 3,
     LoopUIBufferIndexClips = 4, // D3D11 shares the SRV slots with fragment textures 0-3.
     LoopUIBufferIndexPathVertices = 0,
     LoopUIBufferIndexComputeParams = 0,

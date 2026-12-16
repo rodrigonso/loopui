@@ -51,12 +51,22 @@ namespace Renderer
             S_FAIL(S("Metal renderer initialization failed"));
         }
 
-        id<MTLFunction> LoadFunction(NSString* name)
+        id<MTLLibrary> LoadShaderLibrary(id<MTLDevice> device, const u8* bytes, size_t size, NSString* label)
         {
-            id<MTLFunction> function = [MetalOwner().Library newFunctionWithName:name];
+            NSError* error = nil;
+            dispatch_data_t data = dispatch_data_create(bytes, size, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            id<MTLLibrary> library = [device newLibraryWithData:data error:&error];
+            if (!library) FailMetal(label.UTF8String, error);
+            library.label = label;
+            return library;
+        }
+
+        id<MTLFunction> LoadFunction(id<MTLLibrary> library, NSString* name)
+        {
+            id<MTLFunction> function = [library newFunctionWithName:name];
             if (!function)
             {
-                Log::Error("Metal renderer: function '%s' is missing from LoopUI.metallib", name.UTF8String);
+                Log::Error("Metal renderer: function '%s' is missing from '%s'", name.UTF8String, library.label.UTF8String);
                 S_FAIL(S("Metal shader function missing"));
             }
             return function;
@@ -97,13 +107,14 @@ namespace Renderer
             return layout;
         }
 
-        id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment)
+        id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment,
+            id<MTLLibrary> fragmentLibrary = nil)
         {
             LoopUIMetalOwner* owner = MetalOwner();
             MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
             descriptor.label = label;
-            descriptor.vertexFunction = LoadFunction(kind == DrawCommandKind::Paths ? @"loopui_path_vertex" : @"loopui_quad_vertex");
-            descriptor.fragmentFunction = LoadFunction(fragment);
+            descriptor.vertexFunction = LoadFunction(owner.Library, kind == DrawCommandKind::Paths ? @"loopui_path_vertex" : @"loopui_quad_vertex");
+            descriptor.fragmentFunction = LoadFunction(fragmentLibrary ? fragmentLibrary : owner.Library, fragment);
             descriptor.vertexDescriptor = VertexLayout(kind);
             descriptor.rasterSampleCount = 1;
             MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
@@ -499,12 +510,7 @@ namespace Renderer
             if (!owner.CommandQueue) FailMetal("command queue creation");
             owner.CommandQueue.label = @"LoopUI render queue";
 
-            NSError* libraryError = nil;
-            dispatch_data_t data =
-                dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-            owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
-            if (!owner.Library) FailMetal("offline LoopUI.metallib load", libraryError);
-            owner.Library.label = @"LoopUI offline shaders";
+            owner.Library = LoadShaderLibrary(owner.Device, g_loopui_metallib, sizeof(g_loopui_metallib), @"LoopUI offline shaders");
 
             g_rendererState->OwnerHandle = MetalRetainObject(owner);
             InitializeCorePipeline(owner);
@@ -960,8 +966,11 @@ namespace Renderer
                 case QuadMode::Opaque: pipeline = owner.QuadPipeline; break;
                 case QuadMode::FlatAlpha: pipeline = owner.FlatAlphaPipeline; break;
                 case QuadMode::Ring: pipeline = owner.RingPipeline; break;
+                case QuadMode::ImageEffect: pipeline = MetalObject(GetImageShader(command.Effect->Shader)); break;
                 }
                 id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
+                if (command.Effect)
+                    [current setFragmentBytes:&command.Effect->Params length:sizeof(ImageShaderParams) atIndex:LoopUIBufferIndexImageParams];
                 BindTexture(current, LoopUITextureIndexPrimary, command.Texture);
                 BindTexture(current, LoopUITextureIndexGlyph, command.GlyphTexture);
                 DrawQuads(current, command.Start, command.Count);
@@ -989,6 +998,14 @@ namespace Renderer
             }
         }
     }
+
+    ImageShaderHandle Backend::CreateImageShader(const ImageShader& shader)
+    {
+        id<MTLLibrary> library = LoadShaderLibrary(MetalOwner().Device, shader.Data, shader.Size, @"LoopUI image shader");
+        return MetalRetainObject(CreateRenderPipeline(DrawCommandKind::Quads, library.label, @"loopui_image_fragment", library));
+    }
+
+    void Backend::ReleaseImageShader(ImageShaderHandle shader) { MetalReleaseObject(&shader); }
 
     static_assert(Image::Internal::c_maxImageDimension <= 16384);
 

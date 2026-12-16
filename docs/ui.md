@@ -626,6 +626,54 @@ Renderer::DrawImage(logo, destination, { .Repeat = Renderer::ImageTile{ 0, 0, 32
 `Repeat` tiles the whole image with nearest-neighbour sampling. Its origin and tile size use
 the same logical coordinates as the destination. Do not combine `Repeat` with `Source`.
 
+### Affine image transforms
+
+`ImageOptions::Transform` and `Renderer::ImageDrawOptions::Transform` apply a `Matrix3x2`
+around the center of the fitted destination, before the renderer's `PushMatrix` stack.
+Positive angles rotate clockwise in radians. Multiply matrices in the order they should act.
+`UI::Image` keeps its layout and hit area and clips the transformed pixels to its content box.
+
+```cpp
+auto mirror = Matrix3x2::Scale(-1, 1);
+auto rotate = Matrix3x2::Rotation(LoopUI::PI / 6);
+UI::Image(S("preview"), logo, UI::ImageOptions{}.Transform(mirror * rotate));
+
+Matrix3x2 skew = { .M21 = 0.25f };
+Renderer::DrawImage(logo, destination, { .Transform = skew });
+```
+
+### Custom image shaders
+
+Register a WGSL source after declaring your app target. The build generates a header with
+the compiled shader; the app doesn't need a shader compiler or a separate resource file.
+
+```cmake
+loopui_add_image_shader(MyApp Grayscale src/grayscale.wgsl)
+```
+
+Implement `image_effect` using the [LoopShader WGSL subset](../tools/loopshader/README.md).
+It receives **straight RGBA**, texture coordinates (`uv` can extend outside 0–1 when tiling),
+and 16 floats in four `vec4f` fields `a`, `b`, `c`, `d`. Return straight RGBA. LoopUI clamps
+and premultiplies the result, then applies tint, opacity and clipping.
+
+```wgsl
+fn image_effect(color: vec4f, uv: vec2f, params: ImageParams) -> vec4f {
+    let gray = dot(color.rgb, vec3f(0.2126, 0.7152, 0.0722));
+    return vec4f(mix(color.rgb, vec3f(gray), params.a.x), color.a);
+}
+```
+
+Include `loopui_shaders/Grayscale.h`. Pass `amount` (0 to 1) to either API as `params.a.x`:
+
+```cpp
+UI::Image(S("preview"), logo, UI::ImageOptions{}.Shader(ImageShaders::Grayscale, { amount }));
+Renderer::DrawImage(logo, destination, { .Effect = { ImageShaders::Grayscale, { amount } } });
+```
+
+Parameters are copied per draw; omitted values are zero. Changing a parameter needs only
+a new frame, not a shader rebuild, texture upload or GPU readback. Use `Transform` and a
+shader together to adjust geometry and color in one draw.
+
 For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
 valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.
 

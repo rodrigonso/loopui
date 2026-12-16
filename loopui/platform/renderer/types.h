@@ -4,6 +4,26 @@
 
 namespace Renderer
 {
+    struct ImageShader
+    {
+        const u8* Data = nullptr;
+        u32 Size = 0;
+        u64 Key = 0;
+    };
+
+    struct ImageShaderParams
+    {
+        f32 Values[16] = {};
+
+        constexpr bool operator==(const ImageShaderParams&) const = default;
+    };
+
+    struct ImageEffect
+    {
+        ImageShader Shader = {};
+        ImageShaderParams Params = {};
+    };
+
     struct ShadowStyle
     {
         Color ShadowColor = Color(0, 0, 0, 64);

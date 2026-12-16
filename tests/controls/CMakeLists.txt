@@ -21,3 +21,4 @@ loopui_add_app(Controls
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
     RESOURCES
         assets/logo.png)
+loopui_add_image_shader(Controls Grayscale "${PROJECT_SOURCE_DIR}/harness/cli/gallery/grayscale.wgsl")

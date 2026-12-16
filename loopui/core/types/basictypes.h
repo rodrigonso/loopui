@@ -1,4 +1,5 @@
 #pragma once
+#include <math.h>
 #include <stdint.h>
 
 using u64 = uint64_t;
@@ -182,6 +183,8 @@ struct Matrix3x2
     f32 M31 = 0.0f;
     f32 M32 = 0.0f;
 
+    constexpr bool operator==(const Matrix3x2&) const = default;
+
     Matrix3x2 operator*(const Matrix3x2& b) const
     {
         return {
@@ -197,6 +200,13 @@ struct Matrix3x2
     static Matrix3x2 Translation(f32 x, f32 y) { return { 1.0f, 0.0f, 0.0f, 1.0f, x, y }; }
 
     static Matrix3x2 Scale(f32 sx, f32 sy) { return { sx, 0.0f, 0.0f, sy, 0.0f, 0.0f }; }
+
+    static Matrix3x2 Rotation(f32 radians)
+    {
+        const f32 c = cosf(radians);
+        const f32 s = sinf(radians);
+        return { c, s, -s, c, 0, 0 };
+    }
 };
 
 template <typename T> struct Opt

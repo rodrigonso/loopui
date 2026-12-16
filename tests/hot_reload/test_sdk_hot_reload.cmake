@@ -11,6 +11,7 @@ file(REMOVE_RECURSE "${LOOPUI_TEST_TMP_DIR}")
 set(_src_dir "${LOOPUI_TEST_TMP_DIR}/src")
 set(_build_dir "${LOOPUI_TEST_TMP_DIR}/build")
 file(MAKE_DIRECTORY "${_src_dir}/src" "${_src_dir}/include" "${_src_dir}/helper")
+file(COPY "${LOOPUI_SOURCE_DIR}/harness/cli/gallery/grayscale.wgsl" DESTINATION "${_src_dir}/src")
 file(TOUCH
     "${_src_dir}/src/app.cpp"
     "${_src_dir}/src/extra.cpp"
@@ -35,6 +36,7 @@ loopui_add_app(SdkHotApp
     SOURCES
         src/app.cpp
         $<$<PLATFORM_ID:Windows>:src/version.rc>)
+loopui_add_image_shader(SdkHotApp Grayscale src/grayscale.wgsl)
 
 target_include_directories(SdkHotApp PRIVATE include)
 target_compile_definitions(SdkHotApp PRIVATE SDK_HOT_DEFINE=42)
@@ -154,6 +156,7 @@ _expect_contains(HOST_LINK_LIBRARIES "LoopUI::Harness")
 _expect_not_contains(HOST_LINK_LIBRARIES "SdkHelper")
 _expect_contains(HOST_SOURCES "SdkHotApp.loopui_host.cpp")
 _expect_not_contains(HOST_SOURCES "src/extra.cpp")
+_expect_not_contains(HOST_SOURCES "loopui_shaders/Grayscale.h")
 
 _expect_contains(MOD_INCLUDE_DIRECTORIES "/include")
 _expect_contains(MOD_COMPILE_DEFINITIONS "SDK_HOT_DEFINE=42")
@@ -167,6 +170,7 @@ _expect_contains(MOD_LINK_LIBRARIES "SdkHelper")
 _expect_not_contains(MOD_LINK_LIBRARIES "LoopUI::Harness")
 _expect_contains(MOD_SOURCES "src/app.cpp")
 _expect_contains(MOD_SOURCES "src/extra.cpp")
+_expect_contains(MOD_SOURCES "loopui_shaders/Grayscale.h")
 _expect_not_contains(MOD_SOURCES "SdkHotApp.loopui_host.cpp")
 _expect_contains(MOD_DEPS "SdkGenDep")
 

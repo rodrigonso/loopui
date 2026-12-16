@@ -1,5 +1,6 @@
 #include "loopui/loopui.h"
 #include "controls.h"
+#include "loopui_shaders/Grayscale.h"
 
 namespace Controls
 {
@@ -16,6 +17,7 @@ namespace Controls
             UI::ComboBox::State* BarePicker = nullptr;
             UI::Modal::State* Dialog = nullptr;
             ::Image::Handle Logo = {};
+            f32 Grayscale = 1.0f;
             i64 Fruit = 0;
             i64 BareFruit = 2;
             bool Checked = true;
@@ -129,6 +131,13 @@ namespace Controls
                     UI::ImageOptions{}.Width(UI::SizePixels(UI::Sp(80))).Height(side).Fit(UI::ImageFit::Cover).BorderRadius(UI::BorderRadius(UI::Sp(8))));
                 UI::Image(S("image_fallback"), ::Image::Handle{},
                     UI::ImageOptions{}.Width(side).Height(side).FallbackIcon(UI::IconId::Picture).BorderRadius(UI::BorderRadius(UI::Sp(8))));
+                UI::Text(S("grayscale_label"), Label(S("Grayscale")));
+                const auto slider = UI::Slider::Build(S("grayscale"), g->Grayscale,
+                    UI::Slider::Options{}.Range(0, 1).Step(0.05f).Width(UI::SizePixels(UI::Sp(120))));
+                if (slider.Changed) g->Grayscale = slider.Value;
+                UI::Image(S("logo_effect"), g->Logo, UI::ImageOptions{}.Width(side).Height(side)
+                    .Transform(Matrix3x2::Scale(0.8f, 0.8f) * Matrix3x2::Rotation(LoopUI::PI / 8))
+                    .Shader(ImageShaders::Grayscale, { g->Grayscale }));
             }
             UI::EndContainer();
             EndSection();

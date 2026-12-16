@@ -226,6 +226,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.ClipBufferSRV);
             S_RELEASE_AND_NULL(pl.ClipBuffer);
             S_RELEASE_AND_NULL(pl.ConstantBuffer);
+            S_RELEASE_AND_NULL(pl.ImageParams);
             S_RELEASE_AND_NULL(pl.BlendState);
             S_RELEASE_AND_NULL(pl.AlphaBlendState);
             S_RELEASE_AND_NULL(pl.OpaqueBlendState);
@@ -699,7 +700,7 @@ namespace Renderer
         void OnDeviceLoss()
         {
             OnGlyphAtlasDeviceLoss();
-            ClearImageTextures();
+            ClearImageResources();
 
             for (Target& target : g_rendererState->Targets)
             {
@@ -1131,6 +1132,15 @@ namespace Renderer
             case QuadMode::Opaque: BindPixelShader(pl.FlatPS, pl.OpaqueBlendState); break;
             case QuadMode::FlatAlpha: BindPixelShader(pl.FlatPS, pl.AlphaBlendState); break;
             case QuadMode::Ring: BindPixelShader(pl.RingPS, pl.AlphaBlendState); break;
+            case QuadMode::ImageEffect:
+            {
+                const auto& effect = *command.Effect;
+                BindPixelShader(static_cast<ID3D11PixelShader*>(GetImageShader(effect.Shader)), pl.AlphaBlendState);
+                if (!pl.ImageParams) pl.ImageParams = CreateDynamicBuffer(sizeof(effect.Params), D3D11_BIND_CONSTANT_BUFFER);
+                UploadDynamicBuffer(pl.ImageParams, &effect.Params, sizeof(effect.Params));
+                ctx->PSSetConstantBuffers(LoopUIBufferIndexImageParams, 1, &pl.ImageParams);
+                break;
+            }
             }
         };
 
@@ -1196,6 +1206,15 @@ namespace Renderer
         ID3D11RenderTargetView* nullRTV = nullptr;
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
     }
+
+    ImageShaderHandle Backend::CreateImageShader(const ImageShader& shader)
+    {
+        ID3D11PixelShader* ps = nullptr;
+        S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreatePixelShader(shader.Data, shader.Size, nullptr, &ps));
+        return ps;
+    }
+
+    void Backend::ReleaseImageShader(ImageShaderHandle shader) { static_cast<ID3D11PixelShader*>(shader)->Release(); }
 
     u32 Backend::MaxImageTextureDimension()
     {

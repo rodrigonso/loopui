@@ -61,6 +61,16 @@ namespace UI
             _Draw.Tint = tint;
             return *this;
         }
+        ImageOptions& Transform(Matrix3x2 transform)
+        {
+            _Draw.Transform = transform;
+            return *this;
+        }
+        ImageOptions& Shader(Renderer::ImageShader shader, Renderer::ImageShaderParams params = {})
+        {
+            _Draw.Effect = { shader, params };
+            return *this;
+        }
         ImageOptions& FallbackIcon(Icons::Icon icon)
         {
             _FallbackIcon = icon;

@@ -33,7 +33,10 @@ struct QuadOutput {
 fn loopui_quad_vertex(v: QuadInput) -> QuadOutput {
     let pad = select(0.0, 1.0, (v.flags & DrawFlagExpandAA) != 0u);
     let local = v.unit * (v.size + 2.0 * pad) - pad;
-    let screen = v.origin + local;
+    var screen = v.origin + local;
+    if (v.flags & ShadingTypeMask) == ShadingTypeTextured {
+        screen += v.unit.yx * v.radii.xy;
+    }
     let uv = v.uv_origin + v.unit * v.uv_size;
     let clip = clips[v.clip];
     return QuadOutput(project(screen), distances(screen, clip.rect), uv, local,

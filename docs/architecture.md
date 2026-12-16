@@ -228,8 +228,14 @@ Host clock domains are intentionally separate:
 
 `UI::Image` handles layout, fit, alignment and fallback content. `Renderer::DrawImage` in
 `renderer/image.cpp` prepares fractional geometry, clipping, texture coordinates and tint for
-the existing quad batch. Each backend's quad shader isolates image sampling and tinting before
-applying shared clip coverage.
+the existing quad batch. For images, the quad's signed size and two unused corner-radius
+fields encode the transformed edge vectors. The vertex shader places all four corners;
+only culling and clip selection use the axis-aligned bounds.
+
+Custom image effects reuse the quad vertex shader and the same WGSL sampling and clip helpers.
+The draw list snapshots parameters per batch. Adjacent effects can batch when texture,
+program and parameters match. The renderer caches native pipelines by compiled shader digest
+and releases them with the image cache on device reset or shutdown.
 
 The image system owns source bytes and pins pixels during upload. `internal/image_cache.cpp`
 owns GPU textures by handle generation, including failure and device-loss handling. The first
