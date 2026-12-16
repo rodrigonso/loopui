@@ -4,6 +4,11 @@ namespace LoopShader
 {
     namespace
     {
+        std::string FixedArray(const std::string& element, unsigned count)
+        {
+            return "array<" + element + "," + std::to_string(count) + ">";
+        }
+
         int Precedence(const std::string& op)
         {
             if (op == "||") return 1;
@@ -25,6 +30,7 @@ namespace LoopShader
             size_t pos = 0;
             Module module;
             std::set<std::string> names;
+            std::vector<std::pair<Token, unsigned>> pendingArrays;
 
             const Token& Current() const { return tokens[pos]; }
             bool Take(std::string_view text)
@@ -105,21 +111,21 @@ namespace LoopShader
                 {
                     if (Current().text == "array") Fail(Current(), "nested arrays are not supported");
                     const auto element = TypedIdentifier();
-                    name.text += "<" + element.text;
                     if (Take(","))
                     {
-                        if (!Scalar(element.text) && !Vector(element.text) && !Matrix(element.text))
-                            Fail(element, "expected a scalar, vector or matrix array element");
                         auto length = Current();
                         if (length.kind != Token::Number) Fail(length, "expected a fixed array length");
                         if (length.text.ends_with('u') || length.text.ends_with('i')) length.text.pop_back();
                         const auto n = Decimal(length);
                         if (!n) Fail(length, "array length must be positive");
-                        name.text += "," + std::to_string(n);
+                        name.text = FixedArray(element.text, n);
+                        if (!Scalar(element.text) && !Vector(element.text) && !Matrix(element.text))
+                            pendingArrays.emplace_back(element, n);
                         ++pos;
                     }
+                    else
+                        name.text = "array<" + element.text + ">";
                     Expect(">");
-                    name.text += ">";
                 }
                 return name;
             }
@@ -419,6 +425,21 @@ namespace LoopShader
                 function.body = Block(0);
             }
 
+            void ResolveArrayAliases()
+            {
+                std::map<std::string, std::string> arrays;
+                for (const auto& [element, count] : pendingArrays)
+                {
+                    const auto& type = module.ResolveAlias(element.text);
+                    if (Array(type).count) Fail(element, "nested arrays are not supported");
+                    if (!Matrix(type)) Fail(element, "expected a scalar, vector or matrix array element");
+                    arrays.emplace(FixedArray(element.text, count), FixedArray(type, count));
+                }
+                for (auto& [name, type] : module.aliases)
+                    if (auto it = arrays.find(type); it != arrays.end()) type = it->second;
+                module.aliases.merge(arrays);
+            }
+
           public:
             explicit Parser(std::vector<Token>& input) : tokens(input) {}
             Module Run()
@@ -426,6 +447,7 @@ namespace LoopShader
                 module.start = Current();
                 while (Current().kind != Token::End)
                     TopLevel();
+                if (!pendingArrays.empty()) ResolveArrayAliases();
                 return std::move(module);
             }
         };

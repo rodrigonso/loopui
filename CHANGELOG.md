@@ -25,7 +25,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math
   and geometry functions, fragment derivatives, `for` loops, `break`, `continue`,
   `switch`, `discard`, component writes, generic vectors, float matrices and
-  fixed-size arrays. Generated C++ settings accept matrices and arrays.
+  fixed-size arrays. Generated C++ settings accept matrices and arrays, including arrays of matrix aliases.
+  LoopShader flags reserved C++ names and checks constant indices and `switch` labels.
 - Set a shader pass's resolution with `.AtScale()` and choose nearest or linear
   filtering with clamp, repeat or mirror addressing in WGSL. Oversized passes and
   captures automatically scale down to fit GPU limits and 128 MiB per texture.

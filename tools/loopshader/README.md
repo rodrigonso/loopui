@@ -28,6 +28,8 @@ and entry points; only the first can define `shade`. The compiler generates the 
 bindings and C++ `header`. Scalars, vectors and matrix columns each occupy one
 16-byte uniform slot, repeated per array element (253 slots total for settings).
 The wrapper reconstructs aggregates in WGSL. Texture handles are separate.
+Shader names, settings fields and texture arguments become C++ identifiers;
+LoopShader rejects C++ keywords and reserved names before writing the header.
 
 ## Language subset
 
@@ -40,7 +42,8 @@ The wrapper reconstructs aggregates in WGSL. Texture handles are separate.
   and square-matrix `determinant`.
 - Fixed-size arrays of scalars, vectors or matrices with positive decimal literal
   lengths, e.g. `array<f32, 3>(0.25, 0.5, 0.25)`. Arrays and matrices support aliases,
-  zero construction, indexing and passing or returning by value.
+  zero construction, indexing and passing or returning by value. An array can
+  use a matrix alias declared in another module, e.g. `array<Transform, 2>`.
 - Module constants, functions, typed parameters, local `let` and `var`, arithmetic
   compound assignment and integer increment/decrement. Mutable locals support writes
   to fields and single vector components (`color.r = 1;`, `color[i] += gain;`).

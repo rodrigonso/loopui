@@ -109,7 +109,13 @@ namespace LoopShader
     void EvaluateInteger(Expr& e)
     {
         if (e.type != "i32" && e.type != "u32" && e.type != AbstractInt) return;
-        if (e.args.empty() || !e.args[0].integer) return;
+        if (e.args.empty())
+        {
+            if (e.symbol == Expr::Symbol::Constructor) e.integer = 0;
+            return;
+        }
+        for (const auto& arg : e.args)
+            if (!arg.integer) return;
         const auto& op = e.token.text;
         const Int a = *e.args[0].integer;
         if (e.kind == Expr::Unary)
@@ -118,7 +124,7 @@ namespace LoopShader
             if (op == "-") e.integer = -a;
             else if (op == "~") e.integer = e.type == "u32" ? static_cast<std::uint32_t>(~a) : ~a;
         }
-        else if (e.kind == Expr::Binary && e.args[1].integer)
+        else if (e.kind == Expr::Binary)
             e.integer = BinaryInteger(e.token, a, *e.args[1].integer);
         else if (e.symbol == Expr::Symbol::Constructor)
             e.integer = e.type == "u32" ? static_cast<Int>(static_cast<std::uint32_t>(a)) : static_cast<std::int32_t>(a);
@@ -126,8 +132,14 @@ namespace LoopShader
         {
             if (op == "abs") e.integer = a < 0 && a != INT32_MIN ? -a : a;
             else if (op == "sign") e.integer = (a > 0) - (a < 0);
-            else if (op == "min" && e.args[1].integer) e.integer = std::min(a, *e.args[1].integer);
-            else if (op == "max" && e.args[1].integer) e.integer = std::max(a, *e.args[1].integer);
+            else if (op == "min") e.integer = std::min(a, *e.args[1].integer);
+            else if (op == "max") e.integer = std::max(a, *e.args[1].integer);
+            else if (op == "clamp")
+            {
+                const auto low = *e.args[1].integer, high = *e.args[2].integer;
+                if (low > high) Fail(e.token, "clamp lower bound exceeds upper bound");
+                e.integer = std::clamp(a, low, high);
+            }
         }
         if (e.integer) CheckRange(e.token, e.type, *e.integer);
     }

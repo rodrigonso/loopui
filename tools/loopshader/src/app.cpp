@@ -1,9 +1,28 @@
 #include "writer.h"
+#include <algorithm>
 
 namespace LoopShader
 {
     namespace
     {
+        void CheckBindingName(const Token& at, const std::string& name)
+        {
+            static constexpr std::string_view keywords[] = {
+                "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor", "bool", "break", "case", "catch",
+                "char", "char8_t", "char16_t", "char32_t", "class", "compl", "concept", "const", "consteval", "constexpr",
+                "constinit", "const_cast", "continue", "co_await", "co_return", "co_yield", "decltype", "default", "delete",
+                "do", "double", "dynamic_cast", "else", "enum", "explicit", "export", "extern", "false", "float", "for",
+                "friend", "goto", "if", "inline", "int", "long", "mutable", "namespace", "new", "noexcept", "not", "not_eq",
+                "nullptr", "operator", "or", "or_eq", "private", "protected", "public", "register", "reinterpret_cast",
+                "requires", "return", "short", "signed", "sizeof", "static", "static_assert", "static_cast", "struct", "switch",
+                "template", "this", "thread_local", "throw", "true", "try", "typedef", "typeid", "typename", "union",
+                "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq"
+            };
+            if (std::ranges::find(keywords, name) != std::end(keywords) || name.find("__") != name.npos ||
+                (name.size() > 1 && name[0] == '_' && name[1] >= 'A' && name[1] <= 'Z'))
+                Fail(at, "'" + name + "' is reserved in C++ shader bindings");
+        }
+
         struct AppUniforms
         {
             static constexpr unsigned slotBytes = 16;
@@ -60,6 +79,7 @@ namespace LoopShader
             if (name.empty() || letters.find(name.front()) == letters.npos ||
                 name.find_first_not_of(std::string(letters) + "0123456789_") != name.npos)
                 Fail(module.start, "expected a shader identifier");
+            CheckBindingName(module.start, name);
             if (!module.resources.empty()) Fail(module.resources.begin()->second.field.name, "declare textures as shade arguments");
             for (const auto& [id, helper] : module.functions)
                 if (!helper.attrs.values.empty()) Fail(helper.result.name, "app shaders cannot declare stage entry points");
@@ -73,6 +93,7 @@ namespace LoopShader
             std::set<std::string> names;
             auto addField = [&](const Field& field)
             {
+                CheckBindingName(field.name, field.name.text);
                 if (!names.insert(field.name.text).second) Fail(field.name, "duplicate shader parameter name");
             };
             unsigned count = 0;

@@ -58,6 +58,9 @@ namespace
         Reject(kernel + "let a = vec4u(0)[-1]; }", "index -1 out of bounds");
         Reject(kernel + "let a = vec2f(1.0)[min(2, 3)]; }", "index 2 out of bounds");
         Reject(kernel + "let a = vec4u(0)[max(1u, 1u << 2)]; }", "index 4 out of bounds");
+        Reject(kernel + "let a = vec2f()[clamp(5, 0, 2)]; }", "index 2 out of bounds");
+        Reject(kernel + "let a = clamp(1, 2, 0); }", "lower bound exceeds upper bound");
+        Reject(kernel + "let a = mat2x2f()[1u / u32()]; }", "integer division by zero");
         Reject("alias Planes = array<f32, 4>; const last = 3u; " + kernel + "var p: Planes; let a = p[last + 1]; }",
                "index 4 out of bounds");
         const std::string helper = R"(
@@ -108,12 +111,14 @@ namespace
                 "struct Settings { amount: f32 } fn glow(c: ShaderContext, p: Settings) -> vec4f { return c.cornerRadii * p.amount * c.time; }");
             Check(InOrder(shared.header, {"f32 amount", "true }, uniforms, 16"}), "settings and clock from module: " + shared.error);
             const auto transforms = compile(R"(
-                struct Settings { transforms: array<mat3x2f, 2>, offsets: array<vec2<f32>, 2> }
+                alias Transforms = array<Transform, 2>;
+                struct Settings { transforms: Transforms, offsets: array<vec2<f32>, 2> }
+                fn apply(m: array<Transform, 2>, uv: vec2f) -> vec2f { return m[1] * vec3f(uv, 1); }
                 fn shade(c: ShaderContext, p: Settings) -> vec4f {
-                    let uv = p.transforms[1] * vec3f(c.uv, 1) + p.offsets[0];
+                    let uv = apply(p.transforms, c.uv) + p.offsets[0];
                     return vec4f(uv, 0, 1);
                 }
-            )", metal);
+            )", metal, "alias Transform = mat3x2f;");
             Check(InOrder(transforms.header, {"f32 transforms[2][3][2]", "f32 offsets[2][2]", "uniforms + 80, &p.transforms[1][2]",
                                               "uniforms + 96, &p.offsets[0]", "uniforms, 128,"}),
                   "matrix columns and array elements must occupy separate uniform slots: " + transforms.error);
@@ -121,8 +126,15 @@ namespace
         Check(compile("fn shade(c: ShaderContext) -> vec4f { return vec4f(); }", false,
                       "@fragment fn other() -> @location(0) vec4f { return vec4f(); }").error.starts_with("helpers.wgsl:"),
               "stage entry points in helper modules must be rejected at their source");
-        Check(compile("", false, "fn shade(c: ShaderContext) -> vec4f { return vec4f(); }").error.starts_with("helpers.wgsl:"),
-              "shade must be in the main source");
+        const std::string shade = "fn shade(c: ShaderContext) -> vec4f { return vec4f(); }";
+        Check(compile("", false, shade).error.starts_with("helpers.wgsl:"), "shade must be in the main source");
+        const auto reserved = LoopShader::CompileAppShader({{"app.wgsl", shade}}, "class", false);
+        Check(reserved.error.find("C++") != std::string::npos, "shader names must be valid C++ function names");
+        Check(compile("fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }", false,
+                      "struct Params { template: f32 }").error.starts_with("helpers.wgsl:1:17:"),
+              "invalid C++ field names must point to the settings declaration");
+        Check(compile("fn shade(c: ShaderContext, new: texture_2d<f32>) -> vec4f { return vec4f(); }").error.find("C++") != std::string::npos,
+              "texture inputs must be valid C++ member names");
         Check(compile("struct Params { weights: array<mat4x4f, 64> } fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }")
                   .error.find("inline buffer limit") != std::string::npos, "app uniform limit includes all matrix columns");
         Check(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }").error.starts_with("app.wgsl:"),
@@ -160,6 +172,8 @@ namespace
         Reject(kernel + "let d = determinant(mat2x3f()); }", "square matrix");
         Reject(kernel + "let m = mat2x2f(vec3f(1), vec3f(0)); }", "expected vec2f");
         Reject(kernel + "var v: array<f32, 0>; }", "length must be positive");
+        Reject(kernel + "var v: array<Unknown, 2>; }", "array element");
+        Reject("alias Pair = array<f32, 2>; " + kernel + "var v: array<Pair, 2>; }", "nested arrays");
         Reject(kernel + "let v = array<vec2f, 2>(vec2f(), vec3f()); }", "expected vec2f");
         Reject(kernel + "var a: array<i32, 3>; a[3] = 1; }", "out of bounds");
     }
@@ -172,7 +186,7 @@ namespace
                 var v = 0.0;
                 for (var i = 0; i < 4; i++) {
                     switch (i) {
-                        case 0, 1: { continue; }
+                        case i32(), clamp(2, 0, 1): { continue; }
                         case 2 { v += x; break; }
                         default { v += 2; }
                     }
@@ -195,6 +209,7 @@ namespace
         }
         Reject(kernel + "switch 0 { case 0: {} } }", "requires a default");
         Reject(kernel + "switch 0 { case 1, 1: {} default: {} } }", "duplicate switch case");
+        Reject(kernel + "switch 0u { case 2u, clamp(3u, 1u, 2u): {} default: {} } }", "duplicate switch case");
         Reject(kernel + "switch 0 { default {} default {} } }", "duplicate switch default");
         Reject(kernel + "var x = 0; switch x { case x {} default {} } }", "constant integer");
         Reject(kernel + "switch 0 { default { continue; } } }", "continue outside");

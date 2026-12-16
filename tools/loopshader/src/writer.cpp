@@ -331,7 +331,10 @@ namespace LoopShader
         for (const auto& clause : s.cases)
         {
             for (const auto& selector : clause.selectors)
-                out << pad << (selector.Empty() ? "default" : "case " + Expression(selector, pad)) << ":\n";
+            {
+                if (selector.Empty()) out << pad << "default:\n";
+                else out << pad << "case " << *selector.integer << (selector.type == "u32" ? "u" : "") << ":\n";
+            }
             out << pad << "{\n";
             Statements(clause.body, pad + "    ", flag);
             if (clause.exits & Next) out << pad << "    break;\n";
