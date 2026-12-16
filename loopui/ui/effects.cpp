@@ -17,14 +17,18 @@ namespace UI::Effects
         bool ValidAmount(f32 value, f32 limit = FLT_MAX) { return value >= 0 && value <= limit; }
         bool ValidOpacity(Opt<f32> value) { return !value || ValidAmount(*value, 1); }
 
-        Color SurfaceTint(Opt<Color> color)
+        struct SurfaceTint
         {
-            return color ? *color : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
-        }
+            f32 R, G, B, A;
 
-        Renderer::Shader SolidTint(Color tint)
+            Renderer::Shader Solid() const { return Shaders::LoopUISolid({ .color = { R, G, B } }); }
+        };
+
+        template <typename Style>
+        SurfaceTint ResolveTint(const Style& style)
         {
-            return Shaders::LoopUISolid({ .color = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f } });
+            const Color color = style.TintColor ? *style.TintColor : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+            return { color.R / 255.0f, color.G / 255.0f, color.B / 255.0f, style.ResolvedTintOpacity() };
         }
 
         struct BlurPlan
@@ -51,13 +55,25 @@ namespace UI::Effects
             for (u32 i = 0;; ++i)
             {
                 const u32 n = passCounts[i];
-                const f32 maxSpacing = n < 4 ? 0.5f : (n < 8 ? 2.0f / 3.0f : 1.0f);
+                // Kawase passes at offsets i*s give a total variance of a*s^2 + b*s + n/2.
                 const f32 b = (f32)n * (n - 1) / 2;
                 const f32 a = b * (2 * n - 1) / 3;
                 const f32 c = 0.5f * n - variance;
-                if (i + 1 == std::size(passCounts) || (a * maxSpacing + b) * maxSpacing + c >= 0)
+                const f32 maxSpacing = n < 4 ? 0.5f : n < 8 ? 2.0f / 3.0f : 1.0f;
+                const bool fits = (a * maxSpacing + b) * maxSpacing + c >= 0;
+                if (fits || i + 1 == std::size(passCounts))
                     return { n, (sqrtf(b * b - 4 * a * c) - b) / (2 * a), scale };
             }
+        }
+
+        Renderer::ShaderInput GlassSource(f32 radius)
+        {
+            if (!(radius > 0)) return Renderer::ShaderSource();
+            constexpr f32 radiusInSigmas = 2.5f;
+            const f32 sigma = radius * Renderer::GetFrameScale() / radiusInSigmas;
+            const f32 scale = sigma >= 8 ? 0.25f : sigma >= 4 ? 0.5f : 1.0f;
+            const auto plan = PlanBlur(sigma, scale);
+            return plan.Apply(plan.Passes);
         }
     }
 
@@ -85,14 +101,13 @@ namespace UI::Effects
 
     Renderer::Shader Frost(const FrostStyle& style)
     {
-        const Color tint = SurfaceTint(style.TintColor);
-        const f32 alpha = style.ResolvedTintOpacity();
-        if (alpha >= 1) return SolidTint(tint);
+        const auto tint = ResolveTint(style);
+        if (tint.A >= 1) return tint.Solid();
 
         const auto plan = PlanBlur(style.BlurSigma * Renderer::GetFrameScale(), 0.25f);
         const u32 finalPass = plan.Passes - 1;
         const auto composed = Shaders::LoopUIFrost({
-            .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, alpha },
+            .tint = { tint.R, tint.G, tint.B, tint.A },
             .opacity = fminf(1, fmaxf(0, style.ResolvedLuminosityOpacity())),
             .saturation = style.SaturationBoost,
             .offset = finalPass * plan.Spacing,
@@ -104,24 +119,14 @@ namespace UI::Effects
 
     Renderer::Shader LiquidGlass(const LiquidGlassStyle& style)
     {
-        const Color tint = SurfaceTint(style.TintColor);
-        const f32 alpha = style.ResolvedTintOpacity();
-        if (alpha >= 1) return SolidTint(tint);
+        const auto tint = ResolveTint(style);
+        if (tint.A >= 1) return tint.Solid();
 
-        auto source = Renderer::ShaderSource();
-        if (style.BlurRadius > 0)
-        {
-            constexpr f32 radiusInSigmas = 2.5f;
-            const f32 sigma = style.BlurRadius * Renderer::GetFrameScale() / radiusInSigmas;
-            const f32 scale = sigma >= 8 ? 0.25f : sigma >= 4 ? 0.5f : 1.0f;
-            const auto plan = PlanBlur(sigma, scale);
-            source = plan.Apply(plan.Passes);
-        }
         return Shaders::LoopUILiquidGlass({
             .refraction = style.Refraction,
             .highlight = style.Highlight,
-            .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, alpha },
-            .source = source,
+            .tint = { tint.R, tint.G, tint.B, tint.A },
+            .source = GlassSource(style.BlurRadius),
         });
     }
 }

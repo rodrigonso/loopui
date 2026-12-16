@@ -1296,28 +1296,21 @@ namespace UI
         return g_Context->Surfaces;
     }
 
+    template <typename Style>
+    static bool SetSurfacePreset(Style Internal::SurfacePresets::*preset, const Style& style)
+    {
+        if (!Effects::Internal::ValidatePreset(style)) return false;
+        auto& current = CurrentSurfacePresets().*preset;
+        if (current == style) return true;
+        current = style;
+        RequestNextFrame(FrameReason::Window);
+        return true;
+    }
+
     FrostStyle Effects::GetFrostPreset() { return CurrentSurfacePresets().Frost; }
     LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentSurfacePresets().LiquidGlass; }
-
-    bool Effects::SetFrostPreset(const FrostStyle& style)
-    {
-        if (!Internal::ValidatePreset(style)) return false;
-        auto& current = CurrentSurfacePresets().Frost;
-        if (current == style) return true;
-        current = style;
-        RequestNextFrame(FrameReason::Window);
-        return true;
-    }
-
-    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style)
-    {
-        if (!Internal::ValidatePreset(style)) return false;
-        auto& current = CurrentSurfacePresets().LiquidGlass;
-        if (current == style) return true;
-        current = style;
-        RequestNextFrame(FrameReason::Window);
-        return true;
-    }
+    bool Effects::SetFrostPreset(const FrostStyle& style) { return SetSurfacePreset(&UI::Internal::SurfacePresets::Frost, style); }
+    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style) { return SetSurfacePreset(&UI::Internal::SurfacePresets::LiquidGlass, style); }
 
     void ElementOptionsData::ApplySurfaceBackground()
     {
