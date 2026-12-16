@@ -186,7 +186,6 @@ namespace UI::Theme
                 .Key = { Color(0, 0, 0, 46), 5.0f, 0.0f, 2.0f, 0.0f },
                 .Ambient = { Color(0, 0, 0, 72), 26.0f, 0.0f, 10.0f, -4.0f },
             };
-            t.FrostMaterial = { .TintColor = Color(0x18181e), .TintOpacity = 0.28f, .LuminosityOpacity = 0.80f, .BlurSigma = 30.0f };
             return t;
         }
 
@@ -238,7 +237,6 @@ namespace UI::Theme
                 .Key = { Color(0, 0, 0, 8), 3.0f, 0.0f, 1.5f, 0.0f },
                 .Ambient = { Color(0, 0, 0, 14), 24.0f, 0.0f, 8.0f, -4.0f },
             };
-            t.FrostMaterial = { .TintColor = Color(0xfafafc), .TintOpacity = 0.06f, .LuminosityOpacity = 0.85f, .BlurSigma = 30.0f };
             return t;
         }
 
@@ -532,10 +530,6 @@ namespace UI::Theme
     u16 SurfaceRadius() { return ScaledRadius(g_theme->Active.Radii.Surface); }
 
     const ElevationShadow& Shadow(Elevation elevation) { return g_theme->Active.Shadows[(u8)elevation]; }
-
-    const Renderer::MaterialStyle& FrostMaterial() { return g_theme->Active.FrostMaterial; }
-
-    f32 MaxOverlayOpacity() { return g_theme->Active.FrostMaterial.MaxOverlayOpacity; }
 
     const Definition& GetBuiltInDark() { return c_darkTheme; }
     const Definition& GetBuiltInLight() { return c_lightTheme; }

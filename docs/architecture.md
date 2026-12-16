@@ -237,6 +237,18 @@ allocate textures and upload pixels separately, except that immutable D3D11 text
 their initial data at allocation. Draw commands retain their texture even if the image slot
 is reused before submission.
 
+## App shaders
+
+`renderer/shader.cpp` records [shader graphs](ui.md#app-shaders) in draw order.
+Each draw shares passes by node, scale and format. Full, linearly sampled images can
+bind directly; other images and backdrops need a snapshot. The renderer reuses
+intermediate textures after their last consumer and caches pipelines by compiled shader content.
+
+`ui/ui.cpp` owns per-context [surface presets](styling.md#custom-surface-presets) and
+resolves `.SurfaceBackground()` at build time. `ui/effects.cpp` validates styles and
+builds Frost and Liquid Glass with the same bindings as app shaders. It doesn't access
+the UI context directly, and the renderer doesn't need to know the preference.
+
 ## Text rendering
 
 LoopUI uses ClearType for text and font icons in windows, switching to grayscale antialiasing

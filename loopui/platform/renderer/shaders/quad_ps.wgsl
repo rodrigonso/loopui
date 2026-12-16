@@ -1,24 +1,5 @@
-struct QuadFragment {
-    @builtin(position) position: vec4f,
-    @location(0) uv: vec2f,
-    @location(1) local: vec2f,
-    @location(2) @interpolate(flat) color: vec4f,
-    @location(3) @interpolate(flat) color2: vec4f,
-    @location(4) @interpolate(flat) radii: vec4f,
-    @location(5) @interpolate(flat) extent: vec2f,
-    @location(6) @interpolate(flat) border: f32,
-    @location(7) @interpolate(flat) flags: u32,
-    @location(8) @interpolate(flat) extra: vec4f,
-    @location(9) @interpolate(flat) mask: u32,
-}
-
 @group(2) @binding(0) var image: texture_2d<f32>;
-@group(2) @binding(1) var backdrop: texture_2d<f32>;
-@group(2) @binding(2) var noise: texture_2d<f32>;
-@group(2) @binding(3) var glyphs: texture_2d<f32>;
-@group(3) @binding(0) var point_clamp: sampler;
-@group(3) @binding(1) var linear_clamp: sampler;
-@group(3) @binding(2) var point_repeat: sampler;
+@group(2) @binding(1) var glyphs: texture_2d<f32>;
 
 const ShadowEdgeCutoff: f32 = 0.1353352832;
 
@@ -64,6 +45,25 @@ fn shade_color_glyph(p: QuadFragment) -> vec4f {
     return textureSample(glyphs, point_clamp, p.uv) * p.color.a;
 }
 
+fn capture_backdrop(f: QuadFragment) -> vec4f {
+    let bounds = f.radii;
+    let stride = f.extra.zw;
+    let center = f.extra.xy + f.position.xy * stride;
+    var pixel: vec4f;
+    if (f.flags & DrawFlagDownsample) != 0u {
+        let a = clamp(center - 0.25 * stride, bounds.xy, bounds.zw);
+        let b = clamp(center + 0.25 * stride, bounds.xy, bounds.zw);
+        pixel = textureSampleLevel(image, linear_clamp, a, 0.0);
+        pixel += textureSampleLevel(image, linear_clamp, vec2f(a.x, b.y), 0.0);
+        pixel += textureSampleLevel(image, linear_clamp, vec2f(b.x, a.y), 0.0);
+        pixel += textureSampleLevel(image, linear_clamp, b, 0.0);
+        pixel *= 0.25;
+    } else {
+        pixel = textureSampleLevel(image, linear_clamp, clamp(center, bounds.xy, bounds.zw), 0.0);
+    }
+    return pixel;
+}
+
 fn shade(f: QuadFragment) -> vec4f {
     let local = f.local;
     let extent = f.extent;
@@ -105,6 +105,8 @@ fn shade(f: QuadFragment) -> vec4f {
             pixel = textureSample(image, point_clamp, f.uv);
         }
         result = pixel * color;
+    } else if kind == ShadingTypeBackdrop {
+        result = capture_backdrop(f);
     } else if kind == ShadingTypeEllipse {
         result = color * (1.0 - smoothstep(-1.0, 1.0, ellipse_distance(local - extent, extent)));
     } else if kind == ShadingTypeStrokedEllipse {
@@ -112,15 +114,6 @@ fn shade(f: QuadFragment) -> vec4f {
         let outer = 1.0 - smoothstep(-1.0, 1.0, d);
         let inner = 1.0 - smoothstep(-1.0, 1.0, d + border);
         result = color * (outer - inner);
-    } else if kind == ShadingTypeCompositeBackdrop {
-        let content = ceil(extra.xy + 2.0 * extent) * extra.zw;
-        let texel = clamp((local + extra.xy) * extra.zw, vec2f(0.5), max(content - 0.5, vec2f(0.5)));
-        let backdrop_uv = texel / vec2f(textureDimensions(backdrop));
-        let base = textureSampleLevel(backdrop, linear_clamp, backdrop_uv, 0.0).rgb;
-        let grain = textureSampleLevel(noise, point_repeat, f.position.xy / 256.0, 0.0).r;
-        let rgb = mix(base, vec3f(grain), border);
-        let mask = coverage(box_distance(local - extent, extent, radii));
-        result = vec4f(rgb * mask, mask) * color.a;
     } else if kind == ShadingTypeShadow {
         let sigma = max(border, 0.5);
         var original = extent - sigma * ShadowSigmaWindow;

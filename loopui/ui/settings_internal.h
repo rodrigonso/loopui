@@ -10,7 +10,7 @@ namespace UI::Settings::Internal
         MotionPreference Motion = MotionPreference::System;
         ComponentSize DefaultComponentSize = ComponentSize::Medium;
         bool ShadowsEnabled = true;
-        bool FrostedLayers = false;
+        SurfaceAppearance Surface = SurfaceAppearance::Solid;
     };
 
     void Bind(State* settings);

@@ -59,6 +59,8 @@ namespace Harness::Cli::GalleryApp
             { PageId::TreeView,        S("TreeView"),          S("Collections")  },
             { PageId::TableView,       S("TableView"),         S("Collections")  },
             { PageId::Desktop,         S("Desktop"),           S("Platform")    },
+
+            { PageId::CustomShaders,   S("Custom shaders"),    S("Graphics")    },
         };
 
         const DomainModule* ModuleFor(PageId page)
@@ -116,6 +118,7 @@ namespace Harness::Cli::GalleryApp
                 case PageId::TableView:
                     return &OverlaysModule;
                 case PageId::Desktop: return &DesktopModule;
+                case PageId::CustomShaders: return &ShadersModule;
                 case PageId::Count:
                     break;
             }
@@ -132,6 +135,7 @@ namespace Harness::Cli::GalleryApp
             &FeedbackModule,
             &OverlaysModule,
             &DesktopModule,
+            &ShadersModule,
         };
 
         struct ShellState
@@ -255,59 +259,7 @@ namespace Harness::Cli::GalleryApp
         {
             UI::Popover::Begin(S("studio_popover"), g->StudioPopover, g->StudioAnchor,
                     UI::Popover::Options{}.Side(UI::Overlay::Anchor::Top).Width(UI::SizePixels(UI::Sp(280))));
-            if (UI::Popover::AcceptsContent(g->StudioPopover))
-            {
-                UI::Text(S("sp_title"), Label(S("Quick Appearance")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
-
-                const SChar* themes[] = { S("System"), S("Dark"), S("Light") };
-                const i32 curTheme = (i32)UI::Settings::GetSelectedThemeOptionIndex();
-                const i32 pt = Segmented(S("sp_theme"), themes, curTheme);
-                if (pt >= 0) UI::Settings::SetTheme(UI::Settings::GetThemeOptionId(pt));
-
-                const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
-                const i32 ps = Segmented(S("sp_size"), sizes, (i32)UI::Settings::GetDefaultComponentSize());
-                if (ps >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)ps);
-
-                SectionLabel(S("sp_acc_lbl"), S("ACCENT"));
-                UI::BeginContainer(S("sp_accents"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XS)));
-                {
-                    const bool hasCustom = UI::Settings::GetCustomAccent().Set != 0;
-                    const UI::Theme::Accent current = UI::Settings::GetAccent();
-                    for (u32 i = 0; i < (u32)UI::Theme::Accent::Count; i++)
-                    {
-                        const auto accent = (UI::Theme::Accent)i;
-                        const UI::Theme::AccentSwatch sw = UI::Theme::GetAccentSwatch(accent);
-                        const bool sel = !hasCustom && current == accent;
-                        UI::Button::Begin(UI::KeyedID(S("sp_sw"), i),
-                            UI::Button::Options{}
-                                .Small()
-                                .Variant(sel ? UI::Button::Variant::Secondary : UI::Button::Variant::Ghost)
-                                .Toggled(sel)
-                                .Padding(UI::Padding(UI::Sp(4))));
-                        {
-                            const UI::Size dot = UI::SizePixels(UI::Sp(14));
-                            UI::BeginContainer(S("d"), UI::ElementOptions{}
-                                                           .Width(dot)
-                                                           .Height(dot)
-                                                           .BackgroundColor(sw.Fill)
-                                                           .BorderRadius(UI::BorderRadius(UI::Sp(7)))
-                                                           .Border(UI::Border(1))
-                                                           .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
-                            UI::EndContainer();
-                        }
-                        if (UI::Button::End().Activated()) UI::Settings::SetAccent(accent);
-                    }
-                }
-                UI::EndContainer();
-
-                UI::Divider(S("sp_div"));
-                if (UI::Toggle::Build(S("sp_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
-                    UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
-                if (UI::Toggle::Build(S("sp_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
-                    UI::Settings::SetRoundedCornersEnabled(!UI::Settings::IsRoundedCornersEnabled());
-                if (UI::Toggle::Build(S("sp_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
-                    UI::Settings::SetShadowsEnabled(!UI::Settings::IsShadowsEnabled());
-            }
+            if (UI::Popover::AcceptsContent(g->StudioPopover)) BuildQuickAppearance();
             UI::Popover::End(g->StudioPopover);
         }
 

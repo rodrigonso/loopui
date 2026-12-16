@@ -25,9 +25,9 @@ assert --path page/buttons/row/btn_primary .style.borderColor == "#00000007"
 assert --path page/buttons/row/btn_danger .style.borderColor == "#00000007"
 assert --path page/buttons/row/btn_outline .style.borderColor == "#0000000e"
 assert segmented.style.borderColor == "#00000007"
-click frost --wait
+click --in surface --text "Liquid Glass" --wait
 click open_dialog --wait
-assert dialog.style.material == frost
+assert dialog.style.backdropShader == true
 screenshot
 key escape --wait
 click --in size --text Large --wait

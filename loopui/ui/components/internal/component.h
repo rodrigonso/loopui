@@ -399,14 +399,10 @@ namespace UI
         {
             ElementOptions surface = ElementOptions{}.Border(ControlBorder()).BorderColor(EdgeColor(Edge::Quiet));
             if (role == SurfaceRole::Panel)
-            {
                 return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface)).BorderRadius(BorderRadius(Theme::PanelRadius()));
-            }
+
             const u16 radius = role == SurfaceRole::Dialog ? Theme::SurfaceRadius() : Theme::PanelRadius();
-            return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
-                .BorderRadius(BorderRadius(radius))
-                .Frost()
-                .BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
+            return surface.SurfaceBackground().BorderRadius(BorderRadius(radius)).BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
         }
 
         inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius, Color fill)

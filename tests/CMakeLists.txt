@@ -61,6 +61,8 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/timing_tests.cpp
     ui/touch_tests.cpp
     ui/tree_view_tests.cpp)
+target_link_libraries(LoopUIUiTests PRIVATE LoopUIGalleryShaders)
+loopui_add_shader(LoopUIUiTests ShaderProbe ui/shader_probe.wgsl MODULES ui/shader_probe_helpers.wgsl)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 if(TARGET LoopUIGallery)
     loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp ui/support.cpp)

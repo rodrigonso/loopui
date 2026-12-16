@@ -5,7 +5,6 @@ namespace Renderer
 {
     namespace
     {
-        constexpr u32 c_initialMaterialPassCapacity = 16;
         constexpr u32 c_initialRetainedTextureCapacity = 128;
         constexpr u32 c_initialCommandCapacity = 128;
 
@@ -22,7 +21,6 @@ namespace Renderer
             ShrinkDrawArray(&dl.Clips, c_initialClipCapacity);
             ShrinkDrawArray(&dl.PathVertices, c_initialPathVertexCapacity);
             ShrinkDrawArray(&dl.PathIndices, c_initialPathIndexCapacity);
-            ShrinkDrawArray(&dl.MaterialPasses, c_initialMaterialPassCapacity);
             ShrinkDrawArray(&dl.Commands, c_initialCommandCapacity);
             ShrinkDrawArray(&dl.RetainedTextures, c_initialRetainedTextureCapacity);
         }
@@ -34,7 +32,6 @@ namespace Renderer
             dl.Clips = SArray_MakeOwned<ClipData>(c_initialClipCapacity, "draw list");
             dl.PathVertices = SArray_MakeOwned<PathInternal::MeshVertex>(c_initialPathVertexCapacity, "draw list");
             dl.PathIndices = SArray_MakeOwned<u32>(c_initialPathIndexCapacity, "draw list");
-            dl.MaterialPasses = SArray_MakeOwned<MaterialPassData>(c_initialMaterialPassCapacity, "draw list");
             dl.Commands = SArray_MakeOwned<DrawCommand>(c_initialCommandCapacity, "draw list");
             dl.RetainedTextures = SArray_MakeOwned<TextureHandle>(c_initialRetainedTextureCapacity, "draw list");
         }
@@ -49,7 +46,6 @@ namespace Renderer
             SArray_Clear(&dl.Clips);
             SArray_Clear(&dl.PathVertices);
             SArray_Clear(&dl.PathIndices);
-            SArray_Clear(&dl.MaterialPasses);
             SArray_Clear(&dl.Commands);
 
             const Rect32 viewport = { 0, 0, (i32)viewportSize.Width, (i32)viewportSize.Height };
@@ -128,7 +124,7 @@ namespace Renderer
         SArray_Clear(&dl.RetainedTextures);
     }
 
-    void DrawListPushClip(Rect32f rect, const f32 radii[4])
+    void DrawListPushClip(Rect32f rect, Corners radii)
     {
         DrawList& dl = g_frameState->DrawList;
         if (dl.ClipDepth >= c_maxClipDepth)
@@ -144,22 +140,17 @@ namespace Renderer
         if (inner.Left >= inner.Right) inner.Right = inner.Left;
         if (inner.Top >= inner.Bottom) inner.Bottom = inner.Top;
 
-        const f32 halfW = (rect.Right - rect.Left) * 0.5f;
-        const f32 halfH = (rect.Bottom - rect.Top) * 0.5f;
-        const f32 maxRadius = fmaxf(0.0f, fminf(halfW, halfH));
+        const f32 width = rect.Right - rect.Left;
+        const f32 height = rect.Bottom - rect.Top;
         f32 clamped[4] = {};
-        bool rounded = false;
-        for (u32 i = 0; radii && i < 4; i++)
-        {
-            clamped[i] = fminf(fmaxf(radii[i], 0.0f), maxRadius);
-            rounded |= clamped[i] > 0.0f;
-        }
 
         const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
         ClipEntry entry = current;
         entry.ScissorRect = inner;
-        if (rounded)
+        if (PhysicalCornerRadii(clamped, radii, width, height))
         {
+            const f32 halfW = width * 0.5f;
+            const f32 halfH = height * 0.5f;
             entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom, parentMask);
             entry.UnmaskedClipIndex = UINT32_MAX;
             ClipData& clip = dl.Clips.Data[entry.ClipIndex];
@@ -252,20 +243,7 @@ namespace Renderer
             last->Count += indexCount;
             return;
         }
-        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Paths, .Start = start, .Count = indexCount });
-    }
-
-    DrawInstance* DrawListPushMaterial(const MaterialPassData& pass)
-    {
-        DrawList& dl = g_frameState->DrawList;
-        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Material, .Start = dl.MaterialPasses.Count, .Count = 1 });
-        MaterialPassData* stored = SArray_Push(&dl.MaterialPasses, pass);
-        stored->InstanceIndex = dl.Instances.Count;
-
-        DrawInstance* inst = SArray_PushEmpty(&dl.Instances);
-        inst->Flags = LoopUIShadingTypeCompositeBackdrop;
-        inst->ClipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
-        return inst;
+        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Paths, .Start = start, .Count = indexCount, .Texture = nullptr });
     }
 
     u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending)
@@ -298,9 +276,10 @@ namespace Renderer
             DrawListInit();
         }
 
-        void DiscardRecordedFrame()
+        void EndRecording()
         {
             if (!g_frameState) return;
+            g_frameState->Recording = false;
             ReleaseRetainedTextures();
             SArena_Reset(g_frameState->PathScratchArena);
         }
@@ -314,7 +293,6 @@ namespace Renderer
             SArray_ReleaseOwned(&dl.Clips);
             SArray_ReleaseOwned(&dl.PathVertices);
             SArray_ReleaseOwned(&dl.PathIndices);
-            SArray_ReleaseOwned(&dl.MaterialPasses);
             SArray_ReleaseOwned(&dl.Commands);
             SArray_ReleaseOwned(&dl.RetainedTextures);
             SArena_Release(g_frameState->PathScratchArena);
@@ -330,6 +308,7 @@ namespace Renderer
             UpdateShrinkTracker(viewportSize.Width, viewportSize.Height);
 
             DrawListReset(viewportSize);
+            g_frameState->Recording = true;
             g_frameState->TransformDepth = 0;
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->OpacityDepth = 0;

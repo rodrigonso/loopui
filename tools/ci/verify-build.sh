@@ -197,13 +197,13 @@ metal_sources=$#
 if printf '%s\n' "$commands" | grep -F 'cargo build' >/dev/null; then
     fail "Metal shader builds must not depend on Cargo"
 fi
-wgsl_count=$(printf '%s\n' "$commands" | grep -Ec 'loopshader.*\.wgsl.*--target msl.*\.metal')
+wgsl_count=$(printf '%s\n' "$commands" | grep -Ec "loopshader.*\\.wgsl.*--target msl.*generated/macos/$configuration/metal/.*\\.metal")
 [ "$wgsl_count" -eq "$metal_sources" ] ||
     fail "expected $metal_sources WGSL-to-Metal commands, found $wgsl_count"
 metal_count=$(printf '%s\n' "$commands" | grep -Ec "xcrun.*-sdk macosx metal -c.*generated/macos/$configuration/metal/.*\\.metal")
 [ "$metal_sources" -gt 0 ] && [ "$metal_count" -eq "$metal_sources" ] ||
     fail "expected $metal_sources Metal-to-AIR commands, one per shader, found $metal_count"
-metallib_count=$(printf '%s\n' "$commands" | grep -Ec 'xcrun.*-sdk macosx metallib ')
+metallib_count=$(printf '%s\n' "$commands" | grep -Ec 'xcrun.*-sdk macosx metallib .*LoopUI\.metallib')
 [ "$metallib_count" -eq 1 ] || fail "expected one AIR-to-metallib command, found $metallib_count"
 
 if printf '%s\n' "$commands" |

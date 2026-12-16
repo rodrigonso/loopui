@@ -10,6 +10,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
+  with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
+- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
+  the Gallery's **Theme Studio → Surface Playground**.
+- [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
+  `for`, `switch`, `discard`, fragment derivatives and more math functions.
+
 ### Changed
 
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
@@ -19,8 +28,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
-- Frosted surfaces now read directly from the render target on Direct3D 11 and
-  Metal, eliminating a full-resolution backdrop copy and its temporary texture.
+- **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and
+  `GetSurfaceAppearance`. The [preference](docs/styling.md#motion--surface-appearance)
+  starts at `Solid`; the old flag isn't migrated. Replace `.Frost()` or `.Material(...)`
+  with `.SurfaceBackground()` or use `.BackdropShader(...)` for a fixed effect.
+- **Breaking:** Replace `FrostMaterial` with `UI::Effects::SetFrostPreset` and
+  `Renderer::MaterialStyle` with `UI::FrostStyle`. Replace `Renderer::DrawMaterial(rect, style)`
+  with `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)` and clip rounded corners explicitly.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
@@ -41,6 +55,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
+  resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls

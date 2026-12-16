@@ -34,7 +34,7 @@ fn loopui_quad_vertex(v: QuadInput) -> QuadOutput {
     let pad = select(0.0, 1.0, (v.flags & DrawFlagExpandAA) != 0u);
     let local = v.unit * (v.size + 2.0 * pad) - pad;
     let screen = v.origin + local;
-    let uv = v.uv_origin + v.unit * v.uv_size;
+    let uv = select(v.uv_origin + v.unit * v.uv_size, v.unit, (v.flags & DrawFlagUnitUV) != 0u);
     let clip = clips[v.clip];
     return QuadOutput(project(screen), distances(screen, clip.rect), uv, local,
                       unpack_color(v.color), unpack_color(v.color2), v.radii, v.size * 0.5,

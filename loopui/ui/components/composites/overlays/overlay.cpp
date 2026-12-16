@@ -53,8 +53,7 @@ namespace UI::Overlay
             if (color.A == 0) return;
 
             const Element* panel = GetElement(element->DataAs<ScrimResult>().PanelID);
-            const bool coversCore = panel && panel->Style.Opacity >= 1.0f && panel->Style.BackgroundColor.A == 255
-                                    && !(panel->Style.Material == Material::Frost && IsFrostEnabled());
+            const bool coversCore = panel && panel->Style.Opacity >= 1.0f && panel->Style.BackgroundColor.A == 255 && !panel->Style.Backdrop;
             const Rect32 scrim = element->Geometry.BorderRect;
             if (!coversCore)
             {

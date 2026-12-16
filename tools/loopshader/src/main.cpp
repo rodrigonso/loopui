@@ -29,7 +29,8 @@ int main(int argc, char** argv)
 {
     LoopShader::Bindings bindings;
     std::vector<LoopShader::Source> sources;
-    std::string output;
+    size_t appSourceCount = 0;
+    std::string output, app, header;
     std::string_view target = "hlsl";
     for (int i = 1; i < argc; ++i)
     {
@@ -39,6 +40,21 @@ int main(int argc, char** argv)
             if (++i == argc) return Error("missing shader target");
             target = argv[i];
             if (target != "hlsl" && target != "msl") return Error("expected --target hlsl or msl");
+        }
+        else if (arg == "--app")
+        {
+            if (++i == argc || !app.empty()) return Error("expected --app NAME");
+            app = argv[i];
+        }
+        else if (arg == "--framework")
+        {
+            if (sources.empty() || appSourceCount) return Error("expected --framework after app shader sources");
+            appSourceCount = sources.size();
+        }
+        else if (arg == "--header")
+        {
+            if (++i == argc || !header.empty()) return Error("expected --header PATH");
+            header = argv[i];
         }
         else if (arg == "--bind")
         {
@@ -61,12 +77,31 @@ int main(int argc, char** argv)
         }
     }
     if (sources.empty() || output.empty())
-        return Error("usage: loopshader INPUT.wgsl ... --target hlsl|msl -o OUTPUT [--bind GROUP:BINDING=SLOT]");
-    const auto result = target == "msl" ? LoopShader::CompileMsl(sources, bindings) : LoopShader::CompileHlsl(sources, bindings);
+        return Error("usage: loopshader INPUT.wgsl ... --target hlsl|msl -o OUTPUT [--bind GROUP:BINDING=SLOT] [--app NAME [--framework FILE ...] [--header PATH]]");
+    LoopShader::Result result;
+    if (!app.empty())
+    {
+        if (!bindings.empty()) return Error("--app uses fixed bindings");
+        if (appSourceCount == sources.size()) return Error("expected framework sources after --framework");
+        result = LoopShader::CompileAppShader(std::move(sources), app, target == "msl", appSourceCount ? appSourceCount : 1);
+    }
+    else
+    {
+        if (!header.empty()) return Error("--header requires --app");
+        if (appSourceCount) return Error("--framework requires --app");
+        result = target == "msl" ? LoopShader::CompileMsl(sources, bindings) : LoopShader::CompileHlsl(sources, bindings);
+    }
     if (!result.error.empty()) return Error(result.error);
     std::ofstream file(output, std::ios::binary);
     file << result.code;
     file.close();
     if (!file) return Error("cannot write " + output);
+    if (!header.empty())
+    {
+        std::ofstream bindingsFile(header, std::ios::binary);
+        bindingsFile << result.header;
+        bindingsFile.close();
+        if (!bindingsFile) return Error("cannot write " + header);
+    }
     return 0;
 }

@@ -4,7 +4,7 @@
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
-#include "loopui/platform/renderer/internal/material.h"
+#include "loopui/platform/renderer/internal/shader.h"
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 #include "loopui/platform/text/text_internal.h"
@@ -47,7 +47,7 @@ namespace Renderer
         }
     }
 
-    ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride)
+    static ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride = 0)
     {
         D3D11_BUFFER_DESC desc = {};
         desc.ByteWidth = bytes;
@@ -61,7 +61,7 @@ namespace Renderer
         return buffer;
     }
 
-    void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size)
+    static void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size)
     {
         if (size == 0) return;
         ID3D11DeviceContext* ctx = g_rendererState->DeviceResources.Context;
@@ -172,6 +172,12 @@ namespace Renderer
             return window ? Size32{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
         }
 
+        bool ShouldShrinkBuffer(Size32 allocated, Size32 desired)
+        {
+            return allocated.Width >= desired.Width && allocated.Height >= desired.Height &&
+                   (allocated.Width > desired.Width * 3 / 2 || allocated.Height > desired.Height * 3 / 2);
+        }
+
         template <typename T>
         void UploadDrawBuffer(const SArray<T>& data, u32 minimum, D3D11_BIND_FLAG bind, ID3D11Buffer*& buffer, u32& capacity,
             ID3D11ShaderResourceView** view = nullptr)
@@ -226,17 +232,14 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.ClipBufferSRV);
             S_RELEASE_AND_NULL(pl.ClipBuffer);
             S_RELEASE_AND_NULL(pl.ConstantBuffer);
+            S_RELEASE_AND_NULL(pl.ShaderUniforms);
             S_RELEASE_AND_NULL(pl.BlendState);
             S_RELEASE_AND_NULL(pl.AlphaBlendState);
             S_RELEASE_AND_NULL(pl.OpaqueBlendState);
             S_RELEASE_AND_NULL(pl.RasterizerState);
-            S_RELEASE_AND_NULL(pl.PointClampSampler);
-            S_RELEASE_AND_NULL(pl.LinearClampSampler);
-            S_RELEASE_AND_NULL(pl.PointRepeatSampler);
+            for (auto& sampler : pl.Samplers) S_RELEASE_AND_NULL(sampler);
             S_RELEASE_AND_NULL(pl.WhiteTextureSRV);
             S_RELEASE_AND_NULL(pl.WhiteTexture);
-            S_RELEASE_AND_NULL(pl.NoiseTextureSRV);
-            S_RELEASE_AND_NULL(pl.NoiseTexture);
             pl.InstanceBufferCapacity = 0;
             pl.ClipBufferCapacity = 0;
         }
@@ -323,20 +326,20 @@ namespace Renderer
             rastDesc.DepthClipEnable = TRUE;
             S_FAIL_IF_FAILED(device->CreateRasterizerState(&rastDesc, &g_rendererState->Pipeline.RasterizerState));
 
-            D3D11_SAMPLER_DESC sampDesc = {};
-            sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-            sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&sampDesc, &g_rendererState->Pipeline.PointClampSampler));
-
-            D3D11_SAMPLER_DESC linSampDesc = {};
-            linSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-            linSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-            linSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-            linSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            linSampDesc.MaxLOD = D3D11_FLOAT32_MAX;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&linSampDesc, &g_rendererState->Pipeline.LinearClampSampler));
+            auto sampler = [&](LoopUISamplerIndex slot, D3D11_TEXTURE_ADDRESS_MODE mode, bool linear)
+            {
+                D3D11_SAMPLER_DESC desc = {};
+                desc.Filter = linear ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
+                desc.AddressU = desc.AddressV = desc.AddressW = mode;
+                desc.MaxLOD = linear ? D3D11_FLOAT32_MAX : 0;
+                S_FAIL_IF_FAILED(device->CreateSamplerState(&desc, &g_rendererState->Pipeline.Samplers[slot]));
+            };
+            sampler(LoopUISamplerIndexPointClamp, D3D11_TEXTURE_ADDRESS_CLAMP, false);
+            sampler(LoopUISamplerIndexLinearClamp, D3D11_TEXTURE_ADDRESS_CLAMP, true);
+            sampler(LoopUISamplerIndexPointRepeat, D3D11_TEXTURE_ADDRESS_WRAP, false);
+            sampler(LoopUISamplerIndexLinearRepeat, D3D11_TEXTURE_ADDRESS_WRAP, true);
+            sampler(LoopUISamplerIndexPointMirror, D3D11_TEXTURE_ADDRESS_MIRROR, false);
+            sampler(LoopUISamplerIndexLinearMirror, D3D11_TEXTURE_ADDRESS_MIRROR, true);
 
             u32 whitePixel = 0xFFFFFFFF;
             D3D11_TEXTURE2D_DESC whiteDesc = {};
@@ -354,38 +357,6 @@ namespace Renderer
             S_FAIL_IF_FAILED(device->CreateTexture2D(&whiteDesc, &whiteData, &g_rendererState->Pipeline.WhiteTexture));
             S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.WhiteTexture, nullptr,
                 &g_rendererState->Pipeline.WhiteTextureSRV));
-
-            D3D11_SAMPLER_DESC noiseSampDesc = {};
-            noiseSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-            noiseSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-            noiseSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-            noiseSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.PointRepeatSampler));
-        }
-
-        void EnsureNoiseTexture()
-        {
-            if (g_rendererState->Pipeline.NoiseTextureSRV) return;
-
-            ID3D11Device* device = g_rendererState->DeviceResources.Device;
-            u8 noisePixels[c_noiseTextureDimension * c_noiseTextureDimension];
-            FillNoiseTexture(noisePixels, c_noiseTextureDimension);
-
-            D3D11_TEXTURE2D_DESC noiseDesc = {};
-            noiseDesc.Width = c_noiseTextureDimension;
-            noiseDesc.Height = c_noiseTextureDimension;
-            noiseDesc.MipLevels = 1;
-            noiseDesc.ArraySize = 1;
-            noiseDesc.Format = DXGI_FORMAT_R8_UNORM;
-            noiseDesc.SampleDesc.Count = 1;
-            noiseDesc.Usage = D3D11_USAGE_IMMUTABLE;
-            noiseDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            D3D11_SUBRESOURCE_DATA noiseData = {};
-            noiseData.pSysMem = noisePixels;
-            noiseData.SysMemPitch = c_noiseTextureDimension;
-            S_FAIL_IF_FAILED(device->CreateTexture2D(&noiseDesc, &noiseData, &g_rendererState->Pipeline.NoiseTexture));
-            S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.NoiseTexture, nullptr,
-                &g_rendererState->Pipeline.NoiseTextureSRV));
         }
 
         void ReleaseColorBuffer(ColorBuffer* buffer)
@@ -633,7 +604,6 @@ namespace Renderer
         void ReleaseDeviceResources(DeviceResources* deviceResources)
         {
             ReleasePipeline();
-            MaterialReleaseResources();
             ReleasePathPipeline();
 
             for (auto& frame : g_rendererState->GpuTiming)
@@ -700,6 +670,7 @@ namespace Renderer
         {
             OnGlyphAtlasDeviceLoss();
             ClearImageTextures();
+            ClearShaderResources();
 
             for (Target& target : g_rendererState->Targets)
             {
@@ -765,6 +736,7 @@ namespace Renderer
         Text::ClearCache();
         ShutdownGlyphAtlas();
         ReleaseImageResources();
+        ClearShaderResources();
         for (Target& target : g_rendererState->Targets)
         {
             if (target.InUse) ReleaseTargetResources(&target);
@@ -840,9 +812,7 @@ namespace Renderer
             target->AllocatedSize.Width = window ? max(target->AllocatedSize.Width, desired.Width) : desired.Width;
             target->AllocatedSize.Height = window ? max(target->AllocatedSize.Height, desired.Height) : desired.Height;
         }
-        else if (ShouldResize2D(target->AllocatedSize.Width, target->AllocatedSize.Height, desired.Width, desired.Height, true,
-                     g_frameState->ShrinkTriggered)
-                 == ResizeAction::Shrink)
+        else if (g_frameState->ShrinkTriggered && ShouldShrinkBuffer(target->AllocatedSize, desired))
         {
             target->AllocatedSize = desired;
         }
@@ -864,6 +834,7 @@ namespace Renderer
 
         ProcessPendingRasterizations();
         CollectReleasedImageResources();
+        TrimShaderResources();
 
         f32* clear = g_rendererState->ClearColor;
         clear[0] = clearColor.R / 255.0f;
@@ -876,7 +847,7 @@ namespace Renderer
     {
         if (!g_rendererState || !g_rendererState->CurrentTarget)
         {
-            Internal::DiscardRecordedFrame();
+            Internal::EndRecording();
             return true;
         }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
@@ -923,7 +894,7 @@ namespace Renderer
         Size32 sz = g_frameState->CurrentFrameSize;
         CountFrameDraws();
         SubmitFramePasses(sz.Width, sz.Height);
-        ReleaseRetainedTextures();
+        Internal::EndRecording();
 
         if (recordGpuTiming)
         {
@@ -960,7 +931,6 @@ namespace Renderer
             }
         }
 
-        SArena_Reset(g_frameState->PathScratchArena);
         target->Current = nullptr;
         g_rendererState->CurrentTarget = nullptr;
         return presented;
@@ -969,14 +939,8 @@ namespace Renderer
     void CancelFrame()
     {
         if (!g_rendererState) return;
-        if (!g_rendererState->CurrentTarget)
-        {
-            Internal::DiscardRecordedFrame();
-            return;
-        }
-
-        GlyphAtlas::EndFrame();
-        Internal::DiscardRecordedFrame();
+        if (g_rendererState->CurrentTarget) GlyphAtlas::EndFrame();
+        Internal::EndRecording();
         g_rendererState->CurrentTarget = nullptr;
     }
 
@@ -1085,11 +1049,10 @@ namespace Renderer
         // Both vertex shaders read the viewport prefix. Only DirectWrite needs the rest.
         ctx->VSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
         ctx->PSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
-        ID3D11SamplerState* samplers[] = { pl.PointClampSampler, pl.LinearClampSampler, pl.PointRepeatSampler };
-        ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, _countof(samplers), samplers);
+        ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, LoopUISamplerCount, pl.Samplers);
         ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
         ctx->PSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
-        ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
+        ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, pl.WhiteTextureSRV };
         ctx->PSSetShaderResources(LoopUITextureIndexPrimary, _countof(boundTextures), boundTextures);
 
         ID3D11VertexShader* boundVS = nullptr;
@@ -1109,19 +1072,22 @@ namespace Renderer
             }
         };
 
+        auto BindQuadGeometry = [&]()
+        {
+            if (boundVS == pl.VS) return;
+            ctx->IASetInputLayout(pl.InputLayout);
+            ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+            const UINT strides[2] = { sizeof(LoopUIQuadVertex), sizeof(DrawInstance) };
+            const UINT offsets[2] = { 0, 0 };
+            ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
+            ctx->IASetVertexBuffers(LoopUIBufferIndexQuadVertices, 2, vbs, strides, offsets);
+            ctx->VSSetShader(pl.VS, nullptr, 0);
+            boundVS = pl.VS;
+        };
+
         auto BindQuadPipeline = [&](const DrawCommand& command)
         {
-            if (boundVS != pl.VS)
-            {
-                ctx->IASetInputLayout(pl.InputLayout);
-                ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
-                const UINT strides[2] = { sizeof(LoopUIQuadVertex), sizeof(DrawInstance) };
-                const UINT offsets[2] = { 0, 0 };
-                ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
-                ctx->IASetVertexBuffers(LoopUIBufferIndexQuadVertices, 2, vbs, strides, offsets);
-                ctx->VSSetShader(pl.VS, nullptr, 0);
-                boundVS = pl.VS;
-            }
+            BindQuadGeometry();
             switch (command.Mode)
             {
             case QuadMode::Standard:
@@ -1173,18 +1139,48 @@ namespace Renderer
                 ctx->DrawIndexed(command.Count, command.Start, 0);
                 break;
 
-            case DrawCommandKind::Material:
+            case DrawCommandKind::Shader:
             {
-                const MaterialPassData& pass = dl.MaterialPasses.Data[command.Start];
-                SubmitMaterialPass(pass);
-                EnsureNoiseTexture();
-                BindQuadPipeline(command);
-                BindTexture(LoopUITextureIndexBackdrop, g_rendererState->Material.BlurOutputSRV);
-                BindTexture(LoopUITextureIndexNoise, pl.NoiseTextureSRV);
-                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, pass.InstanceIndex);
-                ID3D11ShaderResourceView* none = nullptr;
-                ctx->PSSetShaderResources(LoopUITextureIndexBackdrop, 1, &none);
-                boundTextures[LoopUITextureIndexBackdrop] = nullptr;
+                const auto& pass = *command.Pass;
+                CountShaderPass(pass, dl.Instances.Data[command.Start]);
+                if (pass.Output)
+                {
+                    auto* output = static_cast<ID3D11RenderTargetView*>(pass.Output->Attachment);
+                    const auto size = pass.Output->Size;
+                    const D3D11_VIEWPORT local = { 0, 0, (f32)size.Width, (f32)size.Height, 0, 1 };
+                    const f32 clear[4] = {};
+                    ctx->OMSetRenderTargets(1, &output, nullptr);
+                    ctx->ClearRenderTargetView(output, clear);
+                    ctx->RSSetViewports(1, &local);
+                }
+                if (pass.Program)
+                {
+                    BindQuadGeometry();
+                    BindPixelShader(static_cast<ID3D11PixelShader*>(GetShaderPipeline(*pass.Program)), pl.AlphaBlendState);
+                    if (!pl.ShaderUniforms) pl.ShaderUniforms = CreateDynamicBuffer(ShaderPass::c_uniformCapacity, D3D11_BIND_CONSTANT_BUFFER);
+                    UploadDynamicBuffer(pl.ShaderUniforms, pass.Uniforms, pass.UniformBytes);
+                    ctx->PSSetConstantBuffers(LoopUIBufferIndexShader, 1, &pl.ShaderUniforms);
+                    ID3D11ShaderResourceView* inputs[ShaderPass::c_maxInputs] = {};
+                    for (u32 i = 0; i < pass.InputCount; ++i) inputs[i] = static_cast<ID3D11ShaderResourceView*>(pass.Inputs[i]);
+                    if (pass.InputCount) ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.InputCount, inputs);
+                }
+                else
+                {
+                    BindQuadPipeline(command);
+                    BindTexture(LoopUITextureIndexPrimary, pass.Backdrop ? target->Current->SRV : static_cast<ID3D11ShaderResourceView*>(pass.Inputs[0]));
+                }
+                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, command.Start);
+                if (!pass.Program) BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
+                else if (pass.InputCount)
+                {
+                    ID3D11ShaderResourceView* none[ShaderPass::c_maxInputs] = {};
+                    ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.InputCount, none);
+                }
+                if (pass.Output)
+                {
+                    ctx->OMSetRenderTargets(1, &rtv, nullptr);
+                    ctx->RSSetViewports(1, &viewport);
+                }
                 break;
             }
             }
@@ -1195,6 +1191,46 @@ namespace Renderer
         ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, none);
         ID3D11RenderTargetView* nullRTV = nullptr;
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
+    }
+
+    void* Backend::CreateShaderPipeline(const Internal::ShaderProgram& program, ShaderFormat)
+    {
+        ID3D11PixelShader* ps = nullptr;
+        S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreatePixelShader(program.Data, program.Size, nullptr, &ps));
+        return ps;
+    }
+
+    void Backend::ReleaseShaderPipeline(void* pipeline) { static_cast<ID3D11PixelShader*>(pipeline)->Release(); }
+
+    void Backend::CreateShaderSurface(ShaderSurface& surface)
+    {
+        auto* device = g_rendererState->DeviceResources.Device;
+        auto desc = Make2DTextureDesc(surface.Size.Width, surface.Size.Height, false);
+        if (surface.Format == ShaderFormat::RGBA16Float) desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        ID3D11Texture2D* texture = nullptr;
+        ID3D11ShaderResourceView* srv = nullptr;
+        ID3D11RenderTargetView* rtv = nullptr;
+        S_FAIL_IF_FAILED(device->CreateTexture2D(&desc, nullptr, &texture));
+        S_FAIL_IF_FAILED(device->CreateShaderResourceView(texture, nullptr, &srv));
+        S_FAIL_IF_FAILED(device->CreateRenderTargetView(texture, nullptr, &rtv));
+        texture->Release();
+        surface.Texture = srv;
+        surface.Attachment = rtv;
+    }
+
+    void Backend::ReleaseShaderSurface(ShaderSurface& surface)
+    {
+        ReleaseTexture(&surface.Texture);
+        if (surface.Attachment) static_cast<ID3D11RenderTargetView*>(surface.Attachment)->Release();
+        surface = {};
+    }
+
+    Size32 Backend::BackdropSize()
+    {
+        const auto* target = g_rendererState->CurrentTarget;
+        if (!target || !target->Current) return {};
+        const auto* buffer = target->Current;
+        return { buffer->AllocatedWidth, buffer->AllocatedHeight };
     }
 
     u32 Backend::MaxImageTextureDimension()

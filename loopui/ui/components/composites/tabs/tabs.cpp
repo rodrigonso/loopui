@@ -693,7 +693,6 @@ namespace UI::Tabs
                                  .Overflow(Overflow::Hidden);
 
             o.Style.BackgroundColor = options.Bar.BackgroundColor;
-            o.Style.Material = options.Bar.Material;
             o.Style.Opacity = 1.0f;
 
             if (options._BarRightClickable) o.Behavior.MouseClickable = true;

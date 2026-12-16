@@ -61,6 +61,11 @@ namespace UI
             _Draw.Tint = tint;
             return *this;
         }
+        ImageOptions& Shader(Renderer::Shader shader)
+        {
+            _Draw.Shader = shader;
+            return *this;
+        }
         ImageOptions& FallbackIcon(Icons::Icon icon)
         {
             _FallbackIcon = icon;

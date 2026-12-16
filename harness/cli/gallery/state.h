@@ -80,18 +80,17 @@ namespace Harness::Cli::GalleryApp
         UI::EndContainer();
     }
 
+    inline UI::ElementOptions PanelOptions()
+    {
+        return UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M))
+            .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
+            .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
+            .Border(UI::Border(1)).BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle));
+    }
+
     inline void BeginStage(const SChar* id, u16 minHeight = 240, bool centered = true)
     {
-        UI::ElementOptions opts = UI::ElementOptions{}
-                                      .Width(UI::SizeFill())
-                                      .MinHeight(UI::SizePixels(UI::Sp(minHeight)))
-                                      .Column()
-                                      .Gap(UI::Sp(UI::Theme::Spacing::M))
-                                      .Padding(UI::Padding(UI::Sp(32)))
-                                      .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                      .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                      .Border(UI::Border(1))
-                                      .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle));
+        auto opts = PanelOptions().MinHeight(UI::SizePixels(UI::Sp(minHeight))).Padding(UI::Padding(UI::Sp(32)));
         if (centered) opts = opts.AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
         UI::BeginContainer(id, opts);
     }
@@ -175,6 +174,8 @@ namespace Harness::Cli::GalleryApp
         TableView,
         Desktop,
 
+        CustomShaders,
+
         Count,
     };
 
@@ -209,6 +210,9 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule LayoutModule;
     extern const DomainModule FeedbackModule;
     extern const DomainModule OverlaysModule;
+    extern const DomainModule ShadersModule;
 
+    void BuildQuickAppearance();
+    void BuildSurfacePlayground();
     Host::Config CreateConfig();
 }

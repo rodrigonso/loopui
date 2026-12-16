@@ -16,7 +16,7 @@ LOOPUI_ABI_CONST(LoopUIShadingTypeGlyphGrayscale, 2);
 LOOPUI_ABI_CONST(LoopUIShadingTypeTextured, 3);
 LOOPUI_ABI_CONST(LoopUIShadingTypeEllipse, 4);
 LOOPUI_ABI_CONST(LoopUIShadingTypeStrokedEllipse, 5);
-LOOPUI_ABI_CONST(LoopUIShadingTypeCompositeBackdrop, 6);
+LOOPUI_ABI_CONST(LoopUIShadingTypeBackdrop, 6);
 LOOPUI_ABI_CONST(LoopUIShadingTypeShadow, 7);
 LOOPUI_ABI_CONST(LoopUIShadingTypeLinearGradient, 8);
 LOOPUI_ABI_CONST(LoopUIShadingTypeColorGlyph, 10);
@@ -29,6 +29,8 @@ LOOPUI_ABI_CONST(LoopUIDrawFlagImageLinear, 0x400);
 LOOPUI_ABI_CONST(LoopUIDrawFlagImageRepeat, 0x800);
 LOOPUI_ABI_CONST(LoopUIDrawFlagExpandAA, 0x1000);
 LOOPUI_ABI_CONST(LoopUIDrawFlagShadowCutout, 0x2000);
+LOOPUI_ABI_CONST(LoopUIDrawFlagDownsample, 0x4000);
+LOOPUI_ABI_CONST(LoopUIDrawFlagUnitUV, 0x8000);
 
 LOOPUI_ABI_CONSTF(LoopUIShadowSigmaWindow, 2.0);
 
@@ -42,19 +44,16 @@ enum LoopUIBufferIndex : unsigned int
     LoopUIBufferIndexQuadVertices = 0,
     LoopUIBufferIndexInstances = 1,
     LoopUIBufferIndexUniforms = 2,
-    LoopUIBufferIndexClips = 4, // D3D11 shares the SRV slots with fragment textures 0-3.
+    LoopUIBufferIndexShader = 3,
+    LoopUIBufferIndexClips = 4,
     LoopUIBufferIndexPathVertices = 0,
-    LoopUIBufferIndexComputeParams = 0,
 };
 
 enum LoopUITextureIndex
 {
     LoopUITextureIndexPrimary = 0,
-    LoopUITextureIndexBackdrop = 1,
-    LoopUITextureIndexNoise = 2,
-    LoopUITextureIndexGlyph = 3,
-    LoopUITextureIndexComputeInput = 0,
-    LoopUITextureIndexComputeOutput = 1,
+    LoopUITextureIndexGlyph = 1,
+    LoopUITextureIndexShader = 5,
 };
 
 enum LoopUISamplerIndex
@@ -62,7 +61,10 @@ enum LoopUISamplerIndex
     LoopUISamplerIndexPointClamp = 0,
     LoopUISamplerIndexLinearClamp = 1,
     LoopUISamplerIndexPointRepeat = 2,
-    LoopUISamplerIndexComputeLinear = 0,
+    LoopUISamplerIndexLinearRepeat = 3,
+    LoopUISamplerIndexPointMirror = 4,
+    LoopUISamplerIndexLinearMirror = 5,
+    LoopUISamplerCount,
 };
 
 struct LoopUIQuadVertex
@@ -165,40 +167,12 @@ struct LoopUIQuadUniforms
     unsigned int PixelGeometry;
 };
 
-struct LoopUIKawaseParams
+struct LoopUIShaderUniforms
 {
-    float TexelW;
-    float TexelH;
-    int TextureW;
-    int TextureH;
-    float Offset;
-    float ContentUVMaxX;
-    float ContentUVMaxY;
-    float _Pad0;
-};
-
-struct LoopUIComposeParams
-{
-    float TintR;
-    float TintG;
-    float TintB;
-    float EffectiveTintOpacity;
-    float TintLuminosity;
-    float LuminosityOpacity;
-    float SaturationBoost;
-    float _Pad0;
-    int TextureW;
-    int TextureH;
-    int _Pad1;
-    int _Pad2;
-};
-
-struct LoopUIDownscaleParams
-{
-    unsigned int X;
-    unsigned int Y;
-    unsigned int Width;
-    unsigned int Height;
+    float Width, Height;
+    float PointerX, PointerY;
+    float Time, Delta;
+    float Scale, Hover;
 };
 
 static_assert(std::is_standard_layout_v<LoopUIQuadVertex>);
@@ -210,10 +184,8 @@ static_assert(sizeof(LoopUIDrawInstance) == 68);
 static_assert(sizeof(LoopUIClip) == 64);
 static_assert(sizeof(LoopUIPathVertex) == 16);
 static_assert(sizeof(LoopUIQuadUniforms) == 48);
+static_assert(sizeof(LoopUIShaderUniforms) == 32);
 static_assert(sizeof(LoopUIViewport) == 16);
-static_assert(sizeof(LoopUIKawaseParams) == 32);
-static_assert(sizeof(LoopUIComposeParams) == 48);
-static_assert(sizeof(LoopUIDownscaleParams) == 16);
 static_assert(offsetof(LoopUIDrawInstance, TexX) == 16);
 static_assert(offsetof(LoopUIDrawInstance, Color) == 32);
 static_assert(offsetof(LoopUIDrawInstance, CornerRadii) == 40);
@@ -226,5 +198,3 @@ static_assert(offsetof(LoopUIClip, Mask) == 48);
 static_assert(offsetof(LoopUIPathVertex, ClipIndex) == 12);
 static_assert(offsetof(LoopUIQuadUniforms, GammaRatios) == 16);
 static_assert(offsetof(LoopUIQuadUniforms, PixelGeometry) == 44);
-static_assert(offsetof(LoopUIKawaseParams, Offset) == 16);
-static_assert(offsetof(LoopUIComposeParams, TextureW) == 32);

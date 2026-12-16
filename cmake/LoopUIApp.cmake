@@ -681,6 +681,68 @@ extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Host::Config* out) { *ou
     endif()
 endfunction()
 
+function(loopui_add_shader target name source)
+    cmake_parse_arguments(PARSE_ARGV 3 ARG "" "" "MODULES")
+    if(ARG_KEYWORDS_MISSING_VALUES OR ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "Expected loopui_add_shader(target name source [MODULES file...]).")
+    endif()
+    if(NOT TARGET "${target}" OR NOT name MATCHES "^[A-Za-z][A-Za-z0-9_]*$")
+        message(FATAL_ERROR "loopui_add_shader requires an existing target and a shader identifier.")
+    endif()
+    get_target_property(_module "${target}" LOOPUI_HOT_MODULE)
+    if(_module)
+        set(target "${_module}")
+    endif()
+    get_target_property(_translator loopui_shaders LOOPUI_TRANSLATOR)
+    get_target_property(_constants loopui_shaders LOOPUI_CONSTANTS)
+    set(_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../loopui/platform/renderer/shaders")
+    cmake_path(ABSOLUTE_PATH source)
+    set(_inputs "${source}")
+    foreach(_file IN LISTS ARG_MODULES)
+        cmake_path(ABSOLUTE_PATH _file)
+        list(APPEND _inputs "${_file}")
+    endforeach()
+    set(_framework "${_dir}/app.wgsl" "${_dir}/fragment.wgsl" "${_dir}/samplers.wgsl" "${_constants}"
+        "${_dir}/clip.wgsl" "${_dir}/box.wgsl" "${_dir}/coverage.wgsl")
+    set(_args ${_inputs} --framework ${_framework} --app "${name}")
+    set(_out "${CMAKE_CURRENT_BINARY_DIR}/app_shaders/${target}/$<CONFIG>")
+    set(_base "${_out}/${name}")
+    set(_header "${_out}/loopui_shaders/${name}")
+    if(WIN32)
+        set(_language hlsl)
+        set(_translated "${_base}.hlsl")
+        set(_binary "${_base}.cso")
+        add_custom_command(OUTPUT "${_binary}"
+            COMMAND "${LOOPUI_FXC}" /nologo /WX /E loopui_app_fragment /T ps_5_0 /O3 /Fo "${_binary}" "${_translated}"
+            DEPENDS "${_translated}" VERBATIM)
+        if(LOOPUI_BUILD_TESTS)
+            add_test(NAME LoopUIShaderMetal_${target}_${name}
+                COMMAND "${_translator}" ${_args} --target msl -o "${_base}.metal")
+        endif()
+    else()
+        set(_language msl)
+        set(_translated "${_base}.metal")
+        set(_binary "${_base}.metallib")
+        add_custom_command(OUTPUT "${_binary}" BYPRODUCTS "${_base}.air"
+            COMMAND "${LOOPUI_XCRUN}" -sdk macosx metal -c "-mmacosx-version-min=${CMAKE_OSX_DEPLOYMENT_TARGET}"
+                "${_translated}" -o "${_base}.air"
+            COMMAND "${LOOPUI_XCRUN}" -sdk macosx metallib "${_base}.air" -o "${_binary}"
+            DEPENDS "${_translated}" VERBATIM)
+    endif()
+    add_custom_command(OUTPUT "${_translated}" "${_header}.h"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_out}/loopui_shaders"
+        COMMAND "${_translator}" ${_args} --header "${_header}.h" --target ${_language} -o "${_translated}"
+        DEPENDS loopui_shaders "${_translator}" ${_inputs} ${_framework} VERBATIM)
+    loopui_embed_binary("${_binary}" "${_header}.data.h" "g_loopui_shader_${name}" -DSHADER=ON)
+    target_sources(${target} PRIVATE "${_header}.h" "${_header}.data.h")
+    get_target_property(_type "${target}" TYPE)
+    if(_type STREQUAL "INTERFACE_LIBRARY")
+        target_include_directories(${target} INTERFACE "${_out}")
+    else()
+        target_include_directories(${target} PRIVATE "${_out}")
+    endif()
+endfunction()
+
 # Registers a CTest test that runs the loopui CLI with COMMAND's arguments, such as
 # `test MyApp --session ctest`, in the configurations whose HARNESS apps have the harness: all
 # but Release, unless LOOPUI_RELEASE_HARNESS. PROPERTIES are set on the test.

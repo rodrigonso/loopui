@@ -148,11 +148,10 @@ namespace UI
                 Num(&r, S("opacity"), s.Opacity, 1);
                 constexpr const SChar* layers[] = { S("normal"), S("raised"), S("overlay"), S("drag"), S("chrome"), S("popup"), S("modal"), S("debug") };
                 constexpr const SChar* cursors[] = { S("arrow"), S("iBeam"), S("hand"), S("sizeNS"), S("sizeWE"), S("sizeNWSE"), S("sizeNESW"), S("sizeAll"), S("wait"), S("notAllowed") };
-                constexpr const SChar* mats[] = { S("solid"), S("frost") };
                 static_assert(sizeof(layers) / sizeof(layers[0]) == (u32)Layer::Count && sizeof(cursors) / sizeof(cursors[0]) == (u32)Cursor::Count);
                 Name(&r, S("layer"), layers, (u32)s.Layer);
                 Name(&r, S("cursor"), cursors, (u32)s.Cursor);
-                Name(&r, S("material"), mats, (u32)s.Material);
+                Flag(&r, S("backdropShader"), s.Backdrop != 0);
                 if (s.HasShadow || Defaults)
                 {
                     const auto encodeShadow = [&](const Renderer::ShadowStyle& layer)
@@ -372,8 +371,8 @@ namespace UI
             const bool spacer = el.Layout.FlexGrow > 0 && !el.Hierarchy.First && !el.Measure
                                 && el.Style.RenderBackground == DefaultRenderBackground
                                 && el.Style.RenderForeground == DefaultRenderForeground
-                                && el.Style.Material == Material::Solid && el.Style.BackgroundColor.A == 0
-                                && !hasBorder && !el.Style.HasShadow
+                                && el.Style.BackgroundColor.A == 0
+                                && !hasBorder && !el.Style.HasShadow && !el.Style.Backdrop
                                 && !el.Behavior.MouseClickable && !el.Behavior.KeyboardFocusable;
             bool inherited = false;
             if (vp)

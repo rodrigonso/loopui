@@ -2,6 +2,7 @@
 
 #include "loopshader.h"
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -73,6 +74,20 @@ namespace LoopShader
         std::vector<Expr> args;
         std::string type;
         std::optional<std::int64_t> integer;
+
+        bool Empty() const { return token.kind == Token::End; }
+    };
+
+    enum Flow : unsigned { Next = 1, Returns = 2, Breaks = 4, Continues = 8 };
+
+    struct Statement;
+
+    struct SwitchClause
+    {
+        Token token;
+        std::vector<Expr> selectors;
+        std::vector<Statement> body;
+        unsigned exits = Next;
     };
 
     struct Statement
@@ -85,15 +100,26 @@ namespace LoopShader
             Evaluate,
             Return,
             If,
-            While
+            Loop,
+            Break,
+            Continue,
+            Switch,
+            Discard
         };
         Kind kind = Evaluate;
+        unsigned exits = Next;
         Token token;
         std::string op;
         std::string type;
         Expr expr;
+        std::unique_ptr<Expr> target;
+        std::unique_ptr<Statement> initializer;
+        std::unique_ptr<Statement> update;
         std::vector<Statement> body;
         std::vector<Statement> otherwise;
+        std::vector<SwitchClause> cases;
+
+        bool IsDeclaration() const { return kind == Let || kind == Var; }
     };
 
     struct Function
@@ -103,8 +129,11 @@ namespace LoopShader
         std::vector<Field> params;
         std::vector<Statement> body;
         std::set<std::string> resources;
-        std::optional<Token> implicitSample;
+        std::optional<Token> fragmentOnly;
         std::optional<Token> textureStore;
+        bool discards = false;
+
+        bool HasSideEffects() const { return discards || textureStore.has_value(); }
     };
 
     struct Structure
@@ -113,6 +142,7 @@ namespace LoopShader
         std::vector<Field> fields;
         bool fragmentOutput = false;
         bool used = false;
+        std::set<std::string> referencedMembers = {};
     };
 
     struct Resource
@@ -133,9 +163,16 @@ namespace LoopShader
         std::map<std::string, Function> functions;
         std::vector<std::string> order;
         std::set<std::string> referenced;
+        std::set<std::string> valueArrays;
+
+        const std::string& ResolveAlias(const std::string& name) const
+        {
+            const auto it = aliases.find(name);
+            return it == aliases.end() ? name : it->second;
+        }
     };
 
-    Module Parse(const std::vector<Token>& tokens);
+    Module Parse(std::vector<Token> tokens);
     Module Validate(std::span<const Source> sources, const Bindings& bindings);
     unsigned Decimal(const Token& token);
 
@@ -144,7 +181,6 @@ namespace LoopShader
     void Materialize(Expr& e, const std::string& type, bool explicitUnsigned = false);
     void EvaluateInteger(Expr& e);
 
-    inline constexpr char ClipDistances[] = "array<f32,4>";
     inline constexpr char SampledTexture[] = "texture_2d<f32>";
     inline constexpr char StorageTexture[] = "texture_storage_2d<rgba16float,write>";
 
@@ -153,19 +189,68 @@ namespace LoopShader
         return type == "bool" || type == "u32" || type == "i32" || type == "f32";
     }
 
+    inline bool VectorName(std::string_view type)
+    {
+        return type.size() == 4 && type.starts_with("vec") && type[3] >= '2' && type[3] <= '4';
+    }
+
     inline bool Vector(std::string_view type)
     {
-        return type.size() == 5 && type.starts_with("vec") && type[3] >= '2' && type[3] <= '4' &&
-               std::string_view("fuib").find(type[4]) != std::string_view::npos;
+        return type.size() == 5 && VectorName(type.substr(0, 4)) && std::string_view("fuib").find(type[4]) != std::string_view::npos;
     }
+
+    inline bool MatrixName(std::string_view type)
+    {
+        return type.size() == 6 && type.starts_with("mat") && type[4] == 'x' &&
+               type[3] >= '2' && type[3] <= '4' && type[5] >= '2' && type[5] <= '4';
+    }
+
+    inline bool Matrix(std::string_view type)
+    {
+        return type.size() == 7 && type.back() == 'f' && MatrixName(type.substr(0, 6));
+    }
+
+    inline int Columns(std::string_view type) { return type[3] - '0'; }
+    inline int Rows(std::string_view type) { return type[5] - '0'; }
+    inline std::string ColumnType(const std::string& type) { return "vec" + type.substr(5); }
 
     inline int Width(std::string_view type)
     {
         return Vector(type) ? type[3] - '0' : 1;
     }
 
-    inline std::string ArrayElement(const std::string& type)
+    inline std::string Base(const std::string& type)
     {
-        return type.substr(6, type.size() - 7);
+        if (!Vector(type)) return type;
+        return type.back() == 'b' ? "bool" : type.substr(4) + "32";
+    }
+
+    inline bool Numeric(const std::string& type)
+    {
+        const auto scalar = Base(type);
+        return scalar == "f32" || scalar == "i32" || scalar == "u32";
+    }
+
+    struct IndexedType
+    {
+        std::string element;
+        unsigned count = 0;
+    };
+
+    inline IndexedType Array(const std::string& type)
+    {
+        if (!type.starts_with("array<")) return {};
+        const auto comma = type.find(',');
+        if (comma == type.npos) return {type.substr(6, type.size() - 7), 0};
+        unsigned n = 0;
+        for (auto i = comma + 1; i < type.size() - 1; ++i) n = n * 10 + (type[i] - '0');
+        return {type.substr(6, comma - 6), n};
+    }
+
+    inline IndexedType Indexed(const std::string& type)
+    {
+        if (Vector(type)) return {Base(type), static_cast<unsigned>(Width(type))};
+        if (Matrix(type)) return {ColumnType(type), static_cast<unsigned>(Columns(type))};
+        return Array(type);
     }
 }

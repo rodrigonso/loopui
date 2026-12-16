@@ -98,7 +98,7 @@ boundaries change.
 
 | No independent scope required | Reason |
 |---|---|
-| Text, RichText, Icon, Image, Avatar | Specialised rendering |
+| Text, RichText, Icon, Image, Shader, Avatar | Specialised rendering |
 | Divider, Spinner, Scrollbar, ProgressBar, ProgressRing | No application content |
 | Slider, RangeSlider, Calendar, Pagination | Generated interaction targets |
 | ColorPicker, DatePicker, TimePicker | Specialised editors; evaluate triggers separately |

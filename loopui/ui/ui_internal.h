@@ -3,6 +3,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
+#include "loopui/ui/effects.h"
 #include "loopui/ui/frame_internal.h"
 #include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings_internal.h"
@@ -36,6 +37,8 @@ namespace UI::Internal
     void DeferFrameCleanup(void (*fn)(void*), void* ctx);
     void DeferArenaRelease(SArena*& arena);
     void ApplyFocusedBorder(Element& element, bool active);
+    Renderer::ShaderContext ShaderInputs(Renderer::Shader shader, const Element* element);
+    void DrawElementShader(const Element* element, Renderer::Shader shader, bool backdrop);
 
     struct StatePoolDesc
     {
@@ -93,7 +96,13 @@ namespace UI::Internal
     enum class InputModality : u8 { Pointer, Keyboard };
     enum class ScrollChildren : u8 { All, Scrolled, Exempt };
 
-    struct FrameContext { SArena* Arena = nullptr; Size32 WindowSize = {}; f32 Scale = 1.0f; };
+    struct FrameContext
+    {
+        SArena* Arena = nullptr;
+        Size32 WindowSize = {};
+        f32 Scale = 1.0f;
+        SArray<Renderer::Shader> Backdrops = {};
+    };
     struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
     struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };
     struct TouchState;
@@ -282,12 +291,19 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
+    struct SurfacePresets
+    {
+        FrostStyle Frost;
+        LiquidGlassStyle LiquidGlass;
+    };
+
     struct Context
     {
         FrameState* Frame = nullptr;
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
         Input::Internal::State* Actions = nullptr;
+        SurfacePresets Surfaces = {};
 
         SArena* Arena = nullptr;
         FrameContext* FrameContext = nullptr;
@@ -299,7 +315,6 @@ namespace UI::Internal
         PhaseTimings Phases = {};
         Cursor FrameCursor = Cursor::Arrow;
         f32 AnimRate = 0.0f;
-        u8 FrostEnabled : 1 = false;
 
         Element* RootElement = nullptr;
         Element* CurrentParent = nullptr;

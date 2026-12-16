@@ -29,6 +29,13 @@ namespace Perf
         DrawCalls,
         DrawInstances,
         DrawPathTriangles,
+        ShaderPasses,
+        ShaderSnapshots,
+        ShaderPixels,
+        ShaderPipelineCreates,
+        ShaderSurfaceCreates,
+        ShaderSurfaceReuses,
+        ShaderSurfaceReleases,
         Count,
     };
 
@@ -87,6 +94,11 @@ namespace Perf
     void EndFrame(f32 cpuMs, f32 buildMs, f32 gpuMs, u64 frameArenaPeak);
     u64 GetFrameArenaPeak();
     u32 GetTimings(FrameTiming* out, u32 capacity);
+
+    void ShaderSurfaceCreated(u64 bytes);
+    void ShaderSurfaceReleased(u64 bytes);
+    u64 GetShaderTextureBytes();
+    u64 GetShaderTextureBytesPeak();
 
     u64 GetCommitted();
     u64 GetCommittedAtReset();

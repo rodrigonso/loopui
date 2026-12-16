@@ -64,7 +64,7 @@ namespace UI::Button
                                 l.RowGap || l.ColumnGap || l.Inset || l.FlexGrow || l.FlexShrink || l.Direction || l.JustifyContent || l.AlignItems ||
                                 l.AlignSelf || l.AlignContent || l.Overflow || l.Position || l.Wrap || l.Reverse;
             const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
-                               s.BorderRadius || s.Opacity || s.PixelSnapping || s.Material || s.Shadow;
+                               s.BorderRadius || s.Opacity || s.PixelSnapping || s.Shadow || s.Backdrop;
             const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
                                   b.KeyboardActivatable || b.ArrowNav || b.FocusScope || b.Disabled ||
                                   b.Selected || b.SuppressHoverOverlay || b.SuppressPressedOverlay || b.SuppressKeyboardFocusRing || b.SkipTabOrder || b.CaptureTab ||

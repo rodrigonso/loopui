@@ -4,6 +4,57 @@
 
 namespace Renderer
 {
+    namespace Internal
+    {
+        struct ShaderNode;
+        struct ShaderProgram
+        {
+            const u8* Data;
+            u32 Size;
+            u64 Key;
+            bool Animated;
+        };
+    }
+
+    enum class ShaderFormat : u8
+    {
+        BGRA8,
+        RGBA16Float,
+        Count,
+    };
+
+    struct ShaderOutput
+    {
+        f32 Scale = 1;
+        ShaderFormat Format = ShaderFormat::BGRA8;
+
+        constexpr bool operator==(const ShaderOutput&) const = default;
+    };
+
+    struct Shader
+    {
+        const Internal::ShaderNode* Node = nullptr;
+        u32 Frame = 0;
+        bool Animated = false;
+        f32 ResolutionScale = 1;
+        ShaderFormat Format = ShaderFormat::BGRA8;
+        explicit operator bool() const { return Node != nullptr; }
+
+        ShaderOutput Output() const { return { ResolutionScale, Format }; }
+        [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale, Format }; }
+        [[nodiscard]] Shader WithFormat(ShaderFormat format) const { return { Node, Frame, Animated, ResolutionScale, format }; }
+    };
+
+    struct ShaderContext
+    {
+        f32 PointerX = 0;
+        f32 PointerY = 0;
+        f32 Time = 0;
+        f32 Delta = 0;
+        f32 Hover = 0;
+        Corners CornerRadii = {};
+    };
+
     struct ShadowStyle
     {
         Color ShadowColor = Color(0, 0, 0, 64);
@@ -13,19 +64,6 @@ namespace Renderer
         f32 Spread = 0.0f;
 
         constexpr bool operator==(const ShadowStyle&) const = default;
-    };
-
-    struct MaterialStyle
-    {
-        Color TintColor;
-        f32 TintOpacity = 0.5f;
-        Opt<f32> LuminosityOpacity;
-        f32 BlurSigma = 30.0f;
-        f32 SaturationBoost = 1.0f;
-        f32 NoiseStrength = 0.02f;
-        f32 MaxOverlayOpacity = 0.65f;
-
-        constexpr bool operator==(const MaterialStyle&) const = default;
     };
 
     struct GradientStyle

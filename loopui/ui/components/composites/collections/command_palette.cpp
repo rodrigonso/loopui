@@ -181,7 +181,6 @@ namespace UI::CommandPalette
                 .Padding(Padding(0))
                 .Border(Border(0))
                 .BackgroundColor(Color{})
-                .Frost(false)
                 .BorderRadius(BorderRadius(Theme::PanelRadius()))
                 .Width(SizeFit())
                 .MaxHeight(SizePixels((u16)modalMaxHeight))

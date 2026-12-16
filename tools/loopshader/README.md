@@ -20,35 +20,49 @@ helpers, constants and resource bindings. Diagnostics use the original `filename
 or `LoopShader::CompileMsl(sources, bindings)`. The result contains generated `code`
 or an `error`. No framework headers are required.
 
+For [LoopUI app shaders](../../docs/ui.md#app-shaders), `--app Name --header PATH`
+generates the entry point, bindings and C++ header. List the main file and modules
+before `--framework` and the framework sources. `CompileAppShader` takes the app file
+count as its fourth argument (default 1). Settings have 253 16-byte slots: one per
+scalar, vector or matrix column, repeated per array element. Textures are separate.
+
 ## Language subset
 
 - ASCII identifiers, decimal and hexadecimal integers, decimal floats, line and
-  nested block comments. Scalars `bool`, `i32`, `u32`, `f32`, numeric vector
-  shorthands `vec2f` through `vec4u`, swizzles, flat structures and constructors.
-- Module constants, functions, typed parameters, local `let` and `var`, simple
-  local assignment, arithmetic compound assignment, integer increment/decrement,
-  `if`/`else`, `while`, `return`, arithmetic, comparisons, bitwise and logical operators.
-  `&&` and `||` short-circuit, while `select` evaluates both values in source order,
-  including calls to helpers that write textures.
+  nested block comments. Scalars `bool`, `i32`, `u32`, `f32`, two- through four-lane
+  vectors (`vec3<f32>` or `vec3f`), swizzles, flat structures and constructors.
+- Column-major `f32` matrices with 2 to 4 columns and rows (`mat2x3f`, `m[column][row]`):
+  addition, subtraction, products, `transpose` and square-matrix `determinant`.
+- Fixed arrays of scalars, vectors or matrices with positive decimal literal lengths
+  (`array<vec3f, 4>`). Arrays and matrices support aliases, zero construction and indexing.
+- Module constants, functions, typed parameters, local `let` and `var`, compound
+  assignment and integer increment/decrement. Fields and single vector components
+  are writable on mutable locals; multi-component swizzles are read-only.
+- `if`/`else`, `while`, `for`, `break`, `continue`, `return` and integer `switch`
+  (constant cases, required `default`, no fallthrough). Arithmetic, comparisons,
+  bitwise and logical operators. `&&` and `||` short-circuit; `select` evaluates
+  both values in source order.
 - Unsuffixed integers can take their type from a surrounding `i32`, `u32` or `f32`
   expression. For example, `x * 2` works with an `f32` parameter, but `x * 2i`
   requires an explicit conversion. Untyped integer locals default to `i32`.
   The compiler checks numeric literal ranges and statically known integer indices
-  into vectors and four-element arrays.
-- `abs`, `all`, `any`, `ceil`, `clamp`, `cos`, `dot`, `exp`, `length`, `max`,
-  `min`, `mix`, `saturate`, `select`, `sin`, `smoothstep`.
+  into vectors, matrices and fixed arrays.
+- Math: `abs`, `acos`, `asin`, `atan2`, `ceil`, `clamp`, `cos`, `exp`, `exp2`,
+  `floor`, `fract`, `inverseSqrt`, `log`, `max`, `min`, `pow`, `round`, `saturate`,
+  `sign`, `sin`, `sqrt`, `tan`, `trunc`.
+- Geometry and selection: `all`, `any`, `cross`, `distance`, `dot`, `length`, `mix`,
+  `normalize`, `reflect`, `refract`, `select`, `smoothstep`, `step`.
 - Vertex, fragment and compute stages, `@location`, flat interpolation, position,
   global invocation ID, four clip distances via `alias ... = array<f32, 4>`,
   dual-source blending and literal workgroup dimensions.
 - Uniform structures, read-only storage arrays of structures, `texture_2d<f32>`,
   write-only `rgba16float` storage textures, samplers, `textureDimensions`,
   `textureSample`, `textureSampleLevel`, `textureLoad` and `textureStore`.
-  `textureSample` requires a fragment entry point; use `textureSampleLevel` for
-  explicit LOD in other stages. Vertex shaders cannot use `textureStore`.
-  These restrictions also apply through helper calls.
-  Buffer layouts must agree between WGSL and the selected target. In particular,
-  a Metal `float3` occupies four words, unlike WGSL's three. Use `vec4f` or
-  scalar fields where layout would differ.
+- Fragment only, including through helpers: `discard`, `dpdx`, `dpdy`, `fwidth`
+  and `textureSample`. Keep derivatives and implicit LOD sampling in uniform
+  control flow; LoopShader checks only the stage. Vertex shaders cannot use `textureStore`.
+- Raw buffer members must be numeric scalars or vectors with matching target layouts.
+  Metal `float3` occupies four words, unlike WGSL's three. Use `vec4f` or scalars instead.
 
 Each resource defaults to its binding number. Remap collisions across groups
 with `--bind GROUP:BINDING=SLOT`. HLSL uses `b`, `s`, `t` and `u` register
@@ -63,6 +77,6 @@ including uses in helpers. Storage arrays are direct device pointers; the caller
 must guarantee valid indices. Compute workgroup sizes set the maximum thread
 count; the Metal host selects the dispatch dimensions.
 
-Matrices, nested structures, general arrays, pointers, atomics, workgroup memory,
+Nested structures and arrays, pointers, atomics, workgroup memory,
 subgroups and the full WGSL overload and abstract-number rules are outside this
 subset. Use the platform compiler to check generated code and stage linkage.

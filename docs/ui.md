@@ -89,7 +89,7 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 |---|---|---|
 | Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
-| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
+| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `SurfaceBackground`, `BorderRadius`, `BoxShadow`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
 | Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` takes a [family handle](styling.md#font-families) such as `Font::Monospace` or a fallback chain created with `Font::FamilyOf`. Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
@@ -326,7 +326,7 @@ without bound. There is no separate automation name or diagnostic-only ID table.
 An element exposes:
 
 - `Type` and `Data`: component identity and one persistent, typed payload.
-- `Style`: resolved paint, opacity, material, cursor, and `UI::Layer`.
+- `Style`: paint, opacity, backdrop shader, cursor, and `UI::Layer`.
 - `Behavior`: interaction capabilities, disabled/selected flags, and keyboard capture.
 - `State`: current interaction state and framework bookkeeping.
 - The existing layout, geometry, scroll, visual-parent, and logical-parent information.
@@ -389,7 +389,7 @@ Each element has:
 | `parent`, `visualParent` | The logical parent; the visual parent only where it differs (floating layers). |
 | `geometry` | Window-space `border` rect; `content` and `hit` only where they differ from it; the element's own `transform` when not identity. |
 | `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `rowGap`, `columnGap`, `flexDirection` (`row`, `column`, `rowReverse`, `columnReverse`), alignment, `position`, `inset`, flex values, `flexWrap`. |
-| `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `material`. |
+| `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `backdropShader`. |
 | `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. |
 | `state` | `hot`, `active`, `keyboardFocus` (`"hot"` or `"active"`), and `dropTarget` on the element a drag from another app would drop on ([Dropping from other apps](input.md#dropping-from-other-apps)). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
@@ -618,6 +618,71 @@ the same logical coordinates as the destination. Do not combine `Repeat` with `S
 
 For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
 valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.
+
+## App shaders
+
+For [Frost or Liquid Glass](styling.md#motion--surface-appearance), no shader code is needed.
+For a custom effect, register a [WGSL](../tools/loopshader/README.md#language-subset)
+file after `loopui_add_app` in `CMakeLists.txt`:
+
+```cmake
+loopui_add_shader(MyApp Adjust src/adjust.wgsl)
+```
+
+Append `MODULES src/color.wgsl ...` to share helpers. Paths are relative to the
+current CMake source directory. Only the main file defines `shade`:
+
+```wgsl
+// src/adjust.wgsl
+struct Settings { gain: f32 }
+
+fn shade(ctx: ShaderContext, settings: Settings, source: texture_2d<f32>) -> vec4f {
+    let pixel = sample_image(source, ctx.uv);
+    return vec4f(pixel.rgb * settings.gain, pixel.a);
+}
+```
+
+Include the generated `loopui_shaders/Adjust.h`. Build the shader each frame in
+`App::Build` and keep input images alive through rendering:
+
+```cpp
+const auto dim = Shaders::Adjust({ .gain = 0.6f });
+UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(dim));
+```
+
+| Use | First texture (`Renderer::ShaderSource()` by default) |
+| --- | --- |
+| `UI::ImageOptions{}.Shader(dim)` | Fitted image |
+| `.BackdropShader(dim)` | Pixels behind the element, before its fill and children |
+| `UI::Shader(id, shader, options)` | None. Supply any inputs explicitly and give the element a size. |
+
+`shade` takes `ShaderContext`, an optional flat settings struct, then up to four
+`texture_2d<f32>` inputs. Settings and textures become C++ fields in declaration
+order. Use distinct C++ names. Settings accept numeric scalars, vectors, float
+matrices (column first) and fixed arrays of these. Inputs accept images or shaders:
+`Shaders::Adjust({ .gain = 1.2f, .source = dim })` chains two passes.
+
+- **Coordinates:** `ctx.uv` runs from top left `(0, 0)` to bottom right `(1, 1)`.
+  `position`, `pointer` and `resolution` use pass pixels; `scale` includes display
+  and pass scaling. `hostOrigin`, `hostSize` and `cornerRadii` (clockwise from top
+  left) use physical window pixels before clipping or scaling.
+- **Animation:** `ctx.hover` is 0 or 1. Reading `ctx.time` or `ctx.delta` (seconds)
+  requests looping frames while painted. Reduced motion fixes both at zero.
+- **Colour:** `sample_image` reads straight RGBA with linear clamp sampling.
+  Raw `textureSample` reads premultiplied RGBA; combine `point_` or `linear_` with
+  `clamp`, `repeat` or `mirror`. Return straight RGBA in `[0, 1]` or `discard;`.
+- **Passes:** `.AtScale(0.5f)` halves both destination dimensions, not the inputs.
+  `.WithFormat(Renderer::ShaderFormat::RGBA16Float)` increases intermediate precision
+  from `BGRA8`. Apply either to the shader or `Renderer::ShaderSource()` independently.
+  Chains allow 64 levels. Textures scale down to fit GPU limits and 128 MiB each.
+
+In render callbacks, use `Renderer::DrawShader`, `Renderer::DrawBackdropShader` or
+`Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` (logical pointer
+and radii), clipping and frame scheduling yourself.
+
+See [Gallery → Graphics → Custom shaders](../harness/cli/gallery/shaders.cpp) and
+the [WGSL examples](../harness/cli/gallery/shaders). Photo Studio uses Ken Thomas's
+public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 
 ## Text highlights
 

@@ -26,9 +26,11 @@ namespace Renderer
         f32 WaitMs = 0.0f;
     };
     FrameTimings GetFrameTimings();
+    f32 GetFrameScale();
     void SetGpuTimingEnabled(bool enabled);
 
     void InvalidateTextRenderingParameters();
 
+    void PushSurfaceClip(Rect32 rect, Corners radii, bool snap);
     bool SetPixelSnapping(bool enabled);
 }

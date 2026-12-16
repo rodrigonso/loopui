@@ -2,6 +2,7 @@
 #include "loopui/platform/renderer/renderer.h"
 
 #include "loopui/platform/renderer/internal/image_cache.h"
+#include "loopui/platform/renderer/internal/shader.h"
 
 namespace Renderer
 {
@@ -44,22 +45,6 @@ namespace Renderer
             quad.TexH = (bottom - top) / info.Height;
             return true;
         }
-
-        bool PrepareImageGeometry(DrawInstance& quad, Rect32f destination)
-        {
-            // Images retain fractional physical coordinates regardless of UI pixel snapping.
-            PreparedPhysicalRect bounds;
-            if (!PreparePhysicalRectForDraw(destination.Left, destination.Top, destination.Right - destination.Left,
-                    destination.Bottom - destination.Top, &bounds, false))
-                return false;
-
-            quad.PosX = bounds.X;
-            quad.PosY = bounds.Y;
-            quad.SizeW = bounds.W;
-            quad.SizeH = bounds.H;
-            quad.ClipIndex = DrawListResolveClip(bounds.X, bounds.Y, bounds.W, bounds.H);
-            return true;
-        }
     }
 
     void DrawImage(Image::Handle image, Rect32f destination, const ImageDrawOptions& options)
@@ -70,11 +55,15 @@ namespace Renderer
 
         DrawInstance quad = {};
         quad.Flags = (u32)ShadingType::Textured;
-        if (!PrepareImageUV(quad, destination, info, options) || !PrepareImageGeometry(quad, destination)) return;
+        if (!PrepareImageUV(quad, destination, info, options) || !PrepareSurfaceQuad(quad, destination, options.Tint)) return;
 
         TextureHandle texture = GetImageTexture(image);
         if (!texture) return;
-        quad.Color = PackPremulColor(options.Tint, g_frameState->CurrentOpacity);
+        if (options.Shader)
+        {
+            RecordShader(options.Shader, quad, options.Context, texture, false);
+            return;
+        }
         *DrawListPushQuad(texture, quad.ClipIndex) = quad;
     }
 }

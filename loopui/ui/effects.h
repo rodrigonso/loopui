@@ -1,0 +1,43 @@
+#pragma once
+
+#include "loopui/platform/renderer/types.h"
+
+namespace UI
+{
+    struct FrostStyle
+    {
+        Opt<Color> TintColor = {};
+        Opt<f32> TintOpacity = {};
+        Opt<f32> LuminosityOpacity = {};
+        f32 BlurSigma = 30.0f;
+        f32 SaturationBoost = 1.0f;
+        f32 NoiseStrength = 0.02f;
+
+        f32 ResolvedTintOpacity() const;
+        f32 ResolvedLuminosityOpacity() const;
+        constexpr bool operator==(const FrostStyle&) const = default;
+    };
+
+    struct LiquidGlassStyle
+    {
+        Opt<Color> TintColor = {};
+        Opt<f32> TintOpacity = {};
+        f32 Refraction = 24.0f;
+        f32 BlurRadius = 10.0f;
+        f32 Highlight = 0.04f;
+
+        f32 ResolvedTintOpacity() const;
+        constexpr bool operator==(const LiquidGlassStyle&) const = default;
+    };
+
+    namespace Effects
+    {
+        FrostStyle GetFrostPreset();
+        LiquidGlassStyle GetLiquidGlassPreset();
+        bool SetFrostPreset(const FrostStyle& style);
+        bool SetLiquidGlassPreset(const LiquidGlassStyle& style);
+
+        Renderer::Shader Frost(const FrostStyle& style = {});
+        Renderer::Shader LiquidGlass(const LiquidGlassStyle& style = {});
+    }
+}

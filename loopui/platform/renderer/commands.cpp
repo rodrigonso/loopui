@@ -15,8 +15,6 @@ namespace Renderer
             bool Any() const { return L > 0 || T > 0 || R > 0 || B > 0; }
         };
 
-        f32 PhysicalLengthScale() { return g_frameState->DpiScale * fabsf(g_frameState->CurrentTransform.M11); }
-
         f32 PhysicalThickness(f32 logicalThickness)
         {
             return ShouldSnapToPixelGrid() ? SnapThickness(logicalThickness, g_frameState->DpiScale)
@@ -59,12 +57,7 @@ namespace Renderer
                 (f32)(position.Bottom - position.Top), color, ShouldSnapToPixelGrid());
             if (!inst) return nullptr;
 
-            const f32 scale = PhysicalLengthScale();
-            const f32 limit = 0.5f * min(inst->SizeW, inst->SizeH);
-            inst->CornerRadii[0] = min((f32)radii.TopLeft * scale, limit);
-            inst->CornerRadii[1] = min((f32)radii.TopRight * scale, limit);
-            inst->CornerRadii[2] = min((f32)radii.BottomRight * scale, limit);
-            inst->CornerRadii[3] = min((f32)radii.BottomLeft * scale, limit);
+            PhysicalCornerRadii(inst->CornerRadii, radii, inst->SizeW, inst->SizeH);
             inst->Flags |= (u32)type;
             return inst;
         }
@@ -484,14 +477,8 @@ namespace Renderer
             casterH = SnapPhysical(physY + physH) - top;
         }
 
-        const f32 crScale = PhysicalLengthScale();
-        const f32 radiiLimit = max(0.0f, 0.5f * min(casterW, casterH));
-        const f32 radii[4] = {
-            min((f32)crTL * crScale, radiiLimit),
-            min((f32)crTR * crScale, radiiLimit),
-            min((f32)crBR * crScale, radiiLimit),
-            min((f32)crBL * crScale, radiiLimit),
-        };
+        f32 radii[4];
+        PhysicalCornerRadii(radii, { crTL, crTR, crBR, crBL }, casterW, casterH);
         const u32 color = PackPremulColor(desc.ShadowColor, g_frameState->CurrentOpacity);
 
         const f32 shadowRight = quadX + quadW;
@@ -545,32 +532,25 @@ namespace Renderer
         inst->BorderThickness = gradient.AngleDegrees * 3.14159265f / 180.0f;
     }
 
-    void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
+    void PushSurfaceClip(Rect32 clipRect, Corners radii, bool snap)
     {
-        f32 dpi = g_frameState->DpiScale;
+        const f32 dpi = g_frameState->DpiScale;
         f32 txX, txY, txW, txH;
         TransformRect((f32)clipRect.Left, (f32)clipRect.Top, (f32)(clipRect.Right - clipRect.Left), (f32)(clipRect.Bottom - clipRect.Top),
             g_frameState->CurrentTransform, txX, txY, txW, txH);
-
         Rect32f physRect = { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
-        if (ShouldSnapToPixelGrid())
+        if (snap && ShouldSnapToPixelGrid())
         {
             physRect = { SnapPhysical(physRect.Left), SnapPhysical(physRect.Top), SnapPhysical(physRect.Right),
                 SnapPhysical(physRect.Bottom) };
         }
 
-        bool hasRadii = (crTL | crTR | crBR | crBL) != 0;
-        f32 clipRadii[4] = {};
-        if (hasRadii)
-        {
-            const f32 scale = PhysicalLengthScale();
-            clipRadii[0] = (f32)crTL * scale;
-            clipRadii[1] = (f32)crTR * scale;
-            clipRadii[2] = (f32)crBR * scale;
-            clipRadii[3] = (f32)crBL * scale;
-        }
+        DrawListPushClip(physRect, radii);
+    }
 
-        DrawListPushClip(physRect, clipRadii);
+    void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
+    {
+        PushSurfaceClip(clipRect, { crTL, crTR, crBR, crBL }, true);
     }
 
     void PopClipRect() { DrawListPopClip(); }
@@ -613,6 +593,12 @@ namespace Renderer
         S_FAIL_IF(g_frameState->TransformDepth == 0);
         g_frameState->TransformDepth--;
         g_frameState->CurrentTransform = g_frameState->TransformStack[g_frameState->TransformDepth];
+    }
+
+    f32 GetFrameScale()
+    {
+        S_FAIL_IF(!g_frameState || !g_frameState->Recording, S("Frame scale requires an active frame"));
+        return g_frameState->DpiScale;
     }
 
     bool SetPixelSnapping(bool enabled)

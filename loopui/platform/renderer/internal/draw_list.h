@@ -35,7 +35,6 @@ namespace Renderer
         Textured = LoopUIShadingTypeTextured,
         Ellipse = LoopUIShadingTypeEllipse,
         StrokedEllipse = LoopUIShadingTypeStrokedEllipse,
-        CompositeBackdrop = LoopUIShadingTypeCompositeBackdrop,
         Shadow = LoopUIShadingTypeShadow,
         LinearGradient = LoopUIShadingTypeLinearGradient,
         ColorGlyph = LoopUIShadingTypeColorGlyph,
@@ -54,7 +53,7 @@ namespace Renderer
     {
         Quads,
         Paths,
-        Material,
+        Shader,
     };
 
     enum class QuadMode : u8
@@ -65,30 +64,52 @@ namespace Renderer
         Ring,
     };
 
+    struct ShaderSurface
+    {
+        TextureHandle Texture = nullptr;
+        void* Attachment = nullptr;
+        Size32 Size = {};
+        u32 Frame = 0;
+        ShaderFormat Format = ShaderFormat::BGRA8;
+        bool Busy = false;
+
+        static Size32 FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output);
+
+        bool Matches(Size32 size, ShaderFormat format) const
+        {
+            return Format == format && Size.Width == size.Width && Size.Height == size.Height;
+        }
+
+        u64 PixelCount() const { return (u64)Size.Width * Size.Height; }
+        u64 ByteSize() const { return PixelCount() * (Format == ShaderFormat::RGBA16Float ? 8 : 4); }
+    };
+
+    struct ShaderPass
+    {
+        static constexpr u32 c_maxInputs = 4;
+        static constexpr u32 c_uniformCapacity = 4096;
+
+        const Internal::ShaderProgram* Program = nullptr;
+        ShaderSurface* Output = nullptr;
+        TextureHandle Inputs[c_maxInputs] = {};
+        const void* Uniforms = nullptr;
+        u32 InputCount = 0;
+        u32 UniformBytes = 0;
+        bool Backdrop = false;
+    };
+
     struct DrawCommand
     {
         DrawCommandKind Kind = DrawCommandKind::Quads;
         QuadMode Mode = QuadMode::Standard;
         u32 Start = 0;
         u32 Count = 0;
-        TextureHandle Texture = nullptr;
+        union
+        {
+            TextureHandle Texture = nullptr;
+            const ShaderPass* Pass;
+        };
         TextureHandle GlyphTexture = nullptr;
-    };
-
-    struct BlurPlan
-    {
-        u32 DownWidth;
-        u32 DownHeight;
-        u32 Iterations;
-        f32 OffsetScale; // Pass i taps at i * OffsetScale texels.
-    };
-
-    struct MaterialPassData
-    {
-        LoopUIDownscaleParams Source;
-        BlurPlan Blur;
-        LoopUIComposeParams Compose;
-        u32 InstanceIndex;
     };
 
     struct DrawList
@@ -97,7 +118,6 @@ namespace Renderer
         SArray<ClipData> Clips;
         SArray<PathInternal::MeshVertex> PathVertices;
         SArray<u32> PathIndices;
-        SArray<MaterialPassData> MaterialPasses;
         SArray<DrawCommand> Commands;
         SArray<TextureHandle> RetainedTextures;
 
@@ -114,6 +134,7 @@ namespace Renderer
 
         f32 DpiScale = 1.0f;
         u32 FrameCounter = 0;
+        bool Recording = false;
         Size32 CurrentFrameSize = {};
 
         Font::Family DefaultFontFamily = Font::SystemUI;
@@ -144,6 +165,19 @@ namespace Renderer
 
     inline FrameState* g_frameState = nullptr;
 
+    inline f32 PhysicalLengthScale() { return g_frameState->DpiScale * fabsf(g_frameState->CurrentTransform.M11); }
+
+    inline bool PhysicalCornerRadii(f32 (&out)[4], Corners radii, f32 width, f32 height)
+    {
+        const f32 scale = PhysicalLengthScale();
+        const f32 limit = fmaxf(0.0f, 0.5f * fminf(width, height));
+        out[0] = fminf(radii.TopLeft * scale, limit);
+        out[1] = fminf(radii.TopRight * scale, limit);
+        out[2] = fminf(radii.BottomRight * scale, limit);
+        out[3] = fminf(radii.BottomLeft * scale, limit);
+        return out[0] > 0 || out[1] > 0 || out[2] > 0 || out[3] > 0;
+    }
+
     inline void CountFrameDraws()
     {
         if (!Perf::IsEnabled()) return;
@@ -153,10 +187,29 @@ namespace Renderer
         Perf::Count(Perf::Counter::DrawPathTriangles, list.PathIndices.Count / 3);
     }
 
+    inline void CountShaderPass(const ShaderPass& pass, const DrawInstance& quad)
+    {
+        if (!Perf::IsEnabled()) return;
+        if (pass.Program)
+        {
+            const u64 pixels = pass.Output ? pass.Output->PixelCount() : (u64)ceilf(quad.SizeW) * (u64)ceilf(quad.SizeH);
+            Perf::Count(Perf::Counter::ShaderPasses);
+            Perf::Count(Perf::Counter::ShaderPixels, pixels);
+        }
+        else if (pass.Output)
+            Perf::Count(Perf::Counter::ShaderSnapshots);
+    }
+
     namespace Backend
     {
         TextureHandle RetainTexture(TextureHandle texture);
         void ReleaseTexture(TextureHandle* retained);
+    }
+
+    inline TextureHandle DrawListRetainTexture(DrawList& dl, TextureHandle texture)
+    {
+        SArray_Push(&dl.RetainedTextures, Backend::RetainTexture(texture));
+        return texture;
     }
 
     inline u32 PackColor(Color c) { return ((u32)c.R << 24) | ((u32)c.G << 16) | ((u32)c.B << 8) | c.A; }
@@ -285,6 +338,20 @@ namespace Renderer
         return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
     }
 
+    inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint, bool snap = false)
+    {
+        PreparedPhysicalRect bounds;
+        if (!PreparePhysicalRectForDraw(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, &bounds, snap))
+            return false;
+        quad.PosX = bounds.X;
+        quad.PosY = bounds.Y;
+        quad.SizeW = bounds.W;
+        quad.SizeH = bounds.H;
+        quad.ClipIndex = DrawListResolveClip(bounds.X, bounds.Y, bounds.W, bounds.H);
+        quad.Color = PackPremulColor(tint, g_frameState->CurrentOpacity);
+        return true;
+    }
+
     inline void DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
@@ -299,15 +366,9 @@ namespace Renderer
             command->Start = dl->Instances.Count;
         }
         if (texture && !command->Texture)
-        {
-            command->Texture = texture;
-            *SArray_PushEmpty(&dl->RetainedTextures) = Backend::RetainTexture(texture);
-        }
+            command->Texture = DrawListRetainTexture(*dl, texture);
         if (glyphTexture && !command->GlyphTexture)
-        {
-            command->GlyphTexture = glyphTexture;
-            *SArray_PushEmpty(&dl->RetainedTextures) = Backend::RetainTexture(glyphTexture);
-        }
+            command->GlyphTexture = DrawListRetainTexture(*dl, glyphTexture);
         ++command->Count;
     }
 
@@ -401,34 +462,12 @@ namespace Renderer
         }
     }
 
-    enum class ResizeAction
-    {
-        None,
-        Grow,
-        Shrink
-    };
-
-    inline ResizeAction ShouldResize2D(u32 currentW, u32 currentH, u32 requiredW, u32 requiredH, bool hasResource, bool shrinkPending)
-    {
-        if (!hasResource || currentW < requiredW || currentH < requiredH)
-        {
-            return ResizeAction::Grow;
-        }
-
-        if (shrinkPending && (currentW > requiredW * 3 / 2 || currentH > requiredH * 3 / 2))
-        {
-            return ResizeAction::Shrink;
-        }
-        return ResizeAction::None;
-    }
-
     u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending);
 
-    void DrawListPushClip(Rect32f rect, const f32 radii[4]);
+    void DrawListPushClip(Rect32f rect, Corners radii);
     void DrawListPopClip();
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
-    DrawInstance* DrawListPushMaterial(const MaterialPassData& pass);
     void ReleaseRetainedTextures();
 
     namespace Internal
@@ -437,6 +476,6 @@ namespace Renderer
         void ShutdownFrameState();
         const DrawList& CurrentDrawList();
         void BeginRecording(Size32 viewportSize);
-        void DiscardRecordedFrame();
+        void EndRecording();
     }
 }

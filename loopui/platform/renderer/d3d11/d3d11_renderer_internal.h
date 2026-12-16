@@ -144,17 +144,14 @@ namespace Renderer
         ID3D11ShaderResourceView* ClipBufferSRV = nullptr;
         u32 ClipBufferCapacity = 0;
         ID3D11Buffer* ConstantBuffer = nullptr;
+        ID3D11Buffer* ShaderUniforms = nullptr;
         ID3D11BlendState* BlendState = nullptr;
         ID3D11BlendState* AlphaBlendState = nullptr;
         ID3D11BlendState* OpaqueBlendState = nullptr;
         ID3D11RasterizerState* RasterizerState = nullptr;
-        ID3D11SamplerState* PointClampSampler = nullptr;
-        ID3D11SamplerState* LinearClampSampler = nullptr;
-        ID3D11SamplerState* PointRepeatSampler = nullptr;
+        ID3D11SamplerState* Samplers[LoopUISamplerCount] = {};
         ID3D11Texture2D* WhiteTexture = nullptr;
         ID3D11ShaderResourceView* WhiteTextureSRV = nullptr;
-        ID3D11Texture2D* NoiseTexture = nullptr;
-        ID3D11ShaderResourceView* NoiseTextureSRV = nullptr;
     };
 
     struct ColorGlyphResources
@@ -170,24 +167,6 @@ namespace Renderer
         ID3D11Texture2D* StagingTexture = nullptr;
         u32 StagingWidth = 0;
         u32 StagingHeight = 0;
-    };
-
-    struct MaterialResources
-    {
-        ID3D11ComputeShader* KawaseBlurCS = nullptr;
-        ID3D11ComputeShader* ComposeCS = nullptr;
-        ID3D11ComputeShader* DownscaleCS = nullptr;
-        ID3D11Texture2D* BlurOutputTexture = nullptr;
-        ID3D11Texture2D* BlurDownTexture = nullptr;
-        ID3D11UnorderedAccessView* BlurOutputUAV = nullptr;
-        ID3D11UnorderedAccessView* BlurDownUAV = nullptr;
-        ID3D11ShaderResourceView* BlurOutputSRV = nullptr;
-        ID3D11ShaderResourceView* BlurDownSRV = nullptr;
-        ID3D11Buffer* BlurConstBuffer = nullptr;
-        ID3D11Buffer* ComposeConstBuffer = nullptr;
-        ID3D11Buffer* DownscaleConstBuffer = nullptr;
-        u32 BlurDownWidth = 0;
-        u32 BlurDownHeight = 0;
     };
 
     struct PathPipeline
@@ -211,7 +190,6 @@ namespace Renderer
         QuadPipeline Pipeline = {};
         PathPipeline PathPipeline = {};
         ColorGlyphResources ColorGlyph = {};
-        MaterialResources Material = {};
 
         static constexpr u32 c_gpuTimingFrames = 3;
         struct GpuTimingFrame
@@ -230,10 +208,7 @@ namespace Renderer
     };
     inline RendererState* g_rendererState = nullptr;
 
-    ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride = 0);
-    void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size);
     void SubmitFramePasses(u32 viewportW, u32 viewportH);
-    void SubmitMaterialPass(const MaterialPassData& pass);
 
     void InitializeGlyphAtlas(SArena* permanentArena);
     void ShutdownGlyphAtlas();
@@ -241,6 +216,4 @@ namespace Renderer
     void OnGlyphAtlasRenderingParamsChange();
     void ProcessPendingRasterizations();
     void ReleaseColorGlyphResources();
-
-    void MaterialReleaseResources();
 }

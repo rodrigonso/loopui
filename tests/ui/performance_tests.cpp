@@ -2,6 +2,10 @@
 #include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/shader.h"
+#include "loopui/ui/settings.h"
+#include "loopui_shaders/Photo.h"
+#include "loopui_shaders/Spectrum.h"
 
 namespace UiTests
 {
@@ -47,6 +51,63 @@ namespace UiTests
         FAILS(app->Engine, "perf --reset --top 2", "invalid_arguments");
         FAILS(app->Engine, "perf elements.built == 0 --top 2", "invalid_arguments");
         FAILS(app->Engine, "perf --by layout", "invalid_arguments");
+        Close(app);
+    }
+
+    struct PerfShaderApp
+    {
+        static inline bool HalfFloat = false;
+
+        static void Build()
+        {
+            if (UI::Settings::IsMotionReduced()) return;
+            const auto source = HalfFloat ? Renderer::ShaderSource().AtScale(0.5f).WithFormat(Renderer::ShaderFormat::RGBA16Float) : Renderer::ShaderSource();
+            UI::Shader(S("panel"), Shaders::Spectrum(), UI::ElementOptions{}
+                .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Photo({ .source = source }).AtScale(0.5f)));
+        }
+    };
+
+    void Perf_Shaders_CountPassesAndTrackPooledTexturesAcrossResets()
+    {
+        Session* app = OpenFor<PerfShaderApp>();
+        auto* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf --reset");
+
+        DO(engine, "prefer motion full");
+        DO(engine, "perf shader.pipelineCreates == 2");
+        DO(engine, "perf shader.surfaceCreates == 2");
+        DO(engine, "perf memory.shaderTextures == 700");
+        DO(engine, "perf memory.shaderTexturesPeak == 700");
+
+        DO(engine, "perf --reset");
+        DO(engine, "perf shader.passes == 0");
+        DO(engine, "perf memory.shaderTextures == 700");
+        DO(engine, "perf memory.shaderTexturesPeak == 700");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf shader.passes == 4");
+        DO(engine, "perf shader.pixels == 350");
+        DO(engine, "perf shader.snapshots == 2");
+        DO(engine, "perf shader.pipelineCreates == 0");
+        DO(engine, "perf shader.surfaceCreates == 0");
+        DO(engine, "perf shader.surfaceReuses == 4");
+
+        DO(engine, "prefer motion reduced");
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf shader.surfaceReleases == 2");
+        DO(engine, "perf memory.shaderTextures == 0");
+        DO(engine, "perf memory.shaderTexturesPeak == 700");
+        DO(engine, "perf --reset");
+        DO(engine, "perf memory.shaderTexturesPeak == 0");
+
+        PerfShaderApp::HalfFloat = true;
+        DO(engine, "prefer motion full");
+        DO(engine, "perf memory.shaderTextures == 480");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf shader.surfaceReuses == 4");
+        DO(engine, "perf memory.shaderTexturesPeak == 480");
+        PerfShaderApp::HalfFloat = false;
         Close(app);
     }
 

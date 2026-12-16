@@ -17,7 +17,6 @@ namespace Renderer
     void FillRect(Rect32 rect, Color color, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void DrawRect(Rect32 rect, Color color, i16 strokeWidth = 1, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void DrawBorder(Rect32 rect, Color fill, Color borderColor, i16 bL, i16 bT, i16 bR, i16 bB, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
-    void DrawMaterial(Rect32 rect, const MaterialStyle& desc, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void DrawShadow(Rect32 rect, const ShadowStyle& desc, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0, bool casterFillsCore = false);
     void FillGradient(Rect32 rect, const GradientStyle& gradient, u16 crTL = 0, u16 crTR = 0, u16 crBR = 0, u16 crBL = 0);
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color);
@@ -52,6 +51,9 @@ namespace Renderer
         f32 Width, Height;
     };
 
+    void DrawShader(Shader shader, Rect32 rect, const ShaderContext& context = {});
+    void DrawBackdropShader(Shader shader, Rect32 rect, const ShaderContext& context = {});
+
     struct ImageDrawOptions
     {
         Opt<Rect32f> Source = {};
@@ -59,6 +61,8 @@ namespace Renderer
         Color Tint = Color(255, 255, 255);
         // Repeats the whole image with point sampling, instead of sampling a source rectangle.
         Opt<ImageTile> Repeat = {};
+        Renderer::Shader Shader = {};
+        ShaderContext Context = {};
     };
 
     void DrawImage(Image::Handle image, Rect32f destination, const ImageDrawOptions& options = {});

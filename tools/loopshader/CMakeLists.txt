@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(LoopShader LANGUAGES CXX)
 
-add_library(loopshader_lib STATIC src/lexer.cpp src/parser.cpp src/numbers.cpp src/validator.cpp src/writer.cpp src/hlsl.cpp src/msl.cpp)
+add_library(loopshader_lib STATIC src/lexer.cpp src/parser.cpp src/numbers.cpp src/validator.cpp src/writer.cpp src/hlsl.cpp src/msl.cpp src/app.cpp)
 target_include_directories(loopshader_lib PUBLIC include)
 target_compile_features(loopshader_lib PUBLIC cxx_std_20)
 add_executable(loopshader src/main.cpp)

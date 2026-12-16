@@ -172,16 +172,17 @@ set(LOOPUI_IMAGE_SOURCES
 set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/commands.cpp
     loopui/platform/renderer/image.cpp
+    loopui/platform/renderer/shader.cpp
     loopui/platform/renderer/internal/draw_list.cpp
     loopui/platform/renderer/internal/glyph_atlas.cpp
     loopui/platform/renderer/internal/image_cache.cpp
-    loopui/platform/renderer/internal/material.cpp
     loopui/platform/renderer/path.cpp
     loopui/platform/renderer/text.cpp)
 
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
     loopui/ui/ui.cpp
+    loopui/ui/effects.cpp
     loopui/ui/input_router.cpp
     loopui/ui/snapshot.cpp
     loopui/ui/input/actions.cpp
@@ -204,6 +205,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/primitives/grid.cpp
     loopui/ui/components/primitives/icon.cpp
     loopui/ui/components/primitives/image.cpp
+    loopui/ui/components/primitives/shader.cpp
     loopui/ui/components/composites/internal/filter_core.cpp
     loopui/ui/components/composites/internal/grid_core.cpp
     loopui/ui/components/composites/internal/list_core.cpp
@@ -274,7 +276,6 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/core/memory/win32/win32_memory.cpp
     loopui/platform/logging/win32/win32_logger.cpp
     loopui/platform/text/win32/win32_typography.cpp
-    loopui/platform/renderer/d3d11/d3d11_material.cpp
     loopui/platform/renderer/d3d11/d3d11_renderer.cpp
     loopui/platform/renderer/d3d11/d3d11_text.cpp)
 
@@ -356,7 +357,7 @@ function(loopui_embed_binary input output symbol)
     set(_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cmake/embed_binary.cmake")
     add_custom_command(
         OUTPUT "${output}"
-        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DSYMBOL=${symbol}" -P "${_script}"
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DSYMBOL=${symbol}" ${ARGN} -P "${_script}"
         DEPENDS "${input}" "${_script}"
         VERBATIM)
 endfunction()
@@ -433,10 +434,7 @@ function(loopui_shader name stage entry)
     set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
     set(_stem "${name}_${stage}")
     set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${_stem}.${_shader_extension}")
-    set(_shared)
-    if(NOT stage STREQUAL "cs")
-        list(APPEND _shared "${_shader_constants}" "${_dir}/clip.wgsl")
-    endif()
+    set(_shared "${_shader_constants}" "${_dir}/clip.wgsl")
     foreach(_module IN LISTS ARGN)
         list(APPEND _shared "${_dir}/${_module}.wgsl")
     endforeach()
@@ -482,13 +480,10 @@ function(loopui_shader name stage entry)
 endfunction()
 
 set(_shader_outputs)
-loopui_shader(kawase_blur cs loopui_kawase_blur)
-loopui_shader(compose cs loopui_compose)
-loopui_shader(downscale cs loopui_downscale)
 loopui_shader(path vs loopui_path_vertex vertex)
 loopui_shader(path ps loopui_path_fragment box coverage)
 loopui_shader(quad vs loopui_quad_vertex vertex)
-loopui_shader(quad ps loopui_quad_fragment box coverage)
+loopui_shader(quad ps loopui_quad_fragment box coverage fragment samplers)
 
 if(APPLE)
     set(_metallib "${LOOPUI_SHADER_OUTPUT_DIR}/LoopUI.metallib")
@@ -501,6 +496,9 @@ if(APPLE)
     loopui_embed_binary("${_metallib}" "${_shader_outputs}" g_loopui_metallib)
 endif()
 add_custom_target(loopui_shaders DEPENDS ${_shader_outputs})
+set_target_properties(loopui_shaders PROPERTIES
+    LOOPUI_TRANSLATOR "${_translator}"
+    LOOPUI_CONSTANTS "${_shader_constants}")
 
 option(LOOPUI_HOT_RELOAD "Build LoopUI as a shared library for app hot reload" OFF)
 set(_loopui_lib_type STATIC)
@@ -629,6 +627,13 @@ loopui_configure_compilation(LoopUIHeadlessEntry)
 option(LOOPUI_RELEASE_HARNESS
     "Link the harness into Release builds of HARNESS apps, so the loopui CLI can drive them" OFF)
 include(cmake/LoopUIApp.cmake)
+
+loopui_add_shader(LoopUI LoopUIBlur loopui/ui/effects/blur.wgsl MODULES loopui/ui/effects/kawase.wgsl)
+loopui_add_shader(LoopUI LoopUIFrost loopui/ui/effects/frost.wgsl MODULES loopui/ui/effects/kawase.wgsl)
+loopui_add_shader(LoopUI LoopUIGrain loopui/ui/effects/grain.wgsl)
+loopui_add_shader(LoopUI LoopUILiquidGlass loopui/ui/effects/liquid_glass.wgsl)
+loopui_add_shader(LoopUI LoopUISolid loopui/ui/effects/solid.wgsl)
+
 add_subdirectory(harness)
 if(LOOPUI_BUILD_TESTS)
     add_subdirectory(tests)

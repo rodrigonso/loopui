@@ -34,8 +34,8 @@ headers. `loopui gallery` (`harness/cli/gallery`) and the `tests/controls` test 
     rows share `ComputeControlHeight(size)` (`24`/`28`/`32` design px), so controls align cleanly.
 11. **Motion uses `UI::Motion` tokens** and lands immediately under reduced motion. Only loading
     indicators loop, and they hold still under reduced motion.
-12. **Windows are opaque.** Frost is opt-in (`UI::Settings::SetFrostedLayersEnabled(true)`) and applies
-    only to floating surfaces marked `Frost()`.
+12. **Windows are opaque.** Floating surfaces follow the app's
+    [surface appearance](#motion--surface-appearance) preference. Other components can opt in.
 
 ## Colour roles & accents
 
@@ -219,15 +219,40 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   preferences, not definitions. If the saved theme is missing when initialization ends,
   Settings selects and saves `Theme::System`.
 
-## Motion & frosted layers
+## Motion & surface appearance
 
 - **`UI::Motion` durations (ms):** `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
   100, `Expand` 120. Floating layers enter from `Motion::EnterScale` (0.96).
 - `UI::Settings::SetMotionPreference` chooses `System` (default), `Full`, or `Reduced`. Under
   reduced motion every transition, hover fade and smooth scroll lands immediately.
-- Surfaces marked `Frost()` draw solid by default and switch to the theme's `FrostMaterial`
-  (WinUI-style 30 DIP blur + luminosity/tint acrylic) when `UI::Settings::SetFrostedLayersEnabled(true)`
-  is active.
+
+`UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
+`Frost` or `LiquidGlass` and redraws dialogs, sheets, popovers, menus, tooltips and
+toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
+
+- **Follow the preference:** call `.SurfaceBackground()` each build. It replaces the
+  fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
+  colour or default tint.
+- **Use a fixed effect:** set `.BackdropShader(UI::Effects::LiquidGlass())` or
+  `.BackdropShader(UI::Effects::Frost())`. Both use theme defaults. To use the app
+  preset, pass `UI::Effects::GetLiquidGlassPreset()` or `UI::Effects::GetFrostPreset()`
+  to the effect. An explicit `.BackgroundColor(...)` draws over the shader.
+
+### Custom surface presets
+
+Presets apply to the current UI context. Setting one redraws surfaces but doesn't
+select or save the effect. Pass `{}` to reset. Preview in **Gallery → Theme Studio → Surface Playground**.
+
+```cpp
+UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
+UI::Effects::SetLiquidGlassPreset({ .Refraction = 16, .BlurRadius = 0 });
+```
+
+In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
+`TintColor` (RGB only), `TintOpacity` and Frost's `LuminosityOpacity` follow the theme.
+Opaque tint skips capture. Glass refraction and blur use logical pixels. Values must be
+finite and nonnegative; opacities and noise cannot exceed 1. On invalid input,
+setters return `false` without changing the preset.
 
 ## New-component checklist
 

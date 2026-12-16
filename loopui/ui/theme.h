@@ -150,7 +150,6 @@ namespace UI::Theme
         Radii Radii = {};
 
         ElevationShadow Shadows[(u8)Elevation::Count] = {};
-        Renderer::MaterialStyle FrostMaterial;
 
         // The user's accent replaces Accent, AccentSubtle, AccentForeground, FocusRing, and
         // BorderFocus. The built-in Dark and Light themes always follow it.
@@ -191,8 +190,6 @@ namespace UI::Theme
     u16 PanelRadius();
     u16 SurfaceRadius();
     const ElevationShadow& Shadow(Elevation elevation);
-    const Renderer::MaterialStyle& FrostMaterial();
-    f32 MaxOverlayOpacity();
 
     const Definition& GetBuiltInDark();
     const Definition& GetBuiltInLight();

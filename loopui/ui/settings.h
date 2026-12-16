@@ -9,6 +9,17 @@ namespace Json
     struct Value;
 }
 
+namespace UI
+{
+    enum class SurfaceAppearance : u8
+    {
+        Solid,
+        Frost,
+        LiquidGlass,
+        Count
+    };
+}
+
 namespace UI::Settings
 {
     enum class MotionPreference : u8
@@ -52,8 +63,8 @@ namespace UI::Settings
     bool IsShadowsEnabled();
     void SetShadowsEnabled(bool enabled);
 
-    bool IsFrostedLayersEnabled();
-    void SetFrostedLayersEnabled(bool enabled);
+    SurfaceAppearance GetSurfaceAppearance();
+    void SetSurfaceAppearance(SurfaceAppearance appearance);
 
     bool IsEffectiveThemeDark();
     void ResetToDefaults();
