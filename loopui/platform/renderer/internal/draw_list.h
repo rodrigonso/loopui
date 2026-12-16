@@ -8,6 +8,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/utils.h"
 #include "loopui/platform/renderer/path_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/renderer/types.h"
@@ -136,6 +137,7 @@ namespace Renderer
         u32 FrameCounter = 0;
         bool Recording = false;
         Size32 CurrentFrameSize = {};
+        f32 ClearColor[4] = {};
 
         Font::Family DefaultFontFamily = Font::SystemUI;
         u16 DefaultFontSize = 0;
@@ -475,7 +477,7 @@ namespace Renderer
         void InitializeFrameState(SArena* permanentArena);
         void ShutdownFrameState();
         const DrawList& CurrentDrawList();
-        void BeginRecording(Size32 viewportSize);
+        void BeginRecording(Size32 viewportSize, f32 scale, Color clear, AlphaMode alpha);
         void EndRecording();
     }
 }

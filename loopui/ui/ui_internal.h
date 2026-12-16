@@ -22,7 +22,7 @@ namespace UI::Internal
     void CompleteInitialization();
     void ShutdownProcess();
     void RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)());
-    Color PrepareFrame(bool systemAppearanceChanged);
+    void PrepareFrame(bool systemAppearanceChanged);
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
     void Build();
     void EndFrame();

@@ -649,7 +649,8 @@ namespace Host
         }
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
-        const Color clearColor = UI::Internal::PrepareFrame(systemAppearanceChanged);
+        UI::Internal::PrepareFrame(systemAppearanceChanged);
+        const Color clearColor = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
         Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, clearColor);
         UI::Internal::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
 
@@ -734,7 +735,6 @@ namespace Host
         const SChar* AppDataDirectory = nullptr;
         SEvent Wake = {};
         bool Shown = false;
-        bool Dark = true;
         WindowHooks Hooks = {};
 
         Size32 Size = {};
@@ -797,7 +797,7 @@ namespace Host
             return environment;
         }
 
-        void PresentWindow(Instance* instance, u32 metricsGeneration)
+        void PresentWindow(Instance* instance, u32 metricsGeneration, bool previousDark)
         {
             FrameOutput& last = instance->Last;
             Windowing::NotifyFramePresented(metricsGeneration);
@@ -805,12 +805,9 @@ namespace Host
             Windowing::SetCursor(last.Cursor);
             Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
             Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
-            if (last.Dark != instance->Dark)
-            {
-                instance->Dark = last.Dark;
-                Windowing::RefreshAppearance(instance->Dark);
-                last.Reasons |= UI::FrameReason::Window;
-            }
+            const bool themeChanged = last.Dark != previousDark;
+            if (!instance->Shown || themeChanged) Windowing::SetDarkMode(last.Dark);
+            if (themeChanged) last.Reasons |= UI::FrameReason::Window;
             if (!instance->Shown)
             {
                 instance->Shown = true;
@@ -837,7 +834,8 @@ namespace Host
             Instance* instance = (Instance*)user;
             Crash::PrepareThread();
             instance->Window = Windowing::GetMainWindow();
-            instance->Target = Renderer::CreateWindowTarget(instance->Window);
+            S_FAIL_IF(!instance->Window.IsValid(), S("The window host needs a native window"));
+            instance->Target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque, instance->Window);
             instance->Environment = ReadWindowEnvironment(instance);
             instance->Context = CreateInstanceContext(instance, instance->App, instance->AppDataDirectory);
             const WindowHooks& hooks = instance->Hooks;
@@ -865,7 +863,7 @@ namespace Host
         instance->TimeUs = c_startTimeUs;
         instance->Events = EventQueue::Create(
             arena, { .User = instance, .Clock = OffscreenClock, .Wake = OffscreenWake, .VirtualTime = true });
-        instance->Target = Renderer::CreateTextureTarget();
+        instance->Target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque);
         instance->Size = desc.Size;
         instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
         instance->Environment.Scale = desc.Scale;
@@ -970,8 +968,9 @@ namespace Host
         input.TimeUs = instance->TimeUs;
         input.Environment = instance->Environment;
         input.Target = instance->Target;
+        const bool previousDark = instance->Last.Dark;
         instance->Last = RunFrame(instance->Context, input);
-        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration);
+        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration, previousDark);
         return instance->Last;
     }
 

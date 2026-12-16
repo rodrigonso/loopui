@@ -425,7 +425,8 @@ namespace Renderer
             S_FAIL_IF_FAILED(DCompositionCreateSurfaceHandle(COMPOSITIONOBJECT_ALL_ACCESS, nullptr, &target->DCompSurfaceHandle));
 
             S_FAIL_IF_FAILED(deviceResources->PresentationManager->CreatePresentationSurface(target->DCompSurfaceHandle, &target->PresentationSurface));
-            S_FAIL_IF_FAILED(target->PresentationSurface->SetAlphaMode(DXGI_ALPHA_MODE_IGNORE));
+            const auto alpha = target->Alpha == AlphaMode::Opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
+            S_FAIL_IF_FAILED(target->PresentationSurface->SetAlphaMode(alpha));
 
             IUnknown* dcompSurface = nullptr;
             S_FAIL_IF_FAILED(deviceResources->DCompDevice->CreateSurfaceFromHandle(target->DCompSurfaceHandle, &dcompSurface));
@@ -451,20 +452,6 @@ namespace Renderer
             S_CLOSEHANDLE_AND_NULL(target->DCompSurfaceHandle);
             S_RELEASE_AND_NULL(target->DCompTarget);
             target->AllocatedSize = {};
-        }
-
-        Target* AllocateTarget(HWND window)
-        {
-            S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
-            for (Target& target : g_rendererState->Targets)
-            {
-                if (target.InUse) continue;
-                target = {};
-                target.InUse = true;
-                target.NativeWindow = window;
-                return &target;
-            }
-            S_FAIL(S("Renderer: ran out of render targets"));
         }
 
         void AddWaitSince(u64 startTick)
@@ -766,9 +753,17 @@ namespace Renderer
         g_rendererState = nullptr;
     }
 
-    Target* CreateWindowTarget(Windowing::Handle window) { return AllocateTarget((HWND)window.Value); }
-
-    Target* CreateTextureTarget() { return AllocateTarget(nullptr); }
+    Target* CreateTarget(AlphaMode alpha, Windowing::Handle window)
+    {
+        S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
+        for (Target& target : g_rendererState->Targets)
+        {
+            if (target.InUse) continue;
+            target = { .InUse = true, .Alpha = alpha, .NativeWindow = (HWND)window.Value };
+            return &target;
+        }
+        S_FAIL(S("Renderer: ran out of render targets"));
+    }
 
     void DestroyTarget(Target* target)
     {
@@ -785,12 +780,12 @@ namespace Renderer
 
     void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
     {
+        S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
         S_FAIL_IF(g_rendererState->CurrentTarget, S("A frame is already being recorded"));
-        g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
         g_rendererState->Timings.WaitMs = 0.0f;
 
-        Internal::BeginRecording(size);
-        if (target) target->Completed = nullptr;
+        Internal::BeginRecording(size, scale, clearColor, target->Alpha);
+        target->Completed = nullptr;
         if (size.Width == 0 || size.Height == 0) return;
 
         g_rendererState->CurrentTarget = target;
@@ -835,12 +830,6 @@ namespace Renderer
         ProcessPendingRasterizations();
         CollectReleasedImageResources();
         TrimShaderResources();
-
-        f32* clear = g_rendererState->ClearColor;
-        clear[0] = clearColor.R / 255.0f;
-        clear[1] = clearColor.G / 255.0f;
-        clear[2] = clearColor.B / 255.0f;
-        clear[3] = 1.0f;
     }
 
     bool EndFrame()
@@ -887,7 +876,7 @@ namespace Renderer
             for (auto& frame : g_rendererState->GpuTiming) frame.Issued = false;
         }
 
-        ctx->ClearRenderTargetView(target->Current->RTV, g_rendererState->ClearColor);
+        ctx->ClearRenderTargetView(target->Current->RTV, g_frameState->ClearColor);
 
         GlyphAtlas::EndFrame();
 

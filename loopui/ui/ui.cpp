@@ -887,13 +887,12 @@ namespace UI
         if (g_onTextShutdown) g_onTextShutdown();
     }
 
-    Color Internal::PrepareFrame(bool systemAppearanceChanged)
+    void Internal::PrepareFrame(bool systemAppearanceChanged)
     {
         Settings::Internal::SyncMotion();
         if (systemAppearanceChanged && Settings::IsFollowingSystemTheme()) Theme::Internal::Apply();
         Theme::Internal::BeginFrame();
         Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
-        return Theme::GetColor(Theme::ColorToken::Background);
     }
 
     const Rect32* Internal::GetDragAreas(u32* outCount)

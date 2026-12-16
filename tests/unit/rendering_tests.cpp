@@ -21,7 +21,7 @@ namespace UnitTests
     void Renderer_AdjacentRings_BatchSeparatelyFromFills()
     {
         Renderer::Internal::InitializeFrameState(g_arena);
-        Renderer::Internal::BeginRecording({ 64, 32 });
+        Renderer::Internal::BeginRecording({ 64, 32 }, 1, {}, Renderer::AlphaMode::Opaque);
         const Color white(255, 255, 255);
         Renderer::FillRect({ 0, 0, 64, 32 }, white);
         Renderer::DrawRingArc(16, 16, 12, 2, 0, 1, white, {});

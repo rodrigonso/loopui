@@ -121,10 +121,10 @@ namespace UiTests
         static void Build() {}
 
         Session* Host = OpenFor<RendererTargetApp>();
-        Renderer::Target* Target = Renderer::CreateTextureTarget();
+        Renderer::Target* Target;
         SArenaTemp Scratch = SArena_BeginScratch();
 
-        RendererTargetApp() = default;
+        explicit RendererTargetApp(Renderer::AlphaMode alpha = Renderer::AlphaMode::Opaque) : Target(Renderer::CreateTarget(alpha)) {}
         RendererTargetApp(const RendererTargetApp&) = delete;
         RendererTargetApp& operator=(const RendererTargetApp&) = delete;
 
@@ -199,12 +199,35 @@ namespace UiTests
 
     static auto MatchRow(Image::Pixels row)
     {
-        return [row](u32 x, u8 r, u8 g, u8 b)
+        return [row](u32 x, u8 r, u8 g, u8 b, u8 a = 255)
         {
             if (x >= row.Width || !row.Data) return false;
             const auto* c = row.Data + x * 4;
-            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
+            return c[2] == r && c[1] == g && c[0] == b && c[3] == a;
         };
+    }
+
+    void Renderer_TargetAlpha_ClearsAndBlendsInStorageFormat()
+    {
+        const Color clear(255, 128, 0, 128);
+        {
+            RendererTargetApp app;
+            app.Begin({ 8, 4 }, 1, clear);
+            CHECK(Renderer::EndFrame());
+            CHECK(MatchRow(app.ReadRow(0, 1))(0, 255, 128, 0));
+        }
+
+        RendererTargetApp app(Renderer::AlphaMode::Premultiplied);
+        app.Begin({ 8, 4 }, 1, clear);
+        Renderer::FillRect({ 4, 0, 8, 4 }, Color(0, 0, 255, 128));
+        CHECK(Renderer::EndFrame());
+        const auto pixel = MatchRow(app.ReadRow(2, 8));
+        CHECK(pixel(1, 128, 64, 0, 128));
+        CHECK(pixel(6, 64, 32, 128, 192));
+
+        app.Begin({ 8, 4 }, 1, Color(255, 128, 64, 0));
+        CHECK(Renderer::EndFrame());
+        CHECK(MatchRow(app.ReadRow(0, 1))(0, 0, 0, 0, 0));
     }
 
     void Renderer_Frost_FiltersAndClampsSamplingToRegion()
@@ -898,7 +921,7 @@ namespace UiTests
         const Image::LoadResult img = Image::LoadFromPixels({ 2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied });
         CHECK(img.Succeeded());
 
-        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::Target* target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque);
         Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
 
         auto nearF = [](f32 a, f32 b) { return fabsf(a - b) < 0.001f; };

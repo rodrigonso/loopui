@@ -46,13 +46,12 @@ namespace
         bool InLiveResize = false;
         bool WaitingForResize = false;
         void* PendingResizeSurface = nullptr;
-        Color PendingResizeClearColor = {};
+        Color PendingResizeBackground = {};
         void* ResizeReadySemaphore = nullptr;
-        u32 LastBackgroundRgb = UINT32_MAX;
+        Opt<Color> LayerBackground = {}; // Main thread only.
         SLock MetricsLock = {};
         RegionRegistry DragAreas = {};
         u32 CurrentCursor = (u32)Windowing::Cursor::Arrow;
-        u32 DarkTheme = 1;
         u32 SystemDark = 1;
         u32 ReducedMotion = 0;
         u32 Maximized = 0;
@@ -112,7 +111,6 @@ namespace
     void AppearanceChanged();
     void ReducedMotionChanged();
     void DestroyWindowOnMain();
-    void ApplyAppearanceOnMain();
     NSWindow* MainWindow();
     LoopUIContentView* ContentView();
     NSCursor* CursorForKind(Windowing::Cursor cursor);
@@ -183,7 +181,7 @@ namespace
 - (CALayer*)makeBackingLayer
 {
     CALayer* layer = [CALayer layer];
-    layer.opaque = YES;
+    layer.opaque = self.isOpaque;
     layer.contentsGravity = kCAGravityTopLeft;
     layer.actions = @{
         @"bounds": [NSNull null],
@@ -202,7 +200,7 @@ namespace
 
 - (BOOL)isOpaque
 {
-    return YES;
+    return !self.window || self.window.opaque;
 }
 
 - (BOOL)acceptsFirstResponder
@@ -839,22 +837,32 @@ namespace
         if (ready) dispatch_semaphore_signal(ready);
     }
 
-    void ApplyLayerBackgroundColorOnMain(CALayer* layer, Color clearColor, bool update)
+    void PresentOnMain(CALayer* layer, IOSurfaceRef surface, Color background)
     {
-        if (!update || !layer) return;
-        CGColorRef background =
-            CGColorCreateSRGB((CGFloat)clearColor.R / 255.0, (CGFloat)clearColor.G / 255.0, (CGFloat)clearColor.B / 255.0, 1.0);
-        if (background)
-        {
-            layer.backgroundColor = background;
-            CGColorRelease(background);
-        }
-    }
+        const bool changed = g_state->LayerBackground != background;
+        if (!surface && !changed) return;
 
-    bool TrackBackgroundColorChange(Color clearColor)
-    {
-        const u32 rgb = ((u32)clearColor.R << 16) | ((u32)clearColor.G << 8) | (u32)clearColor.B;
-        return SAtomicExchange(&g_state->LastBackgroundRgb, rgb) != rgb;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (changed)
+        {
+            NSWindow* window = MainWindow();
+            const BOOL opaque = background.A == 255;
+            if (window.opaque != opaque)
+            {
+                window.opaque = opaque;
+                window.backgroundColor = opaque ? NSColor.windowBackgroundColor : NSColor.clearColor;
+            }
+            layer.opaque = opaque;
+            NSColor* fill = [NSColor colorWithSRGBRed:background.R / 255.0
+                                               green:background.G / 255.0
+                                                blue:background.B / 255.0
+                                               alpha:background.A / 255.0];
+            layer.backgroundColor = fill.CGColor;
+            g_state->LayerBackground = background;
+        }
+        if (surface) layer.contents = (__bridge id)surface;
+        [CATransaction commit];
     }
 
     void WaitForResizeFrame(u32 targetGeneration)
@@ -881,7 +889,7 @@ namespace
 
         SLockAcquire(&g_state->MetricsLock);
         IOSurfaceRef surface = (IOSurfaceRef)g_state->PendingResizeSurface;
-        const Color clearColor = g_state->PendingResizeClearColor;
+        const Color background = g_state->PendingResizeBackground;
         g_state->PendingResizeSurface = nullptr;
         g_state->WaitingForResize = false;
         SyncResizeBypassLocked();
@@ -890,11 +898,7 @@ namespace
         if (surface)
         {
             if (timedOut != 0) dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            ApplyLayerBackgroundColorOnMain(layer, clearColor, TrackBackgroundColorChange(clearColor));
-            layer.contents = (__bridge id)surface;
-            [CATransaction commit];
+            PresentOnMain(layer, surface, background);
             CFRelease(surface);
         }
     }
@@ -942,15 +946,6 @@ namespace
             RequestFrame();
             if (syncPresentation) WaitForResizeFrame(generation);
         }
-    }
-
-    void ApplyAppearanceOnMain()
-    {
-        NSWindow* window = MainWindow();
-        if (!window) return;
-
-        bool dark = SAtomicLoad(&g_state->DarkTheme) != 0;
-        window.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     }
 
     NSCursor* CursorForKind(Windowing::Cursor cursor)
@@ -1288,7 +1283,6 @@ namespace
         g_state->ContentView = (__bridge void*)contentView;
         g_state->ContentLayer = (__bridge void*)contentView.layer;
 
-        ApplyAppearanceOnMain();
         UpdateWindowMetrics(window);
         [window makeFirstResponder:contentView];
         return window;
@@ -1317,8 +1311,6 @@ void Windowing::Initialize(SArena* permanentArena)
     g_state = SArena_Push<State>(permanentArena);
     g_state->ScaleFactor = 1.0f;
     g_state->AppBarMetrics.ControlsAreNative = true;
-    g_state->DarkTheme = 1;
-    g_state->LastBackgroundRgb = UINT32_MAX;
     g_state->ResizeReadySemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
     [NSApplication sharedApplication];
     SAtomicStore(&g_state->SystemDark, SystemDarkOnMain() ? 1u : 0u);
@@ -1548,11 +1540,10 @@ Windowing::AppBarMetrics Windowing::GetAppBarMetrics()
     return result;
 }
 
-void Windowing::RefreshAppearance(bool isDarkTheme)
+void Windowing::SetDarkMode(bool dark)
 {
-    SAtomicStore(&g_state->DarkTheme, isDarkTheme ? 1u : 0u);
     OnMainThreadAsync(^{
-        ApplyAppearanceOnMain();
+        MainWindow().appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
     });
 }
 
@@ -1600,7 +1591,7 @@ Windowing::Internal::ResizeSync Windowing::Internal::CheckResizeSync(Handle wind
     return state;
 }
 
-void Windowing::Internal::PresentSurface(Handle window, void* ioSurface, Size32 size, Color clearColor)
+void Windowing::Internal::PresentSurface(Handle window, void* ioSurface, Size32 size, Color background)
 {
     if (!g_state || !ioSurface || window != Windowing::GetMainWindow()) return;
     if (SAtomicLoad(&g_state->DestroyScheduled) != 0) return;
@@ -1609,25 +1600,17 @@ void Windowing::Internal::PresentSurface(Handle window, void* ioSurface, Size32 
     if (!layer) return;
 
     IOSurfaceRef retainedSurface = (IOSurfaceRef)CFRetain((IOSurfaceRef)ioSurface);
-    const bool updateBg = TrackBackgroundColorChange(clearColor);
     OnMainThreadAsync(^{
         const CGFloat scale = layer.contentsScale > 0.0 ? layer.contentsScale : 1.0;
         const u32 layerWidth = (u32)std::max(1.0, round(layer.bounds.size.width * scale));
         const u32 layerHeight = (u32)std::max(1.0, round(layer.bounds.size.height * scale));
         const bool applySurface = layerWidth == size.Width && layerHeight == size.Height;
-        if (applySurface || updateBg)
-        {
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            ApplyLayerBackgroundColorOnMain(layer, clearColor, updateBg);
-            if (applySurface) layer.contents = (__bridge id)retainedSurface;
-            [CATransaction commit];
-        }
+        PresentOnMain(layer, applySurface ? retainedSurface : nullptr, background);
         CFRelease(retainedSurface);
     });
 }
 
-bool Windowing::Internal::PresentResizeSurface(Handle window, void* ioSurface, Size32 size, Color clearColor)
+bool Windowing::Internal::PresentResizeSurface(Handle window, void* ioSurface, Size32 size, Color background)
 {
     if (!g_state || !ioSurface || window != Windowing::GetMainWindow()) return false;
     dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
@@ -1639,7 +1622,7 @@ bool Windowing::Internal::PresentResizeSurface(Handle window, void* ioSurface, S
         && g_state->ClientSize.Height == size.Height)
     {
         g_state->PendingResizeSurface = (void*)CFRetain((IOSurfaceRef)ioSurface);
-        g_state->PendingResizeClearColor = clearColor;
+        g_state->PendingResizeBackground = background;
         g_state->WaitingForResize = false;
         handedOff = true;
     }

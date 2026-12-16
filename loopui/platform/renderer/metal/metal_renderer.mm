@@ -272,21 +272,6 @@ namespace Renderer
                 dispatch_semaphore_signal(owner.FrameSemaphore);
         }
 
-        Target* AllocateTarget(void* nativeWindow)
-        {
-            S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
-            for (Target& target : g_rendererState->Targets)
-            {
-                if (target.InUse) continue;
-                target = {};
-                target.InUse = true;
-                target.NativeWindow = nativeWindow;
-                target.ActiveSurfaceIndex = UINT32_MAX;
-                return &target;
-            }
-            S_FAIL(S("Metal renderer ran out of render targets"));
-        }
-
         void ReleaseTarget(Target* target)
         {
             for (SurfaceSlot& slot : target->Surfaces) ReleaseSurfaceSlot(&slot);
@@ -400,9 +385,8 @@ namespace Renderer
         if (intermediate) descriptor.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
         else if (!loadColor)
         {
-            const Color clear = g_rendererState->CurrentClearColor;
-            descriptor.colorAttachments[0].clearColor =
-                MTLClearColorMake((f64)clear.R / 255.0, (f64)clear.G / 255.0, (f64)clear.B / 255.0, 1.0);
+            const auto& clear = g_frameState->ClearColor;
+            descriptor.colorAttachments[0].clearColor = MTLClearColorMake(clear[0], clear[1], clear[2], clear[3]);
         }
 
         owner.RenderEncoder = [owner.CommandBuffer renderCommandEncoderWithDescriptor:descriptor];
@@ -495,13 +479,17 @@ namespace Renderer
         }
     }
 
-    Target* CreateWindowTarget(Windowing::Handle window)
+    Target* CreateTarget(AlphaMode alpha, Windowing::Handle window)
     {
-        S_FAIL_IF(!window.IsValid(), S("A window target needs a window"));
-        return AllocateTarget(window.Value);
+        S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
+        for (Target& target : g_rendererState->Targets)
+        {
+            if (target.InUse) continue;
+            target = { .InUse = true, .Alpha = alpha, .NativeWindow = window.Value };
+            return &target;
+        }
+        S_FAIL(S("Renderer: ran out of render targets"));
     }
-
-    Target* CreateTextureTarget() { return AllocateTarget(nullptr); }
 
     void DestroyTarget(Target* target)
     {
@@ -528,15 +516,13 @@ namespace Renderer
         {
             S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
             S_FAIL_IF(g_rendererState->FrameActive, S("A frame is already being recorded"));
-            g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
             g_rendererState->WaitMs = 0.0f;
 
-            g_rendererState->CurrentClearColor = clearColor;
             g_rendererState->RenderPassStarted = false;
             target->HasCompletedFrame = false;
             target->ActiveSurfaceIndex = UINT32_MAX;
 
-            Internal::BeginRecording(size);
+            Internal::BeginRecording(size, scale, clearColor, target->Alpha);
             if (size.Width == 0 || size.Height == 0)
             {
                 return;
@@ -558,6 +544,8 @@ namespace Renderer
 
             if (target->NativeWindow)
             {
+                // The IOSurface already contains the clear; only opaque windows need a resize fill behind it.
+                g_rendererState->LayerBackground = target->Alpha == AlphaMode::Opaque ? Color(clearColor.R, clearColor.G, clearColor.B) : Color{};
                 const u64 waitStart = Time::GetHighResTicks();
                 const u32 slotIndex = AcquireSurfaceSlot(target, size.Width, size.Height);
                 g_rendererState->WaitMs += (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
@@ -660,7 +648,7 @@ namespace Renderer
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
             MetalEndRenderEncoder();
 
-            const Color clearColor = g_rendererState->CurrentClearColor;
+            const Color background = g_rendererState->LayerBackground;
             if (resizeSync == Windowing::Internal::ResizeSync::Matching && activeSlot)
             {
                 [commandBuffer commit];
@@ -674,9 +662,9 @@ namespace Renderer
                 IOSurfaceRef surface = (IOSurfaceRef)activeSlot->Surface;
                 if (commandBuffer.status == MTLCommandBufferStatusCompleted && surface)
                 {
-                    if (!Windowing::Internal::PresentResizeSurface(window, surface, size, clearColor))
+                    if (!Windowing::Internal::PresentResizeSurface(window, surface, size, background))
                     {
-                        Windowing::Internal::PresentSurface(window, surface, size, clearColor);
+                        Windowing::Internal::PresentSurface(window, surface, size, background);
                     }
                 }
                 SAtomicStore(&activeSlot->GpuBusy, 0);
@@ -699,7 +687,7 @@ namespace Renderer
                     {
                         if (completed.status == MTLCommandBufferStatusCompleted)
                         {
-                            Windowing::Internal::PresentSurface(window, retainedSurface, size, clearColor);
+                            Windowing::Internal::PresentSurface(window, retainedSurface, size, background);
                         }
                         CFRelease(retainedSurface);
                     }

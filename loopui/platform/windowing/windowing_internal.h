@@ -57,7 +57,7 @@ namespace Windowing
     bool IsReducedMotion();
     AppBarMetrics GetAppBarMetrics();
 
-    void RefreshAppearance(bool isDarkTheme);
+    void SetDarkMode(bool dark);
 
     void SetAppBarDragAreas(const Rect32* areas, u32 count);
 

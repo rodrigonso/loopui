@@ -5,12 +5,13 @@
 namespace Renderer
 {
     struct Target;
+    enum class AlphaMode : u8 { Opaque, Premultiplied };
 
     void Initialize(SArena* permanentArena);
     void Shutdown();
 
-    Target* CreateWindowTarget(Windowing::Handle window);
-    Target* CreateTextureTarget();
+    // Without a window, the target renders to an offscreen texture.
+    Target* CreateTarget(AlphaMode alpha, Windowing::Handle window = {});
     void DestroyTarget(Target* target);
 
     void WaitForTarget(Target* target);

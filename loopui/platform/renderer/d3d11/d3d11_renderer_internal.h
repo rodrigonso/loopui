@@ -113,6 +113,7 @@ namespace Renderer
     struct Target
     {
         bool InUse = false;
+        AlphaMode Alpha = AlphaMode::Opaque;
         HWND NativeWindow = nullptr;
 
         ColorBuffer Buffers[c_presentationBuffersPerWindow] = {};
@@ -203,8 +204,6 @@ namespace Renderer
         u32 GpuTimingWriteIndex = 0;
         bool GpuTimingEnabled = false;
         FrameTimings Timings = {};
-
-        f32 ClearColor[4] = {};
     };
     inline RendererState* g_rendererState = nullptr;
 

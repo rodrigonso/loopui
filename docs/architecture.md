@@ -79,7 +79,7 @@ automation server, and `automation/` cannot call back into the entry point by in
 A capability exists to be called by the layers above
 it, so one that reads higher-layer state back could not be reimplemented for another platform
 without dragging those layers along. Values a backend needs are pushed in through its own contract
-— `Windowing::RefreshAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
+— `Windowing::SetDarkMode`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
 or passed per frame, as the clear colour is.
 
 `loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
@@ -226,6 +226,11 @@ completed frame's UI data stays readable until the next frame begins.
 
 The window host reads the environment before each frame and applies the frame's output after it:
 the cursor, the app bar's drag areas and whether the window's chrome is dark.
+
+The host chooses the clear color after UI theme preparation. `Renderer::CreateTarget` takes
+an explicit alpha mode and an optional window. Both hosts use `Opaque`, which ignores clear
+alpha. For `Premultiplied` targets, frame recording premultiplies the clear color once for
+both backends. The window thread applies the initial theme before showing the window.
 
 `UI::RequestNextFrame(reason)` continues rendering after the current frame, and
 `UI::RequestFrameAfter()` schedules against the current logical frame time.

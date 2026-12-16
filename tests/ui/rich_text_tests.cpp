@@ -411,7 +411,7 @@ namespace UiTests
         CHECK(Json::IsNull(Json::Get(Automation::Result(DO(engine, "ink link_b")), S("bounds"))));
 
         {
-            Renderer::Target* target = Renderer::CreateTextureTarget();
+            Renderer::Target* target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque);
             Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
             Renderer::PushClipRect({ 0, 50, 200, 100 });
             const auto& instances = Renderer::Internal::CurrentDrawList().Instances;

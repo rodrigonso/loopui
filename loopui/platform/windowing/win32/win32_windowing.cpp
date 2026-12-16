@@ -26,7 +26,7 @@ namespace
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
     constexpr UINT c_msgWork = WM_APP + 5;
     constexpr UINT c_msgDestroyWindow = WM_APP;
-    constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
+    constexpr UINT c_msgSetDarkMode = WM_APP + 1;
     constexpr UINT c_msgShowAndFocus = WM_APP + 2;
     constexpr UINT c_msgPostShowInit = WM_APP + 3;
     constexpr UINT c_msgUpdateDirectManipulation = WM_APP + 4;
@@ -69,7 +69,6 @@ namespace
         u32 DPI = 96;
         u32 CurrentCursor = 0;
         RegionRegistry AppBarDragAreas = {};
-        u32 IsDarkTheme = 1;
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
@@ -373,13 +372,6 @@ namespace
         SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    void ApplyDarkMode(HWND hwnd, bool isDarkTheme)
-    {
-        constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-        BOOL useDarkMode = isDarkTheme ? TRUE : FALSE;
-        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
-    }
-
     DWORD WINAPI RenderThreadProc(LPVOID)
     {
         SetRenderThreadActive(true);
@@ -430,7 +422,6 @@ void Windowing::Initialize(SArena* permanentArena)
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
     g_state = SArena_Push<State>(permanentArena);
     SAtomicStore(&g_state->DPI, 96);
-    SAtomicStore(&g_state->IsDarkTheme, 1);
     g_state->SystemThemeDark = ReadSystemThemeDark() ? 1 : 0;
     g_state->ReducedMotion = ReadReducedMotion() ? 1 : 0;
 }
@@ -468,12 +459,11 @@ bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) 
 
 Windowing::AppBarMetrics Windowing::GetAppBarMetrics() { return {}; }
 
-void Windowing::RefreshAppearance(bool isDarkTheme)
+void Windowing::SetDarkMode(bool dark)
 {
-    SAtomicStore(&g_state->IsDarkTheme, isDarkTheme ? 1u : 0u);
-
     HWND hwnd = (HWND)g_state->MainWindow.Value;
-    if (hwnd) ::PostMessageW(hwnd, c_msgRefreshAppearance, 0, 0);
+    if (hwnd && !::PostMessageW(hwnd, c_msgSetDarkMode, dark, 0))
+        Log::Warn(S("Windowing: could not post dark mode change (error %u)"), (u32)::GetLastError());
 }
 
 void Windowing::Minimize(Handle window)
@@ -676,7 +666,6 @@ namespace
         case WM_CREATE:
         {
             EnableCustomFrame(hwnd);
-            ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
             Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
             break;
         }
@@ -827,9 +816,11 @@ namespace
             FinishDestroy(hwnd);
             return 0;
         }
-        case c_msgRefreshAppearance:
+        case c_msgSetDarkMode:
         {
-            ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
+            const BOOL dark = wParam != 0;
+            const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+            if (FAILED(hr)) Log::Warn(S("Windowing: could not set dark mode (0x%08X)"), (u32)hr);
             return 0;
         }
         case c_msgShowAndFocus:

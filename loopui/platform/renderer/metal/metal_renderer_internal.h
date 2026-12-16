@@ -20,6 +20,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/utils.h"
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
@@ -91,6 +92,7 @@ namespace Renderer
     struct Target
     {
         bool InUse = false;
+        AlphaMode Alpha = AlphaMode::Opaque;
         void* NativeWindow = nullptr;
         void* TextureHandle = nullptr;
         SurfaceSlot Surfaces[c_surfaceRingCount] = {};
@@ -109,7 +111,7 @@ namespace Renderer
         Target* CurrentTarget = nullptr;
 
         u64 SubmittedFrameCount = 0;
-        Color CurrentClearColor = {};
+        Color LayerBackground = {};
         bool FrameActive = false;
         bool FrameSemaphoreAcquired = false;
         bool RenderPassStarted = false;

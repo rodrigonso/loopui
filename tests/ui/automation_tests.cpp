@@ -636,7 +636,7 @@ namespace UiTests
         CHECK(UI::TreeView::IsExpanded(HarnessBoundaryInputsApp::Tree, 1) && UI::TreeView::IsExpanded(HarnessBoundaryInputsApp::Tree, 2));
         DO(engine, "click reveal_cycle --wait");
 
-        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::Target* target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque);
         Renderer::BeginFrame(target, { 0, 0 }, 1.0f, Color{ 0, 0, 0, 255 });
         Renderer::EndFrame();
         Renderer::DestroyTarget(target);
