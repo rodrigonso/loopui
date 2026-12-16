@@ -27,7 +27,7 @@ namespace LoopShader
         {
             static constexpr unsigned slotBytes = 16;
             static constexpr unsigned contextBytes = 2 * slotBytes;
-            static constexpr unsigned inlineLimit = 4096; // Metal requires a buffer length strictly below 4 KiB.
+            static constexpr unsigned metalInlineLimit = 4096;
             unsigned bytes = 0;
             std::string declarations, copies;
 
@@ -45,7 +45,6 @@ namespace LoopShader
                 return "    " + type + " " + name.text + dimensions + " = {};\n";
             }
 
-            // Reconstruct aggregates from aligned scalar/vector slots, independent of native buffer layout.
             std::string Value(const Token& at, const std::string& type, const std::string& field)
             {
                 if (!Numeric(type))
@@ -59,7 +58,7 @@ namespace LoopShader
                     }
                     return value + ")";
                 }
-                if (contextBytes + bytes + slotBytes >= inlineLimit) Fail(at, "shader uniforms exceed the Metal inline buffer limit");
+                if (contextBytes + bytes + slotBytes >= metalInlineLimit) Fail(at, "shader uniforms exceed the Metal inline buffer limit");
                 const auto slot = "p" + std::to_string(bytes / slotBytes);
                 declarations += "    " + slot + ": vec4" + Base(type).front() + ",\n";
                 copies += "    std::memcpy(uniforms + " + std::to_string(bytes) + ", &" + field + ", sizeof(" + field + "));\n";
@@ -83,11 +82,13 @@ namespace LoopShader
             if (!module.resources.empty()) Fail(module.resources.begin()->second.field.name, "declare textures as shade arguments");
             for (const auto& [id, helper] : module.functions)
                 if (!helper.attrs.values.empty()) Fail(helper.result.name, "app shaders cannot declare stage entry points");
-            if (!module.functions.contains("shade")) Fail(module.start, "expected fn shade(ctx: ShaderContext, ...) -> vec4f");
-            const auto& fn = module.functions.at("shade");
+            constexpr auto expectedShade = "expected fn shade(ctx: ShaderContext, ...) -> vec4f";
+            const auto shade = module.functions.find("shade");
+            if (shade == module.functions.end()) Fail(module.start, expectedShade);
+            const auto& fn = shade->second;
             if (fn.result.name.file != sources.front().filename) Fail(fn.result.name, "declare shade in the main shader, not a module");
             if (fn.params.empty() || fn.params[0].type != "ShaderContext" || fn.result.type != "vec4f")
-                Fail(fn.result.name, "expected fn shade(ctx: ShaderContext, ...) -> vec4f");
+                Fail(fn.result.name, expectedShade);
             std::string fields, args = "ctx", textures, inputs;
             AppUniforms uniforms;
             std::set<std::string> names;

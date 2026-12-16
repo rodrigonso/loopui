@@ -157,7 +157,6 @@ namespace Renderer
                 for (u32 i = 0; i < Pass.InputCount; ++i)
                 {
                     Step* dep = Dependencies[i];
-                    // The pool owns pass outputs through submission; only external images need a reference.
                     if (!dep)
                     {
                         DrawListRetainTexture(g_frameState->DrawList, Pass.Inputs[i]);
@@ -256,8 +255,9 @@ namespace Renderer
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
                 const auto* node = shader.Node;
-                if (auto* existing = Find(node, shader.Output())) return existing;
-                auto* step = SArena_Push<Step>(g_frameState->FrameArena, node, shader.Output());
+                const auto output = shader.Output();
+                if (auto* existing = Find(node, output)) return existing;
+                auto* step = SArena_Push<Step>(g_frameState->FrameArena, node, output);
                 step->Pass.Program = &node->Code;
                 step->Pass.InputCount = node->InputCount;
                 for (u32 i = 0; i < node->InputCount; ++i)
@@ -272,7 +272,6 @@ namespace Renderer
             auto& dl = g_frameState->DrawList;
             if (pass.Output)
             {
-                // Reuse the frame's vertex projection and root clip with the scratch target's viewport.
                 quad.PosX = quad.PosY = 0;
                 quad.SizeW = (f32)g_frameState->CurrentFrameSize.Width;
                 quad.SizeH = (f32)g_frameState->CurrentFrameSize.Height;
@@ -316,7 +315,6 @@ namespace Renderer
     void RecordShader(Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop)
     {
         S_FAIL_IF(!shader || !g_frameState->Recording || shader.Frame != g_frameState->FrameCounter, S("Shader must be built in the current frame"));
-        // Metal can discard a frame when no presentation surface was acquired.
         const Size32 extent = backdrop ? Backend::BackdropSize() : Size32{};
         if (backdrop && !extent.Width) return;
         Plan plan(quad, image, backdrop);
@@ -324,19 +322,20 @@ namespace Renderer
         if (!last) return;
 
         DrawInstance output = quad;
-        // App passes interpolate unit UVs and use the texture rectangle for the unscaled host bounds.
         output.Flags |= LoopUIDrawFlagUnitUV;
         output.TexX = quad.PosX;
         output.TexY = quad.PosY;
         output.TexW = quad.SizeW;
         output.TexH = quad.SizeH;
         PhysicalCornerRadii(output.CornerRadii, context.CornerRadii, quad.SizeW, quad.SizeH);
+        u32 textureLimit = 0;
         for (u32 i = 0; i < plan.Steps.Count; ++i)
         {
             auto* step = plan.Steps.Data[i];
             if (step != last || step->Output.Scale != 1)
             {
-                const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, Backend::MaxImageTextureDimension(), step->Output);
+                if (!textureLimit) textureLimit = Backend::MaxImageTextureDimension();
+                const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
                 step->Pass.Output = AcquireSurface(size, step->Output.Format);
             }
             step->BindInputs();

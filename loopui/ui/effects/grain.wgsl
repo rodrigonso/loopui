@@ -4,7 +4,6 @@ struct Grain {
 
 fn shade(ctx: ShaderContext, p: Grain, source: texture_2d<f32>) -> vec4f {
     let base = textureSampleLevel(source, linear_clamp, ctx.uv, 0.0).rgb;
-    // Average four uniform bytes for soft grain anchored to physical screen pixels.
     let pos = vec2u(floor(ctx.hostOrigin + ctx.position));
     var h = pos.x * 1664525u + pos.y * 1013904223u;
     h = (h ^ (h >> 16u)) * 2246822519u;

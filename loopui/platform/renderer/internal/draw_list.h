@@ -189,18 +189,15 @@ namespace Renderer
 
     inline void CountShaderPass(const ShaderPass& pass, const DrawInstance& quad)
     {
+        if (!Perf::IsEnabled()) return;
         if (pass.Program)
         {
-            if (!Perf::IsEnabled()) return;
             const u64 pixels = pass.Output ? pass.Output->PixelCount() : (u64)ceilf(quad.SizeW) * (u64)ceilf(quad.SizeH);
             Perf::Count(Perf::Counter::ShaderPasses);
             Perf::Count(Perf::Counter::ShaderPixels, pixels);
         }
         else if (pass.Output)
-        {
-            // Only copies into a surface are snapshots, not the final scaled composite.
             Perf::Count(Perf::Counter::ShaderSnapshots);
-        }
     }
 
     namespace Backend
@@ -343,7 +340,6 @@ namespace Renderer
 
     inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint)
     {
-        // Images and shader surfaces retain fractional coordinates even with pixel snapping enabled.
         PreparedPhysicalRect bounds;
         if (!PreparePhysicalRectForDraw(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, &bounds, false))
             return false;
@@ -464,27 +460,6 @@ namespace Renderer
             vAlign = 2;
             break;
         }
-    }
-
-    enum class ResizeAction
-    {
-        None,
-        Grow,
-        Shrink
-    };
-
-    inline ResizeAction ShouldResize2D(u32 currentW, u32 currentH, u32 requiredW, u32 requiredH, bool hasResource, bool shrinkPending)
-    {
-        if (!hasResource || currentW < requiredW || currentH < requiredH)
-        {
-            return ResizeAction::Grow;
-        }
-
-        if (shrinkPending && (currentW > requiredW * 3 / 2 || currentH > requiredH * 3 / 2))
-        {
-            return ResizeAction::Shrink;
-        }
-        return ResizeAction::None;
     }
 
     u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending);

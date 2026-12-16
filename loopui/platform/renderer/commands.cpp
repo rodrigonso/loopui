@@ -543,7 +543,6 @@ namespace Renderer
 
     void PushSurfaceClip(Rect32 rect, Corners radii)
     {
-        // Match the fractional bounds used by PrepareSurfaceQuad, regardless of pixel snapping.
         DrawListPushClip(PhysicalClipRect(rect), radii);
     }
 

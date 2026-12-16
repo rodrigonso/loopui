@@ -9,7 +9,6 @@ fn lum(c: vec3f) -> f32 {
     return dot(c, vec3f(0.3, 0.59, 0.11));
 }
 
-// W3C SetLum/ClipColor keeps near-black backdrops neutral when applying the tint.
 fn set_lum(rgb: vec3f, value: f32) -> vec3f {
     var c = rgb + (value - lum(rgb));
     let l = lum(c);

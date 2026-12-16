@@ -211,7 +211,6 @@ void Perf::Reset()
     g_state.Truncated = false;
 
     g_state.FrameArenaPeak = 0;
-    // Reset the measurement interval, not the renderer's texture pool.
     g_state.ShaderTextureBytesPeak = g_state.ShaderTextureBytes;
     g_state.PendingLayoutMs = 0;
     g_state.PendingRenderMs = 0;

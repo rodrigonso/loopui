@@ -31,15 +31,12 @@ namespace UI::Effects
         {
             const f32 sigma = physicalSigma * scale;
             const f32 variance = fmaxf(1, sigma * sigma);
-            // Each diagonal pass samples at i * spacing + 0.5 texels. Short chains need
-            // tighter spacing to keep thin features from reappearing as blurred copies.
             for (u32 n = 2;; n += n < 4 ? 1 : 2)
             {
                 const f32 maxSpacing = n < 4 ? 0.5f : (n < 8 ? 2.0f / 3.0f : 1.0f);
                 const f32 b = (f32)n * (n - 1) / 2;
                 const f32 a = b * (2 * n - 1) / 3;
                 const f32 c = 0.5f * n - variance;
-                // Solve for spacing only once the chain can reach the requested variance.
                 if (n >= 12 || (a * maxSpacing + b) * maxSpacing + c >= 0)
                     return { n, (sqrtf(b * b - 4 * a * c) - b) / (2 * a), scale };
             }

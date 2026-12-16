@@ -100,7 +100,6 @@ namespace UiTests
         DO(engine, "perf --reset");
         DO(engine, "perf memory.shaderTexturesPeak == 0");
 
-        // Same 8x5 extent for both passes, but the snapshot uses eight bytes per pixel.
         PerfShaderApp::HalfFloat = true;
         DO(engine, "prefer motion full");
         DO(engine, "perf memory.shaderTextures == 480");

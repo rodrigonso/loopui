@@ -8,7 +8,6 @@ struct Adjustments {
 
 fn shade(ctx: ShaderContext, settings: Adjustments, source: texture_2d<f32>) -> vec4f {
     let original = sample_image(source, ctx.uv);
-    // Approximate a stop in display space and keep the tint out of whites.
     let exposed = original.rgb * exp2(settings.exposure * 0.5);
     let midtones = saturate(exposed) * (1.0 - saturate(exposed));
     let balanced = exposed + midtones * vec3f(0.85, 0.12, -0.8) * settings.warmth;

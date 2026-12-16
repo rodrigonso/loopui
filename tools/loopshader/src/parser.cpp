@@ -41,7 +41,6 @@ namespace LoopShader
             }
             void Expect(std::string_view text)
             {
-                // A template close can be adjacent to the initializer's '='.
                 if (text == ">" && Current().text == ">=")
                 {
                     tokens[pos].text = "=";
@@ -96,7 +95,6 @@ namespace LoopShader
             Token TypedIdentifier()
             {
                 auto name = Identifier();
-                // A local named vec2 can also be the left operand of '<'.
                 if ((VectorName(name.text) || MatrixName(name.text)) && Current().text == "<" && pos + 2 < tokens.size() &&
                     (tokens[pos + 2].text == ">" || tokens[pos + 2].text == ">="))
                 {

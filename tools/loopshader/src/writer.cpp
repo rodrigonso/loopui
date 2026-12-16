@@ -4,7 +4,6 @@ namespace LoopShader
 {
     using std::string;
 
-    // Both targets can store short scalar arrays in registers, including vertex clip distances.
     static bool Packed(const IndexedType& type)
     {
         return type.count >= 2 && type.count <= 4 && Scalar(type.element);
@@ -70,7 +69,6 @@ namespace LoopShader
 
     void Writer::Arrays()
     {
-        // Wrap fixed arrays so both targets can pass, return and assign them by value.
         for (const auto& array : module.valueArrays)
         {
             const auto info = Array(array);
@@ -211,7 +209,6 @@ namespace LoopShader
                 return id;
             }
             const auto rhs = Expression(e.args[1], pad);
-            // Store WGSL columns as HLSL rows, so indexing and constructors agree.
             if (!metal && s == "*" && (Matrix(e.args[0].type) || Matrix(e.args[1].type)) &&
                 !Scalar(e.args[0].type) && !Scalar(e.args[1].type))
                 return "mul(" + rhs + ", " + lhs + ")";
@@ -226,8 +223,6 @@ namespace LoopShader
         Fail(e.token, "unsupported expression");
     }
 
-    // SM5 cannot dynamically address a vector component for writing. Select
-    // the changed lane instead of forcing FXC to unroll the enclosing loop.
     string Writer::MaskedWrite(const Statement& s, const string& pad, unsigned width)
     {
         const auto& vector = s.target->args[0];
@@ -268,7 +263,6 @@ namespace LoopShader
 
     void Writer::Loop(const Statement& s, const string& indent)
     {
-        // FXC puts a for initializer's declaration in the enclosing scope.
         const bool scoped = !metal && s.initializer && s.initializer->IsDeclaration();
         if (scoped) out << indent << "{\n";
         const auto pad = scoped ? indent + "    " : indent;
@@ -280,7 +274,6 @@ namespace LoopShader
         string first, update;
         if (lowerUpdate)
         {
-            // An update requiring temporaries runs before the next test, even after continue.
             first = "wg_first" + std::to_string(temporary++);
             out << pad << "bool " << first << " = true;\n";
             update = first + " = false";
@@ -315,7 +308,6 @@ namespace LoopShader
 
     void Writer::Switch(const Statement& s, const string& pad, const string& outerContinue)
     {
-        // FXC forbids continue inside switch. Carry it through nested switches to the enclosing loop.
         const bool defer = !metal && (s.exits & Continues);
         string flag = outerContinue;
         if (defer && flag.empty())
@@ -325,7 +317,6 @@ namespace LoopShader
         }
         const auto expr = Expression(s.expr, pad);
         out << pad;
-        // FXC otherwise reports an uninitialized return value on paths that exit the switch.
         if (!metal && (s.exits & Returns) && (s.exits & (Next | Breaks | Continues))) out << "[flatten] ";
         out << "switch (" << expr << ") {\n";
         for (const auto& clause : s.cases)

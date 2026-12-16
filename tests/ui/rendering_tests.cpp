@@ -200,7 +200,6 @@ namespace UiTests
         const auto frost = UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
         Renderer::DrawBackdropShader(frost, region);
         Renderer::FillRect({ 15, 7, 16, 10 }, Color(255, 255, 255));
-        // A single bright texel in the corner is missed by a center-only bilinear capture.
         Renderer::FillRect({ 16, 7, 20, 11 }, Color(0, 0, 0));
         Renderer::FillRect({ 16, 7, 17, 8 }, Color(255, 255, 255));
         Renderer::DrawBackdropShader(frost, { 16, 7, 20, 11 });
@@ -270,7 +269,6 @@ namespace UiTests
         const auto row = app.ReadRow(64, 64, 130);
         if (!CHECK(row.Data && row.Width == 64)) return;
         CHECK(row.Data[0] > row.Data[24 * 4] && row.Data[24 * 4] > row.Data[63 * 4]);
-        // Allow one level of rounding, but no secondary peak away from the stripe.
         u8 lowest = row.Data[0];
         for (u32 i = 1; i < row.Width; ++i)
         {

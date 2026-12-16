@@ -172,6 +172,12 @@ namespace Renderer
             return window ? Size32{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
         }
 
+        bool ShouldShrinkBuffer(Size32 allocated, Size32 desired)
+        {
+            return allocated.Width >= desired.Width && allocated.Height >= desired.Height &&
+                   (allocated.Width > desired.Width * 3 / 2 || allocated.Height > desired.Height * 3 / 2);
+        }
+
         template <typename T>
         void UploadDrawBuffer(const SArray<T>& data, u32 minimum, D3D11_BIND_FLAG bind, ID3D11Buffer*& buffer, u32& capacity,
             ID3D11ShaderResourceView** view = nullptr)
@@ -806,9 +812,7 @@ namespace Renderer
             target->AllocatedSize.Width = window ? max(target->AllocatedSize.Width, desired.Width) : desired.Width;
             target->AllocatedSize.Height = window ? max(target->AllocatedSize.Height, desired.Height) : desired.Height;
         }
-        else if (ShouldResize2D(target->AllocatedSize.Width, target->AllocatedSize.Height, desired.Width, desired.Height, true,
-                     g_frameState->ShrinkTriggered)
-                 == ResizeAction::Shrink)
+        else if (g_frameState->ShrinkTriggered && ShouldShrinkBuffer(target->AllocatedSize, desired))
         {
             target->AllocatedSize = desired;
         }

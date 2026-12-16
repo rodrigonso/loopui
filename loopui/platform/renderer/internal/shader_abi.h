@@ -167,7 +167,6 @@ struct LoopUIQuadUniforms
     unsigned int PixelGeometry;
 };
 
-// The first two vec4s of LoopUniforms, before the app's settings.
 struct LoopUIShaderUniforms
 {
     float Width, Height;
