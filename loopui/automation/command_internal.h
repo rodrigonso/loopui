@@ -177,12 +177,10 @@ namespace Automation
     constexpr const SChar* c_themeMessage = LOOPUI_S("--theme takes light or dark.");
     constexpr const SChar* c_clockMessage = LOOPUI_S("--clock takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15.");
 
-    bool IsCommand(const SChar* name);
     bool TakesValue(const SChar* option);
     bool TakesPath(const SChar* option);
     const SChar* ResolvePaths(SArena* arena, const SChar* option, const SChar* value,
         bool (*resolve)(const SChar* path, SChar* absolute, u32 capacity, void* user), void* user);
-    bool IsFatal(const SChar* code);
 
     struct OptionInfo
     {

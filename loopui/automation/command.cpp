@@ -1012,8 +1012,6 @@ namespace Automation
         return k;
     }
 
-    bool IsCommand(const SChar* name) { return FindVerb(name) != nullptr; }
-
     bool TakesValue(const SChar* option)
     {
         for (const auto& info : c_options)
@@ -1051,11 +1049,6 @@ namespace Automation
         }
         joined[used] = 0;
         return joined;
-    }
-
-    bool IsFatal(const SChar* code)
-    {
-        return Is(code, S("invalid_arguments")) || Is(code, S("unknown_property")) || Is(code, S("unknown_action")) || Is(code, S("app_closed"));
     }
 
     bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u64 allowed,

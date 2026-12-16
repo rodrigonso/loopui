@@ -338,7 +338,7 @@ namespace Harness::Cli
             if (!String(code)) return FailTransport(S("protocol_error"));
             DetailError(error);
             const SChar* name = Text(Json::AsString(code)).StringValue.Chars;
-            return Automation::IsFatal(name) ? FailTransport(name) : Fail(name);
+            return Json::AsBool(Field(&reply, S("fatal"))) ? FailTransport(name) : Fail(name);
         }
 
         Json::Value Running()
@@ -681,6 +681,7 @@ namespace Harness::Cli
         }
         if (launch.ReducedMotion) arguments[count++] = S("--reduced-motion");
         if (launch.Offline) arguments[count++] = S("--offline");
+        if (launch.Preflight) arguments[count++] = S("--preflight");
         Platform::Process process;
         if (!Platform::Launch(arguments, count, output, &process))
         {
@@ -921,51 +922,53 @@ namespace Harness::Cli
         if (CrashReport(&crash)) Set(&g_result, S("crash"), crash);
     }
 
-    void Forward(const Platform::Arguments& arguments)
+    bool PreparePaths(SArena* arena, const Platform::Arguments& arguments, const SChar* directory)
     {
-        auto** words = SArena_PushArrayRaw<const SChar*>(g_arena, arguments.Count);
-        u32 count = 0;
-        bool literal = false;
-        for (u32 i = 1; i < arguments.Count; ++i)
+        for (u32 i = 2; i + 1 < arguments.Count; ++i)
         {
-            const SChar* word = arguments.Values[i];
-            words[count++] = word;
-            if (literal || i == 1) continue;
-            if (Is(word, S("--")))
-            {
-                literal = true;
-                continue;
-            }
-            if (!Automation::TakesValue(word) || i + 1 == arguments.Count) continue;
+            const SChar* option = arguments.Values[i];
+            if (Is(option, S("--"))) break;
+            if (!Automation::TakesValue(option)) continue;
             const SChar* value = arguments.Values[++i];
-            if (Automation::TakesPath(word) && value[0])
+            if (!Automation::TakesPath(option) || !value[0]) continue;
+            auto resolve = [](const SChar* path, SChar* absolute, u32 capacity, void* user)
             {
-                const SChar* paths = Automation::ResolvePaths(g_arena, word, value,
-                    [](const SChar* path, SChar* absolute, u32 capacity, void*) { return Platform::FullPath(path, absolute, capacity); }, nullptr);
-                if (!paths)
-                {
-                    Detail(S("option"), Text(word));
-                    Invalid(S("The option's value is not a valid path."));
-                    return;
-                }
-                value = paths;
+                if (!user || path[0] == u'/' || path[0] == u'\\' || path[1] == u':') return Platform::FullPath(path, absolute, capacity);
+                SChar joined[c_maxPath];
+                return FileSystem::JoinPath((const SChar*)user, path, joined, c_maxPath) && Platform::FullPath(joined, absolute, capacity);
+            };
+            const SChar* paths = Automation::ResolvePaths(arena, option, value, resolve, (void*)directory);
+            if (!paths)
+            {
+                Detail(S("option"), Text(option));
+                return Invalid(S("The option's value is not a valid path."));
             }
-            words[count++] = value;
+            arguments.Values[i] = paths;
         }
-        Automation::Command command;
-        Json::Value error;
-        if (!Automation::Parse(g_arena, words, count, &command, &error))
-        {
-            DetailError(&error);
-            FailTransport(S("invalid_arguments"));
-            return;
-        }
-        if (!Attach()) return;
+        return true;
+    }
+
+    static bool SendCommand(const Platform::Arguments* arguments, const SChar* key)
+    {
         auto message = Object();
-        auto args = Json::MakeArray(g_arena, count);
-        for (u32 i = 0; i < count; ++i) Json::ArrayPush(g_arena, &args, Text(words[i]));
-        Set(&message, S("args"), args);
+        Json::Value payload = Json::MakeBool(true);
+        if (arguments)
+        {
+            payload = Json::MakeArray(g_arena, arguments->Count - 1);
+            for (u32 i = 1; i < arguments->Count; ++i) Json::ArrayPush(g_arena, &payload, Text(arguments->Values[i]));
+        }
+        Set(&message, key, payload);
         Json::Value reply;
-        if (Exchange(message, &reply)) Absorb(reply);
+        return Exchange(message, &reply) && Absorb(reply);
+    }
+
+    bool CheckCommand(const Platform::Arguments* arguments)
+    {
+        return SendCommand(arguments, arguments ? S("check") : S("begin"));
+    }
+
+    void Forward(const Platform::Arguments& arguments, bool prepared)
+    {
+        if ((prepared || PreparePaths(g_arena, arguments, nullptr)) && Attach()) SendCommand(&arguments, S("args"));
     }
 }

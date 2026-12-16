@@ -2674,6 +2674,7 @@ namespace Automation
         {
             auto reply = Object();
             Set(&reply, S("ok"), Json::MakeBool(!g->Error));
+            if (g->Fatal) Set(&reply, S("fatal"), Json::MakeBool(true));
             if (g->Frame) Set(&reply, S("frame"), Json::MakeNumber(g->Frame));
             if (g->Error)
             {

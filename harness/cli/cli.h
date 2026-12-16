@@ -76,7 +76,7 @@ namespace Harness::Cli
 
     bool Standalone(const SChar* name);
     bool IsSessionCommand(const SChar* name);
-    void Perform(const Platform::Arguments& arguments, bool script);
+    void Perform(const Platform::Arguments& arguments, bool script, bool prepared = false);
     int Execute(const Platform::Arguments& arguments, u32 line);
 
     enum class ThemeChoice : u8
@@ -97,6 +97,7 @@ namespace Harness::Cli
         const SChar* Clock = nullptr;
         bool ReducedMotion = false;
         bool Offline = false;
+        bool Preflight = false;
     };
     bool ParseLaunchOptions(LaunchOptions* options);
 
@@ -163,7 +164,9 @@ namespace Harness::Cli
     void Reload();
     void Status();
     void Logs();
-    void Forward(const Platform::Arguments& arguments);
+    bool PreparePaths(SArena* arena, const Platform::Arguments& arguments, const SChar* directory);
+    bool CheckCommand(const Platform::Arguments* arguments);
+    void Forward(const Platform::Arguments& arguments, bool prepared);
 
     struct Manifest
     {

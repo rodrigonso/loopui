@@ -12,6 +12,11 @@ namespace Harness::Cli
             u32 Line = 0;
             const SChar* Source = nullptr;
         };
+        struct Check
+        {
+            const SChar* File;
+            const Step* Command;
+        };
         struct TestCase
         {
             const SChar* Name = nullptr;
@@ -91,41 +96,8 @@ namespace Harness::Cli
             return true;
         }
 
-        bool CheckStep(const SChar* file, const SChar* directory, Step* step)
-        {
-            const Platform::Arguments& arguments = step->Arguments;
-            const SChar* name = arguments.Values[1];
-            if (Standalone(name)) return InvalidTest(file, step->Line, c_standaloneMessage);
-            if (Is(name, S("start")) || Is(name, S("stop")))
-                return InvalidTest(file, step->Line, S("The runner starts and stops each test's app, so a test cannot."));
-            if (IsSessionCommand(name)) return true;
-            if (!Automation::IsCommand(name)) return InvalidTest(file, step->Line, S("Unknown command."));
-            for (u32 i = 2; i + 1 < arguments.Count; ++i)
-            {
-                const SChar* word = arguments.Values[i];
-                if (Is(word, S("--"))) break;
-                if (!Automation::TakesValue(word)) continue;
-                const SChar* value = arguments.Values[++i];
-                if (!Automation::TakesPath(word) || !value[0]) continue;
-                const SChar* paths = Automation::ResolvePaths(g_arena, word, value,
-                    [](const SChar* path, SChar* absolute, u32 capacity, void* user)
-                    {
-                        const bool rooted = path[0] == u'/' || path[0] == u'\\' || (path[0] && path[1] == u':');
-                        SChar joined[c_maxPath];
-                        if (rooted) return Platform::FullPath(path, absolute, capacity);
-                        return FileSystem::JoinPath((const SChar*)user, path, joined, c_maxPath) && Platform::FullPath(joined, absolute, capacity);
-                    },
-                    (void*)directory);
-                if (paths) arguments.Values[i] = Keep(paths);
-            }
-            Automation::Command command;
-            Json::Value error;
-            if (Automation::Parse(g_arena, arguments.Values + 1, arguments.Count - 1, &command, &error)) return true;
-            DetailError(&error);
-            return InvalidTest(file, step->Line, nullptr);
-        }
-
-        bool LoadTests(const SChar* file, TestCase** tests, u32* count, u32* capacity)
+        bool LoadTests(const SChar* file, TestCase** tests, u32* count, u32* capacity,
+            Check** checks, u32* checkCount, u32* checkCapacity)
         {
             ScriptLines lines;
             if (!ReadScript(file, &lines.Chars, &lines.Length))
@@ -159,7 +131,14 @@ namespace Harness::Cli
                     if (!ParseTestLine(file, test)) return false;
                     continue;
                 }
-                if (!CheckStep(file, directory, &step)) return false;
+                const SChar* name = step.Arguments.Values[1];
+                if (Standalone(name)) return InvalidTest(file, step.Line, c_standaloneMessage);
+                if (Is(name, S("start")) || Is(name, S("stop"))) return InvalidTest(file, step.Line, S("Tests cannot start or stop apps."));
+                if (!IsSessionCommand(name))
+                {
+                    if (!PreparePaths(g_scriptArena, step.Arguments, directory)) return InvalidTest(file, step.Line, nullptr);
+                    *Append(checks, checkCount, checkCapacity) = { file, steps + stepCount };
+                }
                 steps[stepCount++] = step;
                 if (*count > first) ++(*tests)[*count - 1].BodyCount;
             }
@@ -235,7 +214,7 @@ namespace Harness::Cli
             return FailTransport(S("no_tests"));
         }
 
-        int RunTest(const TestCase& test, const SChar* app, const SChar* executable)
+        int RunTest(const TestCase& test, const SChar* app, const SChar* executable, const Check* checks, u32 checkCount)
         {
             const u64 started = Time::GetTickCountUs();
             bool ok = true;
@@ -256,14 +235,38 @@ namespace Harness::Cli
             {
                 LaunchOptions launch = test.Launch;
                 launch.Offline = true;
-                StartApp(app, executable, dataDirectory, launch);
+                launch.Preflight = checkCount != 0;
+                if (StartApp(app, executable, dataDirectory, launch) && launch.Preflight)
+                {
+                    for (u32 i = 0; i < checkCount; ++i)
+                    {
+                        const SArenaTemp command = SArena_BeginTemp(g_arena);
+                        if (CheckCommand(&checks[i].Command->Arguments))
+                        {
+                            SArena_EndTemp(command);
+                            continue;
+                        }
+                        if (Is(g_error, S("invalid_arguments")))
+                        {
+                            g_error = S("invalid_test");
+                            Detail(S("file"), Text(checks[i].File));
+                            Detail(S("line"), Json::MakeNumber(checks[i].Command->Line));
+                        }
+                        g_details = Keep(g_details);
+                        StopApp();
+                        CleanupSession(g_session.Name);
+                        Platform::RemoveTree(dataDirectory);
+                        return -1;
+                    }
+                    CheckCommand(nullptr);
+                }
             }
             Record(test.Header.Arguments, g_session.Name);
             if (g_error) fail(&test.Header);
             for (u32 i = 0; ok && i < test.SetupCount + test.BodyCount; ++i)
             {
                 const Step& step = i < test.SetupCount ? test.Setup[i] : test.Body[i - test.SetupCount];
-                Perform(step.Arguments, true);
+                Perform(step.Arguments, true, true);
                 if (g_error) fail(&step);
             }
             const SChar* screenshot = nullptr;
@@ -384,7 +387,10 @@ namespace Harness::Cli
             ok = FindApp(manifest, appArg, !build, executable, &name, &directory);
         }
         ok = ok && FindTestFiles(fileArgs, fileArgCount, directory, &files, &fileCount);
-        for (u32 i = 0; ok && i < fileCount; ++i) ok = LoadTests(files[i], &tests, &testCount, &testCapacity);
+        Check* checks = nullptr;
+        u32 checkCount = 0, checkCapacity = 0;
+        for (u32 i = 0; ok && i < fileCount; ++i)
+            ok = LoadTests(files[i], &tests, &testCount, &testCapacity, &checks, &checkCount, &checkCapacity);
         if (ok && only)
         {
             u32 kept = 0;
@@ -410,7 +416,9 @@ namespace Harness::Cli
         int worst = 0;
         for (u32 i = 0; i < testCount; ++i)
         {
-            const int code = RunTest(tests[i], app, executable);
+            const int code = RunTest(tests[i], app, executable, checks, checkCount);
+            if (code < 0) return Emit(0);
+            checkCount = 0;
             if (code) ++failed;
             else ++passed;
             if (code > worst) worst = code;

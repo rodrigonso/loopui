@@ -456,14 +456,14 @@ namespace Harness::Cli
         return Invalid(slots.Problem);
     }
 
-    void Perform(const Platform::Arguments& arguments, bool script)
+    void Perform(const Platform::Arguments& arguments, bool script, bool prepared)
     {
         Reset();
         const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
         const Command* command = FindCommand(name);
         if (script && Standalone(name)) Invalid(c_standaloneMessage);
-        else if (Automation::IsCommand(name)) Forward(arguments);
-        else if (!command) Invalid(arguments.Count > 1 ? S("Unknown command.") : S("No command given."));
+        else if (arguments.Count < 2) Invalid(S("No command given."));
+        else if (!command) Forward(arguments, prepared);
         else if (Parse(arguments, command->Options, command->MinPositionals, command->MaxPositionals))
             command->Run();
         if (!g_session.Attached() && (!Is(name, S("stop")) || g_error)) Record(arguments, g_session.Name);

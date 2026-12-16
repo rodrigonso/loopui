@@ -58,6 +58,7 @@ namespace Automation
             HotModule Module = {};
             Host::OffscreenDesc Offscreen = {};
             bool Offline = false;
+            bool Preflight = false;
             bool Attached = false;
             bool Driven = false;
             SChar InstanceId[48] = {};
@@ -186,7 +187,7 @@ namespace Automation
 
         bool Closing(Server* server)
         {
-            return !server->Host || !Host::GetContext(server->Host) || Host::GetLastOutput(server->Host).ShutdownRequested;
+            return !server->Preflight && (!server->Host || !Host::GetContext(server->Host) || Host::GetLastOutput(server->Host).ShutdownRequested);
         }
 
         void RequestShutdown(void*) { Host::RequestShutdown(); }
@@ -365,12 +366,23 @@ namespace Automation
                 if (!Approved(server)) return Failure(arena, S("authorization_expired"));
                 server->ExpiresUs = Time::GetTickCountUs() + 600000000;
             }
-            const auto* args = Json::IsObject(message) ? Json::Get(message, S("args")) : nullptr;
+            if (server->Preflight && Json::AsBool(Field(message, S("begin"))) && message->ObjectValue.Count == 1)
+            {
+                server->Preflight = false;
+                server->Engine = CreateEngine(server);
+                PublishLatestFrame(server);
+                auto ready = Json::MakeObject(arena, 2);
+                Json::ObjectSet(arena, &ready, S("ok"), Json::MakeBool(true));
+                Json::ObjectSet(arena, &ready, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+                return ready;
+            }
+            const auto* args = Field(message, server->Preflight ? S("check") : S("args"));
             const auto* quit = Json::IsObject(message) ? Json::Get(message, S("quit")) : nullptr;
             if (quit && Json::IsBool(quit) && quit->BoolValue && message->ObjectValue.Count == 1)
             {
                 if (server->Attached) return Failure(arena, S("attach_unsupported"));
-                Quit(server);
+                if (server->Preflight) server->Preflight = false;
+                else Quit(server);
                 auto reply = Json::MakeObject(arena, 1);
                 Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
                 return reply;
@@ -379,6 +391,7 @@ namespace Automation
             if (reload && message->ObjectValue.Count == 1 && (Json::IsString(reload) || (Json::IsBool(reload) && reload->BoolValue)))
             {
                 if (server->Attached) return Failure(arena, S("attach_unsupported"));
+                if (server->Preflight || !server->Engine) return Failure(arena, S("unknown_message"));
                 return Reload(server, Json::IsString(reload) ? Json::AsString(reload) : S(""));
             }
             if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
@@ -390,6 +403,21 @@ namespace Automation
                 if (!Json::IsString(word)) return Failure(arena, S("unknown_message"));
                 words[i] = Json::AsString(word);
             }
+            if (server->Preflight)
+            {
+                Command command;
+                Json::Value error;
+                const bool parsed = Parse(arena, words, count, &command, &error);
+                auto reply = Json::MakeObject(arena, 2);
+                Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(parsed));
+                if (!parsed)
+                {
+                    Json::ObjectSet(arena, &reply, S("error"), error);
+                    Json::ObjectSet(arena, &reply, S("fatal"), Json::MakeBool(true));
+                }
+                return reply;
+            }
+            if (!server->Engine) return Failure(arena, S("app_closed"));
             if (!server->Attached) Crash::NoteCommand(words, count);
             const Json::Value& reply = Automation::Execute(server->Engine, words, count);
             PublishLatestFrame(server);
@@ -534,7 +562,7 @@ namespace Automation
             server->Module.ArenaWatermark = SArena_LastCreatedId();
             server->Host = Host::CreateOffscreen(server->Offscreen);
 
-            server->Engine = CreateEngine(server);
+            if (!server->Preflight) server->Engine = CreateEngine(server);
             PublishLatestFrame(server);
             SAtomicStore(&server->Closing, Closing(server));
 
@@ -564,12 +592,13 @@ namespace Automation
         }
 
         int RunHarness(MakeConfigFn makeConfig, const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix,
-            const Host::OffscreenDesc& offscreen, bool offline)
+            const Host::OffscreenDesc& offscreen, bool offline, bool preflight)
         {
             SArena* arena = SArena_Create();
             Server* server = SArena_Push<Server>(arena);
             server->Offscreen = offscreen;
             server->Offline = offline;
+            server->Preflight = preflight;
             server->LivePrefix = livePrefix;
             server->MakeConfig = makeConfig;
             if (SStr_Copy(server->DataDirectory, FileSystem::MaxPathLength, dataDirectory) >= FileSystem::MaxPathLength
@@ -728,7 +757,7 @@ namespace Automation
         const SChar* livePrefix = nullptr;
         Host::OffscreenDesc offscreen = {};
         bool light = false;
-        bool offline = false;
+        bool offline = false, preflight = false;
         u32 seen = 0;
         const auto first = [&seen](u32 option)
         {
@@ -750,10 +779,11 @@ namespace Automation
             else if (Is(argument, S("--clock")) && first(3) && hasValue) valid = ParseClock(arguments[++i], &offscreen.Clock);
             else if (Is(argument, S("--reduced-motion")) && first(4)) offscreen.ReducedMotion = true;
             else if (Is(argument, S("--offline")) && first(5)) offline = true;
+            else if (Is(argument, S("--preflight")) && first(6)) preflight = true;
             else valid = false;
         }
         offscreen.SystemDark = !light;
-        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, offscreen, offline);
+        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, offscreen, offline, preflight);
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
                "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--offline]\n");
         return 2;

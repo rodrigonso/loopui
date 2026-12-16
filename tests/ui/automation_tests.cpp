@@ -30,7 +30,7 @@ namespace UiTests
         const Json::Value& typo = FAILS(app->Engine, "wait name.valeu == x", "unknown_property");
         CHECK(IsText(ErrorDetail(typo, S("property")), S("data.valeu")));
         CHECK(IsText(ErrorDetail(typo, S("suggestion")), S("value")));
-        CHECK(Automation::IsFatal(S("unknown_property")));
+        CHECK(Json::AsBool(Json::Get(&typo, S("fatal"))));
         const Json::Value& field = FAILS(app->Engine, "assert increment.styel.opacity == 1", "unknown_property");
         CHECK(IsText(ErrorDetail(field, S("property")), S("data.styel.opacity")));
         CHECK(IsText(ErrorDetail(field, S("suggestion")), S("style")));
@@ -39,7 +39,7 @@ namespace UiTests
 
         const Json::Value& action = FAILS(app->Engine, "key --action edit.undoo", "unknown_action");
         CHECK(IsText(ErrorDetail(action, S("action")), S("edit.undoo")));
-        CHECK(Automation::IsFatal(S("unknown_action")));
+        CHECK(Json::AsBool(Json::Get(&action, S("fatal"))));
         FAILS(app->Engine, "key enter --action edit.undo", "invalid_arguments");
         FAILS(app->Engine, "key enter --modifiers Shift", "invalid_arguments");
         Close(app);
@@ -264,8 +264,7 @@ namespace UiTests
             default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
             }
             const Json::Value& reply = Automation::Run(app->Engine, line);
-            const SChar* code = Automation::ErrorCode(reply);
-            if (code && Automation::IsFatal(code))
+            if (Json::AsBool(Json::Get(&reply, S("fatal"))))
             {
                 ++LoopTest::g_failures;
                 printf("  FAIL %s, command %u: ", LoopTest::g_currentCase, i);
