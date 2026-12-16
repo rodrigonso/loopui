@@ -29,6 +29,18 @@ namespace
         DO(engine, "click nav_item:43 --wait");
     }
 
+    Color CenterColor(Automation::Engine* engine, const SChar* id)
+    {
+        const auto x = QueryBorderDim(engine, id, S("x")) + QueryBorderDim(engine, id, S("width")) / 2;
+        const auto y = QueryBorderDim(engine, id, S("y")) + QueryBorderDim(engine, id, S("height")) / 2;
+        SChar cmd[64];
+        SStr_Format(cmd, S("ink --at %u,%u"), (u32)x, (u32)y);
+        const auto* pixel = Json::AsString(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
+        Color color = {};
+        CHECK(UI::ColorPicker::ParseColorHex(pixel, SStr_Length(pixel), &color));
+        return color;
+    }
+
     struct GalleryCase
     {
         const char* Name;
@@ -233,6 +245,58 @@ namespace
             DO(engine, "assert blur.value == 22");
             DO(engine, "scroll --into-view glass_canvas --wait");
             MaybeCapture(engine, S("15_glass_narrow.png"));
+        } },
+        { "CustomShaders_Aurora_RespectsMotionAndPointer", [](Automation::Engine* engine) {
+            OpenCustomShaders(engine);
+            DO(engine, "scroll --into-view aurora --wait");
+            DO(engine, "assert aurora_sky.data.animated == true");
+            MaybeCapture(engine, S("16_aurora.png"));
+            const auto still = CenterColor(engine, S("aurora_sky"));
+            DO(engine, "wait --frames 10");
+            CHECK(CenterColor(engine, S("aurora_sky")) == still);
+            DO(engine, "hover aurora_sky");
+            CHECK(CenterColor(engine, S("aurora_sky")) != still);
+            DO(engine, "prefer motion full --wait");
+            const auto firstFrame = CenterColor(engine, S("aurora_sky"));
+            DO(engine, "wait --frames 30");
+            CHECK(CenterColor(engine, S("aurora_sky")) != firstFrame);
+            DO(engine, "click ember --wait");
+            DO(engine, "assert hue.value > 0.9");
+        } },
+        { "CustomShaders_HolographicCard_ReflectsPointer", [](Automation::Engine* engine) {
+            OpenCustomShaders(engine);
+            DO(engine, "scroll --into-view holographic_card --wait");
+            MaybeCapture(engine, S("17_hologram.png"));
+            const auto before = CenterColor(engine, S("foil"));
+            DO(engine, "hover foil_card");
+            CHECK(CenterColor(engine, S("foil")) != before);
+            DO(engine, "click chrome --wait");
+            DO(engine, "assert iridescence.value == 0");
+            DO(engine, "resize 720x740");
+            DO(engine, "prefer scale 1.5");
+            DO(engine, "scroll --into-view foil_card --wait");
+            const auto cardWidth = QueryBorderDim(engine, S("foil_card"), S("width"));
+            CHECK(cardWidth < QueryBorderDim(engine, S("card_stage"), S("width")));
+            CHECK(QueryBorderDim(engine, S("foil"), S("width")) == cardWidth);
+            MaybeCapture(engine, S("17_hologram_narrow.png"));
+        } },
+        { "CustomShaders_RetroCrt_BypassesFilter", [](Automation::Engine* engine) {
+            OpenCustomShaders(engine);
+            DO(engine, "scroll --into-view retro_crt --wait");
+            MaybeCapture(engine, S("18_crt.png"));
+            const auto filtered = CenterColor(engine, S("crt_screen"));
+            DO(engine, "click original --wait");
+            DO(engine, "assert scanlines.value == 0");
+            CHECK(CenterColor(engine, S("crt_screen")) != filtered);
+            DO(engine, "perf --reset");
+            DO(engine, "wait --frames 1");
+            DO(engine, "perf shader.surfaceCreates == 0");
+            DO(engine, "perf shader.surfaceReuses == 0");
+            MaybeCapture(engine, S("18_sunset.png"));
+            DO(engine, "click vhs --wait");
+            DO(engine, "assert fringing.value == 4");
+            DO(engine, "wait --frames 1");
+            DO(engine, "perf shader.surfaceReuses > 0");
         } },
     };
 

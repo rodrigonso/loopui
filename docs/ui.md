@@ -744,11 +744,12 @@ or `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` explic
 for timing, input and `CornerRadii` (pointer and radii in logical units). Low-level
 draws don't schedule frames or apply a clip for you.
 
-In `loopui gallery`, open **Graphics → Custom shaders** to adjust a photo in Photo
-Studio or drag Liquid Glass over live UI. The [Gallery page](../harness/cli/gallery/shaders.cpp)
-uses [app shaders](../harness/cli/gallery/shaders) and [built-in effects](../loopui/ui/effects).
-Photo Studio includes a resized
-copy of Ken Thomas's public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
+In `loopui gallery`, open **Graphics → Custom shaders** to try the [Gallery examples](../harness/cli/gallery/shaders.cpp).
+Photo Studio filters an image and Liquid Glass applies a [built-in effect](../loopui/ui/effects)
+to the backdrop. The [app shaders](../harness/cli/gallery/shaders) also show how to animate
+Aurora with `ctx.time`, move the Holographic Card's reflections with `ctx.pointer`, and
+feed a procedural sunset into Retro CRT. Choose **Original** to bypass the second pass.
+Photo Studio includes a resized copy of Ken Thomas's public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 
 ## Text highlights
 

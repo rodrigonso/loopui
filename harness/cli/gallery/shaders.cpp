@@ -1,14 +1,21 @@
 #include "loopui/pch.h"
 #include "harness/cli/gallery/state.h"
 #include "st_mary_lake.h"
+#include "loopui_shaders/Aurora.h"
+#include "loopui_shaders/Hologram.h"
 #include "loopui_shaders/Photo.h"
+#include "loopui_shaders/RetroCrt.h"
 #include "loopui_shaders/Spectrum.h"
+#include "loopui_shaders/Sunset.h"
 
 namespace Harness::Cli::GalleryApp
 {
     namespace
     {
         Shaders::PhotoParams GoldenHour(f32 split) { return { 0.1f, 1.06f, 1.18f, 0.65f, split }; }
+        constexpr Shaders::AuroraParams c_boreal{ .hue = 0.39f, .folds = 1, .glow = 1 };
+        constexpr Shaders::HologramParams c_opal{ .iridescence = 0.85f, .shine = 1, .density = 44 };
+        const Shaders::RetroCrtParams c_arcade{ .curvature = 0.1f, .scanlines = 0.62f, .fringing = 1.5f };
 
         struct State
         {
@@ -19,6 +26,9 @@ namespace Harness::Cli::GalleryApp
             f32 PanelX = 0.5f;
             f32 PanelY = 0.5f;
             UI::LiquidGlassStyle Glass = {};
+            Shaders::AuroraParams Sky = c_boreal;
+            Shaders::HologramParams Foil = c_opal;
+            Shaders::RetroCrtParams Crt = c_arcade;
         };
 
         State* g = nullptr;
@@ -36,11 +46,16 @@ namespace Harness::Cli::GalleryApp
             return UI::Button::Build(id, Label(label), UI::Button::Options{}.Small()).Activated();
         }
 
-        Rect32 BeginCanvas(const SChar* id, f32& x, f32* y = nullptr)
+        UI::ElementOptions CanvasOptions()
         {
-            const auto& canvas = UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(350)))
+            return UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(350)))
                 .Overflow(UI::Overflow::Hidden).BorderRadius(UI::BorderRadius(UI::Sp(18)))
-                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center)
+                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
+        }
+
+        Rect32 BeginDragCanvas(const SChar* id, f32& x, f32* y = nullptr)
+        {
+            const auto& canvas = UI::BeginContainer(id, CanvasOptions()
                 .Clickable().Draggable().TouchAction(UI::TouchAction::None).SuppressInteractionOverlays()
                 .SetCursor(y ? UI::Cursor::SizeAll : UI::Cursor::SizeWE));
             const auto drag = UI::GetDragState(canvas.ID);
@@ -124,7 +139,7 @@ namespace Harness::Cli::GalleryApp
                 S_FAIL_IF(!photo.Succeeded(), S("Cannot decode the Gallery sample photo"));
                 g->Sample = photo.Image;
             }
-            BeginCanvas(S("photo_canvas"), p.split);
+            BeginDragCanvas(S("photo_canvas"), p.split);
             UI::Image(S("photo"), Image::IsValid(g->Custom) ? g->Custom : g->Sample, UI::ImageOptions{}
                 .Width(UI::SizeFill()).Height(UI::SizeFill()).Fit(UI::ImageFit::Cover).Shader(Shaders::Photo(p)));
             UI::EndContainer();
@@ -148,7 +163,7 @@ namespace Harness::Cli::GalleryApp
             if (Button(S("reset_glass"), S("Reset"))) { g->PanelX = g->PanelY = 0.5f; p = {}; }
             UI::EndContainer();
 
-            const auto canvas = BeginCanvas(S("glass_canvas"), g->PanelX, &g->PanelY);
+            const auto canvas = BeginDragCanvas(S("glass_canvas"), g->PanelX, &g->PanelY);
             {
                 UI::Shader(S("spectrum"), Shaders::Spectrum(), Cover());
                 UI::Text(S("lettering"), Label(S("Spectrum")), UI::TextOptions{}.FontSize(UI::Sp(86))
@@ -174,25 +189,107 @@ namespace Harness::Cli::GalleryApp
             UI::EndGrid();
         }
 
-        void BeginExample(const SChar* id, const SChar* title, const SChar* hint)
+        void Aurora()
+        {
+            auto& p = g->Sky;
+            UI::BeginContainer(S("aurora_tools"), WrapRowOptions());
+            if (Button(S("boreal"), S("Boreal"))) p = c_boreal;
+            if (Button(S("orchid"), S("Orchid"))) p = { 0.62f, 1.25f, 0.95f };
+            if (Button(S("ember"), S("Ember"))) p = { 0.94f, 0.65f, 1.2f };
+            UI::EndContainer();
+
+            UI::Shader(S("aurora_sky"), Shaders::Aurora(p), CanvasOptions());
+
+            BeginSliders();
+            Slider(S("hue"), S("Hue"), p.hue, 0, 1, 0.01f, 2);
+            Slider(S("folds"), S("Wave height"), p.folds, 0, 1.5f, 0.05f, 2);
+            Slider(S("glow"), S("Glow"), p.glow, 0, 2, 0.05f, 2);
+            UI::EndGrid();
+        }
+
+        void HolographicCard()
+        {
+            auto& p = g->Foil;
+            UI::BeginContainer(S("foil_tools"), WrapRowOptions());
+            if (Button(S("opal"), S("Opal"))) p = c_opal;
+            if (Button(S("chrome"), S("Chrome"))) p = { 0, 1.3f, 56 };
+            if (Button(S("rainbow"), S("Rainbow"))) p = { 1.6f, 0.8f, 32 };
+            UI::EndContainer();
+
+            const auto corners = UI::BorderRadius(UI::Sp(18));
+            UI::BeginContainer(S("card_stage"), CanvasOptions().BackgroundColor(Color(22, 24, 40)));
+            UI::BeginContainer(S("foil_card"), UI::ElementOptions{}.Column().JustifyContent(UI::JustifyContent::SpaceBetween)
+                .Width(UI::SizePercent(88)).MaxWidth(UI::SizePixels(UI::Sp(440))).Height(UI::SizePixels(UI::Sp(256)))
+                .Padding(UI::Padding(UI::Sp(28))).BorderRadius(corners)
+                .BoxShadow(Renderer::ShadowStyle{ .ShadowColor = Color(0, 0, 10, 160), .BlurRadius = 24, .OffsetY = 12 }));
+            {
+                UI::Shader(S("foil"), Shaders::Hologram(p), Cover().BorderRadius(corners));
+                const auto ink = Color(24, 21, 52);
+                UI::Text(S("brand"), Label(S("LoopUI")), UI::TextOptions{}.FontSize(UI::Sp(32))
+                    .FontWeight(Renderer::FontWeight::Black).FontColor(ink));
+                UI::Text(S("edition"), Label(S("GALLERY PASS  /  001")), UI::TextOptions{}.FontFamily(UI::Theme::MonoFontFamily())
+                    .FontSize(UI::Sp(13)).FontWeight(Renderer::FontWeight::SemiBold).FontColor(ink));
+            }
+            UI::EndContainer();
+            UI::EndContainer();
+
+            BeginSliders();
+            Slider(S("iridescence"), S("Iridescence"), p.iridescence, 0, 1.6f, 0.05f, 2);
+            Slider(S("shine"), S("Shine"), p.shine, 0, 2, 0.05f, 2);
+            Slider(S("density"), S("Engraving density"), p.density, 16, 64, 1, 0);
+            UI::EndGrid();
+        }
+
+        void RetroCrt()
+        {
+            auto& p = g->Crt;
+            UI::BeginContainer(S("crt_tools"), WrapRowOptions());
+            if (Button(S("arcade"), S("Arcade"))) p = c_arcade;
+            if (Button(S("vhs"), S("VHS"))) p = { 0.18f, 0.85f, 4 };
+            if (Button(S("original"), S("Original"))) p = {};
+            UI::EndContainer();
+
+            auto scene = Shaders::Sunset();
+            if (p.curvature || p.scanlines || p.fringing)
+            {
+                auto filter = p;
+                filter.source = scene;
+                scene = Shaders::RetroCrt(filter);
+            }
+            UI::Shader(S("crt_screen"), scene, CanvasOptions());
+
+            BeginSliders();
+            Slider(S("curvature"), S("Curvature"), p.curvature, 0, 0.25f, 0.01f, 2);
+            Slider(S("scanlines"), S("Scanlines"), p.scanlines, 0, 1, 0.01f, 2);
+            Slider(S("fringing"), S("RGB separation"), p.fringing, 0, 6, 0.1f, 1);
+            UI::EndGrid();
+        }
+
+        void Example(const SChar* id, const SChar* title, const SChar* hint, void (*build)())
         {
             UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             UI::Text(S("heading"), Label(title), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Large))
                 .FontWeight(Renderer::FontWeight::SemiBold));
             UI::Text(S("hint"), Label(hint), SecondaryText());
+            build();
+            UI::EndContainer();
         }
 
         void BuildPage(PageId)
         {
-            StoryHeader(S("GRAPHICS"), S("Custom shaders"), S("Adjust an image or transform the UI behind a surface with WGSL shaders."));
-            BeginExample(S("photo_studio"), S("Photo Studio"), S("Drag the divider to compare the original on the left with your edits on the right."));
-            PhotoStudio();
-            UI::EndContainer();
-
-            UI::Divider(S("examples_divider"));
-            BeginExample(S("liquid_glass"), S("Liquid Glass"), S("Drag the glass across the lettering to see how the edges bend the backdrop."));
-            LiquidGlass();
-            UI::EndContainer();
+            StoryHeader(S("GRAPHICS"), S("Custom shaders"), S("Explore image filters, interactive materials and animated scenes built with WGSL."));
+            Example(S("photo_studio"), S("Photo Studio"),
+                S("Drag the divider to compare the original on the left with your edits on the right."), PhotoStudio);
+            UI::Divider(S("glass_divider"));
+            Example(S("liquid_glass"), S("Liquid Glass"),
+                S("Drag the glass across the lettering to see how the edges bend the backdrop."), LiquidGlass);
+            UI::Divider(S("aurora_divider"));
+            Example(S("aurora"), S("Aurora"), S("Move your pointer across the sky to bend the ribbons of light."), Aurora);
+            UI::Divider(S("card_divider"));
+            Example(S("holographic_card"), S("Holographic Card"),
+                S("Move your pointer over the card to shift the foil and reflections."), HolographicCard);
+            UI::Divider(S("crt_divider"));
+            Example(S("retro_crt"), S("Retro CRT"), S("Choose Original to compare the sunset without the CRT filter."), RetroCrt);
         }
     }
 
