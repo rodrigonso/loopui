@@ -1682,10 +1682,8 @@ namespace Automation
 
         const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
 
-        bool Settle(const Command& c)
+        bool Settle()
         {
-            if (!c.Wait) return true;
-            if (g->Attached) Host::HoldNativeInput(g->Host, 0);
             u32 frames = 0;
             Report busy;
             const Waited waited = Until(nullptr, 600, 5000, &frames, &busy);
@@ -1788,224 +1786,6 @@ namespace Automation
             Set(dest, S("availableFields"), valid);
         }
 
-        void QueryCommand(const Command& c)
-        {
-            const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
-            if (!Target(c) && !c.OnlyDiagnostics && !c.OnlyInteractive)
-            {
-                g->Result = View(c.Depth, fields);
-                if (fields) AddFieldHint(*fields, &g->Hint);
-                return;
-            }
-            g->Result = Json::MakeArray(g->Arena, 4);
-            const auto* elements = Elements();
-            const bool hasTarget = Target(c);
-            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
-            {
-                const auto* element = &elements->ArrayValue.Items[i];
-                if (c.OnlyDiagnostics)
-                {
-                    const auto* diagnostics = Field(element, S("diagnostics"));
-                    if (!diagnostics || !Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
-                }
-                if (c.OnlyInteractive && !IsInteractive(element)) continue;
-                const bool matched = hasTarget ? MatchesWithin(element, &c.Target, c.Depth) : Depth(element, nullptr, c.Depth) >= 0;
-                if (!matched) continue;
-                Json::Value entry = fields ? Project(element, *fields)
-                    : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
-                Json::ArrayPush(g->Arena, &g->Result, entry);
-            }
-            if (!g->Result.ArrayValue.Count && hasTarget) AddTypeHint(&c.Target, &g->Hint);
-            if (fields) AddFieldHint(*fields, &g->Hint);
-        }
-
-        void ClickCommand(const Command& c)
-        {
-            if (Click(&c.Target, c.Button, c.Count, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr)) Settle(c);
-        }
-
-        void HoverCommand(const Command& c)
-        {
-            if (Hover(&c.Target, c.HasAimOffset ? &c.AimOffset : nullptr)) Settle(c);
-        }
-
-        void DragCommand(const Command& c)
-        {
-            const bool to = !Json::IsNull(&c.Destination);
-            if (Drag(&c.Target, to ? &c.Destination : nullptr, c.Offset, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr)) Settle(c);
-        }
-
-        void DropCommand(const Command& c)
-        {
-            if (Drop(c)) Settle(c);
-        }
-
-        void TypeCommand(const Command& c)
-        {
-            if (Type(Target(c), c.Text)) Settle(c);
-        }
-
-        void KeyCommand(const Command& c)
-        {
-            if (!c.ActionId)
-            {
-                if (Key(c.Key, c.Modifiers)) Settle(c);
-                return;
-            }
-            UI::Input::ActionInfo* actions = nullptr;
-            const u32 count = UI::Input::GetActions(g->Arena, &actions);
-            const UI::Input::ActionInfo* action = nullptr;
-            for (u32 i = 0; i < count && !action; ++i)
-                if (actions[i].Id && Is(actions[i].Id, c.ActionId)) action = &actions[i];
-            if (!action)
-            {
-                Json::Value available = Json::MakeArray(g->Arena, count);
-                for (u32 i = 0; i < count; ++i)
-                    if (actions[i].Id) Json::ArrayPush(g->Arena, &available, Text(actions[i].Id));
-                Detail(S("action"), Text(c.ActionId));
-                Detail(S("available"), available);
-                FailFatal(S("unknown_action"));
-                return;
-            }
-            if (!action->Bindings.Count)
-            {
-                Detail(S("action"), Text(c.ActionId));
-                Fail(S("unbound_action"));
-                return;
-            }
-            const Input::KeyChord chord = action->Bindings.Items[0].Chord;
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(g->Arena, chord)));
-            // Stored chords may say Primary; a key event carries the physical modifier.
-            u16 modifiers = (u16)(chord.Modifiers | c.Modifiers);
-            if (modifiers & Input::Modifier::Primary) modifiers = (u16)((modifiers & ~Input::Modifier::Primary) | Input::GetPrimaryModifier());
-            if (Key(chord.Key, modifiers)) Settle(c);
-        }
-
-        void ScrollCommand(const Command& c)
-        {
-            const bool ok = c.ScrollIntoView
-                ? ScrollIntoView(&c.Target)
-                : Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers);
-            if (ok) Settle(c);
-        }
-
-        void MagnifyCommand(const Command& c)
-        {
-            if (Magnify(&c.Target, c.MagnifyDelta, c.GesturePhase, c.Modifiers)) Settle(c);
-        }
-
-        void PointerCommand(const Command& c)
-        {
-            const bool move = c.Action == PointerAction::Move;
-            if (PointerAt(c.Point.X, c.Point.Y, move ? nullptr : &c.Button, c.Action == PointerAction::Down, c.Modifiers)) Settle(c);
-        }
-
-        void TouchCommand(const Command& c)
-        {
-            if (TouchAt(c.TouchKind, c.TouchId, c.Point.X, c.Point.Y, c.Modifiers)) Settle(c);
-        }
-
-        void AssertCommand(const Command& c)
-        {
-            bool matches = false;
-            if (!Condition(&c.Condition, &matches) || matches) return;
-            const auto* path = Field(&c.Condition, S("property"));
-            u32 count = 0;
-            const auto* target = Find(&c.Target, &count);
-            if (!target)
-            {
-                if (path)
-                {
-                    Resolve(&c.Target);
-                    return;
-                }
-                Suggest(&c.Target);
-                Fail(S("assertion_failed"));
-                return;
-            }
-            Fail(S("assertion_failed"));
-            if (!path) return;
-            const auto* actual = Property(target, path);
-            Detail(S("actual"), Copy(actual));
-            Detail(S("operator"), *Field(&c.Condition, S("operator")));
-            Detail(S("expected"), *Field(&c.Condition, String(actual) ? S("text") : S("value")));
-        }
-
-        void WaitCommand(const Command& c)
-        {
-            u32 frames = 0;
-            Report report;
-            if (c.Frames)
-            {
-                while (frames < c.Frames && Step(c.DeltaUs)) ++frames;
-                if (frames < c.Frames) return;
-            }
-            else
-            {
-                const Json::Value* condition = Target(c) ? &c.Condition : nullptr;
-                const Waited waited = Until(condition, c.MaxFrames, c.TimeoutMs, &frames, &report);
-                if (waited == Waited::Failed) return;
-                if (waited == Waited::TimedOut)
-                {
-                    Detail(S("reasons"), Busy(report));
-                    if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
-                    Fail(condition ? S("condition_timeout") : S("settle_timeout"));
-                    return;
-                }
-            }
-            g->Result = Object();
-            Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (!c.Frames && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
-                Set(&g->Result, S("looping"), DescribeRequesters(report.Output, FrameReason::Looping, false));
-        }
-
-        void ResizeCommand(const Command& c)
-        {
-            if (!Resize(c.Size) || !Settle(c)) return;
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("width"), Json::MakeNumber(Number(Root(), S("width"))));
-            Set(&g->Result, S("height"), Json::MakeNumber(Number(Root(), S("height"))));
-        }
-
-        void PreferCommand(const Command& c)
-        {
-            Host::Instance* host = g->Host;
-            if (c.Preference != Preference::None)
-            {
-                switch (c.Preference)
-                {
-                case Preference::Theme: Host::SetSystemDark(host, !c.Light); break;
-                case Preference::Scale: Host::Resize(host, Host::GetSize(host), c.Scale); break;
-                case Preference::Motion: Host::SetReducedMotion(host, c.Reduced); break;
-                default: break;
-                }
-                if (!Step() || !SettleWindow()) return;
-            }
-            if (!Settle(c)) return;
-            const UI::Environment& environment = Host::GetEnvironment(host);
-            const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
-            Set(&g->Result, S("effectiveTheme"), Text(Host::GetLastOutput(host).Dark ? S("dark") : S("light")));
-            Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
-            if (!followsSystem) Set(&g->Result, S("appTheme"), Text(UI::Theme::GetName(UI::Settings::GetTheme())));
-            Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
-            Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
-        }
-
-        void DesktopCommand(const Command& c)
-        {
-            auto& answer = g->DesktopAnswer;
-            answer = c.DesktopAnswer;
-            SArena_Reset(g->DesktopArena);
-            if (!answer.PathCount) return;
-            auto** paths = SArena_PushArray<const SChar*>(g->DesktopArena, answer.PathCount);
-            for (u32 i = 0; i < answer.PathCount; ++i)
-                paths[i] = SArena_PushCopy(g->DesktopArena, answer.Paths[i], (size_t)SStr_Length(answer.Paths[i]) + 1);
-            answer.Paths = paths;
-        }
-
         void AnswerDesktop(void* user, const Desktop::Internal::Options& options, SArena*, Desktop::Result* result)
         {
             auto& answer = ((Engine*)user)->DesktopAnswer;
@@ -2021,22 +1801,6 @@ namespace Automation
                 result->Paths = answer.Paths;
             }
             else result->Outcome = Desktop::Status::Failed;
-        }
-
-        void ClockCommand(const Command& c)
-        {
-            if (c.SetClock)
-            {
-                Host::SetClock(g->Host, c.Clock);
-                if (!Step()) return;
-            }
-            if (!Settle(c)) return;
-            const Time::DateTime now = Host::GetClock(g->Host);
-            SChar text[32];
-            SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
-                now.Milliseconds);
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
-            Set(&g->Result, S("now"), Text(text));
         }
 
         bool ImagePath(const SChar* out, const SChar* prefix, SChar* path)
@@ -2073,46 +1837,6 @@ namespace Automation
             Set(&g->Result, S("x"), Json::MakeNumber(c.Point.X));
             Set(&g->Result, S("y"), Json::MakeNumber(c.Point.Y));
             Set(&g->Result, S("color"), ColorText(frame.Data));
-        }
-
-        void InkCommand(const Command& c)
-        {
-            if (c.HasPoint)
-            {
-                InkAt(c);
-                return;
-            }
-            Rect32 region;
-            Image::Pixels frame;
-            if (!Region(Target(c), S("content"), &region) || !Capture(&region, &frame)) return;
-            const u32 edgeCount = frame.Width > 2 && frame.Height > 2 ? 2 * (frame.Width + frame.Height) - 4 : frame.Width * frame.Height;
-            auto* edge = SArena_PushArrayRaw<u32>(g->PixelArena, edgeCount);
-            u32 count = 0;
-            for (u32 y = 0; y < frame.Height; ++y)
-                for (u32 x = 0; x < frame.Width; x += (y == 0 || y + 1 == frame.Height || x + 1 == frame.Width) ? 1 : frame.Width - 1)
-                    memcpy(&edge[count++], PixelAt(frame, x, y), 4);
-            std::sort(edge, edge + count);
-            u32 background = edge[0];
-            for (u32 start = 0, best = 0; start < count;)
-            {
-                u32 end = start;
-                while (end < count && edge[end] == edge[start]) ++end;
-                if (end - start > best)
-                {
-                    best = end - start;
-                    background = edge[start];
-                }
-                start = end;
-            }
-            Rect32 bounds = {};
-            for (u32 y = 0; y < frame.Height; ++y)
-                for (u32 x = 0; x < frame.Width; ++x)
-                    if (!Similar(PixelAt(frame, x, y), (const byte*)&background, (i32)c.Tolerance))
-                        Include(&bounds, region.Left + (i32)x, region.Top + (i32)y);
-            g->Result = Object();
-            Set(&g->Result, S("bounds"), LogicalBounds(bounds));
-            Set(&g->Result, S("background"), ColorText((const byte*)&background));
-            Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
         }
 
         void CompareScreenshot(const Command& c)
@@ -2188,29 +1912,6 @@ namespace Automation
             Set(&g->Result, S("ratio"), Json::MakeNumber(total ? different / total : 0));
             Set(&g->Result, S("bounds"), LogicalBounds(bounds));
             if (different) Set(&g->Result, S("diffPath"), Text(diffPath));
-            Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
-        }
-
-        void ScreenshotCommand(const Command& c)
-        {
-            if (c.Reference)
-            {
-                CompareScreenshot(c);
-                return;
-            }
-            Rect32 region;
-            Image::Pixels frame;
-            SChar path[c_maxPath];
-            if (!Region(Target(c), S("border"), &region) || !ImagePath(c.Out, S("screenshot"), path) || !Capture(&region, &frame)) return;
-            if (!WritePng(frame, path))
-            {
-                Fail(S("screenshot_failed"));
-                return;
-            }
-            g->Result = Object();
-            Set(&g->Result, S("path"), Text(path));
-            Set(&g->Result, S("width"), Json::MakeNumber(frame.Width));
-            Set(&g->Result, S("height"), Json::MakeNumber(frame.Height));
             Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
         }
 
@@ -2612,39 +2313,6 @@ namespace Automation
             }
         }
 
-        void PerfCommand(const Command& c)
-        {
-            if (c.Reset)
-            {
-                const u64 frames = Perf::Get(Perf::Counter::Frames);
-                Perf::Reset();
-                g->Result = Object();
-                Set(&g->Result, S("reset"), Json::MakeBool(true));
-                Set(&g->Result, S("frames"), Amount(frames));
-                return;
-            }
-            const IndexedElements elements = IndexElements();
-            if (g->Error) return;
-            const bool* subtree = nullptr;
-            Json::Value report;
-            if (Target(c))
-            {
-                const auto* target = Resolve(&c.Target);
-                if (!target) return;
-                subtree = Subtree(elements, (u32)(target - elements.Items));
-                report = PerfTargetReport(elements, subtree, target);
-            }
-            else report = PerfReport(elements);
-            if (Json::IsObject(&c.Condition))
-            {
-                PerfAssert(c, report, elements, subtree);
-                return;
-            }
-            if (c.Top) Set(&report, S("busiest"), Busiest(elements, subtree, c.By, c.Top));
-            if (!subtree) Set(&report, S("timings"), PerfTimings());
-            g->Result = report;
-        }
-
         bool Glob(const SChar* pattern, const SChar* text)
         {
             const SChar* star = nullptr;
@@ -2839,7 +2507,6 @@ namespace Automation
                 Fail(S("unknown_request"));
                 return;
             }
-            if (!Settle(c)) return;
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("released"), Json::MakeNumber(released));
         }
@@ -2881,24 +2548,6 @@ namespace Automation
             Http::Internal::HeldRequest held[Http::Internal::c_maxRequestSlots];
             const u32 count = Http::Internal::HeldRequests(Host::GetEvents(g->Host), held);
             for (u32 i = 0; i < count; ++i) RecordRequest(g, { held[i].Id.Value, held[i].Verb, held[i].Url, S("hold") });
-        }
-
-        void HttpCommand(const Command& c)
-        {
-            switch (c.Http)
-            {
-            case HttpAction::Route:
-            case HttpAction::Fail:
-            case HttpAction::Hold: AddRule(c); break;
-            case HttpAction::Release: ReleaseRequests(c); break;
-            case HttpAction::Offline:
-            case HttpAction::Live:
-                g->Offline = c.Http == HttpAction::Offline;
-                g->Result = Object();
-                Set(&g->Result, S("offline"), Json::MakeBool(g->Offline));
-                break;
-            case HttpAction::Requests: ListRequests(c); break;
-            }
         }
 
         const SChar* ChangeName(FileSystem::Internal::Change change)
@@ -2980,12 +2629,6 @@ namespace Automation
             Set(&g->Result, S("path"), Text(c.Path));
         }
 
-        void FilesCommand(const Command& c)
-        {
-            if (c.PutFile) PutFile(c);
-            else ListChanges(c);
-        }
-
         void ExcludeArenas(Engine* engine, bool exclude)
         {
             for (const SArena* arena : { engine->Permanent, engine->Arena, engine->LineArena, engine->SnapshotArena, engine->PixelArena, engine->DesktopArena,
@@ -2994,34 +2637,6 @@ namespace Automation
                 if (exclude) Perf::ExcludeArena(arena);
                 else Perf::IncludeArena(arena);
             }
-        }
-
-        enum class WindowAccess { Unsupported, Observe, Act };
-
-        WindowAccess Access(const Command& c)
-        {
-            switch (c.Verb)
-            {
-            case Verb::Click:
-            case Verb::Hover:
-            case Verb::Drag:
-            case Verb::Type:
-            case Verb::Key:
-            case Verb::Scroll:
-            case Verb::Magnify: return WindowAccess::Act;
-            case Verb::Query:
-            case Verb::Assert:
-            case Verb::Screenshot:
-            case Verb::Ink:
-            case Verb::Perf: return WindowAccess::Observe;
-            case Verb::Prefer: if (c.Preference == Preference::None) return WindowAccess::Observe; break;
-            case Verb::Clock: if (!c.SetClock) return WindowAccess::Observe; break;
-            case Verb::Wait: if (!c.Frames) return WindowAccess::Observe; break;
-            case Verb::Http: if (c.Http == HttpAction::Requests) return WindowAccess::Observe; break;
-            case Verb::Files: if (!c.PutFile) return WindowAccess::Observe; break;
-            default: break;
-            }
-            return WindowAccess::Unsupported;
         }
 
         bool AwaitUserPointer()
@@ -3037,55 +2652,22 @@ namespace Automation
             return true;
         }
 
-        void RunVerb(const Command& c)
-        {
-            switch (c.Verb)
-            {
-            case Verb::Resize: ResizeCommand(c); break;
-            case Verb::Query: QueryCommand(c); break;
-            case Verb::Screenshot: ScreenshotCommand(c); break;
-            case Verb::Ink: InkCommand(c); break;
-            case Verb::Click: ClickCommand(c); break;
-            case Verb::Hover: HoverCommand(c); break;
-            case Verb::Drag: DragCommand(c); break;
-            case Verb::Drop: DropCommand(c); break;
-            case Verb::Type: TypeCommand(c); break;
-            case Verb::Key: KeyCommand(c); break;
-            case Verb::Scroll: ScrollCommand(c); break;
-            case Verb::Magnify: MagnifyCommand(c); break;
-            case Verb::Pointer: PointerCommand(c); break;
-            case Verb::Touch: TouchCommand(c); break;
-            case Verb::Wait: WaitCommand(c); break;
-            case Verb::Assert: AssertCommand(c); break;
-            case Verb::Perf: PerfCommand(c); break;
-            case Verb::Prefer: PreferCommand(c); break;
-            case Verb::Clock: ClockCommand(c); break;
-            case Verb::Desktop: DesktopCommand(c); break;
-            case Verb::Http: HttpCommand(c); break;
-            case Verb::Files: FilesCommand(c); break;
-            }
-        }
-
         void RunCommand(const Command& c)
         {
             if (Closed()) return (void)FailFatal(S("app_closed"));
-            if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
-            if (!g->Attached) return RunVerb(c);
-            switch (Access(c))
+            if (g->Attached && c.Access == WindowAccess::Unsupported)
             {
-            case WindowAccess::Unsupported:
                 Detail(S("message"), Text(S("This command requires an offscreen session.")));
-                Fail(S("attach_unsupported"));
-                break;
-            case WindowAccess::Observe: RunVerb(c); break;
-            case WindowAccess::Act:
-                if (!AwaitUserPointer()) return;
-                if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
-                Host::HoldNativeInput(g->Host, 250000);
-                RunVerb(c);
-                Host::HoldNativeInput(g->Host, 0);
-                break;
+                return (void)Fail(S("attach_unsupported"));
             }
+            const bool gesture = g->Attached && c.Access == WindowAccess::Act;
+            if (gesture && !AwaitUserPointer()) return;
+            if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
+            if (gesture) Host::HoldNativeInput(g->Host, 250000);
+            c.Run(c);
+            if (gesture) Host::HoldNativeInput(g->Host, 0);
+            if (g->Error || (c.Wait && !Settle())) return;
+            if (c.Report) c.Report();
         }
 
         Json::Value MakeReply()
@@ -3118,6 +2700,372 @@ namespace Automation
             engine->Hint = Json::MakeNull();
             engine->Result = Json::MakeNull();
             engine->HasRoot = false;
+        }
+    }
+
+    namespace Handlers
+    {
+        void ResizeCommand(const Command& c)
+        {
+            Resize(c.Size);
+        }
+
+        void QueryCommand(const Command& c)
+        {
+            const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
+            if (!Target(c) && !c.OnlyDiagnostics && !c.OnlyInteractive)
+            {
+                g->Result = View(c.Depth, fields);
+                if (fields) AddFieldHint(*fields, &g->Hint);
+                return;
+            }
+            g->Result = Json::MakeArray(g->Arena, 4);
+            const auto* elements = Elements();
+            const bool hasTarget = Target(c);
+            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
+            {
+                const auto* element = &elements->ArrayValue.Items[i];
+                if (c.OnlyDiagnostics)
+                {
+                    const auto* diagnostics = Field(element, S("diagnostics"));
+                    if (!diagnostics || !Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
+                }
+                if (c.OnlyInteractive && !IsInteractive(element)) continue;
+                const bool matched = hasTarget ? MatchesWithin(element, &c.Target, c.Depth) : Depth(element, nullptr, c.Depth) >= 0;
+                if (!matched) continue;
+                Json::Value entry = fields ? Project(element, *fields)
+                    : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
+                Json::ArrayPush(g->Arena, &g->Result, entry);
+            }
+            if (!g->Result.ArrayValue.Count && hasTarget) AddTypeHint(&c.Target, &g->Hint);
+            if (fields) AddFieldHint(*fields, &g->Hint);
+        }
+
+        void ScreenshotCommand(const Command& c)
+        {
+            if (c.Reference)
+            {
+                CompareScreenshot(c);
+                return;
+            }
+            Rect32 region;
+            Image::Pixels frame;
+            SChar path[c_maxPath];
+            if (!Region(Target(c), S("border"), &region) || !ImagePath(c.Out, S("screenshot"), path) || !Capture(&region, &frame)) return;
+            if (!WritePng(frame, path))
+            {
+                Fail(S("screenshot_failed"));
+                return;
+            }
+            g->Result = Object();
+            Set(&g->Result, S("path"), Text(path));
+            Set(&g->Result, S("width"), Json::MakeNumber(frame.Width));
+            Set(&g->Result, S("height"), Json::MakeNumber(frame.Height));
+            Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
+        }
+
+        void InkCommand(const Command& c)
+        {
+            if (c.HasPoint)
+            {
+                InkAt(c);
+                return;
+            }
+            Rect32 region;
+            Image::Pixels frame;
+            if (!Region(Target(c), S("content"), &region) || !Capture(&region, &frame)) return;
+            const u32 edgeCount = frame.Width > 2 && frame.Height > 2 ? 2 * (frame.Width + frame.Height) - 4 : frame.Width * frame.Height;
+            auto* edge = SArena_PushArrayRaw<u32>(g->PixelArena, edgeCount);
+            u32 count = 0;
+            for (u32 y = 0; y < frame.Height; ++y)
+                for (u32 x = 0; x < frame.Width; x += (y == 0 || y + 1 == frame.Height || x + 1 == frame.Width) ? 1 : frame.Width - 1)
+                    memcpy(&edge[count++], PixelAt(frame, x, y), 4);
+            std::sort(edge, edge + count);
+            u32 background = edge[0];
+            for (u32 start = 0, best = 0; start < count;)
+            {
+                u32 end = start;
+                while (end < count && edge[end] == edge[start]) ++end;
+                if (end - start > best)
+                {
+                    best = end - start;
+                    background = edge[start];
+                }
+                start = end;
+            }
+            Rect32 bounds = {};
+            for (u32 y = 0; y < frame.Height; ++y)
+                for (u32 x = 0; x < frame.Width; ++x)
+                    if (!Similar(PixelAt(frame, x, y), (const byte*)&background, (i32)c.Tolerance))
+                        Include(&bounds, region.Left + (i32)x, region.Top + (i32)y);
+            g->Result = Object();
+            Set(&g->Result, S("bounds"), LogicalBounds(bounds));
+            Set(&g->Result, S("background"), ColorText((const byte*)&background));
+            Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
+        }
+
+        void ClickCommand(const Command& c)
+        {
+            Click(&c.Target, c.Button, c.Count, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr);
+        }
+
+        void HoverCommand(const Command& c)
+        {
+            Hover(&c.Target, c.HasAimOffset ? &c.AimOffset : nullptr);
+        }
+
+        void DragCommand(const Command& c)
+        {
+            const bool to = !Json::IsNull(&c.Destination);
+            Drag(&c.Target, to ? &c.Destination : nullptr, c.Offset, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr);
+        }
+
+        void DropCommand(const Command& c)
+        {
+            Drop(c);
+        }
+
+        void TypeCommand(const Command& c)
+        {
+            Type(Target(c), c.Text);
+        }
+
+        void KeyCommand(const Command& c)
+        {
+            if (!c.ActionId)
+            {
+                Key(c.Key, c.Modifiers);
+                return;
+            }
+            UI::Input::ActionInfo* actions = nullptr;
+            const u32 count = UI::Input::GetActions(g->Arena, &actions);
+            const UI::Input::ActionInfo* action = nullptr;
+            for (u32 i = 0; i < count && !action; ++i)
+                if (actions[i].Id && Is(actions[i].Id, c.ActionId)) action = &actions[i];
+            if (!action)
+            {
+                Json::Value available = Json::MakeArray(g->Arena, count);
+                for (u32 i = 0; i < count; ++i)
+                    if (actions[i].Id) Json::ArrayPush(g->Arena, &available, Text(actions[i].Id));
+                Detail(S("action"), Text(c.ActionId));
+                Detail(S("available"), available);
+                FailFatal(S("unknown_action"));
+                return;
+            }
+            if (!action->Bindings.Count)
+            {
+                Detail(S("action"), Text(c.ActionId));
+                Fail(S("unbound_action"));
+                return;
+            }
+            const Input::KeyChord chord = action->Bindings.Items[0].Chord;
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(g->Arena, chord)));
+            // Stored chords may say Primary; a key event carries the physical modifier.
+            u16 modifiers = (u16)(chord.Modifiers | c.Modifiers);
+            if (modifiers & Input::Modifier::Primary) modifiers = (u16)((modifiers & ~Input::Modifier::Primary) | Input::GetPrimaryModifier());
+            Key(chord.Key, modifiers);
+        }
+
+        void ScrollCommand(const Command& c)
+        {
+            if (c.ScrollIntoView) ScrollIntoView(&c.Target);
+            else Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers);
+        }
+
+        void MagnifyCommand(const Command& c)
+        {
+            Magnify(&c.Target, c.MagnifyDelta, c.GesturePhase, c.Modifiers);
+        }
+
+        void PointerCommand(const Command& c)
+        {
+            const bool move = c.Action == PointerAction::Move;
+            PointerAt(c.Point.X, c.Point.Y, move ? nullptr : &c.Button, c.Action == PointerAction::Down, c.Modifiers);
+        }
+
+        void TouchCommand(const Command& c)
+        {
+            TouchAt(c.TouchKind, c.TouchId, c.Point.X, c.Point.Y, c.Modifiers);
+        }
+
+        void WaitCommand(const Command& c)
+        {
+            u32 frames = 0;
+            Report report;
+            if (c.Frames)
+            {
+                while (frames < c.Frames && Step(c.DeltaUs)) ++frames;
+                if (frames < c.Frames) return;
+            }
+            else
+            {
+                const Json::Value* condition = Target(c) ? &c.Condition : nullptr;
+                const Waited waited = Until(condition, c.MaxFrames, c.TimeoutMs, &frames, &report);
+                if (waited == Waited::Failed) return;
+                if (waited == Waited::TimedOut)
+                {
+                    Detail(S("reasons"), Busy(report));
+                    if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
+                    Fail(condition ? S("condition_timeout") : S("settle_timeout"));
+                    return;
+                }
+            }
+            g->Result = Object();
+            Set(&g->Result, S("frames"), Json::MakeNumber(frames));
+            if (!c.Frames && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
+                Set(&g->Result, S("looping"), DescribeRequesters(report.Output, FrameReason::Looping, false));
+        }
+
+        void AssertCommand(const Command& c)
+        {
+            bool matches = false;
+            if (!Condition(&c.Condition, &matches) || matches) return;
+            const auto* path = Field(&c.Condition, S("property"));
+            u32 count = 0;
+            const auto* target = Find(&c.Target, &count);
+            if (!target)
+            {
+                if (path)
+                {
+                    Resolve(&c.Target);
+                    return;
+                }
+                Suggest(&c.Target);
+                Fail(S("assertion_failed"));
+                return;
+            }
+            Fail(S("assertion_failed"));
+            if (!path) return;
+            const auto* actual = Property(target, path);
+            Detail(S("actual"), Copy(actual));
+            Detail(S("operator"), *Field(&c.Condition, S("operator")));
+            Detail(S("expected"), *Field(&c.Condition, String(actual) ? S("text") : S("value")));
+        }
+
+        void PerfCommand(const Command& c)
+        {
+            if (c.Reset)
+            {
+                const u64 frames = Perf::Get(Perf::Counter::Frames);
+                Perf::Reset();
+                g->Result = Object();
+                Set(&g->Result, S("reset"), Json::MakeBool(true));
+                Set(&g->Result, S("frames"), Amount(frames));
+                return;
+            }
+            const IndexedElements elements = IndexElements();
+            if (g->Error) return;
+            const bool* subtree = nullptr;
+            Json::Value report;
+            if (Target(c))
+            {
+                const auto* target = Resolve(&c.Target);
+                if (!target) return;
+                subtree = Subtree(elements, (u32)(target - elements.Items));
+                report = PerfTargetReport(elements, subtree, target);
+            }
+            else report = PerfReport(elements);
+            if (Json::IsObject(&c.Condition))
+            {
+                PerfAssert(c, report, elements, subtree);
+                return;
+            }
+            if (c.Top) Set(&report, S("busiest"), Busiest(elements, subtree, c.By, c.Top));
+            if (!subtree) Set(&report, S("timings"), PerfTimings());
+            g->Result = report;
+        }
+
+        void PreferCommand(const Command& c)
+        {
+            Host::Instance* host = g->Host;
+            if (c.Preference != Preference::None)
+            {
+                switch (c.Preference)
+                {
+                case Preference::Theme: Host::SetSystemDark(host, !c.Light); break;
+                case Preference::Scale: Host::Resize(host, Host::GetSize(host), c.Scale); break;
+                case Preference::Motion: Host::SetReducedMotion(host, c.Reduced); break;
+                default: break;
+                }
+                if (!Step() || !SettleWindow()) return;
+            }
+        }
+
+        void DesktopCommand(const Command& c)
+        {
+            auto& answer = g->DesktopAnswer;
+            answer = c.DesktopAnswer;
+            SArena_Reset(g->DesktopArena);
+            if (!answer.PathCount) return;
+            auto** paths = SArena_PushArray<const SChar*>(g->DesktopArena, answer.PathCount);
+            for (u32 i = 0; i < answer.PathCount; ++i)
+                paths[i] = SArena_PushCopy(g->DesktopArena, answer.Paths[i], (size_t)SStr_Length(answer.Paths[i]) + 1);
+            answer.Paths = paths;
+        }
+
+        void ClockCommand(const Command& c)
+        {
+            if (c.SetClock)
+            {
+                Host::SetClock(g->Host, c.Clock);
+                if (!Step()) return;
+            }
+        }
+
+        void HttpCommand(const Command& c)
+        {
+            switch (c.Http)
+            {
+            case HttpAction::Route:
+            case HttpAction::Fail:
+            case HttpAction::Hold: AddRule(c); break;
+            case HttpAction::Release: ReleaseRequests(c); break;
+            case HttpAction::Offline:
+            case HttpAction::Live:
+                g->Offline = c.Http == HttpAction::Offline;
+                g->Result = Object();
+                Set(&g->Result, S("offline"), Json::MakeBool(g->Offline));
+                break;
+            case HttpAction::Requests: ListRequests(c); break;
+            }
+        }
+
+        void FilesCommand(const Command& c)
+        {
+            if (c.PutFile) PutFile(c);
+            else ListChanges(c);
+        }
+
+        void ReportSize()
+        {
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("width"), Json::MakeNumber(Number(Root(), S("width"))));
+            Set(&g->Result, S("height"), Json::MakeNumber(Number(Root(), S("height"))));
+        }
+
+        void ReportPreferences()
+        {
+            Host::Instance* host = g->Host;
+            const UI::Environment& environment = Host::GetEnvironment(host);
+            const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
+            Set(&g->Result, S("effectiveTheme"), Text(Host::GetLastOutput(host).Dark ? S("dark") : S("light")));
+            Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
+            if (!followsSystem) Set(&g->Result, S("appTheme"), Text(UI::Theme::GetName(UI::Settings::GetTheme())));
+            Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));
+            Set(&g->Result, S("motion"), Text(environment.ReducedMotion ? S("reduced") : S("full")));
+        }
+
+        void ReportClock()
+        {
+            const Time::DateTime now = Host::GetClock(g->Host);
+            SChar text[32];
+            SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
+                now.Milliseconds);
+            if (!Json::IsObject(&g->Result)) g->Result = Object();
+            Set(&g->Result, S("now"), Text(text));
         }
     }
 

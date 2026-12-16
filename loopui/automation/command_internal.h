@@ -10,31 +10,38 @@ namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
 
-    enum class Verb : u8
+    enum class WindowAccess : u8 { Unsupported, Observe, Act };
+    struct Command;
+    using Handler = void(const Command&);
+
+    namespace Handlers
     {
-        Resize,
-        Query,
-        Screenshot,
-        Ink,
-        Click,
-        Hover,
-        Drag,
-        Drop,
-        Type,
-        Key,
-        Scroll,
-        Magnify,
-        Pointer,
-        Touch,
-        Wait,
-        Assert,
-        Perf,
-        Prefer,
-        Clock,
-        Desktop,
-        Http,
-        Files,
-    };
+        Handler ResizeCommand;
+        Handler QueryCommand;
+        Handler ScreenshotCommand;
+        Handler InkCommand;
+        Handler ClickCommand;
+        Handler HoverCommand;
+        Handler DragCommand;
+        Handler DropCommand;
+        Handler TypeCommand;
+        Handler KeyCommand;
+        Handler ScrollCommand;
+        Handler MagnifyCommand;
+        Handler PointerCommand;
+        Handler TouchCommand;
+        Handler WaitCommand;
+        Handler AssertCommand;
+        Handler PerfCommand;
+        Handler PreferCommand;
+        Handler DesktopCommand;
+        Handler ClockCommand;
+        Handler HttpCommand;
+        Handler FilesCommand;
+        void ReportSize();
+        void ReportPreferences();
+        void ReportClock();
+    }
 
     enum class HttpAction : u8
     {
@@ -75,7 +82,9 @@ namespace Automation
 
     struct Command
     {
-        Automation::Verb Verb = Automation::Verb::Query;
+        Handler* Run = nullptr;
+        void (*Report)() = nullptr;
+        WindowAccess Access = WindowAccess::Unsupported;
         bool HasFrame = false;
         u32 Frame = 0;
         bool Wait = false;

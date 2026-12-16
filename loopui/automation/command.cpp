@@ -138,7 +138,7 @@ namespace Automation
                     Set(selector, S("path"), path);
                     return true;
                 }
-                if (Has(OIn) && Out->Verb != Verb::Query && !identityOptions)
+                if (Has(OIn) && Out->Run != Handlers::QueryCommand && !identityOptions)
                     return Invalid(S("--in narrows a target, such as an id, --text or --type."), S("--in"));
                 if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText) && !Has(OIn))
                 {
@@ -313,9 +313,15 @@ namespace Automation
                     || Invalid(S("resize takes WxH in logical pixels from 1 to 16384."));
             }
 
+            bool Observe()
+            {
+                Out->Access = WindowAccess::Observe;
+                return true;
+            }
+
             bool Prefer()
             {
-                if (PositionalCount == 0) return true;
+                if (PositionalCount == 0) return Observe();
                 constexpr const SChar* usage = S("prefer takes theme light|dark, scale N (1 to 4) or motion full|reduced.");
                 if (PositionalCount != 2) return Invalid(usage);
                 const SChar* name = Positionals[0];
@@ -432,6 +438,7 @@ namespace Automation
                 }
                 if (!Is(action, S("requests"))) return Invalid(c_usage);
                 Out->Http = HttpAction::Requests;
+                Out->Access = WindowAccess::Observe;
                 if (!Only(c_frame | Bit(OUrl) | Bit(OCount) | Bit(OReset), S("http requests takes --url, --count and --reset."))) return false;
                 Out->Pattern = Value(OUrl);
                 Out->Reset = Has(OReset);
@@ -448,7 +455,7 @@ namespace Automation
                 if (Is(action, S("changes")) && PositionalCount == 1)
                 {
                     Out->Reset = Has(OReset);
-                    return Only(c_frame | Bit(OReset), S("files changes takes only --reset."));
+                    return Only(c_frame | Bit(OReset), S("files changes takes only --reset.")) && Observe();
                 }
                 if (!Is(action, S("put")) || PositionalCount != 2 || !Has(OFrom))
                     return Invalid(S("files takes changes [--reset], or put PATH --from FILE."));
@@ -473,7 +480,7 @@ namespace Automation
 
             bool Clock()
             {
-                if (PositionalCount == 0) return true;
+                if (PositionalCount == 0) return Observe();
                 if (PositionalCount != 2 || !Is(Positionals[0], S("set")))
                     return Invalid(S("clock takes nothing, to report the app's local time, or set and a time: clock set 2026-01-15T09:30."));
                 Out->SetClock = true;
@@ -772,7 +779,7 @@ namespace Automation
                     return (!condition && !HasAny(Bit(OMaxFrames) | Bit(OTimeoutMs)))
                         || Invalid(S("--frames steps a fixed number of frames, so it takes no condition, --max-frames or --timeout-ms."));
                 if (Has(ODeltaUs)) return Invalid(S("--delta-us goes with --frames."));
-                return !condition || Condition();
+                return (!condition || Condition()) && Observe();
             }
 
             bool Assert()
@@ -836,43 +843,45 @@ namespace Automation
         struct VerbInfo
         {
             const SChar* Name;
-            Automation::Verb Verb;
+            Handler* Run;
+            WindowAccess Access;
             bool (Parser::*Parse)();
             u64 Options;
             u32 MinPositionals;
             u32 MaxPositionals;
+            void (*Report)() = nullptr;
         };
         constexpr VerbInfo c_verbs[] = {
-            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 0, 2 },
-            { S("query"), Verb::Query, &Parser::Query,
+            { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, &Parser::Resize, c_frame | Bit(OWait), 0, 2, Handlers::ReportSize },
+            { S("query"), Handlers::QueryCommand, WindowAccess::Observe, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
-            { S("screenshot"), Verb::Screenshot, &Parser::Screenshot,
+            { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Observe, &Parser::Screenshot,
                 c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
-            { S("ink"), Verb::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
-            { S("click"), Verb::Click, &Parser::Click,
+            { S("ink"), Handlers::InkCommand, WindowAccess::Observe, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
+            { S("click"), Handlers::ClickCommand, WindowAccess::Act, &Parser::Click,
                 c_frame | c_target | Bit(OWait) | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("hover"), Verb::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
-            { S("drag"), Verb::Drag, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("drop"), Verb::Drop, &Parser::Drop, c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
-            { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
-            { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
-            { S("scroll"), Verb::Scroll, &Parser::Scroll,
+            { S("hover"), Handlers::HoverCommand, WindowAccess::Act, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
+            { S("drag"), Handlers::DragCommand, WindowAccess::Act, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("drop"), Handlers::DropCommand, WindowAccess::Unsupported, &Parser::Drop, c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
+            { S("type"), Handlers::TypeCommand, WindowAccess::Act, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
+            { S("key"), Handlers::KeyCommand, WindowAccess::Act, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
+            { S("scroll"), Handlers::ScrollCommand, WindowAccess::Act, &Parser::Scroll,
                 c_frame | c_target | Bit(OWait) | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
-            { S("magnify"), Verb::Magnify, &Parser::Magnify,
+            { S("magnify"), Handlers::MagnifyCommand, WindowAccess::Act, &Parser::Magnify,
                 c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
-            { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
-            { S("touch"), Verb::Touch, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
-            { S("wait"), Verb::Wait, &Parser::Wait,
+            { S("pointer"), Handlers::PointerCommand, WindowAccess::Unsupported, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
+            { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
+            { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, &Parser::Wait,
                 c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
-            { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
-            { S("perf"), Verb::Perf, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
-            { S("prefer"), Verb::Prefer, &Parser::Prefer, c_frame | Bit(OWait), 0, 2 },
-            { S("desktop"), Verb::Desktop, &Parser::DesktopResponse, c_frame, 1, 2 },
-            { S("clock"), Verb::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2 },
-            { S("http"), Verb::Http, &Parser::HttpCommand,
+            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, &Parser::Assert, c_frame | c_target, 0, 3 },
+            { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
+            { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, &Parser::Prefer, c_frame | Bit(OWait), 0, 2, Handlers::ReportPreferences },
+            { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, &Parser::DesktopResponse, c_frame, 1, 2 },
+            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, &Parser::Clock, c_frame | Bit(OWait), 0, 2, Handlers::ReportClock },
+            { S("http"), Handlers::HttpCommand, WindowAccess::Unsupported, &Parser::HttpCommand,
                 c_frame | Bit(OWait) | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
                     | Bit(OCount) | Bit(OReset), 1, 2 },
-            { S("files"), Verb::Files, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
+            { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -894,7 +903,9 @@ namespace Automation
         if (!verb) parser.Invalid(count ? S("Unknown command.") : S("No command given."));
         else
         {
-            command->Verb = verb->Verb;
+            command->Run = verb->Run;
+            command->Access = verb->Access;
+            command->Report = verb->Report;
             parsed = parser.Arguments(words, count, verb->Options, verb->MinPositionals, verb->MaxPositionals)
                 && (parser.*verb->Parse)() && parser.Frame();
         }
