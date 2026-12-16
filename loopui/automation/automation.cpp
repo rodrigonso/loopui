@@ -158,12 +158,12 @@ namespace Automation
 
         Json::Value Text(const SChar* text) { return Json::MakeString(g->Arena, text); }
         Json::Value Object() { return Json::MakeObject(g->Arena, 4); }
-        void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(g->Arena, object, name, value); }
-        void Detail(const SChar* name, const Json::Value& value)
+        void Set(Json::Value* object, const SChar* name, const Json::Value& value)
         {
-            if (Json::IsNull(&g->Details)) g->Details = Object();
-            Set(&g->Details, name, value);
+            if (Json::IsNull(object)) *object = Object();
+            Json::ObjectSet(g->Arena, object, name, value);
         }
+        void Detail(const SChar* name, const Json::Value& value) { Set(&g->Details, name, value); }
         bool Fail(const SChar* code, const SChar* message = nullptr)
         {
             if (g->Fatal) return false;
@@ -224,8 +224,8 @@ namespace Automation
             g->Frame = output.Frame;
             if (g->OnFrame) g->OnFrame(g->OnFrameUser);
             if (Interrupted())
-                return Fail(S("interrupted"), S("User input interrupted this action. Run 'wait --user-idle', then 'query --interactive' "
-                    "and check for partial changes before retrying."));
+                return Fail(S("interrupted"), S("User input interrupted this action. Run 'wait --user-idle --observe ID' or "
+                    "'wait --user-idle' then 'query --interactive'. Check for partial changes before retrying."));
             return true;
         }
 
@@ -525,7 +525,6 @@ namespace Automation
             if (!count) return;
             std::sort(unique, unique + count, [](const SChar* a, const SChar* b) { return SStr_Compare(a, b) < 0; });
 
-            if (Json::IsNull(dest)) *dest = Object();
             constexpr u32 c_maxSuggestions = 5;
             struct Match { const SChar* Name; u32 Distance; } best[c_maxSuggestions];
             u32 found = 0;
@@ -982,7 +981,6 @@ namespace Automation
             for (i32 i = 1; i <= c_dragSteps; ++i)
                 if (!Move({ from.X + (to.X - from.X) * i / c_dragSteps, from.Y + (to.Y - from.Y) * i / c_dragSteps }) || !Step()) return false;
             if (!Step() || !Button(Input::PointerButton::Left, false, modifiers) || !Step() || !Step() || !Follow()) return false;
-            g->Result = Object();
             Set(&g->Result, S("from"), Point(from));
             Set(&g->Result, S("to"), Point(to));
             return true;
@@ -1076,7 +1074,6 @@ namespace Automation
             {
                 const bool held = g->Dragging;
                 if (!LeaveDrag()) return false;
-                g->Result = Object();
                 Set(&g->Result, S("left"), Json::MakeBool(held));
                 return true;
             }
@@ -1137,7 +1134,6 @@ namespace Automation
                 return Fail(refusal);
             }
 
-            g->Result = Object();
             Set(&g->Result, S("target"), Describe(landing));
             Set(&g->Result, S("at"), Point(at));
             Set(&g->Result, S("kinds"), Copy(Field(drop, S("kinds"))));
@@ -1337,7 +1333,6 @@ namespace Automation
                 return Fail(S("clipped_target"));
             }
 
-            g->Result = Object();
             Set(&g->Result, S("scrolled"), Json::MakeBool(scrolled));
             Set(&g->Result, S("delta"), Point({ totalX, totalY }));
             return true;
@@ -1755,7 +1750,6 @@ namespace Automation
         void ReportUnknownFields(const Json::Value& unknown, const Json::Value& suggestions)
         {
             if (!unknown.ArrayValue.Count) return;
-            if (Json::IsNull(&g->Hint)) g->Hint = Object();
             Set(&g->Hint, S("unknownFields"), unknown);
             if (suggestions.ObjectValue.Count) Set(&g->Hint, S("suggestions"), suggestions);
             if (suggestions.ObjectValue.Count == unknown.ArrayValue.Count) return;
@@ -1842,7 +1836,6 @@ namespace Automation
             Report busy;
             const Waited waited = Until({}, &frames, &busy);
             if (waited == Waited::Failed) return false;
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
             if (waited != Waited::Done)
@@ -1876,22 +1869,27 @@ namespace Automation
             { UI::Slider::RangeResult::TypeName, false, { S("min"), S("max"), S("step"), S("vertical"), S("travel"), S("low"), S("high") } },
         };
 
-        const InteractiveSummary* InteractiveSummaryFor(const Json::Value* element)
+        const InteractiveSummary& SummaryFor(const Json::Value* element)
+        {
+            static constexpr InteractiveSummary common = {};
+            const auto* type = Field(element, S("type"));
+            for (const auto& candidate : c_summaries)
+                if (Named(type, candidate.Type)) return candidate;
+            return common;
+        }
+
+        const InteractiveSummary* VisibleControlSummary(const Json::Value* element)
         {
             const auto* border = Field(Field(element, S("geometry")), S("border"));
             if (!border || Number(border, S("width")) <= 0 || Number(border, S("height")) <= 0) return nullptr;
-            static constexpr InteractiveSummary common = {};
-            const auto* summary = &common;
-            const auto* type = Field(element, S("type"));
-            for (const auto& candidate : c_summaries)
-                if (Named(type, candidate.Type)) { summary = &candidate; break; }
+            const auto& summary = SummaryFor(element);
             const auto* behavior = Field(element, S("behavior"));
-            const bool interactive = summary->Group || Flag(behavior, S("clickable")) || Flag(behavior, S("keyboardFocusable"))
+            const bool interactive = summary.Group || Flag(behavior, S("clickable")) || Flag(behavior, S("keyboardFocusable"))
                 || Flag(behavior, S("draggable")) || Flag(behavior, S("droppable")) || HasScrollOverflow(element);
             if (!interactive) return nullptr;
             for (const auto* ancestor = element; ancestor; ancestor = VisualParent(ancestor))
                 if (Transparent(ancestor)) return nullptr;
-            return summary;
+            return &summary;
         }
 
         void DescribeThumbs(Json::Value* result, const Json::Value* element, UI::Internal::SnapshotField data)
@@ -1928,9 +1926,15 @@ namespace Automation
             return Text(truncated);
         }
 
-        Json::Value DescribeInteractive(const Json::Value* element, const InteractiveSummary& summary, bool includePath)
+        struct SummaryOptions
         {
-            auto result = Describe(element, includePath);
+            bool IncludePath = false;
+            bool IncludeText = false;
+        };
+
+        Json::Value DescribeSummary(const Json::Value* element, const InteractiveSummary& summary, SummaryOptions options)
+        {
+            auto result = Describe(element, options.IncludePath);
             auto copyFlag = [&](const Json::Value* source, const SChar* key)
             {
                 if (Flag(source, key)) Set(&result, key, Json::MakeBool(true));
@@ -1972,7 +1976,33 @@ namespace Automation
             }
             if (Is(summary.Type, UI::Slider::Result::TypeName) || Is(summary.Type, UI::Slider::RangeResult::TypeName))
                 DescribeThumbs(&result, element, data);
+            if (options.IncludeText)
+            {
+                if (const auto* text = data.Child(S("text")).Value(); String(text)) Set(&result, S("text"), Preview(*text));
+            }
             return result;
+        }
+
+        bool ObserveTarget(const SChar* id)
+        {
+            const auto selector = Text(id);
+            u32 count = 0;
+            const bool active = g->Driver && UserActive();
+            const auto* element = active ? nullptr : Find(&selector, &count);
+            if (element)
+            {
+                Set(&g->Result, S("observed"), DescribeSummary(element, SummaryFor(element), { .IncludeText = true }));
+                return true;
+            }
+
+            // The command already succeeded. Report the observation problem without inviting a retry.
+            const auto* code = count ? S("ambiguous_target") : S("missing_target");
+            auto problem = Object();
+            Set(&problem, S("id"), selector);
+            Set(&problem, S("code"), Text(active ? S("user_active") : code));
+            Set(&g->Hint, S("observation"), problem);
+            Set(&g->Result, S("observed"), Json::MakeNull());
+            return false;
         }
 
         const bool* RepeatedIds(const Json::Value* elements)
@@ -2033,7 +2063,6 @@ namespace Automation
             Rect32 region = { x, y, x + 1, y + 1 };
             Image::Pixels frame;
             if (!Capture(&region, &frame)) return;
-            g->Result = Object();
             Set(&g->Result, S("x"), Json::MakeNumber(c.Point.X));
             Set(&g->Result, S("y"), Json::MakeNumber(c.Point.Y));
             Set(&g->Result, S("color"), ColorText(frame.Data));
@@ -2106,7 +2135,6 @@ namespace Automation
                 return;
             }
             const f64 total = (f64)frame.Width * frame.Height;
-            g->Result = Object();
             Set(&g->Result, S("differentPixels"), Json::MakeNumber(different));
             Set(&g->Result, S("totalPixels"), Json::MakeNumber(total));
             Set(&g->Result, S("ratio"), Json::MakeNumber(total ? different / total : 0));
@@ -2426,7 +2454,6 @@ namespace Automation
             }
             if (Holds(actual, &c.Condition))
             {
-                g->Result = Object();
                 Set(&g->Result, S("property"), property);
                 Set(&g->Result, S("actual"), *actual);
                 return;
@@ -2637,14 +2664,12 @@ namespace Automation
                 Fail(S("unknown_request"));
                 return;
             }
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("released"), Json::MakeNumber(released));
         }
 
         void ReportDropped(u32 count)
         {
             if (!count) return;
-            if (Json::IsNull(&g->Hint)) g->Hint = Object();
             Set(&g->Hint, S("dropped"), Json::MakeNumber(count));
         }
 
@@ -2758,7 +2783,6 @@ namespace Automation
                 Detail(S("path"), Text(c.Path));
                 return (void)Fail(S("io_failed"));
             }
-            g->Result = Object();
             Set(&g->Result, S("path"), Text(c.Path));
         }
 
@@ -2774,7 +2798,8 @@ namespace Automation
 
         bool UserActiveError()
         {
-            return Fail(S("user_active"), S("The user is active. Run 'wait --user-idle', then 'query --interactive' before continuing."));
+            return Fail(S("user_active"), S("The user is active. Run 'wait --user-idle --observe ID' or "
+                "'wait --user-idle' then 'query --interactive' before continuing."));
         }
 
         bool PrepareLiveCommand(const Command& c)
@@ -2811,7 +2836,6 @@ namespace Automation
             if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
 
             const bool action = driver && c.Access == WindowAccess::Act;
-            const bool observing = driver && c.Access == WindowAccess::Snapshot && NeedsObservation() && !UserActive();
             if (action) driver->InputAction = c.Kind;
             else if (driver)
             {
@@ -2820,14 +2844,19 @@ namespace Automation
                 Host::NotifyAutomationAction(g->Host, observation);
             }
             c.Run(c);
-            if (action || (observing && !g->Error))
+            if (action)
             {
-                if (action) driver->InputAction = ActionKind::None;
-                else driver->ObservedRevision = Host::GetLastOutput(g->Host).InputRevision;
+                driver->InputAction = ActionKind::None;
                 EventQueue::Wake(Host::GetEvents(g->Host));
             }
             if (g->Error || (c.Wait && !Settle())) return;
             if (c.Report) c.Report();
+            if (c.ObserveId && !ObserveTarget(c.ObserveId)) return;
+            if (driver && c.Access == WindowAccess::Snapshot && !g->Error && NeedsObservation() && !UserActive())
+            {
+                driver->ObservedRevision = Host::GetLastOutput(g->Host).InputRevision;
+                EventQueue::Wake(Host::GetEvents(g->Host));
+            }
         }
 
         Json::Value MakeReply()
@@ -2841,7 +2870,6 @@ namespace Automation
                 if (g->Error || active || observe)
                 {
                     auto& info = g->Error ? g->Details : g->Hint;
-                    if (Json::IsNull(&info)) info = Object();
                     Set(&info, S("userActive"), Json::MakeBool(active));
                     Set(&info, S("observationRequired"), Json::MakeBool(observe));
                 }
@@ -2903,10 +2931,10 @@ namespace Automation
                     const auto* diagnostics = Field(element, S("diagnostics"));
                     if (!Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
                 }
-                const auto* summary = c.OnlyInteractive ? InteractiveSummaryFor(element) : nullptr;
+                const auto* summary = c.OnlyInteractive ? VisibleControlSummary(element) : nullptr;
                 if (c.OnlyInteractive && !summary) continue;
                 if (!MatchesWithin(element, target, c.Depth)) continue;
-                const auto entry = summary && !fields ? DescribeInteractive(element, *summary, repeated[i]) : *element;
+                const auto entry = summary && !fields ? DescribeSummary(element, *summary, { .IncludePath = repeated[i] }) : *element;
                 Json::ArrayPush(g->Arena, &matches, entry);
             }
             if (!matches.ArrayValue.Count && target) AddTypeHint(target, &g->Hint);
@@ -2930,7 +2958,6 @@ namespace Automation
                 Fail(S("screenshot_failed"));
                 return;
             }
-            g->Result = Object();
             Set(&g->Result, S("path"), Text(path));
             Set(&g->Result, S("width"), Json::MakeNumber(frame.Width));
             Set(&g->Result, S("height"), Json::MakeNumber(frame.Height));
@@ -2971,7 +2998,6 @@ namespace Automation
                 for (u32 x = 0; x < frame.Width; ++x)
                     if (!Similar(PixelAt(frame, x, y), (const byte*)&background, (i32)c.Tolerance))
                         Include(&bounds, region.Left + (i32)x, region.Top + (i32)y);
-            g->Result = Object();
             Set(&g->Result, S("bounds"), LogicalBounds(bounds));
             Set(&g->Result, S("background"), ColorText((const byte*)&background));
             Set(&g->Result, S("scale"), Json::MakeNumber(Number(Root(), S("scale"))));
@@ -3036,7 +3062,6 @@ namespace Automation
                 return;
             }
             const Input::KeyChord chord = action->Bindings.Items[0].Chord;
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("chord"), Text(Input::GetKeyChordDisplayName(g->Arena, chord)));
             // Stored chords may say Primary; a key event carries the physical modifier.
             u16 modifiers = (u16)(chord.Modifiers | c.Modifiers);
@@ -3090,7 +3115,6 @@ namespace Automation
                     return;
                 }
             }
-            g->Result = Object();
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
             if (!c.Frames && !c.UserIdle && !Target(c)) ReportDecorative(report.Output);
         }
@@ -3127,7 +3151,6 @@ namespace Automation
             {
                 const u64 frames = Perf::Get(Perf::Counter::Frames);
                 Perf::Reset();
-                g->Result = Object();
                 Set(&g->Result, S("reset"), Json::MakeBool(true));
                 Set(&g->Result, S("frames"), Amount(frames));
                 return;
@@ -3202,7 +3225,6 @@ namespace Automation
             case HttpAction::Offline:
             case HttpAction::Live:
                 g->Offline = c.Http == HttpAction::Offline;
-                g->Result = Object();
                 Set(&g->Result, S("offline"), Json::MakeBool(g->Offline));
                 break;
             case HttpAction::Requests: ListRequests(c); break;
@@ -3217,7 +3239,6 @@ namespace Automation
 
         void ReportSize()
         {
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("width"), Json::MakeNumber(Number(Root(), S("width"))));
             Set(&g->Result, S("height"), Json::MakeNumber(Number(Root(), S("height"))));
         }
@@ -3227,7 +3248,6 @@ namespace Automation
             Host::Instance* host = g->Host;
             const UI::Environment& environment = Host::GetEnvironment(host);
             const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
             Set(&g->Result, S("effectiveTheme"), Text(Host::GetLastOutput(host).Dark ? S("dark") : S("light")));
             Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
@@ -3242,7 +3262,6 @@ namespace Automation
             SChar text[32];
             SStr_Format(text, S("%04u-%02u-%02uT%02u:%02u:%02u.%03u"), now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second,
                 now.Milliseconds);
-            if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("now"), Text(text));
         }
     }

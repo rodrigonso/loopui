@@ -91,6 +91,37 @@ namespace UiTests
         Close(app);
     }
 
+    void Harness_Observe_ReturnsPostActionStateWithoutReplacingResults()
+    {
+        Session* app = Open<0>();
+        auto* engine = app->Engine;
+        FAILS(engine, "click increment --observe --wait", "invalid_arguments");
+        FAILS(engine, "query count --observe name", "invalid_arguments");
+
+        const auto* clicked = Automation::Result(DO(engine, "click increment --wait --observe count"));
+        CHECK(Json::AsBool(Json::Get(clicked, S("settled"))));
+        CHECK(IsText(Json::Get(Json::Get(clicked, S("observed")), S("text")), S("1")));
+        const auto* editor = Json::Get(Automation::Result(DO(engine, "type name Hello --observe name")), S("observed"));
+        CHECK(IsText(Json::Get(editor, S("value")), S("Hello")));
+        CHECK(IsText(Json::Get(editor, S("keyboardFocus")), S("active")));
+        CHECK(Json::AsUInt(Json::Get(editor, S("caret"))) == 5);
+        const auto* waited = Automation::Result(DO(engine, "wait count.text == 1 --observe name"));
+        CHECK(Json::Get(waited, S("frames")));
+        CHECK(IsText(Json::Get(Json::Get(waited, S("observed")), S("value")), S("Hello")));
+
+        auto checkProblem = [](const Json::Value& reply, const SChar* code)
+        {
+            CHECK(Json::IsNull(Json::Get(Automation::Result(reply), S("observed"))));
+            const auto* problem = Json::Get(Json::Get(&reply, S("hint")), S("observation"));
+            CHECK(IsText(Json::Get(problem, S("code")), code));
+        };
+        checkProblem(DO(engine, "click increment --observe absent"), S("missing_target"));
+        checkProblem(DO(engine, "wait --frames 1 --observe __text_input_text_area"), S("ambiguous_target"));
+        DO(engine, "assert count.text == 2");
+        CHECK(!Json::Get(Automation::Result(DO(engine, "click increment --wait")), S("observed")));
+        Close(app);
+    }
+
     void Harness_Conditions_CompareTypedValuesAndReportErrors()
     {
         Session* app = Open<0>();

@@ -122,13 +122,36 @@ namespace UiTests
         Close(app);
     }
 
+    void Automation_ObservedWait_RequiresAQuietMatchingSnapshot()
+    {
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>();
+        auto* engine = app->Engine;
+        FAILS(engine, "wait --frames 1 --observe name", "attach_unsupported");
+        DO(engine, "click name");
+        EventQueue::PostText(Host::GetEvents(app->Host), u'x');
+        const auto& busy = DO(engine, "wait name --observe name");
+        CHECK(Json::IsNull(Json::Get(Automation::Result(busy), S("observed"))));
+        CHECK(Json::AsBool(Json::Get(Json::Get(&busy, S("hint")), S("userActive"))));
+        FAILS(engine, "wait --user-idle --observe name --max-frames 0", "user_active");
+        DO(engine, "wait --user-idle --observe absent");
+        FAILS(engine, "type y --observe name", "observation_required");
+        EventQueue::PostText(Host::GetEvents(app->Host), u'z');
+        const auto& idle = DO(engine, "wait --user-idle --observe name");
+        CHECK(!Json::Get(&idle, S("hint")));
+        const auto* editor = Json::Get(Automation::Result(idle), S("observed"));
+        CHECK(IsText(Json::Get(editor, S("value")), S("xz")));
+        DO(engine, "type y");
+        DO(engine, "assert name.value == xzy");
+        Close(app);
+    }
+
     void Automation_NativeInputDuringPress_CancelsWithoutClicking()
     {
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
             if (UI::IsMouseButtonDown(Input::PointerButton::Left))
                 EventQueue::PostKey(EventQueue::Current(), Input::Keys::Escape, Input::KeyPhase::Press, 0);
         });
-        FAILS(app->Engine, "click increment", "interrupted");
+        FAILS(app->Engine, "click increment --observe count", "interrupted");
         CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
         const auto driver = Host::GetAutomationState();
         CHECK(driver.Activity == Host::AutomationActivity::Yielding && !driver.PointerButtons);

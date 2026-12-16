@@ -13,7 +13,7 @@ namespace Automation
             OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
-            OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom, OUserIdle,
+            OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom, OUserIdle, OObserve,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -28,11 +28,12 @@ namespace Automation
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false }, { S("--interactive"), false },
             { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true }, { S("--into-view"), false },
             { S("--method"), true }, { S("--status"), true }, { S("--body"), true }, { S("--json"), true }, { S("--headers"), true },
-            { S("--times"), true }, { S("--from"), true }, { S("--user-idle"), false },
+            { S("--times"), true }, { S("--from"), true }, { S("--user-idle"), false }, { S("--observe"), true },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
         constexpr u64 c_frame = Bit(OFrame);
+        constexpr u64 c_action = c_frame | Bit(OWait) | Bit(OObserve);
         constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
         constexpr u64 c_targetIdentity = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText);
         constexpr u64 c_target = c_targetIdentity | Bit(OIn);
@@ -328,7 +329,7 @@ namespace Automation
 
             bool Observe()
             {
-                Out->Access = WindowAccess::Observe;
+                Out->Access = Has(OObserve) ? WindowAccess::Snapshot : WindowAccess::Observe;
                 return true;
             }
 
@@ -683,7 +684,7 @@ namespace Automation
                 if (Has(OIntoView))
                 {
                     if (extra || HasAny(Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers)))
-                        return Invalid(S("scroll --into-view takes only a target and optional --wait."));
+                        return Invalid(S("Use scroll --into-view <target> [--wait] [--observe ID]."));
                     Out->Kind = ActionKind::ScrollIntoView;
                     return true;
                 }
@@ -845,13 +846,16 @@ namespace Automation
                 return true;
             }
 
-            bool Frame()
+            bool CommonOptions()
             {
                 i64 frame = 0;
                 if (!OptionInteger(OFrame, 0, UINT32_MAX, 0, &frame, S("--frame takes a frame number."))) return false;
                 Out->HasFrame = Has(OFrame);
                 Out->Frame = (u32)frame;
                 Out->Wait = Has(OWait);
+                Out->ObserveId = Value(OObserve);
+                if (Out->ObserveId && Out->ObserveId[0] == u'-' && Out->ObserveId[1] == u'-')
+                    return Invalid(S("--observe needs an element id."), S("--observe"));
                 return true;
             }
         };
@@ -869,30 +873,30 @@ namespace Automation
             void (*Report)() = nullptr;
         };
         constexpr VerbInfo c_verbs[] = {
-            { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Resize, c_frame | Bit(OWait), 0, 2, Handlers::ReportSize },
+            { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Resize, c_action, 0, 2, Handlers::ReportSize },
             { S("query"), Handlers::QueryCommand, WindowAccess::Snapshot, ActionKind::Query, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
             { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Snapshot, ActionKind::Screenshot, &Parser::Screenshot,
                 c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
             { S("ink"), Handlers::InkCommand, WindowAccess::Observe, ActionKind::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
             { S("click"), Handlers::ClickCommand, WindowAccess::Act, ActionKind::Click, &Parser::Click,
-                c_frame | c_target | Bit(OWait) | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("hover"), Handlers::HoverCommand, WindowAccess::Act, ActionKind::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
+                c_action | c_target | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("hover"), Handlers::HoverCommand, WindowAccess::Act, ActionKind::Hover, &Parser::Hover, c_action | c_target | Bit(OOffset), 0, 1 },
             { S("drag"), Handlers::DragCommand, WindowAccess::Act, ActionKind::Drag, &Parser::Drag,
-                c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+                c_action | c_target | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
             { S("drop"), Handlers::DropCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Drop,
-                c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
-            { S("type"), Handlers::TypeCommand, WindowAccess::Act, ActionKind::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
-            { S("key"), Handlers::KeyCommand, WindowAccess::Act, ActionKind::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
+                c_action | c_target | c_payload | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
+            { S("type"), Handlers::TypeCommand, WindowAccess::Act, ActionKind::Type, &Parser::Type, c_action | c_target, 1, 2 },
+            { S("key"), Handlers::KeyCommand, WindowAccess::Act, ActionKind::Key, &Parser::Key, c_action | Bit(OAction) | Bit(OModifiers), 0, 1 },
             { S("scroll"), Handlers::ScrollCommand, WindowAccess::Act, ActionKind::Scroll, &Parser::Scroll,
-                c_frame | c_target | Bit(OWait) | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
+                c_action | c_target | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
             { S("magnify"), Handlers::MagnifyCommand, WindowAccess::Act, ActionKind::Magnify, &Parser::Magnify,
-                c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
+                c_action | c_target | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
             { S("pointer"), Handlers::PointerCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Pointer,
-                c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
-            { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
+                c_action | Bit(OButton) | Bit(OModifiers), 2, 2 },
+            { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Touch, c_action | Bit(OButton) | Bit(OModifiers), 3, 3 },
             { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, ActionKind::Wait, &Parser::Wait,
-                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle), 0, 3 },
+                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle) | Bit(OObserve), 0, 3 },
             { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
             { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, ActionKind::Perf, &Parser::Perf,
                 c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
@@ -930,7 +934,7 @@ namespace Automation
             command->Kind = verb->Kind;
             command->Report = verb->Report;
             parsed = parser.Arguments(words, count, verb->Options, verb->MinPositionals, verb->MaxPositionals)
-                && (parser.*verb->Parse)() && parser.Frame();
+                && (parser.*verb->Parse)() && parser.CommonOptions();
         }
         *error = parsed ? Json::MakeNull() : parser.Error;
         return parsed;

@@ -107,7 +107,7 @@ loopui [--session NAME] <command> [arguments]
 | `pointer <move\|down\|up> X,Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
 | `touch <down\|move\|up\|cancel> <id> X,Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. |
 | `wait [condition] [--max-frames N] [--timeout-ms N]` | Steps until the condition holds, or with none until the app settles. Returns `{"frames":N}`. |
-| `wait --user-idle [--max-frames N] [--timeout-ms N]` | In a [live window](#driving-a-live-window), wait for human gestures to end and 500 ms of quiet. Returns `{"frames":N}` or `user_active` at the limit. |
+| `wait --user-idle [--observe ID] [--max-frames N] [--timeout-ms N]` | In a [live window](#driving-a-live-window), wait for human gestures to end and 500 ms of quiet. Returns `frames` and, if requested, `observed`, or `user_active` at the limit. |
 | `wait --frames N [--delta-us N]` | Steps exactly 1-600 frames of virtual time (default 16667 µs each), whatever happens. Takes no condition. Returns `{"frames":N}`. |
 | `assert <condition>` | Checks the condition once, without stepping. |
 | `perf [target] [--top N] [--by COUNT]` | Reports the work the app has done since it started or the last reset, the elements that did the most of it, and frame times. With a target, the counts of the elements in its subtree. See [Perf](#perf). |
@@ -133,7 +133,7 @@ text, **omit the target on the final `type`** so a second click doesn't reset th
 ```text
 click field
 key Primary+a
-type "Release candidate"
+type "Release candidate" --observe field
 assert field.value == "Release candidate"
 ```
 
@@ -150,6 +150,17 @@ guessing a frame count. The result then says whether the app got there:
 it was still busy after 600 frames or 5 s. An app that never settles is not an error, since the
 action happened; a plain `wait` that runs out is. In offscreen sessions, `--frame N` fails
 with `stale_frame` unless N is still the current frame.
+
+**`--observe ID`** adds one element's state to `result.observed` after any of the actions
+above or any `wait`. For example, `click increment --wait --observe count` returns the
+count label's `text` alongside `settled` and `frames`. The summary follows `query --interactive`
+but also works on non-interactive elements. For text longer than the 120-unit preview,
+use `query field --fields value` or `assert field.value == "..."`.
+
+`--observe` reads the last frame without waiting for the ID to appear. To wait first, use
+`wait dialog --observe field`. If `observed` is `null`, `hint.observation`
+gives the `id` and `code` (`missing_target`, `ambiguous_target` or `user_active`).
+**The command succeeded.** Inspect again rather than repeating the action.
 
 **Keys.** `key` types the way a US keyboard does. Key names (`enter`, `page-up`) are
 case-insensitive; `left`, `right`, `up` and `down` are shorthand for the `arrow-` names.
@@ -297,8 +308,8 @@ The cursor is 80% opaque when **Idle** and fully opaque when **Acting**. The **A
 replaces the status with the latest action and shortcut keycaps for 1.2 seconds, using the platform's key names.
 Text input appears as **Typing** without revealing the characters. When you take over, the
 cursor freezes at 40% opacity and says **You’re in control**. After the quiet period
-it stays frozen at 65% opacity with **Awaiting inspection** until the agent runs a
-successful `query` or `screenshot`.
+it stays frozen at 65% opacity with **Awaiting inspection** until the agent inspects the
+window with `query`, `screenshot` or a `wait` that returns a matching `observed` element.
 **Stop sharing** stays in the top bar on every page, even with both label and actions hidden.
 
 Apps can [show sharing status and the driver pointer](writing-an-app.md#automation) with
@@ -320,7 +331,7 @@ in `hint` on success (omitted when both are false) or `error` on rejection.
 |---|---|
 | `user_active` | A gesture is held or the last input was less than 500 ms ago. Use `wait --user-idle` (default limits: 5 s or 600 frames). |
 | `interrupted` | Stop the sequence. A pending press or drag is cancelled without a synthetic release. For `type`, `completedCharacters` counts Unicode characters in completed batches, not necessarily the text inserted. The interrupted batch may have had partial effects. Check the actual value after `wait --user-idle` before retrying. |
-| `observation_required` | Run a successful `query` or `screenshot` **after** the quiet period, then reassess the next action. Waiting, checking `status`, or observing while the user is active does not clear this requirement. |
+| `observation_required` | Inspect the window **after** the quiet period with `query`, `screenshot` or `wait --user-idle --observe ID`, then reassess the next action. A wait without a matching observation, `status` or observing while the user is active does not clear this requirement. |
 
 ```sh
 loopui --session live wait --user-idle
@@ -702,8 +713,8 @@ from any build; read times from a release build.
 
 Each invocation prints one JSON line: `{"ok":true,"frame":N,"result":...}` or
 `{"ok":false,"frame":N,"error":{"code":"...",...}}`. `frame` is the last completed frame, when
-the app was reached. Action commands return a null result, or with `--wait` whether the app
-settled.
+the app was reached. Action results may be null. `--wait` adds whether the app settled and
+`--observe ID` adds the requested element's state.
 
 | Exit | Meaning |
 |---|---|

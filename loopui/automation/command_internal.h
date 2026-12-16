@@ -91,6 +91,7 @@ namespace Automation
         bool HasFrame = false;
         u32 Frame = 0;
         bool Wait = false;
+        const SChar* ObserveId = nullptr;
 
         Json::Value Target = {};
         Json::Value Condition = {};

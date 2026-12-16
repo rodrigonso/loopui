@@ -263,8 +263,9 @@ if (driver.Authorized)
   every connection change, including ones between frames.
 - `Activity` is `Host::AutomationActivity::Idle`, `Acting` during an input action, `Yielding`
   while the user is interacting or in the 500 ms quiet period, or `Observing` until the driver
-  gets a fresh `query` or `screenshot` after an interruption. `Observing` can include time
-  between commands. The window wakes for these transitions and grant expiry.
+  gets a fresh snapshot via `query`, `screenshot` or a matching `wait --observe ID` after
+  an interruption. `Observing` can include time between commands. The window wakes for
+  these transitions and grant expiry.
 - `HasPointer` means the driver has moved a pointer in this grant. `PointerPosition` is its
   last position in logical window pixels, independent of the human pointer. `PointerButtons`
   is the current driver-only mask; use `driver.IsPointerDown(Input::PointerButton::Left)`

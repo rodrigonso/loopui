@@ -39,6 +39,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   access without a prompt. Call `Host::RevokeAutomation()` to withdraw approval.
 - Live automation yields to human input instead of buffering it. After an interruption, use
   `wait --user-idle` and inspect the window with `query` or `screenshot` before acting again.
+- Actions and waits accept `--observe ID` to return one element's state in `result.observed`.
+  Use `wait --user-idle --observe field` to wait for quiet and inspect a live editor in one call.
 
 ### Changed
 
