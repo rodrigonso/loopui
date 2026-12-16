@@ -300,14 +300,15 @@ namespace Renderer
             g_frameState = nullptr;
         }
 
-        void BeginRecording(Size32 viewportSize, f32 scale, Color clear, AlphaMode alpha)
+        void BeginRecording(Size32 viewportSize, f32 scale, FrameBackground background)
         {
             SArena_Reset(g_frameState->FrameArena);
             g_frameState->FrameCounter++;
             g_frameState->CurrentFrameSize = viewportSize;
             g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
             // Clears bypass blending, so store premultiplied RGB directly.
-            const f32 a = alpha == AlphaMode::Opaque ? 1.0f : clear.A / 255.0f;
+            const Color clear = background.Clear;
+            const f32 a = background.Alpha == AlphaMode::Opaque ? 1.0f : clear.A / 255.0f;
             g_frameState->ClearColor[0] = clear.R / 255.0f * a;
             g_frameState->ClearColor[1] = clear.G / 255.0f * a;
             g_frameState->ClearColor[2] = clear.B / 255.0f * a;

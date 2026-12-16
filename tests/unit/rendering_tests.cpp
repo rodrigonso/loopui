@@ -2,6 +2,7 @@
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/windowing/windowing_state.h"
 #include <math.h>
 
 namespace UnitTests
@@ -18,10 +19,39 @@ namespace UnitTests
             "large draw counts do not wrap the shrink threshold");
     }
 
+    void Window_BackdropFallback_PreservesRequestAndRestoresMaterial()
+    {
+        using Windowing::Backdrop;
+        Windowing::Internal::WindowState window;
+        Backdrop native = Backdrop::Solid;
+        auto apply = [&](Backdrop mode)
+        {
+            if (mode == Backdrop::Acrylic) return false;
+            native = mode;
+            return true;
+        };
+
+        window.UpdateBackdrop(Backdrop::Mica, true, apply);
+        Expect(native == Backdrop::Mica && window.ReadMetrics().Backdrop.Effective == native, "material activated");
+        native = Backdrop::Solid;
+        window.UpdateBackdrop(Backdrop::Mica, true, apply);
+        Expect(native == Backdrop::Solid, "unchanged preferences do not reapply the material");
+        window.UpdateBackdrop(Backdrop::Mica, true, apply, true);
+        Expect(native == Backdrop::Mica, "composition restart reapplies an unchanged material");
+        window.UpdateBackdrop(Backdrop::Mica, false, apply);
+        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Mica, Backdrop::Solid },
+            "disabling transparency removes the native material but retains the request");
+        window.UpdateBackdrop(window.ReadMetrics().Backdrop.Requested, true, apply);
+        Expect(native == Backdrop::Mica && window.ReadMetrics().Backdrop.Effective == native, "restoring transparency reapplies the request");
+        window.UpdateBackdrop(Backdrop::Acrylic, true, apply);
+        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Acrylic, Backdrop::Solid },
+            "a failed material switch clears the previous material");
+    }
+
     void Renderer_AdjacentRings_BatchSeparatelyFromFills()
     {
         Renderer::Internal::InitializeFrameState(g_arena);
-        Renderer::Internal::BeginRecording({ 64, 32 }, 1, {}, Renderer::AlphaMode::Opaque);
+        Renderer::Internal::BeginRecording({ 64, 32 }, 1, {});
         const Color white(255, 255, 255);
         Renderer::FillRect({ 0, 0, 64, 32 }, white);
         Renderer::DrawRingArc(16, 16, 12, 2, 0, 1, white, {});

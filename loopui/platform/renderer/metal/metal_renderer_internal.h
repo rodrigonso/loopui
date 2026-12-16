@@ -92,7 +92,6 @@ namespace Renderer
     struct Target
     {
         bool InUse = false;
-        AlphaMode Alpha = AlphaMode::Opaque;
         void* NativeWindow = nullptr;
         void* TextureHandle = nullptr;
         SurfaceSlot Surfaces[c_surfaceRingCount] = {};

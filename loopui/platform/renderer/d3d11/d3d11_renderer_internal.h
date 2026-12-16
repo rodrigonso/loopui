@@ -113,13 +113,13 @@ namespace Renderer
     struct Target
     {
         bool InUse = false;
-        AlphaMode Alpha = AlphaMode::Opaque;
         HWND NativeWindow = nullptr;
 
         ColorBuffer Buffers[c_presentationBuffersPerWindow] = {};
         ColorBuffer* Current = nullptr;
         ColorBuffer* Completed = nullptr;
         IPresentationSurface* PresentationSurface = nullptr;
+        DXGI_ALPHA_MODE SurfaceAlpha = DXGI_ALPHA_MODE_UNSPECIFIED;
         IDCompositionTarget* DCompTarget = nullptr;
         HANDLE DCompSurfaceHandle = nullptr;
 

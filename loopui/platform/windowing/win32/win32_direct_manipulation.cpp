@@ -208,7 +208,7 @@ namespace
             }
             else
             {
-                const f32 dpiScale = Windowing::GetScaleFactor();
+                const f32 dpiScale = Windowing::Internal::GetScaleFactor();
                 const f32 invScale = dpiScale > 0.0f ? 1.0f / dpiScale : 1.0f;
                 const f32 dx = (LastX - x) * invScale, dy = (LastY - y) * invScale;
                 if (fabsf(dx) < c_panEpsilon && fabsf(dy) < c_panEpsilon) return S_OK;

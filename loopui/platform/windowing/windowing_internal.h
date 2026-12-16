@@ -41,9 +41,33 @@ namespace Windowing
     void Initialize(SArena* permanentArena);
     int Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user);
 
+    enum class Backdrop : u8 { Solid, Mica, MicaAlt, Acrylic };
+
+    struct Appearance
+    {
+        bool Dark = true;
+        Windowing::Backdrop Backdrop = Windowing::Backdrop::Solid;
+    };
+
+    struct BackdropState
+    {
+        Backdrop Requested = Backdrop::Solid;
+        Backdrop Effective = Backdrop::Solid;
+
+        bool operator==(const BackdropState&) const = default;
+    };
+
+    struct FrameMetrics
+    {
+        Size32 ClientSize = {};
+        u32 Generation = 0;
+        f32 Scale = 1;
+        AppBarMetrics AppBar = {};
+        BackdropState Backdrop = {};
+    };
+
     Handle GetMainWindow();
-    Size32 GetClientSize(u32* outGeneration = nullptr);
-    f32 GetScaleFactor();
+    FrameMetrics GetFrameMetrics();
     void NotifyFramePresented(u32 generation);
 
     void ShowAndFocus(Handle window);
@@ -55,9 +79,9 @@ namespace Windowing
 
     bool IsSystemThemeDark();
     bool IsReducedMotion();
-    AppBarMetrics GetAppBarMetrics();
 
-    void SetDarkMode(bool dark);
+    // The window thread publishes the result in FrameMetrics after applying native policy.
+    void SetAppearance(Appearance appearance);
 
     void SetAppBarDragAreas(const Rect32* areas, u32 count);
 

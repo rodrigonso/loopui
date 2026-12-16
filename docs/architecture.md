@@ -79,7 +79,7 @@ automation server, and `automation/` cannot call back into the entry point by in
 A capability exists to be called by the layers above
 it, so one that reads higher-layer state back could not be reimplemented for another platform
 without dragging those layers along. Values a backend needs are pushed in through its own contract
-— `Windowing::SetDarkMode`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
+— `Windowing::SetAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
 or passed per frame, as the clear colour is.
 
 `loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
@@ -227,10 +227,23 @@ completed frame's UI data stays readable until the next frame begins.
 The window host reads the environment before each frame and applies the frame's output after it:
 the cursor, the app bar's drag areas and whether the window's chrome is dark.
 
-The host chooses the clear color after UI theme preparation. `Renderer::CreateTarget` takes
-an explicit alpha mode and an optional window. Both hosts use `Opaque`, which ignores clear
-alpha. For `Premultiplied` targets, frame recording premultiplies the clear color once for
-both backends. The window thread applies the initial theme before showing the window.
+`Windowing::SetAppearance` posts the chrome theme and backdrop together, initially before
+the window is shown. The window thread publishes the requested and effective backdrops
+with the size, scale and app bar metrics. `Host::FrameOutput` records the backdrop snapshot
+used for that frame, even if the window thread has since applied another request.
+
+After theme preparation, the host passes the clear color and alpha mode together in
+`Renderer::FrameBackground`. Offscreen hosts and solid windows use the theme background
+with `Opaque`, which ignores clear alpha. An effective native material uses transparent
+black with `Premultiplied`. Neither switch reallocates the target. Readback and in-app
+shaders see the app pixels, not the compositor's material.
+
+Windows 11 build 22621+ uses DWM's main, tabbed and transient backdrops for Mica, Mica Alt
+and Desktop Acrylic. AppKit places an `NSVisualEffectView` behind the Metal content view,
+using the window background material for both Mica variants and the popover material for
+Acrylic. The native material can differ by OS and appearance. Unavailable materials, reduced
+transparency and increased contrast fall back to solid. The window thread reevaluates the
+request when system preferences change.
 
 `UI::RequestNextFrame(reason)` continues rendering after the current frame, and
 `UI::RequestFrameAfter()` schedules against the current logical frame time.

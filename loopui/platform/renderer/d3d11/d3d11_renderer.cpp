@@ -425,8 +425,6 @@ namespace Renderer
             S_FAIL_IF_FAILED(DCompositionCreateSurfaceHandle(COMPOSITIONOBJECT_ALL_ACCESS, nullptr, &target->DCompSurfaceHandle));
 
             S_FAIL_IF_FAILED(deviceResources->PresentationManager->CreatePresentationSurface(target->DCompSurfaceHandle, &target->PresentationSurface));
-            const auto alpha = target->Alpha == AlphaMode::Opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
-            S_FAIL_IF_FAILED(target->PresentationSurface->SetAlphaMode(alpha));
 
             IUnknown* dcompSurface = nullptr;
             S_FAIL_IF_FAILED(deviceResources->DCompDevice->CreateSurfaceFromHandle(target->DCompSurfaceHandle, &dcompSurface));
@@ -449,6 +447,7 @@ namespace Renderer
             target->Completed = nullptr;
             ReleaseTextRenderingState(&target->TextRendering);
             S_RELEASE_AND_NULL(target->PresentationSurface);
+            target->SurfaceAlpha = DXGI_ALPHA_MODE_UNSPECIFIED;
             S_CLOSEHANDLE_AND_NULL(target->DCompSurfaceHandle);
             S_RELEASE_AND_NULL(target->DCompTarget);
             target->AllocatedSize = {};
@@ -753,13 +752,13 @@ namespace Renderer
         g_rendererState = nullptr;
     }
 
-    Target* CreateTarget(AlphaMode alpha, Windowing::Handle window)
+    Target* CreateTarget(Windowing::Handle window)
     {
         S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
         for (Target& target : g_rendererState->Targets)
         {
             if (target.InUse) continue;
-            target = { .InUse = true, .Alpha = alpha, .NativeWindow = (HWND)window.Value };
+            target = { .InUse = true, .NativeWindow = (HWND)window.Value };
             return &target;
         }
         S_FAIL(S("Renderer: ran out of render targets"));
@@ -778,13 +777,13 @@ namespace Renderer
         AcquirePresentationBuffer(target, false);
     }
 
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
+    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background)
     {
         S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
         S_FAIL_IF(g_rendererState->CurrentTarget, S("A frame is already being recorded"));
         g_rendererState->Timings.WaitMs = 0.0f;
 
-        Internal::BeginRecording(size, scale, clearColor, target->Alpha);
+        Internal::BeginRecording(size, scale, background);
         target->Completed = nullptr;
         if (size.Width == 0 || size.Height == 0) return;
 
@@ -814,6 +813,12 @@ namespace Renderer
 
         if (window)
         {
+            const auto alpha = background.Alpha == AlphaMode::Opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
+            if (target->SurfaceAlpha != alpha)
+            {
+                S_FAIL_IF_FAILED(target->PresentationSurface->SetAlphaMode(alpha));
+                target->SurfaceAlpha = alpha;
+            }
             if (!target->Current) AcquirePresentationBuffer(target, true);
         }
         else

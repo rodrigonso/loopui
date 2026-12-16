@@ -479,13 +479,13 @@ namespace Renderer
         }
     }
 
-    Target* CreateTarget(AlphaMode alpha, Windowing::Handle window)
+    Target* CreateTarget(Windowing::Handle window)
     {
         S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
         for (Target& target : g_rendererState->Targets)
         {
             if (target.InUse) continue;
-            target = { .InUse = true, .Alpha = alpha, .NativeWindow = window.Value };
+            target = { .InUse = true, .NativeWindow = window.Value };
             return &target;
         }
         S_FAIL(S("Renderer: ran out of render targets"));
@@ -510,7 +510,7 @@ namespace Renderer
         g_rendererState->FrameSemaphoreAcquired = true;
     }
 
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
+    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background)
     {
         @autoreleasepool
         {
@@ -522,7 +522,7 @@ namespace Renderer
             target->HasCompletedFrame = false;
             target->ActiveSurfaceIndex = UINT32_MAX;
 
-            Internal::BeginRecording(size, scale, clearColor, target->Alpha);
+            Internal::BeginRecording(size, scale, background);
             if (size.Width == 0 || size.Height == 0)
             {
                 return;
@@ -545,7 +545,7 @@ namespace Renderer
             if (target->NativeWindow)
             {
                 // The IOSurface already contains the clear; only opaque windows need a resize fill behind it.
-                g_rendererState->LayerBackground = target->Alpha == AlphaMode::Opaque ? Color(clearColor.R, clearColor.G, clearColor.B) : Color{};
+                g_rendererState->LayerBackground = background.Alpha == AlphaMode::Opaque ? background.Clear.WithOpacity(1) : Color{};
                 const u64 waitStart = Time::GetHighResTicks();
                 const u32 slotIndex = AcquireSurfaceSlot(target, size.Width, size.Height);
                 g_rendererState->WaitMs += (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
@@ -648,54 +648,28 @@ namespace Renderer
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
             MetalEndRenderEncoder();
 
-            const Color background = g_rendererState->LayerBackground;
-            if (resizeSync == Windowing::Internal::ResizeSync::Matching && activeSlot)
-            {
-                [commandBuffer commit];
-                [commandBuffer waitUntilCompleted];
-                const CFTimeInterval start = commandBuffer.GPUStartTime;
-                const CFTimeInterval end = commandBuffer.GPUEndTime;
-                if (end > start && start > 0.0)
+            const Windowing::Internal::SurfaceFrame frame = {
+                activeSlot ? activeSlot->Surface : nullptr, size, g_rendererState->LayerBackground
+            };
+            __weak LoopUIMetalOwner* weakOwner = owner;
+            [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+                LoopUIMetalOwner* strongOwner = weakOwner;
+                const CFTimeInterval start = completed.GPUStartTime;
+                const CFTimeInterval end = completed.GPUEndTime;
+                if (strongOwner && end > start && start > 0.0)
                 {
-                    owner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
+                    strongOwner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
                 }
-                IOSurfaceRef surface = (IOSurfaceRef)activeSlot->Surface;
-                if (commandBuffer.status == MTLCommandBufferStatusCompleted && surface)
+                // The busy slot owns the surface until AppKit takes its reference.
+                if (activeSlot)
                 {
-                    if (!Windowing::Internal::PresentResizeSurface(window, surface, size, background))
-                    {
-                        Windowing::Internal::PresentSurface(window, surface, size, background);
-                    }
+                    if (completed.status == MTLCommandBufferStatusCompleted) Windowing::Internal::PresentSurface(window, frame, resizeSync);
+                    SAtomicStore(&activeSlot->GpuBusy, 0);
                 }
-                SAtomicStore(&activeSlot->GpuBusy, 0);
                 dispatch_semaphore_signal(semaphore);
-            }
-            else
-            {
-                __weak LoopUIMetalOwner* weakOwner = owner;
-                IOSurfaceRef retainedSurface =
-                    activeSlot && activeSlot->Surface ? (IOSurfaceRef)CFRetain((IOSurfaceRef)activeSlot->Surface) : nullptr;
-                [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
-                    LoopUIMetalOwner* strongOwner = weakOwner;
-                    const CFTimeInterval start = completed.GPUStartTime;
-                    const CFTimeInterval end = completed.GPUEndTime;
-                    if (strongOwner && end > start && start > 0.0)
-                    {
-                        strongOwner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
-                    }
-                    if (retainedSurface)
-                    {
-                        if (completed.status == MTLCommandBufferStatusCompleted)
-                        {
-                            Windowing::Internal::PresentSurface(window, retainedSurface, size, background);
-                        }
-                        CFRelease(retainedSurface);
-                    }
-                    if (activeSlot) SAtomicStore(&activeSlot->GpuBusy, 0);
-                    dispatch_semaphore_signal(semaphore);
-                }];
-                [commandBuffer commit];
-            }
+            }];
+            [commandBuffer commit];
+            if (resizeSync == Windowing::Internal::ResizeSync::Matching) [commandBuffer waitUntilCompleted];
             if (target->NativeWindow && g_rendererState->FrameWorkStartTick != 0)
             {
                 const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();

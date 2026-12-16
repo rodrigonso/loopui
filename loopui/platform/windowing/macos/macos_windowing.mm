@@ -11,10 +11,16 @@
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
-#include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/platform/windowing/windowing_state.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
 @class LoopUIContentView;
+
+bool Windowing::Internal::BackdropsAllowed()
+{
+    NSWorkspace* workspace = NSWorkspace.sharedWorkspace;
+    return !workspace.accessibilityDisplayShouldReduceTransparency && !workspace.accessibilityDisplayShouldIncreaseContrast;
+}
 
 namespace
 {
@@ -27,29 +33,18 @@ namespace
         SLock Lock = {};
     };
 
-    struct State
+    struct State : Windowing::Internal::WindowState
     {
-        Windowing::LaunchConfig Launch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
-        EventQueue::Queue* Events = nullptr;
         void* MainWindow = nullptr;
         void* ContentView = nullptr;
         void* ContentLayer = nullptr;
-        Size32 ClientSize = {};
-        f32 ScaleFactor = 1.0f;
-        Windowing::AppBarMetrics AppBarMetrics = {};
-        u32 MetricsGeneration = 0;
-        u32 PresentedGeneration = 0;
-        u32 WaitingGeneration = 0;
-        bool RenderThreadActive = false;
+        void* BackdropView = nullptr; // Owned by the content view's superview, main thread only.
         bool InLiveResize = false;
-        bool WaitingForResize = false;
-        void* PendingResizeSurface = nullptr;
-        Color PendingResizeBackground = {};
+        Windowing::Internal::SurfaceFrame PendingResize = {};
         void* ResizeReadySemaphore = nullptr;
         Opt<Color> LayerBackground = {}; // Main thread only.
-        SLock MetricsLock = {};
         RegionRegistry DragAreas = {};
         u32 CurrentCursor = (u32)Windowing::Cursor::Arrow;
         u32 SystemDark = 1;
@@ -110,6 +105,7 @@ namespace
     void WaitForResizeFrame(u32 targetGeneration);
     void AppearanceChanged();
     void ReducedMotionChanged();
+    void UpdateBackdrop(Windowing::Backdrop requested);
     void DestroyWindowOnMain();
     NSWindow* MainWindow();
     LoopUIContentView* ContentView();
@@ -565,6 +561,7 @@ namespace
 {
     (void)notification;
     ReducedMotionChanged();
+    UpdateBackdrop(g_state->Metrics.Backdrop.Requested);
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender
@@ -693,7 +690,7 @@ namespace
         if (g_state->Launch.OnShutdownRequested) g_state->Launch.OnShutdownRequested(g_state->Launch.User);
     }
 
-    EventQueue::Queue* Events() { return g_state->Events; }
+    EventQueue::Queue* Events() { return g_state->Launch.Events; }
 
     bool SystemDarkOnMain()
     {
@@ -718,6 +715,35 @@ namespace
         bool reduced = ReducedMotionOnMain();
         u32 previous = SAtomicExchange(&g_state->ReducedMotion, reduced ? 1u : 0u);
         if (previous != (reduced ? 1u : 0u)) RequestFrame();
+    }
+
+    bool SetSystemBackdrop(Windowing::Backdrop backdrop)
+    {
+        if (backdrop == Windowing::Backdrop::Solid) return true; // Removed with the next opaque frame.
+        NSVisualEffectView* effect = (__bridge NSVisualEffectView*)g_state->BackdropView;
+        if (!effect)
+        {
+            LoopUIContentView* content = ContentView();
+            effect = [[NSVisualEffectView alloc] initWithFrame:content.frame];
+            if (!effect)
+            {
+                Log::Warn(S("Windowing: could not create the system backdrop; using solid"));
+                return false;
+            }
+            effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+            effect.state = NSVisualEffectStateFollowsWindowActiveState;
+            [content.superview addSubview:effect positioned:NSWindowBelow relativeTo:content];
+            g_state->BackdropView = (__bridge void*)effect;
+        }
+        effect.material = backdrop == Windowing::Backdrop::Acrylic ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialWindowBackground;
+        return true;
+    }
+
+    void UpdateBackdrop(Windowing::Backdrop requested)
+    {
+        const bool allowed = requested != Windowing::Backdrop::Solid && Windowing::Internal::BackdropsAllowed();
+        g_state->UpdateBackdrop(requested, allowed, SetSystemBackdrop);
     }
 
     void StartObserving(NSApplication* application, LoopUIApplicationDelegate* delegate)
@@ -837,10 +863,11 @@ namespace
         if (ready) dispatch_semaphore_signal(ready);
     }
 
-    void PresentOnMain(CALayer* layer, IOSurfaceRef surface, Color background)
+    void PresentOnMain(CALayer* layer, Windowing::Internal::SurfaceFrame frame)
     {
+        const Color background = frame.Background;
         const bool changed = g_state->LayerBackground != background;
-        if (!surface && !changed) return;
+        if (!frame.Surface && !changed) return;
 
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -861,7 +888,13 @@ namespace
             layer.backgroundColor = fill.CGColor;
             g_state->LayerBackground = background;
         }
-        if (surface) layer.contents = (__bridge id)surface;
+        if (frame.Surface) layer.contents = (__bridge id)frame.Surface;
+        // Don't expose the desktop between disabling the material and presenting the opaque frame.
+        if (g_state->BackdropView && frame.Surface && background.A == 255 && g_state->Metrics.Backdrop.Effective == Windowing::Backdrop::Solid)
+        {
+            [(__bridge NSVisualEffectView*)g_state->BackdropView removeFromSuperview];
+            g_state->BackdropView = nullptr;
+        }
         [CATransaction commit];
     }
 
@@ -888,18 +921,17 @@ namespace
         const long timedOut = dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, (i64)c_resizeSyncTimeoutMs * NSEC_PER_MSEC));
 
         SLockAcquire(&g_state->MetricsLock);
-        IOSurfaceRef surface = (IOSurfaceRef)g_state->PendingResizeSurface;
-        const Color background = g_state->PendingResizeBackground;
-        g_state->PendingResizeSurface = nullptr;
+        const auto frame = g_state->PendingResize;
+        g_state->PendingResize = {};
         g_state->WaitingForResize = false;
         SyncResizeBypassLocked();
         SLockRelease(&g_state->MetricsLock);
 
-        if (surface)
+        if (frame.Surface)
         {
             if (timedOut != 0) dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
-            PresentOnMain(layer, surface, background);
-            CFRelease(surface);
+            PresentOnMain(layer, frame);
+            CFRelease(frame.Surface);
         }
     }
 
@@ -927,17 +959,18 @@ namespace
         layer.contentsScale = scale;
 
         const bool liveResize = g_state->InLiveResize;
-        const bool sizeChanged = g_state->ClientSize.Width != size.Width || g_state->ClientSize.Height != size.Height;
-        const bool scaleChanged = g_state->ScaleFactor != scale;
-        const bool updateAppBar = !liveResize || scaleChanged || g_state->AppBarMetrics.MinimumHeight == 0;
-        const Windowing::AppBarMetrics appBar = updateAppBar ? MeasureAppBarMetrics(window, view) : g_state->AppBarMetrics;
+        auto& metrics = g_state->Metrics;
+        const bool sizeChanged = metrics.ClientSize.Width != size.Width || metrics.ClientSize.Height != size.Height;
+        const bool scaleChanged = metrics.Scale != scale;
+        const bool updateAppBar = !liveResize || scaleChanged || metrics.AppBar.MinimumHeight == 0;
+        const auto appBar = updateAppBar ? MeasureAppBarMetrics(window, view) : metrics.AppBar;
 
         u32 generation = 0;
         SLockAcquire(&g_state->MetricsLock);
-        g_state->ClientSize = size;
-        g_state->ScaleFactor = scale;
-        if (updateAppBar) g_state->AppBarMetrics = appBar;
-        if (sizeChanged || scaleChanged) generation = ++g_state->MetricsGeneration;
+        metrics.ClientSize = size;
+        metrics.Scale = scale;
+        metrics.AppBar = appBar;
+        if (sizeChanged || scaleChanged) generation = ++metrics.Generation;
         SLockRelease(&g_state->MetricsLock);
 
         if (!liveResize) UpdateMaximizedState(window);
@@ -1208,8 +1241,8 @@ namespace
     void DestroyWindowOnMain()
     {
         SLockAcquire(&g_state->MetricsLock);
-        IOSurfaceRef pendingSurface = (IOSurfaceRef)g_state->PendingResizeSurface;
-        g_state->PendingResizeSurface = nullptr;
+        void* pendingSurface = g_state->PendingResize.Surface;
+        g_state->PendingResize = {};
         SLockRelease(&g_state->MetricsLock);
         if (pendingSurface) CFRelease(pendingSurface);
 
@@ -1269,7 +1302,8 @@ namespace
 
         LoopUIContentView* contentView = [[LoopUIContentView alloc] initWithFrame:window.contentView.bounds];
         if (!contentView) return nil;
-        window.contentView = contentView;
+        contentView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [window.contentView addSubview:contentView];
         [contentView registerForDraggedTypes:@[
             NSPasteboardTypeFileURL, NSPasteboardTypeURL, NSPasteboardTypeString, NSPasteboardTypeHTML, NSPasteboardTypePNG,
             NSPasteboardTypeTIFF
@@ -1309,8 +1343,7 @@ void Windowing::Initialize(SArena* permanentArena)
     S_FAIL_IF(![NSThread isMainThread], S("macOS Windowing must initialize on the process main thread"));
 
     g_state = SArena_Push<State>(permanentArena);
-    g_state->ScaleFactor = 1.0f;
-    g_state->AppBarMetrics.ControlsAreNative = true;
+    g_state->Metrics.AppBar.ControlsAreNative = true;
     g_state->ResizeReadySemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
     [NSApplication sharedApplication];
     SAtomicStore(&g_state->SystemDark, SystemDarkOnMain() ? 1u : 0u);
@@ -1341,7 +1374,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     g_state->Launch = config;
     g_state->RenderThreadMain = renderThreadMain;
     g_state->RenderThreadUser = user;
-    g_state->Events = config.Events;
     g_state->HasLastPointerPosition = false;
     SAtomicStore(&g_state->DestroyScheduled, 0);
     SAtomicStore(&g_state->WindowVisible, 1);
@@ -1444,36 +1476,11 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
 Windowing::Handle Windowing::GetMainWindow() { return { g_state ? g_state->MainWindow : nullptr }; }
 
-Size32 Windowing::GetClientSize(u32* outGeneration)
-{
-    SLockAcquire(&g_state->MetricsLock);
-    Size32 result = g_state->ClientSize;
-    if (outGeneration) *outGeneration = g_state->MetricsGeneration;
-    SLockRelease(&g_state->MetricsLock);
-    return result;
-}
-
-f32 Windowing::GetScaleFactor()
-{
-    SLockAcquire(&g_state->MetricsLock);
-    f32 result = g_state->ScaleFactor;
-    SLockRelease(&g_state->MetricsLock);
-    return result;
-}
+Windowing::FrameMetrics Windowing::GetFrameMetrics() { return g_state->ReadMetrics(); }
 
 void Windowing::NotifyFramePresented(u32 generation)
 {
-    dispatch_semaphore_t ready = nullptr;
-    SLockAcquire(&g_state->MetricsLock);
-    if ((i32)(generation - g_state->PresentedGeneration) > 0) g_state->PresentedGeneration = generation;
-    if (g_state->WaitingForResize && !g_state->PendingResizeSurface
-        && (i32)(g_state->PresentedGeneration - g_state->WaitingGeneration) >= 0)
-    {
-        g_state->WaitingForResize = false;
-        ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
-    }
-    SLockRelease(&g_state->MetricsLock);
-    if (ready) dispatch_semaphore_signal(ready);
+    if (g_state->MarkPresented(generation)) dispatch_semaphore_signal((__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore);
 }
 
 void Windowing::ShowAndFocus(Handle window)
@@ -1532,18 +1539,12 @@ bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemDark) !
 
 bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) != 0; }
 
-Windowing::AppBarMetrics Windowing::GetAppBarMetrics()
+void Windowing::SetAppearance(Appearance appearance)
 {
-    SLockAcquire(&g_state->MetricsLock);
-    AppBarMetrics result = g_state->AppBarMetrics;
-    SLockRelease(&g_state->MetricsLock);
-    return result;
-}
-
-void Windowing::SetDarkMode(bool dark)
-{
+    S_FAIL_IF(appearance.Backdrop > Backdrop::Acrylic, S("Invalid window backdrop"));
     OnMainThreadAsync(^{
-        MainWindow().appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        MainWindow().appearance = [NSAppearance appearanceNamed:appearance.Dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+        UpdateBackdrop(appearance.Backdrop);
     });
 }
 
@@ -1584,53 +1585,51 @@ Windowing::Internal::ResizeSync Windowing::Internal::CheckResizeSync(Handle wind
     ResizeSync state = ResizeSync::None;
     if (g_state->WaitingForResize)
     {
-        const bool sameSize = g_state->ClientSize.Width == renderedSize.Width && g_state->ClientSize.Height == renderedSize.Height;
+        const auto size = g_state->Metrics.ClientSize;
+        const bool sameSize = size.Width == renderedSize.Width && size.Height == renderedSize.Height;
         state = sameSize ? ResizeSync::Matching : ResizeSync::Stale;
     }
     SLockRelease(&g_state->MetricsLock);
     return state;
 }
 
-void Windowing::Internal::PresentSurface(Handle window, void* ioSurface, Size32 size, Color background)
+void Windowing::Internal::PresentSurface(Handle window, SurfaceFrame frame, ResizeSync sync)
 {
-    if (!g_state || !ioSurface || window != Windowing::GetMainWindow()) return;
+    if (!g_state || !frame.Surface || window != Windowing::GetMainWindow()) return;
     if (SAtomicLoad(&g_state->DestroyScheduled) != 0) return;
 
     CALayer* layer = (__bridge CALayer*)g_state->ContentLayer;
     if (!layer) return;
 
-    IOSurfaceRef retainedSurface = (IOSurfaceRef)CFRetain((IOSurfaceRef)ioSurface);
+    CFRetain(frame.Surface);
+    if (sync == ResizeSync::Matching)
+    {
+        SLockAcquire(&g_state->MetricsLock);
+        const auto size = g_state->Metrics.ClientSize;
+        const bool handOff = g_state->WaitingForResize && !g_state->PendingResize.Surface
+            && size.Width == frame.Size.Width && size.Height == frame.Size.Height;
+        if (handOff)
+        {
+            g_state->PendingResize = frame;
+            g_state->WaitingForResize = false;
+        }
+        SLockRelease(&g_state->MetricsLock);
+        if (handOff)
+        {
+            dispatch_semaphore_signal((__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore);
+            return;
+        }
+    }
+
     OnMainThreadAsync(^{
         const CGFloat scale = layer.contentsScale > 0.0 ? layer.contentsScale : 1.0;
         const u32 layerWidth = (u32)std::max(1.0, round(layer.bounds.size.width * scale));
         const u32 layerHeight = (u32)std::max(1.0, round(layer.bounds.size.height * scale));
-        const bool applySurface = layerWidth == size.Width && layerHeight == size.Height;
-        PresentOnMain(layer, applySurface ? retainedSurface : nullptr, background);
-        CFRelease(retainedSurface);
+        auto current = frame;
+        if (layerWidth != frame.Size.Width || layerHeight != frame.Size.Height) current.Surface = nullptr;
+        PresentOnMain(layer, current);
+        CFRelease(frame.Surface);
     });
-}
-
-bool Windowing::Internal::PresentResizeSurface(Handle window, void* ioSurface, Size32 size, Color background)
-{
-    if (!g_state || !ioSurface || window != Windowing::GetMainWindow()) return false;
-    dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
-    if (!ready) return false;
-
-    bool handedOff = false;
-    SLockAcquire(&g_state->MetricsLock);
-    if (g_state->WaitingForResize && !g_state->PendingResizeSurface && g_state->ClientSize.Width == size.Width
-        && g_state->ClientSize.Height == size.Height)
-    {
-        g_state->PendingResizeSurface = (void*)CFRetain((IOSurfaceRef)ioSurface);
-        g_state->PendingResizeBackground = background;
-        g_state->WaitingForResize = false;
-        handedOff = true;
-    }
-    SLockRelease(&g_state->MetricsLock);
-
-    if (!handedOff) return false;
-    dispatch_semaphore_signal(ready);
-    return true;
 }
 
 void Windowing::Internal::WaitForDisplayPacing(f32 estimatedWorkMs)

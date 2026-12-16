@@ -7,15 +7,21 @@ namespace Renderer
     struct Target;
     enum class AlphaMode : u8 { Opaque, Premultiplied };
 
+    struct FrameBackground
+    {
+        Color Clear = {};
+        AlphaMode Alpha = AlphaMode::Opaque;
+    };
+
     void Initialize(SArena* permanentArena);
     void Shutdown();
 
     // Without a window, the target renders to an offscreen texture.
-    Target* CreateTarget(AlphaMode alpha, Windowing::Handle window = {});
+    Target* CreateTarget(Windowing::Handle window = {});
     void DestroyTarget(Target* target);
 
     void WaitForTarget(Target* target);
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor);
+    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background);
     bool EndFrame();
     void CancelFrame();
 

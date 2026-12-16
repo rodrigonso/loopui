@@ -650,8 +650,10 @@ namespace Host
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
         UI::Internal::PrepareFrame(systemAppearanceChanged);
-        const Color clearColor = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
-        Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, clearColor);
+        const Renderer::FrameBackground background = input.Backdrop.Effective == Windowing::Backdrop::Solid
+            ? Renderer::FrameBackground{ UI::Theme::GetColor(UI::Theme::ColorToken::Background) }
+            : Renderer::FrameBackground{ .Alpha = Renderer::AlphaMode::Premultiplied };
+        Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, background);
         UI::Internal::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
 
         Crash::NoteFrame(SCurrentThreadId(), UI::GetCurrentFrame());
@@ -684,6 +686,7 @@ namespace Host
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
         output.Dark = UI::Settings::IsEffectiveThemeDark();
+        output.Backdrop = input.Backdrop;
         UI::Theme::Internal::EndFrame();
         if (Icons::Internal::EndFrame()) UI::RequestNextFrame(UI::FrameReason::Layout);
         Crash::NotePhase(Crash::Phase::None);
@@ -783,12 +786,12 @@ namespace Host
             }
         }
 
-        UI::Environment ReadWindowEnvironment(const Instance* instance, u32* outMetricsGeneration = nullptr)
+        UI::Environment ReadWindowEnvironment(const Instance* instance, const Windowing::FrameMetrics& metrics)
         {
             UI::Environment environment = {};
-            environment.Viewport = Windowing::GetClientSize(outMetricsGeneration);
-            environment.Scale = Windowing::GetScaleFactor();
-            environment.AppBar = Windowing::GetAppBarMetrics();
+            environment.Viewport = metrics.ClientSize;
+            environment.Scale = metrics.Scale;
+            environment.AppBar = metrics.AppBar;
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
             environment.DragThreshold = Input::GetDragThreshold();
             environment.SystemDark = Windowing::IsSystemThemeDark();
@@ -806,7 +809,7 @@ namespace Host
             Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
             Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
             const bool themeChanged = last.Dark != previousDark;
-            if (!instance->Shown || themeChanged) Windowing::SetDarkMode(last.Dark);
+            if (!instance->Shown || themeChanged) Windowing::SetAppearance({ last.Dark, last.Backdrop.Requested });
             if (themeChanged) last.Reasons |= UI::FrameReason::Window;
             if (!instance->Shown)
             {
@@ -835,8 +838,8 @@ namespace Host
             Crash::PrepareThread();
             instance->Window = Windowing::GetMainWindow();
             S_FAIL_IF(!instance->Window.IsValid(), S("The window host needs a native window"));
-            instance->Target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque, instance->Window);
-            instance->Environment = ReadWindowEnvironment(instance);
+            instance->Target = Renderer::CreateTarget(instance->Window);
+            instance->Environment = ReadWindowEnvironment(instance, Windowing::GetFrameMetrics());
             instance->Context = CreateInstanceContext(instance, instance->App, instance->AppDataDirectory);
             const WindowHooks& hooks = instance->Hooks;
             if (hooks.Started) hooks.Started(hooks.User, instance);
@@ -863,7 +866,7 @@ namespace Host
         instance->TimeUs = c_startTimeUs;
         instance->Events = EventQueue::Create(
             arena, { .User = instance, .Clock = OffscreenClock, .Wake = OffscreenWake, .VirtualTime = true });
-        instance->Target = Renderer::CreateTarget(Renderer::AlphaMode::Opaque);
+        instance->Target = Renderer::CreateTarget();
         instance->Size = desc.Size;
         instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
         instance->Environment.Scale = desc.Scale;
@@ -957,7 +960,10 @@ namespace Host
             const u64 elapsedUs = instance->TimeUs && now > instance->TimeUs ? now - instance->TimeUs : 0;
             input.DeltaUs = waited && elapsedUs > c_wakeFrameDeltaUs ? c_wakeFrameDeltaUs : elapsedUs;
             instance->TimeUs = now;
-            instance->Environment = ReadWindowEnvironment(instance, &metricsGeneration);
+            const auto metrics = Windowing::GetFrameMetrics();
+            metricsGeneration = metrics.Generation;
+            instance->Environment = ReadWindowEnvironment(instance, metrics);
+            input.Backdrop = metrics.Backdrop;
         }
         else
         {

@@ -477,7 +477,7 @@ namespace Renderer
         void InitializeFrameState(SArena* permanentArena);
         void ShutdownFrameState();
         const DrawList& CurrentDrawList();
-        void BeginRecording(Size32 viewportSize, f32 scale, Color clear, AlphaMode alpha);
+        void BeginRecording(Size32 viewportSize, f32 scale, FrameBackground background);
         void EndRecording();
     }
 }
