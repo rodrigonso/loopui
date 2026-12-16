@@ -71,6 +71,7 @@ namespace Harness::Cli
     Json::Value ErrorObject();
     int Emit(u32 line);
     int Usage();
+    int ShowHelp(const SChar* topic);
     void Reset();
 
     bool Standalone(const SChar* name);

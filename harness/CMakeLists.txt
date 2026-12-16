@@ -62,6 +62,7 @@ if(LOOPUI_BUILD_CLI)
         cli/build.cpp
         cli/doctor.cpp
         cli/gallery.cpp
+        cli/help.cpp
         cli/new.cpp
         cli/script.cpp
         cli/sdk.cpp

@@ -51,8 +51,9 @@ wait dialog
 
 ## Commands
 
-`loopui --help` and `loopui <command> --help` print usage without connecting to an app,
-including with `--session NAME`. If an installed CLI lacks a command, compare `loopui version`
+`loopui help drag`, `loopui drag --help` and `loopui drag -h` show just that command's syntax
+and relevant options. `loopui --help` prints the full reference. Help works without connecting
+to an app, including with `--session NAME`. If an installed CLI lacks a command, compare `loopui version`
 with `& $loopui version` using the build-tree path above.
 
 ```text

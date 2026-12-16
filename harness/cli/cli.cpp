@@ -75,133 +75,9 @@ namespace Harness::Cli
             return nullptr;
         }
 
-        constexpr const char* c_usage =
-            "usage: loopui [--session NAME] <command> [arguments]\n"
-            "\n"
-            "Session (--session NAME may appear before or after the command)\n"
-            "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
-            "        [--sdk VER|PATH] [--script FILE] [--data-dir DIR]\n"
-            "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
-            "                                                Build (or hot-reload if running) and launch the app\n"
-            "                                                offscreen at WxH logical pixels (1280x800 by default).\n"
-            "                                                Re-running start on the same app keeps its dataDir and\n"
-            "                                                launch options and hot-reloads in place when only app\n"
-            "                                                sources changed. --restart forces a full rebuild and\n"
-            "                                                fresh process; --no-build launches an existing binary\n"
-            "                                                without building (failing with stale_build if sources\n"
-            "                                                are newer). --scale, --theme and --reduced-motion set\n"
-            "                                                the display scale (1 by default), system theme (dark)\n"
-            "                                                and motion; --clock sets local time (e.g. 2026-01-15T09:30).\n"
-            "  stop                                          Quit a launched app, or detach from a window.\n"
-            "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
-            "                                                keeping the same process and data directory; unloads and\n"
-            "                                                reloads the module in hot-reload builds).\n"
-            "  windows                                       List running windows that accept attachment requests.\n"
-            "  attach <pid|app|path>                         Drive an app in its window: one running, by process id,\n"
-            "                                                or one launched for it. The app must allow Attach.\n"
-            "  detach                                        Leave an attached app running and end the session.\n"
-            "  status                                        Show the running app.\n"
-            "  logs [--tail N]                               Show the end of the app's log.\n"
-            "  view [--tail N] [--foreground]                Open a live window to watch and switch between active sessions.\n"
-            "  gallery [--foreground]                        Open the interactive LoopUI component gallery.\n"
-            "  resize WxH [--wait]                           Resize the app's viewport, in logical pixels.\n"
-            "  prefer [theme light|dark | scale N | motion full|reduced] [--wait]\n"
-            "                                                Change a system setting while the app runs, or\n"
-            "                                                report them all (systemTheme vs effectiveTheme,\n"
-            "                                                themeOverridden, scale, motion). Pass --wait to\n"
-            "                                                settle theme crossfades.\n"
-            "  desktop files PATH[,PATH...] | button INDEX | cancel | fail | accept     Answer the next desktop request.\n"
-            "  clock [set TIME] [--wait]                     The app's local time, or set it: clock set\n"
-            "                                                2026-01-15T09:30. It moves with frame time.\n"
-            "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
-            "                                                PowerShell: 'click field','type Hello' | loopui run -\n"
-            "Test\n"
-            "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64]\n"
-            "       [--sdk VER|PATH]\n"
-            "                                                Build the app and run its .test files, from its\n"
-            "                                                tests directory unless named, each test in a fresh\n"
-            "                                                app with fresh data. In an SDK app with loopui.json,\n"
-            "                                                app defaults to the project's app.\n"
-            "Project & SDK\n"
-            "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
-            "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
-            "                                                pinned to the SDK in loopui.json, then build and test it.\n"
-            "  build [app] [--config Debug|Release] [--arch x64|arm64] [--no-hot-reload]\n"
-            "        [--keep-going] [--sdk VER|PATH]\n"
-            "                                                Ensure the pinned SDK is installed and build the app.\n"
-            "  sdk [list | install [ver] | upgrade [ver] | remove <ver>]\n"
-            "                                                List installed SDKs (and active SDK path/docs), install,\n"
-            "                                                upgrade loopui.json to a release, or remove an SDK.\n"
-            "  docs [topic|symbol [query]] [--raw] [--sdk VER|PATH]\n"
-            "                                                List guides, read a guide or API symbol, or filter sections\n"
-            "                                                by query (--raw prints plain text instead of JSON).\n"
-            "  doctor                                        Check the local toolchain and installed SDKs.\n"
-            "  version                                       Report the CLI version, home directory and active SDK.\n"
-            "Observe\n"
-            "  query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]\n"
-            "                                                The UI tree, or the elements a target matches and their\n"
-            "                                                descendants to --depth (0 by default; unlimited with\n"
-            "                                                --interactive or --diagnostics). --diagnostics returns\n"
-            "                                                only elements with layout diagnostics. --interactive\n"
-            "                                                shows controls, keyboard focus, values and drag offsets.\n"
-            "                                                --fields uses assert paths: text for labels, value for\n"
-            "                                                editors, geometry.border for bounds. E.g. query field\n"
-            "                                                --fields value,caret,behavior.disabled\n"
-            "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
-            "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
-            "                                                Count the pixels that differ from a reference image.\n"
-            "  ink [target] [--tolerance N]                  The bounds of what is drawn against the background.\n"
-            "  ink --at X,Y                                  The colour at a logical position.\n"
-            "Act (add --wait to let the app settle afterwards; the result says whether it did)\n"
-            "  Actions, resize and wait accept --observe ID: drag volume --by 40,0 --wait --observe volume\n"
-            "  If result.observed is null, check hint.observation instead of repeating the action.\n"
-            "  click <target> [--button right|middle] [--count 2|3] [--modifiers A+B]\n"
-            "                                                --count 2 is a double-click.\n"
-            "  hover <target>                                Rest the pointer on the target.\n"
-            "  drag <target> --to <id> | --by DX,DY [--modifiers A+B]\n"
-            "                                                Press on the target, move to the id or by DX,DY\n"
-            "                                                logical pixels, and release.\n"
-            "  drop <target> [--files P,P] [--virtual P,P] [--url URL] [--plain TEXT] [--html HTML] [--image PNG]\n"
-            "       [--hold]                                 Drag files, a link, text, HTML or an image in from\n"
-            "                                                another app and drop it on the target. --hold leaves\n"
-            "                                                the drag over it; drop --leave carries it away.\n"
-            "  click, hover, drag and drop take --offset X,Y: where in the target to aim, from its top-left,\n"
-            "  rather than its centre.\n"
-            "  type [target] <text>                          Click the target first, or type into the active editor.\n"
-            "                                                To replace: click ID, key Primary+a, then type TEXT (no ID).\n"
-            "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
-            "  key --action <id> [--modifiers Shift]         Press what the action is bound to here, e.g. edit.deleteWordPrevious.\n"
-            "  scroll <target> [up|down|left|right [N]] [--by DX,DY] [--unit pixel|line] [--phase P] [--modifiers A+B]\n"
-            "                                                --unit defaults to pixel (direction default: 300px or 3 lines).\n"
-            "  scroll --into-view <target>                   Scroll scrollable ancestors so the target is in view.\n"
-            "  magnify <target> [--delta F] [--phase P] [--modifiers A+B]\n"
-            "  pointer <move|down|up> X,Y [--button left|right|middle] [--modifiers A+B]\n"
-            "                                                Raw pointer input at a position, for any other gesture.\n"
-            "  touch <down|move|up|cancel> <id> X,Y [--modifiers A+B]\n"
-            "                                                Raw touch contact input (multi-touch via contact id).\n"
-            "Time and checks\n"
-            "  wait [condition] [--max-frames N] [--timeout-ms N]\n"
-            "                                                Until the condition holds, or the app is idle.\n"
-            "  wait --user-idle [--observe ID] [--max-frames N] [--timeout-ms N]\n"
-            "                                                Wait for 500 ms of quiet in a live window.\n"
-            "                                                Inspect with --observe ID, query or screenshot.\n"
-            "  wait --frames N [--delta-us N]                Step exactly N frames of virtual time.\n"
-            "  assert <condition>                            Check a condition once.\n"
-            "Perf (counts of the app's work since the app started or the last --reset)\n"
-            "  perf [target] [--top N] [--by COUNTER]        Report the counts, the busiest elements and frame\n"
-            "                                                times; with a target, its subtree's counts.\n"
-            "  perf [target] <count> <op> <number>           Check a count: perf text.shaped == 0.\n"
-            "  perf --reset                                  Start counting again from zero.\n"
-            "\n"
-            "A target is an element id, or target options (--id, --type, --name, --text, --element 0x...,\n"
-            "or standalone root-to-leaf --path a/b/c). Add --in ID to restrict to elements inside that id\n"
-            "(works with an id or target options, and standalone on query).\n"
-            "A condition is a target, then missing, or a property, an operator and a value: field missing,\n"
-            "field.value == Hello, count.text >= 3. Operators: == != < <= > >= contains. A property is read\n"
-            "from data unless it is one of the element's own fields: value is data.value. With target\n"
-            "options, write the property as .path: --type modal .open == true.\n"
-            "Offscreen only: --frame N fails with stale_frame if the UI has moved on.\n";
         constexpr const char* c_helpHint = "Run 'loopui --help' for usage.\n";
+
+        bool IsHelpFlag(const SChar* word) { return Is(word, S("--help")) || Is(word, S("-h")); }
 
         bool ExtractSession(SArena* arena, const Platform::Arguments& input, Platform::Arguments* stripped,
             const SChar** sessionOut, bool* hasSessionOut)
@@ -540,12 +416,17 @@ namespace Harness::Cli
         bool hasSession = false;
         if (!ExtractSession(input, arguments, &stripped, &session, &hasSession)) return Usage();
         const SChar* name = stripped.Count > 1 ? stripped.Values[1] : S("");
-        const auto help = [](const SChar* word) { return Is(word, S("--help")) || Is(word, S("-h")); };
-        if (Is(name, S("help")) || help(name) || (stripped.Count == 3 && help(stripped.Values[2])))
+        const SChar* argument = stripped.Count == 3 ? stripped.Values[2] : nullptr;
+        if (Is(name, S("help")) || IsHelpFlag(name))
         {
-            Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
-            return 0;
+            if (stripped.Count > 3)
+            {
+                Invalid(S("Use loopui help [command]."));
+                return Usage();
+            }
+            return ShowHelp(IsHelpFlag(argument) || Is(argument, S("help")) ? nullptr : argument);
         }
+        if (IsHelpFlag(argument)) return ShowHelp(name);
         if (const TopCommand* top = FindTopCommand(name))
         {
             if (hasSession && !top->TakesSession)

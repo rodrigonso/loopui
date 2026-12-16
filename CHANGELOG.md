@@ -44,6 +44,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- `loopui help <command>` and `loopui <command> --help` show only the requested command
+  and its shared options. `loopui --help` still lists all commands.
 - `query --fields` resolves the same component properties and defaults as `assert`. Use
   `--fields value` for a flat result or `--fields data.value` for a nested one. Unknown
   paths get targeted corrections in `hint.suggestions` when available.

@@ -237,6 +237,36 @@ namespace
         Ipc::Close(&connection);
     }
 
+    void Cli_CommandHelp_ShowsOnlyRelevantUsage()
+    {
+        LoopTest::TempDir dir(S("help"));
+        SChar cli[c_path];
+        if (!Expect(dir.Ready && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "help test paths")) return;
+        const auto scratch = SArena_BeginScratch();
+        auto help = [&](const SChar* file, int expected, auto... words) -> const char*
+        {
+            SChar output[c_path];
+            const SChar* cmd[] = { cli, words... };
+            int code = -1;
+            if (!dir.Join(file, output, c_path) || !LoopTest::RunChild(cmd, output, &code)) return nullptr;
+            Expect(code == expected, "help exit code");
+            return ReadOutput(scratch.Arena, output);
+        };
+        const char* full = help(S("all"), 0, S("--session"), S("help-test"), S("--help"));
+        const char* drag = help(S("drag"), 0, S("help"), S("drag"), S("--session"), S("help-test"));
+        const char* flag = help(S("flag"), 0, S("--session"), S("help-test"), S("drag"), S("--help"));
+        const char* query = help(S("query"), 0, S("query"), S("-h"));
+        const char* unknown = help(S("unknown"), 2, S("help"), S("nonexistent"));
+        Expect(full && strstr(full, "drag <target>") && strstr(full, "query [target]") && strstr(full, "http route")
+            && strstr(full, "files changes"), "full command reference");
+        Expect(drag && flag && !strcmp(drag, flag), "help drag and drag --help agree");
+        Expect(drag && strstr(drag, "drag <target>") && strstr(drag, "--offset") && strstr(drag, "--observe")
+            && !strstr(drag, "--interactive"), "drag help includes only relevant options");
+        Expect(query && strstr(query, "--interactive") && strstr(query, "--in ID") && !strstr(query, "--offset"), "query help includes targeting");
+        Expect(unknown && strstr(unknown, "invalid_arguments") && strstr(unknown, "nonexistent"), "unknown help topic identifies the command");
+        SArena_EndScratch(scratch);
+    }
+
     void Window_Attach_DrivesAndLeavesRunning(const SChar* self)
     {
         LoopTest::TempDir dir(S("attach"));
@@ -254,8 +284,6 @@ namespace
             int code = -1;
             return LoopTest::RunChild(cmd, output, &code) && Expect(code == expected, "CLI exit code");
         };
-        run(0, S("--help"));
-        run(0, S("query"), S("--help"));
         run(2, S("attach"), pid);
         SChar listing[c_path];
         dir.Join(S("windows.json"), listing, c_path);
@@ -355,6 +383,7 @@ int main(int argc, char** argv)
         Ipc_AbandonedEndpoint_AllowsNewListener(args.Values[0]);
         Window_AutomationFailure_KeepsWindowRunning(args.Values[0]);
         Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
+        Cli_CommandHelp_ShowsOnlyRelevantUsage();
         Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
         result = LoopTest::g_failures ? 1 : 0;
     }
