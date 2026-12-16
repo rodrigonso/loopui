@@ -1,4 +1,5 @@
 #include "tests/ui/interaction_app.h"
+#include "tests/controls/src/automation.h"
 #include "loopui/platform/clipboard/clipboard.h"
 #include "harness/cli/view/preview.h"
 #include "loopui/entry_internal.h"
@@ -66,12 +67,15 @@ namespace UiTests
         DO(app->Engine, "assert name.value == bac");
         DO(app->Engine, "type d");
         DO(app->Engine, "assert name.value == bacd");
+        const auto driver = Host::GetAutomationState();
+        CHECK(!driver.Authorized && !driver.Connected && !driver.HasPointer);
         FAILS(app->Engine, "wait --user-idle", "invalid_arguments");
         Close(app);
     }
 
     void Automation_UserIntervenes_RequiresIdleThenFreshObservation()
     {
+        using Host::AutomationActivity;
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>();
         auto* engine = app->Engine;
         auto* queue = Host::GetEvents(app->Host);
@@ -80,14 +84,18 @@ namespace UiTests
         EventQueue::PostText(queue, u'x');
         const auto& busy = FAILS(engine, "type y", "user_active");
         CHECK(Json::AsBool(ErrorDetail(busy, S("userActive"))));
+        CHECK(Host::GetAutomationState().Activity == AutomationActivity::Yielding);
         DO(engine, "query name");
-        Host::Step(app->Host, 499999);
+        const auto& lastBusyFrame = Host::Step(app->Host, 499999);
+        CHECK(lastBusyFrame.WakeAtUs == UI::GetFrameTimeUs() + 1);
         FAILS(engine, "type y", "user_active");
         Host::Step(app->Host, 1);
+        CHECK(Host::GetAutomationState().Activity == AutomationActivity::Observing);
         FAILS(engine, "type y", "observation_required");
         DO(engine, "assert name.value == x");
         FAILS(engine, "type y", "observation_required");
         DO(engine, "query name");
+        CHECK(Host::GetAutomationState().Activity == AutomationActivity::Idle);
         DO(engine, "type y");
         DO(engine, "assert name.value == xy");
 
@@ -118,11 +126,111 @@ namespace UiTests
         });
         FAILS(app->Engine, "click increment", "interrupted");
         CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
+        const auto driver = Host::GetAutomationState();
+        CHECK(driver.Activity == Host::AutomationActivity::Yielding && !driver.PointerButtons);
         DO(app->Engine, "assert count.text == 0");
         Host::Step(app->Host, 600000);
         FAILS(app->Engine, "click increment", "user_active");
         EventQueue::PostInputReset(Host::GetEvents(app->Host));
         DO(app->Engine, "wait --user-idle");
+        Close(app);
+    }
+
+    void Automation_LivePointer_TracksOnlyDriverInputUntilGrantExpires()
+    {
+        Host::AutomationState press;
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void* user) {
+            if (UI::IsMouseButtonDown(Input::PointerButton::Left))
+                *static_cast<Host::AutomationState*>(user) = Host::GetAutomationState();
+        }, &press);
+        const auto initial = Host::GetAutomationState();
+        CHECK(initial.Authorized && initial.Connected && !initial.HasPointer);
+        Host::Resize(app->Host, { 640, 480 }, 2);
+        Host::Step(app->Host, 16667);
+        DO(app->Engine, "click increment");
+        CHECK(press.Activity == Host::AutomationActivity::Acting && press.IsPointerDown(Input::PointerButton::Left));
+        CHECK(press.HasPointer && press.PointerPosition.X == UI::GetMousePosition().X && press.PointerPosition.Y == UI::GetMousePosition().Y);
+
+        EventQueue::PostPointerMove(Host::GetEvents(app->Host), 2, 2);
+        Host::Step(app->Host, 16667);
+        const auto idle = Host::GetAutomationState();
+        CHECK(idle.Activity == Host::AutomationActivity::Idle && idle.HasPointer && !idle.PointerButtons);
+        CHECK(UI::GetMousePosition().X == 1 && idle.PointerPosition.X == press.PointerPosition.X && idle.PointerPosition.Y == press.PointerPosition.Y);
+
+        app->Driver.ExpiresUs = UI::GetFrameTimeUs() + 100000;
+        CHECK(Host::Step(app->Host, 99999).WakeAtUs == app->Driver.ExpiresUs);
+        CHECK(Host::GetAutomationState().Authorized);
+        Host::Step(app->Host, 1);
+        const auto expired = Host::GetAutomationState();
+        CHECK(!expired.Authorized && !expired.Connected && !expired.HasPointer);
+        Close(app);
+    }
+
+    void Automation_LiveCommands_ReportResolvedActionsOnce()
+    {
+        using Kind = Host::AutomationActionKind;
+        using App = AutomationActionsApp<HarnessInteractionApp<0>>;
+        App::Count = 0;
+        auto* app = OpenAttachedFor<App>();
+        auto* engine = app->Engine;
+        const auto& last = App::Last;
+        DO(engine, "hover increment");
+        CHECK(last.Kind == Kind::Hover && last.Hover.Position.X == Host::GetAutomationState().PointerPosition.X);
+        const auto button = last.Target;
+        CHECK(button.IsValid() && !SStr_Compare(UI::GetElementIDText(button), S("increment")));
+        DO(engine, "click increment --count 2");
+        CHECK(last.Kind == Kind::Click && last.Target == button && last.Click.Button == Input::PointerButton::Left && last.Click.Count == 2);
+        DO(engine, "drag increment --by 15,0");
+        CHECK(last.Kind == Kind::Drag && last.Target == button && last.Drag.To.X - last.Drag.From.X == 15);
+        DO(engine, "type name a\U0001F600");
+        CHECK(last.Kind == Kind::Type && last.Type.CharacterCount == 2 && last.Target != button);
+        CHECK(last.Target.IsValid() && !SStr_Compare(UI::GetElementIDText(last.Target), S("name")));
+        DO(engine, "key --action test.increment");
+        CHECK(last.Kind == Kind::Key && last.Key == Input::Key::Character(u'i') && last.Modifiers == Input::GetPrimaryModifier());
+        CHECK(App::Count == 5);
+
+        FAILS(engine, "click absent", "missing_target");
+        FAILS(engine, "pointer move 1,2", "attach_unsupported");
+        EventQueue::PostText(Host::GetEvents(app->Host), u'x');
+        FAILS(engine, "click increment", "user_active");
+        CHECK(App::Count == 5);
+        DO(engine, "wait --user-idle");
+        CHECK(last.Kind == Kind::Wait);
+        FAILS(engine, "type y", "observation_required");
+        DO(engine, "query increment");
+        CHECK(last.Kind == Kind::Query && !last.Target && App::Count == 7);
+        Close(app);
+
+        app = OpenFor<App>();
+        DO(app->Engine, "click increment");
+        DO(app->Engine, "query increment");
+        CHECK(App::Count == 7);
+        Close(app);
+    }
+
+    struct AutomationFeedbackApp : HarnessInteractionApp<0>
+    {
+        static inline Controls::DriverFeedback Feedback;
+        static void OnAutomationAction(const Host::AutomationAction& action) { Feedback.OnAction(action); }
+        static void Build()
+        {
+            Controls::BuildSharingStatus(Host::GetAutomationState(), Feedback);
+            UI::TextInput::Build(S("field"), g->Name);
+        }
+    };
+
+    void Automation_TransientFeedback_ExpiresAndYieldsToUser()
+    {
+        auto* app = OpenAttachedFor<AutomationFeedbackApp>();
+        DO(app->Engine, "type field live");
+        DO(app->Engine, "assert driver_status.label == Typing");
+        Host::Step(app->Host, 600000);
+        DO(app->Engine, "assert driver_status.label == Connected");
+        DO(app->Engine, "key enter");
+        DO(app->Engine, "assert driver_status.label == \"Key press\"");
+        EventQueue::PostText(Host::GetEvents(app->Host), u'x');
+        Host::Step(app->Host, 1);
+        DO(app->Engine, "assert driver_status.label == \"Your turn\"");
         Close(app);
     }
 

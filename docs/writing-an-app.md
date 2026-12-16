@@ -230,9 +230,63 @@ Call `Host::RevokeAutomation()` on the frame thread, for example from a Stop sha
 to invalidate a pending approval or the current grant. A command in progress may finish; later
 commands require fresh approval. This policy applies to live windows, not offscreen launches.
 
-For a live window, set `config.Driven` to a `void (*)(bool)` callback to show when a client is
-connected. Update app state there and draw the indicator in `App::Build`, as in
-`tests/controls/src/app.cpp`. The callback runs between frames, not inside `Build`.
+Read `Host::GetAutomationState()` on the frame thread to present live sharing in your app.
+The host supplies a snapshot, not a built-in indicator. For example, in `App::Build`:
+
+```cpp
+const auto driver = Host::GetAutomationState();
+if (driver.Authorized)
+{
+    UI::Text(S("sharing"), SString_Literal(UI::GetArena(), S("Sharing this window")));
+    if (UI::Button::Build(S("stop_sharing"), SString_Literal(UI::GetArena(), S("Stop sharing"))).Activated())
+        Host::RevokeAutomation();
+}
+```
+
+- `Authorized` stays true between CLI commands. `Connected` only covers an authorized
+  connection (one command or a `run` script). Keep using `config.Driven(bool)` if you need
+  every connection change, including ones between frames.
+- `Activity` is `Host::AutomationActivity::Idle`, `Acting` during an input action, `Yielding`
+  while the user is interacting or in the 500 ms quiet period, or `Observing` until the driver
+  gets a fresh `query` or `screenshot` after an interruption. `Observing` can include time
+  between commands. The window wakes for these transitions and grant expiry.
+- `HasPointer` means the driver has moved a pointer in this grant. `PointerPosition` is its
+  last position in logical window pixels, independent of the human pointer. `PointerButtons`
+  is the current driver-only mask; use `driver.IsPointerDown(Input::PointerButton::Left)`
+  for one button. A press can last just one frame.
+
+Set `config.OnAutomationAction` to receive individual actions, including ones that fit
+between frames. The callback runs on the frame thread outside `Build`. Copy the action by
+value if needed and draw in the next `Build`. The app owns presentation and timing.
+
+```cpp
+config.OnAutomationAction = [](const Host::AutomationAction& action)
+{
+    if (action.Kind == Host::AutomationActionKind::Type)
+        ShowTypingFeedback(action.Target, action.Type.CharacterCount);
+};
+```
+
+Inputs are reported once when resolved, not on completion. A command can still be interrupted.
+For example, `type` may click to focus and press Enter, but reports only `Type`. Commands
+rejected by the co-driving checks do not notify. `Target` is the resolved `UI::ElementID`
+when available. Read only the union member matching `Kind`:
+
+| Kind | Details |
+|---|---|
+| `Click`, `Hover`, `Drag` | `Click.Position`, `Click.Button`, `Click.Count`, `Hover.Position`, or `Drag.From` and `Drag.To` in logical window pixels. |
+| `Type` | `Type.CharacterCount` counts requested Unicode code points, not UTF-16 units. No typed text is included. |
+| `Key` | `Key` and `Modifiers` are the resolved physical chord, including for `key --action`. |
+| `Scroll`, `Magnify` | `Scroll` or `Magnify` carries the delta and gesture phase. Use the state snapshot for pointer position. |
+| `ScrollIntoView` | The requested target, not the individual wheel events. |
+
+Observations report only their kind at dispatch: `Query`, `Screenshot`, `Ink`, `Wait`,
+`Assert`, `Perf`, `Preferences`, `Clock`, `HttpRequests` or `FileChanges`. They don't expose
+command arguments or results.
+
+Without a live grant, including under `loopui start`, the snapshot is empty (`Idle`, flags
+false) and there are no action callbacks. See [Controls](../tests/controls/src/automation.h)
+for an app-owned status badge, stop button, action labels and pointer feedback.
 
 The setting applies to every configuration, so a Release build is driven exactly as it ships.
 An app that should only be drivable during development sets it under `#if !defined(NDEBUG)`.

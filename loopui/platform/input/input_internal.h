@@ -40,6 +40,17 @@ namespace Input::Internal
 
     inline Event TextEvent(u32 scalar) { return { .Kind = EventKind::Text, .CodePoint = scalar }; }
 
+    inline Event ScrollEvent(const ScrollDelta& delta, u16 modifiers)
+    {
+        return { .Kind = EventKind::Scroll, .Modifiers = modifiers, .ScrollDeltaX = delta.X, .ScrollDeltaY = delta.Y,
+            .ScrollUnit = delta.Unit, .GesturePhase = delta.Phase };
+    }
+
+    inline Event MagnifyEvent(const MagnifyDelta& delta, u16 modifiers)
+    {
+        return { .Kind = EventKind::Magnify, .Modifiers = modifiers, .GesturePhase = delta.Phase, .MagnifyDelta = delta.Delta };
+    }
+
     // Platform-specific display names for keys whose labels differ between Windows and macOS.
     const SChar* GetPlatformKeyCodeDisplayName(KeyCode code);
 }

@@ -21,6 +21,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [Live window automation](docs/harness.md#driving-a-live-window): opt in with
   `Host::AutomationMode::Attach`, use `loopui attach PID` and `loopui detach`, and show the
   connection state via `config.Driven`. `Off` remains the default.
+- `Host::GetAutomationState()` exposes live sharing, co-driving activity and the driver's
+  pointer. `config.OnAutomationAction` reports individual inputs and observations. Controls
+  shows how to visualize both in app code.
 - `loopui windows` discovers running windows and `attach` accepts an app name or PID. Live
   control requires approval through the default native prompt or `config.Authorize`. Call
   `Host::RevokeAutomation()` to withdraw approval.

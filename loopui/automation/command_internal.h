@@ -11,6 +11,7 @@ namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
 
+    using ActionKind = Host::AutomationActionKind;
     enum class WindowAccess : u8 { Unsupported, Observe, Snapshot, Act };
     struct Command;
     using Handler = void(const Command&);
@@ -86,6 +87,7 @@ namespace Automation
         Handler* Run = nullptr;
         void (*Report)() = nullptr;
         WindowAccess Access = WindowAccess::Unsupported;
+        ActionKind Kind = ActionKind::None;
         bool HasFrame = false;
         u32 Frame = 0;
         bool Wait = false;
@@ -113,12 +115,8 @@ namespace Automation
         Point32 AimOffset = {};
         Point32 Point = {};
         bool HasPoint = false;
-        f32 ScrollX = 0;
-        f32 ScrollY = 0;
-        bool ScrollIntoView = false;
-        Input::ScrollUnit ScrollUnit = Input::ScrollUnit::Pixel;
-        Input::GesturePhase GesturePhase = Input::GesturePhase::None;
-        f32 MagnifyDelta = 0;
+        Input::ScrollDelta Scroll = { .Unit = Input::ScrollUnit::Pixel };
+        Input::MagnifyDelta Magnify = {};
         u32 Frames = 0;
         bool UserIdle = false;
         u32 DeltaUs = DefaultFrameDeltaUs;

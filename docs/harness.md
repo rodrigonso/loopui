@@ -232,8 +232,11 @@ processes with access to your account and the same CLI can use your approved ses
 is not in `windows`, `status` or the activity log. Discovery uses per-user registrations under
 `LoopUI/windows`, removed at shutdown; entries for dead processes are ignored.
 
-`config.Driven(bool)` reports authorized connections, not the lifetime of the grant. The CLI
-connects per command, or once per `run` script. `windows`, `attach` and `detach` are standalone.
+Apps can [show sharing status and the driver pointer](writing-an-app.md#automation) with
+`Host::GetAutomationState()` and receive live input and observation notifications through
+`config.OnAutomationAction`. `Authorized` covers the grant; `Connected` and `config.Driven(bool)`
+cover individual authorized connections. The CLI connects per command or once per `run` script.
+`windows`, `attach` and `detach` are standalone.
 
 **Human input takes priority.** Clicks, drags, typing, touch, scrolling, pinching and drops
 interrupt an attached action immediately. Moving the mouse without pressing a button does not.

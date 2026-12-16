@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/automation/app_internal.h"
 #include "loopui/automation/automation_internal.h"
+#include "loopui/automation/command_internal.h"
 #include "loopui/automation/common_internal.h"
 #include "loopui/automation/live_frame_internal.h"
 #include "loopui/core/crash_internal.h"
@@ -53,14 +54,13 @@ namespace Automation
         {
             SChar Key[65] = {};
             SChar Executable[FileSystem::MaxPathLength] = {};
-            u64 Generation = 0;
-            u64 ExpiresUs = 0;
+            Host::AutomationDriver Driver = {};
 
             bool Active(Host::Instance* host) const
             {
-                return Key[0] && Generation == Host::AutomationGeneration(host) && Time::GetTickCountUs() < ExpiresUs;
+                return Key[0] && Driver.Active(Host::AutomationGeneration(host), Time::GetTickCountUs());
             }
-            void Renew() { ExpiresUs = Time::GetTickCountUs() + 600000000; }
+            void Renew() { Driver.ExpiresUs = Time::GetTickCountUs() + 600000000; }
             bool Matches(const SChar* path, const Json::Value& key) const
             {
                 if (key.StringValue.Length != 64 || !Is(Executable, path)) return false;
@@ -79,7 +79,7 @@ namespace Automation
                     Key[i * 2 + 1] = digits[random[i] & 15];
                 }
                 SStr_Copy(Executable, path);
-                Generation = generation;
+                Driver.Generation = generation;
                 return true;
             }
         };
@@ -95,7 +95,6 @@ namespace Automation
             bool Offline = false;
             bool Preflight = false;
             bool Attached = false;
-            bool Driven = false;
             SChar InstanceId[48] = {};
             SChar Registration[FileSystem::MaxPathLength] = {};
             u64 PeerId = 0;
@@ -115,7 +114,7 @@ namespace Automation
             SEvent Wake = {};
             SEvent Replied = {};
             u32 Pending = 0;
-            u32 Connected = 0;
+            u32 TransportConnected = 0;
             u32 Closing = 0;
             u32 Stopping = 0;
             u32 Failed = 0;
@@ -289,14 +288,23 @@ namespace Automation
             return reply;
         }
 
-        void SetDriven(Server* server, bool driven);
+        void SetDriven(Server* server, bool driven)
+        {
+            auto& driver = server->Grant.Driver;
+            if (driver.Connected == driven) return;
+            driver.Connected = driven;
+            if (!server->Engine)
+                server->Engine = Automation::Create({ .Host = server->Host, .ImageDirectory = server->ImageDirectory, .Driver = &driver });
+            else Automation::SetObservationEnabled(server->Engine, driven);
+            if (server->App.Driven) server->App.Driven(driven);
+        }
 
         void EndGrant(Server* server)
         {
-            server->Grant = {};
             SetDriven(server, false);
             if (server->Engine) Automation::Destroy(server->Engine);
             server->Engine = nullptr;
+            server->Grant = {};
         }
 
         bool Ask(Server* server, u64 generation)
@@ -411,7 +419,7 @@ namespace Automation
             SArena* arena = server->ReplyArena;
             if (server->Attached)
             {
-                if (!server->Driven) return Authenticate(server, message);
+                if (!server->Grant.Driver.Connected) return Authenticate(server, message);
                 if (!server->Grant.Active(server->Host)) return Failure(arena, S("authorization_expired"));
                 server->Grant.Renew();
             }
@@ -568,10 +576,10 @@ namespace Automation
                     SAtomicStore(&server->Failed, 1);
                     break;
                 }
-                SAtomicStore(&server->Connected, 1);
+                SAtomicStore(&server->TransportConnected, 1);
                 Converse(server, connection);
                 Ipc::Close(&connection);
-                SAtomicStore(&server->Connected, 0);
+                SAtomicStore(&server->TransportConnected, 0);
                 Wake(server);
             }
             Wake(server);
@@ -607,7 +615,7 @@ namespace Automation
                     server->ExitCode = 2;
                     break;
                 }
-                if (Closing(server) && !SAtomicLoad(&server->Connected)) break;
+                if (Closing(server) && !SAtomicLoad(&server->TransportConnected)) break;
                 PublishLatestFrame(server);
                 if (server->Live.IsOpen()) SEventWaitFor(&server->Wake, 10);
                 else SEventWait(&server->Wake);
@@ -692,25 +700,11 @@ namespace Automation
             SThreadStart(&server->Transport, TransportMain, server);
         }
 
-        void SetDriven(Server* server, bool driven)
-        {
-            if (server->Driven == driven) return;
-            server->Driven = driven;
-            if (driven && !server->Engine)
-                server->Engine = Automation::Create({ .Host = server->Host, .ImageDirectory = server->ImageDirectory });
-            else Automation::Observe(server->Engine, driven);
-            if (server->App.Driven)
-            {
-                server->App.Driven(driven);
-                EventQueue::Wake(Host::GetEvents(server->Host));
-            }
-        }
-
         void AttachBetween(void* user)
         {
             auto* server = static_cast<Server*>(user);
             if (server->Grant.Key[0] && !server->Grant.Active(server->Host)) EndGrant(server);
-            else if (!SAtomicLoad(&server->Connected)) SetDriven(server, false);
+            else if (!SAtomicLoad(&server->TransportConnected)) SetDriven(server, false);
             ProcessRequest(server);
         }
 

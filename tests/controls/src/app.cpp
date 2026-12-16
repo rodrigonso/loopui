@@ -1,5 +1,6 @@
 #include "loopui/loopui.h"
 #include "controls.h"
+#include "automation.h"
 
 namespace App
 {
@@ -15,7 +16,7 @@ namespace App
         {
             UI::ComboBox::State* Accent = nullptr;
             i32 Page = 0;
-            bool Driven = false;
+            Controls::DriverFeedback Driver;
         };
 
         State* g = nullptr;
@@ -74,7 +75,7 @@ namespace App
     {
         config.AppName = S("Controls");
         config.Automation = Host::AutomationMode::Attach;
-        config.Driven = [](bool driven) { g->Driven = driven; };
+        config.OnAutomationAction = [](const Host::AutomationAction& action) { g->Driver.OnAction(action); };
     }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
@@ -88,10 +89,13 @@ namespace App
 
     void Build()
     {
-        UI::AppBar::Begin(S("app_bar"));
+        const auto driver = Host::GetAutomationState();
+        UI::AppBar::Options bar;
+        bar.Content.Gap(UI::Sp(UI::Theme::Spacing::M));
+        UI::AppBar::Begin(S("app_bar"), bar);
         {
             UI::Text(S("title"), Label(S("Controls")));
-            if (g->Driven) UI::Text(S("driven"), Label(S("Driven by an agent")));
+            Controls::BuildSharingStatus(driver, g->Driver);
             UI::AppBar::PlatformControls();
         }
         UI::AppBar::End();
@@ -112,6 +116,7 @@ namespace App
         UI::EndContainer();
 
         for (u32 i = 0; i < c_pageCount; i++) c_pages[i]->BuildLayers();
+        Controls::BuildDriverPointer(driver, g->Driver);
     }
 
     void End() {}

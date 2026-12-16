@@ -608,16 +608,16 @@ namespace Automation
                                  "optional modifiers such as Primary+Shift+p."));
             }
 
-            bool ParseGesturePhase()
+            bool ParseGesturePhase(Input::GesturePhase* result)
             {
                 if (!Has(OPhase)) return true;
                 const SChar* phase = Value(OPhase);
-                if (Is(phase, S("none"))) Out->GesturePhase = Input::GesturePhase::None;
-                else if (Is(phase, S("began"))) Out->GesturePhase = Input::GesturePhase::Began;
-                else if (Is(phase, S("changed"))) Out->GesturePhase = Input::GesturePhase::Changed;
-                else if (Is(phase, S("momentum"))) Out->GesturePhase = Input::GesturePhase::Momentum;
-                else if (Is(phase, S("ended"))) Out->GesturePhase = Input::GesturePhase::Ended;
-                else if (Is(phase, S("cancelled"))) Out->GesturePhase = Input::GesturePhase::Cancelled;
+                if (Is(phase, S("none"))) *result = Input::GesturePhase::None;
+                else if (Is(phase, S("began"))) *result = Input::GesturePhase::Began;
+                else if (Is(phase, S("changed"))) *result = Input::GesturePhase::Changed;
+                else if (Is(phase, S("momentum"))) *result = Input::GesturePhase::Momentum;
+                else if (Is(phase, S("ended"))) *result = Input::GesturePhase::Ended;
+                else if (Is(phase, S("cancelled"))) *result = Input::GesturePhase::Cancelled;
                 else return Invalid(S("--phase takes none, began, changed, momentum, ended or cancelled."));
                 return true;
             }
@@ -655,11 +655,9 @@ namespace Automation
                 return true;
             }
 
-            bool ZeroDeltaPhase() const
+            static bool ZeroDeltaPhase(Input::GesturePhase phase)
             {
-                return Out->GesturePhase == Input::GesturePhase::Began
-                    || Out->GesturePhase == Input::GesturePhase::Ended
-                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
+                return phase == Input::GesturePhase::Began || phase == Input::GesturePhase::Ended || phase == Input::GesturePhase::Cancelled;
             }
 
             bool Scroll()
@@ -673,16 +671,17 @@ namespace Automation
                 {
                     if (extra || HasAny(Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers)))
                         return Invalid(S("scroll --into-view takes only a target and optional --wait."));
-                    Out->ScrollIntoView = true;
+                    Out->Kind = ActionKind::ScrollIntoView;
                     return true;
                 }
 
-                if (!PointerModifiers() || !ParseGesturePhase()) return false;
+                auto& scroll = Out->Scroll;
+                if (!PointerModifiers() || !ParseGesturePhase(&scroll.Phase)) return false;
                 if (Has(OUnit))
                 {
                     const SChar* unit = Value(OUnit);
-                    if (Is(unit, S("pixel"))) Out->ScrollUnit = Input::ScrollUnit::Pixel;
-                    else if (Is(unit, S("line"))) Out->ScrollUnit = Input::ScrollUnit::Line;
+                    if (Is(unit, S("pixel"))) scroll.Unit = Input::ScrollUnit::Pixel;
+                    else if (Is(unit, S("line"))) scroll.Unit = Input::ScrollUnit::Line;
                     else return Invalid(S("--unit takes pixel or line."));
                 }
 
@@ -690,7 +689,7 @@ namespace Automation
                 {
                     if (extra > 2) return Invalid(S("scroll takes an optional direction (up, down, left or right) and amount."));
                     if (Has(OBy)) return Invalid(S("Use either a direction (up, down, left, right) or --by, not both."));
-                    i64 amount = Out->ScrollUnit == Input::ScrollUnit::Line ? 3 : 300;
+                    i64 amount = scroll.Unit == Input::ScrollUnit::Line ? 3 : 300;
                     if (extra == 2 && !ParseInteger(Positionals[argIndex + 1], 1, 10000, &amount))
                         return Invalid(S("scroll distance takes a positive integer from 1 to 10000."));
                     struct Direction { const SChar* Name; i32 X, Y; };
@@ -698,8 +697,8 @@ namespace Automation
                     for (const Direction& d : c_dirs)
                     {
                         if (!Is(Positionals[argIndex], d.Name)) continue;
-                        Out->ScrollX = (f32)(d.X * amount);
-                        Out->ScrollY = (f32)(d.Y * amount);
+                        scroll.X = (f32)(d.X * amount);
+                        scroll.Y = (f32)(d.Y * amount);
                         return true;
                     }
                     return Invalid(S("scroll direction takes up, down, left or right."));
@@ -708,23 +707,20 @@ namespace Automation
                 Point32 delta = {};
                 if (Has(OBy) && !Pair(Value(OBy), -10000, 10000, &delta))
                     return Invalid(S("--by takes DX,DY scroll deltas from -10000 to 10000."));
-                if (!Has(OBy) && !ZeroDeltaPhase())
+                if (!Has(OBy) && !ZeroDeltaPhase(scroll.Phase))
                     return Invalid(S("scroll needs --by DX,DY, a direction (up/down/left/right), or --into-view."));
-                Out->ScrollX = (f32)delta.X;
-                Out->ScrollY = (f32)delta.Y;
+                scroll.X = (f32)delta.X;
+                scroll.Y = (f32)delta.Y;
                 return true;
             }
 
             bool Magnify()
             {
-                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()) return false;
+                auto& magnify = Out->Magnify;
+                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase(&magnify.Phase)) return false;
                 if (!Has(ODelta))
-                {
-                    if (!ZeroDeltaPhase()) return Invalid(S("magnify needs --delta, such as --delta 0.25."));
-                    Out->MagnifyDelta = 0.0f;
-                    return true;
-                }
-                if (!ParseSignedDecimal(Value(ODelta), -10.0f, 10.0f, &Out->MagnifyDelta))
+                    return ZeroDeltaPhase(magnify.Phase) || Invalid(S("magnify needs --delta, such as --delta 0.25."));
+                if (!ParseSignedDecimal(Value(ODelta), -10.0f, 10.0f, &magnify.Delta))
                     return Invalid(S("--delta takes a fractional scale change from -10 to 10, such as 0.25."));
                 return true;
             }
@@ -852,6 +848,7 @@ namespace Automation
             const SChar* Name;
             Handler* Run;
             WindowAccess Access;
+            ActionKind Kind;
             bool (Parser::*Parse)();
             u64 Options;
             u32 MinPositionals;
@@ -859,36 +856,41 @@ namespace Automation
             void (*Report)() = nullptr;
         };
         constexpr VerbInfo c_verbs[] = {
-            { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, &Parser::Resize, c_frame | Bit(OWait), 0, 2, Handlers::ReportSize },
-            { S("query"), Handlers::QueryCommand, WindowAccess::Snapshot, &Parser::Query,
+            { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Resize, c_frame | Bit(OWait), 0, 2, Handlers::ReportSize },
+            { S("query"), Handlers::QueryCommand, WindowAccess::Snapshot, ActionKind::Query, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
-            { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Snapshot, &Parser::Screenshot,
+            { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Snapshot, ActionKind::Screenshot, &Parser::Screenshot,
                 c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
-            { S("ink"), Handlers::InkCommand, WindowAccess::Observe, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
-            { S("click"), Handlers::ClickCommand, WindowAccess::Act, &Parser::Click,
+            { S("ink"), Handlers::InkCommand, WindowAccess::Observe, ActionKind::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
+            { S("click"), Handlers::ClickCommand, WindowAccess::Act, ActionKind::Click, &Parser::Click,
                 c_frame | c_target | Bit(OWait) | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("hover"), Handlers::HoverCommand, WindowAccess::Act, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
-            { S("drag"), Handlers::DragCommand, WindowAccess::Act, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("drop"), Handlers::DropCommand, WindowAccess::Unsupported, &Parser::Drop, c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
-            { S("type"), Handlers::TypeCommand, WindowAccess::Act, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
-            { S("key"), Handlers::KeyCommand, WindowAccess::Act, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
-            { S("scroll"), Handlers::ScrollCommand, WindowAccess::Act, &Parser::Scroll,
+            { S("hover"), Handlers::HoverCommand, WindowAccess::Act, ActionKind::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
+            { S("drag"), Handlers::DragCommand, WindowAccess::Act, ActionKind::Drag, &Parser::Drag,
+                c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("drop"), Handlers::DropCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Drop,
+                c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
+            { S("type"), Handlers::TypeCommand, WindowAccess::Act, ActionKind::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
+            { S("key"), Handlers::KeyCommand, WindowAccess::Act, ActionKind::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
+            { S("scroll"), Handlers::ScrollCommand, WindowAccess::Act, ActionKind::Scroll, &Parser::Scroll,
                 c_frame | c_target | Bit(OWait) | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
-            { S("magnify"), Handlers::MagnifyCommand, WindowAccess::Act, &Parser::Magnify,
+            { S("magnify"), Handlers::MagnifyCommand, WindowAccess::Act, ActionKind::Magnify, &Parser::Magnify,
                 c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
-            { S("pointer"), Handlers::PointerCommand, WindowAccess::Unsupported, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
-            { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
-            { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, &Parser::Wait,
+            { S("pointer"), Handlers::PointerCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Pointer,
+                c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
+            { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
+            { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, ActionKind::Wait, &Parser::Wait,
                 c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle), 0, 3 },
-            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, &Parser::Assert, c_frame | c_target, 0, 3 },
-            { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
-            { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, &Parser::Prefer, c_frame | Bit(OWait), 0, 2, Handlers::ReportPreferences },
-            { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, &Parser::DesktopResponse, c_frame, 1, 2 },
-            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, &Parser::Clock, c_frame | Bit(OWait), 0, 2, Handlers::ReportClock },
-            { S("http"), Handlers::HttpCommand, WindowAccess::Unsupported, &Parser::HttpCommand,
+            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
+            { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, ActionKind::Perf, &Parser::Perf,
+                c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
+            { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, ActionKind::Preferences, &Parser::Prefer,
+                c_frame | Bit(OWait), 0, 2, Handlers::ReportPreferences },
+            { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::DesktopResponse, c_frame, 1, 2 },
+            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, ActionKind::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2, Handlers::ReportClock },
+            { S("http"), Handlers::HttpCommand, WindowAccess::Unsupported, ActionKind::HttpRequests, &Parser::HttpCommand,
                 c_frame | Bit(OWait) | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
                     | Bit(OCount) | Bit(OReset), 1, 2 },
-            { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
+            { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, ActionKind::FileChanges, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -912,6 +914,7 @@ namespace Automation
         {
             command->Run = verb->Run;
             command->Access = verb->Access;
+            command->Kind = verb->Kind;
             command->Report = verb->Report;
             parsed = parser.Arguments(words, count, verb->Options, verb->MinPositionals, verb->MaxPositionals)
                 && (parser.*verb->Parse)() && parser.Frame();

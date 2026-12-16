@@ -210,24 +210,12 @@ namespace EventQueue
 
     void PostScroll(Queue* queue, const Input::ScrollDelta& delta, u16 modifiers)
     {
-        ProduceInput(queue, {
-            .Kind = Input::EventKind::Scroll,
-            .Modifiers = modifiers,
-            .ScrollDeltaX = delta.X,
-            .ScrollDeltaY = delta.Y,
-            .ScrollUnit = delta.Unit,
-            .GesturePhase = delta.Phase,
-        });
+        ProduceInput(queue, Input::Internal::ScrollEvent(delta, modifiers));
     }
 
     void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers)
     {
-        ProduceInput(queue, {
-            .Kind = Input::EventKind::Magnify,
-            .Modifiers = modifiers,
-            .GesturePhase = delta.Phase,
-            .MagnifyDelta = delta.Delta,
-        });
+        ProduceInput(queue, Input::Internal::MagnifyEvent(delta, modifiers));
     }
 
     void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers)

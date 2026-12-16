@@ -87,6 +87,24 @@ namespace UiTests
         }
     };
 
+    void Automation_LiveGestures_ReportDeltasAndSingleScrollIntoView()
+    {
+        using Kind = Host::AutomationActionKind;
+        using App = AutomationActionsApp<TouchpadGestureApp>;
+        App::Count = 0;
+        auto* app = OpenAttachedFor<App>();
+        const auto& last = App::Last;
+        DO(app->Engine, "scroll canvas --by 0,3 --unit line");
+        CHECK(last.Kind == Kind::Scroll && last.Scroll.Y == 3 && last.Scroll.Unit == Input::ScrollUnit::Line);
+        const auto canvas = last.Target;
+        DO(app->Engine, "magnify canvas --delta 0.25 --phase changed");
+        CHECK(last.Kind == Kind::Magnify && last.Target == canvas && last.Magnify.Delta == 0.25f && last.Magnify.Phase == Input::GesturePhase::Changed);
+        const auto* result = Automation::Result(DO(app->Engine, "scroll --into-view bot:15"));
+        CHECK(Json::AsBool(Json::Get(result, S("scrolled"))));
+        CHECK(last.Kind == Kind::ScrollIntoView && last.Target != canvas && App::Count == 3);
+        Close(app);
+    }
+
     void Touchpad_GesturePhases_LatchScrollAndDeliverMagnification()
     {
         Session* app = OpenFor<TouchpadGestureApp>({ 700, 320 });

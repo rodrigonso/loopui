@@ -28,6 +28,7 @@ namespace Host
         constexpr u64 c_maxFrameDeltaUs = 100000;
         constexpr u64 c_minHeadlessFrameIntervalUs = 4000;
         constexpr u64 c_wakeFrameDeltaUs = 16667;
+        constexpr u64 c_userQuietUs = 500000;
 
         struct ProcessState
         {
@@ -275,9 +276,11 @@ namespace Host
 
         u64 AutomationGeneration = 0;
         u64 InputRevision = 0;
-        u64 LastActivityUs = 0;
+        u64 UserQuietAtUs = 0;
         Input::Internal::Gestures NativeGestures = {};
         Input::Internal::Gestures SyntheticGestures = {};
+        Point32 DriverPosition = {};
+        bool HasDriverPosition = false;
         Point32 NativePosition = { -32768, -32768 };
         bool AutomatedPointer = false;
     };
@@ -310,13 +313,30 @@ namespace Host
 
         u64 NowUs() { return Time::GetTickCountUs(); }
 
-        void Deliver(Context* context, const EventQueue::Event& evt, u64 expectedInputRevision)
+        AutomationState ReadAutomation(const Context* context)
+        {
+            const auto* driver = context->Hooks.Driver;
+            if (!driver) return {};
+            const u64 now = EventQueue::Now(context->Events);
+            if (!driver->Active(context->AutomationGeneration, now)) return {};
+
+            AutomationActivity activity = AutomationActivity::Idle;
+            if (context->NativeGestures.Held() || now < context->UserQuietAtUs) activity = AutomationActivity::Yielding;
+            else if (driver->NeedsObservation(context->InputRevision)) activity = AutomationActivity::Observing;
+            else if (driver->Acting()) activity = AutomationActivity::Acting;
+            return { .Authorized = true, .Connected = driver->Connected, .Activity = activity,
+                .HasPointer = context->HasDriverPosition, .PointerPosition = context->DriverPosition,
+                .PointerButtons = context->SyntheticGestures.Buttons };
+        }
+
+        void Deliver(Context* context, const EventQueue::Event& evt)
         {
             using Input::EventKind;
             const auto& input = evt.Input;
             const auto kind = input.Kind;
-            const bool guarded = expectedInputRevision != AnyInputRevision;
-            if (context->Headless || (evt.Automated && guarded && context->InputRevision != expectedInputRevision))
+            const auto* driver = context->Hooks.Driver;
+            const bool acting = driver && driver->Acting();
+            if (context->Headless || (evt.Automated && acting && driver->NeedsObservation(context->InputRevision)))
             {
                 Input::Internal::Drop::Release(input.DropPayload);
                 return;
@@ -324,16 +344,22 @@ namespace Host
             if (kind == EventKind::Text && (input.CodePoint < 32 || input.CodePoint == 0x7F)) return;
             if (evt.Automated)
             {
-                if (guarded) context->SyntheticGestures.Track(input);
-                if (kind == EventKind::MouseMove) context->AutomatedPointer = guarded;
                 UI::Internal::PushEvent(input);
+                if (!acting) return;
+                context->SyntheticGestures.Track(input);
+                if (kind == EventKind::MouseMove)
+                {
+                    context->AutomatedPointer = true;
+                    context->DriverPosition = UI::GetMousePosition();
+                    context->HasDriverPosition = true;
+                }
                 return;
             }
 
             if (context->NativeGestures.Track(input))
             {
                 ++context->InputRevision;
-                context->LastActivityUs = EventQueue::Now(context->Events);
+                context->UserQuietAtUs = EventQueue::Now(context->Events) + c_userQuietUs;
                 if (context->SyntheticGestures.Held())
                 {
                     // Cancel before routing the user's event. A synthetic release could click or drop.
@@ -346,7 +372,7 @@ namespace Host
             {
                 context->NativePosition = input.Position;
                 // Passive motion must not redirect a synthetic press or drag.
-                if (context->AutomatedPointer && guarded && context->InputRevision == expectedInputRevision) return;
+                if (context->AutomatedPointer && acting && !driver->NeedsObservation(context->InputRevision)) return;
                 context->AutomatedPointer = false;
             }
             else if (context->AutomatedPointer &&
@@ -358,14 +384,14 @@ namespace Host
             UI::Internal::PushEvent(input);
         }
 
-        void Dispatch(Context* context, u64 expectedInputRevision)
+        void Dispatch(Context* context)
         {
             Desktop::Internal::Dispatch();
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
                 if (evt.IsCall) evt.Fn(evt.Data);
-                else Deliver(context, evt, expectedInputRevision);
+                else Deliver(context, evt);
             }
         }
 
@@ -376,8 +402,14 @@ namespace Host
             for (u32 i = 0; i < context->FrameRequesterCount; ++i) output.Requesters[i] = context->FrameRequesters[i];
             output.WakeAtUs = context->HasDeadline ? context->DeadlineUs : 0;
             output.InputRevision = context->InputRevision;
-            output.LastActivityUs = context->LastActivityUs;
-            output.InputHeld = context->NativeGestures.Held();
+            if (const auto* driver = context->Hooks.Driver)
+            {
+                // Refresh an otherwise idle window when a time-based driver state changes.
+                const u64 quiet = context->UserQuietAtUs;
+                u64 next = driver->ExpiresUs;
+                if (!context->NativeGestures.Held() && quiet > context->FrameTimeUs && quiet < next) next = quiet;
+                if (next > context->FrameTimeUs && (!output.WakeAtUs || next < output.WakeAtUs)) output.WakeAtUs = next;
+            }
             output.ShutdownRequested = context->ShutdownRequested;
             if (!context->DesktopState.Window.IsValid() && context->DesktopState.First) output.Reasons |= UI::FrameReason::Input;
             return output;
@@ -592,7 +624,7 @@ namespace Host
         {
             Crash::NoteFrame(SCurrentThreadId(), ++context->HeadlessFrame);
             Crash::NotePhase(Crash::Phase::Dispatch);
-            Dispatch(context, input.ExpectedInputRevision);
+            Dispatch(context);
             Crash::NotePhase(Crash::Phase::Begin);
             if (!context->ShutdownRequested && context->App.Begin) context->App.Begin();
             Crash::NotePhase(Crash::Phase::None);
@@ -607,7 +639,7 @@ namespace Host
 
         Crash::NoteFrame(SCurrentThreadId(), UI::GetCurrentFrame());
         Crash::NotePhase(Crash::Phase::Dispatch);
-        Dispatch(context, input.ExpectedInputRevision);
+        Dispatch(context);
         if (context->ShutdownRequested)
         {
             Crash::NotePhase(Crash::Phase::None);
@@ -877,15 +909,23 @@ namespace Host
 
     void SetAppServices(Instance* instance, const AppServices& hooks)
     {
-        instance->Context->Hooks = hooks;
-        if (g_current == instance->Context) FileSystem::Internal::Bind(hooks.Files);
+        auto* context = instance->Context;
+        if (context->Hooks.Driver != hooks.Driver)
+        {
+            context->HasDriverPosition = false;
+            context->DriverPosition = {};
+            context->SyntheticGestures = {};
+        }
+        context->Hooks = hooks;
+        if (g_current == context) FileSystem::Internal::Bind(hooks.Files);
+        EventQueue::Wake(context->Events);
     }
 
     EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }
 
     Host::Context* GetContext(Instance* instance) { return instance->Context; }
 
-    const FrameOutput& Step(Instance* instance, u64 deltaUs, u64 expectedInputRevision)
+    const FrameOutput& Step(Instance* instance, u64 deltaUs)
     {
         if (instance->Last.ShutdownRequested) return instance->Last;
         FrameInput input = {};
@@ -906,7 +946,6 @@ namespace Host
             PublishClock(instance);
             input.DeltaUs = deltaUs;
         }
-        input.ExpectedInputRevision = expectedInputRevision;
         input.TimeUs = instance->TimeUs;
         input.Environment = instance->Environment;
         input.Target = instance->Target;
@@ -951,7 +990,24 @@ namespace Host
         return instance->Windowed ? Time::GetLocalDateTime() : Time::Internal::FromLocalMs(LocalMs(instance));
     }
 
-    void RevokeAutomation() { ++Current()->AutomationGeneration; }
+    AutomationState GetAutomationState() { return ReadAutomation(Current()); }
+    AutomationState GetAutomationState(Instance* instance) { return ReadAutomation(instance->Context); }
+
+    void NotifyAutomationAction(Instance* instance, const AutomationAction& action)
+    {
+        auto* context = instance->Context;
+        if (!context->App.OnAutomationAction || !ReadAutomation(context).Authorized) return;
+        if (g_current != context) BindContext(context);
+        context->App.OnAutomationAction(action);
+        if (!context->Hooks.Driver->Acting()) EventQueue::Wake(context->Events);
+    }
+
+    void RevokeAutomation()
+    {
+        auto* context = Current();
+        ++context->AutomationGeneration;
+        EventQueue::Wake(context->Events);
+    }
 
     u64 AutomationGeneration(Instance* instance) { return instance->Context->AutomationGeneration; }
 

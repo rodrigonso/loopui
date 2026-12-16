@@ -104,9 +104,7 @@ namespace Automation
         u32 RequestCount = 0;
         u32 RequestsDropped = 0;
 
-        bool Attached = false;
-        u64 ObservedRevision = 0;
-        bool Acting = false;
+        Host::AutomationDriver* Driver = nullptr;
 
         SChar DataDirectory[c_maxPath] = {};
         SChar Folders[c_maxPath] = {};
@@ -188,20 +186,14 @@ namespace Automation
 
         bool Closed() { return Host::GetLastOutput(g->Host).ShutdownRequested; }
 
-        bool UserActive()
-        {
-            constexpr u64 quietUs = 500000;
-            const auto& frame = Host::GetLastOutput(g->Host);
-            return frame.InputHeld || (frame.InputRevision && EventQueue::Now(Host::GetEvents(g->Host)) < frame.LastActivityUs + quietUs);
-        }
-
-        bool NeedsObservation() { return g->ObservedRevision != Host::GetLastOutput(g->Host).InputRevision; }
-        bool Interrupted() { return g->Acting && NeedsObservation(); }
+        bool UserActive() { return Host::GetAutomationState(g->Host).Activity == Host::AutomationActivity::Yielding; }
+        bool NeedsObservation() { return g->Driver->NeedsObservation(Host::GetLastOutput(g->Host).InputRevision); }
+        bool Interrupted() { return g->Driver && g->Driver->Acting() && NeedsObservation(); }
 
         bool Step(u64 deltaUs = DefaultFrameDeltaUs)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            const Host::FrameOutput& output = Host::Step(g->Host, deltaUs, g->Acting ? g->ObservedRevision : Host::AnyInputRevision);
+            const Host::FrameOutput& output = Host::Step(g->Host, deltaUs);
             g->HasRoot = false;
             if (output.ShutdownRequested) return FailFatal(S("app_closed"));
             g->Frame = output.Frame;
@@ -245,6 +237,30 @@ namespace Automation
             return elements && Json::IsArray(elements) ? elements : &s_none;
         }
         const Json::Value* Pointer() { return Field(Root(), S("pointer")); }
+
+        u64 IdentityValue(const Json::Value* identity)
+        {
+            if (!String(identity)) return 0;
+            const SChar* text = Json::AsString(identity);
+            if (text[0] != u'0' || text[1] != u'x') return 0;
+            u64 value = 0;
+            for (const SChar* c = text + 2; *c; ++c)
+            {
+                const u32 digit = *c >= u'0' && *c <= u'9' ? (u32)(*c - u'0') : *c >= u'a' && *c <= u'f' ? (u32)(*c - u'a' + 10) : 16;
+                if (digit == 16) return 0;
+                value = value << 4 | digit;
+            }
+            return value;
+        }
+
+        void NotifyInput(Host::AutomationAction action, const Json::Value* identity = nullptr)
+        {
+            // Suppress helper gestures such as the focus click inside a type command.
+            if (!g->Driver || g->Driver->InputAction != action.Kind) return;
+            if (identity) action.Target = UI::ElementID(IdentityValue(identity));
+            Host::NotifyAutomationAction(g->Host, action);
+        }
+
         // Snapshot values die with the next frame's snapshot; identities that must outlive one are copied.
         Json::Value Keep(const Json::Value* identity) { return String(identity) ? Text(Json::AsString(identity)) : Json::MakeNull(); }
         const Json::Value* ByIdentity(const Json::Value* identity)
@@ -657,6 +673,14 @@ namespace Automation
             if (Flag(buttons, S("left")) || Flag(buttons, S("middle")) || Flag(buttons, S("right"))) return Fail(S("pointer_busy"));
             return true;
         }
+        bool ResolvePointerTarget(const Json::Value* selector, Json::Value* identity)
+        {
+            if (!PointerReleased()) return false;
+            const auto* target = Resolve(selector);
+            if (!target) return false;
+            *identity = Keep(Field(target, S("elementId")));
+            return true;
+        }
         bool Move(Point32 logical)
         {
             const f64 scale = Number(Root(), S("scale"));
@@ -864,6 +888,7 @@ namespace Automation
         {
             Point32 at = {};
             if (!Aim(identity, S("press"), &at, offset)) return false;
+            NotifyInput({ .Kind = ActionKind::Click, .Modifiers = modifiers, .Click = { at, button, count } }, &identity);
             const Json::Value from = Copy(HitBox(ByIdentity(&identity)));
             for (u32 i = 0; i < count; ++i)
             {
@@ -883,27 +908,21 @@ namespace Automation
             }
             return Step() && Follow();
         }
-        bool Click(const Json::Value* selector, Input::PointerButton button, u32 count, u16 modifiers, const Point32* offset)
-        {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            return target && Press(Keep(Field(target, S("elementId"))), button, count, modifiers, offset);
-        }
         bool Hover(const Json::Value* selector, const Point32* offset)
         {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            return target && Aim(Keep(Field(target, S("elementId"))), S("hover"), nullptr, offset) && Follow();
+            Json::Value identity;
+            Point32 at;
+            if (!ResolvePointerTarget(selector, &identity) || !Aim(identity, S("hover"), &at, offset)) return false;
+            NotifyInput({ .Kind = ActionKind::Hover, .Hover = { at } }, &identity);
+            return Follow();
         }
 
         constexpr i32 c_dragSteps = 8;
 
         bool Drag(const Json::Value* selector, const Json::Value* destination, Point32 offset, u16 modifiers, const Point32* grip)
         {
-            if (!PointerReleased()) return false;
-            const auto* source = Resolve(selector);
-            if (!source) return false;
-            const Json::Value sourceIdentity = Keep(Field(source, S("elementId")));
+            Json::Value sourceIdentity;
+            if (!ResolvePointerTarget(selector, &sourceIdentity)) return false;
             Point32 to = {};
             if (destination)
             {
@@ -919,6 +938,7 @@ namespace Automation
                 Detail(S("to"), Point(to));
                 return Fail(S("outside_frame"));
             }
+            NotifyInput({ .Kind = ActionKind::Drag, .Modifiers = modifiers, .Drag = { from, to } }, &sourceIdentity);
             if (!Button(Input::PointerButton::Left, true, modifiers) || !Step()) return false;
             for (i32 i = 1; i <= c_dragSteps; ++i)
                 if (!Move({ from.X + (to.X - from.X) * i / c_dragSteps, from.Y + (to.Y - from.Y) * i / c_dragSteps }) || !Step()) return false;
@@ -1097,6 +1117,7 @@ namespace Automation
         bool Key(Input::Key key, u16 modifiers)
         {
             const u32 text = Translate(key, modifiers);
+            NotifyInput({ .Kind = ActionKind::Key, .Modifiers = modifiers, .Key = key });
             const Event press = Input::Internal::KeyEvent(key, Input::KeyPhase::Press, modifiers);
             const Event release = Input::Internal::KeyEvent(key, Input::KeyPhase::Release, modifiers);
             return Push(press) && (!text || !press.IsTextKey() || Push(Input::Internal::TextEvent(text)))
@@ -1106,8 +1127,10 @@ namespace Automation
         {
             const u32 length = SStr_Length(text);
             if (!length || length > 8192) return Fail(S("invalid_text"));
+            u32 characters = 0;
             for (u32 i = 0; i < length; ++i)
             {
+                ++characters;
                 const SChar c = text[i];
                 if (SChar_IsHighSurrogate(c))
                 {
@@ -1150,6 +1173,7 @@ namespace Automation
             while (editor && !IsTextEditor(editor)) editor = ByIdentity(Field(editor, S("parent")));
             if (!editor) return Fail(S("not_text_target"));
             if (Flag(Field(editor, S("data")), S("readOnly"))) return Fail(S("read_only_target"));
+            NotifyInput({ .Kind = ActionKind::Type, .Type = { characters } }, Field(editor, S("elementId")));
             auto stillFocused = [&]()
             {
                 return (Equal(Field(Root(), S("focus")), &focus) && Named(Field(Root(), S("focusState")), S("active")))
@@ -1213,30 +1237,17 @@ namespace Automation
             }
             return Aim(identity, S("scroll"));
         }
-        bool ScrollIdentity(const Json::Value& identity, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        bool Scroll(const Json::Value& identity, Input::ScrollDelta delta, u16 modifiers)
         {
             if (!AimScroll(identity)) return false;
-            Event event = {};
-            event.Kind = EventKind::Scroll;
-            event.ScrollUnit = unit;
-            event.GesturePhase = phase;
-            event.ScrollDeltaX = x;
-            event.ScrollDeltaY = y;
-            event.Modifiers = modifiers;
-            return Push(event) && Step() && Follow();
+            NotifyInput({ .Kind = ActionKind::Scroll, .Modifiers = modifiers, .Scroll = delta }, &identity);
+            return Push(Input::Internal::ScrollEvent(delta, modifiers)) && Step() && Follow();
         }
-        bool Scroll(const Json::Value* selector, f32 x, f32 y, Input::ScrollUnit unit, Input::GesturePhase phase, u16 modifiers)
+        bool ScrollIntoView(const Json::Value& identity)
         {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            return target && ScrollIdentity(Keep(Field(target, S("elementId"))), x, y, unit, phase, modifiers);
-        }
-        bool ScrollIntoView(const Json::Value* selector)
-        {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            if (!target) return false;
-            const Json::Value identity = Keep(Field(target, S("elementId")));
+            Host::AutomationAction action = {};
+            action.Kind = ActionKind::ScrollIntoView;
+            NotifyInput(action, &identity);
             bool scrolled = false;
             i32 totalX = 0, totalY = 0;
             for (u32 pass = 0; pass < 16; ++pass)
@@ -1259,7 +1270,7 @@ namespace Automation
                 const auto* beforeScroll = Field(adj.Ancestor, S("scroll"));
                 const f64 beforeX = Number(beforeScroll, S("x"));
                 const f64 beforeY = Number(beforeScroll, S("y"));
-                if (!ScrollIdentity(ancestorId, (f32)adj.DeltaX, (f32)adj.DeltaY, Input::ScrollUnit::Pixel, Input::GesturePhase::None, 0))
+                if (!Scroll(ancestorId, { (f32)adj.DeltaX, (f32)adj.DeltaY, Input::ScrollUnit::Pixel }, 0))
                     return false;
                 const Json::Value* afterScroll = nullptr;
                 for (u32 settle = 0; settle <= 60; ++settle)
@@ -1290,17 +1301,12 @@ namespace Automation
             Set(&g->Result, S("delta"), Point({ totalX, totalY }));
             return true;
         }
-        bool Magnify(const Json::Value* selector, f32 delta, Input::GesturePhase phase, u16 modifiers)
+        bool Magnify(const Json::Value* selector, Input::MagnifyDelta delta, u16 modifiers)
         {
-            if (!PointerReleased()) return false;
-            const auto* target = Resolve(selector);
-            if (!target || !Aim(Keep(Field(target, S("elementId"))), S("hover"))) return false;
-            Event event = {};
-            event.Kind = EventKind::Magnify;
-            event.MagnifyDelta = delta;
-            event.GesturePhase = phase;
-            event.Modifiers = modifiers;
-            return Push(event) && Step() && Follow();
+            Json::Value identity;
+            if (!ResolvePointerTarget(selector, &identity) || !Aim(identity, S("hover"))) return false;
+            NotifyInput({ .Kind = ActionKind::Magnify, .Modifiers = modifiers, .Magnify = delta }, &identity);
+            return Push(Input::Internal::MagnifyEvent(delta, modifiers)) && Step() && Follow();
         }
         bool PointerAt(i32 x, i32 y, const Input::PointerButton* button, bool down, u16 modifiers)
         {
@@ -1943,21 +1949,6 @@ namespace Automation
             u32 Mask = 0;
         };
 
-        u64 IdentityValue(const Json::Value* identity)
-        {
-            if (!String(identity)) return 0;
-            const SChar* text = Json::AsString(identity);
-            if (text[0] != u'0' || text[1] != u'x') return 0;
-            u64 value = 0;
-            for (const SChar* c = text + 2; *c; ++c)
-            {
-                const u32 digit = *c >= u'0' && *c <= u'9' ? (u32)(*c - u'0') : *c >= u'a' && *c <= u'f' ? (u32)(*c - u'a' + 10) : 16;
-                if (digit == 16) return 0;
-                value = value << 4 | digit;
-            }
-            return value;
-        }
-
         u32 Slot(u64 key, u32 mask) { return (u32)((key * 0x9E3779B97F4A7C15ULL) >> 40) & mask; }
 
         u32 IndexOf(const IndexedElements& elements, u64 key)
@@ -2400,7 +2391,7 @@ namespace Automation
             HttpRequest& entry = engine->Requests[engine->RequestCount++];
             entry = request;
             u32 length = 0;
-            while (request.Url[length] && (!engine->Attached || (length < 2048 && request.Url[length] != u'?' && request.Url[length] != u'#'))) ++length;
+            while (request.Url[length] && (!engine->Driver || (length < 2048 && request.Url[length] != u'?' && request.Url[length] != u'#'))) ++length;
             auto* copy = SArena_PushArrayRaw<SChar>(engine->RequestArena, (size_t)length + 1);
             SStr_CopyCounted(copy, length + 1, request.Url, length);
             entry.Url = copy;
@@ -2655,26 +2646,37 @@ namespace Automation
         void RunCommand(const Command& c)
         {
             if (Closed()) return (void)FailFatal(S("app_closed"));
-            if (g->Attached && c.Access == WindowAccess::Unsupported)
+            auto* driver = g->Driver;
+            if (driver && c.Access == WindowAccess::Unsupported)
             {
                 Detail(S("message"), Text(S("This command requires an offscreen session.")));
                 return (void)Fail(S("attach_unsupported"));
             }
-            if (c.UserIdle && !g->Attached) return (void)Invalid(S("wait --user-idle requires an attached window."));
-            const bool action = g->Attached && c.Access == WindowAccess::Act;
-            const bool snapshot = g->Attached && c.Access == WindowAccess::Snapshot;
+            if (c.UserIdle && !driver) return (void)Invalid(S("wait --user-idle requires an attached window."));
+            const bool action = driver && c.Access == WindowAccess::Act;
+            const bool snapshot = driver && c.Access == WindowAccess::Snapshot;
             if ((action || snapshot || c.UserIdle) && !EventQueue::IsEmpty(Host::GetEvents(g->Host)) && !Step()) return;
             if (action && UserActive()) return (void)Fail(S("user_active"));
             if (action && NeedsObservation()) return (void)Fail(S("observation_required"));
             if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
 
-            const bool fresh = snapshot && !UserActive();
-            g->Acting = action;
+            const bool observing = snapshot && NeedsObservation() && !UserActive();
+            if (action) driver->InputAction = c.Kind;
+            else if (driver)
+            {
+                Host::AutomationAction observation = {};
+                observation.Kind = c.Kind;
+                Host::NotifyAutomationAction(g->Host, observation);
+            }
             c.Run(c);
-            g->Acting = false;
+            if (action || (observing && !g->Error))
+            {
+                if (action) driver->InputAction = ActionKind::None;
+                else driver->ObservedRevision = Host::GetLastOutput(g->Host).InputRevision;
+                EventQueue::Wake(Host::GetEvents(g->Host));
+            }
             if (g->Error || (c.Wait && !Settle())) return;
             if (c.Report) c.Report();
-            if (fresh) g->ObservedRevision = Host::GetLastOutput(g->Host).InputRevision;
         }
 
         Json::Value MakeReply()
@@ -2682,7 +2684,7 @@ namespace Automation
             auto reply = Object();
             Set(&reply, S("ok"), Json::MakeBool(!g->Error));
             if (g->Fatal) Set(&reply, S("fatal"), Json::MakeBool(true));
-            if (g->Attached && !g->Fatal)
+            if (g->Driver && !g->Fatal)
             {
                 auto& info = g->Error ? g->Details : g->Hint;
                 if (Json::IsNull(&info)) info = Object();
@@ -2821,7 +2823,9 @@ namespace Automation
 
         void ClickCommand(const Command& c)
         {
-            Click(&c.Target, c.Button, c.Count, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr);
+            Json::Value identity;
+            if (ResolvePointerTarget(&c.Target, &identity))
+                Press(identity, c.Button, c.Count, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr);
         }
 
         void HoverCommand(const Command& c)
@@ -2884,13 +2888,15 @@ namespace Automation
 
         void ScrollCommand(const Command& c)
         {
-            if (c.ScrollIntoView) ScrollIntoView(&c.Target);
-            else Scroll(&c.Target, c.ScrollX, c.ScrollY, c.ScrollUnit, c.GesturePhase, c.Modifiers);
+            Json::Value identity;
+            if (!ResolvePointerTarget(&c.Target, &identity)) return;
+            if (c.Kind == ActionKind::ScrollIntoView) ScrollIntoView(identity);
+            else Scroll(identity, c.Scroll, c.Modifiers);
         }
 
         void MagnifyCommand(const Command& c)
         {
-            Magnify(&c.Target, c.MagnifyDelta, c.GesturePhase, c.Modifiers);
+            Magnify(&c.Target, c.Magnify, c.Modifiers);
         }
 
         void PointerCommand(const Command& c)
@@ -3086,12 +3092,12 @@ namespace Automation
 
     static Host::AppServices Services(Engine* engine, bool enabled)
     {
-        return { { engine, enabled ? InterceptHttp : nullptr, CompletedHttp },
-            { engine->Folders[0] ? engine->Folders : nullptr, enabled ? ObserveFile : nullptr, engine },
-            engine->Attached ? nullptr : AnswerDesktop, engine };
+        return { .Http = { engine, enabled ? InterceptHttp : nullptr, CompletedHttp },
+            .Files = { engine->Folders[0] ? engine->Folders : nullptr, enabled ? ObserveFile : nullptr, engine },
+            .Desktop = engine->Driver ? nullptr : AnswerDesktop, .DesktopUser = engine, .Driver = engine->Driver };
     }
 
-    void Observe(Engine* engine, bool enabled)
+    void SetObservationEnabled(Engine* engine, bool enabled)
     {
         Host::SetAppServices(engine->Host, Services(engine, enabled));
         Perf::Enable(enabled);
@@ -3099,7 +3105,8 @@ namespace Automation
 
     Engine* Create(const EngineDesc& desc)
     {
-        S_FAIL_IF(!desc.Host || (Host::GetContext(desc.Host) != nullptr) == (desc.App != nullptr), S("Expected a running window or a new offscreen app"));
+        S_FAIL_IF(!desc.Host || (desc.App != nullptr) == (desc.Driver != nullptr), S("Expected either a new app or a live driver"));
+        S_FAIL_IF((Host::GetContext(desc.Host) != nullptr) != (desc.Driver != nullptr), S("Only a live driver needs a running host"));
         SArena* permanent = SArena_Create();
         Engine* engine = SArena_Push<Engine>(permanent);
         engine->Permanent = permanent;
@@ -3121,7 +3128,7 @@ namespace Automation
         engine->RequestArena = SArena_Create({ .Name = "http requests" });
         engine->FilesArena = SArena_Create({ .Name = "file changes" });
         engine->Offline = desc.Offline;
-        engine->Attached = !desc.App;
+        engine->Driver = desc.Driver;
         if (desc.DataDirectory)
         {
             SStr_Copy(engine->DataDirectory, c_maxPath, desc.DataDirectory);
@@ -3138,7 +3145,7 @@ namespace Automation
         Perf::Reset();
         const Host::FrameOutput& output = Host::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;
-        if (engine->Attached && !UserActive()) engine->ObservedRevision = output.InputRevision;
+        if (engine->Driver && !UserActive()) engine->Driver->ObservedRevision = output.InputRevision;
         if (!output.Frame && !output.ShutdownRequested && Step()) SettleWindow();
         g = nullptr;
         return engine;
@@ -3146,7 +3153,7 @@ namespace Automation
 
     void Destroy(Engine* engine, const void* moduleBase, u64 moduleSize)
     {
-        if (engine->Attached) Host::SetAppServices(engine->Host, {});
+        if (engine->Driver) Host::SetAppServices(engine->Host, {});
         else Host::DestroyApp(engine->Host, moduleBase, moduleSize);
         Input::Internal::Drop::Release(engine->HeldDrop);
         ExcludeArenas(engine, false);

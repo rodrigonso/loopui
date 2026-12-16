@@ -13,6 +13,7 @@ namespace UiTests
         Host::Config App = {};
         Host::Instance* Host = nullptr;
         Automation::Engine* Engine = nullptr;
+        Host::AutomationDriver Driver = {};
     };
 
     extern u64 g_seed;
@@ -35,6 +36,19 @@ namespace UiTests
     bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId);
     void DragBurst(Session* app, const SChar* id, i32 dx, i32 dy, bool returnToOrigin = false);
 
+    template <typename Base>
+    struct AutomationActionsApp : Base
+    {
+        static inline Host::AutomationAction Last = {};
+        static inline u32 Count = 0;
+
+        static void OnAutomationAction(const Host::AutomationAction& action)
+        {
+            Last = action;
+            ++Count;
+        }
+    };
+
     template <typename App>
     Host::Config ConfigFor()
     {
@@ -44,6 +58,7 @@ namespace UiTests
         if constexpr (requires { App::Begin; }) config.Begin = App::Begin;
         config.Build = App::Build;
         if constexpr (requires { App::End; }) config.End = App::End;
+        if constexpr (requires { App::OnAutomationAction; }) config.OnAutomationAction = App::OnAutomationAction;
         if constexpr (requires { App::Shutdown; }) config.Shutdown = App::Shutdown;
         return config;
     }
@@ -67,7 +82,8 @@ namespace UiTests
         auto* session = new Session();
         session->App = ConfigFor<App>();
         session->Host = Host::CreateOffscreen({ .App = &session->App, .ReducedMotion = true });
-        session->Engine = Automation::Create({ .Host = session->Host, .OnFrame = onFrame, .OnFrameUser = user });
+        session->Driver = { .ExpiresUs = UINT64_MAX, .Connected = true };
+        session->Engine = Automation::Create({ .Host = session->Host, .OnFrame = onFrame, .OnFrameUser = user, .Driver = &session->Driver });
         return session;
     }
 }

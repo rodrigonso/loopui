@@ -193,9 +193,14 @@ framed. Other threads reach a context only through its event queue.
   move; a drop's data is read there while the OS lends it, and posted with the drop.
   For `Attach`, the transport wakes this same render thread. It handles requests between frames,
   never inside event dispatch. Native input advances an interaction revision independent of frame
-  numbers. Each `Host::Step` of an attached action guards its synthetic input against that revision.
-  Native intervention cancels a held synthetic gesture with `InputReset`, not a release, and the
-  host discards stale synthetic events. Automation, not the host, decides when to act again.
+  numbers. The live grant owns the driver state and lends it to the host through `AppServices`.
+  Dispatch checks synthetic events against the driver's observed revision. Native intervention
+  cancels a held synthetic gesture with `InputReset`, not a release, and discards stale events.
+  Automation decides when to act again. `Host::GetAutomationState()` combines that same driver
+  state with current-frame input, so apps can draw their own indicators without a second input
+  route or a dependency on the automation engine. The command table pairs live access rules
+  with action kinds. `config.OnAutomationAction` receives observations at dispatch and inputs
+  after resolution. Only the outer command's kind is reported, not its supporting gestures.
 - **Headless host** (`host/host.cpp`): the calling thread runs frames, at most one
   every 4 ms, so chained frame requests and chatty worker wakes cannot spin a core.
 - **Offscreen host** (`host/host.cpp`): the caller's thread runs one frame per `Host::Step`, the

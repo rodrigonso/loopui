@@ -1,4 +1,5 @@
 #include "tests/test_common.h"
+#include "tests/controls/src/automation.h"
 #include "loopui/entry_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
@@ -16,6 +17,8 @@ namespace
     const SChar* g_directory = nullptr;
     UI::TextInput::State* g_field = nullptr;
     bool g_driven = false;
+    bool g_sharedBetweenCommands = false;
+    Controls::DriverFeedback g_feedback;
     u32 g_authorizations = 0;
     u64 g_clickedAt = 0;
 
@@ -30,6 +33,7 @@ namespace
             return client.ProcessId && client.Executable && client.Executable[0] && ++g_authorizations > 1;
         };
         config.Driven = [](bool driven) { g_driven = driven; };
+        config.OnAutomationAction = [](const Host::AutomationAction& action) { g_feedback.OnAction(action); };
         config.Initialize = [](SArena*, SArena*, const SChar* directory)
         {
             if (!g_directory) g_directory = directory;
@@ -38,6 +42,12 @@ namespace
         config.Build = []
         {
             SArena* frame = UI::GetArena();
+            const auto driver = Host::GetAutomationState();
+            if (driver.Authorized && !driver.Connected) g_sharedBetweenCommands = true;
+            UI::AppBar::Begin(S("app_bar"));
+            Controls::BuildSharingStatus(driver, g_feedback);
+            UI::AppBar::PlatformControls();
+            UI::AppBar::End();
             UI::BeginContainer(S("panel"), UI::ElementOptions{}.Column().Gap(8).Padding(UI::Padding(UI::Sp(60))));
             UI::TextInput::Build(S("field"), g_field, UI::TextInput::Options{}.Width(UI::SizePixels(220)));
             if (UI::Button::Build(S("action"), SString_Literal(frame, S("Click"))).Activated())
@@ -48,10 +58,11 @@ namespace
             if (g_clickedAt && UI::GetFrameTimeUs() >= g_clickedAt + 100000) UI::Text(S("done"), SString_Literal(frame, S("Done")));
             if (UI::Button::Build(S("interrupt"), SString_Literal(frame, S("Interrupt"))).MousePressed(Input::PointerButton::Left))
                 EventQueue::PostScroll(EventQueue::Current(), { .Y = 1 }, 0);
-            if (UI::Button::Build(S("revoke"), SString_Literal(frame, S("Revoke"))).Activated()) Host::RevokeAutomation();
             if (g_authorizations == 2) UI::Text(S("approved_once"), SString_Literal(frame, S("Approved once")));
-            if (g_driven && !UI::IsAutomated()) UI::Text(S("driven"), SString_Literal(frame, S("Attached")));
+            if (g_driven && driver.Connected && !UI::IsAutomated()) UI::Text(S("driven"), SString_Literal(frame, S("Attached")));
+            if (g_sharedBetweenCommands) UI::Text(S("shared"), SString_Literal(frame, S("Sharing")));
             UI::EndContainer();
+            Controls::BuildDriverPointer(driver, g_feedback);
             if (FileSystem::Exists(FileSystem::JoinPath(frame, g_directory, S("finish")))) Host::RequestShutdown();
             UI::RequestFrameAfter(500000);
         };
@@ -159,10 +170,16 @@ namespace
             run(0, S("status"));
             run(0, S("wait"), S("--user-idle"));
             run(0, S("query"), S("field"));
+            run(0, S("assert"), S("shared"));
+            run(0, S("assert"), S("driver_status.label"), S("=="), S("Connected"));
+            run(0, S("assert"), S("driver_pointer"), S("missing"));
             run(0, S("type"), S("field"), S("live"));
             run(0, S("key"), S("!"));
+            run(0, S("assert"), S("driver_pointer"));
             run(1, S("click"), S("interrupt"));
             run(0, S("wait"), S("--user-idle"));
+            run(0, S("assert"), S("driver_status.label"), S("=="), S("Observing"));
+            run(0, S("assert"), S("driver_pointer"), S("missing"));
             run(1, S("click"), S("action"));
             run(0, S("assert"), S("done"), S("missing"));
             run(0, S("query"), S("action"));
@@ -184,10 +201,11 @@ namespace
             run(1, S("resize"), S("640x480"));
             run(1, S("reload"));
             run(0, S("assert"), S("approved_once"));
-            run(0, S("click"), S("revoke"));
+            run(0, S("click"), S("stop_sharing"));
             run(2, S("query"), S("field"));
             run(0, S("detach"));
             run(0, S("attach"), pid);
+            run(0, S("assert"), S("driver_pointer"), S("missing"));
             run(0, S("assert"), S("field.value"), S("=="), S("live!"));
             run(0, S("stop"));
         }

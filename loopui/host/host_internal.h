@@ -36,12 +36,27 @@ namespace Host
         Windowing::Handle Window = {};
     };
 
+    // Owned by the live grant and read by the host on the frame thread.
+    struct AutomationDriver
+    {
+        u64 Generation = 0;
+        u64 ExpiresUs = 0;
+        u64 ObservedRevision = 0;
+        bool Connected = false;
+        AutomationActionKind InputAction = AutomationActionKind::None;
+
+        bool Acting() const { return InputAction != AutomationActionKind::None; }
+        bool Active(u64 generation, u64 nowUs) const { return Generation == generation && nowUs < ExpiresUs; }
+        bool NeedsObservation(u64 revision) const { return ObservedRevision != revision; }
+    };
+
     struct AppServices
     {
         Http::Internal::Interceptor Http = {};
         FileSystem::Internal::Hooks Files = {};
         Desktop::Internal::Responder Desktop = nullptr;
         void* DesktopUser = nullptr;
+        const AutomationDriver* Driver = nullptr;
     };
 
     struct ContextDesc
@@ -59,16 +74,12 @@ namespace Host
     void DestroyContext(Context* context);
     void BindContext(Context* context);
 
-    // An attached gesture supplies its observed revision. Other frames don't gate input.
-    constexpr u64 AnyInputRevision = UINT64_MAX;
-
     struct FrameInput
     {
         u64 TimeUs = 0;
         u64 DeltaUs = 0;
         UI::Environment Environment = {};
         Renderer::Target* Target = nullptr;
-        u64 ExpectedInputRevision = AnyInputRevision;
     };
 
     struct FrameRequester
@@ -87,8 +98,6 @@ namespace Host
         u32 RequesterCount = 0;
         u64 WakeAtUs = 0;
         u64 InputRevision = 0;
-        u64 LastActivityUs = 0;
-        bool InputHeld = false;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
         bool Dark = true;
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
@@ -144,6 +153,8 @@ namespace Host
     void SetAppServices(Instance* instance, const AppServices& hooks);
 
     u64 AutomationGeneration(Instance* instance);
+    AutomationState GetAutomationState(Instance* instance);
+    void NotifyAutomationAction(Instance* instance, const AutomationAction& action);
 
     struct WindowHooks
     {
@@ -156,7 +167,7 @@ namespace Host
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 
-    const FrameOutput& Step(Instance* instance, u64 deltaUs, u64 expectedInputRevision = AnyInputRevision);
+    const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);

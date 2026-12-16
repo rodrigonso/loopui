@@ -1,10 +1,10 @@
 #pragma once
-#include "loopui/automation/command_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/schar.h"
 
 namespace Host
 {
+    struct AutomationDriver;
     struct Config;
     struct Instance;
 }
@@ -24,11 +24,12 @@ namespace Automation
         // Requests no `http route` answers fail instead of going to the network.
         bool Offline = false;
         const Host::Config* App = nullptr;
+        Host::AutomationDriver* Driver = nullptr;
     };
 
     Engine* Create(const EngineDesc& desc);
     void Destroy(Engine* engine, const void* moduleBase = nullptr, u64 moduleSize = 0);
-    void Observe(Engine* engine, bool enabled);
+    void SetObservationEnabled(Engine* engine, bool enabled);
 
     // Runs one command and returns its reply, valid until the engine's next command:
     //   { "ok": true, "frame": N, "result": ... }
