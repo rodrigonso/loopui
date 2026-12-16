@@ -3,6 +3,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
+#include "loopui/ui/effects.h"
 #include "loopui/ui/frame_internal.h"
 #include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings_internal.h"
@@ -290,12 +291,19 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
+    struct SurfacePresets
+    {
+        FrostStyle Frost;
+        LiquidGlassStyle LiquidGlass;
+    };
+
     struct Context
     {
         FrameState* Frame = nullptr;
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
         Input::Internal::State* Actions = nullptr;
+        SurfacePresets Surfaces = {};
 
         SArena* Arena = nullptr;
         FrameContext* FrameContext = nullptr;

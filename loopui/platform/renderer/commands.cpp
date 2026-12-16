@@ -532,30 +532,25 @@ namespace Renderer
         inst->BorderThickness = gradient.AngleDegrees * 3.14159265f / 180.0f;
     }
 
-    static Rect32f PhysicalClipRect(Rect32 clipRect)
+    void PushSurfaceClip(Rect32 clipRect, Corners radii, bool snap)
     {
         const f32 dpi = g_frameState->DpiScale;
         f32 txX, txY, txW, txH;
         TransformRect((f32)clipRect.Left, (f32)clipRect.Top, (f32)(clipRect.Right - clipRect.Left), (f32)(clipRect.Bottom - clipRect.Top),
             g_frameState->CurrentTransform, txX, txY, txW, txH);
-        return { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
-    }
-
-    void PushSurfaceClip(Rect32 rect, Corners radii)
-    {
-        DrawListPushClip(PhysicalClipRect(rect), radii);
-    }
-
-    void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
-    {
-        Rect32f physRect = PhysicalClipRect(clipRect);
-        if (ShouldSnapToPixelGrid())
+        Rect32f physRect = { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
+        if (snap && ShouldSnapToPixelGrid())
         {
             physRect = { SnapPhysical(physRect.Left), SnapPhysical(physRect.Top), SnapPhysical(physRect.Right),
                 SnapPhysical(physRect.Bottom) };
         }
 
-        DrawListPushClip(physRect, { crTL, crTR, crBR, crBL });
+        DrawListPushClip(physRect, radii);
+    }
+
+    void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
+    {
+        PushSurfaceClip(clipRect, { crTL, crTR, crBR, crBL }, true);
     }
 
     void PopClipRect() { DrawListPopClip(); }

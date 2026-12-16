@@ -20,10 +20,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   for textures. Use `Renderer::ShaderSource()` for the attached source.
 - Apply [Liquid Glass](docs/ui.md#app-shaders) with `.BackdropShader(UI::Effects::LiquidGlass())`.
   Customize refraction, blur, highlights and tint with `UI::LiquidGlassStyle`.
-  The built-in surface preset shows more of the backdrop with stronger refraction,
-  less blur and lighter tint. Tint now applies before edge lighting.
+  Refraction fades toward the center. Highlights follow the rim and draw over the tint.
 - Explore Photo Studio, Liquid Glass, Aurora, Holographic Card and Retro CRT with
   live controls on the Gallery's **Custom shaders** page.
+- Customize [surface presets](docs/styling.md#custom-surface-presets) for floating surfaces and
+  `.SurfaceBackground()` with `UI::Effects::SetFrostPreset` and `SetLiquidGlassPreset`.
+  Tune and compare them live in the Gallery's **Theme Studio → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math
   and geometry functions, fragment derivatives, `for` loops, `break`, `continue`,
   `switch`, `discard`, component writes, generic vectors, float matrices and
@@ -37,6 +39,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** Standalone effects and surface presets now share `UI::FrostStyle` and
+  `UI::LiquidGlassStyle` and the same theme-aware defaults. Replace Liquid Glass `Tint`
+  with `TintColor` and `TintOpacity`. Both effects ignore the tint color's alpha.
+  For the previous standalone glass look, set `TintOpacity = 0`, `Refraction = 26`,
+  `BlurRadius = 4` and `Highlight = 1`.
 - App shaders now interpolate `ctx.uv` across the quad instead of dividing by its size per pixel.
 - Default Frost at 1x scale uses seven blur passes instead of eight, keeping the same blur radius.
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
@@ -78,6 +85,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Frost and Liquid Glass now cover the entire surface up to its border at fractional
+  display scales, without a one-pixel strip of unfiltered background.
 - High-radius Liquid Glass and Frost blurs no longer repeat high-contrast
   details as visible bands.
 - Backdrop shaders no longer pick up dark edges after resizing or shift content

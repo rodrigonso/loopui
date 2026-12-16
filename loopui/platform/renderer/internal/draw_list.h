@@ -338,10 +338,10 @@ namespace Renderer
         return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
     }
 
-    inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint)
+    inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint, bool snap = false)
     {
         PreparedPhysicalRect bounds;
-        if (!PreparePhysicalRectForDraw(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, &bounds, false))
+        if (!PreparePhysicalRectForDraw(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, &bounds, snap))
             return false;
         quad.PosX = bounds.X;
         quad.PosY = bounds.Y;

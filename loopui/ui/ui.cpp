@@ -1013,7 +1013,7 @@ namespace UI
     {
         const auto rect = backdrop ? element->Geometry.BorderRect : element->Geometry.ContentRect;
         const auto context = ShaderInputs(shader, element);
-        Renderer::PushSurfaceClip(rect, context.CornerRadii);
+        Renderer::PushSurfaceClip(rect, context.CornerRadii, backdrop);
         if (backdrop) Renderer::DrawBackdropShader(shader, rect, context);
         else Renderer::DrawShader(shader, rect, context);
         Renderer::PopClipRect();

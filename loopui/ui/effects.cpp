@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/effects.h"
-#include "loopui/ui/settings.h"
-#include "loopui/ui/ui.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui_shaders/LoopUIBlur.h"
 #include "loopui_shaders/LoopUIFrost.h"
@@ -14,6 +13,20 @@ namespace UI::Effects
 {
     namespace
     {
+        Internal::SurfacePresets& Presets()
+        {
+            S_FAIL_IF(!Internal::g_Context, S("Surface presets require a UI context"));
+            return Internal::g_Context->Surfaces;
+        }
+
+        bool ValidAmount(f32 value, f32 limit = FLT_MAX) { return value >= 0 && value <= limit; }
+        bool ValidOpacity(Opt<f32> value) { return !value || ValidAmount(*value, 1); }
+
+        Color SurfaceTint(Opt<Color> color)
+        {
+            return color ? *color : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+        }
+
         Renderer::Shader SolidTint(Color tint)
         {
             return Shaders::LoopUISolid({ .color = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f } });
@@ -53,28 +66,50 @@ namespace UI::Effects
         }
     }
 
-    Renderer::Shader Frost()
+    FrostStyle GetFrostPreset() { return Presets().Frost; }
+    LiquidGlassStyle GetLiquidGlassPreset() { return Presets().LiquidGlass; }
+
+    bool SetFrostPreset(const FrostStyle& style)
     {
-        const bool dark = Settings::IsEffectiveThemeDark();
-        return Frost({
-            .TintColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised),
-            .TintOpacity = dark ? 0.28f : 0.06f,
-            .LuminosityOpacity = dark ? 0.80f : 0.85f,
-        });
+        if (!ValidOpacity(style.TintOpacity) || !ValidOpacity(style.LuminosityOpacity)
+            || !ValidAmount(style.NoiseStrength, 1) || !ValidAmount(style.BlurSigma) || !ValidAmount(style.SaturationBoost))
+        {
+            Log::Error(S("Frost: expected nonnegative blur and saturation, and opacities and noise in [0, 1]"));
+            return false;
+        }
+        auto& current = Presets().Frost;
+        if (current == style) return true;
+        current = style;
+        RequestNextFrame(FrameReason::Window);
+        return true;
+    }
+
+    bool SetLiquidGlassPreset(const LiquidGlassStyle& style)
+    {
+        if (!ValidOpacity(style.TintOpacity) || !ValidAmount(style.Refraction)
+            || !ValidAmount(style.BlurRadius) || !ValidAmount(style.Highlight))
+        {
+            Log::Error(S("Liquid Glass: expected nonnegative refraction, blur and highlight, and tint opacity in [0, 1]"));
+            return false;
+        }
+        auto& current = Presets().LiquidGlass;
+        if (current == style) return true;
+        current = style;
+        RequestNextFrame(FrameReason::Window);
+        return true;
     }
 
     Renderer::Shader Frost(const FrostStyle& style)
     {
-        const Color tint = style.TintColor;
-        if (style.TintOpacity >= 1) return SolidTint(tint);
+        const Color tint = SurfaceTint(style.TintColor);
+        const f32 alpha = style.ResolvedTintOpacity();
+        if (alpha >= 1) return SolidTint(tint);
 
         const auto plan = PlanBlur(style.BlurSigma * Renderer::GetFrameScale(), 0.25f);
         const u32 finalPass = plan.Passes - 1;
-        const f32 alpha = tint.A / 255.0f * style.TintOpacity;
-        const f32 opacity = style.LuminosityOpacity.Or(alpha * 0.88f + 0.15f);
         const auto composed = Shaders::LoopUIFrost({
             .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, alpha },
-            .opacity = fminf(1, fmaxf(0, opacity)),
+            .opacity = fminf(1, fmaxf(0, style.ResolvedLuminosityOpacity())),
             .saturation = style.SaturationBoost,
             .offset = finalPass * plan.Spacing,
             .source = plan.Apply(finalPass),
@@ -85,8 +120,9 @@ namespace UI::Effects
 
     Renderer::Shader LiquidGlass(const LiquidGlassStyle& style)
     {
-        const Color tint = style.Tint;
-        if (tint.A == 255) return SolidTint(tint);
+        const Color tint = SurfaceTint(style.TintColor);
+        const f32 alpha = style.ResolvedTintOpacity();
+        if (alpha >= 1) return SolidTint(tint);
 
         auto source = Renderer::ShaderSource();
         if (style.BlurRadius > 0)
@@ -100,7 +136,7 @@ namespace UI::Effects
         return Shaders::LoopUILiquidGlass({
             .refraction = style.Refraction,
             .highlight = style.Highlight,
-            .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, tint.A / 255.0f },
+            .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, alpha },
             .source = source,
         });
     }
@@ -108,6 +144,24 @@ namespace UI::Effects
 
 namespace UI
 {
+    f32 FrostStyle::ResolvedTintOpacity() const
+    {
+        if (TintOpacity) return *TintOpacity;
+        return Settings::IsEffectiveThemeDark() ? 0.28f : 0.06f;
+    }
+
+    f32 FrostStyle::ResolvedLuminosityOpacity() const
+    {
+        if (LuminosityOpacity) return *LuminosityOpacity;
+        return Settings::IsEffectiveThemeDark() ? 0.80f : 0.85f;
+    }
+
+    f32 LiquidGlassStyle::ResolvedTintOpacity() const
+    {
+        if (TintOpacity) return *TintOpacity;
+        return Settings::IsEffectiveThemeDark() ? 0.45f : 0.40f;
+    }
+
     void ElementOptionsData::ApplySurfaceBackground()
     {
         const auto appearance = Settings::GetSurfaceAppearance();
@@ -119,18 +173,8 @@ namespace UI
         }
 
         Style.BackgroundColor = Color{};
-        if (appearance == SurfaceAppearance::Frost)
-        {
-            Style.Backdrop = Effects::Frost();
-            return;
-        }
-
-        const bool dark = Settings::IsEffectiveThemeDark();
-        Style.Backdrop = Effects::LiquidGlass({
-            .Refraction = 24,
-            .BlurRadius = 10,
-            .Highlight = 0.04f,
-            .Tint = Theme::GetColor(Theme::ColorToken::SurfaceRaised).WithOpacity(dark ? 0.65f : 0.60f),
-        });
+        Style.Backdrop = appearance == SurfaceAppearance::Frost
+            ? Effects::Frost(Effects::GetFrostPreset())
+            : Effects::LiquidGlass(Effects::GetLiquidGlassPreset());
     }
 }

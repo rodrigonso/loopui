@@ -23,16 +23,8 @@ namespace Harness::Cli::GalleryApp
 
         void BuildOverview()
         {
-            UI::BeginContainer(S("overview_hero"), UI::ElementOptions{}
-                                                       .Width(UI::SizeFill())
-                                                       .Column()
-                                                       .AlignItems(UI::AlignItems::Center)
-                                                       .Gap(UI::Sp(UI::Theme::Spacing::M))
-                                                       .Padding(UI::Padding(UI::Sp(36), UI::Sp(24)))
-                                                       .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                       .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                       .Border(UI::Border(1))
-                                                       .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+            UI::BeginContainer(S("overview_hero"), PanelOptions().AlignItems(UI::AlignItems::Center)
+                .Padding(UI::Padding(UI::Sp(36), UI::Sp(24))));
             {
                 if (::Image::IsValid(g->Host->Logo))
                 {
@@ -86,22 +78,22 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
+        void ColorChip(const SChar* id, Color color, u16 size, u16 radius)
+        {
+            const auto side = UI::SizePixels(UI::Sp(size));
+            UI::MakeElement(id, UI::ElementOptions{}.Width(side).Height(side).BackgroundColor(color)
+                .BorderRadius(UI::BorderRadius(UI::Sp(radius))).Border(UI::Border(1))
+                .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
+        }
+
         void BuildThemeStudio()
         {
             StoryHeader(S("START"), S("Theme Studio"),
                 S("Adjust appearance, accent, density, motion, and surfaces live across the entire gallery."));
 
-            UI::BeginContainer(S("studio_card"), UI::ElementOptions{}
-                                                     .Width(UI::SizeFill())
-                                                     .Column()
-                                                     .Gap(UI::Sp(UI::Theme::Spacing::L))
-                                                     .Padding(UI::Padding(UI::Sp(24)))
-                                                     .SurfaceBackground()
-                                                     .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                     .Border(UI::Border(1))
-                                                     .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+            UI::BeginContainer(S("studio_settings"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::L)).Padding(UI::Padding(UI::Sp(24))));
             {
-                UI::BeginGrid(S("studio_top"), UI::GridOptions{}.Columns(3).Gap(UI::Sp(UI::Theme::Spacing::L)).Width(UI::SizeFill()));
+                UI::BeginGrid(S("studio_top"), UI::GridOptions{}.MinColWidth(UI::Sp(220)).Gap(UI::Sp(UI::Theme::Spacing::L)).Width(UI::SizeFill()));
                 {
                     UI::BeginContainer(S("col_theme"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
                     SectionLabel(S("lbl"), S("APPEARANCE"));
@@ -138,7 +130,6 @@ namespace Harness::Cli::GalleryApp
                     for (u32 i = 0; i < (u32)UI::Theme::Accent::Count; i++)
                     {
                         const auto accent = (UI::Theme::Accent)i;
-                        const UI::Theme::AccentSwatch sw = UI::Theme::GetAccentSwatch(accent);
                         const bool selected = !hasCustom && current == accent;
                         UI::Button::Begin(UI::KeyedID(S("swatch"), i),
                             UI::Button::Options{}
@@ -146,15 +137,7 @@ namespace Harness::Cli::GalleryApp
                                 .Variant(selected ? UI::Button::Variant::Secondary : UI::Button::Variant::Outline)
                                 .Toggled(selected));
                         {
-                            const UI::Size dot = UI::SizePixels(UI::Sp(12));
-                            UI::BeginContainer(S("dot"), UI::ElementOptions{}
-                                                             .Width(dot)
-                                                             .Height(dot)
-                                                             .BackgroundColor(sw.Fill)
-                                                             .BorderRadius(UI::BorderRadius(UI::Sp(6)))
-                                                             .Border(UI::Border(1))
-                                                             .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
-                            UI::EndContainer();
+                            ColorChip(S("dot"), UI::Theme::GetAccentSwatch(accent).Fill, 12, 6);
                             UI::Text(S("nm"), Label(UI::Theme::AccentName(accent)));
                         }
                         if (UI::Button::End().Activated()) UI::Settings::SetAccent(accent);
@@ -166,10 +149,13 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
                 UI::EndContainer();
+            }
+            UI::EndContainer();
 
-                UI::Divider(S("studio_div_2"));
-
-                SectionLabel(S("surface_lbl"), S("SURFACE APPEARANCE"));
+            UI::BeginContainer(S("surface_playground"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
+            {
+                UI::Text(S("surface_lbl"), Label(S("Surface Playground")), UI::TextOptions{}
+                    .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
                 UI::BeginContainer(S("surf_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
                     SurfacePicker(S("seg_surface"));
@@ -177,10 +163,15 @@ namespace Harness::Cli::GalleryApp
                         UI::Settings::SetRoundedCornersEnabled(!UI::Settings::IsRoundedCornersEnabled());
                     if (UI::Toggle::Build(S("tog_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
                         UI::Settings::SetShadowsEnabled(!UI::Settings::IsShadowsEnabled());
-                    if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset")), UI::Button::Options{}.Small().Ghost()).Activated())
+                    if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset all")), UI::Button::Options{}.Small().Ghost()).Activated())
+                    {
+                        UI::Effects::SetFrostPreset({});
+                        UI::Effects::SetLiquidGlassPreset({});
                         UI::Settings::ResetToDefaults();
+                    }
                 }
                 UI::EndContainer();
+                BuildSurfacePlayground();
             }
             UI::EndContainer();
 
@@ -200,25 +191,10 @@ namespace Harness::Cli::GalleryApp
             UI::BeginGrid(S("tok_grid"), UI::GridOptions{}.Columns(4).Gap(UI::Sp(UI::Theme::Spacing::S)).Width(UI::SizeFill()));
             for (u32 i = 0; i < 8; i++)
             {
-                UI::BeginContainer(UI::KeyedID(S("tok"), i), UI::ElementOptions{}
-                                                                 .Width(UI::SizeFill())
-                                                                 .Row()
-                                                                 .AlignItems(UI::AlignItems::Center)
-                                                                 .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                                 .Padding(UI::Padding(UI::Sp(10)))
-                                                                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                                 .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius()))
-                                                                 .Border(UI::Border(1))
-                                                                 .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
-                const UI::Size chip = UI::SizePixels(UI::Sp(18));
-                UI::BeginContainer(S("sw"), UI::ElementOptions{}
-                                                .Width(chip)
-                                                .Height(chip)
-                                                .BackgroundColor(UI::Theme::GetColor(roles[i].Token))
-                                                .BorderRadius(UI::BorderRadius(UI::Sp(4)))
-                                                .Border(UI::Border(1))
-                                                .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
-                UI::EndContainer();
+                UI::BeginContainer(UI::KeyedID(S("tok"), i), PanelOptions().Row().AlignItems(UI::AlignItems::Center)
+                    .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(10)))
+                    .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius())));
+                ColorChip(S("sw"), UI::Theme::GetColor(roles[i].Token), 18, 4);
                 UI::Text(S("n"), Label(roles[i].Name), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)));
                 UI::EndContainer();
             }

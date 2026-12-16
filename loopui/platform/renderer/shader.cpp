@@ -304,7 +304,7 @@ namespace Renderer
         {
             const Rect32f destination = { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
             DrawInstance quad = {};
-            if (!PrepareSurfaceQuad(quad, destination, Color(255, 255, 255))) return;
+            if (!PrepareSurfaceQuad(quad, destination, Color(255, 255, 255), backdrop && ShouldSnapToPixelGrid())) return;
             RecordShader(shader, quad, context, nullptr, backdrop);
         }
     }

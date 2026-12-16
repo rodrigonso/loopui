@@ -621,9 +621,9 @@ valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry
 
 ## App shaders
 
-`UI::Effects::LiquidGlass()` refracts the backdrop along the element's edges,
-following its border radius. Attach it to a transparent surface; child content
-stays sharp. No app shader registration is needed.
+`UI::Effects::LiquidGlass()` bends the backdrop near the edges, following the corner
+radii and leaving the center undistorted. Attach it to a transparent surface; child
+content stays sharp. No app shader registration is needed.
 
 ```cpp
 UI::BeginContainer(S("glass"), UI::ElementOptions{}
@@ -633,19 +633,19 @@ UI::BeginContainer(S("glass"), UI::ElementOptions{}
 UI::EndContainer();
 ```
 
-Pass a `UI::LiquidGlassStyle` to adjust `Refraction` (26 logical pixels),
-`BlurRadius` (4 logical pixels), `Highlight` (1) and `Tint` (transparent by default).
-Tint colors the refracted backdrop before lighting, so it doesn't dim the rim.
-A fully opaque tint renders as a solid color without capturing the backdrop.
-`UI::Effects::LiquidGlass({ .BlurRadius = 0 })` skips the blur passes.
+`UI::LiquidGlassStyle` measures `Refraction` and `BlurRadius` in logical pixels.
+Set `BlurRadius = 0` to skip blur or `TintOpacity = 0` for untinted glass. Tint applies
+before edge lighting. A fully opaque tint skips backdrop capture and draws a solid fill.
 
 Use `.SurfaceBackground()` to follow the [surface appearance preference](styling.md#motion--surface-appearance).
-Standard floating surfaces use it by default.
+Standard floating surfaces use it by default. `UI::Effects::Frost()` and
+`UI::Effects::LiquidGlass()` share the [surface defaults](styling.md#custom-surface-presets)
+but ignore app overrides unless you pass `UI::Effects::GetFrostPreset()` or
+`UI::Effects::GetLiquidGlassPreset()` as the style.
 Setting `.BackgroundColor(...)` or `.BackdropShader(...)` replaces the default fill or
 effect. When you set both, the fill draws over the shader.
 
-`UI::Effects::Frost()` uses the built-in Frost preset with the current theme's
-`SurfaceRaised` color. Pass a `UI::FrostStyle` to supply your own parameters:
+Pass a `UI::FrostStyle` to customize Frost for a single surface:
 
 ```cpp
 UI::BeginContainer(S("panel"), UI::ElementOptions{}

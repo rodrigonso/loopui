@@ -31,6 +31,6 @@ namespace Renderer
 
     void InvalidateTextRenderingParameters();
 
-    void PushSurfaceClip(Rect32 rect, Corners radii);
+    void PushSurfaceClip(Rect32 rect, Corners radii, bool snap);
     bool SetPixelSnapping(bool enabled);
 }

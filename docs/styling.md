@@ -236,12 +236,38 @@ UI::BeginContainer(S("panel"), UI::ElementOptions{}.SurfaceBackground());
 UI::EndContainer();
 ```
 
-`.SurfaceBackground()` replaces any earlier fill and backdrop on the options. Solid fills
-with `ColorToken::SurfaceRaised` without a capture. Frost and Liquid Glass use that color
-as a tint. The Liquid Glass preset uses 24 logical pixels of refraction, a 10-pixel blur
-radius, 0.04 highlight strength and 65% tint in dark themes or 60% in light themes.
-Child backgrounds keep their own opacity. To always use Frost, set
-[`.BackdropShader(UI::Effects::Frost())`](ui.md#app-shaders) instead.
+`.SurfaceBackground()` replaces any earlier fill and backdrop without changing child
+opacity. Solid fills with `ColorToken::SurfaceRaised` without a capture. Frost and
+Liquid Glass use it as their default tint.
+
+In **Gallery → Theme Studio → Surface Playground**, drag the surface to compare effects
+over the same background. **Use theme** restores the tint color, **Reset effect** resets
+the selected style, and **Reset all** also resets the other style and appearance settings.
+
+### Custom surface presets
+
+Set presets in `App::Initialize` or at runtime. Each setter replaces the style for the
+current UI context and requests a redraw. It neither selects the effect nor saves it
+to settings. Pass `{}` to reset, or edit a copy to keep other overrides:
+
+```cpp
+UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
+auto glass = UI::Effects::GetLiquidGlassPreset();
+glass.Refraction = 16;
+UI::Effects::SetLiquidGlassPreset(glass);
+```
+
+| Style | Tint opacity (dark / light) | Other defaults |
+| --- | --- | --- |
+| `UI::FrostStyle` | 28% / 6% | `LuminosityOpacity` 80% / 85%, `BlurSigma` 30, `SaturationBoost` 1, `NoiseStrength` 0.02 |
+| `UI::LiquidGlassStyle` | 45% / 40% | `Refraction` 24, `BlurRadius` 10, `Highlight` 0.04 |
+
+Leave `TintColor` (RGB only), `TintOpacity` and Frost's `LuminosityOpacity` unset to
+follow the theme. Luminosity controls how strongly backdrop brightness follows the tint.
+Read the effective values with `ResolvedTintOpacity()` and `ResolvedLuminosityOpacity()`.
+
+All numbers must be finite and nonnegative. Opacities and noise strength cannot exceed
+1. Invalid presets log an error, return `false` and leave the previous style intact.
 
 ## New-component checklist
 
