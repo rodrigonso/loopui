@@ -16,6 +16,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   GPU passes with `UI::Shader`, `ImageOptions::Shader` and `BackdropShader`.
 - Explore Photo Studio and Liquid Glass on the Gallery's **Custom shaders** page,
   with live controls and the WGSL source for each effect.
+- [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math
+  and geometry functions, fragment derivatives, `for` loops, `break`, `continue`,
+  `switch`, `discard`, component writes, generic vectors, float matrices and
+  fixed-size arrays. Generated C++ settings accept matrices and arrays.
+- Set a shader pass's resolution with `.AtScale()` and choose nearest or linear
+  filtering with clamp, repeat or mirror addressing in WGSL.
 
 ### Changed
 

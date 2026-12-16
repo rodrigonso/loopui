@@ -655,24 +655,34 @@ UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Heig
 ```
 
 - `shade` takes `ShaderContext`, optionally one flat settings struct, then up to four
-  `texture_2d<f32>` arguments. Omit textures for procedural drawing. Numeric fields
-  (`f32`, `i32`, `u32` and their 2-4 component vectors) and texture arguments become
-  fields on `Shaders::AdjustParams` in declaration order. Use distinct C++ names.
+  `texture_2d<f32>` arguments. Omit textures for procedural drawing. Settings and
+  textures become fields on `Shaders::AdjustParams` in declaration order. Use
+  distinct C++ names. Settings accept `f32`, `i32`, `u32`, their vectors, float
+  matrices and fixed arrays of those values. For example, `mat2x3f` becomes
+  `f32 transform[2][3]` (column, then row) and `array<vec3f, 4>` becomes
+  `f32 colors[4][3]`. The generated wrapper packs the values for both GPUs.
 - Each texture accepts an `Image::Handle`, another `GPU::Shader`, or `GPU::Source()`.
   The first defaults to `GPU::Source()`: the fitted image or a snapshot of the pixels
   already painted behind the element. `UI::Shader` has no implicit source or intrinsic
   size. Supply all inputs and give it layout space.
 - `ctx.uv` runs from `(0, 0)` at the top left to `(1, 1)` at the bottom right.
-  `ctx.position`, `ctx.pointer` and `ctx.resolution` are local physical pixels;
-  `ctx.scale` is the display scale and `ctx.hover` is `0.0` or `1.0`.
+  `ctx.position`, `ctx.pointer` and `ctx.resolution` are local pass pixels;
+  `ctx.scale` is the display scale times the pass scale. `ctx.hover` is `0.0` or `1.0`.
   Using `ctx.time` or `ctx.delta` (seconds) requests looping frames while painted.
   Reduced motion freezes both at zero.
 - `sample_image(texture, uv)` returns straight RGBA using linear clamp sampling.
-  Return straight RGBA in `[0, 1]`. Raw texture reads are premultiplied. LoopUI applies
-  image tint, opacity and clipping to the final result only.
-- Within one draw, shared passes run once. Intermediate textures use the destination
-  size and 8-bit channels; they are not history buffers. Graphs can be up to 64 passes
-  deep. Keep input images alive through rendering, and rebuild the graph each frame.
+  For custom sampling, use `textureSample(source, linear_mirror, ctx.uv * 2.0)`.
+  Pick `point_clamp`, `point_repeat`, `point_mirror` for nearest filtering or
+  `linear_clamp`, `linear_repeat`, `linear_mirror` for smooth filtering. These raw
+  reads are premultiplied. Return straight RGBA in `[0, 1]` or use `discard;` to
+  leave a pixel untouched. Tint, opacity and clipping apply only to the final result.
+- `auto half = dim.AtScale(0.5f);` creates a copy of `dim` that runs at half
+  width and height. Each scale is relative to the destination, **not** its
+  inputs. Use a positive finite factor; dimensions round up to at least one pixel.
+  The default is `1`. A scaled final pass is linearly resampled to the element size.
+- Within one draw, shared passes run once per scale. Intermediate textures have
+  8-bit channels; they are not history buffers. Graphs can be up to 64 passes deep.
+  Keep input images alive through rendering and rebuild the graph each frame.
 
 For custom render callbacks use `Renderer::DrawShader`, `Renderer::DrawBackdropShader`
 or `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` explicitly

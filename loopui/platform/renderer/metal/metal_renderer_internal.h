@@ -46,6 +46,7 @@ namespace Renderer
   @public
     std::atomic<float> GpuTimeMs;
     Renderer::MetalDrawBuffers DrawBuffers[Renderer::c_maxFramesInFlight];
+    __strong id<MTLSamplerState> Samplers[LoopUISamplerCount];
 }
 
 @property(nonatomic, strong) id<MTLDevice> Device;
@@ -66,9 +67,6 @@ namespace Renderer
 @property(nonatomic, strong) id<MTLBuffer> QuadVertexBuffer;
 @property(nonatomic, strong) id<MTLBuffer> QuadIndexBuffer;
 
-@property(nonatomic, strong) id<MTLSamplerState> PointClampSampler;
-@property(nonatomic, strong) id<MTLSamplerState> LinearClampSampler;
-@property(nonatomic, strong) id<MTLSamplerState> PointRepeatSampler;
 @property(nonatomic, strong) id<MTLTexture> WhiteTexture;
 @property(nonatomic, strong) id<MTLTexture> NoiseTexture;
 

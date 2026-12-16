@@ -64,7 +64,10 @@ enum LoopUISamplerIndex
     LoopUISamplerIndexPointClamp = 0,
     LoopUISamplerIndexLinearClamp = 1,
     LoopUISamplerIndexPointRepeat = 2,
-    LoopUISamplerIndexComputeLinear = 0,
+    LoopUISamplerIndexLinearRepeat = 3,
+    LoopUISamplerIndexPointMirror = 4,
+    LoopUISamplerIndexLinearMirror = 5,
+    LoopUISamplerCount,
 };
 
 struct LoopUIQuadVertex

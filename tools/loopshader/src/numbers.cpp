@@ -125,6 +125,7 @@ namespace LoopShader
         else if (e.symbol == Expr::Symbol::Builtin)
         {
             if (op == "abs") e.integer = a < 0 && a != INT32_MIN ? -a : a;
+            else if (op == "sign") e.integer = (a > 0) - (a < 0);
             else if (op == "min" && e.args[1].integer) e.integer = std::min(a, *e.args[1].integer);
             else if (op == "max" && e.args[1].integer) e.integer = std::max(a, *e.args[1].integer);
         }

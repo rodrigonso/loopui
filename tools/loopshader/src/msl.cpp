@@ -137,6 +137,7 @@ namespace LoopShader
                         Fail(r.field.name, kind + " slot exceeds Metal limits");
                 }
                 out << "#include <metal_stdlib>\nusing namespace metal;\n\n";
+                Arrays();
                 for (const auto& [name, st] : module.structs)
                 {
                     if (!st.used) continue;

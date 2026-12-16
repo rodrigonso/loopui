@@ -6,6 +6,7 @@
 namespace
 {
     int failures = 0;
+    const std::string kernel = "@compute @workgroup_size(1) fn run() { ";
 
     void Check(bool ok, const std::string& message)
     {
@@ -41,7 +42,6 @@ namespace
 
     void CheckValidation()
     {
-        const std::string kernel = "@compute @workgroup_size(1) fn run() { ";
         Reject(kernel + "let a = 4294967296u; }", "out of range for u32");
         Reject(kernel + "let a = 0x100000000u; }", "out of range for u32");
         Reject(kernel + "let a = 0xffffffffu + 1; }", "out of range for u32");
@@ -89,10 +89,10 @@ namespace
         for (bool metal : {false, true})
         {
             const auto result = compile(R"(
-                struct Params { time: f32, tint: vec3f, offset: vec2i, mode: u32 }
+                struct Params { time: f32, tint: vec3<f32>, offset: vec2<i32>, mode: u32 }
                 fn unused(ctx: ShaderContext) -> f32 { return ctx.time; }
-                fn shade(ctx: ShaderContext, p: Params, image: texture_2d<f32>) -> vec4f {
-                    return vec4f(p.tint, p.time);
+                fn shade(ctx: ShaderContext, p: Params, image: texture_2d<f32>) -> vec4<f32> {
+                    return vec4<f32>(p.tint, fwidth(ctx.position.x) * p.time);
                 }
             )", metal);
             Check(result.error.empty() && !result.code.empty(), "app translation: " + result.error);
@@ -102,7 +102,19 @@ namespace
             const auto clock = compile("fn phase(c: ShaderContext) -> f32 { return c.delta; }"
                                        "fn shade(c: ShaderContext) -> vec4f { return vec4f(phase(c)); }", metal);
             Check(clock.header.find("true }, nullptr, 0") != std::string::npos, "clock access through helper: " + clock.error);
+            const auto transforms = compile(R"(
+                struct Settings { transforms: array<mat3x2f, 2>, offsets: array<vec2<f32>, 2> }
+                fn shade(c: ShaderContext, p: Settings) -> vec4f {
+                    let uv = p.transforms[1] * vec3f(c.uv, 1) + p.offsets[0];
+                    return vec4f(uv, 0, 1);
+                }
+            )", metal);
+            Check(InOrder(transforms.header, {"f32 transforms[2][3][2]", "f32 offsets[2][2]", "uniforms + 80, &p.transforms[1][2]",
+                                              "uniforms + 96, &p.offsets[0]", "uniforms, 128,"}),
+                  "matrix columns and array elements must occupy separate uniform slots: " + transforms.error);
         }
+        Check(compile("struct Params { weights: array<mat4x4f, 64> } fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }")
+                  .error.find("inline buffer limit") != std::string::npos, "app uniform limit includes all matrix columns");
         Check(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }").error.starts_with("app.wgsl:"),
               "expected diagnostic on invalid app parameter");
         Check(compile("fn shade(ctx: ShaderContext, a: texture_2d<f32>, b: texture_2d<f32>, c: texture_2d<f32>,"
@@ -110,11 +122,182 @@ namespace
               "expected texture limit diagnostic");
     }
 
+    void CheckAggregates()
+    {
+        const LoopShader::Source source[] = {{"aggregates.wgsl", R"(
+            alias Palette = array<vec3<f32>, 2>;
+            const colors = Palette(vec3f(1, 0, 0), vec3f(0, 1, 0));
+            fn adjust(p: Palette, index: u32) -> vec3f { return p[index]; }
+            @fragment fn transform(@location(0) uv: vec2f) -> @location(0) vec4f {
+                let basis = mat2x3<f32>(1, 2, 3, 4, 5, 6);
+                let product: mat2x2f = transpose(basis) * basis;
+                var weights = array<f32, 5>(1, 2, 3, 4, 5);
+                weights[1] += basis[1][0];
+                let point: vec3f = basis * uv;
+                let local: vec2f = point * basis;
+                return vec4f(adjust(colors, 1u) * weights[1] + point, determinant(product) + local.y);
+            }
+        )"}};
+        const auto hlsl = LoopShader::CompileHlsl(source);
+        const auto msl = LoopShader::CompileMsl(source);
+        Check(InOrder(hlsl.code, {"float2x3 v_basis", "mul(v_basis, transpose(v_basis))", "v_weights.items[1] +=",
+                                  "mul(v_uv, v_basis)", "mul(v_basis, v_point)"}), "transposed HLSL matrix storage: " + hlsl.error);
+        Check(InOrder(msl.code, {"float2x3(float3(", "transpose(v_basis) * v_basis", "v_weights.items[1] +=",
+                                 "v_basis * v_uv", "v_point * v_basis"}), "column-major Metal matrix storage: " + msl.error);
+        Reject(kernel + "let v = mat2x3f() * vec3f(); }", "incompatible matrix operands");
+        Reject(kernel + "let m = mat2x3f() * mat2x3f(); }", "incompatible matrix operands");
+        Reject(kernel + "let v = mat3x2f()[3]; }", "out of bounds");
+        Reject(kernel + "let d = determinant(mat2x3f()); }", "square matrix");
+        Reject(kernel + "let m = mat2x2f(vec3f(1), vec3f(0)); }", "expected vec2f");
+        Reject(kernel + "var v: array<f32, 0>; }", "length must be positive");
+        Reject(kernel + "let v = array<vec2f, 2>(vec2f(), vec3f()); }", "expected vec2f");
+        Reject(kernel + "var a: array<i32, 3>; a[3] = 1; }", "out of bounds");
+    }
+
+    void CheckSwitchAndDiscard()
+    {
+        const LoopShader::Source source[] = {{"control.wgsl", R"(
+            fn mask(x: f32) -> bool { if x < 0.0 { discard; } return true; }
+            @fragment fn choose(@location(0) x: f32) -> @location(0) vec4f {
+                var v = 0.0;
+                for (var i = 0; i < 4; i++) {
+                    switch (i) {
+                        case 0, 1: { continue; }
+                        case 2 { v += x; break; }
+                        default { v += 2; }
+                    }
+                }
+                if x > 0.0 && mask(v) { v += 1; }
+                switch i32(x) {
+                    case 1: { return vec4f(v); }
+                    default: { return vec4f(x); }
+                }
+            }
+        )"}};
+        for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
+        {
+            const auto result = compile(source, {});
+            const bool hlsl = compile == LoopShader::CompileHlsl;
+            Check(InOrder(result.code, {hlsl ? "discard;" : "discard_fragment();", "case 0:", "case 1:",
+                                        hlsl ? "wg_continue" : "continue;", "case 2:", "break;", "default:", "break;",
+                                        hlsl ? "continue;" : "}", "if (wg_cond", "fn_mask(v_v)"}),
+                  "switch exits, implicit breaks and short-circuited discard: " + result.error);
+        }
+        Reject(kernel + "switch 0 { case 0: {} } }", "requires a default");
+        Reject(kernel + "switch 0 { case 1, 1: {} default: {} } }", "duplicate switch case");
+        Reject(kernel + "switch 0 { default {} default {} } }", "duplicate switch default");
+        Reject(kernel + "var x = 0; switch x { case x {} default {} } }", "constant integer");
+        Reject(kernel + "switch 0 { default { continue; } } }", "continue outside");
+        Reject(kernel + "switch 0.5 { default {} } }", "switch expects an integer");
+        Reject("fn drop() { discard; }" + kernel + "drop(); }", "discard requires a fragment");
+        Reject("@vertex fn v() -> @builtin(position) vec4f { discard; return vec4f(); }", "discard requires a fragment");
+    }
+
+    void CheckFragmentMath()
+    {
+        const LoopShader::Source math[] = {{"math.wgsl", R"(
+            fn gradient(p: vec2<f32>) -> vec2f {
+                return dpdx(p) + dpdy(p) + fwidth(p);
+            }
+            @fragment fn light(@location(0) uv: vec2f) -> @location(0) vec4f {
+                let p = fract(uv) - vec2f(0.5);
+                let cell = floor(uv) + round(uv) - trunc(uv);
+                let angle = atan2(p.y, p.x) + tan(asin(p.x)) - acos(p.y);
+                let gain = pow(abs(angle), 2) + exp2(log(1 + abs(angle)));
+                let n = normalize(vec3f(p, inverseSqrt(gain)));
+                let ray = vec3f(0, 0, -1);
+                let value = cross(n, ray) + reflect(ray, n) + refract(ray, n, 0.75);
+                let mask = step(vec2f(0), gradient(p)) * sign(p);
+                let side = sign(vec2<i32>(cell));
+                return vec4f(value * sqrt(gain), distance(mask, vec2f(side)));
+            }
+        )"}};
+        const auto hlsl = LoopShader::CompileHlsl(math);
+        const auto msl = LoopShader::CompileMsl(math);
+        Check(InOrder(hlsl.code, {"ddx(", "ddy(", "fwidth(", "frac(", "round(", "rsqrt(", "float2(sign("}),
+              "HLSL math intrinsics: " + hlsl.error);
+        Check(InOrder(msl.code, {"dfdx(", "dfdy(", "fwidth(", "fract(", "rint(", "rsqrt(", "clamp(int2("}),
+              "Metal math intrinsics: " + msl.error);
+
+        Reject("fn edge(x: f32) -> f32 { return fwidth(x); } fn helper() -> f32 { return edge(1); }"
+               "@fragment fn a() -> @location(0) f32 { return helper(); }" + kernel + "let v = helper(); }",
+               "fwidth requires a fragment");
+        Reject("@vertex fn run() -> @builtin(position) vec4f { return dpdy(vec4f(1)); }", "dpdy requires a fragment");
+        Reject(kernel + "let x = floor(1i); }", "floating-point");
+        Reject(kernel + "let x = sign(vec2u(1)); }", "signed arguments");
+        Reject(kernel + "let x = normalize(1.0); }", "expects vectors");
+        Reject(kernel + "let x = cross(vec2f(0), vec2f(1)); }", "cross expects vec3f");
+        Reject(kernel + "let x = refract(vec3f(0), vec3f(1), vec3f(1)); }", "expected f32");
+        Reject(kernel + "let x = step(vec2f(0), vec3f(1)); }", "expected vec2f");
+        Reject(kernel + "let x = atan2(1.0); }", "expects 2 arguments");
+    }
+
+    void CheckLoops()
+    {
+        const LoopShader::Source loops[] = {{"loops.wgsl", R"(
+            @fragment fn accumulate(@location(0) uv: vec2f) -> @location(0) vec4f {
+                var color: vec4<f32>=vec4<f32>();
+                var count = vec2<u32>(0);
+                var gains = array<f32, 2>(1, 2);
+                for (var i = 0; i < 4; i++) {
+                    if i == 1 { continue; }
+                    gains[i & 1] += uv.x;
+                    color[i] += gains[0];
+                    count.y++;
+                    while count.y > 0u { count.y--; if uv.y > 0.0 { break; } }
+                }
+                for (;;) { color.a = 1; break; }
+                let i = vec2<bool>(uv > vec2f(0));
+                if all(i) { color.r *= uv.y; }
+                return color;
+            }
+        )"}};
+        const LoopShader::Source effects[] = {{"effects.wgsl", R"(
+            @group(0) @binding(0) var dst: texture_storage_2d<rgba16float, write>;
+            fn mark(i: i32) -> i32 { textureStore(dst, vec2i(i, 0), vec4f(1)); return i; }
+            @compute @workgroup_size(1) fn run() {
+                for (var i = 0; i < 4 && mark(i) >= 0; i = mark(i) + 1) {
+                    if i == 1 { continue; }
+                    if i == 3 { break; }
+                }
+            }
+        )"}};
+        for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
+        {
+            const auto loop = compile(loops, {});
+            const bool hlsl = compile == LoopShader::CompileHlsl;
+            const auto gain = hlsl ? "int2(0, 1) == (v_i & 1)) ? (v_gains + v_uv.x) : v_gains" : "v_gains[(v_i & 1)] += v_uv.x";
+            const auto write = hlsl ? "int4(0, 1, 2, 3) == v_i) ? (v_color + v_gains[0]) : v_color" : "v_color[v_i] += v_gains[0]";
+            Check(InOrder(loop.code, {"for (int v_i = 0;", "v_i++", "continue;", gain, write, "v_count.y++;", "while", "v_count.y--;",
+                                      "break;", "v_color.a = 1.0", "break;", "v_color.r *="}),
+                  "scoped loop and component writes: " + loop.error);
+            if (hlsl)
+                Check(InOrder(loop.code, {"v_count = ", "{", "[loop] for (int v_i", "v_count.y--;", "}", "}", "}", "[unroll]"}),
+                      "FXC needs a block to end the lifetime of a for variable");
+            const auto effect = compile(effects, {});
+            Check(InOrder(effect.code, {"for (int v_i = 0;", "wg_first", " = false", "if (!wg_first", "fn_mark(v_i",
+                                        "v_i = ", "}", "v_i < 4", "if (wg_cond", "fn_mark(v_i", "break;", "continue;"}),
+                  "update must run after continue but not before the initial test: " + effect.error);
+        }
+        Reject(kernel + "break; }", "break outside a loop");
+        Reject("fn skip() { continue; }" + kernel + "while true { skip(); } }", "continue outside a loop");
+        Reject(kernel + "for (var i = 0; i < 3; i++) {} i++; }", "unknown identifier");
+        Reject(kernel + "for (; 1; ) {} }", "expected bool");
+        Reject(kernel + "for (;; i++) { var i = 0; } }", "unknown identifier");
+        Reject(kernel + "for (;;) { while true { break; } continue; } }", "loop has no exit");
+        Reject(kernel + "while true { continue; break; } }", "unreachable");
+        Reject(kernel + "var v: vec3<f16>; }", "vector scalar type");
+        Reject(kernel + "let v = vec2f(1); v.x = 0; }", "mutable local");
+        Reject(kernel + "var v = vec2f(1); v.xy = vec2f(0); }", "multi-component swizzle");
+        Reject(kernel + "var v = vec2f(1); v[2] = 0; }", "index 2 out of bounds");
+        Reject(kernel + "var v = vec2f(1); v.y = true; }", "expected f32");
+    }
+
     void CheckExpressions()
     {
         const LoopShader::Source numbers[] = {{"numbers.wgsl", R"(
             const scale = 1 + 1;
-            fn positive(n: u32) -> bool { return n > 0; }
+            fn positive(vec2: u32) -> bool { return vec2 < 4 && vec2 > 0; }
             @fragment fn run(@location(0) x: f32) -> @location(0) vec4f {
                 let lo = -2147483648;
                 let hi: u32 = 0xffffffff;
@@ -169,6 +352,10 @@ int main()
 {
     CheckValidation();
     CheckAppShaders();
+    CheckAggregates();
+    CheckSwitchAndDiscard();
+    CheckFragmentMath();
+    CheckLoops();
     CheckExpressions();
     const LoopShader::Source sources[] = {
         {"entry.wgsl", R"(
@@ -291,11 +478,11 @@ int main()
             textureStore(dst, id.xy, textureLoad(src, id.xy, 0));
         }
     )"}};
-    const auto kernel = LoopShader::CompileMsl(compute);
-    Check(kernel.error.empty(), kernel.error);
-    Check(kernel.code.find("[[max_total_threads_per_threadgroup(32)]] kernel void copy(") != std::string::npos &&
-              kernel.code.find("[[thread_position_in_grid]]") != std::string::npos &&
-              kernel.code.find("g_dst.write(g_src.read(uint2(v_id.xy), 0), uint2(v_id.xy))") != std::string::npos,
+    const auto copy = LoopShader::CompileMsl(compute);
+    Check(copy.error.empty(), copy.error);
+    Check(copy.code.find("[[max_total_threads_per_threadgroup(32)]] kernel void copy(") != std::string::npos &&
+              copy.code.find("[[thread_position_in_grid]]") != std::string::npos &&
+              copy.code.find("g_dst.write(g_src.read(uint2(v_id.xy), 0), uint2(v_id.xy))") != std::string::npos,
           "Metal compute dispatch and texture operations");
     Check(LoopShader::CompileMsl(compute, {{{0, 1}, 0}}).error.find("overlapping Metal texture") != std::string::npos,
           "sampled and writable Metal textures share slots");

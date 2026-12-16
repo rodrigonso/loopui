@@ -134,17 +134,18 @@ namespace Renderer
             return pipeline;
         }
 
-        id<MTLSamplerState> CreateSampler(MTLSamplerMinMagFilter filter, MTLSamplerAddressMode addressMode, bool mipmapped)
+        id<MTLSamplerState> CreateSampler(MTLSamplerAddressMode addressMode, bool linear)
         {
             MTLSamplerDescriptor* descriptor = [[MTLSamplerDescriptor alloc] init];
-            descriptor.minFilter = filter;
-            descriptor.magFilter = filter;
-            descriptor.mipFilter = mipmapped ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNotMipmapped;
+            descriptor.minFilter = descriptor.magFilter = linear ? MTLSamplerMinMagFilterLinear : MTLSamplerMinMagFilterNearest;
+            descriptor.mipFilter = linear ? MTLSamplerMipFilterLinear : MTLSamplerMipFilterNotMipmapped;
             descriptor.sAddressMode = addressMode;
             descriptor.tAddressMode = addressMode;
             descriptor.rAddressMode = addressMode;
             descriptor.normalizedCoordinates = YES;
-            return [MetalOwner().Device newSamplerStateWithDescriptor:descriptor];
+            id<MTLSamplerState> sampler = [MetalOwner().Device newSamplerStateWithDescriptor:descriptor];
+            if (!sampler) FailMetal("sampler creation");
+            return sampler;
         }
 
         id<MTLTexture> CreateTexture(MTLPixelFormat format, u32 width, u32 height, MTLTextureUsage usage, MTLStorageMode storageMode)
@@ -378,9 +379,12 @@ namespace Renderer
             FailMetal("static quad buffer allocation");
         }
 
-        owner.PointClampSampler = CreateSampler(MTLSamplerMinMagFilterNearest, MTLSamplerAddressModeClampToEdge, false);
-        owner.LinearClampSampler = CreateSampler(MTLSamplerMinMagFilterLinear, MTLSamplerAddressModeClampToEdge, true);
-        owner.PointRepeatSampler = CreateSampler(MTLSamplerMinMagFilterNearest, MTLSamplerAddressModeRepeat, false);
+        owner->Samplers[LoopUISamplerIndexPointClamp] = CreateSampler(MTLSamplerAddressModeClampToEdge, false);
+        owner->Samplers[LoopUISamplerIndexLinearClamp] = CreateSampler(MTLSamplerAddressModeClampToEdge, true);
+        owner->Samplers[LoopUISamplerIndexPointRepeat] = CreateSampler(MTLSamplerAddressModeRepeat, false);
+        owner->Samplers[LoopUISamplerIndexLinearRepeat] = CreateSampler(MTLSamplerAddressModeRepeat, true);
+        owner->Samplers[LoopUISamplerIndexPointMirror] = CreateSampler(MTLSamplerAddressModeMirrorRepeat, false);
+        owner->Samplers[LoopUISamplerIndexLinearMirror] = CreateSampler(MTLSamplerAddressModeMirrorRepeat, true);
 
         owner.WhiteTexture = CreateTexture(MTLPixelFormatBGRA8Unorm, 1, 1, MTLTextureUsageShaderRead, MTLStorageModeShared);
         const u32 white = 0xFFFFFFFFu;
@@ -488,9 +492,7 @@ namespace Renderer
             owner.QuadIndexBuffer = nil;
             owner.WhiteTexture = nil;
             owner.NoiseTexture = nil;
-            owner.PointClampSampler = nil;
-            owner.LinearClampSampler = nil;
-            owner.PointRepeatSampler = nil;
+            for (auto& sampler : owner->Samplers) sampler = nil;
             owner.Library = nil;
             owner.CommandQueue = nil;
             owner.Device = nil;
@@ -855,9 +857,8 @@ namespace Renderer
             [encoder setVertexBytes:&viewport length:sizeof(viewport) atIndex:LoopUIBufferIndexUniforms];
             [encoder setVertexBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
-            [encoder setFragmentSamplerState:owner.PointClampSampler atIndex:LoopUISamplerIndexPointClamp];
-            [encoder setFragmentSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexLinearClamp];
-            [encoder setFragmentSamplerState:owner.PointRepeatSampler atIndex:LoopUISamplerIndexPointRepeat];
+            for (u32 slot = 0; slot < LoopUISamplerCount; ++slot)
+                [encoder setFragmentSamplerState:owner->Samplers[slot] atIndex:slot];
             id<MTLTexture> initialTextures[4] = {
                 owner.WhiteTexture,
                 owner.MaterialOutputTexture ? owner.MaterialOutputTexture : owner.WhiteTexture,

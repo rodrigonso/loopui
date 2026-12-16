@@ -11,7 +11,3 @@ struct QuadFragment {
     @location(8) @interpolate(flat) extra: vec4f,
     @location(9) @interpolate(flat) mask: u32,
 }
-
-@group(3) @binding(0) var point_clamp: sampler;
-@group(3) @binding(1) var linear_clamp: sampler;
-@group(3) @binding(2) var point_repeat: sampler;

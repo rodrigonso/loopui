@@ -21,7 +21,7 @@ namespace LoopShader
 
         class Parser
         {
-            const std::vector<Token>& tokens;
+            std::vector<Token>& tokens;
             size_t pos = 0;
             Module module;
             std::set<std::string> names;
@@ -35,6 +35,13 @@ namespace LoopShader
             }
             void Expect(std::string_view text)
             {
+                // A template close can be adjacent to the initializer's '='.
+                if (text == ">" && Current().text == ">=")
+                {
+                    tokens[pos].text = "=";
+                    ++tokens[pos].column;
+                    return;
+                }
                 if (!Take(text)) Fail(Current(), "expected '" + std::string(text) + "', got '" + Current().text + "'");
             }
             Token Identifier()
@@ -80,23 +87,48 @@ namespace LoopShader
 
             Attributes IO() { return ReadAttributes({"builtin", "location", "interpolate", "blend_src"}); }
 
-            std::string Type()
+            Token TypedIdentifier()
             {
-                const Token name = Identifier();
-                if (!Take("<")) return name.text;
-                const auto element = Identifier();
-                if (name.text == "array")
+                auto name = Identifier();
+                // A local named vec2 can also be the left operand of '<'.
+                if ((VectorName(name.text) || MatrixName(name.text)) && Current().text == "<" && pos + 2 < tokens.size() &&
+                    (tokens[pos + 2].text == ">" || tokens[pos + 2].text == ">="))
                 {
+                    ++pos;
+                    const auto scalar = Identifier();
+                    if (MatrixName(name.text) && scalar.text != "f32") Fail(scalar, "expected f32 matrix elements");
+                    if (!Scalar(scalar.text)) Fail(scalar, "expected a vector scalar type");
+                    Expect(">");
+                    name.text += scalar.text.front();
+                }
+                else if (name.text == "array" && Take("<"))
+                {
+                    if (Current().text == "array") Fail(Current(), "nested arrays are not supported");
+                    const auto element = TypedIdentifier();
+                    name.text += "<" + element.text;
                     if (Take(","))
                     {
-                        if (element.text != "f32") Fail(element, "only array<f32, 4> is supported as a value array");
-                        Expect("4");
-                        Expect(">");
-                        return ClipDistances;
+                        if (!Scalar(element.text) && !Vector(element.text) && !Matrix(element.text))
+                            Fail(element, "expected a scalar, vector or matrix array element");
+                        auto length = Current();
+                        if (length.kind != Token::Number) Fail(length, "expected a fixed array length");
+                        if (length.text.ends_with('u') || length.text.ends_with('i')) length.text.pop_back();
+                        const auto n = Decimal(length);
+                        if (!n) Fail(length, "array length must be positive");
+                        name.text += "," + std::to_string(n);
+                        ++pos;
                     }
                     Expect(">");
-                    return "array<" + element.text + ">";
+                    name.text += ">";
                 }
+                return name;
+            }
+
+            std::string Type()
+            {
+                const Token name = TypedIdentifier();
+                if (!Take("<")) return name.text;
+                const auto element = Identifier();
                 if (name.text == "texture_storage_2d")
                 {
                     if (element.text != "rgba16float") Fail(element, "expected rgba16float");
@@ -135,7 +167,7 @@ namespace LoopShader
                 }
                 else
                 {
-                    e.token = Identifier();
+                    e.token = TypedIdentifier();
                     if (Take("("))
                     {
                         e.kind = Expr::Call;
@@ -192,20 +224,72 @@ namespace LoopShader
                     s.expr = Expression();
                 else if (!mutableVar || s.type.empty())
                     Fail(Current(), "expected initializer");
-                Expect(";");
+                return s;
+            }
+            Statement SimpleStatement(bool allowDeclaration)
+            {
+                if (allowDeclaration && Take("let")) return Declaration(false);
+                if (allowDeclaration && Take("var")) return Declaration(true);
+                Statement s;
+                s.token = Current();
+                s.expr = Expression();
+                const auto& op = Current();
+                const bool increment = Take("++") || Take("--");
+                if (increment || Take("=") || Take("+=") || Take("-=") || Take("*=") || Take("/="))
+                {
+                    s.kind = Statement::Assign;
+                    s.op = op.text;
+                    s.target = std::make_unique<Expr>(std::move(s.expr));
+                    s.expr = increment ? Expr{} : Expression();
+                }
+                else if (s.expr.kind != Expr::Call)
+                    Fail(s.token, "expected a call or assignment");
                 return s;
             }
             Statement ReadStatement(unsigned depth)
             {
                 if (depth > 64) Fail(Current(), "statement nesting limit exceeded");
-                if (Take("let")) return Declaration(false);
-                if (Take("var")) return Declaration(true);
                 Statement s;
                 s.token = Current();
-                if (Take("if") || Take("while"))
+                if (Take("switch"))
                 {
-                    s.kind = s.token.text == "if" ? Statement::If : Statement::While;
+                    s.kind = Statement::Switch;
                     s.expr = Expression();
+                    Expect("{");
+                    while (!Take("}"))
+                    {
+                        auto& clause = s.cases.emplace_back();
+                        clause.token = Current();
+                        if (Take("default")) clause.selectors.emplace_back();
+                        else
+                        {
+                            Expect("case");
+                            do
+                            {
+                                if (Take("default")) clause.selectors.emplace_back();
+                                else clause.selectors.push_back(Expression());
+                            } while (Take(",") && Current().text != ":" && Current().text != "{");
+                        }
+                        Take(":");
+                        clause.body = Block(depth + 1);
+                    }
+                    return s;
+                }
+                if (Take("if") || Take("while") || Take("for"))
+                {
+                    s.kind = s.token.text == "if" ? Statement::If : Statement::Loop;
+                    if (s.token.text == "for")
+                    {
+                        Expect("(");
+                        if (Current().text != ";") s.initializer = std::make_unique<Statement>(SimpleStatement(true));
+                        Expect(";");
+                        if (Current().text != ";") s.expr = Expression();
+                        Expect(";");
+                        if (Current().text != ")") s.update = std::make_unique<Statement>(SimpleStatement(false));
+                        Expect(")");
+                    }
+                    else
+                        s.expr = Expression();
                     s.body = Block(depth + 1);
                     if (s.kind == Statement::If && Take("else"))
                     {
@@ -221,22 +305,10 @@ namespace LoopShader
                     s.kind = Statement::Return;
                     if (Current().text != ";") s.expr = Expression();
                 }
-                else
-                {
-                    s.expr = Expression();
-                    const auto& op = Current();
-                    const bool increment = Take("++") || Take("--");
-                    if (increment || Take("=") || Take("+=") || Take("-=") || Take("*=") || Take("/="))
-                    {
-                        if (s.expr.kind != Expr::Name) Fail(s.expr.token, "expected mutable local variable");
-                        s.kind = Statement::Assign;
-                        s.token = std::move(s.expr.token);
-                        s.op = op.text;
-                        s.expr = increment ? Expr{} : Expression();
-                    }
-                    else if (s.expr.kind != Expr::Call)
-                        Fail(s.token, "expected a call or assignment");
-                }
+                else if (Take("break")) s.kind = Statement::Break;
+                else if (Take("continue")) s.kind = Statement::Continue;
+                else if (Take("discard")) s.kind = Statement::Discard;
+                else s = SimpleStatement(true);
                 Expect(";");
                 return s;
             }
@@ -293,7 +365,7 @@ namespace LoopShader
                     Declare(name);
                     Expect("=");
                     const auto type = Type();
-                    if (type != ClipDistances) Fail(name, "only four-plane array aliases are supported");
+                    if (!Array(type).count && !Matrix(type)) Fail(name, "expected a fixed-size array or matrix alias");
                     module.aliases.emplace(name.text, type);
                     Expect(";");
                     return;
@@ -301,6 +373,7 @@ namespace LoopShader
                 if (Take("const"))
                 {
                     auto s = Declaration(false);
+                    Expect(";");
                     Declare(s.token);
                     module.constants.push_back(std::move(s));
                     return;
@@ -347,7 +420,7 @@ namespace LoopShader
             }
 
           public:
-            explicit Parser(const std::vector<Token>& input) : tokens(input) {}
+            explicit Parser(std::vector<Token>& input) : tokens(input) {}
             Module Run()
             {
                 module.start = Current();
@@ -358,7 +431,7 @@ namespace LoopShader
         };
     }
 
-    Module Parse(const std::vector<Token>& tokens)
+    Module Parse(std::vector<Token> tokens)
     {
         return Parser(tokens).Run();
     }

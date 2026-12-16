@@ -125,7 +125,7 @@ namespace Renderer
 
         ctx->CSSetShader(material.KawaseBlurCS, nullptr, 0);
         ctx->CSSetConstantBuffers(LoopUIBufferIndexComputeParams, 1, &material.BlurConstBuffer);
-        ctx->CSSetSamplers(LoopUISamplerIndexComputeLinear, 1, &g_rendererState->Pipeline.LinearClampSampler);
+        ctx->CSSetSamplers(LoopUISamplerIndexLinearClamp, 1, &g_rendererState->Pipeline.Samplers[LoopUISamplerIndexLinearClamp]);
 
         ForEachBlurPass(plan, material.BlurDownWidth, material.BlurDownHeight,
             [&](const LoopUIKawaseParams& params, bool even)

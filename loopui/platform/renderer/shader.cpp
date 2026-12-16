@@ -49,8 +49,13 @@ namespace Renderer
         SArray<Pipeline> g_pipelines;
         SArray<ShaderSurface*> g_surfaces;
 
-        ShaderSurface* AcquireSurface(Size32 size)
+        ShaderSurface* AcquireSurface(const DrawInstance& quad, f32 scale)
         {
+            const u32 limit = Backend::MaxImageTextureDimension();
+            const f32 width = quad.SizeW * scale, height = quad.SizeH * scale;
+            S_FAIL_IF(width > limit || height > limit, S("Shader surface exceeds the device texture limit"));
+            const Size32 size = { (u32)ceilf(fmaxf(width, 1)), (u32)ceilf(fmaxf(height, 1)) };
+
             if (!g_surfaces.Arena) g_surfaces = SArray_Make<ShaderSurface*>(g_frameState->PermanentArena, 4);
             ShaderSurface* available = nullptr;
             for (u32 i = 0; i < g_surfaces.Count; ++i)
@@ -78,10 +83,45 @@ namespace Renderer
 
         struct Step
         {
-            const GPU::Internal::Node* Node = nullptr;
+            GPU::Shader Shader = {};
             Step* Dependencies[c_shaderInputs] = {};
             ShaderPass Pass = {};
             u32 Uses = 0;
+
+            void BindInputs()
+            {
+                for (u32 i = 0; i < Pass.Count; ++i)
+                {
+                    Step* dep = Dependencies[i];
+                    // The pool owns pass outputs through submission; only external images need a reference.
+                    if (!dep)
+                    {
+                        DrawListRetainTexture(g_frameState->DrawList, Pass.Inputs[i]);
+                        continue;
+                    }
+                    Pass.Inputs[i] = dep->Pass.Output->Texture;
+                    if (--dep->Uses == 0) dep->Pass.Output->Busy = false;
+                }
+            }
+
+            void SetUniforms(const DrawInstance& quad, const ShaderContext& context)
+            {
+                const f32 width = Pass.Output ? (f32)Pass.Output->Size.Width : quad.SizeW;
+                const f32 height = Pass.Output ? (f32)Pass.Output->Size.Height : quad.SizeH;
+                const f32 dpi = g_frameState->DpiScale;
+                const f32 geometry[] = {
+                    width, height,
+                    (context.PointerX * dpi - quad.PosX) * (width / quad.SizeW),
+                    (context.PointerY * dpi - quad.PosY) * (height / quad.SizeH),
+                    context.Time, context.Delta, dpi * Shader.ResolutionScale, context.Hover
+                };
+                const auto& node = *Shader.Node;
+                Pass.Bytes = sizeof(geometry) + node.Bytes;
+                auto* values = SArena_PushArrayRaw<u8>(g_frameState->FrameArena, Pass.Bytes);
+                memcpy(values, geometry, sizeof(geometry));
+                if (node.Bytes) memcpy(values + sizeof(geometry), node.Params, node.Bytes);
+                Pass.Uniforms = values;
+            }
         };
 
         struct Plan
@@ -90,14 +130,21 @@ namespace Renderer
             TextureHandle DirectImage = nullptr;
             Step* Snapshot = nullptr;
 
-            Step* Visit(const GPU::Internal::Node* node, u32 depth)
+            Step* Visit(GPU::Shader shader, u32 depth)
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
+                S_FAIL_IF(!isfinite(shader.ResolutionScale) || shader.ResolutionScale <= 0, S("Invalid shader resolution scale"));
+                const auto* node = shader.Node;
                 for (u32 i = 0; i < Steps.Count; ++i)
-                    if (Steps.Data[i]->Node == node) return Steps.Data[i];
+                {
+                    const auto& other = Steps.Data[i]->Shader;
+                    if (other.Node == node && other.ResolutionScale == shader.ResolutionScale) return Steps.Data[i];
+                }
 
                 auto* step = SArena_Push<Step>(g_frameState->FrameArena);
-                step->Node = node;
+                step->Shader = shader;
+                step->Pass.Program = &node->Shader;
+                step->Pass.Count = node->Count;
                 for (u32 i = 0; i < node->Count; ++i)
                 {
                     const auto& input = node->Inputs[i];
@@ -108,7 +155,7 @@ namespace Renderer
                     }
                     else if (input.Pass)
                     {
-                        step->Dependencies[i] = Visit(input.Pass.Node, depth + 1);
+                        step->Dependencies[i] = Visit(input.Pass, depth + 1);
                         if (!step->Dependencies[i]) return nullptr;
                     }
                     else
@@ -140,9 +187,9 @@ namespace Renderer
             SArray_Push(&dl.Instances, quad);
         }
 
-        void SnapshotSource(ShaderPass& blit, DrawInstance quad, Size32 size, TextureHandle image, bool backdrop)
+        void SnapshotSource(ShaderPass& blit, DrawInstance quad, TextureHandle image, bool backdrop)
         {
-            blit.Output = AcquireSurface(size);
+            blit.Output = AcquireSurface(quad, 1);
             blit.Backdrop = backdrop;
             if (backdrop)
             {
@@ -181,49 +228,31 @@ namespace Renderer
         Plan plan = {};
         if (image && (quad.Flags & LoopUIDrawFlagImageLinear) && quad.TexX == 0 && quad.TexY == 0 && quad.TexW == 1 && quad.TexH == 1)
             plan.DirectImage = image;
-        Step* last = plan.Visit(shader.Node, 0);
+        Step* last = plan.Visit(shader, 0);
         if (!last) return;
         S_FAIL_IF(plan.Snapshot && !image && !backdrop, S("UI::Shader has no attached source; supply an image or shader input"));
-        Size32 size = {};
-        if (plan.Steps.Count > 1 || plan.Snapshot)
-        {
-            const u32 limit = Backend::MaxImageTextureDimension();
-            S_FAIL_IF(quad.SizeW > limit || quad.SizeH > limit, S("Shader surface exceeds the device texture limit"));
-            size = { (u32)ceilf(quad.SizeW), (u32)ceilf(quad.SizeH) };
-            if (plan.Snapshot) SnapshotSource(plan.Snapshot->Pass, quad, size, image, backdrop);
-        }
+        if (plan.Snapshot) SnapshotSource(plan.Snapshot->Pass, quad, image, backdrop);
 
-        const f32 geometry[] = { quad.SizeW, quad.SizeH,
-            context.PointerX * g_frameState->DpiScale - quad.PosX, context.PointerY * g_frameState->DpiScale - quad.PosY,
-            context.Time, context.Delta, g_frameState->DpiScale, context.Hover };
         DrawInstance output = quad;
         output.TexX = output.TexY = 0;
         output.TexW = output.TexH = 1;
         for (u32 i = 0; i < plan.Steps.Count; ++i)
         {
             auto* step = plan.Steps.Data[i];
-            auto& pass = step->Pass;
-            pass.Program = &step->Node->Shader;
-            pass.Count = step->Node->Count;
-            if (step != last) pass.Output = AcquireSurface(size);
-            for (u32 j = 0; j < pass.Count; ++j)
-            {
-                Step* dep = step->Dependencies[j];
-                // The pool owns pass outputs through submission; only external images need a reference.
-                if (!dep)
-                {
-                    DrawListRetainTexture(g_frameState->DrawList, pass.Inputs[j]);
-                    continue;
-                }
-                pass.Inputs[j] = dep->Pass.Output->Texture;
-                if (--dep->Uses == 0) dep->Pass.Output->Busy = false;
-            }
-            pass.Bytes = sizeof(geometry) + step->Node->Bytes;
-            auto* values = SArena_PushArrayRaw<u8>(g_frameState->FrameArena, pass.Bytes);
-            memcpy(values, geometry, sizeof(geometry));
-            if (step->Node->Bytes) memcpy(values + sizeof(geometry), step->Node->Params, step->Node->Bytes);
-            pass.Uniforms = values;
-            Emit(pass, output);
+            const f32 scale = step->Shader.ResolutionScale;
+            if (step != last || scale != 1) step->Pass.Output = AcquireSurface(quad, scale);
+            step->BindInputs();
+            step->SetUniforms(quad, context);
+            Emit(step->Pass, output);
+        }
+        if (last->Pass.Output)
+        {
+            auto* blit = SArena_Push<ShaderPass>(g_frameState->FrameArena);
+            blit->Inputs[0] = last->Pass.Output->Texture;
+            blit->Count = 1;
+            output.Flags = LoopUIShadingTypeTextured | LoopUIDrawFlagImageLinear;
+            Emit(*blit, output);
+            last->Pass.Output->Busy = false;
         }
     }
 

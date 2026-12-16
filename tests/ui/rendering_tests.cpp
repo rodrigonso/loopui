@@ -5,6 +5,7 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui_shaders/Photo.h"
+#include "loopui_shaders/ShaderProbe.h"
 
 namespace UiTests
 {
@@ -236,6 +237,66 @@ namespace UiTests
             CHECK(pixel(width - 11, 32, 0, 0) && pixel(width - 5, 32, 0, 0));
             SArena_EndScratch(scratch);
         }
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_Shaders_ScaleSampleAndTransform()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        auto* target = Renderer::CreateTextureTarget();
+        const u8 pixels[] = { 0, 0, 128, 255, 0, 128, 0, 255 };
+        auto image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
+            { .GenerateMipmaps = false }).Image;
+        CHECK(Image::IsValid(image));
+        Renderer::BeginFrame(target, { 55, 7 }, 1, Color(4, 5, 6));
+        Shaders::ShaderProbeParams p = { .transform = { { 0, 0, 1 }, { 1, 0, 0 } },
+            .coordinates = { 1.375f, 1.875f }, .a = image, .b = image };
+        for (i32 i = 0; i < 6; ++i)
+        {
+            p.mode = (u32)i;
+            Renderer::DrawShader(Shaders::ShaderProbe(p), { i * 4, 0, i * 4 + 4, 7 });
+        }
+        p.mode = 6;
+        const auto probe = Shaders::ShaderProbe(p);
+        Renderer::DrawShader(probe.AtScale(0.5f), { 24, 0, 31, 7 });
+        p.mode = 7;
+        p.a = probe.AtScale(0.5f);
+        p.b = probe.AtScale(1.5f);
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        const auto before = list.Commands.Count;
+        Renderer::DrawShader(Shaders::ShaderProbe(p), { 31, 0, 38, 7 });
+        CHECK(list.Commands.Count == before + 3);
+        p.b = p.a;
+        Renderer::DrawShader(Shaders::ShaderProbe(p), { 38, 0, 45, 7 });
+        CHECK(list.Commands.Count == before + 5);
+        p.mode = 8;
+        p.a = p.b = image;
+        const auto discard = Shaders::ShaderProbe(p);
+        Renderer::DrawShader(discard, { 45, 0, 48, 7 });
+        Renderer::DrawShader(discard.AtScale(0.5f), { 48, 0, 55, 7 });
+        Renderer::EndFrame();
+        const auto scratch = SArena_BeginScratch();
+        const auto row = Renderer::ReadTarget(target, { 0, 3, 55, 4 }, scratch.Arena);
+        CHECK(row.Width == 55 && row.Height == 1);
+        auto pixel = [&](u32 x, u8 r, u8 g, u8 b)
+        {
+            const auto* c = row.Data + x * 4;
+            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
+        };
+        CHECK(pixel(0, 128, 0, 0) && pixel(4, 128, 0, 0));
+        CHECK(pixel(8, 0, 0, 128) && pixel(11, 128, 0, 0));
+        CHECK(pixel(12, 32, 0, 96) && pixel(15, 96, 0, 32));
+        CHECK(pixel(16, 128, 0, 0) && pixel(19, 0, 0, 128));
+        CHECK(pixel(20, 96, 0, 32) && pixel(23, 0, 0, 128));
+        CHECK(pixel(27, 4, 4, 64));
+        CHECK(pixel(34, 4, 4, 11) && pixel(41, 4, 4, 4));
+        CHECK(pixel(46, 4, 5, 6) && pixel(51, 4, 5, 6));
+        SArena_EndScratch(scratch);
+        Image::Release(&image);
         Renderer::DestroyTarget(target);
         Close(app);
     }

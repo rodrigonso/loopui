@@ -2,6 +2,54 @@
 
 namespace LoopShader
 {
+    namespace
+    {
+        struct AppUniforms
+        {
+            static constexpr unsigned slotBytes = 16;
+            static constexpr unsigned contextBytes = 2 * slotBytes;
+            static constexpr unsigned inlineLimit = 4096; // Metal requires a buffer length strictly below 4 KiB.
+            unsigned bytes = 0;
+            std::string declarations, copies;
+
+            static std::string FieldDeclaration(const Token& name, std::string type)
+            {
+                std::string dimensions;
+                while (!Scalar(type))
+                {
+                    const auto [element, count] = Indexed(type);
+                    if (!count) Fail(name, "shader parameters must be numeric scalars, vectors, matrices or fixed arrays");
+                    dimensions += "[" + std::to_string(count) + "]";
+                    type = element;
+                }
+                if (type == "bool") Fail(name, "shader parameters must be numeric");
+                return "    " + type + " " + name.text + dimensions + " = {};\n";
+            }
+
+            // Reconstruct aggregates from aligned scalar/vector slots, independent of native buffer layout.
+            std::string Value(const Token& at, const std::string& type, const std::string& field)
+            {
+                if (!Numeric(type))
+                {
+                    const auto [element, count] = Indexed(type);
+                    std::string value = type + "(";
+                    for (unsigned i = 0; i < count; ++i)
+                    {
+                        if (i) value += ", ";
+                        value += Value(at, element, field + "[" + std::to_string(i) + "]");
+                    }
+                    return value + ")";
+                }
+                if (contextBytes + bytes + slotBytes >= inlineLimit) Fail(at, "shader uniforms exceed the Metal inline buffer limit");
+                const auto slot = "p" + std::to_string(bytes / slotBytes);
+                declarations += "    " + slot + ": vec4" + Base(type).front() + ",\n";
+                copies += "    std::memcpy(uniforms + " + std::to_string(bytes) + ", &" + field + ", sizeof(" + field + "));\n";
+                bytes += slotBytes;
+                return "loop_uniforms." + slot + "." + std::string("xyzw", Width(type));
+            }
+        };
+    }
+
     Result CompileAppShader(std::vector<Source> sources, const std::string& name, bool metal)
     {
         try
@@ -19,21 +67,21 @@ namespace LoopShader
             const auto& fn = module.functions.at("shade");
             if (fn.params.empty() || fn.params[0].type != "ShaderContext" || fn.result.type != "vec4f")
                 Fail(fn.result.name, "expected fn shade(ctx: ShaderContext, ...) -> vec4f");
-            std::string fields, args = "ctx", uniforms, textures, inputs, pack;
+            std::string fields, args = "ctx", textures, inputs;
+            AppUniforms uniforms;
             std::set<std::string> names;
             auto addField = [&](const Field& field)
             {
                 if (!names.insert(field.name.text).second) Fail(field.name, "duplicate shader parameter name");
             };
-            unsigned count = 0, slots = 0;
+            unsigned count = 0;
             for (size_t i = 1; i < fn.params.size(); ++i)
             {
                 const Field& p = fn.params[i];
                 if (p.type == SampledTexture)
                 {
                     if (count == 4) Fail(p.name, "at most four input textures are supported");
-                    const auto index = std::to_string(count);
-                    const auto texture = "loop_input" + index;
+                    const auto texture = "loop_input" + std::to_string(count);
                     textures += "@group(2) @binding(" + std::to_string(5 + count) + ") var " + texture + ": texture_2d<f32>;\n";
                     args += ", " + texture;
                     addField(p);
@@ -46,30 +94,20 @@ namespace LoopShader
                 if (i != 1 || !module.structs.contains(p.type))
                     Fail(p.name, "expected an optional parameter structure followed by texture_2d<f32> inputs");
                 args += ", " + p.type + "(";
-                for (const Field& f : module.structs.at(p.type).fields)
+                const auto& settings = module.structs.at(p.type).fields;
+                for (const Field& f : settings)
                 {
-                    const auto& t = f.type;
-                    const int width = Width(t);
-                    const auto scalar = Vector(t) ? std::string(1, t.back()) + "32" : t;
-                    if (scalar != "f32" && scalar != "i32" && scalar != "u32")
-                        Fail(f.name, "shader parameters must be numeric scalars or vectors");
-                    if (slots >= 253) Fail(f.name, "shader uniforms exceed the Metal inline buffer limit");
-                    const std::string slot = "p" + std::to_string(slots);
                     addField(f);
-                    fields += "    " + scalar + " " + f.name.text;
-                    if (width > 1) fields += "[" + std::to_string(width) + "]";
-                    fields += " = {};\n";
-                    pack += "    std::memcpy(uniforms + " + std::to_string(slots * 16) + ", &p." + f.name.text +
-                            ", sizeof(p." + f.name.text + "));\n";
-                    uniforms += "    " + slot + ": vec4" + scalar.front() + ",\n";
-                    if (slots++) args += ", ";
-                    args += "loop_uniforms." + slot + "." + std::string("xyzw", width);
+                    const auto& type = module.ResolveAlias(f.type);
+                    fields += AppUniforms::FieldDeclaration(f.name, type);
+                    if (&f != &settings.front()) args += ", ";
+                    args += uniforms.Value(f.name, type, "p." + f.name.text);
                 }
                 args += ")";
             }
 
             sources.push_back({"<loopui>", textures +
-                "struct LoopUniforms {\n    geometry: vec4f,\n    frame: vec4f,\n" + uniforms +
+                "struct LoopUniforms {\n    geometry: vec4f,\n    frame: vec4f,\n" + uniforms.declarations +
                 "}\n@group(1) @binding(3) var<uniform> loop_uniforms: LoopUniforms;\n"
                 "@fragment\nfn loopui_app_fragment(f: QuadFragment) -> @location(0) vec4f {\n"
                 "    let g = loop_uniforms.geometry;\n"
@@ -88,10 +126,11 @@ namespace LoopShader
                 "#pragma once\n#include <cstring>\n#include \"loopui/platform/renderer/shader.h\"\n#include \"" + name + ".data.h\"\n\n"
                 "namespace Shaders\n{\nstruct " + name + "Params\n{\n" + fields +
                 "};\ninline GPU::Shader " + name + "(const " + name + "Params&" + (fields.empty() ? "" : " p") + " = {})\n{\n";
-            if (slots) result.header += "    u8 uniforms[" + std::to_string(slots * 16) + "] = {};\n" + pack;
+            const auto bytes = uniforms.bytes;
+            if (bytes) result.header += "    u8 uniforms[" + std::to_string(bytes) + "] = {};\n" + uniforms.copies;
             if (count) result.header += "    const GPU::Input inputs[] = { " + inputs + " };\n";
             result.header += "    return GPU::Internal::MakeShader({ " + symbol + ", sizeof(" + symbol + "), " + symbol + "_key, " +
-                (animated ? "true" : "false") + " }, " + (slots ? "uniforms" : "nullptr") + ", " + std::to_string(slots * 16) +
+                (animated ? "true" : "false") + " }, " + (bytes ? "uniforms" : "nullptr") + ", " + std::to_string(bytes) +
                 ", " + (count ? "inputs" : "nullptr") + ", " + std::to_string(count) + ");\n}\n}\n";
             return result;
         }

@@ -232,9 +232,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.AlphaBlendState);
             S_RELEASE_AND_NULL(pl.OpaqueBlendState);
             S_RELEASE_AND_NULL(pl.RasterizerState);
-            S_RELEASE_AND_NULL(pl.PointClampSampler);
-            S_RELEASE_AND_NULL(pl.LinearClampSampler);
-            S_RELEASE_AND_NULL(pl.PointRepeatSampler);
+            for (auto& sampler : pl.Samplers) S_RELEASE_AND_NULL(sampler);
             S_RELEASE_AND_NULL(pl.WhiteTextureSRV);
             S_RELEASE_AND_NULL(pl.WhiteTexture);
             S_RELEASE_AND_NULL(pl.NoiseTextureSRV);
@@ -325,20 +323,20 @@ namespace Renderer
             rastDesc.DepthClipEnable = TRUE;
             S_FAIL_IF_FAILED(device->CreateRasterizerState(&rastDesc, &g_rendererState->Pipeline.RasterizerState));
 
-            D3D11_SAMPLER_DESC sampDesc = {};
-            sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-            sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-            sampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&sampDesc, &g_rendererState->Pipeline.PointClampSampler));
-
-            D3D11_SAMPLER_DESC linSampDesc = {};
-            linSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-            linSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
-            linSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
-            linSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-            linSampDesc.MaxLOD = D3D11_FLOAT32_MAX;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&linSampDesc, &g_rendererState->Pipeline.LinearClampSampler));
+            auto sampler = [&](LoopUISamplerIndex slot, D3D11_TEXTURE_ADDRESS_MODE mode, bool linear)
+            {
+                D3D11_SAMPLER_DESC desc = {};
+                desc.Filter = linear ? D3D11_FILTER_MIN_MAG_MIP_LINEAR : D3D11_FILTER_MIN_MAG_MIP_POINT;
+                desc.AddressU = desc.AddressV = desc.AddressW = mode;
+                desc.MaxLOD = linear ? D3D11_FLOAT32_MAX : 0;
+                S_FAIL_IF_FAILED(device->CreateSamplerState(&desc, &g_rendererState->Pipeline.Samplers[slot]));
+            };
+            sampler(LoopUISamplerIndexPointClamp, D3D11_TEXTURE_ADDRESS_CLAMP, false);
+            sampler(LoopUISamplerIndexLinearClamp, D3D11_TEXTURE_ADDRESS_CLAMP, true);
+            sampler(LoopUISamplerIndexPointRepeat, D3D11_TEXTURE_ADDRESS_WRAP, false);
+            sampler(LoopUISamplerIndexLinearRepeat, D3D11_TEXTURE_ADDRESS_WRAP, true);
+            sampler(LoopUISamplerIndexPointMirror, D3D11_TEXTURE_ADDRESS_MIRROR, false);
+            sampler(LoopUISamplerIndexLinearMirror, D3D11_TEXTURE_ADDRESS_MIRROR, true);
 
             u32 whitePixel = 0xFFFFFFFF;
             D3D11_TEXTURE2D_DESC whiteDesc = {};
@@ -356,13 +354,6 @@ namespace Renderer
             S_FAIL_IF_FAILED(device->CreateTexture2D(&whiteDesc, &whiteData, &g_rendererState->Pipeline.WhiteTexture));
             S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.WhiteTexture, nullptr,
                 &g_rendererState->Pipeline.WhiteTextureSRV));
-
-            D3D11_SAMPLER_DESC noiseSampDesc = {};
-            noiseSampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-            noiseSampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-            noiseSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-            noiseSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-            S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.PointRepeatSampler));
         }
 
         void EnsureNoiseTexture()
@@ -1082,8 +1073,7 @@ namespace Renderer
         // Both vertex shaders read the viewport prefix. Only DirectWrite needs the rest.
         ctx->VSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
         ctx->PSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
-        ID3D11SamplerState* samplers[] = { pl.PointClampSampler, pl.LinearClampSampler, pl.PointRepeatSampler };
-        ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, _countof(samplers), samplers);
+        ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, LoopUISamplerCount, pl.Samplers);
         ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
         ctx->PSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
         ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };

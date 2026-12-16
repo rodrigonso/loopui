@@ -122,7 +122,7 @@ namespace Renderer
         Dispatch(compute, owner.DownscalePipeline, downWidth, downHeight);
 
         [compute setComputePipelineState:owner.KawasePipeline];
-        [compute setSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexComputeLinear];
+        [compute setSamplerState:owner->Samplers[LoopUISamplerIndexLinearClamp] atIndex:LoopUISamplerIndexLinearClamp];
         ForEachBlurPass(plan, g_rendererState->Material.DownWidth, g_rendererState->Material.DownHeight,
             [&](const LoopUIKawaseParams& params, bool even)
             {

@@ -70,6 +70,7 @@ namespace LoopShader
             explicit HlslWriter(const Module& m) : Writer(m, false) {}
             string Run()
             {
+                Arrays();
                 for (const auto& [name, st] : module.structs)
                     if (st.used) Struct(st);
                 Constants();

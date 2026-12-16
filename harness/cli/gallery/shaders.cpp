@@ -206,8 +206,9 @@ namespace Harness::Cli::GalleryApp
         GPU::Input BlurBackdrop(f32 radius)
         {
             if (radius == 0) return GPU::Source();
-            const auto horizontal = Shaders::Blur({ .direction = { radius, 0 } });
-            return Shaders::Blur({ .direction = { 0, radius }, .source = horizontal });
+            const f32 scale = radius >= 8 ? 0.5f : 1.0f;
+            const auto horizontal = Shaders::Blur({ .direction = { radius, 0 } }).AtScale(scale);
+            return Shaders::Blur({ .direction = { 0, radius }, .source = horizontal }).AtScale(scale);
         }
 
         void LiquidGlass()

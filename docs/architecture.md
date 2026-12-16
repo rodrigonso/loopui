@@ -240,10 +240,13 @@ is reused before submission.
 ## App shaders
 
 `renderer/shader.cpp` records [app shader](ui.md#app-shaders) graphs in draw order.
-Each draw resolves dependencies once, retaining inputs through submission. Full linear
-images bind directly. Cropped, tiled or nearest images and backdrops first draw into a
-separate texture, with the original target unbound. Intermediate passes reuse exact-size
-surfaces after their last consumer. The last pass draws directly into the original target.
+Each draw resolves dependencies once per node and resolution scale, retaining inputs
+through submission. Full linear images bind directly. Cropped, tiled or nearest images
+and backdrops first draw into a separate texture, with the original target unbound.
+Intermediate passes reuse exact-size surfaces after their last consumer. Pass dimensions
+are relative to the destination. At scale one the final pass draws directly into the
+original target. Otherwise a linear blit composites its surface with the original
+clip, tint and opacity.
 Native pipelines are cached by compiled shader content, not app module addresses.
 Frost keeps its specialized compute path.
 

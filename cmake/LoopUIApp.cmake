@@ -693,7 +693,7 @@ function(loopui_add_shader target name source)
     get_target_property(_constants loopui_shaders LOOPUI_CONSTANTS)
     set(_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../loopui/platform/renderer/shaders")
     cmake_path(ABSOLUTE_PATH source)
-    set(_inputs "${source}" "${_dir}/app.wgsl" "${_dir}/fragment.wgsl" "${_constants}"
+    set(_inputs "${source}" "${_dir}/app.wgsl" "${_dir}/fragment.wgsl" "${_dir}/samplers.wgsl" "${_constants}"
         "${_dir}/clip.wgsl" "${_dir}/box.wgsl" "${_dir}/coverage.wgsl")
     set(_out "${CMAKE_CURRENT_BINARY_DIR}/app_shaders/${target}/$<CONFIG>")
     set(_base "${_out}/${name}")

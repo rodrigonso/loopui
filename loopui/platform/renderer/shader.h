@@ -21,7 +21,10 @@ namespace GPU
         const Internal::Node* Node = nullptr;
         u32 Frame = 0;
         bool Animated = false;
+        f32 ResolutionScale = 1;
         explicit operator bool() const { return Node != nullptr; }
+
+        [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale }; }
     };
 
     struct Input

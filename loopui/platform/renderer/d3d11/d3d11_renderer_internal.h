@@ -149,9 +149,7 @@ namespace Renderer
         ID3D11BlendState* AlphaBlendState = nullptr;
         ID3D11BlendState* OpaqueBlendState = nullptr;
         ID3D11RasterizerState* RasterizerState = nullptr;
-        ID3D11SamplerState* PointClampSampler = nullptr;
-        ID3D11SamplerState* LinearClampSampler = nullptr;
-        ID3D11SamplerState* PointRepeatSampler = nullptr;
+        ID3D11SamplerState* Samplers[LoopUISamplerCount] = {};
         ID3D11Texture2D* WhiteTexture = nullptr;
         ID3D11ShaderResourceView* WhiteTextureSRV = nullptr;
         ID3D11Texture2D* NoiseTexture = nullptr;
