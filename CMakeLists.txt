@@ -172,6 +172,7 @@ set(LOOPUI_IMAGE_SOURCES
 set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/commands.cpp
     loopui/platform/renderer/image.cpp
+    loopui/platform/renderer/shader.cpp
     loopui/platform/renderer/internal/draw_list.cpp
     loopui/platform/renderer/internal/glyph_atlas.cpp
     loopui/platform/renderer/internal/image_cache.cpp
@@ -204,6 +205,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/primitives/grid.cpp
     loopui/ui/components/primitives/icon.cpp
     loopui/ui/components/primitives/image.cpp
+    loopui/ui/components/primitives/shader.cpp
     loopui/ui/components/composites/internal/filter_core.cpp
     loopui/ui/components/composites/internal/grid_core.cpp
     loopui/ui/components/composites/internal/list_core.cpp
@@ -356,7 +358,7 @@ function(loopui_embed_binary input output symbol)
     set(_script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/cmake/embed_binary.cmake")
     add_custom_command(
         OUTPUT "${output}"
-        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DSYMBOL=${symbol}" -P "${_script}"
+        COMMAND "${CMAKE_COMMAND}" "-DINPUT=${input}" "-DOUTPUT=${output}" "-DSYMBOL=${symbol}" ${ARGN} -P "${_script}"
         DEPENDS "${input}" "${_script}"
         VERBATIM)
 endfunction()
@@ -488,7 +490,7 @@ loopui_shader(downscale cs loopui_downscale)
 loopui_shader(path vs loopui_path_vertex vertex)
 loopui_shader(path ps loopui_path_fragment box coverage)
 loopui_shader(quad vs loopui_quad_vertex vertex)
-loopui_shader(quad ps loopui_quad_fragment box coverage)
+loopui_shader(quad ps loopui_quad_fragment box coverage fragment)
 
 if(APPLE)
     set(_metallib "${LOOPUI_SHADER_OUTPUT_DIR}/LoopUI.metallib")
@@ -501,6 +503,9 @@ if(APPLE)
     loopui_embed_binary("${_metallib}" "${_shader_outputs}" g_loopui_metallib)
 endif()
 add_custom_target(loopui_shaders DEPENDS ${_shader_outputs})
+set_target_properties(loopui_shaders PROPERTIES
+    LOOPUI_TRANSLATOR "${_translator}"
+    LOOPUI_CONSTANTS "${_shader_constants}")
 
 option(LOOPUI_HOT_RELOAD "Build LoopUI as a shared library for app hot reload" OFF)
 set(_loopui_lib_type STATIC)

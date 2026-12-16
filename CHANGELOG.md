@@ -10,6 +10,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- [App shaders](docs/ui.md#app-shaders): compile WGSL to typed C++ bindings and compose
+  GPU passes with `UI::Shader`, `ImageOptions::Shader` and `BackdropShader`.
+- Explore Photo Studio and Liquid Glass on the Gallery's **Custom shaders** page,
+  with live controls and the WGSL source for each effect.
+
 ### Changed
 
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.

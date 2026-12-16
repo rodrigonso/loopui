@@ -9,6 +9,8 @@
 #include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
 
+namespace Renderer { struct ShaderContext; }
+
 namespace UI::Internal
 {
     struct Context;
@@ -36,6 +38,8 @@ namespace UI::Internal
     void DeferFrameCleanup(void (*fn)(void*), void* ctx);
     void DeferArenaRelease(SArena*& arena);
     void ApplyFocusedBorder(Element& element, bool active);
+    Renderer::ShaderContext ShaderInputs(GPU::Shader shader, const Element* element);
+    void DrawElementShader(const Element* element, GPU::Shader shader, bool backdrop);
 
     struct StatePoolDesc
     {
@@ -93,7 +97,13 @@ namespace UI::Internal
     enum class InputModality : u8 { Pointer, Keyboard };
     enum class ScrollChildren : u8 { All, Scrolled, Exempt };
 
-    struct FrameContext { SArena* Arena = nullptr; Size32 WindowSize = {}; f32 Scale = 1.0f; };
+    struct FrameContext
+    {
+        SArena* Arena = nullptr;
+        Size32 WindowSize = {};
+        f32 Scale = 1.0f;
+        SArray<GPU::Shader> Backdrops = {};
+    };
     struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
     struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };
     struct TouchState;

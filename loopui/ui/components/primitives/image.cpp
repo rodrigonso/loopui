@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/primitives/image.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/internal/component.h"
 
 namespace UI
@@ -81,6 +82,7 @@ namespace UI
                 destination = AlignedRect(bounds, width * scale, height * scale, data->Alignment);
             }
 
+            if (draw.Shader) draw.Context = Internal::ShaderInputs(draw.Shader, element);
             Renderer::PushClipRect(content, radius.TopLeft, radius.TopRight, radius.BottomRight, radius.BottomLeft);
             Renderer::DrawImage(data->Image, destination, draw);
             Renderer::PopClipRect();
@@ -89,7 +91,7 @@ namespace UI
 
     Json::Value ImageResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 7);
         constexpr const SChar* fits[] = { S("fill"), S("contain"), S("cover"), S("none"), S("scaleDown") };
         Json::ObjectSet(arena, &value, S("fit"), Json::MakeString(arena, fits[(u8)data.Fit]));
         Json::ObjectSet(arena, &value, S("alignment"), Json::MakeString(arena, c_anchors[(u8)data.Alignment].Name));
@@ -102,6 +104,7 @@ namespace UI
         Json::ObjectSet(arena, &source, S("height"), Json::MakeNumber(draw.Source->Bottom - draw.Source->Top));
         Json::ObjectSet(arena, &value, S("source"), source);
         Json::ObjectSet(arena, &value, S("tint"), CaptureColor(arena, draw.Tint));
+        Json::ObjectSet(arena, &value, S("shader"), Json::MakeBool((bool)draw.Shader));
         Json::ObjectSet(arena, &value, S("ready"), Json::MakeBool(data.Ready));
         return value;
     }

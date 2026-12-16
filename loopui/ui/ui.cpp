@@ -384,6 +384,8 @@ namespace UI
             {
                 Perf::SetScope(element->PerfPlace);
                 g_Context->RenderingElement = element;
+                if (element->Style.Backdrop)
+                    Internal::DrawElementShader(element, g_Context->FrameContext->Backdrops.Data[element->Style.Backdrop - 1], true);
                 element->Style.RenderBackground(element);
                 g_Context->RenderingElement = prevRendering;
             }
@@ -605,6 +607,14 @@ namespace UI
             style.BorderColor = so.BorderColor.Or(Color{});
             style.BorderRadius = so.BorderRadius.Or(BorderRadius{});
             style.Material = so.Material.Or(Material::Solid);
+            style.Backdrop = 0;
+            if (so.Backdrop)
+            {
+                auto& backdrops = ctx->FrameContext->Backdrops;
+                if (!backdrops.Arena) backdrops = SArray_Make<GPU::Shader>(GetArena(), 4);
+                SArray_Push(&backdrops, so.Backdrop);
+                style.Backdrop = backdrops.Count;
+            }
             style.HasShadow = so.Shadow.Set;
             style.PixelSnapping = so.PixelSnapping.Set ? (so.PixelSnapping.Value ? 2u : 1u) : 0u;
             if (style.HasShadow) style.Shadow = Internal::ResolveShadow(*so.Shadow);
@@ -915,6 +925,7 @@ namespace UI
 
         const f32 safeScale = (scale > 0.0f && isfinite(scale)) ? scale : 1.0f;
         ctx->FrameContext->Scale = safeScale;
+        ctx->FrameContext->Backdrops = {};
         ctx->FrameContext->WindowSize = { (u32)(windowSize.Width / safeScale), (u32)(windowSize.Height / safeScale) };
         ctx->FrostEnabled = Settings::IsFrostedLayersEnabled();
 
@@ -984,6 +995,31 @@ namespace UI
         PruneElementPool();
         CompactInternedStrings();
         ctx->FrameComplete = true;
+    }
+
+    Renderer::ShaderContext Internal::ShaderInputs(GPU::Shader shader, const Element* element)
+    {
+        const auto mouse = GetMousePosition();
+        Renderer::ShaderContext ctx = { (f32)mouse.X, (f32)mouse.Y };
+        ctx.Hover = !element->Behavior.Disabled && PointInRect(mouse, HitRect(element)) ? 1.0f : 0.0f;
+        if (shader.Animated && !Settings::IsMotionReduced())
+        {
+            RequestNextFrame(FrameReason::Looping);
+            ctx.Time = (f32)(GetFrameTimeUs() / 1000000.0);
+            ctx.Delta = GetFrameDeltaMs() * 0.001f;
+        }
+        return ctx;
+    }
+
+    void Internal::DrawElementShader(const Element* element, GPU::Shader shader, bool backdrop)
+    {
+        const auto rect = backdrop ? element->Geometry.BorderRect : element->Geometry.ContentRect;
+        const auto cr = element->Style.BorderRadius;
+        const auto context = ShaderInputs(shader, element);
+        Renderer::PushClipRect(rect, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+        if (backdrop) Renderer::DrawBackdropShader(shader, rect, context);
+        else Renderer::DrawShader(shader, rect, context);
+        Renderer::PopClipRect();
     }
 
     void DefaultRenderBackground(Element* element)
@@ -1310,6 +1346,7 @@ namespace UI
         result.Style.Opacity = Style.Opacity.Or(defaults.Style.Opacity);
         result.Style.PixelSnapping = Style.PixelSnapping.Or(defaults.Style.PixelSnapping);
         result.Style.Material = Style.Material.Or(defaults.Style.Material);
+        result.Style.Backdrop = Style.Backdrop ? Style.Backdrop : defaults.Style.Backdrop;
         // Explicit shadows always win. Only a solid fill or frosted surface inherits one.
         const bool castsShadow = result.Style.Material.Or(Material::Solid) == Material::Frost || result.Style.BackgroundColor.Or(Color{}).A == 255;
         result.Style.Shadow = castsShadow ? Style.Shadow.Or(defaults.Style.Shadow) : Style.Shadow;

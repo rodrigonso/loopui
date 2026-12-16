@@ -161,7 +161,7 @@ namespace Renderer
 
     void SubmitFramePasses(u32 viewportWidth, u32 viewportHeight);
 
-    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder();
+    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder(id<MTLTexture> intermediate = nil);
     void MetalEndRenderEncoder();
 
     void InitializeTextResources(SArena* permanentArena);

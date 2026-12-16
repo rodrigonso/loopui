@@ -153,6 +153,7 @@ namespace UI
                 Name(&r, S("layer"), layers, (u32)s.Layer);
                 Name(&r, S("cursor"), cursors, (u32)s.Cursor);
                 Name(&r, S("material"), mats, (u32)s.Material);
+                Flag(&r, S("backdropShader"), s.Backdrop != 0);
                 if (s.HasShadow || Defaults)
                 {
                     const auto encodeShadow = [&](const Renderer::ShadowStyle& layer)
@@ -373,7 +374,7 @@ namespace UI
                                 && el.Style.RenderBackground == DefaultRenderBackground
                                 && el.Style.RenderForeground == DefaultRenderForeground
                                 && el.Style.Material == Material::Solid && el.Style.BackgroundColor.A == 0
-                                && !hasBorder && !el.Style.HasShadow
+                                && !hasBorder && !el.Style.HasShadow && !el.Style.Backdrop
                                 && !el.Behavior.MouseClickable && !el.Behavior.KeyboardFocusable;
             bool inherited = false;
             if (vp)

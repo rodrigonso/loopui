@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/renderer/internal/shader.h"
 
 namespace Renderer
 {
@@ -252,13 +253,13 @@ namespace Renderer
             last->Count += indexCount;
             return;
         }
-        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Paths, .Start = start, .Count = indexCount });
+        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Paths, .Start = start, .Count = indexCount, .Texture = nullptr });
     }
 
     DrawInstance* DrawListPushMaterial(const MaterialPassData& pass)
     {
         DrawList& dl = g_frameState->DrawList;
-        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Material, .Start = dl.MaterialPasses.Count, .Count = 1 });
+        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Material, .Start = dl.MaterialPasses.Count, .Count = 1, .Texture = nullptr });
         MaterialPassData* stored = SArray_Push(&dl.MaterialPasses, pass);
         stored->InstanceIndex = dl.Instances.Count;
 
@@ -298,9 +299,10 @@ namespace Renderer
             DrawListInit();
         }
 
-        void DiscardRecordedFrame()
+        void EndRecording()
         {
             if (!g_frameState) return;
+            g_frameState->Recording = false;
             ReleaseRetainedTextures();
             SArena_Reset(g_frameState->PathScratchArena);
         }
@@ -326,10 +328,12 @@ namespace Renderer
         {
             SArena_Reset(g_frameState->FrameArena);
             g_frameState->FrameCounter++;
+            TrimShaderResources();
             g_frameState->CurrentFrameSize = viewportSize;
             UpdateShrinkTracker(viewportSize.Width, viewportSize.Height);
 
             DrawListReset(viewportSize);
+            g_frameState->Recording = true;
             g_frameState->TransformDepth = 0;
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->OpacityDepth = 0;

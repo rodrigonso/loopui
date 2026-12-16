@@ -118,6 +118,7 @@ namespace LoopShader
                 const auto& name = e.token.text;
                 if (auto it = module.structs.find(type); it != module.structs.end())
                 {
+                    if (reachable) it->second.referencedMembers.insert(name);
                     for (const auto& field : it->second.fields)
                         if (field.name.text == name) return field.type;
                 }

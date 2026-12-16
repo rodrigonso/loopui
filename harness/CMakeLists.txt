@@ -35,11 +35,21 @@ loopui_configure_compilation(LoopUIHarness)
 # SDK-based apps use the globally installed `loopui` CLI, so they skip linking it.
 set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
 option(LOOPUI_BUILD_CLI "Build the loopui CLI executable" ${PROJECT_IS_TOP_LEVEL})
+if(LOOPUI_BUILD_CLI OR LOOPUI_BUILD_TESTS)
+    add_library(LoopUIGalleryShaders INTERFACE)
+    set(_gallery_shaders Photo Spectrum Glass Blur)
+    foreach(_shader IN LISTS _gallery_shaders)
+        loopui_add_shader(LoopUIGalleryShaders ${_shader} "cli/gallery/shaders/${_shader}.wgsl")
+    endforeach()
+endif()
+
 if(LOOPUI_BUILD_CLI)
     set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
     loopui_embed_binary(cli/gallery/gallery.png "${_generated}/loopui_gallery_icon.h" g_loopui_gallery_icon_png)
+    loopui_embed_binary(cli/gallery/st_mary_lake.jpg "${_generated}/st_mary_lake.h" g_st_mary_lake)
     add_library(LoopUIGallery STATIC
         "${_generated}/loopui_gallery_icon.h"
+        "${_generated}/st_mary_lake.h"
         cli/gallery/app.cpp
         cli/gallery/desktop.cpp
         cli/gallery/foundations.cpp
@@ -49,8 +59,13 @@ if(LOOPUI_BUILD_CLI)
         cli/gallery/layout.cpp
         cli/gallery/overlays.cpp
         cli/gallery/overview.cpp
-        cli/gallery/pickers.cpp)
-    target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI)
+        cli/gallery/pickers.cpp
+        cli/gallery/shaders.cpp)
+    foreach(_shader IN LISTS _gallery_shaders)
+        loopui_embed_binary("cli/gallery/shaders/${_shader}.wgsl" "${_generated}/${_shader}.source.h" "g_source_${_shader}")
+        target_sources(LoopUIGallery PRIVATE "${_generated}/${_shader}.source.h")
+    endforeach()
+    target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
     loopui_configure_compilation(LoopUIGallery)

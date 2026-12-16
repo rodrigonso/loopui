@@ -1,6 +1,7 @@
 #pragma once
 
 #include "loopui/platform/renderer/types.h"
+#include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/ui/input/actions.h"
@@ -163,6 +164,7 @@ namespace UI
 
         u8 HasShadow : 1 = false;
         u8 PixelSnapping : 2 = 0;
+        u32 Backdrop = 0;
     };
 
     struct ElementState
@@ -614,6 +616,7 @@ namespace UI
         Opt<f32> Opacity = {};
         Opt<bool> PixelSnapping = {};
         Opt<Material> Material = {};
+        GPU::Shader Backdrop = {};
         Opt<Theme::ElevationShadow> Shadow = {};
     };
 
@@ -703,6 +706,7 @@ namespace UI
         }
         Derived& Material(UI::Material m) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = m; return static_cast<Derived&>(*this); }
         Derived& Frost(bool v = true) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = v ? UI::Material::Frost : UI::Material::Solid; return static_cast<Derived&>(*this); }
+        Derived& BackdropShader(GPU::Shader shader) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Backdrop = shader; return static_cast<Derived&>(*this); }
         Derived& RenderBackground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderBackground = fn; return static_cast<Derived&>(*this); }
         Derived& RenderForeground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderForeground = fn; return static_cast<Derived&>(*this); }
 

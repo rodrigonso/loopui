@@ -89,7 +89,7 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 |---|---|---|
 | Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
-| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
+| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
 | Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` takes a [family handle](styling.md#font-families) such as `Font::Monospace` or a fallback chain created with `Font::FamilyOf`. Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
@@ -618,6 +618,72 @@ the same logical coordinates as the destination. Do not combine `Repeat` with `S
 
 For non-image files, `Resources::Open(S("data/defaults.json"))` returns a borrowed byte view
 valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry exactly.
+
+## App shaders
+
+Write a fragment function in [LoopShader's WGSL subset](../tools/loopshader/README.md#language-subset).
+Register it **after** `loopui_add_app` in your `CMakeLists.txt`:
+
+```cmake
+loopui_add_shader(MyApp Adjust src/adjust.wgsl)
+```
+
+```wgsl
+// src/adjust.wgsl
+struct Settings { gain: f32, bias: vec3f }
+
+fn shade(ctx: ShaderContext, settings: Settings, source: texture_2d<f32>) -> vec4f {
+    let pixel = sample_image(source, ctx.uv);
+    return vec4f(pixel.rgb * settings.gain + settings.bias, pixel.a);
+}
+```
+
+The build embeds native GPU code and generates `#include "loopui_shaders/Adjust.h"`.
+Construct the shader in `App::Build`, not in persistent state:
+
+```cpp
+const auto warm = Shaders::Adjust({ .gain = 0.9f, .bias = { 0.1f, 0.04f, 0.0f } });
+UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(warm));
+
+UI::BeginContainer(S("pane"), UI::ElementOptions{}.BackdropShader(warm));
+// The effect runs before the pane's background and children. Keep its fill translucent.
+UI::EndContainer();
+
+const auto dim = Shaders::Adjust({ .gain = 0.6f, .source = photo });
+const auto bright = Shaders::Adjust({ .gain = 1.2f, .source = dim });
+UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(160)));
+```
+
+- `shade` takes `ShaderContext`, optionally one flat settings struct, then up to four
+  `texture_2d<f32>` arguments. Omit textures for procedural drawing. Numeric fields
+  (`f32`, `i32`, `u32` and their 2-4 component vectors) and texture arguments become
+  fields on `Shaders::AdjustParams` in declaration order. Use distinct C++ names.
+- Each texture accepts an `Image::Handle`, another `GPU::Shader`, or `GPU::Source()`.
+  The first defaults to `GPU::Source()`: the fitted image or a snapshot of the pixels
+  already painted behind the element. `UI::Shader` has no implicit source or intrinsic
+  size. Supply all inputs and give it layout space.
+- `ctx.uv` runs from `(0, 0)` at the top left to `(1, 1)` at the bottom right.
+  `ctx.position`, `ctx.pointer` and `ctx.resolution` are local physical pixels;
+  `ctx.scale` is the display scale and `ctx.hover` is `0.0` or `1.0`.
+  Using `ctx.time` or `ctx.delta` (seconds) requests looping frames while painted.
+  Reduced motion freezes both at zero.
+- `sample_image(texture, uv)` returns straight RGBA using linear clamp sampling.
+  Return straight RGBA in `[0, 1]`. Raw texture reads are premultiplied. LoopUI applies
+  image tint, opacity and clipping to the final result only.
+- Within one draw, shared passes run once. Intermediate textures use the destination
+  size and 8-bit channels; they are not history buffers. Graphs can be up to 64 passes
+  deep. Keep input images alive through rendering, and rebuild the graph each frame.
+
+For custom render callbacks use `Renderer::DrawShader`, `Renderer::DrawBackdropShader`
+or `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` explicitly
+for timing and input (pointer in logical window coordinates); low-level draws don't
+schedule frames.
+
+In `loopui gallery`, open **Graphics → Custom shaders** to adjust a photo in Photo
+Studio or drag Liquid Glass over live UI. **View shader code**
+shows the [WGSL files](../harness/cli/gallery/shaders) used by the
+[Gallery page](../harness/cli/gallery/shaders.cpp). Photo Studio includes a resized
+copy of Ken Thomas's public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 
 ## Text highlights
 

@@ -5,6 +5,9 @@
 
 namespace LoopShader
 {
+    std::string WriteHlsl(const Module& module);
+    std::string WriteMsl(const Module& module);
+
     class Writer
     {
         std::string Call(const Expr& e, const std::string& pad);

@@ -15,3 +15,9 @@ file(WRITE "${OUTPUT}"
 "inline constexpr unsigned char ${SYMBOL}[] = {\n"
 "    ${_formatted}\n"
 "};\n")
+
+if(SHADER)
+    file(SHA256 "${INPUT}" _hash)
+    string(SUBSTRING "${_hash}" 0 16 _key)
+    file(APPEND "${OUTPUT}" "inline constexpr unsigned long long ${SYMBOL}_key = 0x${_key}ULL;\n")
+endif()

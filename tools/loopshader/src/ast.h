@@ -113,6 +113,7 @@ namespace LoopShader
         std::vector<Field> fields;
         bool fragmentOutput = false;
         bool used = false;
+        std::set<std::string> referencedMembers = {};
     };
 
     struct Resource

@@ -100,11 +100,13 @@ namespace LoopShader
         };
     }
 
+    std::string WriteHlsl(const Module& module) { return HlslWriter(module).Run(); }
+
     Result CompileHlsl(std::span<const Source> sources, const Bindings& bindings)
     {
         try
         {
-            return {HlslWriter(Validate(sources, bindings)).Run(), {}};
+            return {WriteHlsl(Validate(sources, bindings)), {}};
         }
         catch (const Diagnostic& error)
         {

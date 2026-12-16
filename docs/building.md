@@ -82,7 +82,11 @@ See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 
 ## Shaders
 
-Edit `loopui/platform/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
+For [app shaders](ui.md#app-shaders), `loopui_add_shader(target Name source.wgsl)` generates
+typed C++ bindings and an embedded shader binary for the target (or its hot-reload module).
+No runtime compiler or separate shader files are needed.
+
+For built-ins, edit `loopui/platform/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
 `CMakeLists.txt` registers one `*_vs`, `*_ps` or `*_cs` module, its entry point and
 shared WGSL inputs for both platforms. Only the compiled shaders ship with the app.
 There is no native shader fallback.
@@ -91,8 +95,8 @@ Both platforms build [LoopShader](../tools/loopshader/README.md) as a native C++
 tool, including when cross-compiling for Windows ARM64. CMake generates `constants.wgsl`.
 
 Both backends use WGSL binding numbers directly. Graphics uniforms use slot 2
-after Metal's vertex streams, and clips use slot 4 after D3D11's four texture
-slots. Compute passes use buffer 0, input texture 0, output texture 1 and sampler 0
+after Metal's vertex streams, and clips use slot 4 after D3D11's four built-in texture
+slots. App shaders use uniform buffer 3 and textures 5-8. Compute passes use buffer 0, input texture 0, output texture 1 and sampler 0
 (`b0`, `t0`, `u1`, `s0` on D3D11). Keep these slots and the vertex attributes in
 `shader_abi.h` in sync with WGSL. FXC compiles the HLSL for Shader Model 5.
 Xcode compiles the MSL to AIR and links it into `LoopUI.metallib`.

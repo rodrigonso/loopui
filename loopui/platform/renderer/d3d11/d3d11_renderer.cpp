@@ -5,6 +5,7 @@
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/material.h"
+#include "loopui/platform/renderer/internal/shader.h"
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
 #include "loopui/platform/text/text_internal.h"
@@ -226,6 +227,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.ClipBufferSRV);
             S_RELEASE_AND_NULL(pl.ClipBuffer);
             S_RELEASE_AND_NULL(pl.ConstantBuffer);
+            S_RELEASE_AND_NULL(pl.ShaderUniforms);
             S_RELEASE_AND_NULL(pl.BlendState);
             S_RELEASE_AND_NULL(pl.AlphaBlendState);
             S_RELEASE_AND_NULL(pl.OpaqueBlendState);
@@ -700,6 +702,7 @@ namespace Renderer
         {
             OnGlyphAtlasDeviceLoss();
             ClearImageTextures();
+            ClearShaderResources();
 
             for (Target& target : g_rendererState->Targets)
             {
@@ -765,6 +768,7 @@ namespace Renderer
         Text::ClearCache();
         ShutdownGlyphAtlas();
         ReleaseImageResources();
+        ClearShaderResources();
         for (Target& target : g_rendererState->Targets)
         {
             if (target.InUse) ReleaseTargetResources(&target);
@@ -876,7 +880,7 @@ namespace Renderer
     {
         if (!g_rendererState || !g_rendererState->CurrentTarget)
         {
-            Internal::DiscardRecordedFrame();
+            Internal::EndRecording();
             return true;
         }
         DeviceResources* deviceResources = &g_rendererState->DeviceResources;
@@ -923,7 +927,7 @@ namespace Renderer
         Size32 sz = g_frameState->CurrentFrameSize;
         CountFrameDraws();
         SubmitFramePasses(sz.Width, sz.Height);
-        ReleaseRetainedTextures();
+        Internal::EndRecording();
 
         if (recordGpuTiming)
         {
@@ -960,7 +964,6 @@ namespace Renderer
             }
         }
 
-        SArena_Reset(g_frameState->PathScratchArena);
         target->Current = nullptr;
         g_rendererState->CurrentTarget = nullptr;
         return presented;
@@ -969,14 +972,8 @@ namespace Renderer
     void CancelFrame()
     {
         if (!g_rendererState) return;
-        if (!g_rendererState->CurrentTarget)
-        {
-            Internal::DiscardRecordedFrame();
-            return;
-        }
-
-        GlyphAtlas::EndFrame();
-        Internal::DiscardRecordedFrame();
+        if (g_rendererState->CurrentTarget) GlyphAtlas::EndFrame();
+        Internal::EndRecording();
         g_rendererState->CurrentTarget = nullptr;
     }
 
@@ -1109,19 +1106,22 @@ namespace Renderer
             }
         };
 
+        auto BindQuadGeometry = [&]()
+        {
+            if (boundVS == pl.VS) return;
+            ctx->IASetInputLayout(pl.InputLayout);
+            ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+            const UINT strides[2] = { sizeof(LoopUIQuadVertex), sizeof(DrawInstance) };
+            const UINT offsets[2] = { 0, 0 };
+            ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
+            ctx->IASetVertexBuffers(LoopUIBufferIndexQuadVertices, 2, vbs, strides, offsets);
+            ctx->VSSetShader(pl.VS, nullptr, 0);
+            boundVS = pl.VS;
+        };
+
         auto BindQuadPipeline = [&](const DrawCommand& command)
         {
-            if (boundVS != pl.VS)
-            {
-                ctx->IASetInputLayout(pl.InputLayout);
-                ctx->IASetIndexBuffer(pl.IndexBuffer, DXGI_FORMAT_R16_UINT, 0);
-                const UINT strides[2] = { sizeof(LoopUIQuadVertex), sizeof(DrawInstance) };
-                const UINT offsets[2] = { 0, 0 };
-                ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
-                ctx->IASetVertexBuffers(LoopUIBufferIndexQuadVertices, 2, vbs, strides, offsets);
-                ctx->VSSetShader(pl.VS, nullptr, 0);
-                boundVS = pl.VS;
-            }
+            BindQuadGeometry();
             switch (command.Mode)
             {
             case QuadMode::Standard:
@@ -1173,6 +1173,50 @@ namespace Renderer
                 ctx->DrawIndexed(command.Count, command.Start, 0);
                 break;
 
+            case DrawCommandKind::Shader:
+            {
+                const auto& pass = *command.Pass;
+                if (pass.Output)
+                {
+                    auto* output = static_cast<ID3D11RenderTargetView*>(pass.Output->Attachment);
+                    const auto size = pass.Output->Size;
+                    const D3D11_VIEWPORT local = { 0, 0, (f32)size.Width, (f32)size.Height, 0, 1 };
+                    const f32 clear[4] = {};
+                    ctx->OMSetRenderTargets(1, &output, nullptr);
+                    ctx->ClearRenderTargetView(output, clear);
+                    ctx->RSSetViewports(1, &local);
+                }
+                if (pass.Program)
+                {
+                    BindQuadGeometry();
+                    BindPixelShader(static_cast<ID3D11PixelShader*>(GetShaderPipeline(*pass.Program)), pl.AlphaBlendState);
+                    if (!pl.ShaderUniforms) pl.ShaderUniforms = CreateDynamicBuffer(c_shaderBytes, D3D11_BIND_CONSTANT_BUFFER);
+                    UploadDynamicBuffer(pl.ShaderUniforms, pass.Uniforms, pass.Bytes);
+                    ctx->PSSetConstantBuffers(LoopUIBufferIndexShader, 1, &pl.ShaderUniforms);
+                    ID3D11ShaderResourceView* inputs[c_shaderInputs] = {};
+                    for (u32 i = 0; i < pass.Count; ++i) inputs[i] = static_cast<ID3D11ShaderResourceView*>(pass.Inputs[i]);
+                    if (pass.Count) ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.Count, inputs);
+                }
+                else
+                {
+                    BindQuadPipeline(command);
+                    BindTexture(LoopUITextureIndexPrimary, pass.Backdrop ? target->Current->SRV : static_cast<ID3D11ShaderResourceView*>(pass.Inputs[0]));
+                }
+                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, command.Start);
+                if (!pass.Program) BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
+                else if (pass.Count)
+                {
+                    ID3D11ShaderResourceView* none[c_shaderInputs] = {};
+                    ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.Count, none);
+                }
+                if (pass.Output)
+                {
+                    ctx->OMSetRenderTargets(1, &rtv, nullptr);
+                    ctx->RSSetViewports(1, &viewport);
+                }
+                break;
+            }
+
             case DrawCommandKind::Material:
             {
                 const MaterialPassData& pass = dl.MaterialPasses.Data[command.Start];
@@ -1195,6 +1239,43 @@ namespace Renderer
         ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, none);
         ID3D11RenderTargetView* nullRTV = nullptr;
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
+    }
+
+    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program)
+    {
+        ID3D11PixelShader* ps = nullptr;
+        S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreatePixelShader(program.Data, program.Size, nullptr, &ps));
+        return ps;
+    }
+
+    void Backend::ReleaseShaderPipeline(void* pipeline) { static_cast<ID3D11PixelShader*>(pipeline)->Release(); }
+
+    void Backend::CreateShaderSurface(ShaderSurface& surface)
+    {
+        auto* device = g_rendererState->DeviceResources.Device;
+        const auto desc = Make2DTextureDesc(surface.Size.Width, surface.Size.Height, false);
+        ID3D11Texture2D* texture = nullptr;
+        ID3D11ShaderResourceView* srv = nullptr;
+        ID3D11RenderTargetView* rtv = nullptr;
+        S_FAIL_IF_FAILED(device->CreateTexture2D(&desc, nullptr, &texture));
+        S_FAIL_IF_FAILED(device->CreateShaderResourceView(texture, nullptr, &srv));
+        S_FAIL_IF_FAILED(device->CreateRenderTargetView(texture, nullptr, &rtv));
+        texture->Release();
+        surface.Texture = srv;
+        surface.Attachment = rtv;
+    }
+
+    void Backend::ReleaseShaderSurface(ShaderSurface& surface)
+    {
+        ReleaseTexture(&surface.Texture);
+        if (surface.Attachment) static_cast<ID3D11RenderTargetView*>(surface.Attachment)->Release();
+        surface = {};
+    }
+
+    Size32 Backend::BackdropSize()
+    {
+        const auto* buffer = g_rendererState->CurrentTarget->Current;
+        return { buffer->AllocatedWidth, buffer->AllocatedHeight };
     }
 
     u32 Backend::MaxImageTextureDimension()

@@ -20,6 +20,12 @@ helpers, constants and resource bindings. Diagnostics use the original `filename
 or `LoopShader::CompileMsl(sources, bindings)`. The result contains generated `code`
 or an `error`. No framework headers are required.
 
+For [LoopUI app shaders](../../docs/ui.md#app-shaders), `loopui_add_shader` invokes
+`--app Name --header PATH` with the app source first, followed by the shared fragment
+and clipping modules. `CompileAppShader` generates the entry point, fixed resource
+bindings and C++ `header`. Numeric fields occupy separate 16-byte uniform slots;
+texture handles are not part of the uniform data.
+
 ## Language subset
 
 - ASCII identifiers, decimal and hexadecimal integers, decimal floats, line and

@@ -175,6 +175,8 @@ namespace Harness::Cli::GalleryApp
         TableView,
         Desktop,
 
+        CustomShaders,
+
         Count,
     };
 
@@ -209,6 +211,7 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule LayoutModule;
     extern const DomainModule FeedbackModule;
     extern const DomainModule OverlaysModule;
+    extern const DomainModule ShadersModule;
 
     Host::Config CreateConfig();
 }

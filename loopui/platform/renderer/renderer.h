@@ -5,6 +5,7 @@
 #include "loopui/platform/icons/icons.h"
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/path.h"
+#include "loopui/platform/renderer/shader.h"
 
 namespace Renderer
 {
@@ -52,6 +53,18 @@ namespace Renderer
         f32 Width, Height;
     };
 
+    struct ShaderContext
+    {
+        f32 PointerX = 0;
+        f32 PointerY = 0;
+        f32 Time = 0;
+        f32 Delta = 0;
+        f32 Hover = 0;
+    };
+
+    void DrawShader(GPU::Shader shader, Rect32 rect, const ShaderContext& context = {});
+    void DrawBackdropShader(GPU::Shader shader, Rect32 rect, const ShaderContext& context = {});
+
     struct ImageDrawOptions
     {
         Opt<Rect32f> Source = {};
@@ -59,6 +72,8 @@ namespace Renderer
         Color Tint = Color(255, 255, 255);
         // Repeats the whole image with point sampling, instead of sampling a source rectangle.
         Opt<ImageTile> Repeat = {};
+        GPU::Shader Shader = {};
+        ShaderContext Context = {};
     };
 
     void DrawImage(Image::Handle image, Rect32f destination, const ImageDrawOptions& options = {});

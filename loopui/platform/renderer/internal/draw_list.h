@@ -55,6 +55,7 @@ namespace Renderer
         Quads,
         Paths,
         Material,
+        Shader,
     };
 
     enum class QuadMode : u8
@@ -65,13 +66,19 @@ namespace Renderer
         Ring,
     };
 
+    struct ShaderPass;
+
     struct DrawCommand
     {
         DrawCommandKind Kind = DrawCommandKind::Quads;
         QuadMode Mode = QuadMode::Standard;
         u32 Start = 0;
         u32 Count = 0;
-        TextureHandle Texture = nullptr;
+        union
+        {
+            TextureHandle Texture = nullptr;
+            const ShaderPass* Pass;
+        };
         TextureHandle GlyphTexture = nullptr;
     };
 
@@ -114,6 +121,7 @@ namespace Renderer
 
         f32 DpiScale = 1.0f;
         u32 FrameCounter = 0;
+        bool Recording = false;
         Size32 CurrentFrameSize = {};
 
         Font::Family DefaultFontFamily = Font::SystemUI;
@@ -157,6 +165,13 @@ namespace Renderer
     {
         TextureHandle RetainTexture(TextureHandle texture);
         void ReleaseTexture(TextureHandle* retained);
+        bool CanCaptureBackdrop();
+    }
+
+    inline TextureHandle DrawListRetainTexture(DrawList& dl, TextureHandle texture)
+    {
+        SArray_Push(&dl.RetainedTextures, Backend::RetainTexture(texture));
+        return texture;
     }
 
     inline u32 PackColor(Color c) { return ((u32)c.R << 24) | ((u32)c.G << 16) | ((u32)c.B << 8) | c.A; }
@@ -285,6 +300,21 @@ namespace Renderer
         return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
     }
 
+    inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint)
+    {
+        // Images and shader surfaces retain fractional coordinates even with pixel snapping enabled.
+        PreparedPhysicalRect bounds;
+        if (!PreparePhysicalRectForDraw(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, &bounds, false))
+            return false;
+        quad.PosX = bounds.X;
+        quad.PosY = bounds.Y;
+        quad.SizeW = bounds.W;
+        quad.SizeH = bounds.H;
+        quad.ClipIndex = DrawListResolveClip(bounds.X, bounds.Y, bounds.W, bounds.H);
+        quad.Color = PackPremulColor(tint, g_frameState->CurrentOpacity);
+        return true;
+    }
+
     inline void DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
@@ -299,15 +329,9 @@ namespace Renderer
             command->Start = dl->Instances.Count;
         }
         if (texture && !command->Texture)
-        {
-            command->Texture = texture;
-            *SArray_PushEmpty(&dl->RetainedTextures) = Backend::RetainTexture(texture);
-        }
+            command->Texture = DrawListRetainTexture(*dl, texture);
         if (glyphTexture && !command->GlyphTexture)
-        {
-            command->GlyphTexture = glyphTexture;
-            *SArray_PushEmpty(&dl->RetainedTextures) = Backend::RetainTexture(glyphTexture);
-        }
+            command->GlyphTexture = DrawListRetainTexture(*dl, glyphTexture);
         ++command->Count;
     }
 
@@ -437,6 +461,6 @@ namespace Renderer
         void ShutdownFrameState();
         const DrawList& CurrentDrawList();
         void BeginRecording(Size32 viewportSize);
-        void DiscardRecordedFrame();
+        void EndRecording();
     }
 }

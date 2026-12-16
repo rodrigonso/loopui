@@ -5,6 +5,7 @@
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/material.h"
+#include "loopui/platform/renderer/internal/shader.h"
 #include "loopui/platform/renderer/metal/metal_renderer_internal.h"
 #include "loopui_metallib.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
@@ -51,12 +52,22 @@ namespace Renderer
             S_FAIL(S("Metal renderer initialization failed"));
         }
 
-        id<MTLFunction> LoadFunction(NSString* name)
+        id<MTLLibrary> LoadShaderLibrary(id<MTLDevice> device, const u8* bytes, size_t size, NSString* label)
         {
-            id<MTLFunction> function = [MetalOwner().Library newFunctionWithName:name];
+            NSError* error = nil;
+            dispatch_data_t data = dispatch_data_create(bytes, size, nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            id<MTLLibrary> library = [device newLibraryWithData:data error:&error];
+            if (!library) FailMetal(label.UTF8String, error);
+            library.label = label;
+            return library;
+        }
+
+        id<MTLFunction> LoadFunction(id<MTLLibrary> library, NSString* name)
+        {
+            id<MTLFunction> function = [library newFunctionWithName:name];
             if (!function)
             {
-                Log::Error("Metal renderer: function '%s' is missing from LoopUI.metallib", name.UTF8String);
+                Log::Error("Metal renderer: function '%s' is missing from '%s'", name.UTF8String, library.label.UTF8String);
                 S_FAIL(S("Metal shader function missing"));
             }
             return function;
@@ -97,13 +108,14 @@ namespace Renderer
             return layout;
         }
 
-        id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment)
+        id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment,
+            id<MTLLibrary> library = nil)
         {
             LoopUIMetalOwner* owner = MetalOwner();
             MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
             descriptor.label = label;
-            descriptor.vertexFunction = LoadFunction(kind == DrawCommandKind::Paths ? @"loopui_path_vertex" : @"loopui_quad_vertex");
-            descriptor.fragmentFunction = LoadFunction(fragment);
+            descriptor.vertexFunction = LoadFunction(owner.Library, kind == DrawCommandKind::Paths ? @"loopui_path_vertex" : @"loopui_quad_vertex");
+            descriptor.fragmentFunction = LoadFunction(library ? library : owner.Library, fragment);
             descriptor.vertexDescriptor = VertexLayout(kind);
             descriptor.rasterSampleCount = 1;
             MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
@@ -312,11 +324,10 @@ namespace Renderer
 
         void FinishFrame(LoopUIMetalOwner* owner)
         {
-            ReleaseRetainedTextures();
+            Internal::EndRecording();
             owner.RenderEncoder = nil;
             owner.CommandBuffer = nil;
             owner.Target = nil;
-            SArena_Reset(g_frameState->PathScratchArena);
             if (g_rendererState->CurrentTarget) g_rendererState->CurrentTarget->ActiveSurfaceIndex = UINT32_MAX;
             g_rendererState->CurrentTarget = nullptr;
             g_rendererState->FrameWorkStartTick = 0;
@@ -376,19 +387,20 @@ namespace Renderer
         [owner.WhiteTexture replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:&white bytesPerRow:sizeof(white)];
     }
 
-    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder()
+    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder(id<MTLTexture> intermediate)
     {
         LoopUIMetalOwner* owner = MetalOwner();
         if (owner.RenderEncoder) return owner.RenderEncoder;
         if (!owner.CommandBuffer || !owner.Target) return nil;
 
         MTLRenderPassDescriptor* descriptor = [MTLRenderPassDescriptor renderPassDescriptor];
-        descriptor.colorAttachments[0].texture = owner.Target;
-        const bool loadColor = g_rendererState->RenderPassStarted;
+        descriptor.colorAttachments[0].texture = intermediate ? intermediate : owner.Target;
+        const bool loadColor = !intermediate && g_rendererState->RenderPassStarted;
         descriptor.colorAttachments[0].loadAction = loadColor ? MTLLoadActionLoad : MTLLoadActionClear;
         descriptor.colorAttachments[0].storeAction = MTLStoreActionStore;
 
-        if (!loadColor)
+        if (intermediate) descriptor.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+        else if (!loadColor)
         {
             const Color clear = g_rendererState->CurrentClearColor;
             descriptor.colorAttachments[0].clearColor =
@@ -402,15 +414,15 @@ namespace Renderer
         const MTLViewport viewport = {
             0.0,
             0.0,
-            (f64)g_frameState->CurrentFrameSize.Width,
-            (f64)g_frameState->CurrentFrameSize.Height,
+            intermediate ? (f64)intermediate.width : (f64)g_frameState->CurrentFrameSize.Width,
+            intermediate ? (f64)intermediate.height : (f64)g_frameState->CurrentFrameSize.Height,
             0.0,
             1.0,
         };
         [owner.RenderEncoder setViewport:viewport];
         [owner.RenderEncoder setCullMode:MTLCullModeNone];
         [owner.RenderEncoder setFrontFacingWinding:MTLWindingCounterClockwise];
-        g_rendererState->RenderPassStarted = true;
+        if (!intermediate) g_rendererState->RenderPassStarted = true;
         return owner.RenderEncoder;
     }
 
@@ -438,12 +450,7 @@ namespace Renderer
             if (!owner.CommandQueue) FailMetal("command queue creation");
             owner.CommandQueue.label = @"LoopUI render queue";
 
-            NSError* libraryError = nil;
-            dispatch_data_t data =
-                dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-            owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
-            if (!owner.Library) FailMetal("offline LoopUI.metallib load", libraryError);
-            owner.Library.label = @"LoopUI offline shaders";
+            owner.Library = LoadShaderLibrary(owner.Device, g_loopui_metallib, sizeof(g_loopui_metallib), @"LoopUI offline shaders");
 
             g_rendererState->OwnerHandle = MetalRetainObject(owner);
             InitializeCorePipeline(owner);
@@ -466,6 +473,7 @@ namespace Renderer
             ReleaseRetainedTextures();
             ReleaseTextResources();
             ReleaseImageResources();
+            ClearShaderResources();
             MaterialReleaseResources();
             for (Target& target : g_rendererState->Targets) ReleaseTarget(&target);
 
@@ -608,7 +616,7 @@ namespace Renderer
         {
             if (!g_rendererState || !g_rendererState->FrameActive)
             {
-                Internal::DiscardRecordedFrame();
+                Internal::EndRecording();
                 return true;
             }
             LoopUIMetalOwner* owner = MetalOwner();
@@ -725,7 +733,7 @@ namespace Renderer
         {
             if (!g_rendererState || !g_rendererState->FrameActive)
             {
-                Internal::DiscardRecordedFrame();
+                Internal::EndRecording();
                 return;
             }
             LoopUIMetalOwner* owner = MetalOwner();
@@ -925,6 +933,32 @@ namespace Renderer
                                                        indexBufferOffset:command.Start * sizeof(u32)];
                 break;
 
+            case DrawCommandKind::Shader:
+            {
+                const auto& pass = *command.Pass;
+                if (pass.Output)
+                {
+                    if (pass.Backdrop && !g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
+                    MetalEndRenderEncoder();
+                    MetalEnsureRenderEncoder(MetalObject(pass.Output->Texture));
+                }
+                id<MTLRenderPipelineState> pipeline = pass.Program ? MetalObject(GetShaderPipeline(*pass.Program)) : owner.QuadPipeline;
+                id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
+                if (pass.Program)
+                {
+                    [current setFragmentBytes:pass.Uniforms length:pass.Bytes atIndex:LoopUIBufferIndexShader];
+                    for (u32 i = 0; i < pass.Count; ++i)
+                        [current setFragmentTexture:MetalObject(pass.Inputs[i]) atIndex:LoopUITextureIndexShader + i];
+                }
+                else
+                {
+                    BindTexture(current, LoopUITextureIndexPrimary, pass.Backdrop ? (__bridge TextureHandle)owner.Target : pass.Inputs[0]);
+                }
+                DrawQuads(current, command.Start, 1);
+                if (pass.Output) MetalEndRenderEncoder();
+                break;
+            }
+
             case DrawCommandKind::Material:
             {
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
@@ -937,6 +971,32 @@ namespace Renderer
             }
             }
         }
+    }
+
+    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program)
+    {
+        id<MTLLibrary> library = LoadShaderLibrary(MetalOwner().Device, program.Data, program.Size, @"LoopUI app shader");
+        return MetalRetainObject(CreateRenderPipeline(DrawCommandKind::Quads, library.label, @"loopui_app_fragment", library));
+    }
+
+    void Backend::ReleaseShaderPipeline(void* pipeline) { MetalReleaseObject(&pipeline); }
+
+    void Backend::CreateShaderSurface(ShaderSurface& surface)
+    {
+        surface.Texture = MetalRetainObject(CreateTexture(MTLPixelFormatBGRA8Unorm, surface.Size.Width, surface.Size.Height,
+            MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget, MTLStorageModePrivate));
+    }
+
+    void Backend::ReleaseShaderSurface(ShaderSurface& surface)
+    {
+        MetalReleaseObject(&surface.Texture);
+        surface = {};
+    }
+
+    Size32 Backend::BackdropSize()
+    {
+        id<MTLTexture> texture = MetalOwner().Target;
+        return { (u32)texture.width, (u32)texture.height };
     }
 
     static_assert(Image::Internal::c_maxImageDimension <= 16384);

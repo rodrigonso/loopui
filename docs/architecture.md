@@ -237,6 +237,16 @@ allocate textures and upload pixels separately, except that immutable D3D11 text
 their initial data at allocation. Draw commands retain their texture even if the image slot
 is reused before submission.
 
+## App shaders
+
+`renderer/shader.cpp` records [app shader](ui.md#app-shaders) graphs in draw order.
+Each draw resolves dependencies once, retaining inputs through submission. Full linear
+images bind directly. Cropped, tiled or nearest images and backdrops first draw into a
+separate texture, with the original target unbound. Intermediate passes reuse exact-size
+surfaces after their last consumer. The last pass draws directly into the original target.
+Native pipelines are cached by compiled shader content, not app module addresses.
+Frost keeps its specialized compute path.
+
 ## Text rendering
 
 LoopUI uses ClearType for text and font icons in windows, switching to grayscale antialiasing

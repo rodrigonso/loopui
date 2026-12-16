@@ -4,6 +4,7 @@
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui_shaders/Photo.h"
 
 namespace UiTests
 {
@@ -176,6 +177,65 @@ namespace UiTests
         CHECK(bgra[8] == 0 && bgra[9] == 0 && bgra[10] == 255);
         CHECK(bgra[12] == 255 && bgra[13] == 255 && bgra[14] == 255);
         SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_Shaders_ComposeImagesAndSnapshotBackdrop()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        for (u32 width : { 48u, 64u, 48u })
+        {
+            const u8 pixels[] = { 0, 0, 16, 255, 0, 16, 0, 128 };
+            auto image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
+                { .GenerateMipmaps = false }).Image;
+            CHECK(Image::IsValid(image));
+            Renderer::BeginFrame(target, { width, 12 }, 1.0f, Color(16, 0, 0));
+            auto brighten = [](GPU::Input source = GPU::Source())
+            {
+                return Shaders::Photo({ .exposure = 2, .contrast = 1, .saturation = 1, .source = source });
+            };
+            const auto effect = brighten();
+            Renderer::DrawBackdropShader(effect, { 0, 0, 4, 12 });
+            Renderer::FillRect({ 4, 0, 12, 12 }, Color(32, 64, 128));
+            Renderer::PushClipRect({ 6, 0, 12, 12 });
+            Renderer::DrawBackdropShader(effect, { 4, 0, 12, 12 });
+            Renderer::PopClipRect();
+            Renderer::DrawImage(image, { 12, 0, 20, 12 }, { .Source = Rect32f{ 1, 0, 2, 1 },
+                .Sampling = Image::Sampling::Nearest, .Shader = effect });
+            const auto first = brighten(image);
+            const auto& list = Renderer::Internal::CurrentDrawList();
+            const u32 before = list.Commands.Count;
+            Renderer::DrawShader(brighten(brighten(first)), { 20, 0, (i32)width - 12, 12 });
+            CHECK(list.Commands.Count == before + 3);
+            Renderer::DrawShader(first, { (i32)width - 12, 0, (i32)width - 6, 12 });
+            const u32 beforeImage = list.Commands.Count;
+            Renderer::DrawImage(image, { (f32)width - 6, 0, (f32)width, 12 }, { .Shader = effect });
+            CHECK(list.Commands.Count == beforeImage + 1);
+            Image::Release(&image);
+            Renderer::ClearImageTextures();
+            Renderer::FillRect({ 8, 0, 10, 12 }, Color(0, 255, 0));
+            Renderer::EndFrame();
+
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const auto row = Renderer::ReadTarget(target, { 0, 6, (i32)width, 7 }, scratch.Arena);
+            CHECK(row.Width == width && row.Height == 1);
+            auto pixel = [&](u32 x, u8 r, u8 g, u8 b)
+            {
+                const auto* p = row.Data + x * 4;
+                return p[2] == r && p[1] == g && p[0] == b && p[3] == 255;
+            };
+            CHECK(pixel(1, 32, 0, 0));
+            CHECK(pixel(5, 32, 64, 128) && pixel(7, 64, 128, 255) && pixel(9, 0, 255, 0));
+            CHECK(pixel(16, 8, 32, 0));
+            CHECK(pixel(21, 128, 0, 0) && pixel(width - 13, 8, 128, 0));
+            CHECK(pixel(width - 11, 32, 0, 0) && pixel(width - 5, 32, 0, 0));
+            SArena_EndScratch(scratch);
+        }
         Renderer::DestroyTarget(target);
         Close(app);
     }

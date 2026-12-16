@@ -74,6 +74,42 @@ namespace
                "textureStore is not allowed in vertex");
     }
 
+    void CheckAppShaders()
+    {
+        const auto compile = [](const std::string& body, bool metal = false)
+        {
+            return LoopShader::CompileAppShader({{"app.wgsl", body}, {"shared.wgsl", R"(
+                struct ShaderContext { uv: vec2f, position: vec2f, resolution: vec2f, pointer: vec2f,
+                                       time: f32, delta: f32, scale: f32, hover: f32 }
+                struct QuadFragment { @builtin(position) position: vec4f, @location(0) uv: vec2f,
+                                      @location(1) color: vec4f, @location(2) @interpolate(flat) mask: u32 }
+                fn clip_coverage(pos: vec2f, mask: u32) -> f32 { return 1.0; }
+            )"}}, "Effect", metal);
+        };
+        for (bool metal : {false, true})
+        {
+            const auto result = compile(R"(
+                struct Params { time: f32, tint: vec3f, offset: vec2i, mode: u32 }
+                fn unused(ctx: ShaderContext) -> f32 { return ctx.time; }
+                fn shade(ctx: ShaderContext, p: Params, image: texture_2d<f32>) -> vec4f {
+                    return vec4f(p.tint, p.time);
+                }
+            )", metal);
+            Check(result.error.empty() && !result.code.empty(), "app translation: " + result.error);
+            Check(InOrder(result.header, {"f32 time", "f32 tint[3]", "i32 offset[2]", "u32 mode", "GPU::Input image",
+                "uniforms + 16, &p.tint", "uniforms + 32, &p.offset", "uniforms + 48, &p.mode", "false }, uniforms, 64, inputs, 1"}),
+                "app numeric slots, separate texture argument and static clock");
+            const auto clock = compile("fn phase(c: ShaderContext) -> f32 { return c.delta; }"
+                                       "fn shade(c: ShaderContext) -> vec4f { return vec4f(phase(c)); }", metal);
+            Check(clock.header.find("true }, nullptr, 0") != std::string::npos, "clock access through helper: " + clock.error);
+        }
+        Check(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }").error.starts_with("app.wgsl:"),
+              "expected diagnostic on invalid app parameter");
+        Check(compile("fn shade(ctx: ShaderContext, a: texture_2d<f32>, b: texture_2d<f32>, c: texture_2d<f32>,"
+                      "d: texture_2d<f32>, e: texture_2d<f32>) -> vec4f { return vec4f(1); }").error.find("four input") != std::string::npos,
+              "expected texture limit diagnostic");
+    }
+
     void CheckExpressions()
     {
         const LoopShader::Source numbers[] = {{"numbers.wgsl", R"(
@@ -132,6 +168,7 @@ namespace
 int main()
 {
     CheckValidation();
+    CheckAppShaders();
     CheckExpressions();
     const LoopShader::Source sources[] = {
         {"entry.wgsl", R"(

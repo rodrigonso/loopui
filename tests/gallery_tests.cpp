@@ -23,6 +23,12 @@ namespace
         DO(engine, "click nav_item:42 --wait");
     }
 
+    void OpenCustomShaders(Automation::Engine* engine)
+    {
+        DO(engine, "scroll --into-view nav_item:43 --wait");
+        DO(engine, "click nav_item:43 --wait");
+    }
+
     struct GalleryCase
     {
         const char* Name;
@@ -181,6 +187,54 @@ namespace
             DO(engine, "type clipboard_text replaced");
             DO(engine, "click paste_text --wait");
             DO(engine, "assert clipboard_text.value == \"Hello from LoopUI!\"");
+        } },
+        { "CustomShaders_PhotoStudio_CompareAndChangeImage", [](Automation::Engine* engine) {
+            OpenCustomShaders(engine);
+            DO(engine, "assert photo.data.ready == true");
+            DO(engine, "assert photo.data.shader == true");
+            MaybeCapture(engine, S("14_photo_studio.png"));
+            DO(engine, "click mono --wait");
+            DO(engine, "assert saturation.value == 0");
+            DO(engine, "drag photo_canvas --by 180,0 --wait");
+            DO(engine, "assert split.value > 0.65");
+            DO(engine, "desktop files missing-photo.jpg");
+            DO(engine, "click open_photo --wait");
+            DO(engine, "assert photo_error");
+            DO(engine, "assert photo.data.ready == true");
+            DO(engine, "click sample --wait");
+            DO(engine, "assert photo_error missing");
+        } },
+        { "CustomShaders_LiquidGlass_DragOverContent", [](Automation::Engine* engine) {
+            OpenCustomShaders(engine);
+            DO(engine, "scroll --into-view liquid_glass --wait");
+            DO(engine, "assert glass.style.backdropShader == true");
+            MaybeCapture(engine, S("15_liquid_glass.png"));
+            DO(engine, "drag glass_canvas --by 140,-40 --wait");
+            DO(engine, "click clear_glass --wait");
+            DO(engine, "assert blur.value == 0");
+            MaybeCapture(engine, S("15_glass_moved.png"));
+            DO(engine, "prefer theme light");
+            DO(engine, "resize 720x740");
+            DO(engine, "prefer scale 1.5");
+            DO(engine, "scroll --into-view glass_tools --wait");
+            DO(engine, "click frost --wait");
+            DO(engine, "assert blur.value == 22");
+            DO(engine, "scroll --into-view glass_canvas --wait");
+            MaybeCapture(engine, S("15_glass_narrow.png"));
+        } },
+        { "CustomShaders_ExamplesHaveIndependentCodeViews", [](Automation::Engine* engine) {
+            OpenCustomShaders(engine);
+            DO(engine, "click view_code --in photo_studio --wait");
+            DO(engine, "assert shader_code.value contains exposure");
+            DO(engine, "assert glass.style.backdropShader == true");
+            DO(engine, "scroll --into-view liquid_glass --wait");
+            DO(engine, "click view_code --in liquid_glass --wait");
+            DO(engine, "assert --in liquid_glass --id shader_code .value contains refraction");
+            DO(engine, "click Blur.wgsl --wait");
+            DO(engine, "assert --in liquid_glass --id shader_code .value contains direction");
+            DO(engine, "assert --in photo_studio --id shader_code .value contains exposure");
+            DO(engine, "click view_code --in liquid_glass --wait");
+            DO(engine, "assert glass.style.backdropShader == true");
         } },
     };
 

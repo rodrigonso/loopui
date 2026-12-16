@@ -53,6 +53,7 @@
 #include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/image.h"
+#include "loopui/ui/components/primitives/shader.h"
 #include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/primitives/spinner.h"
