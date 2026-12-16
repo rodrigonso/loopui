@@ -43,10 +43,9 @@ An interaction test reads like an agent's session:
 
 ```cpp
 Host::OffscreenDesc desc = {};
-desc.App = &app;
 desc.Size = { 640, 480 };
 Host::Instance* host = Host::CreateOffscreen(desc);
-Automation::Engine* engine = Automation::Create({ host });
+Automation::Engine* engine = Automation::Create({ .Host = host, .Offline = true, .App = &app });
 
 const Json::Value& reply = Automation::Run(engine, S("click increment --wait"));
 CHECK(Automation::Succeeded(reply));

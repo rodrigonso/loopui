@@ -4,17 +4,15 @@
 
 namespace
 {
-    SChar g_sandbox[FileSystem::MaxPathLength] = {};
-    SLock g_observerLock = {};
-    FileSystem::Internal::Observer g_observe = nullptr;
-    void* g_observeUser = nullptr;
+    SLock g_lock = {};
+    FileSystem::Internal::Hooks g_hooks = {};
 
     bool Notify(bool done, FileSystem::Internal::Change change, const SChar* path, const SChar* to = nullptr)
     {
         if (!done) return false;
-        SLockAcquire(&g_observerLock);
-        if (g_observe) g_observe(g_observeUser, change, path, to);
-        SLockRelease(&g_observerLock);
+        SLockAcquire(&g_lock);
+        if (g_hooks.Observe) g_hooks.Observe(g_hooks.User, change, path, to);
+        SLockRelease(&g_lock);
         return true;
     }
 
@@ -38,28 +36,24 @@ namespace
     }
 }
 
-void FileSystem::Internal::SetSandbox(const SChar* root)
+void FileSystem::Internal::Bind(const Hooks& hooks)
 {
-    g_sandbox[0] = 0;
-    if (root) SStr_Copy(g_sandbox, MaxPathLength, root);
-}
-
-void FileSystem::Internal::SetObserver(Observer observe, void* user)
-{
-    SLockAcquire(&g_observerLock);
-    if (observe || g_observeUser == user)
-    {
-        g_observe = observe;
-        g_observeUser = observe ? user : nullptr;
-    }
-    SLockRelease(&g_observerLock);
+    SLockAcquire(&g_lock);
+    g_hooks = hooks;
+    SLockRelease(&g_lock);
 }
 
 const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
 {
-    if (!g_sandbox[0]) return Internal::NativeGetDirectory(arena, directory);
-    const SChar* path = arena ? JoinPath(arena, g_sandbox, SandboxName(directory)) : nullptr;
-    return path && Internal::NativeMakeDirectory(g_sandbox) && Internal::NativeMakeDirectory(path) ? path : nullptr;
+    if (!arena) return nullptr;
+    SChar root[MaxPathLength];
+    SLockAcquire(&g_lock);
+    const bool redirected = g_hooks.Folders != nullptr;
+    if (redirected) SStr_Copy(root, g_hooks.Folders);
+    SLockRelease(&g_lock);
+    if (!redirected) return Internal::NativeGetDirectory(arena, directory);
+    const SChar* path = JoinPath(arena, root, SandboxName(directory));
+    return path && Internal::NativeMakeDirectory(root) && Internal::NativeMakeDirectory(path) ? path : nullptr;
 }
 
 bool FileSystem::MakeDirectory(const SChar* path) { return Internal::NativeMakeDirectory(path); }

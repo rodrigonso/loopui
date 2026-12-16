@@ -490,7 +490,8 @@ namespace Http
             const Internal::Route route = interceptor->Intercept(interceptor->User, requestId, request, &response);
             if (route != Internal::Route::Live)
             {
-                slot->Intercepted = 1;
+                slot->Intercepted = true;
+                slot->RequestMethod = request.Method;
                 if (route == Internal::Route::Respond) Internal::Deliver(requestId, response);
                 return requestId;
             }
@@ -549,7 +550,22 @@ namespace Http
         return nullptr;
     }
 
-    u32 InFlight(EventQueue::Queue* queue)
+    static bool Held(const Internal::Slot& slot) { return slot.Intercepted && !slot.CompletionClaimed; }
+
+    u32 Internal::HeldRequests(EventQueue::Queue* queue, HeldRequest (&held)[c_maxRequestSlots])
+    {
+        HTTPSystem* system = g_httpSystem;
+        if (!system) return 0;
+        u32 count = 0;
+        SLockAcquire(&system->Lock);
+        for (const Slot& slot : system->Slots)
+            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && Held(slot))
+                held[count++] = { slot.Public.Id, slot.RequestMethod, slot.Url };
+        SLockRelease(&system->Lock);
+        return count;
+    }
+
+    u32 InFlight(EventQueue::Queue* queue, bool includeHeld)
     {
         HTTPSystem* system = g_httpSystem;
         if (!system) return 0;
@@ -557,7 +573,7 @@ namespace Http
         SLockAcquire(&system->Lock);
         for (const Internal::Slot& slot : system->Slots)
         {
-            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue) count++;
+            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && (includeHeld || !Held(slot))) count++;
         }
         SLockRelease(&system->Lock);
         return count;

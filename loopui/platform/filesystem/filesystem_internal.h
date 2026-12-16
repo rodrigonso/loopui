@@ -6,10 +6,13 @@ namespace FileSystem::Internal
     enum class Change : u8 { Write, Delete, Rename };
     using Observer = void (*)(void* user, Change change, const SChar* path, const SChar* to);
 
-    // Every user directory GetDirectory returns lies under root, made as it is first asked for. Null restores the real ones.
-    void SetSandbox(const SChar* root);
-    // Any thread. Called for each change the app makes through FileSystem. A null observe stops user observing.
-    void SetObserver(Observer observe, void* user);
+    struct Hooks
+    {
+        const SChar* Folders = nullptr;
+        Observer Observe = nullptr;
+        void* User = nullptr;
+    };
+    void Bind(const Hooks& hooks);
 
     const SChar* NativeGetDirectory(SArena* arena, Directory directory);
     bool NativeMakeDirectory(const SChar* path);

@@ -8,6 +8,7 @@
 #include "loopui/host/settings.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/platform/http/http_internal.h"
+#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/ui/frame.h"
 
@@ -35,12 +36,21 @@ namespace Host
         Windowing::Handle Window = {};
     };
 
+    struct AppServices
+    {
+        Http::Internal::Interceptor Http = {};
+        FileSystem::Internal::Hooks Files = {};
+        Desktop::Internal::Responder Desktop = nullptr;
+        void* DesktopUser = nullptr;
+    };
+
     struct ContextDesc
     {
         const Config* App = nullptr;
         const SChar* AppDataDirectory = nullptr;
         EventQueue::Queue* Events = nullptr;
         Services Services = {};
+        AppServices Hooks = {};
         UI::Environment Environment = {};
         bool Headless = false;
     };
@@ -121,10 +131,10 @@ namespace Host
     void Destroy(Instance* instance);
 
     void DestroyApp(Instance* instance, const void* unloadingModuleBase = nullptr, u64 unloadingModuleSize = 0);
-    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory);
+    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks);
 
     void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
-    void SetHttpInterceptor(Instance* instance, const Http::Internal::Interceptor& interceptor);
+    void SetAppServices(Instance* instance, const AppServices& hooks);
 
     u64 AutomationGeneration(Instance* instance);
     void HoldNativeInput(Instance* instance, u64 durationUs);

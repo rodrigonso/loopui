@@ -55,7 +55,6 @@ namespace Automation
             Host::Config App = {};
             SChar DataDirectory[FileSystem::MaxPathLength] = {};
             SChar ImageDirectory[FileSystem::MaxPathLength] = {};
-            SChar Folders[FileSystem::MaxPathLength] = {};
             HotModule Module = {};
             Host::OffscreenDesc Offscreen = {};
             bool Offline = false;
@@ -112,7 +111,8 @@ namespace Automation
                 .OnFrame = OnAutomationFrame,
                 .OnFrameUser = server,
                 .DataDirectory = server->DataDirectory,
-                .Offline = server->Offline });
+                .Offline = server->Offline,
+                .App = &server->App });
         }
 
         void PublishLatestFrame(Server* server)
@@ -213,18 +213,14 @@ namespace Automation
             SArena* arena = server->ReplyArena;
             const bool hot = !server->MakeConfig;
             if (!hot && requestedPath[0]) return Failure(arena, S("reload_failed"));
-            if (server->Engine)
-            {
-                Automation::Destroy(server->Engine);
-                server->Engine = nullptr;
-            }
+            Automation::Destroy(server->Engine, server->Module.Base, server->Module.Size);
+            server->Engine = nullptr;
+            Image::Internal::ReleaseOwnedBy(nullptr);
             if (hot)
             {
                 HotModule* module = &server->Module;
                 if (requestedPath[0]) SStr_Copy(module->SourcePath, requestedPath);
 
-                Host::DestroyApp(server->Host, module->Base, module->Size);
-                Image::Internal::ReleaseOwnedBy(nullptr);
                 SArena_CheckModuleReleased(module->Base, module->Size, module->ArenaWatermark);
                 if (module->Base && module->Size) Crash::NoteRegion(module->Base, module->Size, c_unloadedHotModule);
                 Module::Close(&module->Library);
@@ -240,11 +236,13 @@ namespace Automation
             }
             else
             {
-                Host::DestroyApp(server->Host);
-                Image::Internal::ReleaseOwnedBy(nullptr);
                 server->App = server->MakeConfig();
             }
-            Host::CreateApp(server->Host, &server->App, server->DataDirectory);
+            if (server->App.Automation == Host::AutomationMode::Off)
+            {
+                server->ExitCode = DisabledExitCode;
+                return Failure(arena, S("automation_disabled"));
+            }
             server->Engine = CreateEngine(server);
             if (server->Live.IsOpen()) server->Live.Publish(server->Host, true);
 
@@ -532,12 +530,9 @@ namespace Automation
 
         int Serve(Server* server)
         {
-            Host::OffscreenDesc desc = server->Offscreen;
-            desc.App = &server->App;
-            desc.AppDataDirectory = server->DataDirectory;
             if (server->LivePrefix && server->LivePrefix[0]) server->Live.Open(server->LivePrefix);
             server->Module.ArenaWatermark = SArena_LastCreatedId();
-            server->Host = Host::CreateOffscreen(desc);
+            server->Host = Host::CreateOffscreen(server->Offscreen);
 
             server->Engine = CreateEngine(server);
             PublishLatestFrame(server);
@@ -580,8 +575,7 @@ namespace Automation
             if (SStr_Copy(server->DataDirectory, FileSystem::MaxPathLength, dataDirectory) >= FileSystem::MaxPathLength
                 || !FileSystem::MakeDirectory(server->DataDirectory)
                 || !FileSystem::JoinPath(server->DataDirectory, S("screenshots"), server->ImageDirectory, FileSystem::MaxPathLength)
-                || !FileSystem::JoinPath(server->DataDirectory, S("hot"), server->Module.Directory, FileSystem::MaxPathLength)
-                || !FileSystem::JoinPath(server->DataDirectory, S("folders"), server->Folders, FileSystem::MaxPathLength))
+                || !FileSystem::JoinPath(server->DataDirectory, S("hot"), server->Module.Directory, FileSystem::MaxPathLength))
             {
                 Report("The harness data directory is invalid.\n");
                 SArena_Release(arena);
@@ -610,9 +604,7 @@ namespace Automation
                 Perf::ExcludeArena(server->ReplyArena);
 
                 Host::InitializeProcess({ server->App.AppName, server->App.LogName, server->DataDirectory, true });
-                FileSystem::Internal::SetSandbox(server->Folders);
                 result = Serve(server);
-                FileSystem::Internal::SetSandbox(nullptr);
                 Host::ShutdownProcess();
 
                 Ipc::StopListening();
@@ -645,7 +637,7 @@ namespace Automation
             if (server->Driven == driven) return;
             server->Driven = driven;
             if (driven && !server->Engine)
-                server->Engine = Automation::Create({ .Host = server->Host, .ImageDirectory = server->ImageDirectory, .Attached = true });
+                server->Engine = Automation::Create({ .Host = server->Host, .ImageDirectory = server->ImageDirectory });
             else Automation::Observe(server->Engine, driven);
             if (server->App.Driven)
             {

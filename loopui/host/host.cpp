@@ -243,7 +243,7 @@ namespace Host
         Services HostServices = {};
         Desktop::Internal::Context DesktopState = {};
         Clipboard::Internal::Context ClipboardState = {};
-        Http::Internal::Interceptor HttpInterceptor = {};
+        AppServices Hooks = {};
         EventQueue::Queue* Events = nullptr;
         SChar AppDataDirectory[FileSystem::MaxPathLength] = {};
         bool HasAppDataDirectory = false;
@@ -433,9 +433,10 @@ namespace Host
 
     void BindContext(Context* context)
     {
+        if (g_current != context) FileSystem::Internal::Bind(context ? context->Hooks.Files : FileSystem::Internal::Hooks{});
         g_current = context;
         Desktop::Internal::Bind(context ? &context->DesktopState : nullptr);
-        Http::Internal::Bind(context ? &context->HttpInterceptor : nullptr);
+        Http::Internal::Bind(context ? &context->Hooks.Http : nullptr);
         Clipboard::Internal::Bind(context && !context->Headless ? &context->ClipboardState : nullptr);
         EventQueue::Bind(context ? context->Events : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
@@ -459,7 +460,10 @@ namespace Host
             .TrimMinimum = 1024 * 1024, .GuardResets = Host::Internal::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;
+        context->Hooks = desc.Hooks;
         context->DesktopState = { desc.Services.Window, desc.Events };
+        context->DesktopState.Respond = desc.Hooks.Desktop;
+        context->DesktopState.User = desc.Hooks.DesktopUser;
         context->ClipboardState.Window = desc.Services.Window.Value;
         context->Events = desc.Events;
         context->Env = desc.Environment;
@@ -759,10 +763,11 @@ namespace Host
             Desktop::Internal::PresentNext();
         }
 
-        Host::Context* CreateInstanceContext(Instance* instance, const Config* app, const SChar* appDataDirectory)
+        Host::Context* CreateInstanceContext(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks = {})
         {
             ContextDesc context = {};
             context.App = app;
+            context.Hooks = hooks;
             context.AppDataDirectory = appDataDirectory;
             context.Events = instance->Events;
             context.Services = { instance, RunWindowCommand, instance->Window };
@@ -813,8 +818,7 @@ namespace Host
         instance->ClockBaseMs = Time::Internal::ToLocalMs(desc.Clock.Year ? desc.Clock : Time::Internal::GetSystemLocalDateTime());
         PublishClock(instance);
 
-        instance->Context = CreateInstanceContext(instance, desc.App, desc.AppDataDirectory);
-        Log::Internal::FlushDeferred();
+        if (desc.App) CreateApp(instance, desc.App, desc.AppDataDirectory, {});
         return instance;
     }
 
@@ -840,7 +844,7 @@ namespace Host
         instance->Last = {};
     }
 
-    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory)
+    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks)
     {
         S_FAIL_IF(!instance || !app, S("CreateApp needs a host and app config"));
         S_FAIL_IF(instance->Context != nullptr, S("DestroyApp must be called before CreateApp"));
@@ -848,7 +852,8 @@ namespace Host
         instance->Last = {};
         PublishClock(instance);
 
-        instance->Context = CreateInstanceContext(instance, app, appDataDirectory);
+        instance->Context = CreateInstanceContext(instance, app, appDataDirectory, hooks);
+        Log::Internal::FlushDeferred();
     }
 
     void Destroy(Instance* instance)
@@ -866,9 +871,10 @@ namespace Host
         instance->Context->DesktopState.User = user;
     }
 
-    void SetHttpInterceptor(Instance* instance, const Http::Internal::Interceptor& interceptor)
+    void SetAppServices(Instance* instance, const AppServices& hooks)
     {
-        if (instance->Context) instance->Context->HttpInterceptor = interceptor;
+        instance->Context->Hooks = hooks;
+        if (g_current == instance->Context) FileSystem::Internal::Bind(hooks.Files);
     }
 
     EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }

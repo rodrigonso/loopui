@@ -51,12 +51,10 @@ namespace UiTests
         auto* session = new Session();
         session->App = app;
         Host::OffscreenDesc desc = {};
-        desc.App = &session->App;
-        desc.AppDataDirectory = dataDirectory;
         desc.Size = size;
         desc.ReducedMotion = reducedMotion;
         session->Host = Host::CreateOffscreen(desc);
-        session->Engine = Automation::Create({ .Host = session->Host, .ImageDirectory = imageDirectory, .DataDirectory = dataDirectory, .Offline = true });
+        session->Engine = Automation::Create({ .Host = session->Host, .ImageDirectory = imageDirectory, .DataDirectory = dataDirectory, .Offline = true, .App = &session->App });
         return session;
     }
 

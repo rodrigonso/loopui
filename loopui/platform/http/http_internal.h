@@ -13,7 +13,7 @@ namespace Http
     // Cancels every request and waits, at most a couple of seconds, until the platform can no
     // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
     void Shutdown();
-    u32 InFlight(EventQueue::Queue* queue);
+    u32 InFlight(EventQueue::Queue* queue, bool includeHeld = true);
 }
 
 // Shared portable HTTP core (implemented in http.cpp) and the thin backend hooks implemented by
@@ -46,7 +46,8 @@ namespace Http::Internal
         u32 RequestBodyLength;
         u32 Index;
 
-        u32 Intercepted;
+        bool Intercepted;
+        Method RequestMethod;
         Header* ResponseHeaders;
         u32 ResponseHeaderCount;
 
@@ -96,6 +97,13 @@ namespace Http::Internal
         void (*Completed)(void* user, const Response& response) = nullptr;
     };
 
+    struct HeldRequest
+    {
+        RequestId Id;
+        Method Verb;
+        const SChar* Url;
+    };
+    u32 HeldRequests(EventQueue::Queue* queue, HeldRequest (&held)[c_maxRequestSlots]);
     void Bind(const Interceptor* interceptor);
     // Answers a held request.
     bool Deliver(RequestId id, const Scripted& response);

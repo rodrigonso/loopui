@@ -58,7 +58,6 @@ namespace Automation
             const SChar* Served = nullptr;
             u32 Status = 0;
             Http::Error Error = Http::Error::None;
-            bool Held = false;
             bool Done = false;
         };
 
@@ -104,11 +103,11 @@ namespace Automation
         HttpRequest Requests[c_maxHttpRequests] = {};
         u32 RequestCount = 0;
         u32 RequestsDropped = 0;
-        u32 HeldCount = 0;
 
         bool Attached = false;
 
         SChar DataDirectory[c_maxPath] = {};
+        SChar Folders[c_maxPath] = {};
         SLock FilesLock = {};
         SArena* FilesArena = nullptr;
         FileChange Changes[c_maxFileChanges] = {};
@@ -180,8 +179,7 @@ namespace Automation
             report.Output = Host::GetLastOutput(g->Host);
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
-            report.Requests = Http::InFlight(events);
-            report.Requests -= report.Requests > g->HeldCount ? g->HeldCount : report.Requests;
+            report.Requests = Http::InFlight(events, false);
             report.Timers = Tasks::Internal::Waiting(events, &report.NextTimerUs);
             return report;
         }
@@ -2711,30 +2709,30 @@ namespace Automation
             return Http::Internal::Route::Respond;
         }
 
+        void RecordRequest(Engine* engine, const HttpRequest& request)
+        {
+            if (engine->RequestCount == c_maxHttpRequests)
+            {
+                ++engine->RequestsDropped;
+                return;
+            }
+            HttpRequest& entry = engine->Requests[engine->RequestCount++];
+            entry = request;
+            u32 length = 0;
+            while (request.Url[length] && (!engine->Attached || (length < 2048 && request.Url[length] != u'?' && request.Url[length] != u'#'))) ++length;
+            auto* copy = SArena_PushArrayRaw<SChar>(engine->RequestArena, (size_t)length + 1);
+            SStr_CopyCounted(copy, length + 1, request.Url, length);
+            entry.Url = copy;
+        }
+
         Http::Internal::Route InterceptHttp(void* user, Http::RequestId id, const Http::Request& request, Http::Internal::Scripted* response)
         {
             auto* engine = (Engine*)user;
-            HttpRequest local = {};
-            HttpRequest* entry = engine->RequestCount < c_maxHttpRequests ? &engine->Requests[engine->RequestCount++] : &local;
-            if (entry == &local) ++engine->RequestsDropped;
-            const SChar* url = request.Url;
-            if (entry != &local)
-            {
-                u32 length = 0;
-                while (url[length] && (!engine->Attached || (length < 2048 && url[length] != u'?' && url[length] != u'#'))) ++length;
-                auto* copy = SArena_PushArrayRaw<SChar>(engine->RequestArena, (size_t)length + 1);
-                SStr_CopyCounted(copy, length + 1, url, length);
-                url = copy;
-            }
-            *entry = { id.Value, request.Method, url };
-            if (entry != &local && FindRule(engine, request.Method, request.Url, true))
-            {
-                entry->Served = S("hold");
-                entry->Held = true;
-                ++engine->HeldCount;
-                return Http::Internal::Route::Hold;
-            }
-            return AnswerRequest(engine, entry, response);
+            HttpRequest entry = { id.Value, request.Method, request.Url, S("hold") };
+            const auto route = FindRule(engine, request.Method, request.Url, true) ? Http::Internal::Route::Hold
+                : AnswerRequest(engine, &entry, response);
+            RecordRequest(engine, entry);
+            return route;
         }
 
         void CompletedHttp(void* user, const Http::Response& response)
@@ -2744,8 +2742,6 @@ namespace Automation
             {
                 HttpRequest& entry = engine->Requests[i];
                 if (entry.Id != response.Id.Value) continue;
-                if (entry.Held) --engine->HeldCount;
-                entry.Held = false;
                 entry.Done = true;
                 entry.Status = response.StatusCode;
                 entry.Error = response.Error;
@@ -2822,17 +2818,20 @@ namespace Automation
 
         void ReleaseRequests(const Command& c)
         {
+            Http::Internal::HeldRequest held[Http::Internal::c_maxRequestSlots];
+            const u32 count = Http::Internal::HeldRequests(Host::GetEvents(g->Host), held);
             u32 released = 0;
-            for (u32 i = 0; i < g->RequestCount; ++i)
+            for (u32 i = 0; i < count; ++i)
             {
-                HttpRequest& entry = g->Requests[i];
-                if (!entry.Held || (c.RequestId && entry.Id != c.RequestId)) continue;
-                entry.Held = false;
-                --g->HeldCount;
-                ++released;
+                const auto& pending = held[i];
+                if (c.RequestId && pending.Id.Value != c.RequestId) continue;
+                HttpRequest entry = { pending.Id.Value, pending.Verb, pending.Url };
                 Http::Internal::Scripted response;
                 AnswerRequest(g, &entry, &response, false);
-                Http::Internal::Deliver(Http::RequestId(entry.Id), response);
+                if (!Http::Internal::Deliver(pending.Id, response)) continue;
+                ++released;
+                for (u32 j = 0; j < g->RequestCount; ++j)
+                    if (g->Requests[j].Id == entry.Id) g->Requests[j].Served = entry.Served;
             }
             if (c.RequestId && !released)
             {
@@ -2857,12 +2856,16 @@ namespace Automation
                 Set(&item, S("method"), Text(Http::Internal::MethodName(entry.Method)));
                 Set(&item, S("url"), Text(entry.Url));
                 Set(&item, S("served"), Text(entry.Served));
-                if (entry.Held) Set(&item, S("held"), Json::MakeBool(true));
+                if (!entry.Done && Is(entry.Served, S("hold"))) Set(&item, S("held"), Json::MakeBool(true));
                 if (entry.Done && entry.Status) Set(&item, S("status"), Json::MakeNumber(entry.Status));
                 if (entry.Done && HttpErrorName(entry.Error)) Set(&item, S("error"), Text(HttpErrorName(entry.Error)));
                 Json::ArrayPush(g->Arena, &list, item);
             }
-            if (g->RequestsDropped) Detail(S("dropped"), Json::MakeNumber(g->RequestsDropped));
+            if (g->RequestsDropped)
+            {
+                g->Hint = Object();
+                Set(&g->Hint, S("dropped"), Json::MakeNumber(g->RequestsDropped));
+            }
             if (c.HasExpectedCount && list.ArrayValue.Count != c.ExpectedCount)
             {
                 Detail(S("expected"), Json::MakeNumber(c.ExpectedCount));
@@ -2873,12 +2876,11 @@ namespace Automation
             }
             g->Result = list;
             if (!c.Reset) return;
-            u32 kept = 0;
-            for (u32 i = 0; i < g->RequestCount; ++i)
-                if (g->Requests[i].Held) g->Requests[kept++] = g->Requests[i];
-            g->RequestCount = kept;
-            if (!kept) SArena_Reset(g->RequestArena);
-            g->RequestsDropped = 0;
+            g->RequestCount = g->RequestsDropped = 0;
+            SArena_Reset(g->RequestArena);
+            Http::Internal::HeldRequest held[Http::Internal::c_maxRequestSlots];
+            const u32 count = Http::Internal::HeldRequests(Host::GetEvents(g->Host), held);
+            for (u32 i = 0; i < count; ++i) RecordRequest(g, { held[i].Id.Value, held[i].Verb, held[i].Url, S("hold") });
         }
 
         void HttpCommand(const Command& c)
@@ -3119,16 +3121,22 @@ namespace Automation
         }
     }
 
+    static Host::AppServices Services(Engine* engine, bool enabled)
+    {
+        return { { engine, enabled ? InterceptHttp : nullptr, CompletedHttp },
+            { engine->Folders[0] ? engine->Folders : nullptr, enabled ? ObserveFile : nullptr, engine },
+            engine->Attached ? nullptr : AnswerDesktop, engine };
+    }
+
     void Observe(Engine* engine, bool enabled)
     {
-        Host::SetHttpInterceptor(engine->Host, { engine, enabled ? InterceptHttp : nullptr, CompletedHttp });
-        FileSystem::Internal::SetObserver(enabled ? ObserveFile : nullptr, engine);
+        Host::SetAppServices(engine->Host, Services(engine, enabled));
         Perf::Enable(enabled);
     }
 
     Engine* Create(const EngineDesc& desc)
     {
-        S_FAIL_IF(!desc.Host, S("An automation engine drives a host"));
+        S_FAIL_IF(!desc.Host || (Host::GetContext(desc.Host) != nullptr) == (desc.App != nullptr), S("Expected a running window or a new offscreen app"));
         SArena* permanent = SArena_Create();
         Engine* engine = SArena_Push<Engine>(permanent);
         engine->Permanent = permanent;
@@ -3150,15 +3158,20 @@ namespace Automation
         engine->RequestArena = SArena_Create({ .Name = "http requests" });
         engine->FilesArena = SArena_Create({ .Name = "file changes" });
         engine->Offline = desc.Offline;
-        engine->Attached = desc.Attached;
-        if (desc.DataDirectory) SStr_Copy(engine->DataDirectory, c_maxPath, desc.DataDirectory);
-        if (!engine->Attached) Host::SetDesktopResponder(engine->Host, AnswerDesktop, engine);
+        engine->Attached = !desc.App;
+        if (desc.DataDirectory)
+        {
+            SStr_Copy(engine->DataDirectory, c_maxPath, desc.DataDirectory);
+            S_FAIL_IF(!FileSystem::JoinPath(desc.DataDirectory, S("folders"), engine->Folders, c_maxPath));
+        }
         engine->EmptyRoot = Json::MakeObject(engine->Permanent, 1);
         Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
 
+        if (desc.App) Host::CreateApp(desc.Host, desc.App, desc.DataDirectory, Services(engine, true));
+        else Host::SetAppServices(desc.Host, Services(engine, true));
         g = engine;
-        Observe(engine, true);
+        Perf::Enable(true);
         Perf::Reset();
         const Host::FrameOutput& output = Host::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;
@@ -3167,16 +3180,15 @@ namespace Automation
         return engine;
     }
 
-    void Destroy(Engine* engine)
+    void Destroy(Engine* engine, const void* moduleBase, u64 moduleSize)
     {
+        if (engine->Attached) Host::SetAppServices(engine->Host, {});
+        else Host::DestroyApp(engine->Host, moduleBase, moduleSize);
         Input::Internal::Drop::Release(engine->HeldDrop);
         ExcludeArenas(engine, false);
         SArena_Release(engine->Arena);
         SArena_Release(engine->LineArena);
         SArena_Release(engine->SnapshotArena);
-        if (!engine->Attached) Host::SetDesktopResponder(engine->Host, nullptr, nullptr);
-        Host::SetHttpInterceptor(engine->Host, {});
-        FileSystem::Internal::SetObserver(nullptr, engine);
         SArena_Release(engine->DesktopArena);
         SArena_Release(engine->HttpArena);
         SArena_Release(engine->RequestArena);

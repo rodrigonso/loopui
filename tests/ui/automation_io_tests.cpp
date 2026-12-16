@@ -1,6 +1,5 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/http/http.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -107,6 +106,45 @@ namespace UiTests
         }
     }
 
+    void Harness_Initialization_UsesSessionServices()
+    {
+        const LoopTest::TempDir directory(S("startup"));
+        CHECK(directory.Ready);
+        auto config = ConfigFor<HttpApp>();
+        config.Initialize = [](SArena* permanent, SArena* frame, const SChar* data)
+        {
+            HttpApp::Initialize(permanent, frame, data);
+            HttpApp::Start(Http::Method::Get, S("https://api.example.test/startup"));
+            CHECK(FileSystem::WriteEntireFileAtomic(FileSystem::JoinPath(frame, data, S("init.txt")), "x", 1));
+        };
+        Session* app = OpenApp(config, { 640, 480 }, true, directory.Path);
+        DO(app->Engine, "wait responses.text == 1");
+        CHECK(IsText(Item(DO(app->Engine, "http requests --count 1"), 0, S("served")), S("offline")));
+        CHECK(IsText(Item(DO(app->Engine, "files changes"), 0, S("path")), S("init.txt")));
+        Close(app);
+    }
+
+    void Harness_FullHistory_HoldsAndReleasesRequests()
+    {
+        Session* app = OpenFor<HttpApp>();
+        DO(app->Engine, "http route * --status 201");
+        for (u32 batch = 0; batch < 128; ++batch)
+        {
+            for (u32 i = 0; i < 8; ++i) HttpApp::Start(Http::Method::Get, S("https://api.example.test/history"));
+            Host::Step(app->Host, 16667);
+        }
+        DO(app->Engine, "http hold *");
+        DO(app->Engine, "click fetch --wait");
+        DO(app->Engine, "assert state.text == loading");
+        const auto& history = DO(app->Engine, "http requests --count 1024 --reset");
+        CHECK(Json::AsUInt(Json::Get(Json::Get(&history, S("hint")), S("dropped"))) == 1);
+        DO(app->Engine, "http requests --count 1");
+        DO(app->Engine, "http release --wait");
+        DO(app->Engine, "assert responses.text == 1025");
+        DO(app->Engine, "assert status.text == 201");
+        Close(app);
+    }
+
     void Harness_HttpRoute_AnswersWithScriptedResponse()
     {
         Session* app = OpenFor<HttpApp>();
@@ -189,11 +227,9 @@ namespace UiTests
     {
         const LoopTest::TempDir directory(S("files"));
         CHECK(directory.Ready);
-        SChar folders[FileSystem::MaxPathLength], seed[FileSystem::MaxPathLength], command[FileSystem::MaxPathLength + 64];
-        CHECK(directory.Join(S("folders"), folders, FileSystem::MaxPathLength));
+        SChar seed[FileSystem::MaxPathLength], command[FileSystem::MaxPathLength + 64];
         CHECK(directory.Join(S("seed source.txt"), seed, FileSystem::MaxPathLength));
         CHECK(FileSystem::WriteEntireFileAtomic(seed, "seed", 4));
-        FileSystem::Internal::SetSandbox(folders);
         Session* app = OpenFor<FilesApp>(directory);
 
         DO(app->Engine, "assert seed.text == no");
@@ -215,6 +251,5 @@ namespace UiTests
         CHECK(Automation::Result(none) && Automation::Result(none)->ArrayValue.Count == 0);
 
         Close(app);
-        FileSystem::Internal::SetSandbox(nullptr);
     }
 }

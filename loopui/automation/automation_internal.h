@@ -5,6 +5,7 @@
 
 namespace Host
 {
+    struct Config;
     struct Instance;
 }
 
@@ -22,11 +23,11 @@ namespace Automation
         const SChar* DataDirectory = nullptr;
         // Requests no `http route` answers fail instead of going to the network.
         bool Offline = false;
-        bool Attached = false;
+        const Host::Config* App = nullptr;
     };
 
     Engine* Create(const EngineDesc& desc);
-    void Destroy(Engine* engine);
+    void Destroy(Engine* engine, const void* moduleBase = nullptr, u64 moduleSize = 0);
     void Observe(Engine* engine, bool enabled);
 
     // Runs one command and returns its reply, valid until the engine's next command:
