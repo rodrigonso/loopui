@@ -42,6 +42,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- `query --fields` resolves the same component properties and defaults as `assert`. Use
+  `--fields value` for a flat result or `--fields data.value` for a nested one. Unknown
+  paths get targeted corrections in `hint.suggestions` when available.
 - `query --interactive` shows keyboard focus, selections, control group state, tab drag
   capabilities, and slider travel and thumb offsets. Only repeated IDs include `path`.
   Successful actions omit idle live hints and leave decorative effects to standalone `wait`.

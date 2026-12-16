@@ -2,6 +2,7 @@
 #include "loopui/automation/command_internal.h"
 #include "loopui/automation/common_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include <algorithm>
 
 namespace Automation
 {
@@ -277,17 +278,25 @@ namespace Automation
                 const SChar* message = S("--fields takes names separated by ',', such as type,data.value.");
                 Json::Value names, path;
                 if (!SplitText(Value(OFields), u',', &names)) return Invalid(message);
-                Json::Value* fields = &Out->Fields;
-                *fields = Json::MakeArray(Arena, names.ArrayValue.Count + 2);
-                SplitText(S("id"), u'.', &path);
-                Json::ArrayPush(Arena, fields, path);
-                SplitText(S("elementId"), u'.', &path);
-                Json::ArrayPush(Arena, fields, path);
+                auto& fields = Out->Fields;
+                fields = Json::MakeArray(Arena, names.ArrayValue.Count);
                 for (u32 i = 0; i < names.ArrayValue.Count; ++i)
                 {
                     if (!SplitText(Json::AsString(&names.ArrayValue.Items[i]), u'.', &path)) return Invalid(message);
-                    Json::ArrayPush(Arena, fields, path);
+                    Json::ArrayPush(Arena, &fields, path);
                 }
+                // Keep each parent immediately before its descendants, regardless of argument order.
+                auto* begin = fields.ArrayValue.Items;
+                auto* end = begin + fields.ArrayValue.Count;
+                std::sort(begin, end, [](const Json::Value& a, const Json::Value& b) {
+                    const auto& x = a.ArrayValue;
+                    const auto& y = b.ArrayValue;
+                    return std::lexicographical_compare(x.Items, x.Items + x.Count, y.Items, y.Items + y.Count,
+                        [](const Json::Value& l, const Json::Value& r) { return SStr_Compare(Json::AsString(&l), Json::AsString(&r)) < 0; });
+                });
+                fields.ArrayValue.Count = (u32)(std::unique(begin, end, [](const Json::Value& a, const Json::Value& b) {
+                    return Json::Equal(&a, &b);
+                }) - begin);
                 return true;
             }
 

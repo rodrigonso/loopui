@@ -45,6 +45,52 @@ namespace UiTests
         Close(app);
     }
 
+    void Harness_QueryFields_ResolvePropertiesAndSuggestPaths()
+    {
+        Session* app = Open<0>();
+        auto* engine = app->Engine;
+        DO(engine, "type name Hello");
+        const auto& reply = DO(engine, "query name --interactive --depth 0 --fields value,data.value,readOnly,selectionStart,style.opacity");
+        CHECK(!Json::Get(&reply, S("hint")));
+        const auto* input = SingleResult(reply);
+        CHECK(IsText(Json::Get(input, S("value")), S("Hello")));
+        CHECK(IsText(Json::Get(Json::Get(input, S("data")), S("value")), S("Hello")));
+        CHECK(!Json::AsBool(Json::Get(input, S("readOnly")), true));
+        CHECK(Json::IsNull(Json::Get(input, S("selectionStart"))));
+        CHECK(Json::AsNumber(Json::Get(Json::Get(input, S("style")), S("opacity"))) == 1);
+
+        const auto* count = SingleResult(DO(engine, "query count --fields text,data.style,geometry.content,geometry.border"));
+        CHECK(IsText(Json::Get(count, S("text")), S("0")));
+        CHECK(Json::IsArray(Json::Get(Json::Get(count, S("data")), S("style"))));
+        const auto* geometry = Json::Get(count, S("geometry"));
+        CHECK(Json::IsObject(Json::Get(geometry, S("content"))));
+        CHECK(Json::Equal(Json::Get(geometry, S("content")), Json::Get(geometry, S("border"))));
+
+        const auto& mixed = DO(engine, "query --depth 2 --fields text,value,variant,valeu");
+        const auto* mixedHint = Json::Get(&mixed, S("hint"));
+        const auto* missing = Json::Get(mixedHint, S("unknownFields"));
+        CHECK(Json::IsArray(missing) && missing->ArrayValue.Count == 1 && IsText(missing->ArrayValue.Items, S("valeu")));
+        CHECK(IsText(Json::Get(Json::Get(mixedHint, S("suggestions")), S("valeu")), S("value")));
+        const auto* rows = Json::Get(Automation::Result(mixed), S("elements"));
+        CHECK(Json::IsArray(rows) && rows->ArrayValue.Count && !Json::Get(rows->ArrayValue.Items, S("value")));
+        const auto* button = SingleResult(DO(engine, "query increment --fields data.variant,data"));
+        CHECK(IsText(Json::Get(Json::Get(button, S("data")), S("variant")), S("secondary")));
+
+        const auto& bad = DO(engine, "query name --fields value,valeu,bounds,geometry.broder.width,data.valeu,valeu,text");
+        CHECK(IsText(Json::Get(SingleResult(bad), S("value")), S("Hello")));
+        const auto* hint = Json::Get(&bad, S("hint"));
+        const auto* unknown = Json::Get(hint, S("unknownFields"));
+        CHECK(Json::IsArray(unknown) && unknown->ArrayValue.Count == 5);
+        const auto* suggestions = Json::Get(hint, S("suggestions"));
+        CHECK(IsText(Json::Get(suggestions, S("valeu")), S("value")));
+        CHECK(IsText(Json::Get(suggestions, S("data.valeu")), S("data.value")));
+        CHECK(IsText(Json::Get(suggestions, S("bounds")), S("geometry.border")));
+        CHECK(IsText(Json::Get(suggestions, S("text")), S("value")));
+        CHECK(IsText(Json::Get(suggestions, S("geometry.broder.width")), S("geometry.border.width")));
+        CHECK(!Json::Get(hint, S("availableFields")));
+        Close(app);
+    }
+
     void Harness_Conditions_CompareTypedValuesAndReportErrors()
     {
         Session* app = Open<0>();

@@ -89,7 +89,7 @@ loopui [--session NAME] <command> [arguments]
 | `http route PATTERN [--method M] [--status N] [--json TEXT \| --body FILE] [--headers JSON] [--times N]`, `http fail PATTERN`, `http hold PATTERN`, `http release [ID]`, `http offline \| live`, `http requests [--url PATTERN] [--count N] [--reset]` | Answer, fail or hold the app's HTTP requests, and list them. See [HTTP and files](#http-and-files). |
 | `files changes [--reset]`, `files put PATH --from FILE` | List the files the app wrote, renamed or deleted, or put a file in the data directory. See [HTTP and files](#http-and-files). |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` summarizes visible controls and their state unless `--fields` is specified. Unknown top-level keys in `--fields` attach `hint.unknownFields` and `hint.availableFields`. |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` summarizes visible controls and their state unless `--fields` is specified. `--fields` accepts the same property paths as `assert`. |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
@@ -177,10 +177,23 @@ script's `--session` and prints its own result with a `line` number. The script 
 first failure unless `--keep-going`, and exits with the worst code of its lines. A script cannot
 `run` another, or `view`, `build`, `test`, `new`, `sdk`, `docs`, `doctor`, or `version`; neither can a test.
 
-**Smaller output.** `--fields` keeps only the named element fields (a dotted path such as
-`data.value` keeps one nested value), always with `id` and `elementId`. `query --depth N` keeps
-elements at most N logical levels below the top of the tree or, with a target, adds the
-descendants of each match down to N levels.
+**Smaller output.** `--fields` always includes `id` and `elementId`. It resolves each requested
+property like `assert`, including defaults, and preserves the spelling you requested: `value`
+returns `"value":"Hello"` while `data.value` returns `"data":{"value":"Hello"}`. Element fields
+take precedence, so use `data.style` for a text component's own style. Request a specific leaf
+such as `style.opacity` to include its default even when the snapshot omits it from `style`.
+
+```text
+query field --fields value,caret,readOnly
+query --type text --fields text,geometry.border
+```
+
+Each element omits fields it doesn't support. If a path matches none of the returned elements,
+`hint.unknownFields` lists it and `hint.suggestions` offers corrections such as
+`{"bounds":"geometry.border","data.valeu":"data.value"}`. If any path lacks a suggestion,
+`hint.availableFields` lists the top-level element fields. An empty result has no field hints.
+`query --depth N` keeps elements at most N logical levels below the top of the tree or, with
+a target, adds the descendants of each match down to N levels.
 
 **Images.** Image commands work in the last completed frame's physical pixels and report
 positions in logical pixels, with the frame's `scale`. Images go to `--out`, or to numbered files

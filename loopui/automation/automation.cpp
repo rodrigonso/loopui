@@ -1364,45 +1364,68 @@ namespace Automation
             return Push(event) && Step() && Follow();
         }
 
+        Json::Value PropertyPath(const Json::Value& given)
+        {
+            if (Field(&g->Snapshot.ElementDefaults, Json::AsString(given.ArrayValue.Items))) return given;
+            auto path = Json::MakeArray(g->Arena, given.ArrayValue.Count + 1);
+            Json::ArrayPush(g->Arena, &path, Text(S("data")));
+            for (u32 i = 0; i < given.ArrayValue.Count; ++i) Json::ArrayPush(g->Arena, &path, given.ArrayValue.Items[i]);
+            return path;
+        }
+
+        Json::Value PathText(const Json::Value& path, u32 replace = UINT32_MAX, const SChar* replacement = nullptr)
+        {
+            auto** names = SArena_PushArrayRaw<const SChar*>(g->Arena, path.ArrayValue.Count);
+            for (u32 i = 0; i < path.ArrayValue.Count; ++i)
+                names[i] = i == replace ? replacement : Json::AsString(&path.ArrayValue.Items[i]);
+            return Join(names, path.ArrayValue.Count, u'.');
+        }
+
+        struct PropertySuggestion
+        {
+            const SChar* Key = nullptr;
+            u32 Index = 0;
+            u32 Distance = UINT32_MAX;
+        };
+
+        void SuggestProperty(const Json::Value& path, const UI::PropertyLookup& lookup, bool implied,
+            PropertySuggestion* best, Json::Value* available = nullptr)
+        {
+            const bool first = implied && lookup.Depth <= 1;
+            const u32 index = first ? 1 : lookup.Depth;
+            if (index < best->Index) return;
+            const Json::Value* levels[] = { first && lookup.Depth == 0 ? nullptr : lookup.Known, first ? &g->Snapshot.ElementDefaults : nullptr };
+            const SChar* name = Json::AsString(&path.ArrayValue.Items[index]);
+            for (const Json::Value* level : levels)
+            {
+                if (!Json::IsObject(level)) continue;
+                for (u32 i = 0; i < level->ObjectValue.Count; ++i)
+                {
+                    const SChar* key = level->ObjectValue.Members[i].Key;
+                    if (first && level == &g->Snapshot.ElementDefaults && Is(key, S("data"))) continue;
+                    if (available) Json::ArrayPush(g->Arena, available, Text(key));
+                    const u32 distance = Distance(name, key);
+                    if ((index > best->Index || distance < best->Distance) && Near(name, key, distance))
+                        *best = { key, index, distance };
+                }
+            }
+        }
+
         const Json::Value* Property(const Json::Value* element, const Json::Value* given)
         {
             Root();
-            const Json::Value* own = &g->Snapshot.ElementDefaults;
-            const bool implied = !Field(own, Json::AsString(&given->ArrayValue.Items[0]));
-            const u32 count = given->ArrayValue.Count + (implied ? 1 : 0);
-            Json::Value path = Json::MakeArray(g->Arena, count);
-            if (implied) Json::ArrayPush(g->Arena, &path, Text(S("data")));
-            for (u32 i = 0; i < given->ArrayValue.Count; ++i) Json::ArrayPush(g->Arena, &path, given->ArrayValue.Items[i]);
+            const auto path = PropertyPath(*given);
             const UI::PropertyLookup lookup = UI::FindProperty(g->Snapshot, element, &path);
             if (lookup.Value) return lookup.Value;
-            auto** names = SArena_PushArrayRaw<const SChar*>(g->Arena, count);
-            for (u32 i = 0; i < count; ++i) names[i] = Json::AsString(&path.ArrayValue.Items[i]);
-            Detail(S("property"), Join(names, count, u'.'));
+            Detail(S("property"), PathText(path));
             Detail(S("type"), Copy(Field(element, S("type"))));
-            if (lookup.Known && Json::IsObject(lookup.Known))
+            if (Json::IsObject(lookup.Known))
             {
-                const bool first = implied && lookup.Depth <= 1;
-                const Json::Value* levels[] = { first && lookup.Depth == 0 ? nullptr : lookup.Known, first ? own : nullptr };
-                const SChar* name = names[first ? 1 : lookup.Depth];
+                const bool implied = path.ArrayValue.Count != given->ArrayValue.Count;
                 auto available = Json::MakeArray(g->Arena, lookup.Known->ObjectValue.Count);
-                const SChar* nearest = nullptr;
-                u32 nearestDistance = UINT32_MAX;
-                for (const Json::Value* level : levels)
-                {
-                    for (u32 i = 0; level && i < level->ObjectValue.Count; ++i)
-                    {
-                        const SChar* key = level->ObjectValue.Members[i].Key;
-                        if (first && level == own && Is(key, S("data"))) continue;
-                        Json::ArrayPush(g->Arena, &available, Text(key));
-                        const u32 distance = Distance(name, key);
-                        if (distance < nearestDistance && Near(name, key, distance))
-                        {
-                            nearest = key;
-                            nearestDistance = distance;
-                        }
-                    }
-                }
-                if (nearest) Detail(S("suggestion"), Text(nearest));
+                PropertySuggestion best;
+                SuggestProperty(path, lookup, implied, &best, &available);
+                if (best.Key) Detail(S("suggestion"), Text(best.Key));
                 Detail(S("available"), available);
             }
             FailFatal(S("unknown_property"));
@@ -1688,24 +1711,98 @@ namespace Automation
             return result;
         }
 
-        Json::Value Project(const Json::Value* element, const Json::Value& fields)
+        Json::Value FieldSuggestion(const Json::Value& given, const Json::Value& path, const Json::Value& elements)
         {
-            auto result = Object();
-            for (u32 i = 0; i < fields.ArrayValue.Count; ++i)
+            const bool implied = path.ArrayValue.Count != given.ArrayValue.Count;
+            if (implied)
             {
-                const auto& path = fields.ArrayValue.Items[i];
-                const auto* value = element;
-                for (u32 j = 0; value && j < path.ArrayValue.Count; ++j) value = Field(value, Json::AsString(&path.ArrayValue.Items[j]));
-                if (!value) continue;
-                Json::Value* into = &result;
-                for (u32 j = 0; j + 1 < path.ArrayValue.Count; ++j)
+                const auto* name = Json::AsString(given.ArrayValue.Items);
+                if (Is(name, S("bounds")) || Is(name, S("rect"))) return PathText(given, 0, S("geometry.border"));
+                if (Is(name, S("element"))) return Text(S("elementId"));
+                if (Is(name, S("text")))
                 {
-                    const auto* name = Json::AsString(&path.ArrayValue.Items[j]);
-                    if (!Field(into, name)) Set(into, name, Object());
-                    into = const_cast<Json::Value*>(Field(into, name));
+                    for (u32 i = 0; i < elements.ArrayValue.Count; ++i)
+                        if (!IsTextEditor(&elements.ArrayValue.Items[i])) return Text(S("name"));
+                    return Text(S("value"));
                 }
-                Set(into, Json::AsString(&path.ArrayValue.Items[path.ArrayValue.Count - 1]), *value);
             }
+            // Mixed queries can span many instances of the same component. Check each schema once.
+            auto seen = Object();
+            PropertySuggestion best;
+            for (u32 i = 0; i < elements.ArrayValue.Count; ++i)
+            {
+                const auto* element = &elements.ArrayValue.Items[i];
+                const auto* type = Json::AsString(Field(element, S("type")));
+                if (Field(&seen, type)) continue;
+                Set(&seen, type, Json::MakeBool(true));
+                SuggestProperty(path, UI::FindProperty(g->Snapshot, element, &path), implied, &best);
+                if (!Named(path.ArrayValue.Items, S("data"))) break;
+            }
+            return best.Key ? PathText(given, best.Index - (implied ? 1 : 0), best.Key) : Json::MakeNull();
+        }
+
+        void SetProjected(Json::Value* into, const Json::Value& path, const Json::Value& value)
+        {
+            for (u32 i = 0; i + 1 < path.ArrayValue.Count; ++i)
+            {
+                const auto& name = path.ArrayValue.Items[i].StringValue;
+                if (!Json::IsObject(Field(into, name.Chars))) Set(into, name.Chars, Object());
+                into = &Json::FindMember(into, name.Chars, name.Length)->Value;
+            }
+            Set(into, Json::AsString(&path.ArrayValue.Items[path.ArrayValue.Count - 1]), value);
+        }
+
+        void ReportUnknownFields(const Json::Value& unknown, const Json::Value& suggestions)
+        {
+            if (!unknown.ArrayValue.Count) return;
+            if (Json::IsNull(&g->Hint)) g->Hint = Object();
+            Set(&g->Hint, S("unknownFields"), unknown);
+            if (suggestions.ObjectValue.Count) Set(&g->Hint, S("suggestions"), suggestions);
+            if (suggestions.ObjectValue.Count == unknown.ArrayValue.Count) return;
+            const auto& own = g->Snapshot.ElementDefaults.ObjectValue;
+            auto valid = Json::MakeArray(g->Arena, own.Count);
+            for (u32 i = 0; i < own.Count; ++i) Json::ArrayPush(g->Arena, &valid, Text(own.Members[i].Key));
+            Set(&g->Hint, S("availableFields"), valid);
+        }
+
+        Json::Value Project(const Json::Value& elements, const Json::Value& fields)
+        {
+            const u32 count = elements.ArrayValue.Count;
+            if (!count) return elements;
+            auto result = Json::MakeArray(g->Arena, count);
+            for (u32 i = 0; i < count; ++i)
+            {
+                auto row = Object();
+                for (const auto* id : { S("id"), S("elementId") }) Set(&row, id, *Field(&elements.ArrayValue.Items[i], id));
+                Json::ArrayPush(g->Arena, &result, row);
+            }
+
+            auto unknown = Json::MakeArray(g->Arena, 0);
+            auto suggestions = Json::MakeObject(g->Arena, 0);
+            for (u32 f = 0; f < fields.ArrayValue.Count; ++f)
+            {
+                const auto& given = fields.ArrayValue.Items[f];
+                const auto* next = f + 1 < fields.ArrayValue.Count ? &fields.ArrayValue.Items[f + 1] : nullptr;
+                // A child projection can add stripped defaults. Never write them into the snapshot.
+                const bool mayExtend = next && next->ArrayValue.Count > given.ArrayValue.Count
+                    && std::equal(given.ArrayValue.Items, given.ArrayValue.Items + given.ArrayValue.Count, next->ArrayValue.Items,
+                        [](const Json::Value& a, const Json::Value& b) { return Equal(&a, &b); });
+                const auto path = PropertyPath(given);
+                bool found = false;
+                for (u32 i = 0; i < count; ++i)
+                {
+                    const auto* value = UI::FindProperty(g->Snapshot, &elements.ArrayValue.Items[i], &path).Value;
+                    if (!value) continue;
+                    found = true;
+                    SetProjected(&result.ArrayValue.Items[i], given, mayExtend && Json::IsObject(value) ? Copy(value) : *value);
+                }
+                if (found) continue;
+                const auto name = PathText(given);
+                Json::ArrayPush(g->Arena, &unknown, name);
+                const auto suggestion = FieldSuggestion(given, path, elements);
+                if (!Json::IsNull(&suggestion)) Set(&suggestions, Json::AsString(&name), suggestion);
+            }
+            ReportUnknownFields(unknown, suggestions);
             return result;
         }
 
@@ -1720,22 +1817,14 @@ namespace Automation
             return false;
         }
 
-        Json::Value View(u32 maxDepth, const Json::Value* fields)
+        Json::Value View(const Json::Value& elements)
         {
             const auto* snapshot = Root();
-            if (maxDepth == UINT32_MAX && !fields) return *snapshot;
             auto result = Json::MakeObject(g->Arena, snapshot->ObjectValue.Count);
             for (u32 i = 0; i < snapshot->ObjectValue.Count; ++i)
             {
                 const auto& member = snapshot->ObjectValue.Members[i];
                 if (!Is(member.Key, S("elements"))) Set(&result, member.Key, member.Value);
-            }
-            auto elements = Json::MakeArray(g->Arena, 16);
-            const auto* all = Elements();
-            for (u32 i = 0; i < all->ArrayValue.Count; ++i)
-            {
-                const auto* element = &all->ArrayValue.Items[i];
-                if (MatchesWithin(element, nullptr, maxDepth)) Json::ArrayPush(g->Arena, &elements, fields ? Project(element, *fields) : *element);
             }
             Set(&result, S("elements"), elements);
             return result;
@@ -1899,31 +1988,6 @@ namespace Automation
             for (u32 i = 1; i < count; ++i)
                 if (Is(sorted[i - 1].Id, sorted[i].Id)) repeated[sorted[i - 1].Index] = repeated[sorted[i].Index] = true;
             return repeated;
-        }
-
-        void AddFieldHint(const Json::Value& fields, Json::Value* dest)
-        {
-            const Json::Value* own = &g->Snapshot.ElementDefaults;
-            if (!Json::IsObject(own)) return;
-            auto unknown = Json::MakeArray(g->Arena, 4);
-            for (u32 i = 0; i < fields.ArrayValue.Count; ++i)
-            {
-                const auto& path = fields.ArrayValue.Items[i];
-                if (!Json::IsArray(&path) || !path.ArrayValue.Count) continue;
-                const SChar* top = Json::AsString(&path.ArrayValue.Items[0]);
-                if (Field(own, top)) continue;
-                bool dup = false;
-                for (u32 j = 0; j < unknown.ArrayValue.Count; ++j)
-                    if (Is(Json::AsString(&unknown.ArrayValue.Items[j]), top)) { dup = true; break; }
-                if (!dup) Json::ArrayPush(g->Arena, &unknown, Text(top));
-            }
-            if (!unknown.ArrayValue.Count) return;
-            if (Json::IsNull(dest)) *dest = Object();
-            Set(dest, S("unknownFields"), unknown);
-            auto valid = Json::MakeArray(g->Arena, own->ObjectValue.Count);
-            for (u32 i = 0; i < own->ObjectValue.Count; ++i)
-                Json::ArrayPush(g->Arena, &valid, Text(own->ObjectValue.Members[i].Key));
-            Set(dest, S("availableFields"), valid);
         }
 
         void AnswerDesktop(void* user, const Desktop::Internal::Options& options, SArena*, Desktop::Result* result)
@@ -2822,14 +2886,14 @@ namespace Automation
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
             const auto* target = Target(c);
-            if (!target && !c.OnlyDiagnostics && !c.OnlyInteractive)
+            const bool tree = !target && !c.OnlyDiagnostics && !c.OnlyInteractive;
+            if (tree && !fields && c.Depth == UINT32_MAX)
             {
-                g->Result = View(c.Depth, fields);
-                if (fields) AddFieldHint(*fields, &g->Hint);
+                g->Result = *Root();
                 return;
             }
-            g->Result = Json::MakeArray(g->Arena, 4);
             const auto* elements = Elements();
+            auto matches = Json::MakeArray(g->Arena, tree ? 16 : 4);
             const bool* repeated = c.OnlyInteractive && !fields ? RepeatedIds(elements) : nullptr;
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
@@ -2842,12 +2906,12 @@ namespace Automation
                 const auto* summary = c.OnlyInteractive ? InteractiveSummaryFor(element) : nullptr;
                 if (c.OnlyInteractive && !summary) continue;
                 if (!MatchesWithin(element, target, c.Depth)) continue;
-                const auto entry = fields ? Project(element, *fields)
-                    : summary ? DescribeInteractive(element, *summary, repeated[i]) : *element;
-                Json::ArrayPush(g->Arena, &g->Result, entry);
+                const auto entry = summary && !fields ? DescribeInteractive(element, *summary, repeated[i]) : *element;
+                Json::ArrayPush(g->Arena, &matches, entry);
             }
-            if (!g->Result.ArrayValue.Count && target) AddTypeHint(target, &g->Hint);
-            if (fields) AddFieldHint(*fields, &g->Hint);
+            if (!matches.ArrayValue.Count && target) AddTypeHint(target, &g->Hint);
+            if (fields) matches = Project(matches, *fields);
+            g->Result = tree ? View(matches) : matches;
         }
 
         void ScreenshotCommand(const Command& c)
