@@ -2,8 +2,43 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/platform/text/text.h"
 
+namespace GPU
+{
+    namespace Internal
+    {
+        struct Node;
+        struct Program
+        {
+            const u8* Data;
+            u32 Size;
+            u64 Key;
+            bool Animated;
+        };
+    }
+
+    struct Shader
+    {
+        const Internal::Node* Node = nullptr;
+        u32 Frame = 0;
+        bool Animated = false;
+        f32 ResolutionScale = 1;
+        explicit operator bool() const { return Node != nullptr; }
+
+        [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale }; }
+    };
+}
+
 namespace Renderer
 {
+    struct ShaderContext
+    {
+        f32 PointerX = 0;
+        f32 PointerY = 0;
+        f32 Time = 0;
+        f32 Delta = 0;
+        f32 Hover = 0;
+    };
+
     struct ShadowStyle
     {
         Color ShadowColor = Color(0, 0, 0, 64);

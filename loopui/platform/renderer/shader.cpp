@@ -1,16 +1,18 @@
 #include "loopui/pch.h"
-#include "loopui/platform/renderer/internal/shader.h"
+#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
+#include "loopui/platform/renderer/internal/shader.h"
 
 namespace GPU::Internal
 {
     struct Node
     {
-        Program Shader;
+        Program Code;
         const u8* Params;
-        u32 Bytes;
+        u32 ParamBytes;
         const Input* Inputs;
-        u32 Count;
+        u32 InputCount;
     };
 
     Shader MakeShader(Program program, const void* params, u32 bytes, const Input* inputs, u32 count)
@@ -18,7 +20,9 @@ namespace GPU::Internal
         auto* frame = Renderer::g_frameState;
         S_FAIL_IF(!frame || !frame->Recording, S("Create shaders during the frame that draws them"));
         S_FAIL_IF(!program.Data || !program.Size || (bytes && !params) || (count && !inputs));
-        S_FAIL_IF(bytes > Renderer::c_shaderBytes - 32 || count > Renderer::c_shaderInputs);
+        S_FAIL_IF(bytes >= Renderer::ShaderPass::c_uniformCapacity - sizeof(LoopUIShaderUniforms),
+            S("Shader uniforms exceed the Metal inline buffer limit"));
+        S_FAIL_IF(count > Renderer::ShaderPass::c_maxInputs, S("Too many shader texture inputs"));
         bool animated = program.Animated;
         for (u32 i = 0; i < count; ++i)
         {
@@ -83,14 +87,15 @@ namespace Renderer
 
         struct Step
         {
-            GPU::Shader Shader = {};
-            Step* Dependencies[c_shaderInputs] = {};
-            ShaderPass Pass = {};
+            const GPU::Internal::Node* Node = nullptr;
+            f32 Scale = 1;
             u32 Uses = 0;
+            Step* Dependencies[ShaderPass::c_maxInputs] = {};
+            ShaderPass Pass = {};
 
             void BindInputs()
             {
-                for (u32 i = 0; i < Pass.Count; ++i)
+                for (u32 i = 0; i < Pass.InputCount; ++i)
                 {
                     Step* dep = Dependencies[i];
                     // The pool owns pass outputs through submission; only external images need a reference.
@@ -109,17 +114,16 @@ namespace Renderer
                 const f32 width = Pass.Output ? (f32)Pass.Output->Size.Width : quad.SizeW;
                 const f32 height = Pass.Output ? (f32)Pass.Output->Size.Height : quad.SizeH;
                 const f32 dpi = g_frameState->DpiScale;
-                const f32 geometry[] = {
+                const LoopUIShaderUniforms uniforms = {
                     width, height,
                     (context.PointerX * dpi - quad.PosX) * (width / quad.SizeW),
                     (context.PointerY * dpi - quad.PosY) * (height / quad.SizeH),
-                    context.Time, context.Delta, dpi * Shader.ResolutionScale, context.Hover
+                    context.Time, context.Delta, dpi * Scale, context.Hover
                 };
-                const auto& node = *Shader.Node;
-                Pass.Bytes = sizeof(geometry) + node.Bytes;
-                auto* values = SArena_PushArrayRaw<u8>(g_frameState->FrameArena, Pass.Bytes);
-                memcpy(values, geometry, sizeof(geometry));
-                if (node.Bytes) memcpy(values + sizeof(geometry), node.Params, node.Bytes);
+                Pass.UniformBytes = sizeof(uniforms) + Node->ParamBytes;
+                auto* values = SArena_PushArrayRaw<u8>(g_frameState->FrameArena, Pass.UniformBytes);
+                memcpy(values, &uniforms, sizeof(uniforms));
+                if (Node->ParamBytes) memcpy(values + sizeof(uniforms), Node->Params, Node->ParamBytes);
                 Pass.Uniforms = values;
             }
         };
@@ -137,15 +141,16 @@ namespace Renderer
                 const auto* node = shader.Node;
                 for (u32 i = 0; i < Steps.Count; ++i)
                 {
-                    const auto& other = Steps.Data[i]->Shader;
-                    if (other.Node == node && other.ResolutionScale == shader.ResolutionScale) return Steps.Data[i];
+                    auto* other = Steps.Data[i];
+                    if (other->Node == node && other->Scale == shader.ResolutionScale) return other;
                 }
 
                 auto* step = SArena_Push<Step>(g_frameState->FrameArena);
-                step->Shader = shader;
-                step->Pass.Program = &node->Shader;
-                step->Pass.Count = node->Count;
-                for (u32 i = 0; i < node->Count; ++i)
+                step->Node = node;
+                step->Scale = shader.ResolutionScale;
+                step->Pass.Program = &node->Code;
+                step->Pass.InputCount = node->InputCount;
+                for (u32 i = 0; i < node->InputCount; ++i)
                 {
                     const auto& input = node->Inputs[i];
                     if (input.Attached && !DirectImage)
@@ -203,7 +208,7 @@ namespace Renderer
             else
             {
                 blit.Inputs[0] = DrawListRetainTexture(g_frameState->DrawList, image);
-                blit.Count = 1;
+                blit.InputCount = 1;
             }
             Emit(blit, quad);
         }
@@ -239,8 +244,7 @@ namespace Renderer
         for (u32 i = 0; i < plan.Steps.Count; ++i)
         {
             auto* step = plan.Steps.Data[i];
-            const f32 scale = step->Shader.ResolutionScale;
-            if (step != last || scale != 1) step->Pass.Output = AcquireSurface(quad, scale);
+            if (step != last || step->Scale != 1) step->Pass.Output = AcquireSurface(quad, step->Scale);
             step->BindInputs();
             step->SetUniforms(quad, context);
             Emit(step->Pass, output);
@@ -249,7 +253,7 @@ namespace Renderer
         {
             auto* blit = SArena_Push<ShaderPass>(g_frameState->FrameArena);
             blit->Inputs[0] = last->Pass.Output->Texture;
-            blit->Count = 1;
+            blit->InputCount = 1;
             output.Flags = LoopUIShadingTypeTextured | LoopUIDrawFlagImageLinear;
             Emit(*blit, output);
             last->Pass.Output->Busy = false;

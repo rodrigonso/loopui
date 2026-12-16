@@ -1,32 +1,10 @@
 #pragma once
 
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/renderer/types.h"
 
 namespace GPU
 {
-    namespace Internal
-    {
-        struct Node;
-        struct Program
-        {
-            const u8* Data;
-            u32 Size;
-            u64 Key;
-            bool Animated;
-        };
-    }
-
-    struct Shader
-    {
-        const Internal::Node* Node = nullptr;
-        u32 Frame = 0;
-        bool Animated = false;
-        f32 ResolutionScale = 1;
-        explicit operator bool() const { return Node != nullptr; }
-
-        [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale }; }
-    };
-
     struct Input
     {
         Shader Pass = {};

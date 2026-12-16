@@ -170,6 +170,15 @@ struct LoopUIQuadUniforms
     unsigned int PixelGeometry;
 };
 
+// The first two vec4s of LoopUniforms, before the app's settings.
+struct LoopUIShaderUniforms
+{
+    float Width, Height;
+    float PointerX, PointerY;
+    float Time, Delta;
+    float Scale, Hover;
+};
+
 struct LoopUIKawaseParams
 {
     float TexelW;
@@ -215,6 +224,7 @@ static_assert(sizeof(LoopUIDrawInstance) == 68);
 static_assert(sizeof(LoopUIClip) == 64);
 static_assert(sizeof(LoopUIPathVertex) == 16);
 static_assert(sizeof(LoopUIQuadUniforms) == 48);
+static_assert(sizeof(LoopUIShaderUniforms) == 32);
 static_assert(sizeof(LoopUIViewport) == 16);
 static_assert(sizeof(LoopUIKawaseParams) == 32);
 static_assert(sizeof(LoopUIComposeParams) == 48);

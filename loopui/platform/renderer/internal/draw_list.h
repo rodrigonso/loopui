@@ -66,7 +66,28 @@ namespace Renderer
         Ring,
     };
 
-    struct ShaderPass;
+    struct ShaderSurface
+    {
+        TextureHandle Texture = nullptr;
+        void* Attachment = nullptr;
+        Size32 Size = {};
+        u32 Frame = 0;
+        bool Busy = false;
+    };
+
+    struct ShaderPass
+    {
+        static constexpr u32 c_maxInputs = 4;
+        static constexpr u32 c_uniformCapacity = 4096;
+
+        const GPU::Internal::Program* Program = nullptr;
+        ShaderSurface* Output = nullptr;
+        TextureHandle Inputs[c_maxInputs] = {};
+        const void* Uniforms = nullptr;
+        u32 InputCount = 0;
+        u32 UniformBytes = 0;
+        bool Backdrop = false;
+    };
 
     struct DrawCommand
     {

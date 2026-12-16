@@ -1,6 +1,5 @@
 #include "loopui/pch.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/internal/shader.h"
 
 namespace Renderer
 {
@@ -328,7 +327,6 @@ namespace Renderer
         {
             SArena_Reset(g_frameState->FrameArena);
             g_frameState->FrameCounter++;
-            TrimShaderResources();
             g_frameState->CurrentFrameSize = viewportSize;
             UpdateShrinkTracker(viewportSize.Width, viewportSize.Height);
 

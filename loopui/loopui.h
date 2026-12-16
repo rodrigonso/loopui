@@ -34,6 +34,7 @@
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/path.h"
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/platform/windowing/windowing.h"

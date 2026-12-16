@@ -1,7 +1,6 @@
 #pragma once
 
 #include "loopui/platform/renderer/types.h"
-#include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/ui/input/actions.h"

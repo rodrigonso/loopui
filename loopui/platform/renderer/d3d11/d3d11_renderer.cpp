@@ -859,6 +859,7 @@ namespace Renderer
 
         ProcessPendingRasterizations();
         CollectReleasedImageResources();
+        TrimShaderResources();
 
         f32* clear = g_rendererState->ClearColor;
         clear[0] = clearColor.R / 255.0f;
@@ -1180,12 +1181,12 @@ namespace Renderer
                 {
                     BindQuadGeometry();
                     BindPixelShader(static_cast<ID3D11PixelShader*>(GetShaderPipeline(*pass.Program)), pl.AlphaBlendState);
-                    if (!pl.ShaderUniforms) pl.ShaderUniforms = CreateDynamicBuffer(c_shaderBytes, D3D11_BIND_CONSTANT_BUFFER);
-                    UploadDynamicBuffer(pl.ShaderUniforms, pass.Uniforms, pass.Bytes);
+                    if (!pl.ShaderUniforms) pl.ShaderUniforms = CreateDynamicBuffer(ShaderPass::c_uniformCapacity, D3D11_BIND_CONSTANT_BUFFER);
+                    UploadDynamicBuffer(pl.ShaderUniforms, pass.Uniforms, pass.UniformBytes);
                     ctx->PSSetConstantBuffers(LoopUIBufferIndexShader, 1, &pl.ShaderUniforms);
-                    ID3D11ShaderResourceView* inputs[c_shaderInputs] = {};
-                    for (u32 i = 0; i < pass.Count; ++i) inputs[i] = static_cast<ID3D11ShaderResourceView*>(pass.Inputs[i]);
-                    if (pass.Count) ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.Count, inputs);
+                    ID3D11ShaderResourceView* inputs[ShaderPass::c_maxInputs] = {};
+                    for (u32 i = 0; i < pass.InputCount; ++i) inputs[i] = static_cast<ID3D11ShaderResourceView*>(pass.Inputs[i]);
+                    if (pass.InputCount) ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.InputCount, inputs);
                 }
                 else
                 {
@@ -1194,10 +1195,10 @@ namespace Renderer
                 }
                 ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, command.Start);
                 if (!pass.Program) BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
-                else if (pass.Count)
+                else if (pass.InputCount)
                 {
-                    ID3D11ShaderResourceView* none[c_shaderInputs] = {};
-                    ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.Count, none);
+                    ID3D11ShaderResourceView* none[ShaderPass::c_maxInputs] = {};
+                    ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.InputCount, none);
                 }
                 if (pass.Output)
                 {

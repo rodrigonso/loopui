@@ -604,6 +604,7 @@ namespace Renderer
             ApplyShrinkSignals();
             PrepareTextFrame();
             CollectReleasedImageResources();
+            TrimShaderResources();
 
             g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
             g_rendererState->CurrentTarget = target;
@@ -947,8 +948,8 @@ namespace Renderer
                 id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
                 if (pass.Program)
                 {
-                    [current setFragmentBytes:pass.Uniforms length:pass.Bytes atIndex:LoopUIBufferIndexShader];
-                    for (u32 i = 0; i < pass.Count; ++i)
+                    [current setFragmentBytes:pass.Uniforms length:pass.UniformBytes atIndex:LoopUIBufferIndexShader];
+                    for (u32 i = 0; i < pass.InputCount; ++i)
                         [current setFragmentTexture:MetalObject(pass.Inputs[i]) atIndex:LoopUITextureIndexShader + i];
                 }
                 else

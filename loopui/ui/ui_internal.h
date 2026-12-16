@@ -9,8 +9,6 @@
 #include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
 
-namespace Renderer { struct ShaderContext; }
-
 namespace UI::Internal
 {
     struct Context;
