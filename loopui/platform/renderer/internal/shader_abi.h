@@ -16,7 +16,7 @@ LOOPUI_ABI_CONST(LoopUIShadingTypeGlyphGrayscale, 2);
 LOOPUI_ABI_CONST(LoopUIShadingTypeTextured, 3);
 LOOPUI_ABI_CONST(LoopUIShadingTypeEllipse, 4);
 LOOPUI_ABI_CONST(LoopUIShadingTypeStrokedEllipse, 5);
-LOOPUI_ABI_CONST(LoopUIShadingTypeDownsample, 6);
+LOOPUI_ABI_CONST(LoopUIShadingTypeBackdrop, 6);
 LOOPUI_ABI_CONST(LoopUIShadingTypeShadow, 7);
 LOOPUI_ABI_CONST(LoopUIShadingTypeLinearGradient, 8);
 LOOPUI_ABI_CONST(LoopUIShadingTypeColorGlyph, 10);
@@ -29,6 +29,7 @@ LOOPUI_ABI_CONST(LoopUIDrawFlagImageLinear, 0x400);
 LOOPUI_ABI_CONST(LoopUIDrawFlagImageRepeat, 0x800);
 LOOPUI_ABI_CONST(LoopUIDrawFlagExpandAA, 0x1000);
 LOOPUI_ABI_CONST(LoopUIDrawFlagShadowCutout, 0x2000);
+LOOPUI_ABI_CONST(LoopUIDrawFlagDownsample, 0x4000);
 
 LOOPUI_ABI_CONSTF(LoopUIShadowSigmaWindow, 2.0);
 

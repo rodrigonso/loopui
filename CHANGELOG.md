@@ -67,6 +67,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Backdrop shaders no longer pick up dark edges after resizing or shift content
+  when the scaled capture size rounds up.
 - LoopShader preserves conditional texture writes and `select`
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls

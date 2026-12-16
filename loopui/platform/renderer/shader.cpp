@@ -261,27 +261,22 @@ namespace Renderer
             SArray_Push(&dl.Instances, quad);
         }
 
-        DrawInstance BackdropQuad(DrawInstance quad, Size32 extent, f32 scale)
+        void PrepareBackdropQuad(DrawInstance& quad, Size32 extent, const Step& step)
         {
-            if (scale < 0.5f)
-            {
-                const auto frame = g_frameState->CurrentFrameSize;
-                quad.Flags = LoopUIShadingTypeDownsample;
-                quad.BorderThickness = 1.0f / scale;
-                quad.TexX = floorf(quad.PosX);
-                quad.TexY = floorf(quad.PosY);
-                quad.TexW = fminf(ceilf(quad.PosX + quad.SizeW), (f32)frame.Width) - 0.5f;
-                quad.TexH = fminf(ceilf(quad.PosY + quad.SizeH), (f32)frame.Height) - 0.5f;
-            }
-            else
-            {
-                quad.Flags = LoopUIShadingTypeTextured | LoopUIDrawFlagImageLinear;
-                quad.TexX = quad.PosX / extent.Width;
-                quad.TexY = quad.PosY / extent.Height;
-                quad.TexW = quad.SizeW / extent.Width;
-                quad.TexH = quad.SizeH / extent.Height;
-            }
-            return quad;
+            const auto frame = g_frameState->CurrentFrameSize;
+            const auto capture = step.Pass.Output->Size;
+            quad.Flags = LoopUIShadingTypeBackdrop;
+            if (step.Output.Scale < 0.5f) quad.Flags |= LoopUIDrawFlagDownsample;
+            quad.TexX = quad.PosX / extent.Width;
+            quad.TexY = quad.PosY / extent.Height;
+            quad.TexW = quad.SizeW / capture.Width / extent.Width;
+            quad.TexH = quad.SizeH / capture.Height / extent.Height;
+
+            auto& bounds = quad.CornerRadii;
+            bounds[0] = (fmaxf(floorf(quad.PosX), 0) + 0.5f) / extent.Width;
+            bounds[1] = (fmaxf(floorf(quad.PosY), 0) + 0.5f) / extent.Height;
+            bounds[2] = (fminf(ceilf(quad.PosX + quad.SizeW), (f32)frame.Width) - 0.5f) / extent.Width;
+            bounds[3] = (fminf(ceilf(quad.PosY + quad.SizeH), (f32)frame.Height) - 0.5f) / extent.Height;
         }
 
         void DrawSurface(Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop)
@@ -318,9 +313,10 @@ namespace Renderer
             auto* step = plan.Steps.Data[i];
             if (step != last || step->Output.Scale != 1) step->Pass.Output = AcquireSurface(quad, step->Output);
             step->BindInputs();
+            auto instance = step->Node ? output : quad;
             if (step->Node) step->SetUniforms(quad, context);
-            if (step->Pass.Backdrop) Emit(step->Pass, BackdropQuad(quad, extent, step->Output.Scale));
-            else Emit(step->Pass, step->Node ? output : quad);
+            else if (step->Pass.Backdrop) PrepareBackdropQuad(instance, extent, *step);
+            Emit(step->Pass, instance);
         }
         if (last->Pass.Output)
         {

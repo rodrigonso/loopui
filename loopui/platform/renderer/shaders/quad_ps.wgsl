@@ -45,20 +45,23 @@ fn shade_color_glyph(p: QuadFragment) -> vec4f {
     return textureSample(glyphs, point_clamp, p.uv) * p.color.a;
 }
 
-fn downsample(position: vec2f, bounds: vec4f, footprint: f32) -> vec4f {
-    // Four bilinear taps cover a 4x4 box. Repeat edge pixels for partial boxes,
-    // but don't let a scale that rounds up to one texel skip the entire source.
-    let span = bounds.zw - bounds.xy + 0.5;
-    let stride = min(vec2f(footprint), max(vec2f(4.0), span));
-    let base = bounds.xy + floor(position) * stride;
-    let size = vec2f(textureDimensions(image));
-    let a = min(base + 0.25 * stride, bounds.zw) / size;
-    let b = min(base + 0.75 * stride, bounds.zw) / size;
-    var sum = textureSampleLevel(image, linear_clamp, a, 0.0);
-    sum += textureSampleLevel(image, linear_clamp, vec2f(a.x, b.y), 0.0);
-    sum += textureSampleLevel(image, linear_clamp, vec2f(b.x, a.y), 0.0);
-    sum += textureSampleLevel(image, linear_clamp, b, 0.0);
-    return sum * 0.25;
+fn capture_backdrop(f: QuadFragment) -> vec4f {
+    let bounds = f.radii;
+    let stride = f.extra.zw;
+    let center = f.extra.xy + f.position.xy * stride;
+    var pixel: vec4f;
+    if (f.flags & DrawFlagDownsample) != 0u {
+        let a = clamp(center - 0.25 * stride, bounds.xy, bounds.zw);
+        let b = clamp(center + 0.25 * stride, bounds.xy, bounds.zw);
+        pixel = textureSampleLevel(image, linear_clamp, a, 0.0);
+        pixel += textureSampleLevel(image, linear_clamp, vec2f(a.x, b.y), 0.0);
+        pixel += textureSampleLevel(image, linear_clamp, vec2f(b.x, a.y), 0.0);
+        pixel += textureSampleLevel(image, linear_clamp, b, 0.0);
+        pixel *= 0.25;
+    } else {
+        pixel = textureSampleLevel(image, linear_clamp, clamp(center, bounds.xy, bounds.zw), 0.0);
+    }
+    return pixel;
 }
 
 fn shade(f: QuadFragment) -> vec4f {
@@ -102,8 +105,8 @@ fn shade(f: QuadFragment) -> vec4f {
             pixel = textureSample(image, point_clamp, f.uv);
         }
         result = pixel * color;
-    } else if kind == ShadingTypeDownsample {
-        result = downsample(f.position.xy, extra, border);
+    } else if kind == ShadingTypeBackdrop {
+        result = capture_backdrop(f);
     } else if kind == ShadingTypeEllipse {
         result = color * (1.0 - smoothstep(-1.0, 1.0, ellipse_distance(local - extent, extent)));
     } else if kind == ShadingTypeStrokedEllipse {

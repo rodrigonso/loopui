@@ -723,11 +723,12 @@ UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Heig
   width and height. Each scale is relative to the destination, **not** its
   inputs. Use a positive finite factor; dimensions round up to at least one pixel.
   The default is `1`. A scaled final pass is linearly resampled to the element size.
-- `Renderer::ShaderSource().AtScale(0.25f)` captures the same backdrop directly at quarter width
-  and height. Below half scale, a backdrop capture uses a 2×2 grid of bilinear
-  samples (a 4×4 box average at quarter scale). Setting a scale on a shader does
-  **not** change its input capture. For a fitted image, non-default capture settings
-  request a snapshot instead of sampling the original image directly.
+- `Renderer::ShaderSource().AtScale(0.25f)` captures a backdrop at quarter width and
+  height. Samples stay aligned with the host when dimensions round up and clamp
+  to the visible frame. Below half scale, each pixel uses a 2×2 grid of bilinear
+  samples (a 4×4 box average at exact quarter scale). Scaling a shader does **not**
+  scale its inputs. For fitted images, non-default capture settings request a
+  snapshot instead of sampling the original image directly.
 - Use `.WithFormat(Renderer::ShaderFormat::RGBA16Float)` on `Renderer::ShaderSource()` or a shader
   to preserve finer color steps in its intermediate texture (8 bytes/pixel instead
   of the default `BGRA8`'s 4). This doesn't change the `[0, 1]` output range or the
