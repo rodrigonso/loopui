@@ -116,15 +116,43 @@ namespace UiTests
         Close(app);
     }
 
+    struct RendererTargetApp
+    {
+        static void Build() {}
+
+        Session* Host = OpenFor<RendererTargetApp>();
+        Renderer::Target* Target = Renderer::CreateTextureTarget();
+        SArenaTemp Scratch = SArena_BeginScratch();
+
+        RendererTargetApp() = default;
+        RendererTargetApp(const RendererTargetApp&) = delete;
+        RendererTargetApp& operator=(const RendererTargetApp&) = delete;
+
+        ~RendererTargetApp()
+        {
+            SArena_EndScratch(Scratch);
+            Renderer::DestroyTarget(Target);
+            Close(Host);
+        }
+
+        void Begin(Size32 size, f32 scale = 1, Color clear = Color(0, 0, 0)) const
+        {
+            Renderer::BeginFrame(Target, size, scale, clear);
+        }
+
+        Image::Pixels ReadRow(i32 y, i32 width, i32 x = 0) const
+        {
+            const auto row = Renderer::ReadTarget(Target, { x, y, x + width, y + 1 }, Scratch.Arena);
+            if (!CHECK(row.Data && row.Width == (u32)width && row.Height == 1)) return {};
+            return row;
+        }
+    };
+
     void Image_TextureCacheReset_ReloadsEncodedImagesAndLosesDiscardedPixels()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
-        Renderer::Target* target = Renderer::CreateTextureTarget();
+        RendererTargetApp app;
         const u8 pixels[] = { 255, 255, 255, 255, 0, 0, 0, 255 };
-        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto scratch = SArena_BeginScratch();
         u8* png = nullptr;
         u32 size = 0;
         CHECK(Image::EncodePng(scratch.Arena, { 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied }, &png, &size));
@@ -137,7 +165,7 @@ namespace UiTests
 
         auto draw = [&]()
         {
-            Renderer::BeginFrame(target, { 16, 8 }, 1.0f, Color(0, 0, 0));
+            app.Begin({ 16, 8 });
             Renderer::DrawImage(encoded, { 0, 0, 8, 8 });
             Renderer::DrawImage(discarded, { 8, 0, 16, 8 });
             const u32 count = Renderer::Internal::CurrentDrawList().Instances.Count;
@@ -152,36 +180,24 @@ namespace UiTests
         CHECK(Image::GetInfo(discarded).Status == Image::Status::Lost);
         Image::Release(&discarded);
         Image::Release(&encoded);
-        Renderer::DestroyTarget(target);
-        Close(app);
     }
 
-    struct ShaderTestApp
+    static Renderer::Shader UntintedFrost()
     {
-        static void Build() {}
+        return UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
+    }
 
-        Session* Host = OpenFor<ShaderTestApp>();
-        Renderer::Target* Target = Renderer::CreateTextureTarget();
-        SArenaTemp Scratch = SArena_BeginScratch();
+    static Renderer::Shader GlassLens(f32 refraction)
+    {
+        return UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = refraction, .BlurRadius = 0, .Highlight = 0 });
+    }
 
-        ShaderTestApp() = default;
-        ShaderTestApp(const ShaderTestApp&) = delete;
-        ShaderTestApp& operator=(const ShaderTestApp&) = delete;
+    static Renderer::Shader GlassBlur(f32 radius)
+    {
+        return UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 0, .BlurRadius = radius, .Highlight = 0 });
+    }
 
-        ~ShaderTestApp()
-        {
-            SArena_EndScratch(Scratch);
-            Renderer::DestroyTarget(Target);
-            Close(Host);
-        }
-
-        Image::Pixels ReadRow(i32 y, i32 width, i32 x = 0) const
-        {
-            return Renderer::ReadTarget(Target, { x, y, x + width, y + 1 }, Scratch.Arena);
-        }
-    };
-
-    static auto MatchShaderRow(Image::Pixels row)
+    static auto MatchRow(Image::Pixels row)
     {
         return [row](u32 x, u8 r, u8 g, u8 b)
         {
@@ -193,12 +209,12 @@ namespace UiTests
 
     void Renderer_Frost_FiltersAndClampsSamplingToRegion()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 32, 24 }, 1.0f, Color(255, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 32, 24 }, 1, Color(255, 0, 0));
         const Rect32 region = { 11, 7, 14, 10 };
         Renderer::FillRect(region, Color(0, 255, 0));
         Renderer::FillRect({ 13, 7, 14, 10 }, Color(0, 0, 255));
-        const auto frost = UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
+        const auto frost = UntintedFrost();
         Renderer::DrawBackdropShader(frost, region);
         Renderer::FillRect({ 15, 7, 16, 10 }, Color(255, 255, 255));
         Renderer::FillRect({ 16, 7, 20, 11 }, Color(0, 0, 0));
@@ -211,7 +227,7 @@ namespace UiTests
         CHECK(list.Commands.Count == before + 1);
         Renderer::EndFrame();
 
-        const auto pixel = MatchShaderRow(app.ReadRow(8, 24));
+        const auto pixel = MatchRow(app.ReadRow(8, 24));
         CHECK(pixel(12, 0, 159, 96));
         CHECK(pixel(14, 255, 0, 0) && pixel(15, 255, 255, 255));
         CHECK(pixel(18, 16, 16, 16));
@@ -220,40 +236,37 @@ namespace UiTests
 
     void Renderer_LiquidGlass_RefractsAndBlursBackdrop()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 192, 64 }, 1.0f, Color(0, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 192, 64 });
         Renderer::FillRect({ 16, 0, 27, 64 }, Color(0, 255, 0));
         Renderer::FillRect({ 144, 0, 192, 64 }, Color(255, 255, 255));
-        const auto clear = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 20, .BlurRadius = 0, .Highlight = 0 });
         const auto& list = Renderer::Internal::CurrentDrawList();
         const u32 before = list.Commands.Count;
-        Renderer::DrawBackdropShader(clear, { 0, 0, 96, 64 });
+        Renderer::DrawBackdropShader(GlassLens(20), { 0, 0, 96, 64 });
         CHECK(list.Commands.Count == before + 2);
-        const auto blurred = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 0, .BlurRadius = 4, .Highlight = 0 });
-        Renderer::DrawBackdropShader(blurred, { 96, 0, 192, 64 });
+        Renderer::DrawBackdropShader(GlassBlur(4), { 96, 0, 192, 64 });
         Renderer::EndFrame();
 
         const auto row = app.ReadRow(32, 192);
-        const auto pixel = MatchShaderRow(row);
+        const auto pixel = MatchRow(row);
         CHECK(pixel(3, 0, 255, 0) && pixel(48, 0, 0, 0));
-        CHECK(row.Data && row.Width == 192 && row.Data[143 * 4] > 0 && row.Data[144 * 4] < 255);
+        CHECK(row.Data && row.Data[143 * 4] > 0 && row.Data[144 * 4] < 255);
         CHECK(pixel(110, 0, 0, 0) && pixel(180, 255, 255, 255));
     }
 
     void Renderer_LiquidGlass_FollowsEdgesAndLeavesInteriorUndistorted()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 192, 96 }, 1.0f, Color(0, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 192, 96 });
         Renderer::FillRect({ 19, 19, 27, 27 }, Color(255, 255, 255));
         Renderer::FillRect({ 47, 12, 50, 25 }, Color(0, 255, 0));
         Renderer::FillRect({ 47, 40, 50, 56 }, Color(255, 0, 0));
-        const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 20, .BlurRadius = 0, .Highlight = 0 });
-        Renderer::DrawBackdropShader(glass, { 0, 0, 192, 96 }, { .CornerRadii = { 32, 0, 0, 0 } });
+        Renderer::DrawBackdropShader(GlassLens(20), { 0, 0, 192, 96 }, { .CornerRadii = { 32, 0, 0, 0 } });
         Renderer::EndFrame();
 
-        const auto corner = MatchShaderRow(app.ReadRow(10, 192));
-        const auto top = MatchShaderRow(app.ReadRow(3, 192));
-        const auto interior = MatchShaderRow(app.ReadRow(48, 192));
+        const auto corner = MatchRow(app.ReadRow(10, 192));
+        const auto top = MatchRow(app.ReadRow(3, 192));
+        const auto interior = MatchRow(app.ReadRow(48, 192));
         CHECK(corner(10, 255, 255, 255));
         CHECK(top(48, 0, 255, 0));
         CHECK(interior(48, 255, 0, 0) && interior(46, 0, 0, 0));
@@ -261,17 +274,16 @@ namespace UiTests
 
     void Renderer_LiquidGlass_PreservesBackdropOrderAcrossTheLens()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 128, 96 }, 1.0f, Color(0, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 128, 96 });
         Renderer::FillGradient({ 0, 0, 128, 96 }, { Color(0x000000), Color(0xffffff), 0.0f }, 0, 0, 0, 0);
-        const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 26, .BlurRadius = 0, .Highlight = 0 });
-        Renderer::DrawBackdropShader(glass, { 0, 0, 128, 96 }, { .CornerRadii = { 8, 8, 8, 8 } });
+        Renderer::DrawBackdropShader(GlassLens(26), { 0, 0, 128, 96 }, { .CornerRadii = { 8, 8, 8, 8 } });
         Renderer::EndFrame();
 
         for (i32 y : { 12, 48 })
         {
             const auto row = app.ReadRow(y, 128);
-            if (!CHECK(row.Data && row.Width == 128)) return;
+            if (!row.Data) return;
             for (u32 channel = 0; channel < 3; ++channel)
             {
                 const auto value = [&](u32 x) { return row.Data[x * 4 + channel]; };
@@ -283,15 +295,15 @@ namespace UiTests
 
     void Renderer_LiquidGlass_HighlightsFollowTheRim()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 192, 96 }, 1.0f, Color(0, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 192, 96 });
         const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .BlurRadius = 0, .Highlight = 0.5f });
         Renderer::DrawBackdropShader(glass, { 0, 0, 192, 96 }, { .CornerRadii = { 32, 32, 32, 32 } });
         Renderer::EndFrame();
 
         const auto top = app.ReadRow(1, 192);
         const auto corners = app.ReadRow(10, 192);
-        if (!CHECK(top.Data && corners.Data && top.Width == 192 && corners.Width == 192)) return;
+        if (!top.Data || !corners.Data) return;
         CHECK(abs(top.Data[48 * 4] - top.Data[143 * 4]) <= 1);
         CHECK(corners.Data[10 * 4] > top.Data[96 * 4]);
         CHECK(corners.Data[181 * 4] < top.Data[96 * 4]);
@@ -299,8 +311,8 @@ namespace UiTests
 
     void Renderer_LiquidGlass_TintPreservesEdgeHighlights()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 192, 64 }, 1.0f, Color(0x333333));
+        RendererTargetApp app;
+        app.Begin({ 192, 64 }, 1, Color(0x333333));
         Renderer::FillRect({ 96, 0, 192, 64 }, Color(0xffffff));
         const auto clear = UI::Effects::LiquidGlass({ .TintOpacity = 0, .BlurRadius = 0, .Highlight = 1 });
         Renderer::DrawBackdropShader(clear, { 0, 0, 96, 64 });
@@ -311,7 +323,7 @@ namespace UiTests
         Renderer::EndFrame();
 
         const auto row = app.ReadRow(32, 192);
-        if (!CHECK(row.Data && row.Width == 192)) return;
+        if (!row.Data) return;
         const auto brightness = [&](u32 x) { return (i32)row.Data[x * 4]; };
         CHECK(brightness(1) > brightness(48) + 64);
         CHECK(abs(brightness(97) - brightness(1)) <= 1);
@@ -361,7 +373,7 @@ namespace UiTests
             else DO(app->Engine, "perf shader.snapshots == 1");
             if (CHECK(row.Data && row.Width == 200))
             {
-                const auto pixel = MatchShaderRow(row);
+                const auto pixel = MatchRow(row);
                 CHECK(pixel(10, 255, 255, 255));
                 const auto* tint = row.Data + 30 * 4;
                 CHECK(solid ? pixel(30, 0, 0, 255) : tint[0] > tint[2] + 32);
@@ -393,7 +405,7 @@ namespace UiTests
         for (auto appearance : { UI::SurfaceAppearance::Frost, UI::SurfaceAppearance::LiquidGlass })
         {
             const auto scratch = SArena_BeginScratch();
-            const auto pixel = MatchShaderRow(RendererSurfaceBackgroundApp::Render(app, appearance, scratch.Arena));
+            const auto pixel = MatchRow(RendererSurfaceBackgroundApp::Render(app, appearance, scratch.Arena));
             DO(app->Engine, "perf shader.snapshots == 0");
             CHECK(appearance == UI::SurfaceAppearance::Frost ? pixel(30, 255, 0, 0) : pixel(30, 0, 0, 255));
             CHECK(pixel(140, 0, 255, 0));
@@ -404,10 +416,10 @@ namespace UiTests
 
     void Renderer_StandaloneEffects_ShareDefaultsButIgnorePresetChanges()
     {
-        ShaderTestApp app;
+        RendererTargetApp app;
         auto render = [&](bool usePresets)
         {
-            Renderer::BeginFrame(app.Target, { 128, 64 }, 1, Color(0x335577));
+            app.Begin({ 128, 64 }, 1, Color(0x335577));
             const auto frost = usePresets ? UI::Effects::Frost(UI::Effects::GetFrostPreset()) : UI::Effects::Frost();
             const auto glass = usePresets ? UI::Effects::LiquidGlass(UI::Effects::GetLiquidGlassPreset()) : UI::Effects::LiquidGlass();
             Renderer::DrawBackdropShader(frost, { 0, 0, 64, 64 });
@@ -421,8 +433,7 @@ namespace UiTests
         CHECK(UI::Effects::SetLiquidGlassPreset({ .TintOpacity = 1 }));
         const auto standalone = render(false);
         const auto customized = render(true);
-        for (const auto& row : { defaults, standalone, customized })
-            if (!CHECK(row.Data && row.Width == 128)) return;
+        if (!defaults.Data || !standalone.Data || !customized.Data) return;
         CHECK(memcmp(defaults.Data, standalone.Data, 128 * 4) == 0);
         for (u32 x : { 32u, 96u })
             CHECK(memcmp(defaults.Data + x * 4, customized.Data + x * 4, 4) != 0);
@@ -467,29 +478,28 @@ namespace UiTests
 
     void Renderer_Blur_KeepsThinStripesCentered()
     {
-        ShaderTestApp app;
+        RendererTargetApp app;
         for (const f32 scale : { 1.0f, 1.25f, 1.5f, 2.0f })
         {
-            Renderer::BeginFrame(app.Target, { 256, 128 }, scale, Color(0, 0, 0));
+            app.Begin({ 256, 128 }, scale);
             Renderer::FillRect({ 60, 0, 68, 64 }, Color(255, 255, 255));
-            const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 0, .BlurRadius = 22, .Highlight = 0 });
-            Renderer::DrawBackdropShader(glass, { 0, 0, 128, 64 });
+            Renderer::DrawBackdropShader(GlassBlur(22), { 0, 0, 128, 64 });
             Renderer::EndFrame();
 
             const i32 center = (i32)(64 * scale);
             const auto row = app.ReadRow(center / 2, 32, center);
-            if (CHECK(row.Data && row.Width == 32))
+            if (row.Data)
                 CHECK(row.Data[0] > row.Data[12 * 4] && row.Data[12 * 4] > row.Data[24 * 4]);
         }
     }
 
     void Renderer_Blur_HighRadiusFadesWithoutEchoes()
     {
-        ShaderTestApp app;
+        RendererTargetApp app;
         auto checkFade = [&](i32 center, i32 width)
         {
             const auto row = app.ReadRow(64, width, center);
-            if (!CHECK(row.Data && row.Width == (u32)width)) return;
+            if (!row.Data) return;
             CHECK(row.Data[0] > row.Data[24 * 4] && row.Data[24 * 4] > row.Data[(row.Width - 1) * 4]);
             u8 lowest = row.Data[0];
             for (u32 i = 1; i < row.Width; ++i)
@@ -500,41 +510,38 @@ namespace UiTests
             }
         };
 
-        Renderer::BeginFrame(app.Target, { 320, 128 }, 1.0f, Color(0, 0, 0));
+        app.Begin({ 320, 128 });
         Renderer::FillRect({ 160, 0, 164, 128 }, Color(255, 255, 255));
-        const auto frost = UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
-        Renderer::DrawBackdropShader(frost, { 0, 0, 320, 128 });
+        Renderer::DrawBackdropShader(UntintedFrost(), { 0, 0, 320, 128 });
         Renderer::EndFrame();
         checkFade(162, 96);
 
-        Renderer::BeginFrame(app.Target, { 256, 128 }, 2.0f, Color(0, 0, 0));
+        app.Begin({ 256, 128 }, 2);
         Renderer::FillRect({ 64, 0, 66, 64 }, Color(255, 255, 255));
-        const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 0, .BlurRadius = 28, .Highlight = 0 });
-        Renderer::DrawBackdropShader(glass, { 0, 0, 128, 64 });
+        Renderer::DrawBackdropShader(GlassBlur(28), { 0, 0, 128, 64 });
         Renderer::EndFrame();
         checkFade(130, 64);
     }
 
     void Renderer_Backdrop_ClampsToViewportAfterResize()
     {
-        ShaderTestApp app;
+        RendererTargetApp app;
         for (i32 size : { 64, 128, 64 })
         {
-            Renderer::BeginFrame(app.Target, { (u32)size, (u32)size }, 1, Color(0, 0, 0));
+            app.Begin({ (u32)size, (u32)size });
             Renderer::FillRect({ 0, 0, size, size }, Color(255, 0, 0));
-            const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 0, .BlurRadius = 4, .Highlight = 0 });
-            Renderer::DrawBackdropShader(glass, { 0, 0, size + 16, size + 16 });
+            Renderer::DrawBackdropShader(GlassBlur(4), { 0, 0, size + 16, size + 16 });
             Renderer::EndFrame();
 
-            const auto pixel = MatchShaderRow(app.ReadRow(size - 1, size));
+            const auto pixel = MatchRow(app.ReadRow(size - 1, size));
             CHECK(pixel(0, 255, 0, 0) && pixel(size - 1, 255, 0, 0));
         }
     }
 
     void Renderer_Backdrop_StaysAlignedWhenCaptureSizeRoundsUp()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 128, 20 }, 1, Color(0, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 128, 20 });
         const auto capture = [](f32 scale)
         {
             return Shaders::Photo({ .contrast = 1, .saturation = 1, .source = Renderer::ShaderSource().AtScale(scale) });
@@ -549,7 +556,7 @@ namespace UiTests
         Renderer::DrawBackdropShader(hundredth, { 112, 1, 128, 19 });
         Renderer::EndFrame();
 
-        const auto pixel = MatchShaderRow(app.ReadRow(9, 128));
+        const auto pixel = MatchRow(app.ReadRow(9, 128));
         CHECK(pixel(5, 255, 0, 0));
         CHECK(pixel(11, 0, 255, 0) && pixel(111, 0, 0, 0));
         CHECK(pixel(120, 32, 16, 0));
@@ -557,14 +564,14 @@ namespace UiTests
 
     void Renderer_Shaders_ComposeImagesAndSnapshotBackdrop()
     {
-        ShaderTestApp app;
+        RendererTargetApp app;
         for (u32 width : { 48u, 64u, 48u })
         {
             const u8 pixels[] = { 0, 0, 16, 255, 0, 16, 0, 128 };
             auto image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
                 { .GenerateMipmaps = false }).Image;
             CHECK(Image::IsValid(image));
-            Renderer::BeginFrame(app.Target, { width, 12 }, 1.0f, Color(16, 0, 0));
+            app.Begin({ width, 12 }, 1, Color(16, 0, 0));
             auto brighten = [](Renderer::ShaderInput source = Renderer::ShaderSource())
             {
                 return Shaders::Photo({ .exposure = 2, .contrast = 1, .saturation = 1, .source = source });
@@ -591,9 +598,7 @@ namespace UiTests
             Renderer::FillRect({ 8, 0, 10, 12 }, Color(0, 255, 0));
             Renderer::EndFrame();
 
-            const auto row = app.ReadRow(6, (i32)width);
-            CHECK(row.Width == width && row.Height == 1);
-            const auto pixel = MatchShaderRow(row);
+            const auto pixel = MatchRow(app.ReadRow(6, (i32)width));
             CHECK(pixel(1, 32, 0, 0));
             CHECK(pixel(5, 32, 64, 128) && pixel(7, 64, 128, 255) && pixel(9, 0, 255, 0));
             CHECK(pixel(16, 8, 32, 0));
@@ -604,12 +609,12 @@ namespace UiTests
 
     void Renderer_Shaders_ScaleSampleAndTransform()
     {
-        ShaderTestApp app;
+        RendererTargetApp app;
         const u8 pixels[] = { 0, 0, 128, 255, 0, 128, 0, 255 };
         auto image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
             { .GenerateMipmaps = false }).Image;
         CHECK(Image::IsValid(image));
-        Renderer::BeginFrame(app.Target, { 62, 7 }, 1, Color(4, 5, 6));
+        app.Begin({ 62, 7 }, 1, Color(4, 5, 6));
         Shaders::ShaderProbeParams p = { .transform = { { 0, 0, 1 }, { 1, 0, 0 } },
             .coordinates = { 1.375f, 1.875f }, .a = image, .b = image };
         for (i32 i = 0; i < 6; ++i)
@@ -638,9 +643,7 @@ namespace UiTests
         const auto mixed = Shaders::ShaderProbe({ .mode = 7, .a = Renderer::ShaderSource(), .b = Renderer::ShaderSource().AtScale(0.5f) });
         Renderer::DrawImage(image, { 55, 0, 62, 7 }, { .Shader = mixed });
         Renderer::EndFrame();
-        const auto row = app.ReadRow(3, 62);
-        CHECK(row.Width == 62 && row.Height == 1);
-        const auto pixel = MatchShaderRow(row);
+        const auto pixel = MatchRow(app.ReadRow(3, 62));
         CHECK(pixel(0, 128, 0, 0) && pixel(4, 128, 0, 0));
         CHECK(pixel(8, 0, 0, 128) && pixel(11, 128, 0, 0));
         CHECK(pixel(12, 32, 0, 96) && pixel(15, 96, 0, 32));
@@ -670,8 +673,8 @@ namespace UiTests
 
     void Renderer_Shaders_DownscaleOversizedPassesAndCaptures()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 64, 16 }, 2, Color(4, 5, 6));
+        RendererTargetApp app;
+        app.Begin({ 64, 16 }, 2, Color(4, 5, 6));
         const auto limit = Renderer::Backend::MaxImageTextureDimension();
         const auto& list = Renderer::Internal::CurrentDrawList();
         const auto start = list.Commands.Count;
@@ -684,14 +687,14 @@ namespace UiTests
         CHECK((list.Instances.Data[capture.Start].Flags & LoopUIDrawFlagDownsample) != 0);
         Renderer::EndFrame();
 
-        const auto pixel = MatchShaderRow(app.ReadRow(8, 64));
+        const auto pixel = MatchRow(app.ReadRow(8, 64));
         CHECK(pixel(0, 255, 4, 64) && pixel(63, 255, 4, 64));
     }
 
     void Renderer_Shaders_ShareCapturesByScaleAndFormat()
     {
-        ShaderTestApp app;
-        Renderer::BeginFrame(app.Target, { 96, 24 }, 2, Color(4, 5, 6));
+        RendererTargetApp app;
+        app.Begin({ 96, 24 }, 2, Color(4, 5, 6));
         const auto fp16 = Renderer::ShaderFormat::RGBA16Float;
         const auto half = Renderer::ShaderSource().AtScale(0.5f);
         const auto quarter = Renderer::ShaderSource().WithFormat(fp16).AtScale(0.25f);
@@ -712,9 +715,7 @@ namespace UiTests
             { 28, 1, 38, 10 });
         Renderer::EndFrame();
 
-        const auto row = app.ReadRow(10, 96);
-        CHECK(row.Width == 96 && row.Height == 1);
-        const auto pixel = MatchShaderRow(row);
+        const auto pixel = MatchRow(app.ReadRow(10, 96));
         CHECK(pixel(10, 5, 5, 9));
         CHECK(pixel(28, 22, 36, 64));
         CHECK(pixel(46, 0, 255, 0));
@@ -741,12 +742,8 @@ namespace UiTests
 
     void Renderer_FlatAlphaFills_RespectClippingAndBlendOrder()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
-        Renderer::Target* target = Renderer::CreateTextureTarget();
-        Renderer::BeginFrame(target, { 1024, 640 }, 1.0f, Color(0, 0, 0));
+        RendererTargetApp app;
+        app.Begin({ 1024, 640 });
         const Rect32 viewport = { 0, 0, 1024, 640 };
         Renderer::FillRect(viewport, Color(255, 0, 0));
         Renderer::PushClipRect({ 0, 0, 320, 256 });
@@ -778,35 +775,21 @@ namespace UiTests
         CHECK(commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Count == 4);
         Renderer::EndFrame();
 
-        const SArenaTemp scratch = SArena_BeginScratch();
-        const auto frame = Renderer::ReadTarget(target, { 0, 0, 1024, 1 }, scratch.Arena);
-        CHECK(frame.Width == 1024 && frame.Height == 1);
-        auto pixel = [&](u32 x)
-        {
-            const u8* bgra = frame.Data + x * 4;
-            return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
-        };
-        CHECK(pixel(159) == Color(127, 128, 0));
-        CHECK(pixel(319) == Color(63, 64, 128));
-        CHECK(pixel(320) == Color(127, 0, 128));
-        CHECK(pixel(600) == Color(255, 0, 0));
-        SArena_EndScratch(scratch);
-        Renderer::DestroyTarget(target);
-        Close(app);
+        const auto pixel = MatchRow(app.ReadRow(0, 1024));
+        CHECK(pixel(159, 127, 128, 0));
+        CHECK(pixel(319, 63, 64, 128));
+        CHECK(pixel(320, 127, 0, 128));
+        CHECK(pixel(600, 255, 0, 0));
     }
 
     void Image_RecordedDraws_PreserveSamplingAndRetainReusedTextures()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
-        Renderer::Target* target = Renderer::CreateTextureTarget();
+        RendererTargetApp app;
         const u8 pixels[] = { 255, 255, 255, 255, 0, 0, 0, 255 };
         Image::Handle image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
             { .GenerateMipmaps = false }).Image;
         CHECK(Image::IsValid(image));
-        Renderer::BeginFrame(target, { 32, 16 }, 1.0f, Color(0, 0, 0));
+        app.Begin({ 32, 16 });
         Renderer::PushClipRect({ 2, 0, 8, 8 });
         Renderer::DrawImage(image, { 0, 0, 12, 8 },
             { .Source = Rect32f{ -1, 0, 1, 1 }, .Sampling = Image::Sampling::Nearest, .Tint = Color(128, 128, 128) });
@@ -830,18 +813,14 @@ namespace UiTests
         CHECK(list.Instances.Count == 4 && list.Commands.Count == 2);
         Renderer::EndFrame();
 
-        const SArenaTemp scratch = SArena_BeginScratch();
-        const auto frame = Renderer::ReadTarget(target, { 0, 0, 32, 16 }, scratch.Arena);
-        CHECK(frame.Width == 32 && frame.Height == 16);
+        const auto frame = Renderer::ReadTarget(app.Target, { 0, 0, 32, 16 }, app.Scratch.Arena);
+        Image::Release(&image);
+        if (!CHECK(frame.Data && frame.Width == 32 && frame.Height == 16)) return;
         auto value = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4]; };
         CHECK(value(1, 4) == 0 && value(7, 4) == 128);
         CHECK(value(9, 4) == 0 && value(11, 4) == 255 && value(15, 4) == 0 && value(19, 4) == 255);
         CHECK(value(7, 12) > 0 && value(7, 12) < 255);
         CHECK(value(28, 4) == 255 && value(28, 12) == 0);
-        SArena_EndScratch(scratch);
-        Image::Release(&image);
-        Renderer::DestroyTarget(target);
-        Close(app);
     }
 
     void Renderer_PixelSnapping_ControlsQuadAndPathAntialiasing()

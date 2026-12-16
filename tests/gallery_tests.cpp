@@ -4,6 +4,7 @@
 namespace
 {
     using namespace UiTests;
+    using Harness::Cli::GalleryApp::PageId;
 
     const SChar* g_shotDir = nullptr;
 
@@ -17,16 +18,28 @@ namespace
         Do(engine, cmd, __LINE__);
     }
 
-    void OpenDesktop(Automation::Engine* engine)
+    void ScrollTo(Automation::Engine* engine, const SChar* id)
     {
-        DO(engine, "scroll --into-view nav_item:42 --wait");
-        DO(engine, "click nav_item:42 --wait");
+        SChar cmd[64];
+        SStr_Format(cmd, S("scroll --into-view %s --wait"), id);
+        Do(engine, cmd, __LINE__);
     }
 
-    void OpenCustomShaders(Automation::Engine* engine)
+    void OpenPage(Automation::Engine* engine, PageId page, const SChar* section = nullptr)
     {
-        DO(engine, "scroll --into-view nav_item:43 --wait");
-        DO(engine, "click nav_item:43 --wait");
+        SChar item[32], cmd[64];
+        SStr_Format(item, S("nav_item:%u"), (u32)page);
+        ScrollTo(engine, item);
+        SStr_Format(cmd, S("click %s --wait"), item);
+        Do(engine, cmd, __LINE__);
+        if (section) ScrollTo(engine, section);
+    }
+
+    void NarrowViewport(Automation::Engine* engine, const SChar* section)
+    {
+        DO(engine, "resize 720x740");
+        DO(engine, "prefer scale 1.5");
+        ScrollTo(engine, section);
     }
 
     Color CenterColor(Automation::Engine* engine, const SChar* id)
@@ -67,7 +80,7 @@ namespace
             DO(engine, "key Escape --wait");
         } },
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:1 --wait");
+            OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert studio_card.geometry.border.width > 100");
             DO(engine, "assert tok_grid.geometry.border.width > 100");
             MaybeCapture(engine, S("03_theme_studio.png"));
@@ -83,7 +96,7 @@ namespace
             DO(engine, "assert studio_card.style.backdropShader == false");
         } },
         { "ThemeStudio_SurfacePlayground_KeepsPositionAcrossPresets", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:1 --wait");
+            OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert scene_photo.data.ready == true");
             const auto card = [&](const SChar* dim) { return QueryBorderDim(engine, S("studio_card"), dim); };
             const u64 x = card(S("x")), y = card(S("y"));
@@ -115,7 +128,7 @@ namespace
             CHECK(card(S("x")) == x && card(S("y")) == y);
         } },
         { "ThemeStudio_SurfacePresets_KeepEditsAndInheritThemeDefaults", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:1 --wait");
+            OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert tint_opacity missing");
             DO(engine, "click --in seg_surface --text Frost --wait");
             DO(engine, "click tint_opacity --wait");
@@ -157,7 +170,7 @@ namespace
             DO(engine, "assert refraction.value == 24");
         } },
         { "ThemeStudio_SurfacePlayground_RespectsMotionPreference", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:1 --wait");
+            OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert scene_play.behavior.disabled == true");
             DO(engine, "prefer motion full --wait");
             DO(engine, "click scene_play --wait");
@@ -175,21 +188,19 @@ namespace
             const u64 still = backdropX();
             DO(engine, "wait --frames 20");
             CHECK(backdropX() == still);
-            DO(engine, "resize 720x740");
-            DO(engine, "prefer scale 1.5");
-            DO(engine, "scroll --into-view scene_canvas --wait");
+            NarrowViewport(engine, S("scene_canvas"));
             CHECK(QueryBorderDim(engine, S("studio_card"), S("width")) < QueryBorderDim(engine, S("scene_canvas"), S("width")));
             MaybeCapture(engine, S("03_playground_narrow.png"));
         } },
         { "Text_Navigation_ShowsScaleAndRichText", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:2 --wait");
+            OpenPage(engine, PageId::Text);
             DO(engine, "assert txt_stage.geometry.border.width > 100");
             DO(engine, "assert txt_scale_card.geometry.border.width > 100");
             DO(engine, "assert stage_rich.geometry.border.width > 100");
             MaybeCapture(engine, S("04_text.png"));
         } },
         { "Icons_FilterByFolder_SelectsMatchingIcon", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:3 --wait");
+            OpenPage(engine, PageId::Icons);
             DO(engine, "assert icons_grid.geometry.border.width > 100");
             MaybeCapture(engine, S("05_icons.png"));
             DO(engine, "type icon_search Folder --wait");
@@ -201,7 +212,7 @@ namespace
             MaybeCapture(engine, S("06_icons_filtered.png"));
         } },
         { "Button_LiveControls_ToggleLoading", [](Automation::Engine* engine) {
-            DO(engine, "click nav_item:4 --wait");
+            OpenPage(engine, PageId::Button);
             DO(engine, "assert btn_stage.geometry.border.width > 100");
             DO(engine, "click stage_btn --wait");
             DO(engine, "assert btn_clicks.text == \"Clicked 1 time(s)\"");
@@ -249,16 +260,14 @@ namespace
             MaybeCapture(engine, S("12_table_view.png"));
         } },
         { "TagInput_RemoveIconTag_DecrementsCount", [](Automation::Engine* engine) {
-            DO(engine, "scroll --into-view nav_item:15 --wait");
-            DO(engine, "click nav_item:15 --wait");
+            OpenPage(engine, PageId::TagInput);
             DO(engine, "assert stage_tags.count == 3");
             DO(engine, "assert tag_icon --in tag:0");
             DO(engine, "click __remove --in tag:0 --wait");
             DO(engine, "assert stage_tags.count == 2");
         } },
         { "MultiSelect_ChooseIconRow_UpdatesSelection", [](Automation::Engine* engine) {
-            DO(engine, "scroll --into-view nav_item:18 --wait");
-            DO(engine, "click nav_item:18 --wait");
+            OpenPage(engine, PageId::MultiSelect);
             DO(engine, "click stage_ms --wait");
             DO(engine, "assert target_icon --in __row:1");
             DO(engine, "click __row:1 --in stage_ms_flyout --wait");
@@ -266,8 +275,7 @@ namespace
             DO(engine, "key Escape --wait");
         } },
         { "TreeView_ExpandParent_RevealsChild", [](Automation::Engine* engine) {
-            DO(engine, "scroll --into-view nav_item:40 --wait");
-            DO(engine, "click nav_item:40 --wait");
+            OpenPage(engine, PageId::TreeView);
             DO(engine, "assert tv_stage.geometry.border.width > 100");
             DO(engine, "assert __row:21 missing");
             DO(engine, "click __tv_chevron --in __row:20 --wait");
@@ -275,7 +283,7 @@ namespace
             MaybeCapture(engine, S("13_tree_view.png"));
         } },
         { "Desktop_FileDialogs_ReportSelectionAndFailures", [](Automation::Engine* engine) {
-            OpenDesktop(engine);
+            OpenPage(engine, PageId::Desktop);
             DO(engine, "desktop files photo.png");
             DO(engine, "click open_image --wait");
             DO(engine, "assert native_selection.text == photo.png");
@@ -296,7 +304,7 @@ namespace
             DO(engine, "assert native_selection.text == Failed");
         } },
         { "Desktop_MessageButtons_ReportChosenAction", [](Automation::Engine* engine) {
-            OpenDesktop(engine);
+            OpenPage(engine, PageId::Desktop);
             DO(engine, "desktop button 1");
             DO(engine, "click unsaved --wait");
             DO(engine, "assert message_result.text == Discard");
@@ -305,8 +313,7 @@ namespace
             DO(engine, "assert message_result.text == Cancel");
         } },
         { "Desktop_ClipboardPaste_RestoresCopiedText", [](Automation::Engine* engine) {
-            OpenDesktop(engine);
-            DO(engine, "scroll --into-view copy_text --wait");
+            OpenPage(engine, PageId::Desktop, S("copy_text"));
             DO(engine, "click copy_text --wait");
             DO(engine, "assert clipboard_result.text == Copied");
             DO(engine, "type clipboard_text replaced");
@@ -314,7 +321,7 @@ namespace
             DO(engine, "assert clipboard_text.value == \"Hello from LoopUI!\"");
         } },
         { "CustomShaders_PhotoStudio_CompareAndChangeImage", [](Automation::Engine* engine) {
-            OpenCustomShaders(engine);
+            OpenPage(engine, PageId::CustomShaders);
             DO(engine, "assert photo.data.ready == true");
             DO(engine, "assert photo.data.shader == true");
             MaybeCapture(engine, S("14_photo_studio.png"));
@@ -330,8 +337,7 @@ namespace
             DO(engine, "assert photo_error missing");
         } },
         { "CustomShaders_LiquidGlass_DragOverContent", [](Automation::Engine* engine) {
-            OpenCustomShaders(engine);
-            DO(engine, "scroll --into-view liquid_glass --wait");
+            OpenPage(engine, PageId::CustomShaders, S("liquid_glass"));
             DO(engine, "assert glass.style.backdropShader == true");
             DO(engine, "perf --reset");
             DO(engine, "wait --frames 2");
@@ -351,17 +357,14 @@ namespace
             DO(engine, "assert blur.value == 0");
             MaybeCapture(engine, S("15_glass_moved.png"));
             DO(engine, "prefer theme light");
-            DO(engine, "resize 720x740");
-            DO(engine, "prefer scale 1.5");
-            DO(engine, "scroll --into-view glass_tools --wait");
+            NarrowViewport(engine, S("glass_tools"));
             DO(engine, "click frost --wait");
             DO(engine, "assert blur.value == 22");
-            DO(engine, "scroll --into-view glass_canvas --wait");
+            ScrollTo(engine, S("glass_canvas"));
             MaybeCapture(engine, S("15_glass_narrow.png"));
         } },
         { "CustomShaders_Aurora_RespectsMotionAndPointer", [](Automation::Engine* engine) {
-            OpenCustomShaders(engine);
-            DO(engine, "scroll --into-view aurora --wait");
+            OpenPage(engine, PageId::CustomShaders, S("aurora"));
             DO(engine, "assert aurora_sky.data.animated == true");
             MaybeCapture(engine, S("16_aurora.png"));
             const auto still = CenterColor(engine, S("aurora_sky"));
@@ -377,25 +380,21 @@ namespace
             DO(engine, "assert hue.value > 0.9");
         } },
         { "CustomShaders_HolographicCard_ReflectsPointer", [](Automation::Engine* engine) {
-            OpenCustomShaders(engine);
-            DO(engine, "scroll --into-view holographic_card --wait");
+            OpenPage(engine, PageId::CustomShaders, S("holographic_card"));
             MaybeCapture(engine, S("17_hologram.png"));
             const auto before = CenterColor(engine, S("foil"));
             DO(engine, "hover foil_card");
             CHECK(CenterColor(engine, S("foil")) != before);
             DO(engine, "click chrome --wait");
             DO(engine, "assert iridescence.value == 0");
-            DO(engine, "resize 720x740");
-            DO(engine, "prefer scale 1.5");
-            DO(engine, "scroll --into-view foil_card --wait");
+            NarrowViewport(engine, S("foil_card"));
             const auto cardWidth = QueryBorderDim(engine, S("foil_card"), S("width"));
             CHECK(cardWidth < QueryBorderDim(engine, S("card_stage"), S("width")));
             CHECK(QueryBorderDim(engine, S("foil"), S("width")) == cardWidth);
             MaybeCapture(engine, S("17_hologram_narrow.png"));
         } },
         { "CustomShaders_RetroCrt_BypassesFilter", [](Automation::Engine* engine) {
-            OpenCustomShaders(engine);
-            DO(engine, "scroll --into-view retro_crt --wait");
+            OpenPage(engine, PageId::CustomShaders, S("retro_crt"));
             MaybeCapture(engine, S("18_crt.png"));
             const auto filtered = CenterColor(engine, S("crt_screen"));
             DO(engine, "click original --wait");

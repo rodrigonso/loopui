@@ -28,39 +28,45 @@ namespace
         return true;
     }
 
+    void CheckRejected(const LoopShader::Result& result, const std::string& reason, const std::string& location = "app.wgsl:")
+    {
+        Check(result.code.empty() && result.error.starts_with(location) && result.error.find(reason) != std::string::npos,
+              "expected " + location + " " + reason + ", got: " + result.error);
+    }
+
     void Reject(const std::string& input, const std::string& reason, bool hlslOnly = false)
     {
         const LoopShader::Source sources[] = {{"bad.wgsl", input}};
-        for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
-        {
-            if (hlslOnly && compile == LoopShader::CompileMsl) continue;
-            const auto r = compile(sources, {});
-            Check(r.code.empty() && r.error.starts_with("bad.wgsl:") && r.error.find(reason) != std::string::npos,
-                  "expected " + reason + ", got: " + r.error);
-        }
+        CheckRejected(LoopShader::CompileHlsl(sources), reason, "bad.wgsl:");
+        if (!hlslOnly) CheckRejected(LoopShader::CompileMsl(sources), reason, "bad.wgsl:");
+    }
+
+    void RejectExpression(const std::string& expression, const std::string& reason)
+    {
+        Reject(kernel + "let a = " + expression + "; }", reason);
     }
 
     void CheckValidation()
     {
-        Reject(kernel + "let a = 4294967296u; }", "out of range for u32");
-        Reject(kernel + "let a = 0x100000000u; }", "out of range for u32");
-        Reject(kernel + "let a = 0xffffffffu + 1; }", "out of range for u32");
-        Reject(kernel + "let a = 9223372036854775807 * 2; }", "integer overflow");
-        Reject(kernel + "let a = (-9223372036854775807 - 1) * -1; }", "integer overflow");
-        Reject(kernel + "let a = 012; }", "leading zero");
+        RejectExpression("4294967296u", "out of range for u32");
+        RejectExpression("0x100000000u", "out of range for u32");
+        RejectExpression("0xffffffffu + 1", "out of range for u32");
+        RejectExpression("9223372036854775807 * 2", "integer overflow");
+        RejectExpression("(-9223372036854775807 - 1) * -1", "integer overflow");
+        RejectExpression("012", "leading zero");
         Reject(kernel + "let a: u32 = -1; }", "out of range for u32");
-        Reject(kernel + "let a = 2147483648; }", "out of range for i32");
-        Reject(kernel + "let a = 1e39f; }", "out of range for f32");
-        Reject(kernel + "let a = 1.0 * 2i; }", "cannot combine f32 and i32");
+        RejectExpression("2147483648", "out of range for i32");
+        RejectExpression("1e39f", "out of range for f32");
+        RejectExpression("1.0 * 2i", "cannot combine f32 and i32");
         Reject(kernel + "var a = 1.0; a += vec2f(2); }", "cannot combine f32 and vec2f");
         Reject(kernel + "var a = 1.0; a++; }", "expected integer variable");
-        Reject(kernel + "let a = vec2f(1.0)[2]; }", "index 2 out of bounds");
-        Reject(kernel + "let a = vec4u(0)[-1]; }", "index -1 out of bounds");
-        Reject(kernel + "let a = vec2f(1.0)[min(2, 3)]; }", "index 2 out of bounds");
-        Reject(kernel + "let a = vec4u(0)[max(1u, 1u << 2)]; }", "index 4 out of bounds");
-        Reject(kernel + "let a = vec2f()[clamp(5, 0, 2)]; }", "index 2 out of bounds");
-        Reject(kernel + "let a = clamp(1, 2, 0); }", "lower bound exceeds upper bound");
-        Reject(kernel + "let a = mat2x2f()[1u / u32()]; }", "integer division by zero");
+        RejectExpression("vec2f(1.0)[2]", "index 2 out of bounds");
+        RejectExpression("vec4u(0)[-1]", "index -1 out of bounds");
+        RejectExpression("vec2f(1.0)[min(2, 3)]", "index 2 out of bounds");
+        RejectExpression("vec4u(0)[max(1u, 1u << 2)]", "index 4 out of bounds");
+        RejectExpression("vec2f()[clamp(5, 0, 2)]", "index 2 out of bounds");
+        RejectExpression("clamp(1, 2, 0)", "lower bound exceeds upper bound");
+        RejectExpression("mat2x2f()[1u / u32()]", "integer division by zero");
         Reject("alias Planes = array<f32, 4>; const last = 3u; " + kernel + "var p: Planes; let a = p[last + 1]; }",
                "index 4 out of bounds");
         const std::string helper = R"(
@@ -123,25 +129,18 @@ namespace
                                               "uniforms + 96, &p.offsets[0]", "uniforms, 128,"}),
                   "matrix columns and array elements must occupy separate uniform slots: " + transforms.error);
         }
-        Check(compile("fn shade(c: ShaderContext) -> vec4f { return vec4f(); }", false,
-                      "@fragment fn other() -> @location(0) vec4f { return vec4f(); }").error.starts_with("helpers.wgsl:"),
-              "stage entry points in helper modules must be rejected at their source");
         const std::string shade = "fn shade(c: ShaderContext) -> vec4f { return vec4f(); }";
-        Check(compile("", false, shade).error.starts_with("helpers.wgsl:"), "shade must be in the main source");
-        const auto reserved = LoopShader::CompileAppShader({{"app.wgsl", shade}}, "class", false);
-        Check(reserved.error.find("C++") != std::string::npos, "shader names must be valid C++ function names");
-        Check(compile("fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }", false,
-                      "struct Params { template: f32 }").error.starts_with("helpers.wgsl:1:17:"),
-              "invalid C++ field names must point to the settings declaration");
-        Check(compile("fn shade(c: ShaderContext, new: texture_2d<f32>) -> vec4f { return vec4f(); }").error.find("C++") != std::string::npos,
-              "texture inputs must be valid C++ member names");
-        Check(compile("struct Params { weights: array<mat4x4f, 64> } fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }")
-                  .error.find("inline buffer limit") != std::string::npos, "app uniform limit includes all matrix columns");
-        Check(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }").error.starts_with("app.wgsl:"),
-              "expected diagnostic on invalid app parameter");
-        Check(compile("fn shade(ctx: ShaderContext, a: texture_2d<f32>, b: texture_2d<f32>, c: texture_2d<f32>,"
-                      "d: texture_2d<f32>, e: texture_2d<f32>) -> vec4f { return vec4f(1); }").error.find("four input") != std::string::npos,
-              "expected texture limit diagnostic");
+        const std::string withParams = "fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }";
+        CheckRejected(compile(shade, false, "@fragment fn other() -> @location(0) vec4f { return vec4f(); }"),
+                      "stage entry points", "helpers.wgsl:");
+        CheckRejected(compile("", false, shade), "main shader", "helpers.wgsl:");
+        CheckRejected(LoopShader::CompileAppShader({{"app.wgsl", shade}}, "class", false), "C++");
+        CheckRejected(compile(withParams, false, "struct Params { template: f32 }"), "C++", "helpers.wgsl:1:17:");
+        CheckRejected(compile("fn shade(c: ShaderContext, new: texture_2d<f32>) -> vec4f { return vec4f(); }"), "C++");
+        CheckRejected(compile("struct Params { weights: array<mat4x4f, 64> } " + withParams), "inline buffer limit");
+        CheckRejected(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }"), "parameter structure");
+        CheckRejected(compile("fn shade(ctx: ShaderContext, a: texture_2d<f32>, b: texture_2d<f32>, c: texture_2d<f32>,"
+                              "d: texture_2d<f32>, e: texture_2d<f32>) -> vec4f { return vec4f(1); }"), "four input");
     }
 
     void CheckAggregates()
@@ -166,15 +165,15 @@ namespace
                                   "mul(v_uv, v_basis)", "mul(v_basis, v_point)"}), "transposed HLSL matrix storage: " + hlsl.error);
         Check(InOrder(msl.code, {"float2x3(float3(", "transpose(v_basis) * v_basis", "v_weights.items[1] +=",
                                  "v_basis * v_uv", "v_point * v_basis"}), "column-major Metal matrix storage: " + msl.error);
-        Reject(kernel + "let v = mat2x3f() * vec3f(); }", "incompatible matrix operands");
-        Reject(kernel + "let m = mat2x3f() * mat2x3f(); }", "incompatible matrix operands");
-        Reject(kernel + "let v = mat3x2f()[3]; }", "out of bounds");
-        Reject(kernel + "let d = determinant(mat2x3f()); }", "square matrix");
-        Reject(kernel + "let m = mat2x2f(vec3f(1), vec3f(0)); }", "expected vec2f");
+        RejectExpression("mat2x3f() * vec3f()", "incompatible matrix operands");
+        RejectExpression("mat2x3f() * mat2x3f()", "incompatible matrix operands");
+        RejectExpression("mat3x2f()[3]", "out of bounds");
+        RejectExpression("determinant(mat2x3f())", "square matrix");
+        RejectExpression("mat2x2f(vec3f(1), vec3f(0))", "expected vec2f");
         Reject(kernel + "var v: array<f32, 0>; }", "length must be positive");
         Reject(kernel + "var v: array<Unknown, 2>; }", "array element");
         Reject("alias Pair = array<f32, 2>; " + kernel + "var v: array<Pair, 2>; }", "nested arrays");
-        Reject(kernel + "let v = array<vec2f, 2>(vec2f(), vec3f()); }", "expected vec2f");
+        RejectExpression("array<vec2f, 2>(vec2f(), vec3f())", "expected vec2f");
         Reject(kernel + "var a: array<i32, 3>; a[3] = 1; }", "out of bounds");
     }
 
@@ -248,13 +247,13 @@ namespace
                "@fragment fn a() -> @location(0) f32 { return helper(); }" + kernel + "let v = helper(); }",
                "fwidth requires a fragment");
         Reject("@vertex fn run() -> @builtin(position) vec4f { return dpdy(vec4f(1)); }", "dpdy requires a fragment");
-        Reject(kernel + "let x = floor(1i); }", "floating-point");
-        Reject(kernel + "let x = sign(vec2u(1)); }", "signed arguments");
-        Reject(kernel + "let x = normalize(1.0); }", "expects vectors");
-        Reject(kernel + "let x = cross(vec2f(0), vec2f(1)); }", "cross expects vec3f");
-        Reject(kernel + "let x = refract(vec3f(0), vec3f(1), vec3f(1)); }", "expected f32");
-        Reject(kernel + "let x = step(vec2f(0), vec3f(1)); }", "expected vec2f");
-        Reject(kernel + "let x = atan2(1.0); }", "expects 2 arguments");
+        RejectExpression("floor(1i)", "floating-point");
+        RejectExpression("sign(vec2u(1))", "signed arguments");
+        RejectExpression("normalize(1.0)", "expects vectors");
+        RejectExpression("cross(vec2f(0), vec2f(1))", "cross expects vec3f");
+        RejectExpression("refract(vec3f(0), vec3f(1), vec3f(1))", "expected f32");
+        RejectExpression("step(vec2f(0), vec3f(1))", "expected vec2f");
+        RejectExpression("atan2(1.0)", "expects 2 arguments");
     }
 
     void CheckLoops()
