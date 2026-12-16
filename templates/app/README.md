@@ -4,9 +4,10 @@ A desktop app for Windows and macOS, built on [LoopUI](https://github.com/rodrig
 
 ## Requirements
 
-- The `loopui` CLI (`loopui doctor` checks your toolchain):
-  - **Windows:** `irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex`
-  - **macOS:** `curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh`
+- The `loopui` CLI matching `sdk.version` in `loopui.json` (`loopui doctor` checks your toolchain).
+  From the project directory:
+  - **Windows:** `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1))) -Version (Get-Content -Raw loopui.json | ConvertFrom-Json).sdk.version`
+  - **macOS:** `curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --version "$(plutil -extract sdk.version raw loopui.json)"`
 - **Windows:** LLVM (`clang-cl`, `lld-link`), CMake 3.25+, Ninja and the Windows SDK.
 - **macOS:** Apple Silicon with Xcode (AppleClang and Metal), CMake 3.25+ and Ninja.
 
@@ -44,7 +45,8 @@ the pinned SDK's documentation.
 
 ## Update LoopUI
 
-Move `loopui.json` to the newest LoopUI release (or a named one), rebuild and run the tests:
+Move `loopui.json` to the newest stable LoopUI release (or name a particular release, including
+a prerelease), install the matching CLI as above, then rebuild and run the tests:
 
 ```sh
 loopui sdk upgrade                      # or: loopui sdk upgrade 0.2.0

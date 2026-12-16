@@ -115,25 +115,26 @@ treating a repeatable difference over 1% as a regression.
 
 ## Releases
 
-LoopUI's version is the one in `project(LoopUI VERSION X.Y.Z)` in `CMakeLists.txt`, and
-`loopui version` reports it. Before 1.0, a minor release can change APIs and a patch release only
+`loopui version` reports the numeric `project(LoopUI VERSION X.Y.Z)` plus `LOOPUI_VERSION_SUFFIX`
+from `CMakeLists.txt`. Before 1.0, a minor release can change APIs and a patch release only
 fixes bugs. To release:
 
-1. Set the version in `CMakeLists.txt`.
-2. In [CHANGELOG.md](../CHANGELOG.md), rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
-   start a new, empty `## [Unreleased]` above it.
-3. Commit, then push a `v*` tag for that commit:
+1. Set the numeric version and suffix in `CMakeLists.txt`. Use `""` for stable releases or
+   `"-beta.1"` for a prerelease such as `v0.8.0-beta.1`.
+2. For stable releases only, rename `## [Unreleased]` in [CHANGELOG.md](../CHANGELOG.md) to
+   `## [X.Y.Z] - YYYY-MM-DD` and start a new, empty `## [Unreleased]` above it.
+3. Commit, then push a tag matching the full CLI version prefixed with `v`:
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-CI fails the release when the tag doesn't match the version or the changelog has no section for
-it. Once both platform builds succeed, it publishes a GitHub Release with:
+CI checks the tag against the Windows and macOS CLIs and requires a changelog section for
+stable releases. Once both platform builds succeed, it publishes a GitHub Release with:
 
 - `LoopUI-<ver>-src.tar.gz` — the full source SDK archive
 - `loopui-cli-windows-x64.zip`, `loopui-cli-windows-arm64.zip`, `loopui-cli-macos-arm64.zip` — standalone `loopui` CLI binaries
-- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-debug.zip` — Release libraries, `loopui` CLI binaries (with `loopui gallery` and `loopui view`), and debug symbols
+- `LoopUI-windows-x64-release.zip`, `LoopUI-windows-arm64-release.zip`, `LoopUI-macos-arm64-release.zip` — Release libraries, `loopui` CLI binaries (with `loopui gallery` and `loopui view`), and Windows debug symbols
 - `SHA256SUMS.txt` covering every release archive
 
 A tag with a suffix, such as `v0.2.0-rc.1`, publishes a prerelease. Apps pin the SDK version and

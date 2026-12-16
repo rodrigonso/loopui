@@ -9,7 +9,7 @@ namespace Harness::Cli
         constexpr int c_cmdNotRun = -1;
         constexpr int c_cmdTimedOut = -2;
 
-        const SChar* StripLeadingV(const SChar* version)
+        constexpr const SChar* StripLeadingV(const SChar* version)
         {
             return (version && (version[0] == u'v' || version[0] == u'V')) ? version + 1 : version;
         }
@@ -296,11 +296,11 @@ namespace Harness::Cli
 
     namespace
     {
-        int CompareSemver(const SChar* a, const SChar* b)
+        constexpr int CompareSemver(const SChar* a, const SChar* b)
         {
-            auto parse = [](const SChar* text, u32 parts[3]) -> bool
+            auto parse = [](const SChar*& p, u32 parts[3]) -> bool
             {
-                const SChar* p = StripLeadingV(text);
+                p = StripLeadingV(p);
                 if (!p || !p[0]) return false;
                 for (u32 i = 0; i < 3; ++i)
                 {
@@ -324,17 +324,51 @@ namespace Harness::Cli
             if (!parse(a, av) || !parse(b, bv)) return 0;
             for (u32 i = 0; i < 3; ++i)
                 if (av[i] != bv[i]) return av[i] < bv[i] ? -1 : 1;
-            return 0;
+
+            if (*a != u'-') return *b == u'-' ? 1 : 0;
+            if (*b != u'-') return -1;
+
+            auto identifier = [](const SChar*& p, bool& numeric)
+            {
+                const SChar* start = ++p;
+                numeric = true;
+                while (*p && *p != u'.' && *p != u'+')
+                {
+                    if (*p < u'0' || *p > u'9') numeric = false;
+                    ++p;
+                }
+                return start;
+            };
+            for (;;)
+            {
+                bool leftNumeric, rightNumeric;
+                const SChar* left = identifier(a, leftNumeric);
+                const SChar* right = identifier(b, rightNumeric);
+                if (leftNumeric != rightNumeric) return leftNumeric ? -1 : 1;
+                // SemVer forbids leading zeroes, so digit count compares numbers without overflow.
+                if (leftNumeric && a - left != b - right) return a - left < b - right ? -1 : 1;
+                while (left != a && right != b)
+                {
+                    if (*left != *right) return *left < *right ? -1 : 1;
+                    ++left;
+                    ++right;
+                }
+                if (left != a || right != b) return left == a ? -1 : 1;
+                if (*a != u'.') return *b == u'.' ? -1 : 0;
+                if (*b != u'.') return 1;
+            }
         }
 
-        const SChar* CliUpgradeCommand()
-        {
+        static_assert(CompareSemver(S("v0.8.0-beta.2"), S("0.8.0-beta.10")) < 0);
+        static_assert(CompareSemver(S("0.8.0-beta.1"), S("0.8.0-rc.1")) < 0);
+        static_assert(CompareSemver(S("0.8.0"), S("0.8.0-rc.1")) > 0);
+        static_assert(CompareSemver(S("0.8.0-beta.1+build"), S("0.8.0-beta.1")) == 0);
+
 #if defined(_WIN32)
-            return S("irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex");
+        constexpr auto c_cliInstall = S("& ([scriptblock]::Create((irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1))) -Version %s");
 #else
-            return S("curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh");
+        constexpr auto c_cliInstall = S("curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --version %s");
 #endif
-        }
     }
 
     const SChar* DefaultArch()
@@ -371,11 +405,14 @@ namespace Harness::Cli
 
     void MaybeWarnCliOlder(Json::Value* result, const SChar* sdkVersion, const SChar* context, const SChar* note)
     {
-        if (!sdkVersion || !sdkVersion[0] || CompareSemver(c_version, sdkVersion) >= 0) return;
+        sdkVersion = StripLeadingV(sdkVersion);
+        if (!sdkVersion || !ValidVersionString(sdkVersion) || CompareSemver(c_version, sdkVersion) >= 0) return;
         auto warnings = Json::MakeArray(g_arena, 1);
+        SChar command[256];
+        SStr_Format(command, c_cliInstall, sdkVersion);
         SChar msg[512];
         SStr_Format(msg, S("The installed loopui CLI is v%s, which is older than %s v%s%s. Update the CLI with: %s"),
-            c_version, context, sdkVersion, note ? note : S(""), CliUpgradeCommand());
+            c_version, context, sdkVersion, note ? note : S(""), command);
         Json::ArrayPush(g_arena, &warnings, Text(msg));
         Set(result, S("warnings"), warnings);
     }
