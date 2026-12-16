@@ -226,48 +226,33 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 - `UI::Settings::SetMotionPreference` chooses `System` (default), `Full`, or `Reduced`. Under
   reduced motion every transition, hover fade and smooth scroll lands immediately.
 
-`UI::Settings::SetSurfaceAppearance` saves the app's choice of `Solid` (default), `Frost`
-or `LiquidGlass` and redraws open surfaces. `GetSurfaceAppearance()` reads it.
-Dialogs, sheets, popovers, menus, tooltips and toasts follow it automatically.
-Call `.SurfaceBackground()` each build to opt in without adding borders, corners or shadows.
+`UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
+`Frost` or `LiquidGlass` and redraws dialogs, sheets, popovers, menus, tooltips and
+toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 
-```cpp
-UI::BeginContainer(S("panel"), UI::ElementOptions{}.SurfaceBackground());
-UI::EndContainer();
-```
-
-`.SurfaceBackground()` replaces any earlier fill and backdrop without changing child
-opacity. Solid fills with `ColorToken::SurfaceRaised` without a capture. Frost and
-Liquid Glass use it as their default tint.
-
-In **Gallery → Theme Studio → Surface Playground**, drag the surface to compare effects
-over the same background. **Use theme** restores the tint color, **Reset effect** resets
-the selected style, and **Reset all** also resets the other style and appearance settings.
+- **Follow the preference:** call `.SurfaceBackground()` each build. It replaces the
+  fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
+  colour or default tint.
+- **Use a fixed effect:** set `.BackdropShader(UI::Effects::LiquidGlass())` or
+  `.BackdropShader(UI::Effects::Frost())`. Both use theme defaults. To use the app
+  preset, pass `UI::Effects::GetLiquidGlassPreset()` or `UI::Effects::GetFrostPreset()`
+  to the effect. An explicit `.BackgroundColor(...)` draws over the shader.
 
 ### Custom surface presets
 
-Set presets in `App::Initialize` or at runtime. Each setter replaces the style for the
-current UI context and requests a redraw. It neither selects the effect nor saves it
-to settings. Pass `{}` to reset, or edit a copy to keep other overrides:
+Presets apply to the current UI context. Setting one redraws surfaces but doesn't
+select or save the effect. Pass `{}` to reset. Preview in **Gallery → Theme Studio → Surface Playground**.
 
 ```cpp
 UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
-auto glass = UI::Effects::GetLiquidGlassPreset();
-glass.Refraction = 16;
-UI::Effects::SetLiquidGlassPreset(glass);
+UI::Effects::SetLiquidGlassPreset({ .Refraction = 16, .BlurRadius = 0 });
 ```
 
-| Style | Tint opacity (dark / light) | Other defaults |
-| --- | --- | --- |
-| `UI::FrostStyle` | 28% / 6% | `LuminosityOpacity` 80% / 85%, `BlurSigma` 30, `SaturationBoost` 1, `NoiseStrength` 0.02 |
-| `UI::LiquidGlassStyle` | 45% / 40% | `Refraction` 24, `BlurRadius` 10, `Highlight` 0.04 |
-
-Leave `TintColor` (RGB only), `TintOpacity` and Frost's `LuminosityOpacity` unset to
-follow the theme. Luminosity controls how strongly backdrop brightness follows the tint.
-Read the effective values with `ResolvedTintOpacity()` and `ResolvedLuminosityOpacity()`.
-
-All numbers must be finite and nonnegative. Opacities and noise strength cannot exceed
-1. Invalid presets log an error, return `false` and leave the previous style intact.
+In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
+`TintColor` (RGB only), `TintOpacity` and Frost's `LuminosityOpacity` follow the theme.
+Opaque tint skips capture. Glass refraction and blur use logical pixels. Values must be
+finite and nonnegative; opacities and noise cannot exceed 1. On invalid input,
+setters return `false` without changing the preset.
 
 ## New-component checklist
 

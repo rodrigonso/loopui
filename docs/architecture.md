@@ -239,34 +239,15 @@ is reused before submission.
 
 ## App shaders
 
-`renderer/shader.cpp` records [app shader](ui.md#app-shaders) graphs in draw order.
-Each draw resolves dependencies once per node, scale and texture format, retaining inputs
-through submission. Full linear images bind directly. Cropped, tiled or nearest images
-and backdrops first draw into a separate texture, with the original target unbound.
-Intermediate passes reuse exact-size surfaces after their last consumer. Pass dimensions
-are relative to the destination. At scale one the final pass draws directly into the
-original target. Otherwise a linear blit composites its surface with the original
-clip, tint and opacity.
-Native pipelines are cached by compiled shader content, not app module addresses.
+`renderer/shader.cpp` records [shader graphs](ui.md#app-shaders) in draw order.
+Each draw shares passes by node, scale and format. Full, linearly sampled images can
+bind directly; other images and backdrops need a snapshot. The renderer reuses
+intermediate textures after their last consumer and caches pipelines by compiled shader content.
 
-`ui/ui.cpp` owns per-context surface presets and selects the style for `.SurfaceBackground()`.
-`ui/effects.cpp` validates presets, resolves theme defaults and builds Frost and Liquid Glass
-with the same generated bindings as app shaders, without accessing the UI context.
-Liquid Glass uses the host's bounds and corner radii for
-refraction and highlights. Its optional blur shares Frost's Kawase passes,
-choosing the capture scale from the physical blur radius. The planner adds
-passes rather than spreading samples too far apart, so thin features don't
-split into displaced copies. The spacing limit grows from half a texel for
-two or three passes to two-thirds for four, six or seven and one for longer chains.
-At the 12-pass cap, spacing can grow further to reach the requested blur.
-An opaque tint on either effect needs only a solid color pass. Otherwise Frost captures the
-backdrop at quarter width and height, runs a DPI-adjusted Kawase
-blur in FP16, and applies luminosity and tint in the last blur pass. A final
-full-resolution pass adds screen-anchored grain when enabled.
-
-`Chrome::Surface` uses `.SurfaceBackground()` for floating surfaces and dialogs.
-It resolves the preference to a fill or shader at build time, so neither element
-painting nor the rendering backends need to know the preference.
+`ui/ui.cpp` owns per-context [surface presets](styling.md#custom-surface-presets) and
+resolves `.SurfaceBackground()` at build time. `ui/effects.cpp` validates styles and
+builds Frost and Liquid Glass with the same bindings as app shaders. It doesn't access
+the UI context directly, and the renderer doesn't need to know the preference.
 
 ## Text rendering
 

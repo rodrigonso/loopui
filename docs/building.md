@@ -82,10 +82,8 @@ See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 
 ## Shaders
 
-For [app shaders](ui.md#app-shaders), `loopui_add_shader(target Name source.wgsl)` generates
-typed C++ bindings and an embedded shader binary for the target (or its hot-reload module).
-LoopUI uses the same function for prebuilt UI effects in `loopui/ui/effects/`.
-No runtime compiler or separate shader files are needed.
+`loopui_add_shader` embeds [app shaders](ui.md#app-shaders) in the app or its hot-reload
+module. Built-in effects in `loopui/ui/effects/` use the same build step.
 
 For renderer primitives, edit `loopui/platform/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
 `CMakeLists.txt` registers one `*_vs` or `*_ps` module, its entry point and
@@ -98,8 +96,7 @@ tool, including when cross-compiling for Windows ARM64. CMake generates `constan
 Both backends use WGSL binding numbers directly. Graphics uniforms use slot 2
 after Metal's vertex streams, and clips use slot 4. Quads use textures 0 and 1
 for images and glyphs. App shaders use uniform buffer 3 and textures 5-8.
-Keep these slots and the vertex attributes in
-`shader_abi.h` in sync with WGSL. FXC compiles the HLSL for Shader Model 5.
+Keep `shader_abi.h` in sync with WGSL. FXC compiles the HLSL for Shader Model 5.
 Xcode compiles the MSL to AIR and links it into `LoopUI.metallib`.
 
 Windows uses separate quad fragment entry points for dual-source ClearType and

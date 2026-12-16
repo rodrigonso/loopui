@@ -12,40 +12,15 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
-- [App shaders](docs/ui.md#app-shaders): compile WGSL to typed C++ bindings and compose
-  GPU passes with `UI::Shader`, `ImageOptions::Shader` and `BackdropShader`. Share
-  WGSL modules, read host bounds and corner radii, and choose capture scale and
-  FP16 precision independently for sources and intermediate passes. Generated
-  `Shaders::` functions return `Renderer::Shader` and accept `Renderer::ShaderInput`
-  for textures. Use `Renderer::ShaderSource()` for the attached source.
-- Apply [Liquid Glass](docs/ui.md#app-shaders) with `.BackdropShader(UI::Effects::LiquidGlass())`.
-  Customize refraction, blur, highlights and tint with `UI::LiquidGlassStyle`.
-  Refraction fades toward the center. Highlights follow the rim and draw over the tint.
-- Explore Photo Studio, Liquid Glass, Aurora, Holographic Card and Retro CRT with
-  live controls on the Gallery's **Custom shaders** page.
-- Customize [surface presets](docs/styling.md#custom-surface-presets) for floating surfaces and
-  `.SurfaceBackground()` with `UI::Effects::SetFrostPreset` and `SetLiquidGlassPreset`.
-  Tune and compare them live in the Gallery's **Theme Studio → Surface Playground**.
-- [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math
-  and geometry functions, fragment derivatives, `for` loops, `break`, `continue`,
-  `switch`, `discard`, component writes, generic vectors, float matrices and
-  fixed-size arrays. Generated C++ settings accept matrices and arrays, including arrays of matrix aliases.
-  LoopShader flags reserved C++ names and checks constant indices and `switch` labels.
-- Set a shader pass's resolution with `.AtScale()` and choose nearest or linear
-  filtering with clamp, repeat or mirror addressing in WGSL. Oversized passes and
-  captures automatically scale down to fit GPU limits and 128 MiB per texture.
-- [LoopUI perf](docs/harness.md#perf) reports shader passes, snapshots, pixel
-  counts, pipeline creation, texture reuse and current and peak intermediate texture bytes.
+- [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
+  with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
+- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
+  the Gallery's **Theme Studio → Surface Playground**.
+- [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
+  `for`, `switch`, `discard`, fragment derivatives and more math functions.
 
 ### Changed
 
-- **Breaking:** Standalone effects and surface presets now share `UI::FrostStyle` and
-  `UI::LiquidGlassStyle` and the same theme-aware defaults. Replace Liquid Glass `Tint`
-  with `TintColor` and `TintOpacity`. Both effects ignore the tint color's alpha.
-  For the previous standalone glass look, set `TintOpacity = 0`, `Refraction = 26`,
-  `BlurRadius = 4` and `Highlight = 1`.
-- App shaders now interpolate `ctx.uv` across the quad instead of dividing by its size per pixel.
-- Default Frost at 1x scale uses seven blur passes instead of eight, keeping the same blur radius.
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
   Replace `config.Themes` with `UI::Theme::Set` in `App::Initialize`. Use `UI::Settings::SetTheme`
   with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.
@@ -53,18 +28,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
-- **Breaking:** `UI::Settings::SetSurfaceAppearance` and `GetSurfaceAppearance` replace the
-  Frost toggle with [Solid, Frost or Liquid Glass](docs/styling.md#motion--surface-appearance).
-  The default is `Solid`; the old flag is not migrated. Floating surfaces follow this setting.
-  Replace `.Frost()` or `.Material(...)` with `.SurfaceBackground()` to follow it elsewhere,
-  or `.BackdropShader(...)` for a fixed effect. Presets use `ColorToken::SurfaceRaised`
-  instead of `FrostMaterial` and leave child opacity unchanged.
-- Backdrops captured below half scale use four filtered samples per pixel to reduce aliasing,
-  without a full-resolution copy.
-- **Breaking:** Replace `Renderer::MaterialStyle` with `UI::FrostStyle` and
-  `Renderer::DrawMaterial(rect, style)` with
-  `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)`. Use
-  `PushClipRect` / `PopClipRect` for rounded corners in low-level draws.
+- **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and
+  `GetSurfaceAppearance`. The [preference](docs/styling.md#motion--surface-appearance)
+  starts at `Solid`; the old flag isn't migrated. Replace `.Frost()` or `.Material(...)`
+  with `.SurfaceBackground()` or use `.BackdropShader(...)` for a fixed effect.
+- **Breaking:** Replace `FrostMaterial` with `UI::Effects::SetFrostPreset` and
+  `Renderer::MaterialStyle` with `UI::FrostStyle`. Replace `Renderer::DrawMaterial(rect, style)`
+  with `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)` and clip rounded corners explicitly.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
@@ -85,12 +55,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
-- Frost and Liquid Glass now cover the entire surface up to its border at fractional
-  display scales, without a one-pixel strip of unfiltered background.
-- High-radius Liquid Glass and Frost blurs no longer repeat high-contrast
-  details as visible bands.
-- Backdrop shaders no longer pick up dark edges after resizing or shift content
-  when the scaled capture size rounds up.
+- Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
+  resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls

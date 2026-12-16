@@ -20,43 +20,28 @@ helpers, constants and resource bindings. Diagnostics use the original `filename
 or `LoopShader::CompileMsl(sources, bindings)`. The result contains generated `code`
 or an `error`. No framework headers are required.
 
-For [LoopUI app shaders](../../docs/ui.md#app-shaders), `loopui_add_shader` invokes
-`--app Name --header PATH` with the main source first, optional `MODULES` files, then
-`--framework` and the framework sources. `CompileAppShader` takes the number of app files
-(default one) as its fourth argument. All app files share the same restrictions on resources
-and entry points; only the first can define `shade`. The compiler generates the entry point, fixed resource
-bindings and C++ `header`. Scalars, vectors and matrix columns each occupy one
-16-byte uniform slot, repeated per array element (253 slots total for settings).
-The wrapper reconstructs aggregates in WGSL. Texture handles are separate.
-Shader names, settings fields and texture arguments become C++ identifiers;
-LoopShader rejects C++ keywords and reserved names before writing the header.
+For [LoopUI app shaders](../../docs/ui.md#app-shaders), `--app Name --header PATH`
+generates the entry point, bindings and C++ header. List the main file and modules
+before `--framework` and the framework sources. `CompileAppShader` takes the app file
+count as its fourth argument (default 1). Settings have 253 16-byte slots: one per
+scalar, vector or matrix column, repeated per array element. Textures are separate.
 
 ## Language subset
 
 - ASCII identifiers, decimal and hexadecimal integers, decimal floats, line and
   nested block comments. Scalars `bool`, `i32`, `u32`, `f32`, two- through four-lane
   vectors (`vec3<f32>` or `vec3f`), swizzles, flat structures and constructors.
-- `f32` matrices with two to four columns and rows (`mat2x3f` or `mat2x3<f32>`).
-  Construct from columns or column-ordered scalars. `m[c][r]` selects a component.
-  Supports addition, subtraction, scalar and matrix/vector products, `transpose`
-  and square-matrix `determinant`.
-- Fixed-size arrays of scalars, vectors or matrices with positive decimal literal
-  lengths, e.g. `array<f32, 3>(0.25, 0.5, 0.25)`. Arrays and matrices support aliases,
-  zero construction, indexing and passing or returning by value. An array can
-  use a matrix alias declared in another module, e.g. `array<Transform, 2>`.
-- Module constants, functions, typed parameters, local `let` and `var`, arithmetic
-  compound assignment and integer increment/decrement. Mutable locals support writes
-  to fields and single vector components (`color.r = 1;`, `color[i] += gain;`).
-  Multi-component swizzles such as `color.rgb` are read-only.
-- `if`/`else`, `while`, `for`, `break`, `continue`, `return`, arithmetic, comparisons,
-  bitwise and logical operators. `continue` in a `for` loop runs the update before
-  retesting the condition. Variables declared in the initializer are loop-local.
-  `&&` and `||` short-circuit, while `select` evaluates both values in source order,
-  including calls to helpers that write textures or discard fragments.
-- Integer `switch` with constant case selectors, including `case 1, 2: { ... }`,
-  and a required `default`. Cases never implicitly fall through. `break` exits
-  the nearest loop or switch; `continue` targets the nearest loop. `discard;`
-  is restricted to fragment stages, including through helper calls.
+- Column-major `f32` matrices with 2 to 4 columns and rows (`mat2x3f`, `m[column][row]`):
+  addition, subtraction, products, `transpose` and square-matrix `determinant`.
+- Fixed arrays of scalars, vectors or matrices with positive decimal literal lengths
+  (`array<vec3f, 4>`). Arrays and matrices support aliases, zero construction and indexing.
+- Module constants, functions, typed parameters, local `let` and `var`, compound
+  assignment and integer increment/decrement. Fields and single vector components
+  are writable on mutable locals; multi-component swizzles are read-only.
+- `if`/`else`, `while`, `for`, `break`, `continue`, `return` and integer `switch`
+  (constant cases, required `default`, no fallthrough). Arithmetic, comparisons,
+  bitwise and logical operators. `&&` and `||` short-circuit; `select` evaluates
+  both values in source order.
 - Unsuffixed integers can take their type from a surrounding `i32`, `u32` or `f32`
   expression. For example, `x * 2` works with an `f32` parameter, but `x * 2i`
   requires an explicit conversion. Untyped integer locals default to `i32`.
@@ -67,23 +52,17 @@ LoopShader rejects C++ keywords and reserved names before writing the header.
   `sign`, `sin`, `sqrt`, `tan`, `trunc`.
 - Geometry and selection: `all`, `any`, `cross`, `distance`, `dot`, `length`, `mix`,
   `normalize`, `reflect`, `refract`, `select`, `smoothstep`, `step`.
-- Fragment derivatives: `dpdx`, `dpdy`, `fwidth`. For example, `fwidth(d)` estimates
-  the change in a signed distance across a pixel for antialiasing.
 - Vertex, fragment and compute stages, `@location`, flat interpolation, position,
   global invocation ID, four clip distances via `alias ... = array<f32, 4>`,
   dual-source blending and literal workgroup dimensions.
 - Uniform structures, read-only storage arrays of structures, `texture_2d<f32>`,
   write-only `rgba16float` storage textures, samplers, `textureDimensions`,
   `textureSample`, `textureSampleLevel`, `textureLoad` and `textureStore`.
-  Derivatives and `textureSample` require a fragment entry point, even through
-  helper calls. Keep them in uniform control flow; LoopShader checks the stage,
-  not uniformity. Use `textureSampleLevel` for explicit LOD in other stages.
-  Vertex shaders cannot use `textureStore`, including through helpers.
-  Raw buffer members are restricted to numeric scalars and vectors; use generated
-  app settings for matrix and array parameters. Buffer layouts must agree between
-  WGSL and the selected target. In particular,
-  a Metal `float3` occupies four words, unlike WGSL's three. Use `vec4f` or
-  scalar fields where layout would differ.
+- Fragment only, including through helpers: `discard`, `dpdx`, `dpdy`, `fwidth`
+  and `textureSample`. Keep derivatives and implicit LOD sampling in uniform
+  control flow; LoopShader checks only the stage. Vertex shaders cannot use `textureStore`.
+- Raw buffer members must be numeric scalars or vectors with matching target layouts.
+  Metal `float3` occupies four words, unlike WGSL's three. Use `vec4f` or scalars instead.
 
 Each resource defaults to its binding number. Remap collisions across groups
 with `--bind GROUP:BINDING=SLOT`. HLSL uses `b`, `s`, `t` and `u` register

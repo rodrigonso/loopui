@@ -621,138 +621,68 @@ valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry
 
 ## App shaders
 
-`UI::Effects::LiquidGlass()` bends the backdrop near the edges, following the corner
-radii and leaving the center undistorted. Attach it to a transparent surface; child
-content stays sharp. No app shader registration is needed.
-
-```cpp
-UI::BeginContainer(S("glass"), UI::ElementOptions{}
-    .Width(UI::SizeFill()).Height(UI::SizePixels(120))
-    .BorderRadius(UI::BorderRadius(24))
-    .BackdropShader(UI::Effects::LiquidGlass()));
-UI::EndContainer();
-```
-
-`UI::LiquidGlassStyle` measures `Refraction` and `BlurRadius` in logical pixels.
-Set `BlurRadius = 0` to skip blur or `TintOpacity = 0` for untinted glass. Tint applies
-before edge lighting. A fully opaque tint skips backdrop capture and draws a solid fill.
-
-Use `.SurfaceBackground()` to follow the [surface appearance preference](styling.md#motion--surface-appearance).
-Standard floating surfaces use it by default. `UI::Effects::Frost()` and
-`UI::Effects::LiquidGlass()` share the [surface defaults](styling.md#custom-surface-presets)
-but ignore app overrides unless you pass `UI::Effects::GetFrostPreset()` or
-`UI::Effects::GetLiquidGlassPreset()` as the style.
-Setting `.BackgroundColor(...)` or `.BackdropShader(...)` replaces the default fill or
-effect. When you set both, the fill draws over the shader.
-
-Pass a `UI::FrostStyle` to customize Frost for a single surface:
-
-```cpp
-UI::BeginContainer(S("panel"), UI::ElementOptions{}
-    .Width(UI::SizeFill()).Height(UI::SizePixels(120))
-    .BackdropShader(UI::Effects::Frost({ .TintColor = Color(0x24314a), .BlurSigma = 18 })));
-UI::EndContainer();
-```
-
-Write a fragment function in [LoopShader's WGSL subset](../tools/loopshader/README.md#language-subset).
-Register it **after** `loopui_add_app` in your `CMakeLists.txt`:
+For [Frost or Liquid Glass](styling.md#motion--surface-appearance), no shader code is needed.
+For a custom effect, register a [WGSL](../tools/loopshader/README.md#language-subset)
+file after `loopui_add_app` in `CMakeLists.txt`:
 
 ```cmake
 loopui_add_shader(MyApp Adjust src/adjust.wgsl)
 ```
 
-Share WGSL helpers, constants and settings types by listing their files explicitly:
-`loopui_add_shader(MyApp Adjust src/adjust.wgsl MODULES src/color.wgsl src/noise.wgsl)`.
-Paths are relative to the current CMake source directory. The files share one namespace;
-only the main file defines `shade`. The build tracks each dependency and omits unused
-helpers from the compiled shader.
+Append `MODULES src/color.wgsl ...` to share helpers. Paths are relative to the
+current CMake source directory. Only the main file defines `shade`:
 
 ```wgsl
 // src/adjust.wgsl
-struct Settings { gain: f32, bias: vec3f }
+struct Settings { gain: f32 }
 
 fn shade(ctx: ShaderContext, settings: Settings, source: texture_2d<f32>) -> vec4f {
     let pixel = sample_image(source, ctx.uv);
-    return vec4f(pixel.rgb * settings.gain + settings.bias, pixel.a);
+    return vec4f(pixel.rgb * settings.gain, pixel.a);
 }
 ```
 
-The build embeds native GPU code and generates `#include "loopui_shaders/Adjust.h"`.
-Construct the shader in `App::Build`, not in persistent state:
+Include the generated `loopui_shaders/Adjust.h`. Build the shader each frame in
+`App::Build` and keep input images alive through rendering:
 
 ```cpp
-const auto warm = Shaders::Adjust({ .gain = 0.9f, .bias = { 0.1f, 0.04f, 0.0f } });
-UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(warm));
-
-UI::BeginContainer(S("pane"), UI::ElementOptions{}.BackdropShader(warm));
-// The effect runs before the pane's background and children. Keep its fill translucent.
-UI::EndContainer();
-
-const auto dim = Shaders::Adjust({ .gain = 0.6f, .source = photo });
-const auto bright = Shaders::Adjust({ .gain = 1.2f, .source = dim });
-UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(160)));
+const auto dim = Shaders::Adjust({ .gain = 0.6f });
+UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(dim));
 ```
 
-- `shade` takes `ShaderContext`, optionally one flat settings struct, then up to four
-  `texture_2d<f32>` arguments. Omit textures for procedural drawing. Settings and
-  textures become fields on `Shaders::AdjustParams` in declaration order. Use
-  distinct C++ names. Settings accept `f32`, `i32`, `u32`, their vectors, float
-  matrices and fixed arrays of those values. For example, `mat2x3f` becomes
-  `f32 transform[2][3]` (column, then row) and `array<vec3f, 4>` becomes
-  `f32 colors[4][3]`. The generated wrapper packs the values for both GPUs.
-- Each texture is a `Renderer::ShaderInput`. Pass an `Image::Handle`, another
-  `Renderer::Shader`, or `Renderer::ShaderSource()`.
-  The first defaults to `Renderer::ShaderSource()`: the fitted image or a snapshot of the pixels
-  already painted behind the element. `UI::Shader` has no implicit source or intrinsic
-  size. Supply all inputs and give it layout space.
-- `ctx.uv` runs from `(0, 0)` at the top left to `(1, 1)` at the bottom right.
-  `ctx.position`, `ctx.pointer` and `ctx.resolution` are local pass pixels;
-  `ctx.scale` is the display scale times the effective pass scale. `ctx.hover` is `0.0` or `1.0`.
-  Using `ctx.time` or `ctx.delta` (seconds) requests looping frames while painted.
-  Reduced motion freezes both at zero.
-- `ctx.hostOrigin` and `ctx.hostSize` describe the full destination in physical window
-  pixels, before clipping or pass scaling. That's the border box for a backdrop, the
-  content box for `UI::Shader`, or the fitted destination for an image. `ctx.cornerRadii`
-  holds the four physical radii clockwise from top left, capped at half the shorter side.
-  For a rounded edge, use `box_distance((ctx.uv - 0.5) * ctx.hostSize, ctx.hostSize * 0.5, ctx.cornerRadii)`.
-  The signed distance is negative inside.
-- `sample_image(texture, uv)` returns straight RGBA using linear clamp sampling.
-  For custom sampling, use `textureSample(source, linear_mirror, ctx.uv * 2.0)`.
-  Pick `point_clamp`, `point_repeat`, `point_mirror` for nearest filtering or
-  `linear_clamp`, `linear_repeat`, `linear_mirror` for smooth filtering. These raw
-  reads are premultiplied. Return straight RGBA in `[0, 1]` or use `discard;` to
-  leave a pixel untouched. Tint, opacity and clipping apply only to the final result.
-- `auto half = dim.AtScale(0.5f);` creates a copy of `dim` that runs at half
-  width and height. Each scale is relative to the destination, **not** its
-  inputs. Use a positive finite factor; dimensions round up to at least one pixel.
-  The default is `1`. LoopUI reduces both axes proportionally when a pass or
-  capture would exceed the GPU's texture dimensions or **128 MiB per texture**.
-  A scaled final pass is linearly resampled to the element size.
-- `Renderer::ShaderSource().AtScale(0.25f)` captures a backdrop at quarter width and
-  height. Samples stay aligned with the host when dimensions round up and clamp
-  to the visible frame. Below half scale, each pixel uses a 2×2 grid of bilinear
-  samples (a 4×4 box average at exact quarter scale). Scaling a shader does **not**
-  scale its inputs. For fitted images, non-default capture settings request a
-  snapshot instead of sampling the original image directly.
-- Use `.WithFormat(Renderer::ShaderFormat::RGBA16Float)` on `Renderer::ShaderSource()` or a shader
-  to preserve finer color steps in its intermediate texture (8 bytes/pixel instead
-  of the default `BGRA8`'s 4). This doesn't change the `[0, 1]` output range or the
-  window format. An unscaled final shader draws directly without an intermediate.
-- Within one draw, shared passes and captures run once per scale and format.
-  Intermediate textures are not history buffers. Graphs can be up to 64 passes deep.
-  Keep input images alive through rendering and rebuild the graph each frame.
+| Use | First texture (`Renderer::ShaderSource()` by default) |
+| --- | --- |
+| `UI::ImageOptions{}.Shader(dim)` | Fitted image |
+| `.BackdropShader(dim)` | Pixels behind the element, before its fill and children |
+| `UI::Shader(id, shader, options)` | None. Supply any inputs explicitly and give the element a size. |
 
-For custom render callbacks use `Renderer::DrawShader`, `Renderer::DrawBackdropShader`
-or `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` explicitly
-for timing, input and `CornerRadii` (pointer and radii in logical units). Low-level
-draws don't schedule frames or apply a clip for you.
+`shade` takes `ShaderContext`, an optional flat settings struct, then up to four
+`texture_2d<f32>` inputs. Settings and textures become C++ fields in declaration
+order. Use distinct C++ names. Settings accept numeric scalars, vectors, float
+matrices (column first) and fixed arrays of these. Inputs accept images or shaders:
+`Shaders::Adjust({ .gain = 1.2f, .source = dim })` chains two passes.
 
-In `loopui gallery`, open **Graphics → Custom shaders** to try the [Gallery examples](../harness/cli/gallery/shaders.cpp).
-Photo Studio filters an image and Liquid Glass applies a [built-in effect](../loopui/ui/effects)
-to the backdrop. The [app shaders](../harness/cli/gallery/shaders) also show how to animate
-Aurora with `ctx.time`, move the Holographic Card's reflections with `ctx.pointer`, and
-feed a procedural sunset into Retro CRT. Choose **Original** to bypass the second pass.
-Photo Studio includes a resized copy of Ken Thomas's public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
+- **Coordinates:** `ctx.uv` runs from top left `(0, 0)` to bottom right `(1, 1)`.
+  `position`, `pointer` and `resolution` use pass pixels; `scale` includes display
+  and pass scaling. `hostOrigin`, `hostSize` and `cornerRadii` (clockwise from top
+  left) use physical window pixels before clipping or scaling.
+- **Animation:** `ctx.hover` is 0 or 1. Reading `ctx.time` or `ctx.delta` (seconds)
+  requests looping frames while painted. Reduced motion fixes both at zero.
+- **Colour:** `sample_image` reads straight RGBA with linear clamp sampling.
+  Raw `textureSample` reads premultiplied RGBA; combine `point_` or `linear_` with
+  `clamp`, `repeat` or `mirror`. Return straight RGBA in `[0, 1]` or `discard;`.
+- **Passes:** `.AtScale(0.5f)` halves both destination dimensions, not the inputs.
+  `.WithFormat(Renderer::ShaderFormat::RGBA16Float)` increases intermediate precision
+  from `BGRA8`. Apply either to the shader or `Renderer::ShaderSource()` independently.
+  Chains allow 64 levels. Textures scale down to fit GPU limits and 128 MiB each.
+
+In render callbacks, use `Renderer::DrawShader`, `Renderer::DrawBackdropShader` or
+`Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` (logical pointer
+and radii), clipping and frame scheduling yourself.
+
+See [Gallery → Graphics → Custom shaders](../harness/cli/gallery/shaders.cpp) and
+the [WGSL examples](../harness/cli/gallery/shaders). Photo Studio uses Ken Thomas's
+public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 
 ## Text highlights
 

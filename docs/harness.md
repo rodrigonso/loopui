@@ -463,8 +463,7 @@ error names the `property` and the element's `type`, lists the names `available`
 broke, and gives the closest as a `suggestion`. A failed property assertion reports the `actual`
 value, the `operator` and the `expected` value.
 
-`style.backdropShader` reports both explicit shaders and those selected by
-`.SurfaceBackground()`. Use `perf shader.snapshots` to count captures.
+`style.backdropShader` includes shaders selected by `.SurfaceBackground()`.
 
 ## Perf
 
@@ -508,13 +507,12 @@ background tasks is not.
 | `text.cacheResets` | Times the shaping cache filled up and was emptied. |
 | `glyphs.rasterized` | Glyphs drawn into the glyph atlas. |
 | `draw.calls`, `draw.instances`, `draw.pathTriangles` | Draw commands, instances and path triangles recorded. |
-| `shader.passes` | Custom shader passes submitted, including intermediate passes but excluding copies. |
-| `shader.snapshots` | Copies of fitted images or backdrops into shader inputs. Compositing a scaled result doesn't count. |
-| `shader.pixels` | Total output area of custom passes in physical pixels after scaling, with each dimension rounded up. This estimate doesn't subtract clipping or `discard`. |
-| `shader.pipelineCreates` | Custom shader pipelines created on cache misses. |
-| `shader.surfaceCreates`, `shader.surfaceReuses`, `shader.surfaceReleases` | Intermediate textures allocated, acquired from the pool without allocating, and released. |
+| `shader.passes`, `shader.snapshots` | Shader passes (excluding copies) and input captures (fitted images or backdrops), respectively. |
+| `shader.pixels` | Scaled pass area in physical pixels before clipping or `discard`. |
+| `shader.pipelineCreates` | Shader pipeline cache misses. |
+| `shader.surfaceCreates`, `shader.surfaceReuses`, `shader.surfaceReleases` | Intermediate textures allocated, reused and released. |
 | `memory.framePeak` | The most any frame's scratch memory used, in bytes. |
-| `memory.shaderTextures`, `memory.shaderTexturesPeak` | Current and peak bytes of pooled shader textures, including idle ones. Counts BGRA8 (4 bytes/pixel) and RGBA16Float (8 bytes/pixel), not driver overhead or CPU memory. Reset starts the peak at the current size without flushing the pool. |
+| `memory.shaderTextures`, `memory.shaderTexturesPeak` | Current and peak pooled texture bytes, including idle textures. Reset sets the peak to the current size without flushing the pool. |
 | `memory.committed`, `memory.committedChange` | Memory committed to the app's arenas and pools, in bytes, and its change since the reset, which can be negative. The harness's own memory is left out. |
 | `memory.pools` | Active internal UI pools (`kind`: `"state"` or `"element"`), each with `name`, `live` slot count, and `committed` bytes, sorted by committed memory descending. |
 
