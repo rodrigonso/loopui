@@ -208,6 +208,7 @@ template <typename T> struct Opt
     constexpr Opt(const T& v) : Value(v), Set(1) {}
 
     constexpr explicit operator bool() const { return Set; }
+    constexpr bool operator==(const Opt& other) const { return Set == other.Set && (!Set || Value == other.Value); }
     constexpr const T* operator->() const { return &Value; }
     constexpr T* operator->() { return &Value; }
     constexpr const T& operator*() const { return Value; }

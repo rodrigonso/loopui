@@ -1,29 +1,12 @@
 #include "loopui/pch.h"
 #include "loopui/ui/frame_internal.h"
 #include "loopui/ui/settings_internal.h"
-#include "loopui/ui/theme_internal.h"
 
 namespace UI::Settings
 {
-    struct Internal::State
-    {
-        SChar ThemeId[Theme::IdCapacity];
-        Theme::Accent Accent;
-        Opt<Color> CustomAccent;
-        Font::Family FontFamily;
-        u32 FontSize;
-        MotionPreference Motion;
-        ComponentSize DefaultComponentSize;
-        u8 UseRoundedCorners : 1;
-        u8 ShadowsEnabled : 1;
-        u8 FrostedLayers : 1;
-    };
-
     namespace
     {
         Internal::State* g_settings = nullptr;
-
-        constexpr const SChar* c_themeModeNames[] = { S("System"), S("Dark"), S("Light") };
 
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };
@@ -49,8 +32,6 @@ namespace UI::Settings
             }
             return false;
         }
-
-        void SetThemeSelection(const SChar* id) { SStr_Copy(g_settings->ThemeId, id); }
 
         constexpr u32 c_minFontSize = 8;
         constexpr u32 c_maxFontSize = 48;
@@ -82,39 +63,26 @@ namespace UI::Settings
             *out = Color(channels[0], channels[1], channels[2]);
             return true;
         }
-
-        bool ApplyResolvedTheme()
-        {
-            const SChar* resolvedId = g_settings->ThemeId;
-            if (SStr_Compare(resolvedId, S("System")) == 0)
-            {
-                resolvedId = UI::GetEnvironment().SystemDark ? S("Dark") : S("Light");
-            }
-            Theme::Internal::SetAccent(g_settings->Accent, g_settings->CustomAccent);
-            Theme::Internal::SetTypography(g_settings->FontFamily, g_settings->FontSize);
-            Theme::Internal::SetRoundedCorners(g_settings->UseRoundedCorners);
-            UI::Internal::SetMotionReduced(IsMotionReduced());
-            return Theme::Internal::SetRegistered(resolvedId);
-        }
     }
 
     Json::Value Internal::SaveConfig(SArena* arena, void*)
     {
+        const auto& prefs = g_settings->Appearance;
         Json::Value root = Json::MakeObject(arena, 8);
-        Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, g_settings->ThemeId));
+        Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, Theme::GetName(prefs.Selected)));
         SChar customAccent[8] = {};
-        if (g_settings->CustomAccent)
+        if (prefs.CustomAccent)
         {
-            const Color color = *g_settings->CustomAccent;
+            const Color color = *prefs.CustomAccent;
             SStr_Format(customAccent, S("#%02X%02X%02X"), (u32)color.R, (u32)color.G, (u32)color.B);
         }
         Json::ObjectSet(arena, &root, S("accent"),
-            Json::MakeString(arena, g_settings->CustomAccent ? customAccent : Theme::AccentName(g_settings->Accent)));
-        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, g_settings->FontFamily.Name()));
-        Json::ObjectSet(arena, &root, S("fontSize"), Json::MakeNumber(g_settings->FontSize));
+            Json::MakeString(arena, prefs.CustomAccent ? customAccent : Theme::AccentName(prefs.Accent)));
+        Json::ObjectSet(arena, &root, S("fontFamily"), Json::MakeString(arena, Font::GetName(prefs.FontFamily)));
+        Json::ObjectSet(arena, &root, S("fontSize"), Json::MakeNumber(prefs.FontSize));
         Json::ObjectSet(arena, &root, S("motion"),
             Json::MakeString(arena, EnumName(c_motionNames, g_settings->Motion, MotionPreference::System)));
-        Json::ObjectSet(arena, &root, S("roundedCorners"), Json::MakeBool(g_settings->UseRoundedCorners));
+        Json::ObjectSet(arena, &root, S("roundedCorners"), Json::MakeBool(prefs.UseRoundedCorners));
         Json::ObjectSet(arena, &root, S("uiSize"),
             Json::MakeString(arena, EnumName(c_componentSizeNames, g_settings->DefaultComponentSize, ComponentSize::Medium)));
         Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
@@ -125,27 +93,20 @@ namespace UI::Settings
     void Internal::LoadConfig(const Json::Value* section, void*)
     {
         if (!section || !Json::IsObject(section)) return;
+        auto& prefs = g_settings->Appearance;
 
         if (const Json::Value* value = Json::Get(section, S("theme")); value && Json::IsString(value))
         {
-            const SChar* id = Json::AsString(value);
-            if (id[0] != u'\0' && SStr_Length(id) < Theme::IdCapacity)
-            {
-                SetThemeSelection(id);
-            }
-            else
-            {
-                Log::Error(S("UI settings: invalid theme ID; using System"));
-                UI::Internal::RequestSaveSettings();
-            }
+            if (const Theme::Id id = Theme::IdOf(Json::AsString(value))) prefs.Selected = id;
+            else UI::Internal::RequestSaveSettings();
         }
 
         if (const Json::Value* value = Json::Get(section, S("accent")); value && Json::IsString(value))
         {
             Theme::Accent accent;
             Color custom = {};
-            if (Theme::AccentFromName(Json::AsString(value), &accent)) g_settings->Accent = accent;
-            else if (ParseAccentColor(Json::AsString(value), &custom)) g_settings->CustomAccent = custom;
+            if (Theme::AccentFromName(Json::AsString(value), &accent)) prefs.Accent = accent;
+            else if (ParseAccentColor(Json::AsString(value), &custom)) prefs.CustomAccent = custom;
             else UI::Internal::RequestSaveSettings();
         }
 
@@ -154,8 +115,8 @@ namespace UI::Settings
             const u32 size = Json::AsUInt(Json::Get(section, S("fontSize")));
             if (IsValidFontSize(size))
             {
-                g_settings->FontFamily = Font::FamilyOf(family);
-                g_settings->FontSize = size;
+                prefs.FontFamily = Font::FamilyOf(family);
+                prefs.FontSize = size;
             }
             else
             {
@@ -172,7 +133,7 @@ namespace UI::Settings
 
         if (const Json::Value* value = Json::Get(section, S("roundedCorners")); value && Json::IsBool(value))
         {
-            g_settings->UseRoundedCorners = Json::AsBool(value, true);
+            prefs.UseRoundedCorners = Json::AsBool(value, true);
         }
 
         if (const Json::Value* value = Json::Get(section, S("uiSize")); value && Json::IsString(value))
@@ -195,17 +156,6 @@ namespace UI::Settings
         }
     }
 
-    Internal::State* Internal::Create(SArena* permanentArena)
-    {
-        State* settings = SArena_Push<State>(permanentArena);
-        SStr_Copy(settings->ThemeId, S("System"));
-        settings->Accent = Theme::DefaultAccent;
-        settings->UseRoundedCorners = true;
-        settings->DefaultComponentSize = ComponentSize::Medium;
-        settings->ShadowsEnabled = true;
-        return settings;
-    }
-
     void Internal::Bind(State* settings)
     {
         g_settings = settings;
@@ -214,59 +164,44 @@ namespace UI::Settings
 
     void Internal::SyncMotion() { UI::Internal::SetMotionReduced(IsMotionReduced()); }
 
-    void Internal::ApplyTheme()
+    void Internal::CompleteInitialization()
     {
-        if (!ApplyResolvedTheme())
+        if (!IsFollowingSystemTheme() && !Theme::Internal::Find(GetTheme()))
         {
-            Log::Error(S("UI settings: theme '%s' is not registered; using System"), g_settings->ThemeId);
-            SetThemeSelection(S("System"));
-            ApplyResolvedTheme();
+            Log::Error(S("UI settings: theme '%s' is not registered; using System"), Theme::GetName(GetTheme()));
+            g_settings->Appearance.Selected = Theme::System;
             UI::Internal::RequestSaveSettings();
         }
+        SyncMotion();
+        Theme::Internal::CompleteInitialization();
     }
 
-    void Internal::RefreshTheme() { ApplyResolvedTheme(); }
-
-    void SetThemeMode(ThemeMode mode)
+    bool SetTheme(Theme::Id id)
     {
-        if (mode >= ThemeMode::Count) return;
-        SetThemeId(EnumName(c_themeModeNames, mode, ThemeMode::System));
-    }
-
-    bool SetThemeId(const SChar* id)
-    {
-        if (!id || id[0] == u'\0')
+        if (id != Theme::System && !Theme::Internal::Find(id))
         {
-            Log::Error(S("UI settings: theme ID cannot be empty"));
+            Log::Error(S("UI settings: theme '%s' is not registered"), Theme::GetName(id));
             return false;
         }
-
-        if (SStr_Compare(id, S("System")) != 0 && !Theme::FindRegistered(id))
-        {
-            Log::Error(S("UI settings: theme '%s' is not registered"), id);
-            return false;
-        }
-
-        if (SStr_Compare(g_settings->ThemeId, id) == 0) return true;
-
-        SetThemeSelection(id);
-        ApplyResolvedTheme();
+        if (GetTheme() == id) return true;
+        g_settings->Appearance.Selected = id;
+        Theme::Internal::Apply();
         UI::Internal::SaveSettings();
         return true;
     }
 
-    const SChar* GetThemeId() { return g_settings ? g_settings->ThemeId : S("System"); }
+    Theme::Id GetTheme() { return g_settings ? g_settings->Appearance.Selected : Theme::System; }
 
-    bool IsFollowingSystemTheme() { return g_settings && SStr_Compare(g_settings->ThemeId, S("System")) == 0; }
+    bool IsFollowingSystemTheme() { return GetTheme() == Theme::System; }
 
-    u32 GetThemeOptionCount() { return 1 + Theme::GetRegisteredCount(); }
+    u32 GetThemeOptionCount() { return 1 + Theme::GetCount(); }
 
-    const SChar* GetThemeOptionId(u32 index) { return index == 0 ? S("System") : Theme::GetRegisteredId(index - 1); }
+    Theme::Id GetThemeOptionId(u32 index) { return index == 0 ? Theme::System : Theme::GetId(index - 1); }
 
     const SChar* GetThemeOptionLabel(u32 index)
     {
         if (index == 0) return S("System");
-        const Theme::Definition* theme = Theme::GetRegisteredDefinition(index - 1);
+        const Theme::Definition* theme = Theme::Internal::Find(GetThemeOptionId(index));
         return theme ? theme->Name : nullptr;
     }
 
@@ -277,33 +212,34 @@ namespace UI::Settings
         u32 optionCount = GetThemeOptionCount();
         for (u32 i = 1; i < optionCount; i++)
         {
-            const SChar* id = GetThemeOptionId(i);
-            if (id && SStr_Compare(id, g_settings->ThemeId) == 0) return (i64)i;
+            if (GetThemeOptionId(i) == GetTheme()) return (i64)i;
         }
         return 0;
     }
 
     void SetAccent(Theme::Accent accent)
     {
-        if (accent >= Theme::Accent::Count || (g_settings->Accent == accent && !g_settings->CustomAccent)) return;
-        g_settings->Accent = accent;
-        g_settings->CustomAccent = {};
-        ApplyResolvedTheme();
+        auto& prefs = g_settings->Appearance;
+        if (accent >= Theme::Accent::Count || (prefs.Accent == accent && !prefs.CustomAccent)) return;
+        prefs.Accent = accent;
+        prefs.CustomAccent = {};
+        Theme::Internal::Apply();
         UI::Internal::SaveSettings();
     }
 
-    Theme::Accent GetAccent() { return g_settings ? g_settings->Accent : Theme::DefaultAccent; }
+    Theme::Accent GetAccent() { return g_settings ? g_settings->Appearance.Accent : Theme::DefaultAccent; }
 
     void SetCustomAccent(Color color)
     {
         color.A = 255;
-        if (g_settings->CustomAccent && *g_settings->CustomAccent == color) return;
-        g_settings->CustomAccent = color;
-        ApplyResolvedTheme();
+        auto& custom = g_settings->Appearance.CustomAccent;
+        if (custom && *custom == color) return;
+        custom = color;
+        Theme::Internal::Apply();
         UI::Internal::SaveSettings();
     }
 
-    Opt<Color> GetCustomAccent() { return g_settings ? g_settings->CustomAccent : Opt<Color>{}; }
+    Opt<Color> GetCustomAccent() { return g_settings ? g_settings->Appearance.CustomAccent : Opt<Color>{}; }
 
     bool IsAccentApplied() { return Theme::Internal::IsAccentApplied(); }
 
@@ -314,18 +250,18 @@ namespace UI::Settings
             Log::Error(S("UI settings: font size %u is not valid"), fontSize);
             return false;
         }
-        if (g_settings->FontFamily == fontFamily && g_settings->FontSize == fontSize) return true;
-        g_settings->FontFamily = fontFamily;
-        g_settings->FontSize = fontSize;
-        ApplyResolvedTheme();
-        UI::RequestNextFrame(UI::FrameReason::Window);
+        auto& prefs = g_settings->Appearance;
+        if (prefs.FontFamily == fontFamily && prefs.FontSize == fontSize) return true;
+        prefs.FontFamily = fontFamily;
+        prefs.FontSize = fontSize;
+        Theme::Internal::Apply();
         UI::Internal::SaveSettings();
         return true;
     }
 
-    Font::Family GetFontFamilyOverride() { return g_settings ? g_settings->FontFamily : Font::Family{}; }
+    Font::Family GetFontFamilyOverride() { return g_settings ? g_settings->Appearance.FontFamily : Font::Family{}; }
 
-    u32 GetFontSizeOverride() { return g_settings ? g_settings->FontSize : 0; }
+    u32 GetFontSizeOverride() { return g_settings ? g_settings->Appearance.FontSize : 0; }
 
     void SetMotionPreference(MotionPreference preference)
     {
@@ -349,31 +285,22 @@ namespace UI::Settings
 
     ComponentSize GetDefaultComponentSize() { return g_settings ? g_settings->DefaultComponentSize : ComponentSize::Medium; }
 
-    bool IsRoundedCornersEnabled() { return !g_settings || g_settings->UseRoundedCorners; }
+    bool IsRoundedCornersEnabled() { return !g_settings || g_settings->Appearance.UseRoundedCorners; }
 
     void ResetToDefaults()
     {
-        SetThemeSelection(S("System"));
-        g_settings->Accent = Theme::DefaultAccent;
-        g_settings->CustomAccent = {};
-        g_settings->FontFamily = {};
-        g_settings->FontSize = 0;
-        g_settings->Motion = MotionPreference::System;
-        g_settings->UseRoundedCorners = true;
-        g_settings->DefaultComponentSize = ComponentSize::Medium;
-        g_settings->ShadowsEnabled = true;
-        g_settings->FrostedLayers = false;
-        ApplyResolvedTheme();
+        *g_settings = {};
+        Internal::SyncMotion();
+        Theme::Internal::Apply();
         UI::RequestNextFrame(UI::FrameReason::Window);
         UI::Internal::SaveSettings();
     }
 
     void SetRoundedCornersEnabled(bool enabled)
     {
-        if (g_settings->UseRoundedCorners == enabled) return;
-        g_settings->UseRoundedCorners = enabled;
-        Theme::Internal::SetRoundedCorners(enabled);
-        UI::RequestNextFrame(UI::FrameReason::Window);
+        if (g_settings->Appearance.UseRoundedCorners == enabled) return;
+        g_settings->Appearance.UseRoundedCorners = enabled;
+        Theme::Internal::Apply();
         UI::Internal::SaveSettings();
     }
 

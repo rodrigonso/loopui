@@ -34,7 +34,7 @@ namespace Renderer::Text
         {
             const u64 packed = (u64)font.Size | ((u64)FontWeight::Regular << 16);
             const u64 hash = Hash64Value(0u, Hash64Value(packed, seed));
-            return Hash64Value(font.Family.Hash(), hash);
+            return Hash64Value(Font::Hash(font.Family), hash);
         }
         const u64 packed = (u64)font.Size | ((u64)font.ResolvedWeight() << 16) | ((u64)(font.IsItalic() ? 1u : 0u) << 32)
                            | ((u64)font.ResolvedFeatures() << 40) | ((u64)font.ResolvedTabSpaces() << 48);
@@ -43,7 +43,7 @@ namespace Renderer::Text
         u32 spacingBits = 0;
         memcpy(&spacingBits, &spacing, sizeof(spacingBits));
         hash = Hash64Value(spacingBits, hash);
-        return Hash64Value(font.Family.Hash(), hash);
+        return Hash64Value(Font::Hash(font.Family), hash);
     }
 
     struct StyleSpan

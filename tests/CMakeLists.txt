@@ -1,8 +1,69 @@
-loopui_add_test(LoopUIUnitTests SOURCES unit_tests.cpp core_tests.cpp runtime_tests.cpp headless_tests.cpp http_tests.cpp)
-loopui_add_test(LoopUIUiTests SOURCES ui_tests.cpp options_tests.cpp "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp")
+loopui_add_test(LoopUIUnitTests SOURCES
+    unit_tests.cpp
+    headless_tests.cpp
+    http_tests.cpp
+    unit/arena_tests.cpp
+    unit/collections_tests.cpp
+    unit/color_tests.cpp
+    unit/date_tests.cpp
+    unit/desktop_tests.cpp
+    unit/drop_tests.cpp
+    unit/event_queue_tests.cpp
+    unit/filesystem_tests.cpp
+    unit/image_tests.cpp
+    unit/input_tests.cpp
+    unit/json_tests.cpp
+    unit/layout_tests.cpp
+    unit/rendering_tests.cpp
+    unit/settings_tests.cpp
+    unit/string_tests.cpp)
+add_test(NAME LoopUIUnmatchedFilter COMMAND LoopUIUnitTests --only NoSuchTest)
+set_tests_properties(LoopUIUnmatchedFilter PROPERTIES WILL_FAIL TRUE)
+loopui_add_test(LoopUIUiTests SOURCES
+    ui_tests.cpp
+    options_tests.cpp
+    "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp"
+    ui/accordion_tests.cpp
+    ui/automation_tests.cpp
+    ui/buttons_tests.cpp
+    ui/collections_tests.cpp
+    ui/command_palette_tests.cpp
+    ui/component_state_tests.cpp
+    ui/composition_tests.cpp
+    ui/controls_tests.cpp
+    ui/diagnostics_tests.cpp
+    ui/drag_drop_tests.cpp
+    ui/focus_scroll_tests.cpp
+    ui/fonts_tests.cpp
+    ui/forms_tests.cpp
+    ui/host_tests.cpp
+    ui/hotkeys_tests.cpp
+    ui/icons_tests.cpp
+    ui/layout_tests.cpp
+    ui/list_view_tests.cpp
+    ui/menus_tests.cpp
+    ui/navigation_tests.cpp
+    ui/overlays_tests.cpp
+    ui/performance_tests.cpp
+    ui/pickers_tests.cpp
+    ui/rendering_tests.cpp
+    ui/rich_text_tests.cpp
+    ui/support.cpp
+    ui/tab_actions_tests.cpp
+    ui/table_view_tests.cpp
+    ui/tabs_tests.cpp
+    ui/text_cache_tests.cpp
+    ui/text_core_tests.cpp
+    ui/text_editor_tests.cpp
+    ui/text_input_tests.cpp
+    ui/text_tests.cpp
+    ui/theme_tests.cpp
+    ui/timing_tests.cpp
+    ui/touch_tests.cpp
+    ui/tree_view_tests.cpp)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 if(TARGET LoopUIGallery)
-    loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp)
+    loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp ui/support.cpp)
     target_link_libraries(LoopUIGalleryTests PRIVATE LoopUIGallery)
 endif()
 

@@ -1,0 +1,299 @@
+#include "tests/ui/interaction_app.h"
+#include "loopui/platform/clipboard/clipboard.h"
+#include "harness/cli/view/preview.h"
+#include "harness/live_frame.h"
+#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/platform/windowing/windowing_internal.h"
+
+namespace UiTests
+{
+    void Tasks_SubmittedWork_ReportsCompletion()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "click submit_task");
+        DO(app->Engine, "wait completions.text == 1");
+        Close(app);
+    }
+
+    void Tasks_SpinnerActive_DeliversCompletion()
+    {
+        Session* app = Open<0>({ 640, 480 }, false);
+        DO(app->Engine, "click submit_spinning_task");
+        DO(app->Engine, "assert busy");
+        DO(app->Engine, "wait completions.text == 1");
+        DO(app->Engine, "assert busy missing");
+        Close(app);
+    }
+
+    void Host_ParallelContexts_IsolateBackgroundWork()
+    {
+        Session* a = Open<0>();
+        Session* b = Open<1>();
+        int dataA = 11, dataB = 22;
+        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        CHECK(Host::GetAppData() == nullptr);
+        CHECK(Host::GetAppData<int>() == nullptr);
+        Host::SetAppData(&dataA);
+        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        CHECK(Host::GetAppData<int>() == nullptr);
+        Host::SetAppData(&dataB);
+        Host::BindContext(Host::Offscreen::GetContext(a->Host));
+        CHECK(Host::GetAppData() == &dataA);
+        CHECK(Host::GetAppData<int>() == &dataA);
+        Host::BindContext(Host::Offscreen::GetContext(b->Host));
+        CHECK(Host::GetAppData<int>() == &dataB);
+        DO(a->Engine, "click submit_slow_task");
+        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(a->Host)) == 1);
+        CHECK(Tasks::InFlight(Host::Offscreen::GetEvents(b->Host)) == 0);
+        DO(b->Engine, "wait --timeout-ms 1000");
+        Close(a);
+        DO(b->Engine, "click submit_task");
+        DO(b->Engine, "wait completions.text == 1");
+        Close(b);
+    }
+
+    void Host_OffscreenFrame_CreatesNoWindow()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "wait --frames 1");
+        CHECK(!Windowing::GetMainWindow().IsValid());
+        Close(app);
+    }
+
+    void Host_MultipleContexts_IsolateInputClipboardAndActions()
+    {
+        Session* a = Open<0>();
+        Session* b = Open<1>({ 400, 300 });
+        DO(a->Engine, "click name");
+        DO(b->Engine, "click name");
+        DO(a->Engine, "type alpha --wait");
+        DO(b->Engine, "type beta --wait");
+        DO(a->Engine, "assert name.value == alpha");
+        DO(b->Engine, "assert name.value == beta");
+        DO(a->Engine, "key Primary+a --wait");
+        DO(a->Engine, "key Primary+c --wait");
+        DO(b->Engine, "click copy --wait");
+        DO(b->Engine, "key Primary+v --wait");
+        DO(b->Engine, "assert copy.value == \"\"");
+        DO(a->Engine, "key Primary+i --wait");
+        DO(a->Engine, "assert count.text == 1");
+        DO(b->Engine, "assert count.text == 0");
+        Close(b);
+        Close(a);
+
+        Session* again = Open<0>();
+        DO(again->Engine, "assert count.text == 0");
+        DO(again->Engine, "assert name.value == \"\"");
+        DO(again->Engine, "key Primary+i --wait");
+        DO(again->Engine, "assert count.text == 1");
+        Close(again);
+    }
+
+    void Desktop_QueuedRequests_DeliverOrderedResultsAndCancellation()
+    {
+        Host::Config config = {};
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        SArena* arena = SArena_Create();
+        CHECK(Clipboard::GetText(arena) == nullptr);
+        CHECK(Clipboard::SetText(S("copy"), 4));
+        CHECK(SStr_Compare(Clipboard::GetText(arena), S("copy")) == 0);
+        CHECK(FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary) != nullptr);
+        CHECK(SStr_Compare(FileSystem::GetParent(arena, S("/project/files/")), S("/project")) == 0);
+        CHECK(SStr_Compare(FileSystem::GetParent(arena, S("/file")), S("/")) == 0);
+        CHECK(SStr_Compare(FileSystem::GetExtension(S("/dir.v1/file.tar.gz")), S("gz")) == 0);
+        CHECK(FileSystem::GetExtension(S("/dir.v1/.hidden")) == nullptr);
+        CHECK(SStr_Compare(FileSystem::GetFileName(FileSystem::JoinPath(arena, S("/dir"), S("file"))), S("file")) == 0);
+        SArena_Release(arena);
+
+        u32 calls = 0;
+        auto callback = [](const Desktop::Result& result)
+        {
+            auto* counter = (u32*)result.UserData;
+            switch (++*counter)
+            {
+            case 1:
+                CHECK(result.Accepted() && result.PathCount == 2);
+                CHECK(SStr_Compare(result.Paths[1], S("image.png")) == 0);
+                break;
+            case 2: CHECK(result.Outcome == Desktop::Status::Cancelled); break;
+            case 3: CHECK(result.Outcome == Desktop::Status::Unsupported); break;
+            case 4: CHECK(result.Outcome == Desktop::Status::Cancelled && result.ButtonIndex == 1); break;
+            default: CHECK(false);
+            }
+        };
+        DO(app->Engine, "desktop files first.png,image.png");
+        CHECK(Desktop::OpenFile({ .Multiple = true }, callback, &calls).IsValid());
+        auto cancel = Desktop::PickFolder({}, callback, &calls);
+        CHECK(Desktop::Cancel(cancel));
+        CHECK(!Desktop::Cancel(cancel));
+        CHECK(Desktop::OpenUrl(S("https://example.org"), callback, &calls).IsValid());
+        CHECK(!Desktop::OpenUrl(S("not a URL")).IsValid());
+        CHECK(calls == 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(calls == 1);
+        DO(app->Engine, "wait --frames 2");
+        CHECK(calls == 3);
+        const Desktop::MessageButton buttons[] = { { S("Okay") }, { S("Cancel"), Desktop::ButtonRole::Cancel } };
+        DO(app->Engine, "desktop button 1");
+        CHECK(Desktop::ShowMessage({ .Message = S("Confirm?"), .Buttons = buttons, .ButtonCount = 2 }, callback, &calls).IsValid());
+        DO(app->Engine, "wait --frames 1");
+        CHECK(calls == 4);
+
+        Host::Offscreen::SetDesktopResponder(app->Host, [](void*, const Desktop::Internal::Options& o, SArena*, Desktop::Result*)
+        {
+            CHECK(SStr_Compare(o.Title, S("Title")) == 0);
+            CHECK(SStr_Compare(o.Filters[0].Extensions[0], S("png")) == 0);
+        }, nullptr);
+        SChar title[] = S("Title");
+        SChar ext[] = S("png");
+        const SChar* extensions[] = { ext };
+        const Desktop::FileFilter filter = { S("Images"), extensions, 1 };
+        CHECK(Desktop::OpenFile({ .Title = title, .Filters = &filter, .FilterCount = 1 }, nullptr).IsValid());
+        title[0] = ext[0] = 0;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(Desktop::SaveFile({}, callback, &calls).IsValid());
+        Close(app);
+        CHECK(calls == 4);
+    }
+
+    void LiveFrame_PreviewZoom_PreservesPixelsAndFitsAcrossScales()
+    {
+        static constexpr Size32 size = { 101, 67 };
+        static constexpr f32 centerX = 120.25f, centerY = 89.5f;
+        static u32 pixels[size.Height][size.Width];
+        static Image::Handle bitmap;
+        static f32 zoom;
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Initialize = [](SArena*, SArena*, const SChar*)
+        {
+            zoom = 1.0f;
+            for (u32 y = 0; y < size.Height; ++y)
+                for (u32 x = 0; x < size.Width; ++x)
+                    pixels[y][x] = ((x + y) % 2 ? 0xffff0000u : 0xff000000u) | (y << 8) | x;
+            bitmap = Image::LoadFromPixels({ size.Width, size.Height, sizeof(pixels[0]), pixels },
+                { .GenerateMipmaps = false }).Image;
+            CHECK(Image::IsValid(bitmap));
+        };
+        config.Build = []
+        {
+            using Harness::Cli::ViewApp::Preview;
+            const Preview preview(size, zoom ? zoom : Preview::FitZoom(size, { 160, 120 }));
+            UI::BeginContainer(S("canvas"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            preview.Build(bitmap, Color(0x808080), { 0, 0 }, centerX, centerY);
+            UI::EndContainer();
+        };
+        config.Shutdown = [] { Image::Release(&bitmap); };
+        Session* app = OpenApp(config, { 240, 180 });
+        UI::Settings::SetRoundedCornersEnabled(false);
+        auto checkPixels = [&](f32 dpi, u32 multiple = 1)
+        {
+            DO(app->Engine, "wait --frames 1");
+            const i32 w = (i32)(size.Width * multiple), h = (i32)(size.Height * multiple);
+            const i32 x = (i32)roundf(centerX * dpi - (f32)w * 0.5f);
+            const i32 y = (i32)roundf(centerY * dpi - (f32)h * 0.5f);
+            const SArenaTemp arena = SArena_BeginScratch();
+            const auto frame = Host::Offscreen::ReadFrame(app->Host, { x, y, x + w, y + h }, arena.Arena);
+            if (CHECK(frame.Data && frame.Width == (u32)w && frame.Height == (u32)h))
+            {
+                u32 mismatches = 0;
+                for (u32 row = 0; row < frame.Height; ++row)
+                    for (u32 col = 0; col < frame.Width; ++col)
+                        if (memcmp(frame.Data + row * frame.Stride + col * 4, &pixels[row / multiple][col / multiple], 4))
+                            ++mismatches;
+                CHECK(mismatches == 0);
+            }
+            SArena_EndScratch(arena);
+        };
+        checkPixels(1.0f);
+        DO(app->Engine, "prefer scale 1.25");
+        checkPixels(1.25f);
+        DO(app->Engine, "prefer scale 1.5");
+        checkPixels(1.5f);
+        DO(app->Engine, "prefer scale 2");
+        checkPixels(2.0f);
+
+        zoom = 2.0f;
+        checkPixels(2.0f, 2);
+
+        zoom = 0.0f;
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "assert live_frame.sampling == linear");
+        DO(app->Engine, "assert live_frame.geometry.border.width == 160");
+        DO(app->Engine, "prefer scale 1.25");
+        DO(app->Engine, "assert live_frame.geometry.border.width == 160");
+        DO(app->Engine, "assert live_frame.sampling == linear");
+        Close(app);
+    }
+
+    void LiveFrame_PublishAndReconnect_PreservesFramePixelsAndSequence()
+    {
+        Session* app = Open<0>();
+        DO(app->Engine, "resize 320x240");
+        DO(app->Engine, "wait --frames 2");
+
+        LoopTest::TempDir dir(S("live_frame"));
+        CHECK(dir.Ready);
+        SChar prefix[FileSystem::MaxPathLength];
+        dir.Join(S("sess"), prefix, FileSystem::MaxPathLength);
+
+        Harness::LiveFrame::Publisher pub = {};
+        CHECK(pub.Open(prefix));
+
+        const u64 nowUs = Time::GetTickCountUs();
+
+        CHECK(!pub.ViewerActive(nowUs));
+        CHECK(!pub.Publish(app->Host, true));
+
+        Harness::LiveFrame::Subscriber sub = {};
+        CHECK(sub.Open(prefix));
+        CHECK(sub.LatestSeq() == 0);
+        CHECK(pub.ViewerActive(Time::GetTickCountUs()));
+        DO(app->Engine, "perf --reset");
+        CHECK(pub.Publish(app->Host, true));
+        DO(app->Engine, "perf frames == 0");
+
+        SArena* subArena = SArena_Create({ .Name = "live_frame_sub", .Reserve = 16ull << 20 });
+        SArena* refArena = SArena_Create({ .Name = "live_frame_ref", .Reserve = 16ull << 20 });
+        Harness::LiveFrame::Frame got = {};
+        CHECK(sub.Read(&got, subArena));
+        CHECK(got.Width == 320 && got.Height == 240);
+        const auto currentFrame = [&]() { return Host::Offscreen::GetLastOutput(app->Host).Frame; };
+        CHECK(got.FrameNumber == currentFrame() && got.Pid == Harness::Platform::CurrentProcessID() && got.Dark);
+        const Image::Pixels ref = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, refArena);
+        CHECK(ref.Width == got.Width && ref.Height == got.Height && ref.Stride == got.Stride);
+        CHECK(memcmp(ref.Data, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
+
+        CHECK(!sub.Read(&got, subArena));
+        DO(app->Engine, "wait --frames 1");
+        CHECK(pub.Publish(app->Host, true));
+        SArena_Reset(subArena);
+        CHECK(sub.Read(&got, subArena));
+        CHECK(got.FrameNumber == currentFrame());
+
+        DO(app->Engine, "resize 1600x1000");
+        DO(app->Engine, "wait --frames 1");
+        CHECK(pub.Publish(app->Host, true));
+        SArena_Reset(subArena);
+        CHECK(sub.Read(&got, subArena));
+        CHECK(got.Width == 1600 && got.Height == 1000 && got.FrameNumber == currentFrame());
+
+        pub.Close();
+        Harness::LiveFrame::Publisher pub2 = {};
+        CHECK(pub2.Open(prefix));
+        sub.TouchHeartbeat(Time::GetTickCountUs());
+        DO(app->Engine, "wait --frames 1");
+        CHECK(pub2.Publish(app->Host, true));
+        SArena_Reset(subArena);
+        CHECK(sub.Read(&got, subArena));
+        CHECK(got.FrameNumber == currentFrame() && got.Width == 1600 && got.Height == 1000);
+
+        pub2.Close();
+        sub.Close();
+        SArena_Release(subArena);
+        SArena_Release(refArena);
+        Close(app);
+    }
+}

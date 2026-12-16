@@ -11,14 +11,6 @@ namespace Json
 
 namespace UI::Settings
 {
-    enum class ThemeMode : u8
-    {
-        System = 0,
-        Dark,
-        Light,
-        Count
-    };
-
     enum class MotionPreference : u8
     {
         System = 0,
@@ -27,12 +19,11 @@ namespace UI::Settings
         Count
     };
 
-    void SetThemeMode(ThemeMode mode);
-    bool SetThemeId(const SChar* id);
-    const SChar* GetThemeId();
+    bool SetTheme(Theme::Id id);
+    Theme::Id GetTheme();
     bool IsFollowingSystemTheme();
     u32 GetThemeOptionCount();
-    const SChar* GetThemeOptionId(u32 index);
+    Theme::Id GetThemeOptionId(u32 index);
     const SChar* GetThemeOptionLabel(u32 index);
     i64 GetSelectedThemeOptionIndex();
 

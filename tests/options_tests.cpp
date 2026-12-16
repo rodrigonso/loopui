@@ -649,42 +649,45 @@ namespace
     }
 }
 
-void RunOptionsTests()
+namespace UiTests
 {
-    SArena* arena = SArena_Create({ .Name = "options tests" });
-    Host::Config config = {};
-    config.AppName = S("LoopUIOptionsTests");
-    config.Initialize = Initialize;
-    config.Build = Build;
-    config.Shutdown = Shutdown;
-
-    u32 inert = 0;
-    u32 stale = 0;
-    for (const Component& component : c_components)
+    void Options_OfferedProperties_AffectOutputUnlessExempt()
     {
-        g_component = &component;
-        Host::Offscreen::Desc desc = {};
-        desc.App = &config;
-        desc.Size = { 640, 480 };
-        desc.ReducedMotion = true;
-        Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+        SArena* arena = SArena_Create({ .Name = "options tests" });
+        Host::Config config = {};
+        config.AppName = S("LoopUIOptionsTests");
+        config.Initialize = Initialize;
+        config.Build = Build;
+        config.Shutdown = Shutdown;
 
-        for (u32 option = 0; option < OptionCount; ++option)
+        u32 inert = 0;
+        u32 stale = 0;
+        for (const Component& component : c_components)
         {
-            SArena_Reset(arena);
-            const Frame setup = Capture(host, option, Setup, arena);
-            if (!g_offered) continue;
-            const Frame first = Capture(host, option, First, arena);
-            const Frame second = Capture(host, option, Second, arena);
-            const bool does = !Same(setup, first) || !Same(setup, second);
-            const bool exempt = Exempt(component.Name, c_optionNames[option]);
-            if (does && !exempt) continue;
-            if (!does && exempt) continue;
-            printf("  FAIL Options: %s.%s %s\n", component.Name, c_optionNames[option], does ? "(exempt-but-works)" : "(does nothing)");
-            ++(does ? stale : inert);
+            g_component = &component;
+            Host::Offscreen::Desc desc = {};
+            desc.App = &config;
+            desc.Size = { 640, 480 };
+            desc.ReducedMotion = true;
+            Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
+
+            for (u32 option = 0; option < OptionCount; ++option)
+            {
+                SArena_Reset(arena);
+                const Frame setup = Capture(host, option, Setup, arena);
+                if (!g_offered) continue;
+                const Frame first = Capture(host, option, First, arena);
+                const Frame second = Capture(host, option, Second, arena);
+                const bool does = !Same(setup, first) || !Same(setup, second);
+                const bool exempt = Exempt(component.Name, c_optionNames[option]);
+                if (does && !exempt) continue;
+                if (!does && exempt) continue;
+                printf("  FAIL %s: %s.%s %s\n", LoopTest::g_currentCase, component.Name, c_optionNames[option], does ? "(exempt-but-works)" : "(does nothing)");
+                ++(does ? stale : inert);
+            }
+            Host::Offscreen::Destroy(host);
         }
-        Host::Offscreen::Destroy(host);
+        SArena_Release(arena);
+        LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");
     }
-    SArena_Release(arena);
-    LoopTest::Expect(inert == 0 && stale == 0, "all offered options have an effect and all exemptions are current");
 }

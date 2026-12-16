@@ -39,7 +39,7 @@ namespace App
             {
                 const SChar* themes[] = { S("Dark"), S("Light") };
                 const i32 pickedTheme = Segmented(S("theme"), themes, UI::Settings::IsEffectiveThemeDark() ? 0 : 1);
-                if (pickedTheme >= 0) UI::Settings::SetThemeMode(pickedTheme == 0 ? UI::Settings::ThemeMode::Dark : UI::Settings::ThemeMode::Light);
+                if (pickedTheme >= 0) UI::Settings::SetTheme(pickedTheme == 0 ? UI::Theme::Dark : UI::Theme::Light);
 
                 const SChar* accents[(u32)UI::Theme::Accent::Count] = {};
                 for (u32 i = 0; i < (u32)UI::Theme::Accent::Count; i++) accents[i] = UI::Theme::AccentName((UI::Theme::Accent)i);

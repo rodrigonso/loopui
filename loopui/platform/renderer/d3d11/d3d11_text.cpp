@@ -501,13 +501,13 @@ namespace Renderer
 
         FamilyMatch ResolveFontFamily(ProcessResources* resources, Font::Family family, bool logFallback = false)
         {
-            for (const SChar* name : family.Names())
+            for (const SChar* name : Font::GetNames(family))
             {
                 const FamilyMatch match = FindSingleFamily(resources, name);
                 if (match.Collection) return match;
             }
 
-            if (logFallback && family) Log::Info(S("Font '%s' not found, falling back to system-ui"), family.Name());
+            if (logFallback && family) Log::Info(S("Font '%s' not found, falling back to system-ui"), Font::GetName(family));
             const SChar* name = Typography::FamilyName(Typography::FontRole::UI);
             UINT32 index = 0;
             BOOL exists = FALSE;
@@ -521,7 +521,7 @@ namespace Renderer
             const SChar* primary = nullptr;
             u32 addedMappings = 0;
             constexpr DWRITE_UNICODE_RANGE fullRange = { 0, 0x10FFFF };
-            for (const SChar* token : chain.Names())
+            for (const SChar* token : Font::GetNames(chain))
             {
                 const FamilyMatch match = FindSingleFamily(resources, token);
                 if (!match.Collection) continue;
@@ -613,7 +613,7 @@ namespace Renderer
             u32 chainCount = 0;
             auto recordChain = [&](Font::Family chain)
             {
-                if (chainCount >= 16 || chain.Names().Count < 2) return;
+                if (chainCount >= 16 || Font::GetNames(chain).Count < 2) return;
                 for (u32 i = 0; i < chainCount; i++)
                 {
                     if (uniqueChains[i] == chain) return;

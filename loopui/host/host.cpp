@@ -580,9 +580,8 @@ namespace Host
         }
         else
         {
-            context->Ui = UI::Internal::Create(arena, context->FrameArena, context->App.Themes, context->Env, callbacks);
+            context->Ui = UI::Internal::Create(arena, context->FrameArena, context->Env, callbacks);
             Settings::RegisterSection({ S("config"), UI::Settings::Internal::LoadConfig, UI::Settings::Internal::SaveConfig, nullptr });
-            UI::Settings::Internal::ApplyTheme();
             Settings::RegisterSection({ S("hotkeys"), UI::Input::Internal::LoadBindings, UI::Input::Internal::SaveBindings, nullptr });
             InitDebugOverlay(&context->Overlay);
         }
@@ -661,6 +660,7 @@ namespace Host
         {
             Crash::NotePhase(Crash::Phase::None);
             Renderer::CancelFrame();
+            UI::Theme::Internal::EndFrame();
             UI::Internal::EndFrameData();
             ResetFrameArena(context);
             return FinishOutput(context, output);
@@ -682,6 +682,8 @@ namespace Host
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
+        output.Dark = UI::Settings::IsEffectiveThemeDark();
+        UI::Theme::Internal::EndFrame();
         if (Icons::Internal::EndFrame()) UI::RequestNextFrame(UI::FrameReason::Layout);
         Crash::NotePhase(Crash::Phase::None);
         RecordDebugOverlayFrame(&context->Overlay, frameStartTick);
@@ -690,7 +692,6 @@ namespace Host
 
         output.Frame = UI::GetCurrentFrame();
         output.Cursor = UI::Internal::GetFrameCursor();
-        output.Dark = UI::Settings::IsEffectiveThemeDark();
         output.DragAreas = UI::Internal::GetDragAreas(&output.DragAreaCount);
         const UI::Internal::DropAnswer drop = UI::Internal::GetDropAnswer();
         output.DropAcceptedKinds = drop.AcceptedKinds;

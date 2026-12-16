@@ -439,7 +439,7 @@ namespace Renderer
                 CTFontRef primary = nullptr;
                 NSMutableArray* cascade = nil;
 
-                for (const SChar* token : resolved.Family.Names())
+                for (const SChar* token : Font::GetNames(resolved.Family))
                 {
                     const bool isSystemUI = SStr_CompareIgnoreCaseAscii(token, uiFamily) == 0;
                     CTFontRef candidate = isSystemUI
@@ -468,7 +468,7 @@ namespace Renderer
                 {
                     if (resolved.Family)
                     {
-                        const SChar* name = resolved.Family.Name();
+                        const SChar* name = Font::GetName(resolved.Family);
                         NSString* requested = StringFromSChars(name, SStr_Length(name));
                         Log::Info("Metal renderer: font '%s' was not found; using the system UI font", requested.UTF8String);
                     }

@@ -1,0 +1,174 @@
+#include "tests/unit/support.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/renderer/path_internal.h"
+#include "loopui/platform/renderer/renderer.h"
+#include <math.h>
+
+namespace UnitTests
+{
+    void DrawBuffer_Resize_PreservesHeadroomAndAvoidsOverflow()
+    {
+        using Renderer::DrawBufferCapacity;
+        const u32 grown = DrawBufferCapacity(0, 513, 128, false);
+        Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false) == grown, "draw buffers keep spare capacity until shrink");
+        Expect(DrawBufferCapacity(grown, 20, 128, true) == 128, "shrink keeps the initial draw buffer allocation");
+        Expect(DrawBufferCapacity(900, 300, 128, true) == 900 && DrawBufferCapacity(901, 300, 128, true) == 600,
+            "shrink requires more than triple the demand and leaves headroom");
+        Expect(DrawBufferCapacity(UINT32_MAX, UINT32_MAX / 2, 128, true) == UINT32_MAX,
+            "large draw counts do not wrap the shrink threshold");
+    }
+
+    void Renderer_AdjacentRings_BatchSeparatelyFromFills()
+    {
+        Renderer::Internal::InitializeFrameState(g_arena);
+        Renderer::Internal::BeginRecording({ 64, 32 });
+        const Color white(255, 255, 255);
+        Renderer::FillRect({ 0, 0, 64, 32 }, white);
+        Renderer::DrawRingArc(16, 16, 12, 2, 0, 1, white, {});
+        Renderer::DrawRingArc(48, 16, 12, 2, 0, -2, white, {});
+        Renderer::FillRect({ 0, 0, 8, 8 }, white);
+
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        Expect(commands.Count == 3 && commands.Data[0].Mode == Renderer::QuadMode::Standard
+                   && commands.Data[1].Mode == Renderer::QuadMode::Ring && commands.Data[1].Count == 2
+                   && commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Start == 3,
+            "adjacent rings batch together without absorbing the surrounding fills");
+        Renderer::Internal::ShutdownFrameState();
+    }
+
+    struct PathMesh
+    {
+        u32 Capacity;
+        Rect32 Clip;
+        SArray<Renderer::PathInternal::MeshVertex> Vertices = {};
+        SArray<u32> Indices = {};
+
+        bool Build(Renderer::PathView view, const Renderer::PathStyle& style, bool snap = true)
+        {
+            Vertices = SArray_Make<Renderer::PathInternal::MeshVertex>(g_arena, Capacity);
+            Indices = SArray_Make<u32>(g_arena, Capacity * 2);
+            Renderer::PathInternal::MeshWriter writer(&Vertices, &Indices);
+            return Renderer::PathInternal::Tessellate(g_arena, view, style, Matrix3x2{}, 1.0f, 1.0f, Clip, &writer, snap);
+        }
+    };
+
+    void PathStroke_PixelSnapping_PreservesAntialiasingWhenUnsnapped()
+    {
+        PathMesh mesh{ 64, { 0, 0, 200, 200 } };
+        const Color white(255, 255, 255, 255);
+        Renderer::PathBuilder horiz(g_arena, 4);
+        horiz.MoveTo(10.0f, 20.0f).LineTo(90.0f, 20.0f);
+        auto bounds = [&](bool opaqueOnly = false)
+        {
+            struct Bounds { f32 Top = 1e9f, Bottom = -1e9f; } result;
+            for (u32 i = 0; i < mesh.Vertices.Count; ++i)
+            {
+                const auto& vertex = mesh.Vertices.Data[i];
+                if (opaqueOnly && (vertex.Color & 0xFFu) != 255u) continue;
+                result.Top = min(result.Top, vertex.Y);
+                result.Bottom = max(result.Bottom, vertex.Y);
+            }
+            return result;
+        };
+        Expect(mesh.Build(horiz.View(), Renderer::PathStyle{}.Stroke(white, 1.5f)), "unsnapped 1.5 px stroke tessellates");
+        const auto core = bounds(true);
+        const auto outer = bounds();
+        Expect(fabsf(core.Top - 19.75f) < 0.01f && fabsf(core.Bottom - 20.25f) < 0.01f,
+            "unsnapped 1.5 px stroke insets opaque core by 0.5 px per side");
+        Expect(fabsf(outer.Top - 18.75f) < 0.01f && fabsf(outer.Bottom - 21.25f) < 0.01f,
+            "unsnapped 1.5 px stroke outer AA fringe spans nominal width + 1 px");
+
+        Renderer::PathBuilder diag(g_arena, 4);
+        diag.MoveTo(10.0f, 10.0f).LineTo(90.0f, 40.0f);
+        auto peakAlpha = [&](f32 width)
+        {
+            Expect(mesh.Build(diag.View(), Renderer::PathStyle{}.Stroke(white, width)) && mesh.Vertices.Count, "diagonal stroke tessellates");
+            u32 alpha = 0;
+            for (u32 i = 0; i < mesh.Vertices.Count; ++i) alpha = max(alpha, mesh.Vertices.Data[i].Color & 0xFFu);
+            return alpha;
+        };
+        Expect(peakAlpha(1.0f) == 255u, "1.0 px stroke keeps full peak alpha");
+        const u32 half = peakAlpha(0.5f);
+        Expect(half >= 125u && half <= 130u, "0.5 px hairline scales peak alpha to ~50%");
+
+        const auto aligned = Renderer::PathStyle{}.Stroke(white, 1.0f).AlignStrokeToPixelGrid();
+        Expect(mesh.Build(horiz.View(), aligned), "snapped 1.0 px horizontal stroke tessellates");
+        const auto snapped = bounds();
+        Expect(fabsf(snapped.Bottom - snapped.Top - 1.0f) < 0.01f, "snapped 1.0 px horizontal stroke stays 1 px crisp");
+        Expect(mesh.Build(horiz.View(), aligned, false), "1.0 px horizontal stroke with allowPixelSnapping=false tessellates");
+        const auto unsnapped = bounds();
+        Expect(fabsf(unsnapped.Bottom - unsnapped.Top - 2.01f) < 0.01f, "disabling pixel snapping keeps the AA fringe");
+    }
+
+    void Path_OscillatingEdges_KeepTessellationBounded()
+    {
+        PathMesh mesh{ 256, { 0, 0, 1200, 1200 } };
+        const auto fill = Renderer::PathStyle{}.Fill(Color(255, 255, 255, 255));
+        auto coreSignedArea = [&]
+        {
+            const auto& verts = mesh.Vertices;
+            const auto& indices = mesh.Indices;
+            f64 area = 0.0;
+            for (u32 i = 0; i + 2 < indices.Count; i += 3)
+            {
+                const auto& a = verts.Data[indices.Data[i]];
+                const auto& b = verts.Data[indices.Data[i + 1]];
+                const auto& c = verts.Data[indices.Data[i + 2]];
+                if ((a.Color & 0xFFu) == 0 || (b.Color & 0xFFu) == 0 || (c.Color & 0xFFu) == 0) continue;
+                area += 0.5 * ((f64)(b.X - a.X) * (f64)(c.Y - a.Y) - (f64)(b.Y - a.Y) * (f64)(c.X - a.X));
+            }
+            return area;
+        };
+
+        constexpr u32 c_points = 512;
+        Renderer::PathBuilder horizArea(g_arena, c_points + 4);
+        horizArea.MoveTo(10.0f, 310.0f);
+        f64 expectedArea = 0.0;
+        f32 prevX = 10.0f;
+        f32 prevY = 0.0f;
+        for (u32 i = 0; i < c_points; ++i)
+        {
+            const f32 x = 10.0f + (f32)i * 2.0f;
+            const f32 y = (i & 1) ? 100.0f + (f32)(i % 37) : 220.0f - (f32)(i % 29);
+            horizArea.LineTo(x, y);
+            if (i > 0) expectedArea += 0.5 * ((310.0 - (f64)prevY) + (310.0 - (f64)y)) * (f64)(x - prevX);
+            prevX = x;
+            prevY = y;
+        }
+        horizArea.LineTo(prevX, 310.0f).Close();
+
+        Expect(mesh.Build(horizArea.View(), fill), "horizontal oscillating area tessellates");
+        Expect(mesh.Indices.Count / 3 < c_points * 8, "horizontal oscillating area emits linear O(N) triangles");
+        Expect(fabs(coreSignedArea() - expectedArea) < 1.0, "transposed X-sweep fill preserves exact positive CW winding and area");
+
+        Renderer::PathBuilder diagSaw(g_arena, c_points + 4);
+        diagSaw.MoveTo(50.0f, 50.0f);
+        for (u32 i = 0; i < c_points; ++i)
+        {
+            const f32 s = (f32)i * 1.5f;
+            const f32 offset = (i & 1) ? 40.0f + (f32)(i % 19) : -40.0f - (f32)(i % 17);
+            const f32 x = 120.0f + s + offset;
+            const f32 y = 120.0f + s - offset;
+            diagSaw.LineTo(x, y);
+        }
+        diagSaw.LineTo(120.0f + (f32)c_points * 1.5f + 100.0f, 120.0f + (f32)c_points * 1.5f + 100.0f).Close();
+        Expect(mesh.Build(diagSaw.View(), fill), "diagonal oscillating sawtooth tessellates");
+        Expect(mesh.Indices.Count / 3 < c_points * 16, "diagonal oscillating sawtooth avoids O(N^2) span splits");
+
+        Renderer::PathBuilder spiky(g_arena, c_points + 2);
+        for (u32 i = 0; i < c_points; ++i)
+        {
+            const f32 x = 20.0f + (f32)i * 0.5f;
+            const f32 y = (i & 1) ? 40.0f + (f32)(i % 11) : 240.0f - (f32)(i % 13);
+            if (i == 0) spiky.MoveTo(x, y);
+            else spiky.LineTo(x, y);
+        }
+        Expect(mesh.Build(spiky.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 255), 2.0f)),
+            "opaque spiky hairpin stroke tessellates");
+        Expect(mesh.Indices.Count / 3 < c_points * 16, "opaque hairpin stroke uses direct O(N) core path");
+
+        Expect(mesh.Build(spiky.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255, 128), 2.0f)),
+            "translucent spiky hairpin stroke tessellates");
+        Expect(mesh.Indices.Count / 3 < c_points * 32, "translucent hairpin stroke avoids O(N^2) trapezoid blowup");
+    }
+}

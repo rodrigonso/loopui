@@ -727,16 +727,15 @@ namespace UI
         }
     }
 
-    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena, const Theme::AppCatalog& themes,
+    Internal::Context* Internal::Create(SArena* permanentArena, SArena* frameArena,
         const Environment& initialEnv, const HostCallbacks& host)
     {
         Context* ctx = SArena_Push<Context>(permanentArena);
         ctx->Frame = CreateFrameState(permanentArena, initialEnv, host);
         BindFrameState(ctx->Frame);
         g_Context = ctx;
-        ctx->Theme = Theme::Internal::Create(permanentArena, themes);
-        Theme::Internal::Bind(ctx->Theme);
-        ctx->Settings = Settings::Internal::Create(permanentArena);
+        ctx->Settings = SArena_Push<Settings::Internal::State>(permanentArena);
+        ctx->Theme = Theme::Internal::Create(permanentArena, &ctx->Settings->Appearance);
         Settings::Internal::Bind(ctx->Settings);
         ctx->Actions = Input::Internal::Create(permanentArena, { SaveSettings, RequestSaveSettings, ConsumeActionEvent });
         Input::Internal::Bind(ctx->Actions);
@@ -788,7 +787,11 @@ namespace UI
         if (ctx) Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
     }
 
-    void Internal::CompleteInitialization() { Input::Internal::CompleteRegistration(); }
+    void Internal::CompleteInitialization()
+    {
+        Settings::Internal::CompleteInitialization();
+        Input::Internal::CompleteRegistration();
+    }
 
     void Internal::RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)())
     {
@@ -878,8 +881,8 @@ namespace UI
     Color Internal::PrepareFrame(bool systemAppearanceChanged)
     {
         Settings::Internal::SyncMotion();
-        if (systemAppearanceChanged && Settings::IsFollowingSystemTheme()) Settings::Internal::RefreshTheme();
-        Theme::Internal::UpdateTransitions();
+        if (systemAppearanceChanged && Settings::IsFollowingSystemTheme()) Theme::Internal::Apply();
+        Theme::Internal::BeginFrame();
         Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
         return Theme::GetColor(Theme::ColorToken::Background);
     }
