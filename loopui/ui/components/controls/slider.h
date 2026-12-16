@@ -101,8 +101,8 @@ namespace UI::Slider
         ElementID ThumbIDs[2] = {};
         f32 TargetLow = 0.0f;
         f32 TargetHigh = 0.0f;
-        AnimFloat Low = {};
-        AnimFloat High = {};
+        Animation::Float Low = {};
+        Animation::Float High = {};
         i32 TravelLeft = 0;
         i32 TravelRight = 0;
         i8 HotThumb = -1;

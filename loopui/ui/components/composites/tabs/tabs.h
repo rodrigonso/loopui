@@ -64,7 +64,7 @@ namespace UI::Tabs
         static constexpr const SChar* TypeName = LOOPUI_S("tab");
         struct Data
         {
-            AnimFloat OffsetAnim = {};
+            Animation::Float OffsetAnim = {};
             SString Label = {};
             u32 Key = 0;
             bool Selected = false;
@@ -289,8 +289,8 @@ namespace UI::Tabs
 
     struct ContentTransition
     {
-        AnimFloat Slide = {};
-        AnimFloat Fade = {};
+        Animation::Float Slide = {};
+        Animation::Float Fade = {};
         u8 _Vertical : 1 = false;
         u8 _WrapperOpen : 1 = false;
     };

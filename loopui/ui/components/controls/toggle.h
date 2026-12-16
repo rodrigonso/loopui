@@ -54,8 +54,8 @@ namespace UI::Toggle
             bool IsOn = false;
             SString Label = {};
             Toggle::LabelSide LabelSide = Toggle::LabelSide::Right;
-            AnimColor TrackColor = {};
-            AnimFloat KnobT = {};
+            Animation::Color TrackColor = {};
+            Animation::Float KnobT = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
         u8 Toggled : 1 = false;

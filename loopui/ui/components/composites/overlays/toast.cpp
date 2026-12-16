@@ -75,7 +75,7 @@ namespace UI::Toast
             u32 DurationMs = 0;
             u64 RemainingUs = 0;
             u64 LastTickUs = 0;
-            AnimFloat Presence = {};
+            Animation::Float Presence = {};
             ElementID CardID = {};
             u8 Leaving : 1 = false;
             u8 Paused : 1 = false;
@@ -148,7 +148,7 @@ namespace UI::Toast
                     else if (!entry.Paused) UI::RequestFrameAfter(entry.RemainingUs);
                 }
 
-                Animate(&entry.Presence, entry.Leaving ? 0.0f : 1.0f, entry.Leaving ? Motion::Exit : Motion::Enter);
+                Animation::To(&entry.Presence, entry.Leaving ? 0.0f : 1.0f, entry.Leaving ? Motion::Exit : Motion::Enter);
                 if (entry.Leaving && entry.Presence.Finished && entry.Presence.Value <= 0.0f)
                 {
                     RemoveAt(state, i);
@@ -284,7 +284,7 @@ namespace UI::Toast
         entry.CardID = {};
         entry.Leaving = false;
         entry.Paused = false;
-        Snap(&entry.Presence, 0.0f);
+        Animation::Snap(&entry.Presence, 0.0f);
 
         state->Order[state->Count++] = slot;
         UI::RequestNextFrame(UI::FrameReason::Animation);

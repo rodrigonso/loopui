@@ -1003,7 +1003,7 @@ namespace UI
         ctx.Hover = !element->Behavior.Disabled && PointInRect(mouse, HitRect(element)) ? 1.0f : 0.0f;
         if (shader.Animated && !Settings::IsMotionReduced())
         {
-            RequestNextFrame(FrameReason::Looping);
+            RequestNextFrame(FrameReason::Decorative);
             ctx.Time = (f32)(GetFrameTimeUs() / 1000000.0);
             ctx.Delta = GetFrameDeltaMs() * 0.001f;
         }

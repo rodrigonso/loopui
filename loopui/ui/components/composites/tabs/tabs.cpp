@@ -27,15 +27,15 @@ namespace UI::Tabs
             ElementID ElemID = {};
             u8 Outside : 1 = false;
             i16 TabMainSize = 0;
-            AnimFloat HideAnim = {};
+            Animation::Float HideAnim = {};
         };
 
         DragMachine Drag;
 
         u32 RevealedActiveStableID;
 
-        AnimFloat CollapseAnim;
-        AnimFloat NewTabOffsetAnim;
+        Animation::Float CollapseAnim;
+        Animation::Float NewTabOffsetAnim;
 
         u8 BarWasMouseOver : 1;
         u8 HoverExpandActive : 1;
@@ -420,7 +420,7 @@ namespace UI::Tabs
             }
 
             const bool wantCollapsed = options._Collapsed && !state->HoverExpandActive;
-            f32 width = Animate(&state->CollapseAnim, (f32)(wantCollapsed ? collapsedWidth : expandedWidth), Motion::Expand);
+            f32 width = Animation::To(&state->CollapseAnim, (f32)(wantCollapsed ? collapsedWidth : expandedWidth), Motion::Expand);
             out->RailWidth = (u16)width;
 
             f32 collapseT = 0.0f;
@@ -801,7 +801,7 @@ namespace UI::Tabs
         {
             State::DragMachine* drag = &state->Drag;
             drag->Outside = options._AllowTearOut && drag->Core.Active() && PointerOutsideBar(state, drag->Outside, GetDragState(drag->ElemID).Position);
-            return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
+            return Animation::To(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
 
         void EnsureDragModel(const Item* tabs, u32 count, DragFrame* frame)
@@ -976,7 +976,7 @@ namespace UI::Tabs
                 f32 offset = arranged ? offsets[i] : 0;
                 if (arranged && drag.Outside && (i32)i > frame.DragIndex) offset = -(f32)(drag.TabMainSize + tabGap);
                 const bool source = arranged && (i32)i == frame.DragIndex;
-                const f32 animated = Animate(&anim->OffsetAnim, offset, source ? 0.0f : Motion::State);
+                const f32 animated = Animation::To(&anim->OffsetAnim, offset, source ? 0.0f : Motion::State);
                 tab->VisualTransform = axis.MainTranslate(animated);
                 if (arranged) tab->Behavior.SuppressHoverOverlay = tab->Behavior.SuppressPressedOverlay = true;
             }
@@ -986,8 +986,8 @@ namespace UI::Tabs
         {
             const State::DragMachine& drag = state->Drag;
             const bool closing = drag.Core.Arranged() && drag.Outside && frame.DragIndex >= 0;
-            if (snap) Snap(&state->NewTabOffsetAnim, 0.0f);
-            const f32 animated = Animate(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
+            if (snap) Animation::Snap(&state->NewTabOffsetAnim, 0.0f);
+            const f32 animated = Animation::To(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
             group->VisualTransform = AxisOf(state).MainTranslate(animated);
         }
 
@@ -997,7 +997,7 @@ namespace UI::Tabs
             {
                 if (Element* tab = GetElement(tabElements[i]))
                 {
-                    Snap(&tab->DataAs<ItemResult>().OffsetAnim, 0.0f);
+                    Animation::Snap(&tab->DataAs<ItemResult>().OffsetAnim, 0.0f);
                     tab->State.HotT = tab->State.ActiveT = 0.0f;
                     tab->State.HotSettling = tab->State.ActiveSettling = false;
                 }
@@ -1289,8 +1289,8 @@ namespace UI::Tabs
         transition->_Vertical = (orientation == Orientation::Vertical);
 
         const f32 distance = (f32)((direction > 0 ? 1 : -1) * (i32)Sp(Theme::Spacing::M));
-        AnimateFrom(&transition->Slide, distance, 0.0f, Motion::Enter);
-        AnimateFrom(&transition->Fade, 0.0f, 1.0f, Motion::Enter);
+        Animation::From(&transition->Slide, distance, 0.0f, Motion::Enter);
+        Animation::From(&transition->Fade, 0.0f, 1.0f, Motion::Enter);
     }
 
     Element& BeginTransition(ContentTransition* transition, const SChar* id, const ElementOptions& options)
@@ -1298,8 +1298,8 @@ namespace UI::Tabs
         Element& container = BeginContainer(id, options);
         if (!transition) return container;
 
-        const f32 offset = Animate(&transition->Slide, 0.0f, Motion::Enter);
-        const f32 fade = Animate(&transition->Fade, 1.0f, Motion::Enter);
+        const f32 offset = Animation::To(&transition->Slide, 0.0f, Motion::Enter);
+        const f32 fade = Animation::To(&transition->Fade, 1.0f, Motion::Enter);
 
         ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(fade);
         wrapperOpts.Layout.Direction = options.Layout.Direction;

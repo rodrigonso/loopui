@@ -35,8 +35,8 @@ namespace UI::RadioGroup
             u16 CircleSize = 0;
             u8 Selected : 1 = false;
             u8 Cursor : 1 = false;
-            AnimColor Fill = {};
-            AnimFloat Dot = {};
+            Animation::Color Fill = {};
+            Animation::Float Dot = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

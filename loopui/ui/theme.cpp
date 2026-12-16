@@ -301,7 +301,7 @@ namespace UI::Theme
         Definition Active = {};
         Color Presented[(u8)ColorToken::Count] = {};
         Color TransitionStart[(u8)ColorToken::Count] = {};
-        AnimFloat Transition = {};
+        Animation::Float Transition = {};
         bool Ready = false;
         bool InFrame = false;
         Opt<bool> PendingAnimation;
@@ -332,9 +332,9 @@ namespace UI::Theme
             if (animate && memcmp(theme.Colors, g_theme->Presented, sizeof(theme.Colors)) != 0)
             {
                 memcpy(g_theme->TransitionStart, g_theme->Presented, sizeof(theme.Colors));
-                AnimateFrom(&g_theme->Transition, 0.0f, 1.0f, Motion::Expand);
+                Animation::From(&g_theme->Transition, 0.0f, 1.0f, Motion::Expand);
             }
-            else Snap(&g_theme->Transition, 1.0f);
+            else Animation::Snap(&g_theme->Transition, 1.0f);
             if (g_theme->Transition.Finished) memcpy(g_theme->Presented, theme.Colors, sizeof(theme.Colors));
         }
     }
@@ -498,7 +498,7 @@ namespace UI::Theme
         g_theme->InFrame = true;
         if (g_theme->Transition.Finished) return;
 
-        const f32 t = Animate(&g_theme->Transition, 1.0f, Motion::Expand);
+        const f32 t = Animation::To(&g_theme->Transition, 1.0f, Motion::Expand);
         for (u8 i = 0; i < (u8)ColorToken::Count; i++)
         {
             g_theme->Presented[i] = Color::Lerp(g_theme->TransitionStart[i], g_theme->Active.Colors[i], t);

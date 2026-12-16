@@ -67,8 +67,8 @@ namespace UI::Checkbox
             SString Label = {};
             Checkbox::LabelSide LabelSide = Checkbox::LabelSide::Right;
             bool TrailingBox = false;
-            AnimColor BackgroundColor = {};
-            AnimFloat CheckOpacity = {};
+            Animation::Color BackgroundColor = {};
+            Animation::Float CheckOpacity = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
         u8 Toggled : 1 = false;

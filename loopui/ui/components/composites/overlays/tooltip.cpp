@@ -143,9 +143,10 @@ namespace UI::Tooltip
             else
             {
                 data.Placement = placement;
-                if (data.FreshOpen) Snap(&data.Presence, 0.0f);
+                if (data.FreshOpen) Animation::Snap(&data.Presence, 0.0f);
                 const bool wantClose = !visible;
-                Overlay::ApplyPresence(&bubble, Animate(&data.Presence, wantClose ? 0.0f : 1.0f, wantClose ? Motion::Exit : Motion::Hover, Easing::EaseOut));
+                const f32 presence = Animation::To(&data.Presence, wantClose ? 0.0f : 1.0f, wantClose ? Motion::Exit : Motion::Hover);
+                Overlay::ApplyPresence(&bubble, presence);
                 data.FreshOpen = false;
                 if (wantClose && data.Presence.Finished)
                 {

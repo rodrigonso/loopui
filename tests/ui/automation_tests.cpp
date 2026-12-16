@@ -116,7 +116,7 @@ namespace UiTests
         Close(app);
     }
 
-    void Harness_LoopingAnimations_DoNotBlockSettle()
+    void Harness_DecorativeAnimations_DoNotBlockSettle()
     {
         static int s_finiteFrames = 0;
         s_finiteFrames = 0;
@@ -131,21 +131,23 @@ namespace UiTests
         };
         Session* app = OpenApp(config, { 640, 480 }, false);
         const Json::Value* result = Automation::Result(DO(app->Engine, "wait"));
-        const Json::Value* looping = result ? Json::Get(result, S("looping")) : nullptr;
-        CHECK(result && Json::Get(result, S("frames")) && looping && Json::IsArray(looping) && looping->ArrayValue.Count == 2);
-        CHECK((IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_spinner"))
-                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_progress")))
-            || (IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_progress"))
-                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_spinner"))));
+        const Json::Value* decorative = result ? Json::Get(result, S("decorative")) : nullptr;
+        if (CHECK(decorative && Json::IsArray(decorative) && decorative->ArrayValue.Count == 2))
+        {
+            const auto* first = Json::Get(&decorative->ArrayValue.Items[0], S("id"));
+            const auto* second = Json::Get(&decorative->ArrayValue.Items[1], S("id"));
+            CHECK((IsText(first, S("busy_spinner")) && IsText(second, S("busy_progress")))
+                || (IsText(first, S("busy_progress")) && IsText(second, S("busy_spinner"))));
+        }
 
         DO(app->Engine, "pointer move 500,400 --wait");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "perf requested.looping >= 2");
+        DO(app->Engine, "perf requested.decorative >= 2");
         DO(app->Engine, "perf requested.animation == 0");
 
         result = Automation::Result(DO(app->Engine, "click pulse --wait"));
-        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("looping")));
+        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("decorative")));
         DO(app->Engine, "perf requested.animation >= 3");
         Close(app);
     }
@@ -164,7 +166,7 @@ namespace UiTests
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 1");
         DO(engine, "perf draw.pathTriangles == 0");
-        DO(engine, "perf requested.looping == 0");
+        DO(engine, "perf requested.decorative == 0");
         auto inkColor = [](const Json::Value& reply) { return Json::Get(Automation::Result(reply), S("color")); };
         CHECK(IsText(inkColor(DO(engine, "ink --at 34,4")), S("#ff0000ff")));
         CHECK(IsText(inkColor(DO(engine, "ink --at 32,60")), S("#ff0000ff")));

@@ -59,7 +59,7 @@ namespace UI::ListView
             static constexpr const SChar* TypeName = S("listRowState");
             struct Data
             {
-                AnimFloat Offset = {};
+                Animation::Float Offset = {};
             };
             static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
         };
@@ -547,8 +547,8 @@ namespace UI::ListView
             Element& storage = MakeElement<RowStateResult>(S("__lv_row_state"), ElementOptions{}.Position(Position::Absolute).Width(SizePixels(0)).Height(SizePixels(0)));
             auto* data = &storage.DataAs<RowStateResult>();
             ListCore::PositionRow(state->Core, &row, rowIndex);
-            if (state->Frame.SnapOffsets) Snap(&data->Offset, 0);
-            row.VisualTransform.TranslateY += Animate(&data->Offset, ReorderCore::DisplacementAt(state->Frame.Arrangement, rowIndex), source ? 0.0f : Motion::State);
+            if (state->Frame.SnapOffsets) Animation::Snap(&data->Offset, 0);
+            row.VisualTransform.TranslateY += Animation::To(&data->Offset, ReorderCore::DisplacementAt(state->Frame.Arrangement, rowIndex), source ? 0.0f : Motion::State);
         }
         if (row.ID == state->SourceElementID) state->Frame.SourceBuilt = true;
         return row;

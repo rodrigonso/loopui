@@ -43,13 +43,13 @@ namespace UI
             if (d->Indeterminate)
             {
                 const f32 segment = (f32)w * c_barSegment;
-                const f32 left = -segment + LoopPhase(c_barPeriodMs, 0.5f) * ((f32)w + segment);
+                const f32 left = -segment + Animation::Phase(c_barPeriodMs, 0.5f) * ((f32)w + segment);
                 fill.Left = track.Left + (i32)left;
                 fill.Right = track.Left + (i32)(left + segment);
             }
             else
             {
-                const f32 shown = Animate(&d->Shown, d->Value, Motion::State);
+                const f32 shown = Animation::To(&d->Shown, d->Value, Motion::State);
                 const i32 filled = (i32)(shown * (f32)w + 0.5f);
                 if (filled <= 0) return;
                 fill.Right = track.Left + filled;
@@ -84,12 +84,12 @@ namespace UI
             f32 sweep = 0.0f;
             if (d->Indeterminate)
             {
-                start += LoopPhase(c_ringPeriodMs, 0.0f) * TWO_PI;
+                start += Animation::Phase(c_ringPeriodMs) * TWO_PI;
                 sweep = c_ringSweep * TWO_PI;
             }
             else
             {
-                sweep = Animate(&d->Shown, d->Value, Motion::State) * TWO_PI;
+                sweep = Animation::To(&d->Shown, d->Value, Motion::State) * TWO_PI;
             }
             if (sweep < 0.001f) return;
 

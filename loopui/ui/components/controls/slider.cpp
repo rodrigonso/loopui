@@ -275,13 +275,6 @@ namespace UI::Slider
             if (owner) UI::DrawFocusRing(thumb, BorderRadius(cr), owner->State.SampleFocusT());
         }
 
-        f32 AdvanceThumb(AnimFloat* anim, f32 target, bool snapping)
-        {
-            if (!snapping) return Animate(anim, target, Motion::State);
-            Snap(anim, target);
-            return target;
-        }
-
         Rect32 AxisRect(bool vertical, i32 mainStart, i32 mainEnd, i32 crossStart, i32 crossEnd)
         {
             return vertical ? Rect32{ crossStart, mainStart, crossEnd, mainEnd } : Rect32{ mainStart, crossStart, mainEnd, crossEnd };
@@ -328,8 +321,9 @@ namespace UI::Slider
                 if (track->Config.Range) UI::RequestNextFrame(UI::FrameReason::Layout);
             }
 
-            const f32 low = track->Config.Range ? AdvanceThumb(&track->Low, track->TargetLow, track->Snapping) : 0.0f;
-            const f32 high = AdvanceThumb(&track->High, track->TargetHigh, track->Snapping);
+            const f32 duration = track->Snapping ? 0.0f : Motion::State;
+            const f32 low = track->Config.Range ? Animation::To(&track->Low, track->TargetLow, duration) : 0.0f;
+            const f32 high = Animation::To(&track->High, track->TargetHigh, duration);
             const i32 lowPos = ThumbCenterAxis(*track, low);
             const i32 highPos = ThumbCenterAxis(*track, high);
 

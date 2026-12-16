@@ -77,15 +77,15 @@ namespace UiTests
 
     struct AnimationFrameTimeApp
     {
-        static inline UI::AnimFloat Moving = {};
-        static inline UI::AnimFloat Skipped = {};
+        static inline UI::Animation::Float Moving = {};
+        static inline UI::Animation::Float Skipped = {};
         static inline f32 MovingTarget = 0.0f;
         static inline bool AnimateSkipped = true;
 
         static void Build()
         {
-            UI::Animate(&Moving, MovingTarget, 120.0f);
-            if (AnimateSkipped) UI::Animate(&Skipped, MovingTarget > 0.0f ? 1.0f : 0.0f, 120.0f);
+            UI::Animation::To(&Moving, MovingTarget, 120.0f);
+            if (AnimateSkipped) UI::Animation::To(&Skipped, MovingTarget > 0.0f ? 1.0f : 0.0f, 120.0f);
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::EndContainer();
         }
@@ -108,6 +108,71 @@ namespace UiTests
         AnimationFrameTimeApp::AnimateSkipped = true;
         Host::Step(app->Host, 16667);
         CHECK(AnimationFrameTimeApp::Skipped.Finished && AnimationFrameTimeApp::Skipped.Value == 1.0f);
+        Close(app);
+    }
+
+    struct AnimationRetargetApp
+    {
+        static inline UI::Animation::Float Position;
+        static inline f32 Target = 0.0f;
+        static inline f32 Duration = 100.0f;
+
+        static void Build() { UI::Animation::To(&Position, Target, Duration, UI::Animation::Easing::SmoothStep); }
+    };
+
+    void Animation_Retargeting_SamplesOnceAndStopsAtTarget()
+    {
+        using App = AnimationRetargetApp;
+        Session* app = OpenFor<App>({ 320, 240 }, false);
+        App::Target = 1.0f;
+        CHECK(Host::Step(app->Host, 1).Reasons & UI::FrameReason::Animation);
+        App::Target = 0.0f;
+        Host::Step(app->Host, 25000);
+        CHECK(App::Position.Value == 0.15625f);
+        Host::Step(app->Host, 50000);
+        CHECK(App::Position.Value == 0.078125f);
+        CHECK(!(Host::Step(app->Host, 50000).Reasons & UI::FrameReason::Animation));
+        CHECK(App::Position.Finished && App::Position.Value == 0.0f);
+        App::Target = 1.0f;
+        App::Duration = 0.0f;
+        CHECK(!(Host::Step(app->Host, 1).Reasons & UI::FrameReason::Animation));
+        CHECK(App::Position.Finished && App::Position.Value == 1.0f);
+        Close(app);
+    }
+
+    struct AnimationDecorativeApp
+    {
+        static inline UI::Animation::Float Fade = { .Kind = UI::Animation::Kind::Decorative };
+        static inline u64 StartUs = 0;
+        static inline f32 Progress = 0, Phase = 0;
+
+        static void Build()
+        {
+            if (!StartUs) return;
+            if (!Fade.Initialized) UI::Animation::From(&Fade, 0.0f, 1.0f, 1000.0f);
+            else UI::Animation::To(&Fade, 1.0f, 1000.0f);
+            Progress = UI::Animation::Progress(StartUs + 50000, 100.0f, UI::Animation::Kind::Decorative);
+            Phase = UI::Animation::Phase(500.0f, 0.5f);
+        }
+    };
+
+    void Animation_DecorativeEffects_RespectReducedMotionAndSettle()
+    {
+        using App = AnimationDecorativeApp;
+        Session* app = OpenFor<App>({ 320, 240 }, false);
+        App::StartUs = UI::GetFrameTimeUs() + 1;
+        const auto& first = Host::Step(app->Host, 1);
+        CHECK((first.Reasons & UI::FrameReason::Decorative) && !(first.Reasons & UI::FrameReason::Animation));
+        CHECK(App::Progress == 0.0f);
+        const f32 phase = App::Phase;
+        Host::Step(app->Host, 100000);
+        CHECK(App::Progress == 0.5f && App::Phase != phase);
+        DO(app->Engine, "wait --max-frames 2");
+        CHECK(App::Fade.Value > 0.0f && App::Fade.Value < 1.0f);
+        Host::SetReducedMotion(app->Host, true);
+        const auto& reduced = Host::Step(app->Host, 1);
+        CHECK(!(reduced.Reasons & (UI::FrameReason::Decorative | UI::FrameReason::Animation)));
+        CHECK(App::Fade.Finished && App::Fade.Value == 1.0f && App::Progress == 1.0f && App::Phase == 0.5f);
         Close(app);
     }
 

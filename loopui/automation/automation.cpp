@@ -1454,7 +1454,7 @@ namespace Automation
             add(reasons & FrameReason::Animation, S("animation"));
             add(reasons & FrameReason::Layout, S("layout"));
             add(reasons & FrameReason::Window, S("window"));
-            add(reasons & FrameReason::Looping, S("looping"));
+            add(reasons & FrameReason::Decorative, S("decorative"));
             return list;
         }
 
@@ -1503,7 +1503,7 @@ namespace Automation
             for (u32 i = 0;;)
             {
                 const Report report = Current();
-                const u32 blocking = report.Output.Reasons & ~FrameReason::Looping;
+                const u32 blocking = report.Output.Reasons & ~FrameReason::Decorative;
                 const bool background = report.Tasks || report.Requests;
                 bool matches = false;
                 if (wait.UserIdle) matches = !UserActive();
@@ -1702,6 +1702,12 @@ namespace Automation
             return false;
         }
 
+        void ReportDecorative(const Host::FrameOutput& output)
+        {
+            if (output.Reasons & FrameReason::Decorative)
+                Set(&g->Result, S("decorative"), DescribeRequesters(output, FrameReason::Decorative, false));
+        }
+
         bool Settle()
         {
             u32 frames = 0;
@@ -1711,9 +1717,8 @@ namespace Automation
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (waited == Waited::Done && (busy.Output.Reasons & FrameReason::Looping))
-                Set(&g->Result, S("looping"), DescribeRequesters(busy.Output, FrameReason::Looping, false));
-            if (waited == Waited::TimedOut)
+            if (waited == Waited::Done) ReportDecorative(busy.Output);
+            else
             {
                 Set(&g->Result, S("reasons"), Busy(busy));
                 if (busy.Output.RequesterCount) Set(&g->Result, S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
@@ -2092,7 +2097,7 @@ namespace Automation
             Set(&requested, S("any"), count(Counter::Requested));
             Set(&requested, S("input"), count(Counter::RequestedInput));
             Set(&requested, S("animation"), count(Counter::RequestedAnimation));
-            Set(&requested, S("looping"), count(Counter::RequestedLooping));
+            Set(&requested, S("decorative"), count(Counter::RequestedDecorative));
             Set(&requested, S("layout"), count(Counter::RequestedLayout));
             Set(&requested, S("window"), count(Counter::RequestedWindow));
             Set(&report, S("requested"), requested);
@@ -2957,8 +2962,7 @@ namespace Automation
             }
             g->Result = Object();
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (!c.Frames && !c.UserIdle && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
-                Set(&g->Result, S("looping"), DescribeRequesters(report.Output, FrameReason::Looping, false));
+            if (!c.Frames && !c.UserIdle && !Target(c)) ReportDecorative(report.Output);
         }
 
         void AssertCommand(const Command& c)

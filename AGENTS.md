@@ -83,8 +83,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `--in ID`, `--path a/b/c`, or `--element 0x...`. Avoid bare `query` without `--depth` and
   `--fields` (it dumps the entire tree).
 - **Virtual time:** The app only advances when the CLI steps it. Pass `--wait` after actions that
-  animate (built-in looping controls like `Spinner` and indeterminate progress bars use
-  `FrameReason::Looping` and do not block settle; any custom continuous `FrameReason::Animation`
+  animate (decorative effects like `Spinner` and indeterminate progress bars use
+  `FrameReason::Decorative` and do not block settle; any custom continuous `FrameReason::Animation`
   requester is reported in `requesters` on timeout); use `wait --frames N` (60 ≈ 1s) to step past
   hover/tooltip timers; use `clock` / `clock set` to test dates.
 - **Exit codes:** `0` ok; `1` app rejected command or assertion failed (app still running);

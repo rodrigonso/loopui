@@ -172,7 +172,7 @@ namespace UI::Overlay
     {
         if (!state || (state->IsOpen && !state->PendingClose)) return;
         const bool reopening = state->IsOpen;
-        if (!reopening) Snap(&state->Presence, 0.0f);
+        if (!reopening) Animation::Snap(&state->Presence, 0.0f);
         state->IsOpen = true;
         state->PendingClose = false;
         if (reopening) state->PanelID = {};
@@ -201,7 +201,7 @@ namespace UI::Overlay
         state->IsOpen = false;
         state->PendingClose = false;
         state->PanelID = {};
-        Snap(&state->Presence, 0.0f);
+        Animation::Snap(&state->Presence, 0.0f);
     }
 
     bool IsOpen(const State* state) { return state && state->IsOpen; }
@@ -234,7 +234,7 @@ namespace UI::Overlay
             return false;
         }
         const bool closing = state->PendingClose;
-        const f32 presence = Animate(&state->Presence, closing ? 0.0f : 1.0f, closing ? Motion::Exit : enterMs, Easing::EaseOut);
+        const f32 presence = Animation::To(&state->Presence, closing ? 0.0f : 1.0f, closing ? Motion::Exit : enterMs);
         if (outPresence) *outPresence = presence;
         if (closing && state->Presence.Finished)
         {

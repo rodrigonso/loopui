@@ -116,7 +116,7 @@ instead of its centre: to double-click a word in a wide field, or grab a row by 
 `click`, `hover`, `drag`, `drop`, `type`, `key`, `scroll`, `magnify`, `pointer`, `touch` and `resize` accept `--wait`, which settles after the
 action. Use it after anything that animates (opening a modal, smooth scrolling) instead of
 guessing a frame count. The result then says whether the app got there:
-`{"settled":true,"frames":N}` (plus `"looping":[...]` when indeterminate/looping controls such as
+`{"settled":true,"frames":N}` (plus `"decorative":[...]` when visual effects such as
 spinners are active), or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
 it was still busy after 600 frames or 5 s. An app that never settles is not an error, since the
 action happened; a plain `wait` that runs out is. In offscreen sessions, `--frame N` fails
@@ -590,7 +590,7 @@ background tasks is not.
 | Count | What it counts |
 |---|---|
 | `frames` | Frames built. |
-| `requested.any`, `.input`, `.animation`, `.looping`, `.layout`, `.window` | Frames that asked for another, in all and by reason. An idle app asks for none. |
+| `requested.any`, `.input`, `.animation`, `.decorative`, `.layout`, `.window` | Frames that asked for another, in all and by reason. An idle app asks for none. |
 | `elements.live` | Elements in the last frame. |
 | `elements.built` | Elements built, summed over frames: an element built in 10 frames counts 10. |
 | `elements.created`, `elements.retired` | Elements built for the first time, and elements dropped after a frame that didn't build them. |
@@ -810,10 +810,10 @@ nothing else to do, `wait` steps straight to it in one frame (reason `timers` wh
 `settle_timeout` and lists the busy `reasons` along with the `requesters` (element `id`, `type`,
 `path`, `reasons`) that kept requesting frames; after an action's `--wait`, the same fields come
 back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
-example a tooltip's hover delay); step past them with `wait --frames` instead. Indeterminate
-looping controls (`UI::FrameReason::Looping`, used by `UI::Spinner` and indeterminate
-`UI::ProgressBar`/`UI::ProgressRing`) do not block settling — `wait` and `--wait` settle once
-finite work completes and list any active looping elements in `looping`. Custom components that
+example a tooltip's hover delay); step past them with `wait --frames` instead.
+[Decorative animations](styling.md#motion--surface-appearance) request `UI::FrameReason::Decorative`
+without blocking `wait` or `--wait`. The `decorative` list identifies active effects, including
+cursor feedback, spinners and indeterminate progress bars and rings. Custom components that
 request `UI::FrameReason::Animation` every frame still report in `requesters` on timeout.
 
 **Aiming.** Targeted actions check their target in the snapshot:

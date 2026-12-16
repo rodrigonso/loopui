@@ -35,6 +35,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** [animation](docs/styling.md#motion--surface-appearance) now lives in `UI::Animation`.
+  Replace `UI::Anim<T>`, `UI::AnimFloat` and `UI::AnimColor` with `State<T>`, `Float` and `Color`
+  in that namespace.
+  Use `To`, `From` and `Snap` in that namespace instead of `UI::Animate`, `UI::AnimateFrom`
+  and `UI::Snap`. `UI::Easing` and `UI::Motion::Duration` also move there. `UI::Motion` holds
+  only design tokens.
+- **Breaking:** `UI::FrameReason::Looping` is now `Decorative`. Update `looping` in CLI
+  wait results and `requested.looping` in `perf` to `decorative` and `requested.decorative`.
+  [Decorative motion](docs/styling.md#motion--surface-appearance) supports finite animations as
+  well as repeating effects, without delaying `wait` or `--wait`.
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
   Replace `config.Themes` with `UI::Theme::Set` in `App::Initialize`. Use `UI::Settings::SetTheme`
   with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.

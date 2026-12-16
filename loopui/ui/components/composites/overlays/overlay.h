@@ -20,7 +20,7 @@ namespace UI::Overlay
         u8 IsOpen : 1 = false;
         u8 PendingClose : 1 = false;
         ElementID PanelID = {};
-        AnimFloat Presence = {};
+        Animation::Float Presence = {};
     };
 
     void Open(State* state);

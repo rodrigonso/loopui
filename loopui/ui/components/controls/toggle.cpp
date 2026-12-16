@@ -35,7 +35,7 @@ namespace UI::Toggle
             auto* data = &outer->DataAs<Result>();
 
             Color targetColor = data->IsOn ? data->OnColor : data->OffColor;
-            Color trackColor = Animate(&data->TrackColor, targetColor, Motion::State);
+            Color trackColor = Animation::To(&data->TrackColor, targetColor, Motion::State);
 
             const bool rounded = Settings::IsRoundedCornersEnabled();
             u16 trackCR = rounded ? ClampCornerRadius((u16)data->TrackHeight, (f32)data->TrackWidth, (f32)data->TrackHeight) : 0;
@@ -53,7 +53,7 @@ namespace UI::Toggle
             if (interactive) Chrome::DrawStateOverlays(outer, trackRect, trackCR, trackColor);
 
             f32 knobTarget = data->IsOn ? 1.0f : 0.0f;
-            f32 knobT = Animate(&data->KnobT, knobTarget, Motion::State);
+            f32 knobT = Animation::To(&data->KnobT, knobTarget, Motion::State);
 
             f32 knobRadius = data->KnobDiameter / 2.0f;
             f32 trackLeft = (f32)trackRect.Left;
