@@ -105,6 +105,8 @@ namespace Automation
         u32 RequestsDropped = 0;
 
         bool Attached = false;
+        u64 ObservedRevision = 0;
+        bool Acting = false;
 
         SChar DataDirectory[c_maxPath] = {};
         SChar Folders[c_maxPath] = {};
@@ -186,14 +188,29 @@ namespace Automation
 
         bool Closed() { return Host::GetLastOutput(g->Host).ShutdownRequested; }
 
+        bool UserActive()
+        {
+            constexpr u64 quietUs = 500000;
+            const auto& frame = Host::GetLastOutput(g->Host);
+            return frame.InputHeld || (frame.InputRevision && EventQueue::Now(Host::GetEvents(g->Host)) < frame.LastActivityUs + quietUs);
+        }
+
+        bool NeedsObservation() { return g->ObservedRevision != Host::GetLastOutput(g->Host).InputRevision; }
+        bool Interrupted() { return g->Acting && NeedsObservation(); }
+
         bool Step(u64 deltaUs = DefaultFrameDeltaUs)
         {
             if (Closed()) return FailFatal(S("app_closed"));
-            const Host::FrameOutput& output = Host::Step(g->Host, deltaUs);
+            const Host::FrameOutput& output = Host::Step(g->Host, deltaUs, g->Acting ? g->ObservedRevision : Host::AnyInputRevision);
             g->HasRoot = false;
             if (output.ShutdownRequested) return FailFatal(S("app_closed"));
             g->Frame = output.Frame;
             if (g->OnFrame) g->OnFrame(g->OnFrameUser);
+            if (Interrupted())
+            {
+                Detail(S("message"), Text(S("User input interrupted this action. Some effects may already be visible; inspect the UI before continuing.")));
+                return Fail(S("interrupted"));
+            }
             return true;
         }
 
@@ -1190,7 +1207,7 @@ namespace Automation
             {
                 if (Aim(identity, S("scroll"), nullptr, &offset) && Equal(Field(Pointer(), S("scroll")), &identity))
                     return true;
-                if (g->Fatal) return false;
+                if (g->Fatal || Interrupted()) return false;
                 g->Error = nullptr;
                 g->Details = {};
             }
@@ -1471,33 +1488,31 @@ namespace Automation
             return list;
         }
 
-        Waited Until(const Json::Value* condition, u32 maxFrames, u32 timeoutMs, u32* frames, Report* busy)
+        const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
+
+        Waited Until(const Command& wait, u32* frames, Report* busy)
         {
-            const u64 deadline = Time::GetTickCountUs() + (u64)timeoutMs * 1000;
+            const u64 deadline = Time::GetTickCountUs() + (u64)wait.TimeoutMs * 1000;
             for (u32 i = 0;;)
             {
                 const Report report = Current();
                 const u32 blocking = report.Output.Reasons & ~FrameReason::Looping;
                 const bool background = report.Tasks || report.Requests;
                 bool matches = false;
-                if (condition)
+                if (wait.UserIdle) matches = !UserActive();
+                else if (Target(wait))
                 {
-                    if (!Condition(condition, &matches)) return Waited::Failed;
+                    if (!Condition(&wait.Condition, &matches)) return Waited::Failed;
                 }
                 else matches = !blocking && !report.Events && !background && !report.Timers;
-                *frames = i;
-                if (matches)
+                if (matches || i == wait.MaxFrames || Time::GetTickCountUs() >= deadline)
                 {
+                    *frames = i;
                     *busy = report;
-                    return Waited::Done;
-                }
-                if (i == maxFrames || Time::GetTickCountUs() >= deadline)
-                {
-                    *busy = report;
-                    return Waited::TimedOut;
+                    return matches ? Waited::Done : Waited::TimedOut;
                 }
                 const bool idle = !blocking && !report.Events;
-                if (!EventQueue::HasVirtualTime(Host::GetEvents(g->Host)))
+                if (wait.UserIdle || !EventQueue::HasVirtualTime(Host::GetEvents(g->Host)))
                 {
                     if (!Step()) return Waited::Failed;
                     ++i;
@@ -1680,13 +1695,11 @@ namespace Automation
             return false;
         }
 
-        const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
-
         bool Settle()
         {
             u32 frames = 0;
             Report busy;
-            const Waited waited = Until(nullptr, 600, 5000, &frames, &busy);
+            const Waited waited = Until({}, &frames, &busy);
             if (waited == Waited::Failed) return false;
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
@@ -2639,19 +2652,6 @@ namespace Automation
             }
         }
 
-        bool AwaitUserPointer()
-        {
-            const u64 deadline = Time::GetTickCountUs() + 5000000;
-            if (!EventQueue::IsEmpty(Host::GetEvents(g->Host)) && !Step()) return false;
-            while (UI::IsMouseButtonDown(Input::PointerButton::Left) || UI::IsMouseButtonDown(Input::PointerButton::Middle)
-                || UI::IsMouseButtonDown(Input::PointerButton::Right))
-            {
-                if (Time::GetTickCountUs() >= deadline) return Fail(S("pointer_busy"));
-                if (!Step()) return false;
-            }
-            return true;
-        }
-
         void RunCommand(const Command& c)
         {
             if (Closed()) return (void)FailFatal(S("app_closed"));
@@ -2660,14 +2660,21 @@ namespace Automation
                 Detail(S("message"), Text(S("This command requires an offscreen session.")));
                 return (void)Fail(S("attach_unsupported"));
             }
-            const bool gesture = g->Attached && c.Access == WindowAccess::Act;
-            if (gesture && !AwaitUserPointer()) return;
+            if (c.UserIdle && !g->Attached) return (void)Invalid(S("wait --user-idle requires an attached window."));
+            const bool action = g->Attached && c.Access == WindowAccess::Act;
+            const bool snapshot = g->Attached && c.Access == WindowAccess::Snapshot;
+            if ((action || snapshot || c.UserIdle) && !EventQueue::IsEmpty(Host::GetEvents(g->Host)) && !Step()) return;
+            if (action && UserActive()) return (void)Fail(S("user_active"));
+            if (action && NeedsObservation()) return (void)Fail(S("observation_required"));
             if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
-            if (gesture) Host::HoldNativeInput(g->Host, 250000);
+
+            const bool fresh = snapshot && !UserActive();
+            g->Acting = action;
             c.Run(c);
-            if (gesture) Host::HoldNativeInput(g->Host, 0);
+            g->Acting = false;
             if (g->Error || (c.Wait && !Settle())) return;
             if (c.Report) c.Report();
+            if (fresh) g->ObservedRevision = Host::GetLastOutput(g->Host).InputRevision;
         }
 
         Json::Value MakeReply()
@@ -2675,6 +2682,13 @@ namespace Automation
             auto reply = Object();
             Set(&reply, S("ok"), Json::MakeBool(!g->Error));
             if (g->Fatal) Set(&reply, S("fatal"), Json::MakeBool(true));
+            if (g->Attached && !g->Fatal)
+            {
+                auto& info = g->Error ? g->Details : g->Hint;
+                if (Json::IsNull(&info)) info = Object();
+                Set(&info, S("userActive"), Json::MakeBool(UserActive()));
+                Set(&info, S("observationRequired"), Json::MakeBool(NeedsObservation()));
+            }
             if (g->Frame) Set(&reply, S("frame"), Json::MakeNumber(g->Frame));
             if (g->Error)
             {
@@ -2901,20 +2915,20 @@ namespace Automation
             }
             else
             {
-                const Json::Value* condition = Target(c) ? &c.Condition : nullptr;
-                const Waited waited = Until(condition, c.MaxFrames, c.TimeoutMs, &frames, &report);
+                const Waited waited = Until(c, &frames, &report);
                 if (waited == Waited::Failed) return;
                 if (waited == Waited::TimedOut)
                 {
+                    if (c.UserIdle) return (void)Fail(S("user_active"));
                     Detail(S("reasons"), Busy(report));
                     if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
-                    Fail(condition ? S("condition_timeout") : S("settle_timeout"));
+                    Fail(Target(c) ? S("condition_timeout") : S("settle_timeout"));
                     return;
                 }
             }
             g->Result = Object();
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (!c.Frames && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
+            if (!c.Frames && !c.UserIdle && !Target(c) && (report.Output.Reasons & FrameReason::Looping))
                 Set(&g->Result, S("looping"), DescribeRequesters(report.Output, FrameReason::Looping, false));
         }
 
@@ -3124,6 +3138,7 @@ namespace Automation
         Perf::Reset();
         const Host::FrameOutput& output = Host::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;
+        if (engine->Attached && !UserActive()) engine->ObservedRevision = output.InputRevision;
         if (!output.Frame && !output.ShutdownRequested && Step()) SettleWindow();
         g = nullptr;
         return engine;

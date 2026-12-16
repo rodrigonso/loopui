@@ -192,8 +192,10 @@ framed. Other threads reach a context only through its event queue.
   (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
   move; a drop's data is read there while the OS lends it, and posted with the drop.
   For `Attach`, the transport wakes this same render thread. It handles requests between frames,
-  never inside event dispatch. A gesture can run more frames through `Host::Step`; native input
-  waits briefly, but callbacks, frame pacing and presentation continue.
+  never inside event dispatch. Native input advances an interaction revision independent of frame
+  numbers. Each `Host::Step` of an attached action guards its synthetic input against that revision.
+  Native intervention cancels a held synthetic gesture with `InputReset`, not a release, and the
+  host discards stale synthetic events. Automation, not the host, decides when to act again.
 - **Headless host** (`host/host.cpp`): the calling thread runs frames, at most one
   every 4 ms, so chained frame requests and chatty worker wakes cannot spin a core.
 - **Offscreen host** (`host/host.cpp`): the caller's thread runs one frame per `Host::Step`, the

@@ -59,6 +59,17 @@ namespace UiTests
     {
         return OpenApp(ConfigFor<App>(), { 640, 480 }, true, directory.Path);
     }
+
+    // Start the app before attaching the engine, keeping the offscreen host's virtual clock.
+    template <typename App>
+    Session* OpenAttachedFor(void (*onFrame)(void*) = nullptr, void* user = nullptr)
+    {
+        auto* session = new Session();
+        session->App = ConfigFor<App>();
+        session->Host = Host::CreateOffscreen({ .App = &session->App, .ReducedMotion = true });
+        session->Engine = Automation::Create({ .Host = session->Host, .OnFrame = onFrame, .OnFrameUser = user });
+        return session;
+    }
 }
 
 #define CHECK(expression) Expect((expression), #expression, __LINE__)

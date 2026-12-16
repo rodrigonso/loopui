@@ -2,6 +2,7 @@
 #include "loopui/entry_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -45,6 +46,8 @@ namespace
                 UI::RequestFrameAfter(100000);
             }
             if (g_clickedAt && UI::GetFrameTimeUs() >= g_clickedAt + 100000) UI::Text(S("done"), SString_Literal(frame, S("Done")));
+            if (UI::Button::Build(S("interrupt"), SString_Literal(frame, S("Interrupt"))).MousePressed(Input::PointerButton::Left))
+                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1 }, 0);
             if (UI::Button::Build(S("revoke"), SString_Literal(frame, S("Revoke"))).Activated()) Host::RevokeAutomation();
             if (g_authorizations == 2) UI::Text(S("approved_once"), SString_Literal(frame, S("Approved once")));
             if (g_driven && !UI::IsAutomated()) UI::Text(S("driven"), SString_Literal(frame, S("Attached")));
@@ -154,8 +157,15 @@ namespace
             run(2, S("attach"), pid);
             run(2, S("start"), S("--no-build"));
             run(0, S("status"));
+            run(0, S("wait"), S("--user-idle"));
+            run(0, S("query"), S("field"));
             run(0, S("type"), S("field"), S("live"));
             run(0, S("key"), S("!"));
+            run(1, S("click"), S("interrupt"));
+            run(0, S("wait"), S("--user-idle"));
+            run(1, S("click"), S("action"));
+            run(0, S("assert"), S("done"), S("missing"));
+            run(0, S("query"), S("action"));
             run(0, S("click"), S("action"));
             run(0, S("wait"), S("done"));
             run(0, S("screenshot"), S("field"), S("--out"), image);

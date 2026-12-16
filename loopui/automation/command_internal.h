@@ -11,7 +11,7 @@ namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
 
-    enum class WindowAccess : u8 { Unsupported, Observe, Act };
+    enum class WindowAccess : u8 { Unsupported, Observe, Snapshot, Act };
     struct Command;
     using Handler = void(const Command&);
 
@@ -120,6 +120,7 @@ namespace Automation
         Input::GesturePhase GesturePhase = Input::GesturePhase::None;
         f32 MagnifyDelta = 0;
         u32 Frames = 0;
+        bool UserIdle = false;
         u32 DeltaUs = DefaultFrameDeltaUs;
         u32 MaxFrames = 600;
         u32 TimeoutMs = 5000;

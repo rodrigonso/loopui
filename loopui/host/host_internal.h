@@ -59,12 +59,16 @@ namespace Host
     void DestroyContext(Context* context);
     void BindContext(Context* context);
 
+    // An attached gesture supplies its observed revision. Other frames don't gate input.
+    constexpr u64 AnyInputRevision = UINT64_MAX;
+
     struct FrameInput
     {
         u64 TimeUs = 0;
         u64 DeltaUs = 0;
         UI::Environment Environment = {};
         Renderer::Target* Target = nullptr;
+        u64 ExpectedInputRevision = AnyInputRevision;
     };
 
     struct FrameRequester
@@ -82,6 +86,9 @@ namespace Host
         FrameRequester Requesters[MaxRequesters] = {};
         u32 RequesterCount = 0;
         u64 WakeAtUs = 0;
+        u64 InputRevision = 0;
+        u64 LastActivityUs = 0;
+        bool InputHeld = false;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
         bool Dark = true;
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
@@ -137,7 +144,6 @@ namespace Host
     void SetAppServices(Instance* instance, const AppServices& hooks);
 
     u64 AutomationGeneration(Instance* instance);
-    void HoldNativeInput(Instance* instance, u64 durationUs);
 
     struct WindowHooks
     {
@@ -150,7 +156,7 @@ namespace Host
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 
-    const FrameOutput& Step(Instance* instance, u64 deltaUs);
+    const FrameOutput& Step(Instance* instance, u64 deltaUs, u64 expectedInputRevision = AnyInputRevision);
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);

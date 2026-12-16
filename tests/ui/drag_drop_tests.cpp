@@ -132,6 +132,19 @@ namespace UiTests
         Close(app);
     }
 
+    void Automation_NativeInputDuringDrag_CancelsWithoutReleasing()
+    {
+        auto* app = OpenAttachedFor<DragModeApp>([](void*) {
+            const auto& drag = DragModeApp::Drag;
+            if (drag.DragID.IsValid() && drag.Position.X > drag.PressPosition.X && !drag.Cancelled)
+                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1 }, 0);
+        });
+        FAILS(app->Engine, "drag source --by 80,0", "interrupted");
+        CHECK(DragModeApp::Drag.Cancelled && !DragModeApp::Drag.Released);
+        CHECK(!DragModeApp::Result.Activated() && !UI::GetActiveID(Input::PointerButton::Left).IsValid());
+        Close(app);
+    }
+
     void Drag_ThresholdMode_DistinguishesClicksFromDrags()
     {
         using App = DragModeApp;

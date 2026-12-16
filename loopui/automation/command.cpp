@@ -12,7 +12,7 @@ namespace Automation
             OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
-            OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom,
+            OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom, OUserIdle,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -27,7 +27,7 @@ namespace Automation
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false }, { S("--interactive"), false },
             { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true }, { S("--into-view"), false },
             { S("--method"), true }, { S("--status"), true }, { S("--body"), true }, { S("--json"), true }, { S("--headers"), true },
-            { S("--times"), true }, { S("--from"), true },
+            { S("--times"), true }, { S("--from"), true }, { S("--user-idle"), false },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
@@ -767,14 +767,21 @@ namespace Automation
                 i64 frames = 0, delta = 0, maxFrames = 0, timeoutMs = 0;
                 if (!OptionInteger(OFrames, 1, 600, 0, &frames, S("--frames takes a count from 1 to 600."))
                     || !OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000."))
-                    || !OptionInteger(OMaxFrames, 0, 600, 600, &maxFrames, S("--max-frames takes a count from 0 to 600."))
-                    || !OptionInteger(OTimeoutMs, 1, 60000, 5000, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 60000.")))
+                    || !OptionInteger(OMaxFrames, 0, 600, Out->MaxFrames, &maxFrames, S("--max-frames takes a count from 0 to 600."))
+                    || !OptionInteger(OTimeoutMs, 1, 60000, Out->TimeoutMs, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 60000.")))
                     return false;
                 Out->Frames = (u32)frames;
                 Out->DeltaUs = (u32)delta;
                 Out->MaxFrames = (u32)maxFrames;
                 Out->TimeoutMs = (u32)timeoutMs;
                 const bool condition = PositionalCount || HasAny(c_target);
+                if (Has(OUserIdle))
+                {
+                    if (condition || HasAny(Bit(OFrames) | Bit(ODeltaUs)))
+                        return Invalid(S("--user-idle cannot be combined with a condition, --frames or --delta-us."));
+                    Out->UserIdle = true;
+                    return Observe();
+                }
                 if (Has(OFrames))
                     return (!condition && !HasAny(Bit(OMaxFrames) | Bit(OTimeoutMs)))
                         || Invalid(S("--frames steps a fixed number of frames, so it takes no condition, --max-frames or --timeout-ms."));
@@ -853,9 +860,9 @@ namespace Automation
         };
         constexpr VerbInfo c_verbs[] = {
             { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, &Parser::Resize, c_frame | Bit(OWait), 0, 2, Handlers::ReportSize },
-            { S("query"), Handlers::QueryCommand, WindowAccess::Observe, &Parser::Query,
+            { S("query"), Handlers::QueryCommand, WindowAccess::Snapshot, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
-            { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Observe, &Parser::Screenshot,
+            { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Snapshot, &Parser::Screenshot,
                 c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
             { S("ink"), Handlers::InkCommand, WindowAccess::Observe, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
             { S("click"), Handlers::ClickCommand, WindowAccess::Act, &Parser::Click,
@@ -872,7 +879,7 @@ namespace Automation
             { S("pointer"), Handlers::PointerCommand, WindowAccess::Unsupported, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
             { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
             { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, &Parser::Wait,
-                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
+                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle), 0, 3 },
             { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, &Parser::Assert, c_frame | c_target, 0, 3 },
             { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
             { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, &Parser::Prefer, c_frame | Bit(OWait), 0, 2, Handlers::ReportPreferences },

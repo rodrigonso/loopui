@@ -103,6 +103,7 @@ loopui [--session NAME] <command> [arguments]
 | `pointer <move\|down\|up> X,Y [--button B] [--modifiers A+B]` | Raw pointer input in logical pixels, for a gesture the commands above don't make: holding a press while checking the UI, or a click on empty space. |
 | `touch <down\|move\|up\|cancel> <id> X,Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. |
 | `wait [condition] [--max-frames N] [--timeout-ms N]` | Steps until the condition holds, or with none until the app settles. Returns `{"frames":N}`. |
+| `wait --user-idle [--max-frames N] [--timeout-ms N]` | In a [live window](#driving-a-live-window), wait for human gestures to end and 500 ms of quiet. Returns `{"frames":N}` or `user_active` at the limit. |
 | `wait --frames N [--delta-us N]` | Steps exactly 1-600 frames of virtual time (default 16667 µs each), whatever happens. Takes no condition. Returns `{"frames":N}`. |
 | `assert <condition>` | Checks the condition once, without stepping. |
 | `perf [target] [--top N] [--by COUNT]` | Reports the work the app has done since it started or the last reset, the elements that did the most of it, and frame times. With a target, the counts of the elements in its subtree. See [Perf](#perf). |
@@ -234,10 +235,27 @@ is not in `windows`, `status` or the activity log. Discovery uses per-user regis
 `config.Driven(bool)` reports authorized connections, not the lifetime of the grant. The CLI
 connects per command, or once per `run` script. `windows`, `attach` and `detach` are standalone.
 
-- `query`, `assert`, `click`, `hover`, `drag`, `type`, `key`, `scroll` and `magnify` use the same
-  targets and checks as `start`. If a mouse button is down, actions wait up to five seconds for
-  release (`pointer_busy`). During an action, native input is queued for up to 250 ms or 256
-  events, then delivered in order. This does not lock out the user during `--wait`.
+**Human input takes priority.** Clicks, drags, typing, touch, scrolling, pinching and drops
+interrupt an attached action immediately. Moving the mouse without pressing a button does not.
+You can still inspect the window. App replies report `userActive` and `observationRequired`
+in `hint` on success or `error` on rejection.
+
+| Action rejected | What to do |
+|---|---|
+| `user_active` | A gesture is held or the last input was less than 500 ms ago. Use `wait --user-idle` (default limits: 5 s or 600 frames). |
+| `interrupted` | Stop the sequence. A pending press or drag is cancelled without a synthetic release. Effects already applied, such as text typed in earlier batches, remain. Do not blindly retry. |
+| `observation_required` | Run a successful `query` or `screenshot` **after** the quiet period, then reassess the next action. Waiting, checking `status`, or observing while the user is active does not clear this requirement. |
+
+```sh
+loopui --session live wait --user-idle
+loopui --session live query --interactive --depth 5
+```
+
+An observation is shared across commands on the same approved session. New human input invalidates
+it again, even between CLI invocations. Nothing replays or resumes automatically. Animation frames
+alone do not invalidate an observation; `--frame` remains a separate, stricter check.
+
+- Targets and action checks are the same as for `start`.
 - `wait` and `--wait` run on real time, without advancing timers. `perf` counts real frames and
   is not deterministic. A frame may change between commands, so `--frame` may fail often.
 - `screenshot` and `ink` read the app's last rendered frame, not the desktop. Without `--out`,

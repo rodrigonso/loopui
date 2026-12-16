@@ -54,26 +54,101 @@ namespace UiTests
         Close(b);
     }
 
-    void Host_InputGate_DefersNativeEventsAndKeepsOrder()
+    void Host_MixedInput_DeliversInOrderWithoutHoldingNativeEvents()
     {
         Session* app = Open<0>();
         DO(app->Engine, "click name");
         auto* queue = Host::GetEvents(app->Host);
-        Host::HoldNativeInput(app->Host, 250000);
         EventQueue::PostText(queue, u'b');
         CHECK(EventQueue::Post(queue, { .Kind = Input::EventKind::Text, .CodePoint = u'a' }, true));
         EventQueue::PostText(queue, u'c');
         Host::Step(app->Host, 16667);
-        DO(app->Engine, "assert name.value == a");
-        Host::HoldNativeInput(app->Host, 0);
-        EventQueue::PostText(queue, u'd');
+        DO(app->Engine, "assert name.value == bac");
+        DO(app->Engine, "type d");
+        DO(app->Engine, "assert name.value == bacd");
+        FAILS(app->Engine, "wait --user-idle", "invalid_arguments");
+        Close(app);
+    }
+
+    void Automation_UserIntervenes_RequiresIdleThenFreshObservation()
+    {
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>();
+        auto* engine = app->Engine;
+        auto* queue = Host::GetEvents(app->Host);
+        EventQueue::PostPointerMove(queue, 10, 10);
+        DO(engine, "click name");
+        EventQueue::PostText(queue, u'x');
+        const auto& busy = FAILS(engine, "type y", "user_active");
+        CHECK(Json::AsBool(ErrorDetail(busy, S("userActive"))));
+        DO(engine, "query name");
+        Host::Step(app->Host, 499999);
+        FAILS(engine, "type y", "user_active");
+        Host::Step(app->Host, 1);
+        FAILS(engine, "type y", "observation_required");
+        DO(engine, "assert name.value == x");
+        FAILS(engine, "type y", "observation_required");
+        DO(engine, "query name");
+        DO(engine, "type y");
+        DO(engine, "assert name.value == xy");
+
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
         Host::Step(app->Host, 16667);
-        DO(app->Engine, "assert name.value == abcd");
-        Host::HoldNativeInput(app->Host, 1);
-        SThreadSleep(2);
-        EventQueue::PostText(queue, u'e');
-        Host::Step(app->Host, 16667);
-        DO(app->Engine, "assert name.value == abcde");
+        Host::Step(app->Host, 600000);
+        FAILS(engine, "wait --user-idle --max-frames 0", "user_active");
+        FAILS(engine, "click increment", "user_active");
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        const auto& idle = DO(engine, "wait --user-idle");
+        CHECK(Json::AsBool(Json::Get(Json::Get(&idle, S("hint")), S("observationRequired"))));
+        FAILS(engine, "click increment", "observation_required");
+        FAILS(engine, "query --frame 1", "stale_frame");
+        FAILS(engine, "click increment", "observation_required");
+        DO(engine, "query increment");
+        DO(engine, "click increment");
+        DO(engine, "assert count.text == 1");
+        FAILS(engine, "wait --user-idle --frames 1", "invalid_arguments");
+        FAILS(engine, "wait --user-idle name", "invalid_arguments");
+        Close(app);
+    }
+
+    void Automation_NativeInputDuringPress_CancelsWithoutClicking()
+    {
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
+            if (UI::IsMouseButtonDown(Input::PointerButton::Left))
+                EventQueue::PostKey(EventQueue::Current(), Input::Keys::Escape, Input::KeyPhase::Press, 0);
+        });
+        FAILS(app->Engine, "click increment", "interrupted");
+        CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
+        DO(app->Engine, "assert count.text == 0");
+        Host::Step(app->Host, 600000);
+        FAILS(app->Engine, "click increment", "user_active");
+        EventQueue::PostInputReset(Host::GetEvents(app->Host));
+        DO(app->Engine, "wait --user-idle");
+        Close(app);
+    }
+
+    void Automation_NativeTextDuringTyping_PreservesBothInputsAndStopsNextBatch()
+    {
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
+            if (SString_Length(UI::TextInput::Text(HarnessInteractionApp<0>::g->Name)) == 64)
+                EventQueue::PostText(EventQueue::Current(), u'!');
+        });
+        DO(app->Engine, "click name");
+        FAILS(app->Engine, "type 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefSTOP", "interrupted");
+        DO(app->Engine, "assert name.value == 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef!");
+        Close(app);
+    }
+
+    void Automation_PassiveMotion_DoesNotRedirectClickOrBlockHumanInput()
+    {
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
+            if (UI::IsMouseButtonDown(Input::PointerButton::Left)) EventQueue::PostPointerMove(EventQueue::Current(), 1, 1);
+        });
+        DO(app->Engine, "click increment");
+        auto* queue = Host::GetEvents(app->Host);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        FAILS(app->Engine, "click increment", "user_active");
+        DO(app->Engine, "assert count.text == 1");
         Close(app);
     }
 

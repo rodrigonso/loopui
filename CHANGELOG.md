@@ -24,6 +24,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `loopui windows` discovers running windows and `attach` accepts an app name or PID. Live
   control requires approval through the default native prompt or `config.Authorize`. Call
   `Host::RevokeAutomation()` to withdraw approval.
+- Live automation yields to human input instead of buffering it. After an interruption, use
+  `wait --user-idle` and inspect the window with `query` or `screenshot` before acting again.
 
 ### Changed
 

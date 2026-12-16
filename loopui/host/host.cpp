@@ -9,6 +9,7 @@
 #include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
+#include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/clipboard/clipboard_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
@@ -273,12 +274,12 @@ namespace Host
         bool FrameOpen = false;
 
         u64 AutomationGeneration = 0;
-        u64 HoldUntilUs = 0;
-        static constexpr u32 MaxHeldInput = 256;
-        EventQueue::Event* HeldInput = nullptr;
+        u64 InputRevision = 0;
+        u64 LastActivityUs = 0;
+        Input::Internal::Gestures NativeGestures = {};
+        Input::Internal::Gestures SyntheticGestures = {};
         Point32 NativePosition = { -32768, -32768 };
         bool AutomatedPointer = false;
-        u32 HeldInputCount = 0;
     };
 
     namespace
@@ -309,61 +310,62 @@ namespace Host
 
         u64 NowUs() { return Time::GetTickCountUs(); }
 
-        void Deliver(Context* context, const EventQueue::Event& evt)
+        void Deliver(Context* context, const EventQueue::Event& evt, u64 expectedInputRevision)
         {
-            if (context->Headless)
+            using Input::EventKind;
+            const auto& input = evt.Input;
+            const auto kind = input.Kind;
+            const bool guarded = expectedInputRevision != AnyInputRevision;
+            if (context->Headless || (evt.Automated && guarded && context->InputRevision != expectedInputRevision))
             {
-                Input::Internal::Drop::Release(evt.Input.DropPayload);
+                Input::Internal::Drop::Release(input.DropPayload);
                 return;
             }
-            if (evt.Input.Kind == Input::EventKind::Text && (evt.Input.CodePoint < 32 || evt.Input.CodePoint == 0x7F)) return;
-            if (context->HostServices.Window.IsValid())
+            if (kind == EventKind::Text && (input.CodePoint < 32 || input.CodePoint == 0x7F)) return;
+            if (evt.Automated)
             {
-                using Input::EventKind;
-                const EventKind kind = evt.Input.Kind;
-                if (kind == EventKind::MouseMove)
+                if (guarded) context->SyntheticGestures.Track(input);
+                if (kind == EventKind::MouseMove) context->AutomatedPointer = guarded;
+                UI::Internal::PushEvent(input);
+                return;
+            }
+
+            if (context->NativeGestures.Track(input))
+            {
+                ++context->InputRevision;
+                context->LastActivityUs = EventQueue::Now(context->Events);
+                if (context->SyntheticGestures.Held())
                 {
-                    context->AutomatedPointer = evt.Automated;
-                    if (!evt.Automated) context->NativePosition = evt.Input.Position;
-                }
-                else if (context->AutomatedPointer && !evt.Automated &&
-                    (kind == EventKind::PointerDown || kind == EventKind::Scroll || kind == EventKind::Magnify))
-                {
-                    UI::Internal::PushEvent({ .Kind = EventKind::MouseMove, .Position = context->NativePosition, .TimestampUs = evt.Input.TimestampUs });
-                    context->AutomatedPointer = false;
+                    // Cancel before routing the user's event. A synthetic release could click or drop.
+                    if (kind != EventKind::InputReset)
+                        UI::Internal::PushEvent({ .Kind = EventKind::InputReset, .TimestampUs = input.TimestampUs });
+                    context->SyntheticGestures = {};
                 }
             }
-            UI::Internal::PushEvent(evt.Input);
+            if (kind == EventKind::MouseMove)
+            {
+                context->NativePosition = input.Position;
+                // Passive motion must not redirect a synthetic press or drag.
+                if (context->AutomatedPointer && guarded && context->InputRevision == expectedInputRevision) return;
+                context->AutomatedPointer = false;
+            }
+            else if (context->AutomatedPointer &&
+                (kind == EventKind::PointerDown || kind == EventKind::Scroll || kind == EventKind::Magnify))
+            {
+                UI::Internal::PushEvent({ .Kind = EventKind::MouseMove, .Position = context->NativePosition, .TimestampUs = input.TimestampUs });
+                context->AutomatedPointer = false;
+            }
+            UI::Internal::PushEvent(input);
         }
 
-        void FlushInput(Context* context)
-        {
-            for (u32 i = 0; i < context->HeldInputCount; ++i) Deliver(context, context->HeldInput[i]);
-            context->HeldInputCount = 0;
-            context->HoldUntilUs = 0;
-        }
-
-        void Dispatch(Context* context)
+        void Dispatch(Context* context, u64 expectedInputRevision)
         {
             Desktop::Internal::Dispatch();
-            if (context->HeldInputCount && context->HoldUntilUs <= NowUs()) FlushInput(context);
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
                 if (evt.IsCall) evt.Fn(evt.Data);
-                else
-                {
-                    if (context->HoldUntilUs && !evt.Automated)
-                    {
-                        if (context->HoldUntilUs > NowUs() && context->HeldInputCount < Context::MaxHeldInput)
-                        {
-                            context->HeldInput[context->HeldInputCount++] = evt;
-                            continue;
-                        }
-                        FlushInput(context);
-                    }
-                    Deliver(context, evt);
-                }
+                else Deliver(context, evt, expectedInputRevision);
             }
         }
 
@@ -373,6 +375,9 @@ namespace Host
             output.RequesterCount = context->FrameRequesterCount;
             for (u32 i = 0; i < context->FrameRequesterCount; ++i) output.Requesters[i] = context->FrameRequesters[i];
             output.WakeAtUs = context->HasDeadline ? context->DeadlineUs : 0;
+            output.InputRevision = context->InputRevision;
+            output.LastActivityUs = context->LastActivityUs;
+            output.InputHeld = context->NativeGestures.Held();
             output.ShutdownRequested = context->ShutdownRequested;
             if (!context->DesktopState.Window.IsValid() && context->DesktopState.First) output.Reasons |= UI::FrameReason::Input;
             return output;
@@ -554,7 +559,6 @@ namespace Host
         Crash::NotePhase(Crash::Phase::None);
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
-        for (u32 i = 0; i < context->HeldInputCount; ++i) Input::Internal::Drop::Release(context->HeldInput[i].Input.DropPayload);
         Clipboard::Internal::Shutdown();
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         Image::Internal::ReleaseOwnedBy(context);
@@ -588,7 +592,7 @@ namespace Host
         {
             Crash::NoteFrame(SCurrentThreadId(), ++context->HeadlessFrame);
             Crash::NotePhase(Crash::Phase::Dispatch);
-            Dispatch(context);
+            Dispatch(context, input.ExpectedInputRevision);
             Crash::NotePhase(Crash::Phase::Begin);
             if (!context->ShutdownRequested && context->App.Begin) context->App.Begin();
             Crash::NotePhase(Crash::Phase::None);
@@ -603,7 +607,7 @@ namespace Host
 
         Crash::NoteFrame(SCurrentThreadId(), UI::GetCurrentFrame());
         Crash::NotePhase(Crash::Phase::Dispatch);
-        Dispatch(context);
+        Dispatch(context, input.ExpectedInputRevision);
         if (context->ShutdownRequested)
         {
             Crash::NotePhase(Crash::Phase::None);
@@ -881,7 +885,7 @@ namespace Host
 
     Host::Context* GetContext(Instance* instance) { return instance->Context; }
 
-    const FrameOutput& Step(Instance* instance, u64 deltaUs)
+    const FrameOutput& Step(Instance* instance, u64 deltaUs, u64 expectedInputRevision)
     {
         if (instance->Last.ShutdownRequested) return instance->Last;
         FrameInput input = {};
@@ -902,6 +906,7 @@ namespace Host
             PublishClock(instance);
             input.DeltaUs = deltaUs;
         }
+        input.ExpectedInputRevision = expectedInputRevision;
         input.TimeUs = instance->TimeUs;
         input.Environment = instance->Environment;
         input.Target = instance->Target;
@@ -949,15 +954,6 @@ namespace Host
     void RevokeAutomation() { ++Current()->AutomationGeneration; }
 
     u64 AutomationGeneration(Instance* instance) { return instance->Context->AutomationGeneration; }
-
-    void HoldNativeInput(Instance* instance, u64 durationUs)
-    {
-        if (!instance->Context) return;
-        Context* context = instance->Context;
-        if (durationUs && !context->HeldInput) context->HeldInput = SArena_PushArrayRaw<EventQueue::Event>(context->PermanentArena, Context::MaxHeldInput);
-        context->HoldUntilUs = durationUs ? NowUs() + durationUs : 0;
-        if (!durationUs && context->HeldInputCount) EventQueue::Wake(instance->Events);
-    }
 
     int RunWindow(const Config& config) { return RunWindow(config, {}); }
 
