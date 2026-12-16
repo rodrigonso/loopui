@@ -208,6 +208,62 @@ namespace UiTests
         Close(app);
     }
 
+    void Automation_ActionDelay_SpacesOnlyLiveInputsAcrossConnections()
+    {
+        using App = AutomationActionsApp<HarnessInteractionApp<0>>;
+        auto* app = OpenAttachedFor<App>();
+        auto* engine = app->Engine;
+        Host::SetAutomationActionDelay(300);
+        const u64 start = UI::GetFrameTimeUs();
+        DO(engine, "key --action test.increment");
+        CHECK(App::LastAtUs == start);
+        Automation::SetConnected(engine, false);
+        Host::Step(app->Host, 50000);
+        Automation::SetConnected(engine, true);
+        DO(engine, "query increment");
+        DO(engine, "assert count.text == 1");
+        CHECK(UI::GetFrameTimeUs() < start + 300000);
+        DO(engine, "key --action test.increment");
+        CHECK(App::LastAtUs == start + 300000);
+
+        Host::SetAutomationActionDelay(0);
+        const u64 now = UI::GetFrameTimeUs();
+        DO(engine, "key --action test.increment");
+        CHECK(App::LastAtUs == now);
+        Close(app);
+
+        app = OpenFor<HarnessInteractionApp<0>>();
+        Host::SetAutomationActionDelay(600);
+        const u64 offscreen = UI::GetFrameTimeUs();
+        DO(app->Engine, "key --action test.increment");
+        DO(app->Engine, "key --action test.increment");
+        CHECK(UI::GetFrameTimeUs() < offscreen + 600000);
+        Close(app);
+    }
+
+    void Automation_ActionDelay_StopsForUserInputOrGrantExpiry()
+    {
+        bool intervene = false;
+        auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void* user) {
+            auto& pending = *static_cast<bool*>(user);
+            if (!pending) return;
+            pending = false;
+            EventQueue::PostText(EventQueue::Current(), u'x');
+        }, &intervene);
+        Host::SetAutomationActionDelay(600);
+        DO(app->Engine, "type name a");
+        intervene = true;
+        FAILS(app->Engine, "type b", "user_active");
+        DO(app->Engine, "assert name.value == ax");
+        DO(app->Engine, "wait --user-idle");
+        DO(app->Engine, "query name");
+        DO(app->Engine, "type c");
+        app->Driver.ExpiresUs = UI::GetFrameTimeUs() + 50000;
+        FAILS(app->Engine, "type d", "authorization_expired");
+        DO(app->Engine, "assert name.value == axc");
+        Close(app);
+    }
+
     struct AutomationFeedbackApp : HarnessInteractionApp<0>
     {
         static inline Controls::DriverFeedback Feedback;

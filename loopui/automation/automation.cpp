@@ -257,6 +257,7 @@ namespace Automation
         {
             // Suppress helper gestures such as the focus click inside a type command.
             if (!g->Driver || g->Driver->InputAction != action.Kind) return;
+            g->Driver->LastInputUs = EventQueue::Now(Host::GetEvents(g->Host));
             if (identity) action.Target = UI::ElementID(IdentityValue(identity));
             Host::NotifyAutomationAction(g->Host, action);
         }
@@ -2643,24 +2644,41 @@ namespace Automation
             }
         }
 
+        bool PrepareLiveCommand(const Command& c)
+        {
+            if (c.Access == WindowAccess::Unsupported)
+            {
+                Detail(S("message"), Text(S("This command requires an offscreen session.")));
+                return Fail(S("attach_unsupported"));
+            }
+            if (c.Access == WindowAccess::Observe && !c.UserIdle) return true;
+
+            for (;;)
+            {
+                if (!EventQueue::IsEmpty(Host::GetEvents(g->Host)) && !Step()) return false;
+                if (c.Access != WindowAccess::Act) return true;
+
+                u64 waitUs = 0;
+                const auto state = Host::GetAutomationState(g->Host, &waitUs);
+                if (!state.Authorized) return FailFatal(S("authorization_expired"));
+                if (state.Activity == Host::AutomationActivity::Yielding) return Fail(S("user_active"));
+                if (state.Activity == Host::AutomationActivity::Observing) return Fail(S("observation_required"));
+                if (!waitUs) return true;
+                // A window wakes earlier for input, animation or a scheduled frame.
+                if (!Step(waitUs)) return false;
+            }
+        }
+
         void RunCommand(const Command& c)
         {
             if (Closed()) return (void)FailFatal(S("app_closed"));
             auto* driver = g->Driver;
-            if (driver && c.Access == WindowAccess::Unsupported)
-            {
-                Detail(S("message"), Text(S("This command requires an offscreen session.")));
-                return (void)Fail(S("attach_unsupported"));
-            }
+            if (driver && !PrepareLiveCommand(c)) return;
             if (c.UserIdle && !driver) return (void)Invalid(S("wait --user-idle requires an attached window."));
-            const bool action = driver && c.Access == WindowAccess::Act;
-            const bool snapshot = driver && c.Access == WindowAccess::Snapshot;
-            if ((action || snapshot || c.UserIdle) && !EventQueue::IsEmpty(Host::GetEvents(g->Host)) && !Step()) return;
-            if (action && UserActive()) return (void)Fail(S("user_active"));
-            if (action && NeedsObservation()) return (void)Fail(S("observation_required"));
             if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
 
-            const bool observing = snapshot && NeedsObservation() && !UserActive();
+            const bool action = driver && c.Access == WindowAccess::Act;
+            const bool observing = driver && c.Access == WindowAccess::Snapshot && NeedsObservation() && !UserActive();
             if (action) driver->InputAction = c.Kind;
             else if (driver)
             {
@@ -3097,10 +3115,11 @@ namespace Automation
             .Desktop = engine->Driver ? nullptr : AnswerDesktop, .DesktopUser = engine, .Driver = engine->Driver };
     }
 
-    void SetObservationEnabled(Engine* engine, bool enabled)
+    void SetConnected(Engine* engine, bool connected)
     {
-        Host::SetAppServices(engine->Host, Services(engine, enabled));
-        Perf::Enable(enabled);
+        engine->Driver->Connected = connected;
+        Host::SetAppServices(engine->Host, Services(engine, connected));
+        Perf::Enable(connected);
     }
 
     Engine* Create(const EngineDesc& desc)
@@ -3138,10 +3157,13 @@ namespace Automation
         Json::ObjectSet(engine->Permanent, &engine->EmptyRoot, S("elements"), Json::MakeArray(engine->Permanent, 0));
         ExcludeArenas(engine, true);
 
-        if (desc.App) Host::CreateApp(desc.Host, desc.App, desc.DataDirectory, Services(engine, true));
-        else Host::SetAppServices(desc.Host, Services(engine, true));
+        if (desc.App)
+        {
+            Host::CreateApp(desc.Host, desc.App, desc.DataDirectory, Services(engine, true));
+            Perf::Enable(true);
+        }
+        else SetConnected(engine, true);
         g = engine;
-        Perf::Enable(true);
         Perf::Reset();
         const Host::FrameOutput& output = Host::GetLastOutput(engine->Host);
         engine->Frame = output.Frame;

@@ -29,7 +29,7 @@ namespace Automation
 
     Engine* Create(const EngineDesc& desc);
     void Destroy(Engine* engine, const void* moduleBase = nullptr, u64 moduleSize = 0);
-    void SetObservationEnabled(Engine* engine, bool enabled);
+    void SetConnected(Engine* engine, bool connected);
 
     // Runs one command and returns its reply, valid until the engine's next command:
     //   { "ok": true, "frame": N, "result": ... }

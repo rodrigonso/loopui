@@ -292,10 +292,9 @@ namespace Automation
         {
             auto& driver = server->Grant.Driver;
             if (driver.Connected == driven) return;
-            driver.Connected = driven;
             if (!server->Engine)
                 server->Engine = Automation::Create({ .Host = server->Host, .ImageDirectory = server->ImageDirectory, .Driver = &driver });
-            else Automation::SetObservationEnabled(server->Engine, driven);
+            else Automation::SetConnected(server->Engine, driven);
             if (server->App.Driven) server->App.Driven(driven);
         }
 

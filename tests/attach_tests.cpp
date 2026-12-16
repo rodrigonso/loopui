@@ -36,6 +36,7 @@ namespace
         config.OnAutomationAction = [](const Host::AutomationAction& action) { g_feedback.OnAction(action); };
         config.Initialize = [](SArena*, SArena*, const SChar* directory)
         {
+            Host::SetAutomationActionDelay(300);
             if (!g_directory) g_directory = directory;
             g_field = UI::TextInput::MakeState(100);
         };

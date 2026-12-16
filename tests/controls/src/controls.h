@@ -47,7 +47,7 @@ namespace Controls
         return clicked != active ? clicked : -1;
     }
 
-    inline void BuildCombo(const SChar* id, const SChar* popupId, UI::ComboBox::State* combo,
+    inline bool BuildCombo(const SChar* id, const SChar* popupId, UI::ComboBox::State* combo,
         const SChar* const* labels, u32 count, i64* selected, UI::ComboBox::TriggerOptions options = {})
     {
         UI::ComboBox::SetSelectedIndex(combo, *selected);
@@ -62,7 +62,9 @@ namespace Controls
                 UI::ComboBox::BuildItem(combo, i, Label(labels[i]));
         }
         const UI::ComboBox::Result result = UI::ComboBox::End(combo);
-        if (result.SelectionChanged && result.SelectedIndex >= 0) *selected = result.SelectedIndex;
+        if (!result.SelectionChanged || result.SelectedIndex < 0) return false;
+        *selected = result.SelectedIndex;
+        return true;
     }
 
     struct Page

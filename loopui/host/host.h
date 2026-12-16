@@ -29,6 +29,8 @@ namespace Host
 
     // Frame thread only. Offscreen launches and windows without a live grant return an empty state.
     AutomationState GetAutomationState();
+    // Minimum spacing between live input actions in this window. Zero (the default) disables pacing.
+    void SetAutomationActionDelay(u32 milliseconds);
     void RevokeAutomation();
 
     void SetAppData(void* data);

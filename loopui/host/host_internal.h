@@ -42,6 +42,7 @@ namespace Host
         u64 Generation = 0;
         u64 ExpiresUs = 0;
         u64 ObservedRevision = 0;
+        u64 LastInputUs = 0;
         bool Connected = false;
         AutomationActionKind InputAction = AutomationActionKind::None;
 
@@ -153,7 +154,7 @@ namespace Host
     void SetAppServices(Instance* instance, const AppServices& hooks);
 
     u64 AutomationGeneration(Instance* instance);
-    AutomationState GetAutomationState(Instance* instance);
+    AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs = nullptr);
     void NotifyAutomationAction(Instance* instance, const AutomationAction& action);
 
     struct WindowHooks

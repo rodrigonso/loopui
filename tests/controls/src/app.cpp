@@ -1,6 +1,7 @@
 #include "loopui/loopui.h"
 #include "controls.h"
 #include "automation.h"
+#include <iterator>
 
 namespace App
 {
@@ -15,6 +16,8 @@ namespace App
         struct State
         {
             UI::ComboBox::State* Accent = nullptr;
+            UI::ComboBox::State* AgentSpeed = nullptr;
+            i64 SpeedIndex = 0;
             i32 Page = 0;
             Controls::DriverFeedback Driver;
         };
@@ -46,8 +49,8 @@ namespace App
                 const SChar* accents[(u32)UI::Theme::Accent::Count] = {};
                 for (u32 i = 0; i < (u32)UI::Theme::Accent::Count; i++) accents[i] = UI::Theme::AccentName((UI::Theme::Accent)i);
                 i64 accent = (i64)UI::Settings::GetAccent();
-                BuildCombo(S("accent"), S("accent_popup"), g->Accent, accents, (u32)UI::Theme::Accent::Count, &accent);
-                UI::Settings::SetAccent((UI::Theme::Accent)accent);
+                if (BuildCombo(S("accent"), S("accent_popup"), g->Accent, accents, std::size(accents), &accent))
+                    UI::Settings::SetAccent((UI::Theme::Accent)accent);
 
                 const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
                 const i32 pickedSize = Segmented(S("size"), sizes, (i32)UI::Settings::GetDefaultComponentSize());
@@ -56,6 +59,12 @@ namespace App
                 const SChar* surfaces[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
                 const i32 pickedSurface = Segmented(S("surface"), surfaces, (i32)UI::Settings::GetSurfaceAppearance());
                 if (pickedSurface >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)pickedSurface);
+
+                constexpr const SChar* speeds[] = { S("Agent: Instant"), S("Agent: Fast"), S("Agent: Normal"), S("Agent: Slow") };
+                constexpr u32 delaysMs[] = { 0, 150, 300, 600 };
+                static_assert(std::size(speeds) == std::size(delaysMs));
+                if (BuildCombo(S("agent_speed"), S("agent_speed_popup"), g->AgentSpeed, speeds, std::size(speeds), &g->SpeedIndex))
+                    Host::SetAutomationActionDelay(delaysMs[g->SpeedIndex]);
             }
             UI::EndContainer();
 
@@ -82,6 +91,7 @@ namespace App
     {
         g = SArena_Push<State>(permanentArena);
         g->Accent = UI::ComboBox::MakeState();
+        g->AgentSpeed = UI::ComboBox::MakeState();
         for (u32 i = 0; i < c_pageCount; i++) c_pages[i]->Initialize(permanentArena);
     }
 
@@ -125,5 +135,6 @@ namespace App
     {
         for (u32 i = 0; i < c_pageCount; i++) c_pages[i]->Shutdown();
         UI::ComboBox::ReleaseState(g->Accent);
+        UI::ComboBox::ReleaseState(g->AgentSpeed);
     }
 }

@@ -40,11 +40,13 @@ namespace UiTests
     struct AutomationActionsApp : Base
     {
         static inline Host::AutomationAction Last = {};
+        static inline u64 LastAtUs = 0;
         static inline u32 Count = 0;
 
         static void OnAutomationAction(const Host::AutomationAction& action)
         {
             Last = action;
+            LastAtUs = UI::GetFrameTimeUs();
             ++Count;
         }
     };
@@ -82,7 +84,7 @@ namespace UiTests
         auto* session = new Session();
         session->App = ConfigFor<App>();
         session->Host = Host::CreateOffscreen({ .App = &session->App, .ReducedMotion = true });
-        session->Driver = { .ExpiresUs = UINT64_MAX, .Connected = true };
+        session->Driver.ExpiresUs = UINT64_MAX;
         session->Engine = Automation::Create({ .Host = session->Host, .OnFrame = onFrame, .OnFrameUser = user, .Driver = &session->Driver });
         return session;
     }

@@ -284,8 +284,17 @@ Observations report only their kind at dispatch: `Query`, `Screenshot`, `Ink`, `
 `Assert`, `Perf`, `Preferences`, `Clock`, `HttpRequests` or `FileChanges`. They don't expose
 command arguments or results.
 
+Call `Host::SetAutomationActionDelay(300)` on the frame thread to space live inputs at least
+300 ms apart. The first input is immediate. Time since the last resolved input counts across
+CLI connections under the same grant. Observations and individual gesture steps aren't paced.
+The window stays responsive and human input still takes priority.
+
+The app owns the setting and its persistence. [Controls](../tests/controls/src/app.cpp)
+changes the delay at runtime with its **Agent** selector. Pass `0` for no delay (the default).
+Keep delays well below the CLI's 30-second reply timeout.
+
 Without a live grant, including under `loopui start`, the snapshot is empty (`Idle`, flags
-false) and there are no action callbacks. See [Controls](../tests/controls/src/automation.h)
+false) and there are no action callbacks or delays. See [Controls](../tests/controls/src/automation.h)
 for an app-owned status badge, stop button, action labels and pointer feedback.
 
 The setting applies to every configuration, so a Release build is driven exactly as it ships.

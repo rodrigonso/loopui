@@ -238,6 +238,10 @@ Apps can [show sharing status and the driver pointer](writing-an-app.md#automati
 cover individual authorized connections. The CLI connects per command or once per `run` script.
 `windows`, `attach` and `detach` are standalone.
 
+Apps can set a minimum interval between live inputs with `Host::SetAutomationActionDelay`
+(default: no delay). This applies across commands in the same grant, not to observations,
+steps within a gesture or offscreen sessions.
+
 **Human input takes priority.** Clicks, drags, typing, touch, scrolling, pinching and drops
 interrupt an attached action immediately. Moving the mouse without pressing a button does not.
 You can still inspect the window. App replies report `userActive` and `observationRequired`

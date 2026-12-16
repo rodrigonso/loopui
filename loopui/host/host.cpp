@@ -275,6 +275,7 @@ namespace Host
         bool FrameOpen = false;
 
         u64 AutomationGeneration = 0;
+        u64 AutomationActionDelayUs = 0;
         u64 InputRevision = 0;
         u64 UserQuietAtUs = 0;
         Input::Internal::Gestures NativeGestures = {};
@@ -313,13 +314,19 @@ namespace Host
 
         u64 NowUs() { return Time::GetTickCountUs(); }
 
-        AutomationState ReadAutomation(const Context* context)
+        AutomationState ReadAutomation(const Context* context, u64* actionWaitUs = nullptr)
         {
+            if (actionWaitUs) *actionWaitUs = 0;
             const auto* driver = context->Hooks.Driver;
             if (!driver) return {};
             const u64 now = EventQueue::Now(context->Events);
             if (!driver->Active(context->AutomationGeneration, now)) return {};
 
+            if (actionWaitUs && driver->LastInputUs)
+            {
+                const u64 elapsed = now - driver->LastInputUs;
+                if (elapsed < context->AutomationActionDelayUs) *actionWaitUs = context->AutomationActionDelayUs - elapsed;
+            }
             AutomationActivity activity = AutomationActivity::Idle;
             if (context->NativeGestures.Held() || now < context->UserQuietAtUs) activity = AutomationActivity::Yielding;
             else if (driver->NeedsObservation(context->InputRevision)) activity = AutomationActivity::Observing;
@@ -991,7 +998,8 @@ namespace Host
     }
 
     AutomationState GetAutomationState() { return ReadAutomation(Current()); }
-    AutomationState GetAutomationState(Instance* instance) { return ReadAutomation(instance->Context); }
+    AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs) { return ReadAutomation(instance->Context, actionWaitUs); }
+    void SetAutomationActionDelay(u32 milliseconds) { Current()->AutomationActionDelayUs = (u64)milliseconds * 1000; }
 
     void NotifyAutomationAction(Instance* instance, const AutomationAction& action)
     {

@@ -24,6 +24,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `Host::GetAutomationState()` exposes live sharing, co-driving activity and the driver's
   pointer. `config.OnAutomationAction` reports individual inputs and observations. Controls
   shows how to visualize both in app code.
+- `Host::SetAutomationActionDelay(milliseconds)` lets apps pace live inputs at runtime.
+  The Controls example includes an agent speed selector.
 - `loopui windows` discovers running windows and `attach` accepts an app name or PID. Live
   control requires approval through the default native prompt or `config.Authorize`. Call
   `Host::RevokeAutomation()` to withdraw approval.
