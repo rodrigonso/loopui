@@ -45,6 +45,7 @@ namespace UI::Animation
     f32 Duration(f32 durationMs);
     f32 Progress(u64 startUs, f32 durationMs, Kind kind = Kind::Transition);
     f32 Phase(f32 periodMs, f32 heldPhase = 0.0f);
+    bool Approach(f32& value, f32 target, f32 rate, f32 epsilon = 0.01f);
 
     f32 To(Float* a, f32 target, f32 durationMs, Easing easing = Easing::EaseOut);
     ::Color To(Color* a, ::Color target, f32 durationMs, Easing easing = Easing::EaseOut);

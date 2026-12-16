@@ -1158,8 +1158,6 @@ namespace UI
         return el ? el->IDText : nullptr;
     }
 
-    void Internal::RequestStateAnimation() { UI::RequestNextFrame(UI::FrameReason::Animation); }
-
     ElementID Internal::CurrentFrameElementID()
     {
         const Context* ctx = g_Context;

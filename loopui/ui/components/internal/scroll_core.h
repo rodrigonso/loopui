@@ -43,12 +43,10 @@ namespace UI::ScrollCore
     Pt FromPixels(const Metrics& metrics, f32 pixels);
 
     Pt Displayed(const Metrics& metrics, const State& state);
-    f32 ApplyDelta(const Metrics& metrics, State* state, f32 deltaPixels, bool animate);
-    f32 ApplyDeltaByRows(const Metrics& metrics, State* state, f32 deltaPixels, bool animate);
-    f32 ApplyWheel(const Metrics& metrics, State* state, f32 deltaPixels, bool precise, bool rowSnap = false);
+    f32 ApplyDelta(const Metrics& metrics, State* state, f32 deltaPixels, bool animate, bool rowSnap = false);
     void SnapTo(const Metrics& metrics, State* state, Pt pt);
     void SnapToPixels(const Metrics& metrics, State* state, f32 pixels);
-    bool Advance(State* state, f32 rate);
+    void Advance(State* state);
     bool ClampState(const Metrics& metrics, State* state);
 
     struct LinearState
@@ -60,6 +58,6 @@ namespace UI::ScrollCore
     f32 Displayed(const LinearState& state);
     f32 ApplyDelta(LinearState* state, f32 delta, f32 minValue, f32 maxValue, bool animate);
     void SnapTo(LinearState* state, f32 value);
-    bool Advance(LinearState* state, f32 rate);
+    void Advance(LinearState* state);
     bool ClampState(LinearState* state, f32 minValue, f32 maxValue);
 }

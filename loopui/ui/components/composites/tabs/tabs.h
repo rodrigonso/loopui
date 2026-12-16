@@ -289,8 +289,8 @@ namespace UI::Tabs
 
     struct ContentTransition
     {
-        Animation::Float Slide = {};
-        Animation::Float Fade = {};
+        Animation::Float Progress = {};
+        f32 Distance = 0.0f;
         u8 _Vertical : 1 = false;
         u8 _WrapperOpen : 1 = false;
     };

@@ -311,7 +311,7 @@ namespace UI::TextInput
             });
             ScrollCore::ClampState(&state->ScrollY, 0.0f, maxScrollY);
             ReportScrollEnds(&textArea, state->ScrollY.Target <= 0.0f, state->ScrollY.Target >= maxScrollY, true, true);
-            if (ScrollCore::Advance(&state->ScrollY, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
+            ScrollCore::Advance(&state->ScrollY);
 
             frame.Scrollbar = nullptr;
             if (maxScrollY > 0.0f)

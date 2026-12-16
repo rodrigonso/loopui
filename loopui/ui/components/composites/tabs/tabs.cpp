@@ -903,10 +903,11 @@ namespace UI::Tabs
 
             const f32 speed = (f32)Sp(c_dragScrollSpeedDesign) * (f32)depth / (f32)edge;
             const f32 step = speed * UI::GetFrameDeltaMs() / 1000.0f;
-            const f32 scrolled = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
-            const i32 target = (i32)(scrolled + (step > 0.0f ? max(step, 1.0f) : min(step, -1.0f)));
+            const f32& scrollTarget = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
+            const f32 previous = scrollTarget;
+            const i32 target = (i32)(previous + (depth > 0 ? max(step, 1.0f) : min(step, -1.0f)));
             ScrollTo(listID, axis.Vertical ? ScrollOffset{ 0, target } : ScrollOffset{ target, 0 });
-            UI::RequestNextFrame(UI::FrameReason::Animation);
+            if (scrollTarget != previous) UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         bool PointHitsElement(Element* element, Point32 point)
@@ -1231,7 +1232,9 @@ namespace UI::Tabs
         {
             if (!b.HasActive()) return;
             const u32 key = b.Tabs[b.ActiveIndex].StableID;
-            if (key == state->RevealedActiveStableID || (!b.ActiveFresh && ScrollIntoView(b.ActiveTab(), listID))) state->RevealedActiveStableID = key;
+            if (key == state->RevealedActiveStableID) return;
+            if (b.ActiveFresh) UI::RequestNextFrame(UI::FrameReason::Layout);
+            else if (ScrollIntoView(b.ActiveTab(), listID)) state->RevealedActiveStableID = key;
         }
 
         ElementResult BuildNewTabArea(State* state, const BarMetrics& m, const BarBuild& b)
@@ -1288,9 +1291,8 @@ namespace UI::Tabs
         if (!transition || direction == 0) return;
         transition->_Vertical = (orientation == Orientation::Vertical);
 
-        const f32 distance = (f32)((direction > 0 ? 1 : -1) * (i32)Sp(Theme::Spacing::M));
-        Animation::From(&transition->Slide, distance, 0.0f, Motion::Enter);
-        Animation::From(&transition->Fade, 0.0f, 1.0f, Motion::Enter);
+        transition->Distance = (direction > 0 ? 1.0f : -1.0f) * Sp(Theme::Spacing::M);
+        Animation::From(&transition->Progress, 0.0f, 1.0f, Motion::Enter);
     }
 
     Element& BeginTransition(ContentTransition* transition, const SChar* id, const ElementOptions& options)
@@ -1298,10 +1300,10 @@ namespace UI::Tabs
         Element& container = BeginContainer(id, options);
         if (!transition) return container;
 
-        const f32 offset = Animation::To(&transition->Slide, 0.0f, Motion::Enter);
-        const f32 fade = Animation::To(&transition->Fade, 1.0f, Motion::Enter);
+        const f32 progress = Animation::To(&transition->Progress, 1.0f, Motion::Enter);
+        const f32 offset = transition->Distance * (1.0f - progress);
 
-        ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(fade);
+        ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(progress);
         wrapperOpts.Layout.Direction = options.Layout.Direction;
         wrapperOpts.Layout.RowGap = options.Layout.RowGap;
         wrapperOpts.Layout.ColumnGap = options.Layout.ColumnGap;

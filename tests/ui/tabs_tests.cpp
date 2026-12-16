@@ -394,6 +394,8 @@ namespace UiTests
         bool drawsLabel = false;
         for (i64 x = left + 8; x < left + 40 && !drawsLabel; ++x) drawsLabel = ColorAt(x, y) != background;
         CHECK(drawsLabel);
+        DO(app->Engine, "wait");
+        CHECK(UI::GetDragState().DragID.IsValid());
         Pointer(S("up"), listRight - 4);
         Close(app);
     }

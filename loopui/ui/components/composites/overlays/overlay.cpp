@@ -198,9 +198,7 @@ namespace UI::Overlay
     {
         if (!state) return;
         PopFocusScope(state->PanelID);
-        state->IsOpen = false;
-        state->PendingClose = false;
-        state->PanelID = {};
+        FinishClose(state);
         Animation::Snap(&state->Presence, 0.0f);
     }
 
@@ -233,16 +231,14 @@ namespace UI::Overlay
             if (outPresence) *outPresence = 0.0f;
             return false;
         }
-        const bool closing = state->PendingClose;
-        const f32 presence = Animation::To(&state->Presence, closing ? 0.0f : 1.0f, closing ? Motion::Exit : enterMs);
-        if (outPresence) *outPresence = presence;
-        if (closing && state->Presence.Finished)
+        const bool alive = Internal::AdvancePresence(state->Presence, !state->PendingClose, enterMs);
+        if (outPresence) *outPresence = state->Presence.Value;
+        if (!alive)
         {
             FinishClose(state);
             UI::RequestNextFrame(UI::FrameReason::Animation);
-            return false;
         }
-        return true;
+        return alive;
     }
 
     namespace Internal

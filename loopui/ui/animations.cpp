@@ -95,6 +95,16 @@ namespace UI::Animation
         return (f32)(GetFrameTimeUs() % periodUs) / (f32)periodUs;
     }
 
+    bool Approach(f32& value, f32 target, f32 rate, f32 epsilon)
+    {
+        if (value == target) return false;
+        const f32 next = rate > 0.0f ? value + (target - value) * rate : value;
+        const f32 remaining = target - next;
+        const bool stalled = rate > 0.0f && next == value;
+        value = rate >= 1.0f || stalled || (remaining > -epsilon && remaining < epsilon) ? target : next;
+        return value != target;
+    }
+
     f32 To(Float* a, f32 target, f32 durationMs, Easing easing)
     {
         if (!isfinite(target)) return a->Initialized ? a->Value : 0.0f;

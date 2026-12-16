@@ -156,6 +156,9 @@ namespace UiTests
         DO(engine, "scroll editor --by 0,5 --unit pixel --wait");
         const UI::TextEditor::ViewportInfo pixelView = UI::TextEditor::Viewport(TouchpadGestureApp::Editor);
         CHECK(pixelView.FirstVisibleLine == 0 && pixelView.ScrollOffsetY > 0.0f && pixelView.ScrollOffsetY < pixelView.LineHeight);
+        DO(engine, "scroll editor --by 0,1 --unit line --wait");
+        const auto lineView = UI::TextEditor::Viewport(TouchpadGestureApp::Editor);
+        CHECK(lineView.FirstVisibleLine > 0 && lineView.ScrollOffsetY == 0.0f);
 
         Close(app);
     }

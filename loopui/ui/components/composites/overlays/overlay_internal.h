@@ -21,6 +21,12 @@
 
 namespace UI::Overlay::Internal
 {
+    inline bool AdvancePresence(Animation::Float& presence, bool visible, f32 enterMs = Motion::Enter)
+    {
+        Animation::To(&presence, visible ? 1.0f : 0.0f, visible ? enterMs : Motion::Exit);
+        return visible || !presence.Finished;
+    }
+
     struct Scope
     {
         const void* Previous = nullptr;

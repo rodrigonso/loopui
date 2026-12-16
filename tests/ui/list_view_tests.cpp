@@ -46,7 +46,7 @@ namespace UiTests
                 if (g->RevealEnd)
                 {
                     const f32 max = UI::ListCore::MaxScroll(g->List, UI::FlexDirection::Column);
-                    UI::ListCore::ScrollBy(g->List, UI::FlexDirection::Column, max - UI::ListCore::ScrollPixels(g->List, UI::FlexDirection::Column), false);
+                    UI::ListCore::ScrollVertical(g->List, max - UI::ListCore::ScrollPixels(g->List, UI::FlexDirection::Column), false);
                     g->Scroll = UI::ListCore::ScrollPixels(g->List, UI::FlexDirection::Column);
                     g->Max = UI::ListCore::MaxScroll(g->List, UI::FlexDirection::Column);
                     g->RevealEnd = false;

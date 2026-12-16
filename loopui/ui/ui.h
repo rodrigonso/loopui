@@ -62,7 +62,11 @@ namespace UI
     namespace Internal
     {
         void ValidateElementData(const Element& element, const ElementType& type);
-        void RequestStateAnimation();
+        inline f32 SampleState(f32 value, bool settling)
+        {
+            if (settling) RequestNextFrame(FrameReason::Animation);
+            return value;
+        }
     }
 
     enum class KeyboardFocusState : u8
@@ -178,28 +182,14 @@ namespace UI
         inline bool IsKeyboardHot() const { return KeyboardFocus == KeyboardFocusState::Hot; }
         inline bool IsKeyboardActive() const { return KeyboardFocus == KeyboardFocusState::Active; }
 
-        inline f32 SampleHotT() const
-        {
-            if (HotSettling) Internal::RequestStateAnimation();
-            return HotT;
-        }
-
-        inline f32 SampleActiveT() const
-        {
-            if (ActiveSettling) Internal::RequestStateAnimation();
-            return ActiveT;
-        }
-
-        inline f32 SampleFocusT() const
-        {
-            if (FocusSettling) Internal::RequestStateAnimation();
-            return FocusT;
-        }
+        inline f32 SampleHotT() const { return Internal::SampleState(HotT, HotSettling); }
+        inline f32 SampleActiveT() const { return Internal::SampleState(ActiveT, ActiveSettling); }
+        inline f32 SampleFocusT() const { return Internal::SampleState(FocusT, FocusSettling); }
 
         inline f32 EngagedT() const
         {
-            const f32 t = SampleHotT() + SampleActiveT();
-            return t < 1.0f ? t : 1.0f;
+            const f32 t = HotT + ActiveT;
+            return Internal::SampleState(t < 1.0f ? t : 1.0f, HotSettling || ActiveSettling);
         }
     };
     static_assert(__is_trivially_copyable(ElementState));

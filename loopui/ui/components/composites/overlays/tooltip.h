@@ -48,10 +48,8 @@ namespace UI::Tooltip
             u64 EngagedAtUs = 0;
             ElementID BubbleID = {};
             Animation::Float Presence = {};
-            u8 Phase = 0;
             u8 Engaged : 1 = false;
             u8 Suppressed : 1 = false;
-            u8 FreshOpen : 1 = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
 

@@ -1,5 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/internal/scroll_core.h"
+#include "loopui/ui/animations.h"
+#include "loopui/ui/ui.h"
 
 namespace UI::ScrollCore
 {
@@ -7,17 +9,10 @@ namespace UI::ScrollCore
     {
         constexpr f32 c_debtSnapThreshold = 0.5f;
 
-        bool AdvanceDebt(f32* debt, f32 rate)
+        void AdvanceDebt(f32& debt)
         {
-            if (*debt == 0.0f) return false;
-
-            *debt -= *debt * max(0.0f, min(rate, 1.0f));
-            if (fabsf(*debt) < c_debtSnapThreshold)
-            {
-                *debt = 0.0f;
-                return false;
-            }
-            return true;
+            if (Animation::Approach(debt, 0.0f, GetAnimationRate(), c_debtSnapThreshold))
+                RequestNextFrame(FrameReason::Animation);
         }
     }
 
@@ -177,45 +172,27 @@ namespace UI::ScrollCore
 
     Pt Displayed(const Metrics& metrics, const State& state) { return Clamp(metrics, { state.Target.Idx, state.Target.Off - state.Debt }); }
 
-    f32 ApplyDelta(const Metrics& metrics, State* state, f32 deltaPixels, bool animate)
+    f32 ApplyDelta(const Metrics& metrics, State* state, f32 deltaPixels, bool animate, bool rowSnap)
     {
         if (!state || deltaPixels == 0.0f) return 0.0f;
 
         const Pt base = animate ? state->Target : Displayed(metrics, *state);
-        const Pt moved = Clamp(metrics, { base.Idx, base.Off + deltaPixels });
-        const f32 applied = Distance(metrics, base, moved);
-
-        state->Target = moved;
-        if (animate) state->Debt += applied;
-        else state->Debt = 0.0f;
+        Pt target = { base.Idx, base.Off + deltaPixels };
+        if (animate && rowSnap)
+        {
+            const Pt anchor = AlignToRow(metrics, base);
+            const f32 extent = RowExtentAt(metrics, anchor.Idx);
+            if (extent > 0.0f)
+            {
+                i64 rows = (i64)roundf(deltaPixels / extent);
+                if (rows == 0) rows = deltaPixels > 0.0f ? 1 : -1;
+                target = { anchor.Idx + rows, 0.0f };
+            }
+        }
+        state->Target = Clamp(metrics, target);
+        const f32 applied = Distance(metrics, base, state->Target);
+        state->Debt = animate ? state->Debt + applied : 0.0f;
         return applied;
-    }
-
-    f32 ApplyDeltaByRows(const Metrics& metrics, State* state, f32 deltaPixels, bool animate)
-    {
-        if (!state || deltaPixels == 0.0f) return 0.0f;
-
-        const Pt base = animate ? state->Target : Displayed(metrics, *state);
-        const Pt anchor = AlignToRow(metrics, base);
-        const f32 extent = RowExtentAt(metrics, anchor.Idx);
-        if (extent <= 0.0f) return ApplyDelta(metrics, state, deltaPixels, animate);
-
-        i64 rows = (i64)roundf(deltaPixels / extent);
-        if (rows == 0) rows = deltaPixels > 0.0f ? 1 : -1;
-
-        const Pt moved = Clamp(metrics, { anchor.Idx + rows, 0.0f });
-        const f32 applied = Distance(metrics, base, moved);
-
-        state->Target = moved;
-        if (animate) state->Debt += applied;
-        else state->Debt = 0.0f;
-        return applied;
-    }
-
-    f32 ApplyWheel(const Metrics& metrics, State* state, f32 deltaPixels, bool precise, bool rowSnap)
-    {
-        if (rowSnap && !precise) return ApplyDeltaByRows(metrics, state, deltaPixels, true);
-        return ApplyDelta(metrics, state, deltaPixels, !precise);
     }
 
     void SnapTo(const Metrics& metrics, State* state, Pt pt)
@@ -227,7 +204,7 @@ namespace UI::ScrollCore
 
     void SnapToPixels(const Metrics& metrics, State* state, f32 pixels) { SnapTo(metrics, state, FromPixels(metrics, pixels)); }
 
-    bool Advance(State* state, f32 rate) { return state && AdvanceDebt(&state->Debt, rate); }
+    void Advance(State* state) { if (state) AdvanceDebt(state->Debt); }
 
     bool ClampState(const Metrics& metrics, State* state)
     {
@@ -250,12 +227,9 @@ namespace UI::ScrollCore
         if (!state || delta == 0.0f) return 0.0f;
 
         const f32 base = animate ? state->Target : Displayed(*state);
-        const f32 moved = max(minValue, min(base + delta, maxValue));
-        const f32 applied = moved - base;
-
-        state->Target = moved;
-        if (animate) state->Debt += applied;
-        else state->Debt = 0.0f;
+        state->Target = max(minValue, min(base + delta, maxValue));
+        const f32 applied = state->Target - base;
+        state->Debt = animate ? state->Debt + applied : 0.0f;
         return applied;
     }
 
@@ -266,7 +240,7 @@ namespace UI::ScrollCore
         state->Debt = 0.0f;
     }
 
-    bool Advance(LinearState* state, f32 rate) { return state && AdvanceDebt(&state->Debt, rate); }
+    void Advance(LinearState* state) { if (state) AdvanceDebt(state->Debt); }
 
     bool ClampState(LinearState* state, f32 minValue, f32 maxValue)
     {

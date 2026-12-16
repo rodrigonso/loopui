@@ -233,6 +233,9 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 - `UI::Animation::Progress(startUs, durationMs, kind)` returns linear progress from 0 to 1
   using the frame clock. `kind` defaults to `Transition`. `UI::Animation::Phase(periodMs, heldPhase)`
   repeats from 0 to 1 as decorative motion. Both request their own frames.
+- For exponential smoothing, `UI::Animation::Approach(value, target, UI::GetAnimationRate(), epsilon)`
+  updates `value` in place and returns `true` while another step is needed. The default snap threshold
+  is `0.01`. Unlike `To`, it leaves frame requests to the caller so unused effects can stay idle.
 - `UI::Settings::SetMotionPreference` chooses `System` (default), `Full`, or `Reduced`. Under
   reduced motion transitions, hover fades and smooth scrolling land immediately, `Progress`
   returns 1 and `Phase` returns `heldPhase` (default 0).

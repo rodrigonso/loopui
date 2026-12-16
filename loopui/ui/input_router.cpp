@@ -1,5 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
+#include "loopui/ui/animations.h"
 #include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/settings.h"
 #include "loopui/platform/input/drop_internal.h"
@@ -1693,16 +1694,9 @@ namespace UI
         const f32 hotTarget = (st.IsHot && !st.IsActive && st.KeyboardFocus != KeyboardFocusState::Active) ? 1.0f : 0.0f;
         const f32 activeTarget = st.IsActive ? 1.0f : 0.0f;
         const f32 focusTarget = (st.KeyboardFocus != KeyboardFocusState::None && input.Modality == InputModality::Keyboard) ? 1.0f : 0.0f;
-        const f32 rate = ctx->AnimRate;
-        auto advance = [rate](f32& value, f32 target) -> bool
-        {
-            value += rate * (target - value);
-            if (fabsf(value - target) <= 0.01f) { value = target; return false; }
-            return true;
-        };
-        st.HotSettling = advance(st.HotT, hotTarget);
-        st.ActiveSettling = advance(st.ActiveT, activeTarget);
-        st.FocusSettling = advance(st.FocusT, focusTarget);
+        st.HotSettling = Animation::Approach(st.HotT, hotTarget, ctx->AnimRate);
+        st.ActiveSettling = Animation::Approach(st.ActiveT, activeTarget, ctx->AnimRate);
+        st.FocusSettling = Animation::Approach(st.FocusT, focusTarget, ctx->AnimRate);
         return result;
     }
 

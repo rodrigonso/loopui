@@ -41,6 +41,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Use `To`, `From` and `Snap` in that namespace instead of `UI::Animate`, `UI::AnimateFrom`
   and `UI::Snap`. `UI::Easing` and `UI::Motion::Duration` also move there. `UI::Motion` holds
   only design tokens.
+- `UI::Animation::Approach` shares the smoothing used for interaction feedback and scrolling.
+  Scroll animations stop requesting frames as soon as they settle, including under reduced motion.
+- **Breaking:** `UI::Tabs::ContentTransition` uses `Progress` and `Distance` instead of separate
+  `Slide` and `Fade` animations. `SeedTransition` and `BeginTransition` are unchanged.
+- **Breaking:** Tooltip data no longer exposes `Phase` or `FreshOpen`. Use `UI::Tooltip::Result::Open`
+  to check whether the tooltip is shown.
 - **Breaking:** `UI::FrameReason::Looping` is now `Decorative`. Update `looping` in CLI
   wait results and `requested.looping` in `perf` to `decorative` and `requested.decorative`.
   [Decorative motion](docs/styling.md#motion--surface-appearance) supports finite animations as

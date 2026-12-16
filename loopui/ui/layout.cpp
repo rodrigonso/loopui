@@ -1,4 +1,5 @@
 #include "loopui/ui/layout.h"
+#include "loopui/ui/animations.h"
 
 #include "loopui/core/compiler.h"
 #include "loopui/core/perf_internal.h"
@@ -1217,15 +1218,12 @@ namespace UI
             element->Geometry.OverflowSize = needsScroll ? Size32{ overflow[0], overflow[1] } : Size32{};
             if (!needsScroll) { element->Scroll = {}; return; }
 
-            constexpr f32 c_snapThreshold = 0.01f;
             for (u8 axis = 0; axis < 2; ++axis)
             {
                 f32& current = axis == 0 ? element->Scroll.PositionX : element->Scroll.PositionY;
                 f32& target = axis == 0 ? element->Scroll.TargetX : element->Scroll.TargetY;
                 target = max(0.0f, min(target, (f32)overflow[axis]));
-                const f32 diff = target - current;
-                if (fabsf(diff) < c_snapThreshold) current = target;
-                else { current += diff * pass.AnimationRate; pass.NeedsAnotherFrame = true; }
+                if (Animation::Approach(current, target, pass.AnimationRate)) pass.NeedsAnotherFrame = true;
                 (axis == 0 ? element->Scroll.Transform.TranslateX : element->Scroll.Transform.TranslateY) = (i32)roundf(current);
             }
         }
