@@ -745,9 +745,9 @@ for timing, input and `CornerRadii` (pointer and radii in logical units). Low-le
 draws don't schedule frames or apply a clip for you.
 
 In `loopui gallery`, open **Graphics → Custom shaders** to adjust a photo in Photo
-Studio or drag Liquid Glass over live UI. **View shader code**
-shows the [app shaders](../harness/cli/gallery/shaders) and [built-in effects](../loopui/ui/effects) used by the
-[Gallery page](../harness/cli/gallery/shaders.cpp). Photo Studio includes a resized
+Studio or drag Liquid Glass over live UI. The [Gallery page](../harness/cli/gallery/shaders.cpp)
+uses [app shaders](../harness/cli/gallery/shaders) and [built-in effects](../loopui/ui/effects).
+Photo Studio includes a resized
 copy of Ken Thomas's public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 
 ## Text highlights

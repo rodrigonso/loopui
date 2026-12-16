@@ -234,20 +234,6 @@ namespace
             DO(engine, "scroll --into-view glass_canvas --wait");
             MaybeCapture(engine, S("15_glass_narrow.png"));
         } },
-        { "CustomShaders_ExamplesHaveIndependentCodeViews", [](Automation::Engine* engine) {
-            OpenCustomShaders(engine);
-            DO(engine, "click view_code --in photo_studio --wait");
-            DO(engine, "assert shader_code.value contains exposure");
-            DO(engine, "assert glass.style.backdropShader == true");
-            DO(engine, "scroll --into-view liquid_glass --wait");
-            DO(engine, "click view_code --in liquid_glass --wait");
-            DO(engine, "assert --in liquid_glass --id shader_code .value contains refraction");
-            DO(engine, "click kawase.wgsl --wait");
-            DO(engine, "assert --in liquid_glass --id shader_code .value contains textureSampleLevel");
-            DO(engine, "assert --in photo_studio --id shader_code .value contains exposure");
-            DO(engine, "click view_code --in liquid_glass --wait");
-            DO(engine, "assert glass.style.backdropShader == true");
-        } },
     };
 
     void RunGalleryCase(const GalleryCase& test)

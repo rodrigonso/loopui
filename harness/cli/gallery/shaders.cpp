@@ -3,23 +3,11 @@
 #include "st_mary_lake.h"
 #include "loopui_shaders/Photo.h"
 #include "loopui_shaders/Spectrum.h"
-#include "source_Photo.h"
-#include "source_Spectrum.h"
-#include "source_blur.h"
-#include "source_kawase.h"
-#include "source_liquid_glass.h"
-#include <initializer_list>
 
 namespace Harness::Cli::GalleryApp
 {
     namespace
     {
-        struct CodeView
-        {
-            UI::TextEditor::State* Editor = nullptr;
-            const u8* Source = nullptr;
-        };
-
         Shaders::PhotoParams GoldenHour(f32 split) { return { 0.1f, 1.06f, 1.18f, 0.65f, split }; }
 
         struct State
@@ -31,8 +19,6 @@ namespace Harness::Cli::GalleryApp
             f32 PanelX = 0.5f;
             f32 PanelY = 0.5f;
             UI::LiquidGlassStyle Glass = {};
-            CodeView PhotoCode = {};
-            CodeView GlassCode = {};
         };
 
         State* g = nullptr;
@@ -43,54 +29,11 @@ namespace Harness::Cli::GalleryApp
         {
             Image::Release(&g->Custom);
             Image::Release(&g->Sample);
-            if (g->PhotoCode.Editor) UI::TextEditor::ReleaseState(g->PhotoCode.Editor);
-            if (g->GlassCode.Editor) UI::TextEditor::ReleaseState(g->GlassCode.Editor);
         }
 
-        bool Button(const SChar* id, const SChar* label, bool active = false)
+        bool Button(const SChar* id, const SChar* label)
         {
-            return UI::Button::Build(id, Label(label), UI::Button::Options{}.Small().Toggled(active)).Activated();
-        }
-
-        struct SourceFile
-        {
-            const SChar* Name;
-            const u8* Data;
-            u32 Size;
-
-            template <size_t N>
-            SourceFile(const SChar* name, const u8 (&bytes)[N]) : Name(name), Data(bytes), Size((u32)N) {}
-        };
-
-        void ShowSource(CodeView& view, SourceFile file)
-        {
-            if (!view.Editor) view.Editor = UI::TextEditor::MakeState();
-            auto* text = SArena_PushArrayRaw<SChar>(UI::GetArena(), file.Size);
-            const u32 length = SStr_FromUtf8((const char*)file.Data, file.Size, text, file.Size);
-            UI::TextEditor::SetText(view.Editor, text, length);
-            view.Source = file.Data;
-        }
-
-        bool EndTools(CodeView& view, std::initializer_list<SourceFile> files)
-        {
-            if (Button(S("view_code"), view.Source ? S("Show preview") : S("View shader code"), view.Source != nullptr))
-            {
-                if (view.Source) view.Source = nullptr;
-                else ShowSource(view, *files.begin());
-            }
-            UI::EndContainer();
-            if (!view.Source) return false;
-
-            if (files.size() > 1)
-            {
-                UI::BeginContainer(S("source_files"), WrapRowOptions());
-                for (const auto& file : files)
-                    if (Button(file.Name, file.Name, file.Data == view.Source)) ShowSource(view, file);
-                UI::EndContainer();
-            }
-            UI::TextEditor::Build(S("shader_code"), view.Editor, UI::TextEditor::Options{}.ReadOnly().LineNumbers(true)
-                .FontFamily(UI::Theme::MonoFontFamily()).Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(400))));
-            return true;
+            return UI::Button::Build(id, Label(label), UI::Button::Options{}.Small()).Activated();
         }
 
         Rect32 BeginCanvas(const SChar* id, f32& x, f32* y = nullptr)
@@ -172,7 +115,7 @@ namespace Harness::Cli::GalleryApp
             if (Button(S("cool"), S("Alpine"))) p = { -0.1f, 1.12f, 1.15f, -0.55f, p.split };
             if (Button(S("mono"), S("Noir"))) p = { 0, 1.35f, 0, 0, p.split };
             if (Button(S("reset_photo"), S("Reset"))) p = { 0, 1, 1, 0, 0.5f };
-            if (EndTools(g->PhotoCode, { { S("Photo.wgsl"), g_source_Photo } })) return;
+            UI::EndContainer();
 
             if (g->PhotoError) UI::Text(S("photo_error"), Label(g->PhotoError), UI::TextOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Danger)));
             if (!Image::IsValid(g->Sample))
@@ -203,12 +146,7 @@ namespace Harness::Cli::GalleryApp
             if (Button(S("prism"), S("Prism"))) p = { 42, 2, 1.5f };
             if (Button(S("frost"), S("Frosted"))) p = { 12, 22, 0.6f };
             if (Button(S("reset_glass"), S("Reset"))) { g->PanelX = g->PanelY = 0.5f; p = {}; }
-            if (EndTools(g->GlassCode, {
-                { S("liquid_glass.wgsl"), g_source_liquid_glass },
-                { S("blur.wgsl"), g_source_blur },
-                { S("kawase.wgsl"), g_source_kawase },
-                { S("Spectrum.wgsl"), g_source_Spectrum },
-            })) return;
+            UI::EndContainer();
 
             const auto canvas = BeginCanvas(S("glass_canvas"), g->PanelX, &g->PanelY);
             {
