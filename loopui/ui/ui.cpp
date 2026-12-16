@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/crash_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/ui/effects_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
@@ -1287,6 +1288,52 @@ namespace UI
     ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize)
     {
         return explicitSize.Or(GetInheritedStyle().Size).Or(Settings::GetDefaultComponentSize());
+    }
+
+    static Internal::SurfacePresets& CurrentSurfacePresets()
+    {
+        S_FAIL_IF(!g_Context, S("Surface presets require a UI context"));
+        return g_Context->Surfaces;
+    }
+
+    FrostStyle Effects::GetFrostPreset() { return CurrentSurfacePresets().Frost; }
+    LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentSurfacePresets().LiquidGlass; }
+
+    bool Effects::SetFrostPreset(const FrostStyle& style)
+    {
+        if (!Internal::ValidatePreset(style)) return false;
+        auto& current = CurrentSurfacePresets().Frost;
+        if (current == style) return true;
+        current = style;
+        RequestNextFrame(FrameReason::Window);
+        return true;
+    }
+
+    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style)
+    {
+        if (!Internal::ValidatePreset(style)) return false;
+        auto& current = CurrentSurfacePresets().LiquidGlass;
+        if (current == style) return true;
+        current = style;
+        RequestNextFrame(FrameReason::Window);
+        return true;
+    }
+
+    void ElementOptionsData::ApplySurfaceBackground()
+    {
+        const auto appearance = Settings::GetSurfaceAppearance();
+        if (appearance == SurfaceAppearance::Solid)
+        {
+            Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+            Style.Backdrop = {};
+            return;
+        }
+
+        const auto& presets = CurrentSurfacePresets();
+        Style.BackgroundColor = Color{};
+        Style.Backdrop = appearance == SurfaceAppearance::Frost
+            ? Effects::Frost(presets.Frost)
+            : Effects::LiquidGlass(presets.LiquidGlass);
     }
 
     ElementOptions ElementOptionsData::WithDefaults(const ElementOptionsData& defaults) const

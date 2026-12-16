@@ -249,8 +249,10 @@ original target. Otherwise a linear blit composites its surface with the origina
 clip, tint and opacity.
 Native pipelines are cached by compiled shader content, not app module addresses.
 
-`ui/effects.cpp` builds Frost and Liquid Glass with the same generated bindings
-as app shaders. Liquid Glass uses the host's bounds and corner radii for
+`ui/ui.cpp` owns per-context surface presets and selects the style for `.SurfaceBackground()`.
+`ui/effects.cpp` validates presets, resolves theme defaults and builds Frost and Liquid Glass
+with the same generated bindings as app shaders, without accessing the UI context.
+Liquid Glass uses the host's bounds and corner radii for
 refraction and highlights. Its optional blur shares Frost's Kawase passes,
 choosing the capture scale from the physical blur radius. The planner adds
 passes rather than spreading samples too far apart, so thin features don't

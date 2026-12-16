@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
-#include "loopui/ui/effects.h"
-#include "loopui/ui/ui_internal.h"
+#include "loopui/ui/effects_internal.h"
+#include "loopui/ui/settings.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui_shaders/LoopUIBlur.h"
 #include "loopui_shaders/LoopUIFrost.h"
@@ -13,12 +13,6 @@ namespace UI::Effects
 {
     namespace
     {
-        Internal::SurfacePresets& Presets()
-        {
-            S_FAIL_IF(!Internal::g_Context, S("Surface presets require a UI context"));
-            return Internal::g_Context->Surfaces;
-        }
-
         bool ValidAmount(f32 value, f32 limit = FLT_MAX) { return value >= 0 && value <= limit; }
         bool ValidOpacity(Opt<f32> value) { return !value || ValidAmount(*value, 1); }
 
@@ -66,10 +60,7 @@ namespace UI::Effects
         }
     }
 
-    FrostStyle GetFrostPreset() { return Presets().Frost; }
-    LiquidGlassStyle GetLiquidGlassPreset() { return Presets().LiquidGlass; }
-
-    bool SetFrostPreset(const FrostStyle& style)
+    bool Internal::ValidatePreset(const FrostStyle& style)
     {
         if (!ValidOpacity(style.TintOpacity) || !ValidOpacity(style.LuminosityOpacity)
             || !ValidAmount(style.NoiseStrength, 1) || !ValidAmount(style.BlurSigma) || !ValidAmount(style.SaturationBoost))
@@ -77,14 +68,10 @@ namespace UI::Effects
             Log::Error(S("Frost: expected nonnegative blur and saturation, and opacities and noise in [0, 1]"));
             return false;
         }
-        auto& current = Presets().Frost;
-        if (current == style) return true;
-        current = style;
-        RequestNextFrame(FrameReason::Window);
         return true;
     }
 
-    bool SetLiquidGlassPreset(const LiquidGlassStyle& style)
+    bool Internal::ValidatePreset(const LiquidGlassStyle& style)
     {
         if (!ValidOpacity(style.TintOpacity) || !ValidAmount(style.Refraction)
             || !ValidAmount(style.BlurRadius) || !ValidAmount(style.Highlight))
@@ -92,10 +79,6 @@ namespace UI::Effects
             Log::Error(S("Liquid Glass: expected nonnegative refraction, blur and highlight, and tint opacity in [0, 1]"));
             return false;
         }
-        auto& current = Presets().LiquidGlass;
-        if (current == style) return true;
-        current = style;
-        RequestNextFrame(FrameReason::Window);
         return true;
     }
 
@@ -160,21 +143,5 @@ namespace UI
     {
         if (TintOpacity) return *TintOpacity;
         return Settings::IsEffectiveThemeDark() ? 0.45f : 0.40f;
-    }
-
-    void ElementOptionsData::ApplySurfaceBackground()
-    {
-        const auto appearance = Settings::GetSurfaceAppearance();
-        if (appearance == SurfaceAppearance::Solid)
-        {
-            Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
-            Style.Backdrop = {};
-            return;
-        }
-
-        Style.BackgroundColor = Color{};
-        Style.Backdrop = appearance == SurfaceAppearance::Frost
-            ? Effects::Frost(Effects::GetFrostPreset())
-            : Effects::LiquidGlass(Effects::GetLiquidGlassPreset());
     }
 }
