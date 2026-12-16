@@ -1,9 +1,0 @@
-ref,variant,total,changed,over4,over8,over16,max,mean_max_delta_changed
-1-dark-frost-7c5d168.png,1-dark-frost-b6246e5.png,1024000,2659,0,0,0,1,1.0000
-1.5-light-frost-7c5d168.png,1.5-light-frost-b6246e5.png,2304000,0,0,0,0,0,0.0000
-2-dark-frost-7c5d168.png,2-dark-frost-b6246e5.png,4096000,7490,0,0,0,1,1.0000
-2-light-frost-7c5d168.png,2-light-frost-b6246e5.png,4096000,14175,0,0,0,1,1.0000
-1-dark-oddFrost-7c5d168.png,1-dark-oddFrost-b6246e5.png,952023,3370,0,0,0,1,1.0000
-1.5-light-oddFrost-7c5d168.png,1.5-light-oddFrost-b6246e5.png,2143540,0,0,0,0,0,0.0000
-2-dark-oddFrost-7c5d168.png,2-dark-oddFrost-b6246e5.png,3808092,9160,0,0,0,1,1.0000
-2-light-oddFrost-7c5d168.png,2-light-oddFrost-b6246e5.png,3808092,15912,0,0,0,1,1.0000
