@@ -1,8 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/compiler.h"
-#include "loopui/automation/app_internal.h"
-#include "loopui/host/app.h"
-#include "loopui/host/host.h"
+#include "loopui/entry_internal.h"
 
 namespace
 {
@@ -13,9 +11,9 @@ namespace
         (void)arguments;
         return Host::RunHeadless(Host::MakeAppConfig());
 #elif defined(LOOPUI_HOT_RELOAD)
-        return Automation::RunApp(nullptr, argumentCount, arguments);
+        return Entry::Run(nullptr, argumentCount, arguments);
 #else
-        return Automation::RunApp(Host::MakeAppConfig, argumentCount, arguments);
+        return Entry::Run(Host::MakeAppConfig, argumentCount, arguments);
 #endif
     }
 }

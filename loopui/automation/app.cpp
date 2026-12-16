@@ -723,66 +723,57 @@ namespace Automation
             EndGrant(server);
             if (server->Registration[0]) FileSystem::RemoveFile(server->Registration);
         }
-
-        int RunAttachable(const Host::Config& config)
-        {
-            SArena* arena = SArena_Create();
-            Server* server = SArena_Push<Server>(arena);
-            server->App = config;
-            server->Attached = true;
-            SChar endpoint[Ipc::MaxEndpointLength];
-            WindowEndpoint(endpoint, SCurrentProcessId());
-            SStr_Format(server->InstanceId, S("%llu-%llu"), (unsigned long long)SCurrentProcessId(), (unsigned long long)Time::GetHighResTicks());
-            const SChar* temporary = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
-            if (temporary) FileSystem::JoinPath(temporary, endpoint, server->ImageDirectory, FileSystem::MaxPathLength);
-            if (Ipc::Listen(endpoint) != Result::Success)
-            {
-                SArena_Release(arena);
-                Report("The app could not open its automation endpoint, so it runs without one.\n");
-                return Host::RunWindow(config);
-            }
-            server->ReplyArena = SArena_Create();
-            Perf::ExcludeArena(server->ReplyArena);
-            const Host::WindowHooks hooks = { server, AttachStarted, AttachBetween, AttachStopping };
-            const int result = Host::RunWindow(server->App, hooks);
-            Ipc::StopListening();
-            Perf::IncludeArena(server->ReplyArena);
-            SArena_Release(server->ReplyArena);
-            SArena_Release(arena);
-            return result;
-        }
-
-        int RunInWindow(const Host::Config& config)
-        {
-            return config.Automation == Host::AutomationMode::Attach ? RunAttachable(config) : Host::RunWindow(config);
-        }
-
-        int RunWindow(MakeConfigFn makeConfig)
-        {
-            if (makeConfig) return RunInWindow(makeConfig());
-
-            HotModule module = {};
-            SArena* arena = SArena_Create();
-            const SChar* temporary = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
-            const bool located = temporary && DefaultHotModulePath(module.SourcePath, FileSystem::MaxPathLength)
-                && FileSystem::JoinPath(temporary, S("loopui-hot-window"), module.Directory, FileSystem::MaxPathLength);
-            SArena_Release(arena);
-            Host::Config config = {};
-            if (!located || !LoadHotModule(&module, module.SourcePath, (u32)SCurrentProcessId(), &config))
-            {
-                Report("Could not load the app hot-reload module.\n");
-                return 2;
-            }
-            const int result = RunInWindow(config);
-            Module::Close(&module.Library);
-            return result;
-        }
     }
 
-    int RunApp(Host::Config (*makeConfig)(), u32 argumentCount, const SChar* const* arguments)
+    int RunAttachable(const Host::Config& config)
     {
-        if (argumentCount < 2 || !Is(arguments[1], S("--harness"))) return RunWindow(makeConfig);
+        SArena* arena = SArena_Create();
+        Server* server = SArena_Push<Server>(arena);
+        server->App = config;
+        server->Attached = true;
+        SChar endpoint[Ipc::MaxEndpointLength];
+        WindowEndpoint(endpoint, SCurrentProcessId());
+        SStr_Format(server->InstanceId, S("%llu-%llu"), (unsigned long long)SCurrentProcessId(), (unsigned long long)Time::GetHighResTicks());
+        const SChar* temporary = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
+        if (temporary) FileSystem::JoinPath(temporary, endpoint, server->ImageDirectory, FileSystem::MaxPathLength);
+        if (Ipc::Listen(endpoint) != Result::Success)
+        {
+            SArena_Release(arena);
+            Report("The app could not open its automation endpoint, so it runs without one.\n");
+            return Host::RunWindow(config);
+        }
+        server->ReplyArena = SArena_Create();
+        Perf::ExcludeArena(server->ReplyArena);
+        const Host::WindowHooks hooks = { server, AttachStarted, AttachBetween, AttachStopping };
+        const int result = Host::RunWindow(server->App, hooks);
+        Ipc::StopListening();
+        Perf::IncludeArena(server->ReplyArena);
+        SArena_Release(server->ReplyArena);
+        SArena_Release(arena);
+        return result;
+    }
 
+    int RunHotWindow(int (*run)(const Host::Config&))
+    {
+        HotModule module = {};
+        SArena* arena = SArena_Create();
+        const SChar* temporary = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
+        const bool located = temporary && DefaultHotModulePath(module.SourcePath, FileSystem::MaxPathLength)
+            && FileSystem::JoinPath(temporary, S("loopui-hot-window"), module.Directory, FileSystem::MaxPathLength);
+        SArena_Release(arena);
+        Host::Config config = {};
+        if (!located || !LoadHotModule(&module, module.SourcePath, (u32)SCurrentProcessId(), &config))
+        {
+            Report("Could not load the app hot-reload module.\n");
+            return 2;
+        }
+        const int result = run(config);
+        Module::Close(&module.Library);
+        return result;
+    }
+
+    int RunOffscreen(MakeConfigFn makeConfig, u32 count, const SChar* const* arguments)
+    {
         using L = LaunchOptions;
         constexpr OptionInfo options[] = { L::Fields[L::Size], L::Fields[L::Scale], L::Fields[L::Theme], L::Fields[L::Clock],
             L::Fields[L::ReducedMotion], { S("--data-dir"), true }, { S("--live-frame"), true },
@@ -791,11 +782,11 @@ namespace Automation
         static_assert(Count == sizeof(options) / sizeof(options[0]));
         const SChar* values[Count] = {};
         ArgumentSlots slots = { values };
-        if (argumentCount > 2 && ReadArguments(arguments + 3, argumentCount - 3, options, Count, UINT64_MAX, 0, 0, &slots) && values[Data])
+        if (count && ReadArguments(arguments + 1, count - 1, options, Count, UINT64_MAX, 0, 0, &slots) && values[Data])
         {
             LaunchOptions launch;
             if (!launch.Parse(values))
-                return RunHarness(makeConfig, arguments[2], values[Data], values[Live], launch.Settings(), values[Offline], values[Preflight]);
+                return RunHarness(makeConfig, arguments[0], values[Data], values[Live], launch.Settings(), values[Offline], values[Preflight]);
         }
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
                "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--offline]\n");

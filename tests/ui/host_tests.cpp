@@ -1,7 +1,7 @@
 #include "tests/ui/interaction_app.h"
 #include "loopui/platform/clipboard/clipboard.h"
 #include "harness/cli/view/preview.h"
-#include "loopui/automation/app_internal.h"
+#include "loopui/entry_internal.h"
 #include "loopui/automation/live_frame_internal.h"
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
@@ -327,8 +327,8 @@ namespace UiTests
         CHECK(directory.Ready);
         const auto makeConfig = []() { return Host::Config{}; };
         const SChar* launch[] = { S("App"), S("--harness"), S("loopui-test-automation-off"), S("--data-dir"), directory.Path };
-        CHECK(Automation::RunApp(makeConfig, 5, launch) == Automation::DisabledExitCode);
+        CHECK(Entry::Run(makeConfig, 5, launch) == Automation::DisabledExitCode);
         const SChar* incomplete[] = { S("App"), S("--harness") };
-        CHECK(Automation::RunApp(makeConfig, 2, incomplete) == 2);
+        CHECK(Entry::Run(makeConfig, 2, incomplete) == 2);
     }
 }

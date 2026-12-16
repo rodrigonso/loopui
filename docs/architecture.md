@@ -3,7 +3,7 @@
 ## Repository layout
 
 ```
-├── loopui/                            # Framework — compiled into the static library
+├── loopui/                            # Framework — static library and app entry objects
 │   ├── loopui.h                        #   Public umbrella header for apps (precompiled by loopui_add_app)
 │   ├── pch.h                           #   Framework/test precompiled header
 │   ├── layering_assertions.h           #   Compile-time OS-header leak checks used by LoopUIHeaderChecks
@@ -28,7 +28,9 @@
 │   │   └── renderer/                   #     Drawing API + d3d11/ and metal/
 │   ├── ui/                             #   UI, presentation settings, themes, input actions, components
 │   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay
-│   ├── automation/                     #   Automation engine, its command language and server, hot-reload loader, entry.cpp
+│   ├── automation/                     #   Automation engine, its command language and server, hot-reload loader
+│   ├── entry.cpp                       #   Native entry point for windowed and headless apps
+│   ├── entry_internal.h                #   Portable startup dispatch for windowed and offscreen apps
 │   ├── win32.h                         #   Windows helpers, for backends only
 │   └── macos.h                         #   macOS helpers, for backends only
 ├── harness/                            # The `loopui` CLI, viewer (`loopui view`), and gallery (`loopui gallery`) — see "Harness"
@@ -41,7 +43,7 @@
 
 ## Five layers, strictly downward
 
-Dependencies flow strictly downward: `apps / harness / tests` → `automation/` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
+Dependencies flow strictly downward: `apps / entry / harness / tests` → `automation/` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
 
 | Layer | Contains | OS dependency |
 |---|---|---|
@@ -49,7 +51,7 @@ Dependencies flow strictly downward: `apps / harness / tests` → `automation/` 
 | `platform/` | One subdirectory per OS capability, each a portable contract plus its backends | Isolated to the backend directories |
 | `ui/` | The immediate-mode toolkit, presentation settings, themes, actions, and components | None |
 | `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay | None |
-| `automation/` | The engine that drives a host as a person would, its command language, the server the `loopui` CLI talks to, the hot-reload loader, and the entry point | A native entry point only |
+| `automation/` | The engine that drives a host as a person would, its command language, the server the `loopui` CLI talks to, and the hot-reload loader | None |
 
 Within `ui/components/`, primitives stay flat; controls and composites use their own
 namespaces. The [composition contract](composition.md) defines which regions callers
@@ -60,7 +62,7 @@ implementations in named backend subdirectories:
 
 | | |
 |---|---|
-| **Portable** — may **not** include native OS or backend headers | All of `core/` (except `core/memory/win32|macos`), `ui/`, `host/`, `automation/` (except `entry.cpp`), and every capability contract directly under `platform/` |
+| **Portable** — may **not** include native OS or backend headers | All of `core/` (except `core/memory/win32|macos`), `ui/`, `host/`, `automation/`, `entry_internal.h`, and every capability contract directly under `platform/` |
 | **Backends** — may include native APIs | `win32/` and `macos/` directories, renderer `d3d11/` and `metal/`, HTTP `winhttp/` and `nsurlsession/`, image `wic/` and `imageio/`, plus `loopui/win32.h` and `loopui/macos.h` |
 
 Backend files are named `<platform>_<module>` after the directory they live in —
@@ -72,19 +74,21 @@ them carry their own precompiled headers, which is why backend translation units
 that language. PCH reliance is limited to compiled target sources: backend *headers* still include
 their prerequisites explicitly, because a header must compile on its own terms.
 
-The rule has a second direction: **nothing under `platform/` may depend on `ui/` or `host/`, and
-nothing under `ui/` may depend on `host/`, and nothing but `automation/` may depend on `automation/`.** A capability exists to be called by the layers above
+**Lower layers cannot depend on higher ones.** In particular, `host/` does not know about the
+automation server, and `automation/` cannot call back into the entry point by including its headers.
+A capability exists to be called by the layers above
 it, so one that reads higher-layer state back could not be reimplemented for another platform
 without dragging those layers along. Values a backend needs are pushed in through its own contract
 — `Windowing::RefreshAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
 or passed per frame, as the clear colour is.
 
-`automation/entry.cpp` is the one file outside backend directories that touches a native header, and
-deliberately: it is the program entry point, not a backend. A backend implements a portable
-declaration and is called by portable code, whereas `entry.cpp` implements nothing and calls a
-host itself, or the automation server — the only place where a native file is the caller rather than the callee.
-Since the platform difference is one function signature, it is selected with `#if` instead of a
-backend directory, exactly as `core/time.cpp` selects `localtime_s`/`localtime_r`.
+`loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
+It runs `HEADLESS` apps directly through `Host::RunHeadless`. For other apps it passes the
+arguments and the static config factory (or a request for hot loading) to `entry_internal.h`.
+That helper routes `--harness` to the offscreen server, `Attach` windows to the attach server,
+and ordinary windows directly to `Host::RunWindow`. Automation owns the server, option parsing,
+and hot-module lifetime, not the choice of startup mode. Only the native entry file needs an
+exception to the portable-header rule.
 
 **The build enforces this**, so it cannot decay silently:
 

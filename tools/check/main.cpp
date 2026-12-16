@@ -32,7 +32,7 @@ namespace
         bool InCore = false;
         bool InPlatform = false;
         bool InUi = false;
-        bool InAutomation = false;
+        bool CanIncludeAutomation = false;
         bool IsPortableLayering = false;
         bool IsHeader = false;
         bool IsWinBackend = false;
@@ -120,7 +120,7 @@ namespace
         return IsBackendPath(lowerRel)
             || InList(lowerRel, {
                 "loopui/win32.h", "loopui/macos.h",
-                "loopui/automation/entry.cpp", "loopui/core/compiler.h" });
+                "loopui/entry.cpp", "loopui/core/compiler.h" });
     }
 
     bool IsNativePlatformHeader(std::string_view lowerInc)
@@ -1003,7 +1003,7 @@ int main(int argc, char** argv)
         ctx.InCore = lowerRel.starts_with("loopui/core/");
         ctx.InPlatform = lowerRel.starts_with("loopui/platform/");
         ctx.InUi = lowerRel.starts_with("loopui/ui/");
-        ctx.InAutomation = lowerRel.starts_with("loopui/automation/");
+        ctx.CanIncludeAutomation = lowerRel.starts_with("loopui/automation/") || lowerRel == "loopui/entry_internal.h";
         ctx.IsPortableLayering = ctx.InFramework && !IsLayeringExemptBackend(lowerRel);
         ctx.IsHeader = IsHeaderExtension(lowerRel);
         ctx.IsWinBackend = IsWinBackendRel(lowerRel);
@@ -1076,7 +1076,15 @@ int main(int argc, char** argv)
                         std::string(TrimAscii(rawLine))
                     });
                 }
-                else if (!ctx.InAutomation && Contains(lowerInc, "loopui/automation/"))
+                else if (lowerRel != "loopui/entry.cpp" && (lowerInc == "entry_internal.h" || lowerInc.ends_with("/entry_internal.h")))
+                {
+                    violations.push_back({
+                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
+                        "framework layers must not depend on application startup",
+                        std::string(TrimAscii(rawLine))
+                    });
+                }
+                else if (!ctx.CanIncludeAutomation && Contains(lowerInc, "loopui/automation/"))
                 {
                     violations.push_back({
                         ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",

@@ -131,7 +131,7 @@ namespace LoopUIArch
                                  bool isUtil, bool isBackend)
         {
             if (isBackend) return "backend";
-            if (topId == "apps" || topId == "tests" || topId == "harness") return "app";
+            if (topId == "entry" || topId == "apps" || topId == "tests" || topId == "harness") return "app";
             if (label.find("Internal") != std::string_view::npos ||
                 ToLowerAscii(nid).find("internal") != std::string::npos)
                 return "internal";
@@ -152,6 +152,7 @@ namespace LoopUIArch
             if (!parts.empty() && parts[0] == "loopui" && parts.size() >= 2)
             {
                 const std::string& layer = parts[1];
+                if (layer == "entry.cpp" || layer == "entry_internal.h") return { { "entry", "entry" } };
                 if (layer == "core")
                 {
                     if (parts.size() >= 3 && parts[2] == "types")
@@ -1629,7 +1630,7 @@ namespace LoopUIArch
     JsonValue DefaultArchRulesJson()
     {
         JsonValue layers = JsonValue::MakeArray();
-        layers.Push(StringArrayJson({ "apps", "harness", "tests" }));
+        layers.Push(StringArrayJson({ "apps", "entry", "harness", "tests" }));
         layers.Push(StringArrayJson({ "automation" }));
         layers.Push(StringArrayJson({ "host" }));
         layers.Push(StringArrayJson({ "ui" }));

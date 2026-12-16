@@ -13,5 +13,7 @@ namespace Automation
     }
 
     bool WindowDirectory(SChar* path, u32 capacity);
-    int RunApp(Host::Config (*makeConfig)(), u32 argumentCount, const SChar* const* arguments);
+    int RunOffscreen(Host::Config (*makeConfig)(), u32 count, const SChar* const* arguments);
+    int RunAttachable(const Host::Config& config);
+    int RunHotWindow(int (*run)(const Host::Config&));
 }

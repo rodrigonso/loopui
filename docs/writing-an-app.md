@@ -4,9 +4,9 @@ In a static build the app links LoopUI into an executable or macOS bundle.
 [Debug hot reload](#hot-reload) splits the app into a host and a module.
 
 ```
-LoopUI static library (loopui/**)     Your executable / bundle
+LoopUI library + entry (loopui/**)     Your executable / bundle
 ───────────────────────────────────    ──────────────────────────────────
-native entry (automation/entry.cpp) ──►  App::Configure(Host::Config&)
+native entry (loopui/entry.cpp)     ──►  App::Configure(Host::Config&)
 host + frame context                    App::Initialize
 UI, renderer, tasks, HTTP               App::Begin / Build / End   ◄── your UI
 App:: contract (host/app.h)             App::Shutdown

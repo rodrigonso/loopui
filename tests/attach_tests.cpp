@@ -1,5 +1,5 @@
 #include "tests/test_common.h"
-#include "loopui/automation/app_internal.h"
+#include "loopui/entry_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
 #include "loopui/ui/components/controls/button.h"
@@ -213,11 +213,11 @@ int main(int argc, char** argv)
     const auto args = Harness::Platform::ReadArguments(arena, argc, argv);
     int result = 0;
     if (args.Count > 1 && !SStr_Compare(args.Values[1], S("--harness")))
-        result = Automation::RunApp(WindowConfig, args.Count, args.Values);
+        result = Entry::Run(WindowConfig, args.Count, args.Values);
     else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--window")))
     {
         g_directory = args.Values[2];
-        result = Automation::RunApp(WindowConfig, args.Count, args.Values);
+        result = Entry::Run(WindowConfig, args.Count, args.Values);
     }
     else
     {
