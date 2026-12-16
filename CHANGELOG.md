@@ -12,6 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- macOS apps now load shaders from the LoopUI library instead of shipping a
+  second copy of `LoopUI.metallib` in the app bundle.
 - Frosted surfaces now read directly from the render target on Direct3D 11 and
   Metal, eliminating a full-resolution backdrop copy and its temporary texture.
 - Large translucent overlays such as dialog backdrops now use a simpler shader

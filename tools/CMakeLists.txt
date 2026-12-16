@@ -36,17 +36,7 @@ add_custom_target(loopui_source_checks DEPENDS "${LOOPUI_CHECK_STAMP}")
 
 set(_loopui_arch_gen_dir "${PROJECT_BINARY_DIR}/generated/arch")
 set(_loopui_arch_viewer_hdr "${_loopui_arch_gen_dir}/arch_viewer_html.h")
-add_custom_command(
-    OUTPUT "${_loopui_arch_viewer_hdr}"
-    COMMAND "${CMAKE_COMMAND}"
-        "-DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/arch/viewer.html"
-        "-DOUTPUT=${_loopui_arch_viewer_hdr}"
-        "-DSYMBOL=ArchViewerHtml"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/arch/embed_viewer.cmake"
-    DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/viewer.html"
-        "${CMAKE_CURRENT_SOURCE_DIR}/arch/embed_viewer.cmake"
-    VERBATIM)
+loopui_embed_binary(arch/viewer.html "${_loopui_arch_viewer_hdr}" ArchViewerHtml)
 
 add_executable(loopui_arch
     arch/main.cpp

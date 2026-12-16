@@ -179,9 +179,9 @@ loopui_add_app(MyApp
 Icons are optional and platform-native: LoopUI packages the active platform's file without
 converting it. Resource names are portable forward-slash paths relative to `RESOURCE_ROOT`, and
 apps use those same names at runtime. Windows generates a private resource script and manifest;
-macOS preserves each path beneath `Contents/Resources`, configures the bundle plist and embeds
-`LoopUI.metallib`. `MACOS_BUNDLE_IDENTIFIER` is validated reverse-DNS; omitted, it defaults to
-`dev.loopui.<sanitized-target-name>`.
+macOS preserves each path beneath `Contents/Resources` and configures the bundle plist.
+Metal shaders are embedded in the LoopUI library. `MACOS_BUNDLE_IDENTIFIER` is validated
+reverse-DNS; omitted, it defaults to `dev.loopui.<sanitized-target-name>`.
 
 `WINDOWS_MANIFEST` replaces the framework manifest for apps that need settings LoopUI does not
 supply, such as a `requestedExecutionLevel` of `requireAdministrator` or extra compatibility GUIDs.

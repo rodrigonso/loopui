@@ -76,30 +76,25 @@ if ($peText -notmatch 'Type: ICON' -or
     throw "The Controls app resources do not contain icon, manifest, and packaged data entries."
 }
 
-$cmakeText = Get-Content -LiteralPath (Join-Path $repoRoot 'CMakeLists.txt') -Raw
-$expectedHeaders = @([regex]::Matches($cmakeText, '(?m)^\s*loopui_compile_shader\(([^\s\)]+)') |
-    ForEach-Object { "$($_.Groups[1].Value).h" } |
-    Sort-Object)
-$shaderHeaders = @(Get-ChildItem -LiteralPath $shaderDirectory -File -Filter '*.h' -ErrorAction SilentlyContinue |
-    ForEach-Object { $_.Name } |
-    Sort-Object)
-if ($expectedHeaders.Count -eq 0 -or ($shaderHeaders -join ',') -ne ($expectedHeaders -join ',')) {
-    throw "Expected generated shader headers [$($expectedHeaders -join ', ')], found [$($shaderHeaders -join ', ')]."
-}
-
 $commands = & $ninja -C $buildRoot -f "build-$Configuration.ninja" -t commands
 if ($LASTEXITCODE -ne 0) {
     throw "Ninja command inspection failed with exit code $LASTEXITCODE."
 }
 $commandText = $commands -join "`n"
-$expectedTranslations = [regex]::Matches($cmakeText, '(?m)^loopui_translate_shader\(').Count
-$translations = @($commands | Where-Object { $_ -match 'loopshader\.exe.*\.wgsl.*--target hlsl.*\.hlsl' })
 if ($commandText -match 'cargo\.exe') {
     throw 'Windows shader builds must not depend on Cargo.'
 }
-$compilations = @($commands | Where-Object { $_ -match 'fxc\.exe.*generated[\\/]shaders[\\/].*\.hlsl' })
-if ($translations.Count -ne $expectedTranslations -or $compilations.Count -ne $expectedHeaders.Count) {
-    throw "Expected $expectedTranslations WGSL translations and $($expectedHeaders.Count) FXC compilations from generated HLSL."
+$modules = @(Get-ChildItem -Path "$repoRoot\loopui\platform\renderer\shaders\*_[cpv]s.wgsl" -File)
+$translations = @($commands | Where-Object { $_ -match 'loopshader\.exe.*\.wgsl.*--target hlsl.*\.hlsl' })
+if (!$modules.Count -or $translations.Count -ne $modules.Count) {
+    throw "Expected one HLSL translation per shader module, found $($translations.Count) for $($modules.Count) modules."
+}
+$expectedHeaders = @($commands | ForEach-Object {
+    if ($_ -match 'fxc\.exe.* /Vn g_(\w+) .*generated[\\/]shaders[\\/].*\.hlsl') { "$($Matches[1]).h" }
+} | Sort-Object)
+$shaderHeaders = @(Get-ChildItem -LiteralPath $shaderDirectory -File -Filter '*.h' | Sort-Object Name | ForEach-Object Name)
+if ($expectedHeaders.Count -lt $modules.Count -or ($shaderHeaders -join ',') -ne ($expectedHeaders -join ',')) {
+    throw "Expected FXC headers [$($expectedHeaders -join ', ')], found [$($shaderHeaders -join ', ')]."
 }
 $compilerCommands = @($commands | Where-Object {
     $_ -match '(?i)clang-cl\.exe(?:"|\s|$)' -and

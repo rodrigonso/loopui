@@ -315,9 +315,8 @@ function(_loopui_macos_app_sources target macos_icon resource_root resource_name
     set(${icon_name} "${_icon_name}" PARENT_SCOPE)
 endfunction()
 
-# Creates an app's executable: a Windows executable with its manifest and resources, or a macOS
-# bundle with LoopUI.metallib. ENTRY names the object library that supplies the entry point, if
-# one does; CONSOLE gives a Windows console program, for tests.
+# ENTRY names the object library that supplies the entry point, if one does;
+# CONSOLE gives a Windows console program, for tests.
 function(_loopui_add_executable target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "CONSOLE"
         "ENTRY;PCH;WINDOWS_ICON;WINDOWS_MANIFEST;MACOS_ICON;MACOS_BUNDLE_IDENTIFIER;RESOURCE_ROOT"
@@ -338,12 +337,6 @@ function(_loopui_add_executable target)
     elseif(APPLE)
         _loopui_macos_app_sources("${target}" "${ARG_MACOS_ICON}"
             "${ARG_RESOURCE_ROOT}" ARG_RESOURCES _platform_sources _macos_icon_name)
-        get_target_property(_loopui_metallib
-            loopui_shaders LOOPUI_METALLIB_FILE)
-        if(NOT _loopui_metallib OR _loopui_metallib MATCHES "-NOTFOUND$")
-            _loopui_app_error("${target}"
-                "cannot locate the generated LoopUI.metallib target resource.")
-        endif()
         if(ARG_MACOS_BUNDLE_IDENTIFIER)
             set(LOOPUI_BUNDLE_IDENTIFIER "${ARG_MACOS_BUNDLE_IDENTIFIER}")
         else()
@@ -372,19 +365,11 @@ function(_loopui_add_executable target)
             OBJCXX_STANDARD 20
             OBJCXX_STANDARD_REQUIRED YES
             OBJCXX_EXTENSIONS NO)
-        set_property(TARGET ${target} APPEND PROPERTY
-            LINK_DEPENDS "${_loopui_metallib}")
-        add_dependencies(${target} loopui_shaders)
         set(_loopui_lto_object
             "${CMAKE_CURRENT_BINARY_DIR}/${target}.$<CONFIG>.lto.o")
         target_link_options(${target} PRIVATE
             "$<$<CONFIG:Release>:-Wl,-object_path_lto,${_loopui_lto_object}>")
         add_custom_command(TARGET ${target} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E make_directory
-                "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                "${_loopui_metallib}"
-                "$<TARGET_BUNDLE_CONTENT_DIR:${target}>/Resources/LoopUI.metallib"
             COMMAND "${CMAKE_COMMAND}" -E rm -rf
                 "$<TARGET_BUNDLE_DIR:${target}>.dSYM"
             COMMAND "${LOOPUI_XCRUN}" dsymutil

@@ -59,8 +59,8 @@ cmake --preset macos-arm64
 cmake --build --preset macos-arm64-debug
 ```
 
-Seven generated Metal shader sources compile offline with `xcrun metal` into one
-`LoopUI.metallib`, which every app bundle embeds. `./tools/ci/verify-build.sh Debug|Release`
+LoopUI embeds the offline-compiled `LoopUI.metallib` in the framework library.
+App bundles need no separate shader resource. `./tools/ci/verify-build.sh Debug|Release`
 inspects the archive, executable architecture, deployment target, frameworks, bundle metadata,
 resources, metallib and Ninja commands without launching the app.
 
@@ -82,9 +82,10 @@ See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 
 ## Shaders
 
-Edit `loopui/platform/renderer/shaders/*.wgsl`. CMake assembles seven shaders per platform
-from WGSL modules and the constants in `shader_abi.h`. Only the compiled shaders ship
-with the app. There is no native shader fallback.
+Edit `loopui/platform/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
+`CMakeLists.txt` registers one `*_vs`, `*_ps` or `*_cs` module, its entry point and
+shared WGSL inputs for both platforms. Only the compiled shaders ship with the app.
+There is no native shader fallback.
 
 Both platforms build [LoopShader](../tools/loopshader/README.md) as a native C++20 host
 tool, including when cross-compiling for Windows ARM64. CMake generates `constants.wgsl`.

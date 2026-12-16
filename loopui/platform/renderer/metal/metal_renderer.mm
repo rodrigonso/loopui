@@ -439,17 +439,9 @@ namespace Renderer
             owner.CommandQueue.label = @"LoopUI render queue";
 
             NSError* libraryError = nil;
-            NSURL* libraryURL = [[NSBundle mainBundle] URLForResource:@"LoopUI" withExtension:@"metallib"];
-            if (libraryURL)
-            {
-                owner.Library = [owner.Device newLibraryWithURL:libraryURL error:&libraryError];
-            }
-            else
-            {
-                dispatch_data_t data =
-                    dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-                owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
-            }
+            dispatch_data_t data =
+                dispatch_data_create(g_loopui_metallib, sizeof(g_loopui_metallib), nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            owner.Library = [owner.Device newLibraryWithData:data error:&libraryError];
             if (!owner.Library) FailMetal("offline LoopUI.metallib load", libraryError);
             owner.Library.label = @"LoopUI offline shaders";
 
