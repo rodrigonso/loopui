@@ -258,6 +258,28 @@ namespace UiTests
         }
     }
 
+    void Renderer_Blur_HighRadiusFadesWithoutEchoes()
+    {
+        ShaderTestApp app;
+        Renderer::BeginFrame(app.Target, { 256, 128 }, 2.0f, Color(0, 0, 0));
+        Renderer::FillRect({ 64, 0, 66, 64 }, Color(255, 255, 255));
+        const auto glass = UI::Effects::LiquidGlass({ .Refraction = 0, .BlurRadius = 28, .Highlight = 0 });
+        Renderer::DrawBackdropShader(glass, { 0, 0, 128, 64 });
+        Renderer::EndFrame();
+
+        const auto row = app.ReadRow(64, 64, 130);
+        if (!CHECK(row.Data && row.Width == 64)) return;
+        CHECK(row.Data[0] > row.Data[24 * 4] && row.Data[24 * 4] > row.Data[63 * 4]);
+        // Allow one level of rounding, but no secondary peak away from the stripe.
+        u8 lowest = row.Data[0];
+        for (u32 i = 1; i < row.Width; ++i)
+        {
+            const u8 value = row.Data[i * 4];
+            if (!CHECK(value <= lowest + 1)) break;
+            lowest = min(lowest, value);
+        }
+    }
+
     void Renderer_Backdrop_ClampsToViewportAfterResize()
     {
         ShaderTestApp app;

@@ -27,28 +27,22 @@ namespace UI::Effects
             }
         };
 
-        u32 BlurPassCount(f32 variance)
-        {
-            constexpr f32 twoPassHalfStepVariance = 1.75f;
-            constexpr f32 threePassHalfStepVariance = 4.25f;
-            if (variance <= twoPassHalfStepVariance) return 2;
-            if (variance <= threePassHalfStepVariance) return 3;
-
-            const auto UnitVariance = [](u32 count) { return (f32)count * (2 * count * count + 1) / 6; };
-            u32 n = 4;
-            while (n < 12 && variance * variance > UnitVariance(n) * UnitVariance(n + 2)) n += 2;
-            return n;
-        }
-
         BlurPlan PlanBlur(f32 physicalSigma, f32 scale)
         {
             const f32 sigma = physicalSigma * scale;
             const f32 variance = fmaxf(1, sigma * sigma);
-            const u32 n = BlurPassCount(variance);
-            const f32 b = (f32)n * (n - 1) / 2;
-            const f32 a = b * (2 * n - 1) / 3;
-            const f32 c = 0.5f * n - variance;
-            return { n, (sqrtf(b * b - 4 * a * c) - b) / (2 * a), scale };
+            // Each diagonal pass samples at i * spacing + 0.5 texels. Short chains need
+            // tighter spacing to keep thin features from reappearing as blurred copies.
+            for (u32 n = 2;; n += n < 4 ? 1 : 2)
+            {
+                const f32 maxSpacing = n < 4 ? 0.5f : (n < 8 ? 2.0f / 3.0f : 1.0f);
+                const f32 b = (f32)n * (n - 1) / 2;
+                const f32 a = b * (2 * n - 1) / 3;
+                const f32 c = 0.5f * n - variance;
+                // Solve for spacing only once the chain can reach the requested variance.
+                if (n >= 12 || (a * maxSpacing + b) * maxSpacing + c >= 0)
+                    return { n, (sqrtf(b * b - 4 * a * c) - b) / (2 * a), scale };
+            }
         }
     }
 

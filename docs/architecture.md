@@ -252,9 +252,11 @@ Native pipelines are cached by compiled shader content, not app module addresses
 `ui/effects.cpp` builds Frost and Liquid Glass with the same generated bindings
 as app shaders. Liquid Glass uses the host's bounds and corner radii for
 refraction and highlights. Its optional blur shares Frost's Kawase passes,
-choosing the capture scale from the physical blur radius. For two- and
-three-pass blurs, the planner limits the increase in sample distance to half
-a texel per pass so thin features don't split into displaced copies.
+choosing the capture scale from the physical blur radius. The planner adds
+passes rather than spreading samples too far apart, so thin features don't
+split into displaced copies. The spacing limit grows from half a texel for
+two or three passes to two-thirds for four or six and one for longer chains.
+At the 12-pass cap, spacing can grow further to reach the requested blur.
 An opaque Frost tint needs only a solid color pass. Otherwise Frost captures the
 backdrop at quarter width and height, runs a DPI-adjusted Kawase
 blur in FP16, and applies luminosity and tint in the last blur pass. A final

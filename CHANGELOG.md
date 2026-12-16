@@ -70,6 +70,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- High-radius Liquid Glass and Frost blurs no longer repeat high-contrast
+  details as visible bands.
 - Backdrop shaders no longer pick up dark edges after resizing or shift content
   when the scaled capture size rounds up.
 - LoopShader preserves conditional texture writes and `select`
