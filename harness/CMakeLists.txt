@@ -37,9 +37,10 @@ set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
 option(LOOPUI_BUILD_CLI "Build the loopui CLI executable" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_CLI OR LOOPUI_BUILD_TESTS)
     add_library(LoopUIGalleryShaders INTERFACE)
-    set(_gallery_shaders Photo Spectrum Glass Blur)
-    foreach(_shader IN LISTS _gallery_shaders)
-        loopui_add_shader(LoopUIGalleryShaders ${_shader} "cli/gallery/shaders/${_shader}.wgsl")
+    set(_gallery_shaders cli/gallery/shaders/Photo.wgsl cli/gallery/shaders/Spectrum.wgsl)
+    foreach(_file IN LISTS _gallery_shaders)
+        cmake_path(GET _file STEM _shader)
+        loopui_add_shader(LoopUIGalleryShaders ${_shader} "${_file}")
     endforeach()
 endif()
 
@@ -61,9 +62,13 @@ if(LOOPUI_BUILD_CLI)
         cli/gallery/overview.cpp
         cli/gallery/pickers.cpp
         cli/gallery/shaders.cpp)
-    foreach(_shader IN LISTS _gallery_shaders)
-        loopui_embed_binary("cli/gallery/shaders/${_shader}.wgsl" "${_generated}/${_shader}.source.h" "g_source_${_shader}")
-        target_sources(LoopUIGallery PRIVATE "${_generated}/${_shader}.source.h")
+    foreach(_file IN LISTS _gallery_shaders ITEMS
+        "${_loopui_root}/loopui/ui/effects/liquid_glass.wgsl"
+        "${_loopui_root}/loopui/ui/effects/blur.wgsl"
+        "${_loopui_root}/loopui/ui/effects/kawase.wgsl")
+        cmake_path(GET _file STEM _shader)
+        loopui_embed_binary("${_file}" "${_generated}/source_${_shader}.h" "g_source_${_shader}")
+        target_sources(LoopUIGallery PRIVATE "${_generated}/source_${_shader}.h")
     endforeach()
     target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")

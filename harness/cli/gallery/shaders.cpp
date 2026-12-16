@@ -1,27 +1,19 @@
 #include "loopui/pch.h"
 #include "harness/cli/gallery/state.h"
 #include "st_mary_lake.h"
-#include "loopui_shaders/Blur.h"
-#include "loopui_shaders/Glass.h"
 #include "loopui_shaders/Photo.h"
 #include "loopui_shaders/Spectrum.h"
-#include "Blur.source.h"
-#include "Glass.source.h"
-#include "Photo.source.h"
-#include "Spectrum.source.h"
+#include "source_Photo.h"
+#include "source_Spectrum.h"
+#include "source_blur.h"
+#include "source_kawase.h"
+#include "source_liquid_glass.h"
 #include <initializer_list>
 
 namespace Harness::Cli::GalleryApp
 {
     namespace
     {
-        struct GlassSettings
-        {
-            f32 Refraction = 26;
-            f32 Blur = 4;
-            f32 Highlight = 1;
-        };
-
         struct CodeView
         {
             UI::TextEditor::State* Editor = nullptr;
@@ -38,7 +30,7 @@ namespace Harness::Cli::GalleryApp
             Shaders::PhotoParams Photo = GoldenHour(0.5f);
             f32 PanelX = 0.5f;
             f32 PanelY = 0.5f;
-            GlassSettings Glass = {};
+            UI::LiquidGlassStyle Glass = {};
             CodeView PhotoCode = {};
             CodeView GlassCode = {};
         };
@@ -101,7 +93,7 @@ namespace Harness::Cli::GalleryApp
             return true;
         }
 
-        void BeginCanvas(const SChar* id, f32& x, f32* y = nullptr)
+        Rect32 BeginCanvas(const SChar* id, f32& x, f32* y = nullptr)
         {
             const auto& canvas = UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(350)))
                 .Overflow(UI::Overflow::Hidden).BorderRadius(UI::BorderRadius(UI::Sp(18)))
@@ -109,17 +101,17 @@ namespace Harness::Cli::GalleryApp
                 .Clickable().Draggable().TouchAction(UI::TouchAction::None).SuppressInteractionOverlays()
                 .SetCursor(y ? UI::Cursor::SizeAll : UI::Cursor::SizeWE));
             const auto drag = UI::GetDragState(canvas.ID);
-            if (!drag.DragID && !drag.Released) return;
             const auto rect = canvas.Geometry.ContentRect;
-            if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) return;
+            if ((!drag.DragID && !drag.Released) || rect.Right <= rect.Left || rect.Bottom <= rect.Top) return rect;
             const Point32 p = UI::GetMousePositionInScrollSpace(&canvas);
             x = fminf(1, fmaxf(0, (f32)(p.X - rect.Left) / (rect.Right - rect.Left)));
             if (y) *y = fminf(1, fmaxf(0, (f32)(p.Y - rect.Top) / (rect.Bottom - rect.Top)));
+            return rect;
         }
 
-        UI::ElementOptions Cover()
+        UI::ElementOptions Cover(i32 dx = 0, i32 dy = 0)
         {
-            return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(0));
+            return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(dy, -dx, -dy, dx));
         }
 
         void BeginSliders()
@@ -203,16 +195,6 @@ namespace Harness::Cli::GalleryApp
             UI::EndGrid();
         }
 
-        Renderer::ShaderInput BlurBackdrop(f32 radius)
-        {
-            if (radius == 0) return Renderer::ShaderSource();
-            const f32 scale = radius >= 8 ? 0.5f : 1.0f;
-            const auto format = scale < 1 ? Renderer::ShaderFormat::RGBA16Float : Renderer::ShaderFormat::BGRA8;
-            const auto source = Renderer::ShaderSource().AtScale(scale).WithFormat(format);
-            const auto horizontal = Shaders::Blur({ .direction = { radius, 0 }, .source = source }).AtScale(scale).WithFormat(format);
-            return Shaders::Blur({ .direction = { 0, radius }, .source = horizontal }).AtScale(scale).WithFormat(format);
-        }
-
         void LiquidGlass()
         {
             UI::BeginContainer(S("glass_tools"), WrapRowOptions());
@@ -221,22 +203,35 @@ namespace Harness::Cli::GalleryApp
             if (Button(S("prism"), S("Prism"))) p = { 42, 2, 1.5f };
             if (Button(S("frost"), S("Frosted"))) p = { 12, 22, 0.6f };
             if (Button(S("reset_glass"), S("Reset"))) { g->PanelX = g->PanelY = 0.5f; p = {}; }
-            if (EndTools(g->GlassCode, { { S("Glass.wgsl"), g_source_Glass }, { S("Blur.wgsl"), g_source_Blur },
-                    { S("Spectrum.wgsl"), g_source_Spectrum } })) return;
+            if (EndTools(g->GlassCode, {
+                { S("liquid_glass.wgsl"), g_source_liquid_glass },
+                { S("blur.wgsl"), g_source_blur },
+                { S("kawase.wgsl"), g_source_kawase },
+                { S("Spectrum.wgsl"), g_source_Spectrum },
+            })) return;
 
-            BeginCanvas(S("glass_canvas"), g->PanelX, &g->PanelY);
-            UI::Shader(S("spectrum"), Shaders::Spectrum(), Cover());
-            UI::Text(S("lettering"), Label(S("Spectrum")), UI::TextOptions{}.FontSize(UI::Sp(86))
-                .FontWeight(Renderer::FontWeight::Black).FontColor(Color(255, 255, 255)));
-            const auto panel = Shaders::Glass({ .center = { g->PanelX, g->PanelY }, .refraction = p.Refraction,
-                .highlight = p.Highlight, .blurred = BlurBackdrop(p.Blur) });
-            UI::BeginContainer(S("glass"), Cover().BackdropShader(panel));
-            UI::EndContainer();
+            const auto canvas = BeginCanvas(S("glass_canvas"), g->PanelX, &g->PanelY);
+            {
+                UI::Shader(S("spectrum"), Shaders::Spectrum(), Cover());
+                UI::Text(S("lettering"), Label(S("Spectrum")), UI::TextOptions{}.FontSize(UI::Sp(86))
+                    .FontWeight(Renderer::FontWeight::Black).FontColor(Color(255, 255, 255)));
+
+                const i32 dx = (i32)roundf((canvas.Right - canvas.Left) * (g->PanelX - 0.5f));
+                const i32 dy = (i32)roundf((canvas.Bottom - canvas.Top) * (g->PanelY - 0.5f));
+                UI::BeginContainer(S("glass_position"), Cover(dx, dy)
+                    .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
+                UI::MakeElement(S("glass"), UI::ElementOptions{}
+                    .Width(UI::SizePercent(88)).MaxWidth(UI::SizePixels(316)).Height(UI::SizePixels(178))
+                    .BorderRadius(UI::BorderRadius(44))
+                    .BoxShadow(Renderer::ShadowStyle{ .ShadowColor = Color(10, 5, 41, 64), .BlurRadius = 14 })
+                    .BackdropShader(UI::Effects::LiquidGlass(p)));
+                UI::EndContainer();
+            }
             UI::EndContainer();
 
             BeginSliders();
             Slider(S("refraction"), S("Refraction"), p.Refraction, 0, 60, 1, 0);
-            Slider(S("blur"), S("Blur radius"), p.Blur, 0, 28, 1, 0);
+            Slider(S("blur"), S("Blur radius"), p.BlurRadius, 0, 28, 1, 0);
             Slider(S("highlight"), S("Highlight"), p.Highlight, 0, 2, 0.05f, 2);
             UI::EndGrid();
         }

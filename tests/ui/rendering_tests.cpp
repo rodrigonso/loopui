@@ -155,6 +155,11 @@ namespace UiTests
         Close(app);
     }
 
+    struct ShaderTestApp
+    {
+        static void Build() {}
+    };
+
     static auto MatchShaderRow(Image::Pixels row)
     {
         return [row](u32 x, u8 r, u8 g, u8 b)
@@ -167,10 +172,7 @@ namespace UiTests
 
     void Renderer_Frost_FiltersAndClampsSamplingToRegion()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
+        Session* app = OpenFor<ShaderTestApp>();
         Renderer::Target* target = Renderer::CreateTextureTarget();
         Renderer::BeginFrame(target, { 32, 24 }, 1.0f, Color(255, 0, 0));
         const Rect32 region = { 11, 7, 14, 10 };
@@ -201,12 +203,60 @@ namespace UiTests
         Close(app);
     }
 
+    void Renderer_LiquidGlass_RefractsAndBlursBackdrop()
+    {
+        Session* app = OpenFor<ShaderTestApp>();
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 192, 64 }, 1.0f, Color(0, 0, 0));
+        Renderer::FillRect({ 16, 0, 27, 64 }, Color(0, 255, 0));
+        Renderer::FillRect({ 144, 0, 192, 64 }, Color(255, 255, 255));
+        const auto clear = UI::Effects::LiquidGlass({ .Refraction = 20, .BlurRadius = 0, .Highlight = 0 });
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        const u32 before = list.Commands.Count;
+        Renderer::DrawBackdropShader(clear, { 0, 0, 96, 64 });
+        CHECK(list.Commands.Count == before + 2);
+        const auto blurred = UI::Effects::LiquidGlass({ .Refraction = 0, .BlurRadius = 4, .Highlight = 0 });
+        Renderer::DrawBackdropShader(blurred, { 96, 0, 192, 64 });
+        Renderer::EndFrame();
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto row = Renderer::ReadTarget(target, { 0, 32, 192, 33 }, scratch.Arena);
+        const auto pixel = MatchShaderRow(row);
+        CHECK(pixel(3, 0, 255, 0) && pixel(48, 0, 0, 0));
+        CHECK(row.Data && row.Width == 192 && row.Data[143 * 4] > 0 && row.Data[144 * 4] < 255);
+        CHECK(pixel(110, 0, 0, 0) && pixel(180, 255, 255, 255));
+        SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_Blur_KeepsThinStripesCentered()
+    {
+        Session* app = OpenFor<ShaderTestApp>();
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        for (const f32 scale : { 1.0f, 1.25f, 1.5f, 2.0f })
+        {
+            Renderer::BeginFrame(target, { 256, 128 }, scale, Color(0, 0, 0));
+            Renderer::FillRect({ 60, 0, 68, 64 }, Color(255, 255, 255));
+            const auto glass = UI::Effects::LiquidGlass({ .Refraction = 0, .BlurRadius = 22, .Highlight = 0 });
+            Renderer::DrawBackdropShader(glass, { 0, 0, 128, 64 });
+            Renderer::EndFrame();
+
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const i32 center = (i32)(64 * scale);
+            const i32 y = center / 2;
+            const auto row = Renderer::ReadTarget(target, { center, y, center + 32, y + 1 }, scratch.Arena);
+            if (CHECK(row.Data && row.Width == 32))
+                CHECK(row.Data[0] > row.Data[12 * 4] && row.Data[12 * 4] > row.Data[24 * 4]);
+            SArena_EndScratch(scratch);
+        }
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
     void Renderer_Shaders_ComposeImagesAndSnapshotBackdrop()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
+        Session* app = OpenFor<ShaderTestApp>();
         Renderer::Target* target = Renderer::CreateTextureTarget();
         for (u32 width : { 48u, 64u, 48u })
         {
@@ -258,10 +308,7 @@ namespace UiTests
 
     void Renderer_Shaders_ScaleSampleAndTransform()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
+        Session* app = OpenFor<ShaderTestApp>();
         auto* target = Renderer::CreateTextureTarget();
         const u8 pixels[] = { 0, 0, 128, 255, 0, 128, 0, 255 };
         auto image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
@@ -317,10 +364,7 @@ namespace UiTests
 
     void Renderer_Shaders_ShareCapturesByScaleAndFormat()
     {
-        Host::Config config = {};
-        config.AppName = S("LoopUIUiTests");
-        config.Build = []() {};
-        Session* app = OpenApp(config);
+        Session* app = OpenFor<ShaderTestApp>();
         auto* target = Renderer::CreateTextureTarget();
         Renderer::BeginFrame(target, { 96, 24 }, 2, Color(4, 5, 6));
         const auto fp16 = Renderer::ShaderFormat::RGBA16Float;

@@ -4,7 +4,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/shader.h"
 #include "loopui/ui/settings.h"
-#include "loopui_shaders/Blur.h"
+#include "loopui_shaders/Photo.h"
 #include "loopui_shaders/Spectrum.h"
 
 namespace UiTests
@@ -63,7 +63,7 @@ namespace UiTests
             if (UI::Settings::IsMotionReduced()) return;
             const auto source = HalfFloat ? Renderer::ShaderSource().AtScale(0.5f).WithFormat(Renderer::ShaderFormat::RGBA16Float) : Renderer::ShaderSource();
             UI::Shader(S("panel"), Shaders::Spectrum(), UI::ElementOptions{}
-                .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Blur({ .source = source }).AtScale(0.5f)));
+                .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Photo({ .source = source }).AtScale(0.5f)));
         }
     };
 
@@ -74,7 +74,6 @@ namespace UiTests
         DO(engine, "wait --frames 2");
         DO(engine, "perf --reset");
 
-        // A 15x9 snapshot, an 8x5 blur and its composite, then a direct 15x9 shader.
         DO(engine, "prefer motion full");
         DO(engine, "perf shader.pipelineCreates == 2");
         DO(engine, "perf shader.surfaceCreates == 2");

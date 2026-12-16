@@ -249,8 +249,13 @@ original target. Otherwise a linear blit composites its surface with the origina
 clip, tint and opacity.
 Native pipelines are cached by compiled shader content, not app module addresses.
 
-`ui/effects.cpp` builds Frost with the same generated bindings as app shaders.
-An opaque tint needs only a solid color pass. Otherwise Frost captures the
+`ui/effects.cpp` builds Frost and Liquid Glass with the same generated bindings
+as app shaders. Liquid Glass uses the host's bounds and corner radii for
+refraction and highlights. Its optional blur shares Frost's Kawase passes,
+choosing the capture scale from the physical blur radius. For two- and
+three-pass blurs, the planner limits the increase in sample distance to half
+a texel per pass so thin features don't split into displaced copies.
+An opaque Frost tint needs only a solid color pass. Otherwise Frost captures the
 backdrop at quarter width and height, runs a DPI-adjusted Kawase
 blur in FP16, and applies luminosity and tint in the last blur pass. A final
 full-resolution pass adds screen-anchored grain when enabled. The UI layer owns

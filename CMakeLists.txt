@@ -631,6 +631,7 @@ include(cmake/LoopUIApp.cmake)
 loopui_add_shader(LoopUI LoopUIBlur loopui/ui/effects/blur.wgsl MODULES loopui/ui/effects/kawase.wgsl)
 loopui_add_shader(LoopUI LoopUIFrost loopui/ui/effects/frost.wgsl MODULES loopui/ui/effects/kawase.wgsl)
 loopui_add_shader(LoopUI LoopUIGrain loopui/ui/effects/grain.wgsl)
+loopui_add_shader(LoopUI LoopUILiquidGlass loopui/ui/effects/liquid_glass.wgsl)
 loopui_add_shader(LoopUI LoopUISolid loopui/ui/effects/solid.wgsl)
 
 add_subdirectory(harness)

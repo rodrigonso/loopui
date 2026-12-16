@@ -18,6 +18,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   FP16 precision independently for sources and intermediate passes. Generated
   `Shaders::` functions return `Renderer::Shader` and accept `Renderer::ShaderInput`
   for textures. Use `Renderer::ShaderSource()` for the attached source.
+- Apply [Liquid Glass](docs/ui.md#app-shaders) with `.BackdropShader(UI::Effects::LiquidGlass())`.
+  Customize refraction, blur and highlights with `UI::LiquidGlassStyle`.
 - Explore Photo Studio and Liquid Glass on the Gallery's **Custom shaders** page,
   with live controls and the WGSL source for each effect.
 - [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math

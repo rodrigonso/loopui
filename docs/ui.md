@@ -621,7 +621,23 @@ valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry
 
 ## App shaders
 
-`UI::Effects::Frost()` is a prebuilt shader. Use `.Frost()` for the standard
+`UI::Effects::LiquidGlass()` refracts the backdrop along the element's edges,
+following its border radius. Attach it to a transparent surface; child content
+stays sharp. No app shader registration or frosted-layer setting is needed.
+
+```cpp
+UI::BeginContainer(S("glass"), UI::ElementOptions{}
+    .Width(UI::SizeFill()).Height(UI::SizePixels(120))
+    .BorderRadius(UI::BorderRadius(24))
+    .BackdropShader(UI::Effects::LiquidGlass()));
+UI::EndContainer();
+```
+
+Pass a `UI::LiquidGlassStyle` to adjust `Refraction` (26 logical pixels),
+`BlurRadius` (4 logical pixels) and `Highlight` (1 by default).
+`UI::Effects::LiquidGlass({ .BlurRadius = 0 })` skips the blur passes.
+
+`UI::Effects::Frost()` is also a prebuilt shader. Use `.Frost()` for the standard
 settings-aware surface, or attach the effect directly to a transparent element
 to apply it regardless of the frost setting. The direct form doesn't change
 child opacity or shadow defaults and needs no app shader registration:
@@ -727,7 +743,7 @@ draws don't schedule frames or apply a clip for you.
 
 In `loopui gallery`, open **Graphics → Custom shaders** to adjust a photo in Photo
 Studio or drag Liquid Glass over live UI. **View shader code**
-shows the [WGSL files](../harness/cli/gallery/shaders) used by the
+shows the [app shaders](../harness/cli/gallery/shaders) and [built-in effects](../loopui/ui/effects) used by the
 [Gallery page](../harness/cli/gallery/shaders.cpp). Photo Studio includes a resized
 copy of Ken Thomas's public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 
