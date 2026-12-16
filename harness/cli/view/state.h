@@ -1,7 +1,7 @@
 #pragma once
 
 #include "harness/cli/cli.h"
-#include "harness/live_frame.h"
+#include "loopui/automation/live_frame_internal.h"
 #include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
@@ -71,7 +71,7 @@ namespace Harness::Cli::ViewApp
     struct ViewerState
     {
         std::mutex Lock;
-        LiveFrame::Subscriber Subscriber = {};
+        Automation::LiveFrame::Subscriber Subscriber = {};
         u32 SwitchGeneration = 0;
         SArena* PixelArena = nullptr;
         SArena* ScratchArena = nullptr;

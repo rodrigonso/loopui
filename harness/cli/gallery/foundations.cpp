@@ -9,7 +9,6 @@ namespace Harness::Cli::GalleryApp
         {
             GalleryHost* Host = nullptr;
 
-            // Text page
             i32 TextScale = 2;
             i32 TextWeight = 1;
             i32 TextAlign = 0;
@@ -19,7 +18,6 @@ namespace Harness::Cli::GalleryApp
             bool TextEllipsis = false;
             bool TextSelectable = true;
 
-            // Icons page
             UI::TextInput::State* IconSearch = nullptr;
             i32 IconSizeIdx = 1;
             i32 IconToneIdx = 0;
@@ -159,7 +157,6 @@ namespace Harness::Cli::GalleryApp
             }
             EndControls();
 
-            // Type scale specimen
             UI::BeginContainer(S("txt_scale_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             SectionLabel(S("txt_scale_lbl"), S("TYPE SCALE"));
             UI::BeginContainer(S("txt_scale_card"), UI::ElementOptions{}
@@ -208,7 +205,6 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
             UI::EndContainer();
 
-            // Weights & semantic colors
             UI::BeginGrid(S("txt_spec_grid"), UI::GridOptions{}.Columns(2).Gap(UI::Sp(UI::Theme::Spacing::M)).Width(UI::SizeFill()));
             {
                 UI::BeginContainer(S("txt_weights_card"), UI::ElementOptions{}
@@ -294,7 +290,6 @@ namespace Harness::Cli::GalleryApp
             }
             UI::EndGrid();
 
-            // RichText showcase
             UI::BeginContainer(S("txt_rich_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             SectionLabel(S("txt_rich_lbl"), S("RICH TEXT & INLINE SPANS"));
             UI::BeginContainer(S("txt_rich_card"), UI::ElementOptions{}
@@ -377,7 +372,6 @@ namespace Harness::Cli::GalleryApp
             SStr_Format(sub, S("%u built-in semantic icons resolved from native platform symbol catalogs. Click any tile to copy its ID."), totalIcons);
             StoryHeader(S("FOUNDATIONS"), S("Icons"), sub);
 
-            // Search + size + color bar
             UI::BeginContainer(S("icons_bar"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::M)));
             {
                 UI::BeginContainer(S("icon_search_wrap"), UI::ElementOptions{}.MinWidth(UI::SizePixels(UI::Sp(220))).Width(UI::SizeFill()));
@@ -407,7 +401,6 @@ namespace Harness::Cli::GalleryApp
                 if (ContainsCI(name, query)) matchCount++;
             }
 
-            // Meta bar: count + selected snippet
             UI::BeginContainer(S("icons_meta"), RowOptions().JustifyContent(UI::JustifyContent::SpaceBetween));
             {
                 SChar countBuf[64];

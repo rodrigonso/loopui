@@ -230,11 +230,10 @@ if [ "$configuration" = Release ]; then
     if printf '%s\n' "$commands" | grep -- '-flto=thin' >/dev/null; then
         fail "a Release command still enables ThinLTO"
     fi
-    if ! grep '^LOOPUI_RELEASE_HARNESS:BOOL=ON$' "$cache" >/dev/null &&
-        printf '%s\n' "$commands" |
+    if printf '%s\n' "$commands" |
             grep 'Controls\.app/Contents/MacOS/Controls' |
-            grep -E 'LoopUIHarness|LoopUIAutomation' >/dev/null; then
-        fail "the Release Controls app links the harness, which Release builds leave out unless LOOPUI_RELEASE_HARNESS is ON"
+            grep 'LoopUIHarness' >/dev/null; then
+        fail "the Release Controls app links LoopUIHarness, which is for the CLI and tests"
     fi
 else
     if printf '%s\n' "$commands" | grep -- '-flto=' >/dev/null; then

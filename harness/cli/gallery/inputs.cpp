@@ -67,8 +67,7 @@ namespace Harness::Cli::GalleryApp
             SetInputText(g->FieldEmail, S("design@loopui.dev"));
             SetInputText(g->FieldSlug, S("loopui-gallery"));
             const SChar* sampleCode =
-                S("// LoopUI immediate-mode component\n"
-                  "void BuildToolbar(bool& saving) {\n"
+                S("void BuildToolbar(bool& saving) {\n"
                   "    UI::Toolbar::Begin(S(\"bar\"));\n"
                   "    if (UI::Button::Build(S(\"save\"), S(\"Save\"), UI::Button::Options{}.Primary()).Activated())\n"
                   "        saving = true;\n"

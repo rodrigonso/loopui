@@ -43,17 +43,6 @@ namespace Harness::Cli
             Set(result, S("compilerWarnings"), diagnostics.Warnings);
             Set(result, S("compilerWarningCount"), Json::MakeNumber(diagnostics.WarningCount));
         }
-
-        bool CheckHarness(const Json::Value& app, const SChar* executable)
-        {
-            const auto* harness = Field(&app, S("harness"));
-            if (!Json::IsBool(harness) || Json::AsBool(harness)) return true;
-            Detail(S("executable"), Text(executable));
-            Detail(S("message"),
-                Text(S("Release builds leave the harness out of apps, so they ship without it. Drive the Debug build, or build "
-                       "with tools/build.ps1 -ReleaseHarness (tools/build.sh Release --release-harness) to drive Release.")));
-            return FailTransport(S("harness_disabled"));
-        }
     }
 
     void DiscardBuildOutput()
@@ -83,8 +72,9 @@ namespace Harness::Cli
             u64 size = 0;
             Json::Value value;
             if (!path || !path[0] || !FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
-                || !Protocol::Decode(g_arena, (const char*)data, (u32)size, &value))
+                || !Json::FromUtf8(g_arena, (const char*)data, (u32)size, &value))
                 return manifest;
+            manifest.ProtocolVersion = Field(&value, S("protocolVersion"));
             if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
             if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
             if (const auto* env = Field(&value, S("env"))) manifest.Env = *env;
@@ -98,7 +88,7 @@ namespace Harness::Cli
     Manifest LoadSelfManifest()
     {
         SChar self[c_maxPath], directory[c_maxPath], path[c_maxPath];
-        if (!Platform::ExecutablePath(self, c_maxPath)) return {};
+        if (!Module::ExecutablePath(self, c_maxPath)) return {};
         ParentDirectory(self, directory);
         if (!FileSystem::JoinPath(directory, S("loopui-apps.json"), path, c_maxPath)) return {};
         return LoadManifestFile(path);
@@ -125,7 +115,7 @@ namespace Harness::Cli
         if (config && config[0])
         {
             SChar self[c_maxPath], cfgDir[c_maxPath], harnessDir[c_maxPath], targetDir[c_maxPath], path[c_maxPath];
-            if (Platform::ExecutablePath(self, c_maxPath))
+            if (Module::ExecutablePath(self, c_maxPath))
             {
                 ParentDirectory(self, cfgDir);
                 ParentDirectory(cfgDir, harnessDir);
@@ -148,6 +138,20 @@ namespace Harness::Cli
             {
                 const auto& member = manifest.Apps.ObjectValue.Members[i];
                 if (!SStr_CompareIgnoreCaseAscii(member.Key, app)) return &member.Value;
+            }
+            return nullptr;
+        }
+
+        const SChar* AppForExecutable(const Manifest& manifest, const SChar* executable)
+        {
+            SChar candidate[c_maxPath];
+            for (u32 i = 0; Json::IsObject(&manifest.Apps) && i < manifest.Apps.ObjectValue.Count; ++i)
+            {
+                const auto& member = manifest.Apps.ObjectValue.Members[i];
+                const auto* path = Field(&member.Value, S("executable"));
+                if (String(path) && Platform::FullPath(Json::AsString(path), candidate, c_maxPath)
+                    && !SStr_CompareIgnoreCaseAscii(candidate, executable))
+                    return member.Key;
             }
             return nullptr;
         }
@@ -174,7 +178,6 @@ namespace Harness::Cli
             if (sources) *sources = StringField(&member.Value, S("sources"));
             if (hotModule) *hotModule = StringField(&member.Value, S("hotModule"));
             if (hotLibrary) *hotLibrary = StringField(&member.Value, S("hotLibrary"));
-            if (!CheckHarness(member.Value, executable)) return false;
             if (!built || FileSystem::Exists(executable)) return true;
             Detail(S("executable"), Text(executable));
             Detail(S("message"), Text(S("The app has not been built.")));
@@ -265,7 +268,7 @@ namespace Harness::Cli
         return false;
     }
 
-    bool ResolveApp(const SChar* app, SChar* executable, const SChar** name)
+    bool ResolveBuiltApp(const Manifest& manifest, const SChar* app, SChar* executable, const SChar** name, const SChar** sources)
     {
         if (IsPath(app))
         {
@@ -277,9 +280,29 @@ namespace Harness::Cli
             const SChar* file = LastComponent(executable);
             const u32 length = SStr_Length(file);
             *name = Copy(g_arena, file, EndsWith(file, S(".exe")) ? length - 4 : length);
-            return true;
+            app = AppForExecutable(manifest, executable);
+            if (!app) return true; // Unlisted executables are checked at the handshake.
         }
-        return FindApp(LoadManifest(), app, true, executable, name, nullptr);
+        else
+        {
+            if (!FindApp(manifest, app, true, executable, name, sources)) return false;
+            app = *name;
+        }
+
+        if (!CheckProtocol(manifest.ProtocolVersion)) return false;
+        static Sources s_sources;
+        FindSources(manifest, app, &s_sources);
+        const Platform::Tree tree = Scan(s_sources);
+        if (tree.Newest <= Platform::ModifiedTime(executable)) return true;
+        SChar message[320];
+        SStr_Format(message,
+            S("A source file changed after the app was built. Run loopui start %s to build and start it. A build by "
+              "tools/build that finds nothing to do leaves this as it is; loopui start and loopui test mark the app current."),
+            app);
+        Detail(S("executable"), Text(executable));
+        Detail(S("changed"), Text(tree.NewestPath));
+        Detail(S("message"), Text(message));
+        return FailTransport(S("stale_build"));
     }
 
     bool ParseBuildOptions(BuildOptions* options)
@@ -300,40 +323,9 @@ namespace Harness::Cli
         options->Arch = arch;
 
         options->Sdk = g_values[OSdk];
-        options->ReleaseHarness = Has(OReleaseHarness);
         options->NoBuild = Has(ONoBuild);
         options->NoHotReload = Has(ONoHotReload);
         options->KeepGoing = Has(OKeepGoing);
-        return true;
-    }
-
-    bool CheckBuilt(const SChar* executable, const Manifest* manifestOverride)
-    {
-        const Manifest loaded = manifestOverride ? Manifest{} : LoadManifest();
-        const Manifest& manifest = manifestOverride ? *manifestOverride : loaded;
-        SChar full[c_maxPath], candidate[c_maxPath];
-        if (!Platform::FullPath(executable, full, c_maxPath)) return true;
-        for (u32 i = 0; Json::IsObject(&manifest.Apps) && i < manifest.Apps.ObjectValue.Count; ++i)
-        {
-            const auto& member = manifest.Apps.ObjectValue.Members[i];
-            const auto* path = Field(&member.Value, S("executable"));
-            if (!String(path) || !Platform::FullPath(Json::AsString(path), candidate, c_maxPath) || SStr_CompareIgnoreCaseAscii(candidate, full))
-                continue;
-            if (!CheckHarness(member.Value, full)) return false;
-            static Sources s_sources;
-            FindSources(manifest, member.Key, &s_sources);
-            const Platform::Tree tree = Scan(s_sources);
-            if (tree.Newest <= Platform::ModifiedTime(full)) return true;
-            SChar message[320];
-            SStr_Format(message,
-                S("A source file changed after the app was built. Run loopui start %s to build and start it. A build by "
-                  "tools/build that finds nothing to do leaves this as it is; loopui start and loopui test mark the app current."),
-                member.Key);
-            Detail(S("executable"), Text(full));
-            Detail(S("changed"), Text(tree.NewestPath));
-            Detail(S("message"), Text(message));
-            return FailTransport(S("stale_build"));
-        }
         return true;
     }
 

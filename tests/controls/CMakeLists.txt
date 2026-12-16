@@ -1,5 +1,4 @@
 loopui_add_app(Controls
-    HARNESS
     SOURCES
         src/app.cpp
         src/core_page.cpp

@@ -10,10 +10,8 @@ namespace UiTests
 {
     static u64 NumberText(Automation::Engine* engine, const SChar* line)
     {
-        const Json::Value* result = Automation::Result(Automation::Run(engine, line));
-        if (!result || !Json::IsArray(result) || result->ArrayValue.Count != 1) return UINT64_MAX;
-        const Json::Value* data = Json::Get(&result->ArrayValue.Items[0], S("data"));
-        const Json::Value* text = data ? Json::Get(data, S("text")) : nullptr;
+        const auto* data = Json::Get(SingleResult(Automation::Run(engine, line)), S("data"));
+        const auto* text = Json::Get(data, S("text"));
         if (!text || !Json::IsString(text)) return UINT64_MAX;
         u64 value = 0;
         for (const SChar* c = Json::AsString(text); *c; ++c) value = value * 10 + (u64)(*c - u'0');
@@ -39,13 +37,6 @@ namespace UiTests
         static void Done(void*) { ++g->Done; }
         static void Tick(void*) { ++g->Ticks; }
 
-        static void Number(const SChar* id, u32 value)
-        {
-            SChar text[16];
-            SStr_Format(text, S("%u"), value);
-            UI::Text(id, SString_FromCStr(UI::GetArena(), text));
-        }
-
         static void Build()
         {
             SArena* frame = UI::GetArena();
@@ -54,8 +45,8 @@ namespace UiTests
             if (UI::Button::Build(S("cancel_delay"), SString_Literal(frame, S("Cancel"))).Activated()) Tasks::Cancel(g->Delayed);
             if (UI::Button::Build(S("periodic"), SString_Literal(frame, S("Every 1 s"))).Activated()) g->Periodic = Tasks::SubmitPeriodic(nullptr, Tick, nullptr, 1000);
             if (UI::Button::Build(S("stop_periodic"), SString_Literal(frame, S("Stop"))).Activated()) Tasks::Cancel(g->Periodic);
-            Number(S("done"), g->Done);
-            Number(S("ticks"), g->Ticks);
+            ShowNumber(S("done"), g->Done);
+            ShowNumber(S("ticks"), g->Ticks);
             SChar today[16];
             UI::Calendar::FormatDateIso(UI::Calendar::Today(), today, 16);
             UI::Text(S("today"), SString_FromCStr(frame, today));
@@ -77,15 +68,15 @@ namespace UiTests
 
     struct AnimationFrameTimeApp
     {
-        static inline UI::AnimFloat Moving = {};
-        static inline UI::AnimFloat Skipped = {};
+        static inline UI::Animation::Float Moving = {};
+        static inline UI::Animation::Float Skipped = {};
         static inline f32 MovingTarget = 0.0f;
         static inline bool AnimateSkipped = true;
 
         static void Build()
         {
-            UI::Animate(&Moving, MovingTarget, 120.0f);
-            if (AnimateSkipped) UI::Animate(&Skipped, MovingTarget > 0.0f ? 1.0f : 0.0f, 120.0f);
+            UI::Animation::To(&Moving, MovingTarget, 120.0f);
+            if (AnimateSkipped) UI::Animation::To(&Skipped, MovingTarget > 0.0f ? 1.0f : 0.0f, 120.0f);
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::EndContainer();
         }
@@ -94,20 +85,85 @@ namespace UiTests
     void Animation_SkippedFrames_CatchesUpToFrameTime()
     {
         Session* app = OpenFor<AnimationFrameTimeApp>({ 320, 240 }, false);
-        Host::Offscreen::Step(app->Host, 16667);
+        Host::Step(app->Host, 16667);
 
         for (int frame = 1; frame <= 8; ++frame)
         {
             AnimationFrameTimeApp::MovingTarget = 1.0f + (f32)frame * 0.001f;
             AnimationFrameTimeApp::AnimateSkipped = frame == 1;
-            Host::Offscreen::Step(app->Host, 16667);
+            Host::Step(app->Host, 16667);
         }
         CHECK(AnimationFrameTimeApp::Moving.Value > 0.5f);
         CHECK(AnimationFrameTimeApp::Skipped.Value == 0.0f);
 
         AnimationFrameTimeApp::AnimateSkipped = true;
-        Host::Offscreen::Step(app->Host, 16667);
+        Host::Step(app->Host, 16667);
         CHECK(AnimationFrameTimeApp::Skipped.Finished && AnimationFrameTimeApp::Skipped.Value == 1.0f);
+        Close(app);
+    }
+
+    struct AnimationRetargetApp
+    {
+        static inline UI::Animation::Float Position;
+        static inline f32 Target = 0.0f;
+        static inline f32 Duration = 100.0f;
+
+        static void Build() { UI::Animation::To(&Position, Target, Duration, UI::Animation::Easing::SmoothStep); }
+    };
+
+    void Animation_Retargeting_SamplesOnceAndStopsAtTarget()
+    {
+        using App = AnimationRetargetApp;
+        Session* app = OpenFor<App>({ 320, 240 }, false);
+        App::Target = 1.0f;
+        CHECK(Host::Step(app->Host, 1).Reasons & UI::FrameReason::Animation);
+        App::Target = 0.0f;
+        Host::Step(app->Host, 25000);
+        CHECK(App::Position.Value == 0.15625f);
+        Host::Step(app->Host, 50000);
+        CHECK(App::Position.Value == 0.078125f);
+        CHECK(!(Host::Step(app->Host, 50000).Reasons & UI::FrameReason::Animation));
+        CHECK(App::Position.Finished && App::Position.Value == 0.0f);
+        App::Target = 1.0f;
+        App::Duration = 0.0f;
+        CHECK(!(Host::Step(app->Host, 1).Reasons & UI::FrameReason::Animation));
+        CHECK(App::Position.Finished && App::Position.Value == 1.0f);
+        Close(app);
+    }
+
+    struct AnimationDecorativeApp
+    {
+        static inline UI::Animation::Float Fade = { .Kind = UI::Animation::Kind::Decorative };
+        static inline u64 StartUs = 0;
+        static inline f32 Progress = 0, Phase = 0;
+
+        static void Build()
+        {
+            if (!StartUs) return;
+            if (!Fade.Initialized) UI::Animation::From(&Fade, 0.0f, 1.0f, 1000.0f);
+            else UI::Animation::To(&Fade, 1.0f, 1000.0f);
+            Progress = UI::Animation::Progress(StartUs + 50000, 100.0f, UI::Animation::Kind::Decorative);
+            Phase = UI::Animation::Phase(500.0f, 0.5f);
+        }
+    };
+
+    void Animation_DecorativeEffects_RespectReducedMotionAndSettle()
+    {
+        using App = AnimationDecorativeApp;
+        Session* app = OpenFor<App>({ 320, 240 }, false);
+        App::StartUs = UI::GetFrameTimeUs() + 1;
+        const auto& first = Host::Step(app->Host, 1);
+        CHECK((first.Reasons & UI::FrameReason::Decorative) && !(first.Reasons & UI::FrameReason::Animation));
+        CHECK(App::Progress == 0.0f);
+        const f32 phase = App::Phase;
+        Host::Step(app->Host, 100000);
+        CHECK(App::Progress == 0.5f && App::Phase != phase);
+        DO(app->Engine, "wait --max-frames 2");
+        CHECK(App::Fade.Value > 0.0f && App::Fade.Value < 1.0f);
+        Host::SetReducedMotion(app->Host, true);
+        const auto& reduced = Host::Step(app->Host, 1);
+        CHECK(!(reduced.Reasons & (UI::FrameReason::Decorative | UI::FrameReason::Animation)));
+        CHECK(App::Fade.Finished && App::Fade.Value == 1.0f && App::Progress == 1.0f && App::Phase == 0.5f);
         Close(app);
     }
 
@@ -133,7 +189,7 @@ namespace UiTests
     void Timers_VirtualTime_FiresAndCancelsScheduledWork()
     {
         Session* app = OpenFor<TimerSchedulingApp>();
-        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::GetEvents(app->Host);
         DO(app->Engine, "clock set 2026-01-15T09:30");
         DO(app->Engine, "click delay");
         CHECK(Tasks::Internal::Waiting(events, nullptr) == 1 && Tasks::InFlight(events) == 0);

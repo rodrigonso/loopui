@@ -282,7 +282,7 @@ namespace UiTests
 
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 400, 300 }, readArena.Arena);
             u32 editorGreen = 0;
             u32 editorBlue = 0;
             u32 editorYellowBg = 0;

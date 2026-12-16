@@ -52,7 +52,7 @@ namespace Harness::Cli::ViewApp
             {
                 exists = true;
                 Json::Value value;
-                if (Protocol::Decode(scratch, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
+                if (Json::FromUtf8(scratch, (const char*)data, (u32)size, &value) && Json::IsObject(&value))
                 {
                     const SChar* app = StringField(&value, S("app"));
                     if (app && app[0]) SStr_Copy(appName, appNameCap, app);
@@ -227,7 +227,7 @@ namespace Harness::Cli::ViewApp
                 if ((frameChanged || logChanged || stateChanged) && state->Queue && !state->Stop.load(std::memory_order_acquire))
                     EventQueue::Call(state->Queue, OnWake, nullptr);
 
-                Platform::Pause(8);
+                SThreadSleep(8);
             }
 
             SArena_Release(watcherArena);
@@ -547,7 +547,7 @@ namespace Harness::Cli::ViewApp
                 if (frameDirty)
                 {
                     SArena_Reset(g_view->PixelArena);
-                    LiveFrame::Frame frame = {};
+                    Automation::LiveFrame::Frame frame = {};
                     bool gotFrame = false;
                     {
                         std::lock_guard<std::mutex> guard(g_view->Lock);

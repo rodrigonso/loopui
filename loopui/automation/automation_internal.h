@@ -1,27 +1,35 @@
 #pragma once
-#include "harness/automation/command.h"
 #include "loopui/core/json.h"
 #include "loopui/core/types/schar.h"
 
-namespace Host::Offscreen
+namespace Host
 {
+    struct AutomationDriver;
+    struct Config;
     struct Instance;
 }
 
-namespace Harness::Automation
+namespace Automation
 {
     struct Engine;
 
     struct EngineDesc
     {
-        Host::Offscreen::Instance* Host = nullptr;
+        Host::Instance* Host = nullptr;
         const SChar* ImageDirectory = nullptr;
         void (*OnFrame)(void* user) = nullptr;
         void* OnFrameUser = nullptr;
+        // Where `files` puts files and what its paths are relative to.
+        const SChar* DataDirectory = nullptr;
+        // Requests no `http route` answers fail instead of going to the network.
+        bool Offline = false;
+        const Host::Config* App = nullptr;
+        Host::AutomationDriver* Driver = nullptr;
     };
 
     Engine* Create(const EngineDesc& desc);
-    void Destroy(Engine* engine);
+    void Destroy(Engine* engine, const void* moduleBase = nullptr, u64 moduleSize = 0);
+    void SetConnected(Engine* engine, bool connected);
 
     // Runs one command and returns its reply, valid until the engine's next command:
     //   { "ok": true, "frame": N, "result": ... }

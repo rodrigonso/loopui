@@ -101,7 +101,7 @@ namespace Harness::Cli
     {
         SChar path[c_maxPath], time[16];
         if (!session || !SessionFile(session, S(".log"), path, false)) return;
-        if (!g_session.Exists && !FileSystem::Exists(path)) return;
+        if (!g_session.Exists() && !FileSystem::Exists(path)) return;
         if (FileSystem::GetSize(path) > c_maxActivityBytes) FileSystem::RemoveFile(path);
         const auto now = Time::GetLocalDateTime();
         SStr_Format(time, S("%02u:%02u:%02u"), (u32)now.Hour, (u32)now.Minute, (u32)now.Second);
@@ -117,7 +117,7 @@ namespace Harness::Cli
         }
         else if (!Json::IsNull(&g_result)) Set(&entry, S("result"), DetailJson(g_result));
         u32 length = 0;
-        const char* text = Protocol::Encode(g_arena, entry, &length);
+        const char* text = Json::ToUtf8(g_arena, entry, &length, false);
         Platform::AppendFile(path, text, length);
     }
 }

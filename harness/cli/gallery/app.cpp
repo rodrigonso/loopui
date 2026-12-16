@@ -6,124 +6,71 @@ namespace Harness::Cli::GalleryApp
 {
     namespace
     {
-        const PageMeta c_pages[(u32)PageId::Count] = {
-            { PageId::Overview,        S("Overview"),          S("Start")        },
-            { PageId::ThemeStudio,     S("Theme Studio"),      S("Start")        },
-
-            { PageId::Text,            S("Text"),              S("Foundations")  },
-            { PageId::Icons,           S("Icons"),             S("Foundations")  },
-
-            { PageId::Button,          S("Button"),            S("Actions")      },
-            { PageId::SegmentedButton, S("Segmented Button"),  S("Actions")      },
-            { PageId::LinkHotKey,      S("Link & HotKey"),     S("Actions")      },
-
-            { PageId::Checkbox,        S("Checkbox"),          S("Selection")    },
-            { PageId::Switch,          S("Switch"),            S("Selection")    },
-            { PageId::RadioGroup,      S("Radio Group"),       S("Selection")    },
-
-            { PageId::TextInput,       S("Text Input"),        S("Inputs")       },
-            { PageId::FormField,       S("Form Field"),        S("Inputs")       },
-            { PageId::NumberField,     S("Number Field"),      S("Inputs")       },
-            { PageId::Slider,          S("Slider"),            S("Inputs")       },
-            { PageId::TextEditor,      S("Text Editor"),       S("Inputs")       },
-            { PageId::TagInput,        S("Tag Input"),         S("Inputs")       },
-            { PageId::FileDropZone,    S("File Drop Zone"),    S("Inputs")       },
-
-            { PageId::ComboBox,        S("ComboBox"),          S("Pickers")      },
-            { PageId::MultiSelect,     S("MultiSelect"),       S("Pickers")      },
-            { PageId::TreeSelect,      S("TreeSelect"),        S("Pickers")      },
-            { PageId::DateCalendar,    S("Date & Calendar"),   S("Pickers")      },
-            { PageId::TimePicker,      S("Time Picker"),       S("Pickers")      },
-            { PageId::ColorPicker,     S("Color Picker"),      S("Pickers")      },
-
-            { PageId::Tabs,            S("Tabs"),              S("Layout & Nav") },
-            { PageId::SplitView,       S("SplitView"),         S("Layout & Nav") },
-            { PageId::Accordion,       S("Accordion"),         S("Layout & Nav") },
-            { PageId::Card,            S("Card"),              S("Layout & Nav") },
-            { PageId::Navigation,      S("Navigation"),        S("Layout & Nav") },
-            { PageId::ToolbarStatus,   S("Toolbar & Status"),  S("Layout & Nav") },
-
-            { PageId::ProgressSpinner, S("Progress & Spinner"), S("Feedback")    },
-            { PageId::AlertBanner,     S("Alert & Banner"),    S("Feedback")     },
-            { PageId::BadgeChip,       S("Badge & Chip"),      S("Feedback")     },
-            { PageId::Avatar,          S("Avatar"),            S("Feedback")     },
-            { PageId::EmptyState,      S("Empty State"),       S("Feedback")     },
-
-            { PageId::Modal,           S("Modal"),             S("Overlays")     },
-            { PageId::Sheet,           S("Sheet"),             S("Overlays")     },
-            { PageId::PopoverTooltip,  S("Popover & Tooltip"), S("Overlays")     },
-            { PageId::Menus,           S("Menus"),             S("Overlays")     },
-            { PageId::Toast,           S("Toast"),             S("Overlays")     },
-
-            { PageId::ListView,        S("ListView"),          S("Collections")  },
-            { PageId::TreeView,        S("TreeView"),          S("Collections")  },
-            { PageId::TableView,       S("TableView"),         S("Collections")  },
-            { PageId::Desktop,         S("Desktop"),           S("Platform")    },
-
-            { PageId::CustomShaders,   S("Custom shaders"),    S("Graphics")    },
+        struct Page
+        {
+            PageId Id;
+            const SChar* Name;
+            const SChar* Group;
+            const DomainModule& Module;
         };
 
-        const DomainModule* ModuleFor(PageId page)
-        {
-            switch (page)
-            {
-                case PageId::Overview:
-                case PageId::ThemeStudio:
-                    return &OverviewModule;
-                case PageId::Text:
-                case PageId::Icons:
-                    return &FoundationsModule;
-                case PageId::Button:
-                case PageId::SegmentedButton:
-                case PageId::LinkHotKey:
-                case PageId::Checkbox:
-                case PageId::Switch:
-                case PageId::RadioGroup:
-                    return &ControlsModule;
-                case PageId::TextInput:
-                case PageId::FormField:
-                case PageId::NumberField:
-                case PageId::Slider:
-                case PageId::TextEditor:
-                case PageId::TagInput:
-                case PageId::FileDropZone:
-                    return &InputsModule;
-                case PageId::ComboBox:
-                case PageId::MultiSelect:
-                case PageId::TreeSelect:
-                case PageId::DateCalendar:
-                case PageId::TimePicker:
-                case PageId::ColorPicker:
-                    return &PickersModule;
-                case PageId::Tabs:
-                case PageId::SplitView:
-                case PageId::Accordion:
-                case PageId::Card:
-                case PageId::Navigation:
-                case PageId::ToolbarStatus:
-                    return &LayoutModule;
-                case PageId::ProgressSpinner:
-                case PageId::AlertBanner:
-                case PageId::BadgeChip:
-                case PageId::Avatar:
-                case PageId::EmptyState:
-                    return &FeedbackModule;
-                case PageId::Modal:
-                case PageId::Sheet:
-                case PageId::PopoverTooltip:
-                case PageId::Menus:
-                case PageId::Toast:
-                case PageId::ListView:
-                case PageId::TreeView:
-                case PageId::TableView:
-                    return &OverlaysModule;
-                case PageId::Desktop: return &DesktopModule;
-                case PageId::CustomShaders: return &ShadersModule;
-                case PageId::Count:
-                    break;
-            }
-            return &OverviewModule;
-        }
+        constexpr Page c_pages[(u32)PageId::Count] = {
+            { PageId::Overview,        S("Overview"),           S("Start"),        OverviewModule },
+            { PageId::ThemeStudio,     S("Theme Studio"),       S("Start"),        OverviewModule },
+            { PageId::Automation,      S("Automation"),         S("Start"),        AutomationModule },
+
+            { PageId::Text,            S("Text"),               S("Foundations"),  FoundationsModule },
+            { PageId::Icons,           S("Icons"),              S("Foundations"),  FoundationsModule },
+
+            { PageId::Button,          S("Button"),             S("Actions"),      ControlsModule },
+            { PageId::SegmentedButton, S("Segmented Button"),   S("Actions"),      ControlsModule },
+            { PageId::LinkHotKey,      S("Link & HotKey"),      S("Actions"),      ControlsModule },
+
+            { PageId::Checkbox,        S("Checkbox"),           S("Selection"),    ControlsModule },
+            { PageId::Switch,          S("Switch"),             S("Selection"),    ControlsModule },
+            { PageId::RadioGroup,      S("Radio Group"),        S("Selection"),    ControlsModule },
+
+            { PageId::TextInput,       S("Text Input"),         S("Inputs"),       InputsModule },
+            { PageId::FormField,       S("Form Field"),         S("Inputs"),       InputsModule },
+            { PageId::NumberField,     S("Number Field"),       S("Inputs"),       InputsModule },
+            { PageId::Slider,          S("Slider"),             S("Inputs"),       InputsModule },
+            { PageId::TextEditor,      S("Text Editor"),        S("Inputs"),       InputsModule },
+            { PageId::TagInput,        S("Tag Input"),          S("Inputs"),       InputsModule },
+            { PageId::FileDropZone,    S("File Drop Zone"),     S("Inputs"),       InputsModule },
+
+            { PageId::ComboBox,        S("ComboBox"),           S("Pickers"),      PickersModule },
+            { PageId::MultiSelect,     S("MultiSelect"),        S("Pickers"),      PickersModule },
+            { PageId::TreeSelect,      S("TreeSelect"),         S("Pickers"),      PickersModule },
+            { PageId::DateCalendar,    S("Date & Calendar"),    S("Pickers"),      PickersModule },
+            { PageId::TimePicker,      S("Time Picker"),        S("Pickers"),      PickersModule },
+            { PageId::ColorPicker,     S("Color Picker"),       S("Pickers"),      PickersModule },
+
+            { PageId::Tabs,            S("Tabs"),               S("Layout & Nav"), LayoutModule },
+            { PageId::SplitView,       S("SplitView"),          S("Layout & Nav"), LayoutModule },
+            { PageId::Accordion,       S("Accordion"),          S("Layout & Nav"), LayoutModule },
+            { PageId::Card,            S("Card"),               S("Layout & Nav"), LayoutModule },
+            { PageId::Navigation,      S("Navigation"),         S("Layout & Nav"), LayoutModule },
+            { PageId::ToolbarStatus,   S("Toolbar & Status"),   S("Layout & Nav"), LayoutModule },
+
+            { PageId::ProgressSpinner, S("Progress & Spinner"), S("Feedback"),     FeedbackModule },
+            { PageId::AlertBanner,     S("Alert & Banner"),     S("Feedback"),     FeedbackModule },
+            { PageId::BadgeChip,       S("Badge & Chip"),       S("Feedback"),     FeedbackModule },
+            { PageId::Avatar,          S("Avatar"),             S("Feedback"),     FeedbackModule },
+            { PageId::EmptyState,      S("Empty State"),        S("Feedback"),     FeedbackModule },
+
+            { PageId::Modal,           S("Modal"),              S("Overlays"),     OverlaysModule },
+            { PageId::Sheet,           S("Sheet"),              S("Overlays"),     OverlaysModule },
+            { PageId::PopoverTooltip,  S("Popover & Tooltip"),  S("Overlays"),     OverlaysModule },
+            { PageId::Menus,           S("Menus"),              S("Overlays"),     OverlaysModule },
+            { PageId::Toast,           S("Toast"),              S("Overlays"),     OverlaysModule },
+
+            { PageId::ListView,        S("ListView"),           S("Collections"),  OverlaysModule },
+            { PageId::TreeView,        S("TreeView"),           S("Collections"),  OverlaysModule },
+            { PageId::TableView,       S("TableView"),          S("Collections"),  OverlaysModule },
+            { PageId::Desktop,         S("Desktop"),            S("Platform"),     DesktopModule },
+
+            { PageId::CustomShaders,   S("Custom shaders"),     S("Graphics"),     ShadersModule },
+        };
 
         const DomainModule* const c_modules[] = {
             &OverviewModule,
@@ -136,21 +83,28 @@ namespace Harness::Cli::GalleryApp
             &OverlaysModule,
             &DesktopModule,
             &ShadersModule,
+            &AutomationModule,
         };
 
         struct ShellState
         {
             GalleryHost Host = {};
-            PageId ActivePage = PageId::Overview;
+            const Page* ActivePage = &c_pages[0];
             UI::Popover::State* StudioPopover = nullptr;
             Rect32 StudioAnchor = {};
         };
 
         ShellState* g = nullptr;
 
-        void NavigateTo(PageId page)
+        void NavigateTo(PageId id)
         {
-            if ((u32)page < (u32)PageId::Count) g->ActivePage = page;
+            for (const Page& page : c_pages)
+            {
+                if (page.Id != id) continue;
+                g->ActivePage = &page;
+                return;
+            }
+            S_FAIL(S("Unknown Gallery page"));
         }
 
         void BuildAppBar()
@@ -172,6 +126,9 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
 
+                if (Host::GetAutomationState().Authorized &&
+                    UI::Button::Build(S("stop_sharing"), Label(S("Stop sharing")), UI::Button::Options{}.Small().Outline()).Activated())
+                    Host::RevokeAutomation();
                 UI::AppBar::PlatformControls();
             }
             UI::AppBar::End();
@@ -197,35 +154,34 @@ namespace Harness::Cli::GalleryApp
                                                       .Overflow(UI::Overflow::Auto));
                 {
                     const SChar* lastGroup = nullptr;
-                    for (u32 i = 0; i < (u32)PageId::Count; i++)
+                    for (const Page& p : c_pages)
                     {
-                        const PageMeta& p = c_pages[i];
                         if (!lastGroup || SStr_Compare(lastGroup, p.Group) != 0)
                         {
-                            lastGroup = p.Group;
-                            if (i > 0)
+                            if (lastGroup)
                             {
-                                UI::BeginContainer(UI::KeyedID(S("grp_div"), i),
+                                UI::BeginContainer(UI::KeyedID(S("grp_div"), (u32)p.Id),
                                     UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(4), UI::Sp(8), UI::Sp(2), UI::Sp(8))));
                                 UI::Divider(S("d"));
                                 UI::EndContainer();
                             }
-                            UI::BeginContainer(UI::KeyedID(S("grp"), i),
+                            lastGroup = p.Group;
+                            UI::BeginContainer(UI::KeyedID(S("grp"), (u32)p.Id),
                                 UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(2), UI::Sp(10), UI::Sp(2), UI::Sp(10))));
                             UI::Text(S("lbl"), Label(p.Group),
                                 MutedText().FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::Medium));
                             UI::EndContainer();
                         }
 
-                        const bool active = g->ActivePage == p.Id;
-                        if (UI::Button::Build(UI::KeyedID(S("nav_item"), i), Label(p.Name),
+                        const bool active = g->ActivePage == &p;
+                        if (UI::Button::Build(UI::KeyedID(S("nav_item"), (u32)p.Id), Label(p.Name),
                                 UI::Button::Options{}
                                     .Variant(active ? UI::Button::Variant::Secondary : UI::Button::Variant::Ghost)
                                     .Width(UI::SizeFill())
                                     .JustifyContent(UI::JustifyContent::Start))
                                 .Activated())
                         {
-                            g->ActivePage = p.Id;
+                            g->ActivePage = &p;
                         }
                     }
                 }
@@ -288,7 +244,7 @@ namespace Harness::Cli::GalleryApp
             {
                 BuildSidebar();
 
-                const DomainModule* mod = ModuleFor(g->ActivePage);
+                const Page& page = *g->ActivePage;
                 const u16 padX = UI::Sp(40);
                 const u16 padY = UI::Sp(32);
                 UI::BeginContainer(S("content_scroll"), UI::ElementOptions{}
@@ -304,7 +260,7 @@ namespace Harness::Cli::GalleryApp
                                                                .MaxWidth(UI::SizePixels(UI::Sp(880)))
                                                                .Column()
                                                                .Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                    mod->BuildPage(g->ActivePage);
+                    page.Module.BuildPage(page.Id);
                     UI::EndContainer();
                 }
                 UI::EndContainer();
@@ -332,6 +288,8 @@ namespace Harness::Cli::GalleryApp
         Host::Config config = {};
         config.AppName = S("LoopUI Gallery");
         config.LogName = S("loopui-gallery");
+        config.Automation = Host::AutomationMode::Attach;
+        config.OnAutomationAction = OnAutomationAction;
 #if defined(_WIN32)
         config.AppIconResource = S("LOOPUI_GALLERY_ICON");
 #elif defined(__APPLE__)

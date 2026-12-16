@@ -117,6 +117,7 @@ namespace Renderer
 
         ColorBuffer Buffers[c_presentationBuffersPerWindow] = {};
         ColorBuffer* Current = nullptr;
+        ColorBuffer* Completed = nullptr;
         IPresentationSurface* PresentationSurface = nullptr;
         IDCompositionTarget* DCompTarget = nullptr;
         HANDLE DCompSurfaceHandle = nullptr;
@@ -125,7 +126,6 @@ namespace Renderer
 
         Size32 CompletedSize = {};
         Size32 AllocatedSize = {};
-        bool HasCompletedFrame = false;
     };
 
     struct QuadPipeline

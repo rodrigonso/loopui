@@ -27,15 +27,15 @@ namespace UI::Tabs
             ElementID ElemID = {};
             u8 Outside : 1 = false;
             i16 TabMainSize = 0;
-            AnimFloat HideAnim = {};
+            Animation::Float HideAnim = {};
         };
 
         DragMachine Drag;
 
         u32 RevealedActiveStableID;
 
-        AnimFloat CollapseAnim;
-        AnimFloat NewTabOffsetAnim;
+        Animation::Float CollapseAnim;
+        Animation::Float NewTabOffsetAnim;
 
         u8 BarWasMouseOver : 1;
         u8 HoverExpandActive : 1;
@@ -73,13 +73,15 @@ namespace UI::Tabs
 
     Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("key"), data.Key ? Json::MakeNumber(data.Key) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
         Json::ObjectSet(arena, &value, S("closable"), Json::MakeBool(data.Closable));
         Json::ObjectSet(arena, &value, S("disabled"), Json::MakeBool(data.Disabled));
         Json::ObjectSet(arena, &value, S("pinned"), Json::MakeBool(data.Pinned));
+        Json::ObjectSet(arena, &value, S("reorderable"), Json::MakeBool(data.Reorderable));
+        Json::ObjectSet(arena, &value, S("tearOut"), Json::MakeBool(data.TearOut));
         return value;
     }
 
@@ -420,7 +422,7 @@ namespace UI::Tabs
             }
 
             const bool wantCollapsed = options._Collapsed && !state->HoverExpandActive;
-            f32 width = Animate(&state->CollapseAnim, (f32)(wantCollapsed ? collapsedWidth : expandedWidth), Motion::Expand);
+            f32 width = Animation::To(&state->CollapseAnim, (f32)(wantCollapsed ? collapsedWidth : expandedWidth), Motion::Expand);
             out->RailWidth = (u16)width;
 
             f32 collapseT = 0.0f;
@@ -801,7 +803,7 @@ namespace UI::Tabs
         {
             State::DragMachine* drag = &state->Drag;
             drag->Outside = options._AllowTearOut && drag->Core.Active() && PointerOutsideBar(state, drag->Outside, GetDragState(drag->ElemID).Position);
-            return Animate(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
+            return Animation::To(&drag->HideAnim, drag->Outside ? 1.0f : 0.0f, Motion::State);
         }
 
         void EnsureDragModel(const Item* tabs, u32 count, DragFrame* frame)
@@ -903,10 +905,11 @@ namespace UI::Tabs
 
             const f32 speed = (f32)Sp(c_dragScrollSpeedDesign) * (f32)depth / (f32)edge;
             const f32 step = speed * UI::GetFrameDeltaMs() / 1000.0f;
-            const f32 scrolled = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
-            const i32 target = (i32)(scrolled + (step > 0.0f ? max(step, 1.0f) : min(step, -1.0f)));
+            const f32& scrollTarget = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
+            const f32 previous = scrollTarget;
+            const i32 target = (i32)(previous + (depth > 0 ? max(step, 1.0f) : min(step, -1.0f)));
             ScrollTo(listID, axis.Vertical ? ScrollOffset{ 0, target } : ScrollOffset{ target, 0 });
-            UI::RequestNextFrame(UI::FrameReason::Animation);
+            if (scrollTarget != previous) UI::RequestNextFrame(UI::FrameReason::Animation);
         }
 
         bool PointHitsElement(Element* element, Point32 point)
@@ -976,7 +979,7 @@ namespace UI::Tabs
                 f32 offset = arranged ? offsets[i] : 0;
                 if (arranged && drag.Outside && (i32)i > frame.DragIndex) offset = -(f32)(drag.TabMainSize + tabGap);
                 const bool source = arranged && (i32)i == frame.DragIndex;
-                const f32 animated = Animate(&anim->OffsetAnim, offset, source ? 0.0f : Motion::State);
+                const f32 animated = Animation::To(&anim->OffsetAnim, offset, source ? 0.0f : Motion::State);
                 tab->VisualTransform = axis.MainTranslate(animated);
                 if (arranged) tab->Behavior.SuppressHoverOverlay = tab->Behavior.SuppressPressedOverlay = true;
             }
@@ -986,8 +989,8 @@ namespace UI::Tabs
         {
             const State::DragMachine& drag = state->Drag;
             const bool closing = drag.Core.Arranged() && drag.Outside && frame.DragIndex >= 0;
-            if (snap) Snap(&state->NewTabOffsetAnim, 0.0f);
-            const f32 animated = Animate(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
+            if (snap) Animation::Snap(&state->NewTabOffsetAnim, 0.0f);
+            const f32 animated = Animation::To(&state->NewTabOffsetAnim, closing ? -(f32)(drag.TabMainSize + tabGap) : 0.0f, Motion::State);
             group->VisualTransform = AxisOf(state).MainTranslate(animated);
         }
 
@@ -997,7 +1000,7 @@ namespace UI::Tabs
             {
                 if (Element* tab = GetElement(tabElements[i]))
                 {
-                    Snap(&tab->DataAs<ItemResult>().OffsetAnim, 0.0f);
+                    Animation::Snap(&tab->DataAs<ItemResult>().OffsetAnim, 0.0f);
                     tab->State.HotT = tab->State.ActiveT = 0.0f;
                     tab->State.HotSettling = tab->State.ActiveSettling = false;
                 }
@@ -1231,7 +1234,9 @@ namespace UI::Tabs
         {
             if (!b.HasActive()) return;
             const u32 key = b.Tabs[b.ActiveIndex].StableID;
-            if (key == state->RevealedActiveStableID || (!b.ActiveFresh && ScrollIntoView(b.ActiveTab(), listID))) state->RevealedActiveStableID = key;
+            if (key == state->RevealedActiveStableID) return;
+            if (b.ActiveFresh) UI::RequestNextFrame(UI::FrameReason::Layout);
+            else if (ScrollIntoView(b.ActiveTab(), listID)) state->RevealedActiveStableID = key;
         }
 
         ElementResult BuildNewTabArea(State* state, const BarMetrics& m, const BarBuild& b)
@@ -1288,9 +1293,8 @@ namespace UI::Tabs
         if (!transition || direction == 0) return;
         transition->_Vertical = (orientation == Orientation::Vertical);
 
-        const f32 distance = (f32)((direction > 0 ? 1 : -1) * (i32)Sp(Theme::Spacing::M));
-        AnimateFrom(&transition->Slide, distance, 0.0f, Motion::Enter);
-        AnimateFrom(&transition->Fade, 0.0f, 1.0f, Motion::Enter);
+        transition->Distance = (direction > 0 ? 1.0f : -1.0f) * Sp(Theme::Spacing::M);
+        Animation::From(&transition->Progress, 0.0f, 1.0f, Motion::Enter);
     }
 
     Element& BeginTransition(ContentTransition* transition, const SChar* id, const ElementOptions& options)
@@ -1298,10 +1302,10 @@ namespace UI::Tabs
         Element& container = BeginContainer(id, options);
         if (!transition) return container;
 
-        const f32 offset = Animate(&transition->Slide, 0.0f, Motion::Enter);
-        const f32 fade = Animate(&transition->Fade, 1.0f, Motion::Enter);
+        const f32 progress = Animation::To(&transition->Progress, 1.0f, Motion::Enter);
+        const f32 offset = transition->Distance * (1.0f - progress);
 
-        ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(fade);
+        ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(progress);
         wrapperOpts.Layout.Direction = options.Layout.Direction;
         wrapperOpts.Layout.RowGap = options.Layout.RowGap;
         wrapperOpts.Layout.ColumnGap = options.Layout.ColumnGap;
@@ -1425,6 +1429,8 @@ namespace UI::Tabs
         data.Closable = IsClosable(item);
         data.Disabled = m.Disabled || item.Disabled;
         data.Pinned = item.Pinned;
+        data.Reorderable = !data.Disabled && b.ReorderAllowed;
+        data.TearOut = !data.Disabled && options._AllowTearOut;
         data.IsLifted = frame.IsLifted;
         b.TabElements[index] = tabElement.ID;
         if (m.ShowCoverStrip && isLifted && !isActive && b.HideT < 1.0f)

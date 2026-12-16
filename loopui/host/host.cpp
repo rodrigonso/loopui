@@ -9,6 +9,7 @@
 #include "loopui/platform/icons/icons_internal.h"
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
+#include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/clipboard/clipboard_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
@@ -27,6 +28,8 @@ namespace Host
         constexpr u64 c_maxFrameDeltaUs = 100000;
         constexpr u64 c_minHeadlessFrameIntervalUs = 4000;
         constexpr u64 c_wakeFrameDeltaUs = 16667;
+        constexpr u64 c_userQuietUs = 500000;
+        constexpr u64 c_automationRequestTimeoutUs = 60000000;
 
         struct ProcessState
         {
@@ -243,6 +246,7 @@ namespace Host
         Services HostServices = {};
         Desktop::Internal::Context DesktopState = {};
         Clipboard::Internal::Context ClipboardState = {};
+        AppServices Hooks = {};
         EventQueue::Queue* Events = nullptr;
         SChar AppDataDirectory[FileSystem::MaxPathLength] = {};
         bool HasAppDataDirectory = false;
@@ -270,6 +274,20 @@ namespace Host
         bool HasDeadline = false;
         bool ShutdownRequested = false;
         bool FrameOpen = false;
+
+        u64 AutomationGeneration = 0;
+        AutomationPermissionMode PermissionMode = AutomationPermissionMode::Deny;
+        AutomationDecision AttachDecision = {};
+        u64 NextRequestId = 0;
+        u64 AutomationActionDelayUs = 0;
+        u64 InputRevision = 0;
+        u64 UserQuietAtUs = 0;
+        Input::Internal::Gestures NativeGestures = {};
+        Input::Internal::Gestures SyntheticGestures = {};
+        Point32 DriverPosition = {};
+        bool HasDriverPosition = false;
+        Point32 NativePosition = { -32768, -32768 };
+        bool AutomatedPointer = false;
     };
 
     namespace
@@ -298,24 +316,93 @@ namespace Host
             else RequestShutdown();
         }
 
+        u64 NowUs() { return Time::GetTickCountUs(); }
+
+        AutomationState ReadAutomation(const Context* context, u64* actionWaitUs = nullptr)
+        {
+            if (actionWaitUs) *actionWaitUs = 0;
+            const auto* driver = context->Hooks.Driver;
+            const u64 now = driver ? EventQueue::Now(context->Events) : 0;
+            if (!driver || !driver->Active(context->AutomationGeneration, now))
+                return { .PendingRequest = context->AttachDecision.Pending };
+
+            if (actionWaitUs && driver->LastInputUs)
+            {
+                const u64 elapsed = now - driver->LastInputUs;
+                if (elapsed < context->AutomationActionDelayUs) *actionWaitUs = context->AutomationActionDelayUs - elapsed;
+            }
+            AutomationActivity activity = AutomationActivity::Idle;
+            if (context->NativeGestures.Held() || now < context->UserQuietAtUs) activity = AutomationActivity::Yielding;
+            else if (driver->NeedsObservation(context->InputRevision)) activity = AutomationActivity::Observing;
+            else if (driver->Acting()) activity = AutomationActivity::Acting;
+            return { .Authorized = true, .Connected = driver->Connected, .Activity = activity,
+                .HasPointer = context->HasDriverPosition, .PointerPosition = context->DriverPosition,
+                .PointerButtons = context->SyntheticGestures.Buttons, .PendingRequest = context->AttachDecision.Pending };
+        }
+
+        void Deliver(Context* context, const EventQueue::Event& evt)
+        {
+            using Input::EventKind;
+            const auto& input = evt.Input;
+            const auto kind = input.Kind;
+            const auto* driver = context->Hooks.Driver;
+            const bool acting = driver && driver->Acting();
+            if (context->Headless || (evt.Automated && acting && driver->NeedsObservation(context->InputRevision)))
+            {
+                Input::Internal::Drop::Release(input.DropPayload);
+                return;
+            }
+            if (kind == EventKind::Text && (input.CodePoint < 32 || input.CodePoint == 0x7F)) return;
+            if (evt.Automated)
+            {
+                UI::Internal::PushEvent(input);
+                if (!acting) return;
+                context->SyntheticGestures.Track(input);
+                if (kind == EventKind::MouseMove)
+                {
+                    context->AutomatedPointer = true;
+                    context->DriverPosition = UI::GetMousePosition();
+                    context->HasDriverPosition = true;
+                }
+                return;
+            }
+
+            if (context->NativeGestures.Track(input))
+            {
+                ++context->InputRevision;
+                context->UserQuietAtUs = EventQueue::Now(context->Events) + c_userQuietUs;
+                if (context->SyntheticGestures.Held())
+                {
+                    // Cancel before routing the user's event. A synthetic release could click or drop.
+                    if (kind != EventKind::InputReset)
+                        UI::Internal::PushEvent({ .Kind = EventKind::InputReset, .TimestampUs = input.TimestampUs });
+                    context->SyntheticGestures = {};
+                }
+            }
+            if (kind == EventKind::MouseMove)
+            {
+                context->NativePosition = input.Position;
+                // Passive motion must not redirect a synthetic press or drag.
+                if (context->AutomatedPointer && acting && !driver->NeedsObservation(context->InputRevision)) return;
+                context->AutomatedPointer = false;
+            }
+            else if (context->AutomatedPointer &&
+                (kind == EventKind::PointerDown || kind == EventKind::Scroll || kind == EventKind::Magnify))
+            {
+                UI::Internal::PushEvent({ .Kind = EventKind::MouseMove, .Position = context->NativePosition, .TimestampUs = input.TimestampUs });
+                context->AutomatedPointer = false;
+            }
+            UI::Internal::PushEvent(input);
+        }
+
         void Dispatch(Context* context)
         {
             Desktop::Internal::Dispatch();
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
-                if (evt.IsCall)
-                {
-                    evt.Fn(evt.Data);
-                    continue;
-                }
-                if (context->Headless)
-                {
-                    Input::Internal::Drop::Release(evt.Input.DropPayload);
-                    continue;
-                }
-                if (evt.Input.Kind == Input::EventKind::Text && (evt.Input.CodePoint < 32 || evt.Input.CodePoint == 0x7F)) continue;
-                UI::Internal::PushEvent(evt.Input);
+                if (evt.IsCall) evt.Fn(evt.Data);
+                else Deliver(context, evt);
             }
         }
 
@@ -325,6 +412,18 @@ namespace Host
             output.RequesterCount = context->FrameRequesterCount;
             for (u32 i = 0; i < context->FrameRequesterCount; ++i) output.Requesters[i] = context->FrameRequesters[i];
             output.WakeAtUs = context->HasDeadline ? context->DeadlineUs : 0;
+            output.InputRevision = context->InputRevision;
+            const auto wakeAt = [&](u64 timeUs)
+            {
+                if (timeUs > context->FrameTimeUs && (!output.WakeAtUs || timeUs < output.WakeAtUs)) output.WakeAtUs = timeUs;
+            };
+            wakeAt(context->AttachDecision.ExpiresUs);
+            if (const auto* driver = context->Hooks.Driver)
+            {
+                // Refresh an otherwise idle window when a time-based driver state changes.
+                wakeAt(driver->ExpiresUs);
+                if (!context->NativeGestures.Held() && context->UserQuietAtUs < driver->ExpiresUs) wakeAt(context->UserQuietAtUs);
+            }
             output.ShutdownRequested = context->ShutdownRequested;
             if (!context->DesktopState.Window.IsValid() && context->DesktopState.First) output.Reasons |= UI::FrameReason::Input;
             return output;
@@ -336,7 +435,7 @@ namespace Host
             Perf::Count(Perf::Counter::Requested, reasons != 0);
             Perf::Count(Perf::Counter::RequestedInput, (reasons & UI::FrameReason::Input) != 0);
             Perf::Count(Perf::Counter::RequestedAnimation, (reasons & UI::FrameReason::Animation) != 0);
-            Perf::Count(Perf::Counter::RequestedLooping, (reasons & UI::FrameReason::Looping) != 0);
+            Perf::Count(Perf::Counter::RequestedDecorative, (reasons & UI::FrameReason::Decorative) != 0);
             Perf::Count(Perf::Counter::RequestedLayout, (reasons & UI::FrameReason::Layout) != 0);
             Perf::Count(Perf::Counter::RequestedWindow, (reasons & UI::FrameReason::Window) != 0);
 
@@ -347,24 +446,23 @@ namespace Host
                 (u64)SArena_Peak(context->FrameArena));
         }
 
-        u64 NowUs() { return Time::GetTickCountUs(); }
-
         u64 Clock(void*) { return NowUs(); }
 
         void WakeEvent(void* user) { SEventSignal((SEvent*)user); }
 
-        bool WaitForFrame(SEvent* wake, const FrameOutput& last)
+        bool WaitForFrame(SEvent* wake, const FrameOutput& last, u64 maxWaitUs = 0)
         {
             if (last.Reasons) return false;
-            if (!last.WakeAtUs)
+            if (!last.WakeAtUs && !maxWaitUs)
             {
                 SEventWait(wake);
                 return true;
             }
 
             const u64 now = NowUs();
-            if (last.WakeAtUs <= now) return false;
-            const u64 remainingUs = last.WakeAtUs - now;
+            if (last.WakeAtUs && last.WakeAtUs <= now) return false;
+            u64 remainingUs = last.WakeAtUs ? last.WakeAtUs - now : maxWaitUs;
+            if (maxWaitUs && remainingUs > maxWaitUs) remainingUs = maxWaitUs;
             const u64 timeoutMs = remainingUs / 1000 + (remainingUs % 1000 != 0 ? 1 : 0);
             SEventWaitFor(wake, timeoutMs > UINT32_MAX ? UINT32_MAX : (u32)timeoutMs);
             return true;
@@ -377,111 +475,6 @@ namespace Host
             return resolved ? buffer : nullptr;
         }
 
-        struct WindowHost
-        {
-            const Config* App = nullptr;
-            SChar AppDataDirectoryPath[FileSystem::MaxPathLength] = {};
-            const SChar* AppDataDirectory = nullptr;
-            EventQueue::Queue* Events = nullptr;
-            SEvent Wake = {};
-            Windowing::Handle Window = {};
-        };
-
-        void RunNativeWindowCommand(void* user, UI::WindowCommand command)
-        {
-            const Windowing::Handle window = ((WindowHost*)user)->Window;
-            switch (command)
-            {
-            case UI::WindowCommand::Minimize:
-                Windowing::Minimize(window);
-                break;
-            case UI::WindowCommand::ToggleMaximize:
-                Windowing::ToggleMaximize(window, Windowing::IsMaximized(window));
-                break;
-            case UI::WindowCommand::Close:
-                Windowing::Close(window);
-                break;
-            }
-        }
-
-        UI::Environment ReadEnvironment(const WindowHost* host, u32* outMetricsGeneration = nullptr)
-        {
-            UI::Environment environment = {};
-            environment.Viewport = Windowing::GetClientSize(outMetricsGeneration);
-            environment.Scale = Windowing::GetScaleFactor();
-            environment.AppBar = Windowing::GetAppBarMetrics();
-            environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
-            environment.DragThreshold = Input::GetDragThreshold();
-            environment.SystemDark = Windowing::IsSystemThemeDark();
-            environment.ReducedMotion = Windowing::IsReducedMotion();
-            environment.Maximized = Windowing::IsMaximized(host->Window);
-            return environment;
-        }
-
-        void RenderThreadMain(void* user)
-        {
-            WindowHost* host = (WindowHost*)user;
-            Crash::PrepareThread();
-            host->Window = Windowing::GetMainWindow();
-            Renderer::Target* target = Renderer::CreateWindowTarget(host->Window);
-
-            ContextDesc desc = {};
-            desc.App = host->App;
-            desc.AppDataDirectory = host->AppDataDirectory;
-            desc.Events = host->Events;
-            desc.Services = { host, RunNativeWindowCommand, host->Window };
-            desc.Environment = ReadEnvironment(host);
-            Context* context = CreateContext(desc);
-
-            FrameOutput last = {};
-            last.Reasons = UI::FrameReason::Window;
-            u64 lastTimeUs = 0;
-            bool hasFrame = false;
-            bool shown = false;
-            bool dark = true;
-            for (;;)
-            {
-                const bool waited = WaitForFrame(&host->Wake, last);
-                Renderer::WaitForTarget(target);
-                const u64 now = NowUs();
-
-                u32 metricsGeneration = 0;
-                FrameInput input = {};
-                input.TimeUs = now;
-                const u64 elapsedUs = hasFrame && now > lastTimeUs ? now - lastTimeUs : 0;
-                input.DeltaUs = waited && elapsedUs > c_wakeFrameDeltaUs ? c_wakeFrameDeltaUs : elapsedUs;
-                input.Environment = ReadEnvironment(host, &metricsGeneration);
-                input.Target = target;
-                last = RunFrame(context, input);
-                lastTimeUs = now;
-                hasFrame = true;
-                if (last.ShutdownRequested) break;
-                Windowing::NotifyFramePresented(metricsGeneration);
-
-                Windowing::SetCursor(last.Cursor);
-                Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
-                Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
-                if (last.Dark != dark)
-                {
-                    dark = last.Dark;
-                    Windowing::RefreshAppearance(dark);
-                    last.Reasons |= UI::FrameReason::Window;
-                }
-                if (!shown)
-                {
-                    shown = true;
-                    Windowing::ShowAndFocus(host->Window);
-                    Log::Internal::FlushDeferred();
-                }
-                Desktop::Internal::PresentNext();
-            }
-
-            BeginProcessShutdown();
-            DestroyContext(context);
-            Renderer::DestroyTarget(target);
-            Windowing::Destroy(host->Window);
-        }
-
         struct HeadlessHost
         {
             SChar AppDataDirectoryPath[FileSystem::MaxPathLength] = {};
@@ -491,8 +484,10 @@ namespace Host
 
     void BindContext(Context* context)
     {
+        if (g_current != context) FileSystem::Internal::Bind(context ? context->Hooks.Files : FileSystem::Internal::Hooks{});
         g_current = context;
         Desktop::Internal::Bind(context ? &context->DesktopState : nullptr);
+        Http::Internal::Bind(context ? &context->Hooks.Http : nullptr);
         Clipboard::Internal::Bind(context && !context->Headless ? &context->ClipboardState : nullptr);
         EventQueue::Bind(context ? context->Events : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
@@ -516,7 +511,10 @@ namespace Host
             .TrimMinimum = 1024 * 1024, .GuardResets = Host::Internal::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;
+        context->Hooks = desc.Hooks;
         context->DesktopState = { desc.Services.Window, desc.Events };
+        context->DesktopState.Respond = desc.Hooks.Desktop;
+        context->DesktopState.User = desc.Hooks.DesktopUser;
         context->ClipboardState.Window = desc.Services.Window.Value;
         context->Events = desc.Events;
         context->Env = desc.Environment;
@@ -629,6 +627,8 @@ namespace Host
         context->FrameReasons = 0;
         context->FrameRequesterCount = 0;
         if (context->HasDeadline && context->DeadlineUs <= input.TimeUs) context->HasDeadline = false;
+        auto& decision = context->AttachDecision;
+        if (decision.Pending.Id && input.TimeUs >= decision.ExpiresUs) decision = {};
         Tasks::Internal::Advance(context->Events);
 
         const bool systemAppearanceChanged = context->Env.SystemDark != input.Environment.SystemDark;
@@ -699,7 +699,12 @@ namespace Host
         return FinishOutput(context, output);
     }
 
-    void RequestShutdown() { Current()->ShutdownRequested = true; }
+    void RequestShutdown()
+    {
+        auto* context = Current();
+        context->ShutdownRequested = true;
+        context->AttachDecision = {};
+    }
 
     void SetAppData(void* data) { Current()->AppData = data; }
 
@@ -707,22 +712,377 @@ namespace Host
 
     void* GetNativeWindowHandle() { return Current()->HostServices.Window.Value; }
 
-    int RunWindow(const Config& config)
+    namespace
+    {
+        constexpr u64 c_startTimeUs = 1000000;
+    }
+
+    struct Instance
+    {
+        SArena* Arena = nullptr;
+        EventQueue::Queue* Events = nullptr;
+        Renderer::Target* Target = nullptr;
+        Host::Context* Context = nullptr;
+        UI::Environment Environment = {};
+        FrameOutput Last = {};
+        u64 TimeUs = 0;
+
+        bool Windowed = false;
+        Windowing::Handle Window = {};
+        const Config* App = nullptr;
+        SChar AppDataDirectoryPath[FileSystem::MaxPathLength] = {};
+        const SChar* AppDataDirectory = nullptr;
+        SEvent Wake = {};
+        bool Shown = false;
+        bool Dark = true;
+        WindowHooks Hooks = {};
+
+        Size32 Size = {};
+        // The local time, in Time::Internal::ToLocalMs's milliseconds, when TimeUs was c_startTimeUs.
+        i64 ClockBaseMs = 0;
+    };
+
+    namespace
+    {
+        Instance* Offscreen(Instance* instance)
+        {
+            S_FAIL_IF(instance->Windowed, S("A window host takes its size, settings, clock and pixels from the OS"));
+            return instance;
+        }
+
+        i64 LocalMs(const Instance* instance) { return instance->ClockBaseMs + (i64)((instance->TimeUs - c_startTimeUs) / 1000); }
+
+        void PublishClock(const Instance* instance) { Time::Internal::SetLocalClock(LocalMs(instance)); }
+
+        u64 OffscreenClock(void* userData) { return ((Instance*)userData)->TimeUs; }
+
+        void OffscreenWake(void*) {}
+
+        Size32 Physical(Size32 size, f32 scale) { return { (u32)(size.Width * scale + 0.5f), (u32)(size.Height * scale + 0.5f) }; }
+
+        void RunWindowCommand(void* userData, UI::WindowCommand command)
+        {
+            Instance* instance = (Instance*)userData;
+            if (!instance->Windowed)
+            {
+                if (command == UI::WindowCommand::Close) RequestClose();
+                else if (command == UI::WindowCommand::ToggleMaximize) instance->Environment.Maximized = !instance->Environment.Maximized;
+                return;
+            }
+            switch (command)
+            {
+            case UI::WindowCommand::Minimize:
+                Windowing::Minimize(instance->Window);
+                break;
+            case UI::WindowCommand::ToggleMaximize:
+                Windowing::ToggleMaximize(instance->Window, Windowing::IsMaximized(instance->Window));
+                break;
+            case UI::WindowCommand::Close:
+                Windowing::Close(instance->Window);
+                break;
+            }
+        }
+
+        UI::Environment ReadWindowEnvironment(const Instance* instance, u32* outMetricsGeneration = nullptr)
+        {
+            UI::Environment environment = {};
+            environment.Viewport = Windowing::GetClientSize(outMetricsGeneration);
+            environment.Scale = Windowing::GetScaleFactor();
+            environment.AppBar = Windowing::GetAppBarMetrics();
+            environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
+            environment.DragThreshold = Input::GetDragThreshold();
+            environment.SystemDark = Windowing::IsSystemThemeDark();
+            environment.ReducedMotion = Windowing::IsReducedMotion();
+            environment.Maximized = Windowing::IsMaximized(instance->Window);
+            return environment;
+        }
+
+        void PresentWindow(Instance* instance, u32 metricsGeneration)
+        {
+            FrameOutput& last = instance->Last;
+            Windowing::NotifyFramePresented(metricsGeneration);
+
+            Windowing::SetCursor(last.Cursor);
+            Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
+            Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
+            if (last.Dark != instance->Dark)
+            {
+                instance->Dark = last.Dark;
+                Windowing::RefreshAppearance(instance->Dark);
+                last.Reasons |= UI::FrameReason::Window;
+            }
+            if (!instance->Shown)
+            {
+                instance->Shown = true;
+                Windowing::ShowAndFocus(instance->Window);
+                Log::Internal::FlushDeferred();
+            }
+            Desktop::Internal::PresentNext();
+        }
+
+        Host::Context* CreateInstanceContext(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks = {})
+        {
+            ContextDesc context = {};
+            context.App = app;
+            context.Hooks = hooks;
+            context.AppDataDirectory = appDataDirectory;
+            context.Events = instance->Events;
+            context.Services = { instance, RunWindowCommand, instance->Window };
+            context.Environment = instance->Environment;
+            return CreateContext(context);
+        }
+
+        void RenderThreadMain(void* user)
+        {
+            Instance* instance = (Instance*)user;
+            Crash::PrepareThread();
+            instance->Window = Windowing::GetMainWindow();
+            instance->Target = Renderer::CreateWindowTarget(instance->Window);
+            instance->Environment = ReadWindowEnvironment(instance);
+            instance->Context = CreateInstanceContext(instance, instance->App, instance->AppDataDirectory);
+            const WindowHooks& hooks = instance->Hooks;
+            if (hooks.Started) hooks.Started(hooks.User, instance);
+
+            while (!Step(instance, 0).ShutdownRequested)
+            {
+                if (hooks.Between) hooks.Between(hooks.User);
+            }
+
+            if (hooks.Stopping) hooks.Stopping(hooks.User);
+            BeginProcessShutdown();
+            DestroyContext(instance->Context);
+            Renderer::DestroyTarget(instance->Target);
+            Windowing::Destroy(instance->Window);
+        }
+    }
+
+    Instance* CreateOffscreen(const OffscreenDesc& desc)
+    {
+        S_FAIL_IF(desc.Size.Width == 0 || desc.Size.Height == 0 || !(desc.Scale > 0), S("An offscreen host needs a size and scale"));
+        SArena* arena = SArena_Create({ .Name = "offscreen host" });
+        Instance* instance = SArena_Push<Instance>(arena);
+        instance->Arena = arena;
+        instance->TimeUs = c_startTimeUs;
+        instance->Events = EventQueue::Create(
+            arena, { .User = instance, .Clock = OffscreenClock, .Wake = OffscreenWake, .VirtualTime = true });
+        instance->Target = Renderer::CreateTextureTarget();
+        instance->Size = desc.Size;
+        instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
+        instance->Environment.Scale = desc.Scale;
+        instance->Environment.SystemDark = desc.SystemDark;
+        instance->Environment.ReducedMotion = desc.ReducedMotion;
+        instance->Environment.Automated = true;
+        instance->ClockBaseMs = Time::Internal::ToLocalMs(desc.Clock.Year ? desc.Clock : Time::Internal::GetSystemLocalDateTime());
+        PublishClock(instance);
+
+        if (desc.App) CreateApp(instance, desc.App, desc.AppDataDirectory, {});
+        return instance;
+    }
+
+    void DestroyApp(Instance* instance, const void* unloadingModuleBase, u64 unloadingModuleSize)
+    {
+        if (!instance) return;
+        if (instance->Context)
+        {
+            DestroyContext(instance->Context);
+            instance->Context = nullptr;
+        }
+        if (instance->Events)
+        {
+            if (unloadingModuleBase && unloadingModuleSize)
+            {
+                UI::Internal::CheckOrphanStatePoolLeaks();
+                S_FAIL_IF(EventQueue::FindCallInRange(instance->Events, unloadingModuleBase, unloadingModuleSize) != nullptr,
+                    S("A queued EventQueue::Call points into the unloading hot-reload module. Stop and join background "
+                      "threads in App::Shutdown() before returning."));
+            }
+            EventQueue::Clear(instance->Events);
+        }
+        instance->Last = {};
+    }
+
+    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks)
+    {
+        S_FAIL_IF(!instance || !app, S("CreateApp needs a host and app config"));
+        S_FAIL_IF(instance->Context != nullptr, S("DestroyApp must be called before CreateApp"));
+        Offscreen(instance)->TimeUs = c_startTimeUs;
+        instance->Last = {};
+        PublishClock(instance);
+
+        instance->Context = CreateInstanceContext(instance, app, appDataDirectory, hooks);
+        Log::Internal::FlushDeferred();
+    }
+
+    void Destroy(Instance* instance)
+    {
+        DestroyApp(Offscreen(instance));
+        EventQueue::Destroy(instance->Events);
+        Renderer::DestroyTarget(instance->Target);
+        SArena_Release(instance->Arena);
+        Time::Internal::ClearLocalClock();
+    }
+
+    void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user)
+    {
+        instance->Context->DesktopState.Respond = respond;
+        instance->Context->DesktopState.User = user;
+    }
+
+    void SetAppServices(Instance* instance, const AppServices& hooks)
+    {
+        auto* context = instance->Context;
+        if (context->Hooks.Driver != hooks.Driver)
+        {
+            context->HasDriverPosition = false;
+            context->DriverPosition = {};
+            context->SyntheticGestures = {};
+        }
+        context->Hooks = hooks;
+        if (g_current == context) FileSystem::Internal::Bind(hooks.Files);
+        EventQueue::Wake(context->Events);
+    }
+
+    EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }
+
+    Host::Context* GetContext(Instance* instance) { return instance->Context; }
+
+    const FrameOutput& Step(Instance* instance, u64 deltaUs)
+    {
+        if (instance->Last.ShutdownRequested) return instance->Last;
+        FrameInput input = {};
+        u32 metricsGeneration = 0;
+        if (instance->Windowed)
+        {
+            const bool waited = WaitForFrame(&instance->Wake, instance->Last, deltaUs);
+            Renderer::WaitForTarget(instance->Target);
+            const u64 now = NowUs();
+            const u64 elapsedUs = instance->TimeUs && now > instance->TimeUs ? now - instance->TimeUs : 0;
+            input.DeltaUs = waited && elapsedUs > c_wakeFrameDeltaUs ? c_wakeFrameDeltaUs : elapsedUs;
+            instance->TimeUs = now;
+            instance->Environment = ReadWindowEnvironment(instance, &metricsGeneration);
+        }
+        else
+        {
+            instance->TimeUs += deltaUs;
+            PublishClock(instance);
+            input.DeltaUs = deltaUs;
+        }
+        input.TimeUs = instance->TimeUs;
+        input.Environment = instance->Environment;
+        input.Target = instance->Target;
+        instance->Last = RunFrame(instance->Context, input);
+        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration);
+        return instance->Last;
+    }
+
+    const FrameOutput& GetLastOutput(Instance* instance) { return instance->Last; }
+
+    const UI::Environment& GetEnvironment(Instance* instance) { return instance->Environment; }
+
+    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
+    {
+        return Renderer::ReadTarget(instance->Target, region, arena);
+    }
+
+    void Resize(Instance* instance, Size32 size, f32 scale)
+    {
+        S_FAIL_IF(size.Width == 0 || size.Height == 0 || !(scale > 0), S("An offscreen host needs a size and scale"));
+        Offscreen(instance)->Size = size;
+        instance->Environment.Viewport = Physical(size, scale);
+        instance->Environment.Scale = scale;
+    }
+
+    Size32 GetSize(Instance* instance) { return Offscreen(instance)->Size; }
+
+    f32 GetScale(Instance* instance) { return instance->Environment.Scale; }
+
+    void SetSystemDark(Instance* instance, bool dark) { Offscreen(instance)->Environment.SystemDark = dark; }
+
+    void SetReducedMotion(Instance* instance, bool reduced) { Offscreen(instance)->Environment.ReducedMotion = reduced; }
+
+    void SetClock(Instance* instance, const Time::DateTime& time)
+    {
+        Offscreen(instance)->ClockBaseMs = Time::Internal::ToLocalMs(time) - (i64)((instance->TimeUs - c_startTimeUs) / 1000);
+        PublishClock(instance);
+    }
+
+    Time::DateTime GetClock(Instance* instance)
+    {
+        return instance->Windowed ? Time::GetLocalDateTime() : Time::Internal::FromLocalMs(LocalMs(instance));
+    }
+
+    AutomationState GetAutomationState() { return ReadAutomation(Current()); }
+    AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs) { return ReadAutomation(instance->Context, actionWaitUs); }
+    void SetAutomationPermissionMode(AutomationPermissionMode mode) { Current()->PermissionMode = mode; }
+
+    const AutomationDecision& BeginAutomationRequest(Instance* instance, u64 processId, const SChar* executable)
+    {
+        auto* context = instance->Context;
+        auto& decision = context->AttachDecision;
+        decision = { .Allowed = context->PermissionMode == AutomationPermissionMode::Allow };
+        if (context->PermissionMode == AutomationPermissionMode::AppPrompt)
+        {
+            decision.Pending = { ++context->NextRequestId, processId, executable };
+            decision.ExpiresUs = EventQueue::Now(context->Events) + c_automationRequestTimeoutUs;
+            EventQueue::Wake(context->Events);
+        }
+        return decision;
+    }
+
+    bool RespondToAutomationRequest(u64 requestId, bool allow)
+    {
+        auto* context = Current();
+        auto& decision = context->AttachDecision;
+        if (!requestId || decision.Pending.Id != requestId) return false;
+        const bool timely = EventQueue::Now(context->Events) < decision.ExpiresUs;
+        decision = { .Allowed = timely && allow };
+        EventQueue::Wake(context->Events);
+        return timely;
+    }
+
+    void SetAutomationActionDelay(u32 milliseconds) { Current()->AutomationActionDelayUs = (u64)milliseconds * 1000; }
+
+    void NotifyAutomationAction(Instance* instance, const AutomationAction& action)
+    {
+        auto* context = instance->Context;
+        if (!context->App.OnAutomationAction || !ReadAutomation(context).Authorized) return;
+        if (g_current != context) BindContext(context);
+        context->App.OnAutomationAction(action);
+        if (!context->Hooks.Driver->Acting()) EventQueue::Wake(context->Events);
+    }
+
+    void RevokeAutomation()
+    {
+        auto* context = Current();
+        ++context->AutomationGeneration;
+        context->AttachDecision = {};
+        EventQueue::Wake(context->Events);
+    }
+
+    u64 AutomationGeneration(Instance* instance) { return instance->Context->AutomationGeneration; }
+
+    int RunWindow(const Config& config) { return RunWindow(config, {}); }
+
+    int RunWindow(const Config& config, const WindowHooks& hooks)
     {
         SArena* arena = SArena_Create({ .Name = "window host" });
-        WindowHost* host = SArena_Push<WindowHost>(arena);
-        host->App = &config;
-        host->AppDataDirectory = ResolveConfiguredAppDataDirectory(config, host->AppDataDirectoryPath, FileSystem::MaxPathLength);
+        Instance* instance = SArena_Push<Instance>(arena);
+        instance->Arena = arena;
+        instance->Hooks = hooks;
+        instance->Windowed = true;
+        instance->Last.Reasons = UI::FrameReason::Window;
+        instance->App = &config;
+        instance->AppDataDirectory = ResolveConfiguredAppDataDirectory(config, instance->AppDataDirectoryPath, FileSystem::MaxPathLength);
 
-        InitializeProcess({ config.AppName, config.LogName, host->AppDataDirectory, true });
-        host->Events = EventQueue::Create(arena, { &host->Wake, Clock, WakeEvent });
+        InitializeProcess({ config.AppName, config.LogName, instance->AppDataDirectory, true });
+        instance->Events = EventQueue::Create(arena, { &instance->Wake, Clock, WakeEvent });
         Windowing::Initialize(arena);
         const Windowing::LaunchConfig launch = {
             .AppName = config.AppName,
             .AppIconResource = config.AppIconResource,
             .AppIconPng = config.AppIconPng,
             .AppIconPngSize = config.AppIconPngSize,
-            .Events = host->Events,
+            .Events = instance->Events,
             .OnShutdownRequested = [](void*) { RequestClose(); },
             .OnTextRenderingChanged = [](void*)
             {
@@ -730,9 +1090,9 @@ namespace Host
                 UI::RequestNextFrame(UI::FrameReason::Window);
             },
         };
-        const int result = Windowing::Run(launch, RenderThreadMain, host);
+        const int result = Windowing::Run(launch, RenderThreadMain, instance);
         ShutdownProcess();
-        EventQueue::Destroy(host->Events);
+        EventQueue::Destroy(instance->Events);
         SArena_Release(arena);
         return result;
     }
@@ -782,181 +1142,6 @@ namespace Host
         EventQueue::Destroy(events);
         SArena_Release(arena);
         return 0;
-    }
-
-    namespace Offscreen
-    {
-        namespace
-        {
-            constexpr u64 c_startTimeUs = 1000000;
-        }
-
-        struct Instance
-        {
-            SArena* Arena = nullptr;
-            EventQueue::Queue* Events = nullptr;
-            Renderer::Target* Target = nullptr;
-            Host::Context* Context = nullptr;
-            UI::Environment Environment = {};
-            Size32 Size = {};
-            u64 TimeUs = c_startTimeUs;
-            // The local time, in Time::Internal::ToLocalMs's milliseconds, when TimeUs was c_startTimeUs.
-            i64 ClockBaseMs = 0;
-            FrameOutput Last = {};
-        };
-
-        namespace
-        {
-            i64 LocalMs(const Instance* instance) { return instance->ClockBaseMs + (i64)((instance->TimeUs - c_startTimeUs) / 1000); }
-
-            void PublishClock(const Instance* instance) { Time::Internal::SetLocalClock(LocalMs(instance)); }
-
-            u64 OffscreenClock(void* userData) { return ((Instance*)userData)->TimeUs; }
-
-            void OffscreenWake(void*) {}
-
-            void RunOffscreenWindowCommand(void* userData, UI::WindowCommand command)
-            {
-                Instance* instance = (Instance*)userData;
-                if (command == UI::WindowCommand::Close) RequestClose();
-                else if (command == UI::WindowCommand::ToggleMaximize) instance->Environment.Maximized = !instance->Environment.Maximized;
-            }
-
-            Size32 Physical(Size32 size, f32 scale) { return { (u32)(size.Width * scale + 0.5f), (u32)(size.Height * scale + 0.5f) }; }
-
-            Host::Context* CreateOffscreenContext(Instance* instance, const Config* app, const SChar* appDataDirectory)
-            {
-                ContextDesc context = {};
-                context.App = app;
-                context.AppDataDirectory = appDataDirectory;
-                context.Events = instance->Events;
-                context.Services = { instance, RunOffscreenWindowCommand };
-                context.Environment = instance->Environment;
-                return CreateContext(context);
-            }
-        }
-
-        Instance* Create(const Desc& desc)
-        {
-            S_FAIL_IF(desc.Size.Width == 0 || desc.Size.Height == 0 || !(desc.Scale > 0), S("An offscreen host needs a size and scale"));
-            SArena* arena = SArena_Create({ .Name = "offscreen host" });
-            Instance* instance = SArena_Push<Instance>(arena);
-            instance->Arena = arena;
-            instance->Events = EventQueue::Create(
-                arena, { .User = instance, .Clock = OffscreenClock, .Wake = OffscreenWake, .VirtualTime = true });
-            instance->Target = Renderer::CreateTextureTarget();
-            instance->Size = desc.Size;
-            instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
-            instance->Environment.Scale = desc.Scale;
-            instance->Environment.SystemDark = desc.SystemDark;
-            instance->Environment.ReducedMotion = desc.ReducedMotion;
-            instance->Environment.Automated = true;
-            instance->ClockBaseMs = Time::Internal::ToLocalMs(desc.Clock.Year ? desc.Clock : Time::Internal::GetSystemLocalDateTime());
-            PublishClock(instance);
-
-            instance->Context = CreateOffscreenContext(instance, desc.App, desc.AppDataDirectory);
-            Log::Internal::FlushDeferred();
-            return instance;
-        }
-
-        void DestroyApp(Instance* instance, const void* unloadingModuleBase, u64 unloadingModuleSize)
-        {
-            if (!instance) return;
-            if (instance->Context)
-            {
-                DestroyContext(instance->Context);
-                instance->Context = nullptr;
-            }
-            if (instance->Events)
-            {
-                if (unloadingModuleBase && unloadingModuleSize)
-                {
-                    UI::Internal::CheckOrphanStatePoolLeaks();
-                    S_FAIL_IF(EventQueue::FindCallInRange(instance->Events, unloadingModuleBase, unloadingModuleSize) != nullptr,
-                        S("A queued EventQueue::Call points into the unloading hot-reload module. Stop and join background "
-                          "threads in App::Shutdown() before returning."));
-                }
-                EventQueue::Clear(instance->Events);
-            }
-            instance->Last = {};
-        }
-
-        void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory)
-        {
-            S_FAIL_IF(!instance || !app, S("Offscreen::CreateApp needs a host and app config"));
-            S_FAIL_IF(instance->Context != nullptr, S("DestroyApp must be called before CreateApp"));
-            instance->TimeUs = c_startTimeUs;
-            instance->Last = {};
-            PublishClock(instance);
-
-            instance->Context = CreateOffscreenContext(instance, app, appDataDirectory);
-        }
-
-        void Destroy(Instance* instance)
-        {
-            DestroyApp(instance);
-            EventQueue::Destroy(instance->Events);
-            Renderer::DestroyTarget(instance->Target);
-            SArena_Release(instance->Arena);
-            Time::Internal::ClearLocalClock();
-        }
-
-        void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user)
-        {
-            instance->Context->DesktopState.Respond = respond;
-            instance->Context->DesktopState.User = user;
-        }
-
-        EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }
-
-        Host::Context* GetContext(Instance* instance) { return instance->Context; }
-
-        const FrameOutput& Step(Instance* instance, u64 deltaUs)
-        {
-            if (instance->Last.ShutdownRequested) return instance->Last;
-            instance->TimeUs += deltaUs;
-            PublishClock(instance);
-            FrameInput input = {};
-            input.TimeUs = instance->TimeUs;
-            input.DeltaUs = deltaUs;
-            input.Environment = instance->Environment;
-            input.Target = instance->Target;
-            instance->Last = RunFrame(instance->Context, input);
-            return instance->Last;
-        }
-
-        const FrameOutput& GetLastOutput(Instance* instance) { return instance->Last; }
-
-        void Resize(Instance* instance, Size32 size, f32 scale)
-        {
-            S_FAIL_IF(size.Width == 0 || size.Height == 0 || !(scale > 0), S("An offscreen host needs a size and scale"));
-            instance->Size = size;
-            instance->Environment.Viewport = Physical(size, scale);
-            instance->Environment.Scale = scale;
-        }
-
-        Size32 GetSize(Instance* instance) { return instance->Size; }
-
-        f32 GetScale(Instance* instance) { return instance->Environment.Scale; }
-
-        void SetSystemDark(Instance* instance, bool dark) { instance->Environment.SystemDark = dark; }
-
-        void SetReducedMotion(Instance* instance, bool reduced) { instance->Environment.ReducedMotion = reduced; }
-
-        const UI::Environment& GetEnvironment(Instance* instance) { return instance->Environment; }
-
-        void SetClock(Instance* instance, const Time::DateTime& time)
-        {
-            instance->ClockBaseMs = Time::Internal::ToLocalMs(time) - (i64)((instance->TimeUs - c_startTimeUs) / 1000);
-            PublishClock(instance);
-        }
-
-        Time::DateTime GetClock(Instance* instance) { return Time::Internal::FromLocalMs(LocalMs(instance)); }
-
-        Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
-        {
-            return Renderer::ReadTarget(instance->Target, region, arena);
-        }
     }
 
     namespace Settings

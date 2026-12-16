@@ -42,6 +42,40 @@ namespace Input
         }
     }
 
+    bool Internal::Gestures::Track(const Event& event)
+    {
+        switch (event.Kind)
+        {
+        case EventKind::None: return false;
+        case EventKind::MouseMove: return Buttons != 0;
+        case EventKind::PointerDown: Buttons |= 1u << (u8)event.PointerButton; break;
+        case EventKind::PointerUp: Buttons &= ~(1u << (u8)event.PointerButton); break;
+        case EventKind::TouchDown: ++Contacts; break;
+        case EventKind::TouchUp:
+        case EventKind::TouchCancel: if (Contacts) --Contacts; break;
+        case EventKind::Key:
+            if (event.KeyPhase == KeyPhase::Press) ++Keys;
+            else if (event.KeyPhase == KeyPhase::Release && Keys) --Keys;
+            break;
+        case EventKind::Scroll:
+        case EventKind::Magnify:
+        {
+            bool& active = event.Kind == EventKind::Scroll ? Scrolling : Magnifying;
+            if (event.GesturePhase != GesturePhase::None)
+                active = event.GesturePhase != GesturePhase::Ended && event.GesturePhase != GesturePhase::Cancelled;
+            break;
+        }
+        case EventKind::DropEnter: Dropping = true; break;
+        case EventKind::DropLeave:
+        case EventKind::Drop: Dropping = false; break;
+        case EventKind::InputReset: *this = {}; break;
+        case EventKind::TouchMove:
+        case EventKind::Text:
+        case EventKind::DropMove: break;
+        }
+        return true;
+    }
+
     const SChar* GetKeyDisplayName(Key key)
     {
         if (!IsValidKey(key)) return nullptr;

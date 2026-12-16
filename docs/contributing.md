@@ -8,6 +8,7 @@
 |---|---|
 | `LoopUIUnitTests` (`tests/unit/`, `tests/headless_tests.cpp`, `tests/http_tests.cpp`) | Core algorithms and data structures, runtime and platform services, the headless host and async HTTP against a local loopback server. Filter by case or suite (`Core`, `Runtime`, `Headless`, `Http`). Push builds also run this suite in Release on Windows x64 and macOS ARM64. |
 | `LoopUIUiTests` (`tests/ui/`, `tests/options_tests.cpp`) | Native offscreen interaction, layout, rendering, runtime and harness tests, including seeded input and the [component option matrix](ui.md#options-do-something). Use `--only <name>` to filter or `--only RandomInput --seed N` to replay a seed. |
+| `LoopUIAttachTests` (`tests/attach_tests.cpp`) | Opens a real window, tests discovery, authorization and revocation, drives it via the CLI, checks readback and verifies that detach and stop leave it open. Requires a desktop; CTest label `window`. |
 | `LoopUICrashTests` (`tests/crash_tests.cpp`) | Crash reports: the program runs itself once for each way of dying, and reads what the copy left as the `loopui` CLI does. |
 | `LoopUIGalleryTests` (`tests/gallery_tests.cpp`) | Gallery navigation and interactions, each in a fresh offscreen host. Use `--shots <directory>` to capture screenshots of the selected cases. |
 | `LoopUIControlsTests` (`tests/controls/tests`) | `loopui test Controls`: the CLI building the `Controls` test app and driving it through every component in both themes, popups and dialogs at full and reduced motion, and layout/collection stress budgets (nested cards and million-row virtualized collections on the Stress page), each test in a fresh app that must quit cleanly. See [Tests](harness.md#tests). |
@@ -41,17 +42,16 @@ Use C++ when the test needs a custom fixture, internal state, raw events or mult
 An interaction test reads like an agent's session:
 
 ```cpp
-Host::Offscreen::Desc desc = {};
-desc.App = &app;
+Host::OffscreenDesc desc = {};
 desc.Size = { 640, 480 };
-Host::Offscreen::Instance* host = Host::Offscreen::Create(desc);
-Harness::Automation::Engine* engine = Harness::Automation::Create({ host });
+Host::Instance* host = Host::CreateOffscreen(desc);
+Automation::Engine* engine = Automation::Create({ .Host = host, .Offline = true, .App = &app });
 
-const Json::Value& reply = Harness::Automation::Run(engine, S("click increment --wait"));
-CHECK(Harness::Automation::Succeeded(reply));
+const Json::Value& reply = Automation::Run(engine, S("click increment --wait"));
+CHECK(Automation::Succeeded(reply));
 
-Harness::Automation::Destroy(engine);
-Host::Offscreen::Destroy(host);
+Automation::Destroy(engine);
+Host::Destroy(host);
 ```
 
 ## Conventions

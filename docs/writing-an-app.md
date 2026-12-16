@@ -4,9 +4,9 @@ In a static build the app links LoopUI into an executable or macOS bundle.
 [Debug hot reload](#hot-reload) splits the app into a host and a module.
 
 ```
-LoopUI static library (loopui/**)     Your executable / bundle
+LoopUI library + entry (loopui/**)     Your executable / bundle
 ───────────────────────────────────    ──────────────────────────────────
-native entry (host/entry.cpp)     ───►  App::Configure(Host::Config&)
+native entry (loopui/entry.cpp)     ──►  App::Configure(Host::Config&)
 host + frame context                    App::Initialize
 UI, renderer, tasks, HTTP               App::Begin / Build / End   ◄── your UI
 App:: contract (host/app.h)             App::Shutdown
@@ -14,9 +14,10 @@ App:: contract (host/app.h)             App::Shutdown
 
 The entry point is compiled as the `LoopUIEntry` object target and linked into each
 application. It supplies `wWinMain` on Windows and `main` on macOS with no custom linker
-entry-point override, and runs the app in a window. An app declared `HEADLESS` links
-`LoopUIHeadlessEntry`, which runs it with no window; one built with `HARNESS` takes its entry
-point from the [harness](harness.md) instead. See [hosts](#hosts-and-the-context).
+entry-point override, and runs the app in a window, or offscreen for the
+[`loopui` CLI](harness.md) when the CLI launched it and the app
+[allows automation](#automation). An app declared `HEADLESS` links `LoopUIHeadlessEntry`, which
+runs it with no window. See [hosts](#hosts-and-the-context).
 
 ## The `App::` contract
 
@@ -100,7 +101,7 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 |---|---|---|
 | `Host::RunWindow` | `host/host.h` | In a native window, on the system clock, with OS input. `LoopUIEntry` uses it. |
 | `Host::RunHeadless` | `host/host.h` | With no window, renderer or UI, for background processes. A frame dispatches work handed back from other threads and calls `Begin`; `Build` and `End` never run. `LoopUIHeadlessEntry` uses it. |
-| `Host::Offscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
+| `Host::CreateOffscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
 
 Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
 hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
@@ -128,8 +129,12 @@ Drags from other apps come through the queue too: `PostDropEnter`, `PostDropMove
 window posts what the OS gives it; under the offscreen host, the harness's `drop` and tests post
 their own.
 
-The offscreen host gives tests and tools full control. `Create` takes the app, a logical size and
-a scale; `Step(host, deltaUs)` advances the clock by exactly `deltaUs` and runs one frame;
+The window and offscreen hosts are both a `Host::Instance`, and `Host::Step` runs one frame of
+either: a window host waits for its next frame on the system clock and reads the OS's settings,
+an offscreen host advances its clock by exactly `deltaUs`.
+
+The offscreen host gives tests and tools full control. `CreateOffscreen` takes the app, a logical
+size and a scale; `Step(host, deltaUs)` runs one frame;
 `GetEvents(host)` is the queue to post input to; `Resize` changes the viewport; and
 `ReadFrame(host, region, arena)` copies a device-pixel region of the last frame as premultiplied
 BGRA, top-down and tightly packed. The host keeps a clipboard of its own, and the window commands
@@ -157,7 +162,6 @@ object, the PCH, platform app metadata, packaged resources and the transitive ba
 find_package(LoopUI REQUIRED)
 
 loopui_add_app(MyApp
-    HARNESS
     TESTS
     SOURCES
         src/app.cpp
@@ -190,14 +194,10 @@ Start from `cmake/windows/LoopUIApp.manifest` and add to it: a replacement that 
 `dpiAwareness` or no `supportedOS` is rejected at configure time, since LoopUI lays out in
 device-independent pixels and reports the Windows 10 feature level.
 
-The `HARNESS` flag opts the app into the [harness](harness.md), so agents can drive it from a CLI.
-Release builds leave the harness out unless built with
-`loopui build --config Release --release-harness` ([Release builds](harness.md#release-builds)).
-`TESTS` (requires `HARNESS`) enables CTest and registers the app's `tests/*.test` files
-automatically. `HEADLESS` runs the app with no window, renderer or UI, for a background process;
-`HARNESS` and `HEADLESS` cannot be combined.
+`TESTS` enables CTest and registers the app's `tests/*.test` files automatically. `HEADLESS` runs
+the app with no window, renderer or UI, for a background process; it cannot be combined with `TESTS`.
 
-`loopui_add_test(Target SOURCES ...)` builds a C++ test executable linking `LoopUI::Automation`
+`loopui_add_test(Target SOURCES ...)` builds a C++ test executable linking `LoopUI::Harness`
 and registers it with CTest. See [Contributing](contributing.md#tests).
 
 The consuming build must use LoopUI's Windows LLVM toolchain contract or the macOS
@@ -210,9 +210,74 @@ by default (`LOOPUI_WARNINGS_AS_ERRORS=ON`). If an app includes noisy third-part
 those include directories `SYSTEM` (`target_include_directories(MyApp SYSTEM PRIVATE ...)`) or
 configure with `-DLOOPUI_WARNINGS_AS_ERRORS=OFF`.
 
+## Automation
+
+Set `config.Automation` in `App::Configure`. The setting applies to Debug and Release;
+guard it with `#if !defined(NDEBUG)` for development-only access.
+
+| `Host::AutomationMode` | Offscreen (`loopui start` or `test`) | Live window |
+|---|---|---|
+| `Off` (default) | Refused (`automation_disabled`) | No listener |
+| `Launch` | Allowed on a private endpoint | No listener |
+| `Attach` | Same as `Launch` | Discoverable; [live requests](harness.md#driving-a-live-window) denied by default |
+
+Use `config.Automation = Host::AutomationMode::Launch;` for automated tests without live
+control. Use the live-window APIs below on the frame thread. Offscreen sessions have an empty
+automation state and no prompts, action callbacks or input delays.
+
+**Permissions.** LoopUI doesn't show a permission dialog. Call `Host::SetAutomationPermissionMode`
+in `App::Initialize` or later. Changing the mode affects only new requests.
+
+| `Host::AutomationPermissionMode` | Behavior |
+|---|---|
+| `Deny` (default) | Reject new requests immediately without prompting. |
+| `AppPrompt` | Expose the request to the app. The app decides when and how to ask. |
+| `Allow` | Grant control to any connecting local client without prompting. Only use in a trusted environment. |
+
+With `AppPrompt`, read `Host::GetAutomationState().PendingRequest` in `App::Build`. For a
+nonzero `Id`, show the OS-reported `ProcessId` and `Executable` without blocking the frame
+thread. The path is valid only while pending and doesn't identify the agent behind a shared
+CLI. Call `Host::RespondToAutomationRequest(request.Id, allow)` once (`false` on dismissal).
+Stale answers return `false`. Close the prompt when the ID changes or disappears, including
+after the 60-second timeout. See [Gallery's dialog](../harness/cli/gallery/agent.cpp).
+
+`Host::RevokeAutomation()` cancels a pending request or ends a grant. An in-progress
+command may finish. To also prevent new requests, set the mode to `Deny`.
+
+**Sharing indicators.** Draw your own feedback from `Host::GetAutomationState()`, as in
+[Controls](../tests/controls/src/automation.h). Without a grant, only `PendingRequest` can be populated.
+
+| Field | Meaning |
+|---|---|
+| `Authorized` | Access remains granted between commands. Use this for a **Stop sharing** button. |
+| `Connected` | An authorized connection is open. `config.Driven(bool)` reports changes even between frames. |
+| `Activity` | `Idle`, `Acting`, `Yielding` to human input, or `Observing` until the agent [inspects the window again](harness.md#driving-a-live-window). |
+| `HasPointer`, `PointerPosition`, `PointerButtons` | The driver's last position in logical window pixels and its own button mask. Use `IsPointerDown` for a single button. |
+
+**Action feedback.** `config.OnAutomationAction` runs on the frame thread outside `Build`.
+Copy the action by value to draw feedback next frame. Inputs notify once when resolved,
+not on completion: a `Type` can still be interrupted. Rejected inputs don't notify.
+`Target` is the resolved `UI::ElementID` when available. Read only the member matching `Kind`:
+
+| Kind | Details |
+|---|---|
+| `Click`, `Hover`, `Drag` | `Click.Position`, `Click.Button`, `Click.Count`, `Hover.Position`, or `Drag.From` and `Drag.To` in logical window pixels. |
+| `Type` | `Type.CharacterCount` counts requested Unicode code points, not UTF-16 units. No typed text is included. |
+| `Key` | `Key` and `Modifiers` are the resolved physical chord, including for `key --action`. |
+| `Scroll`, `Magnify` | `Scroll` or `Magnify` carries the delta and gesture phase. Use the state snapshot for pointer position. |
+| `ScrollIntoView` | The requested target, not the individual wheel events. |
+
+Observations report only their kind at dispatch (for example `Query` or `Screenshot`),
+never arguments or results.
+
+**Pacing.** `Host::SetAutomationActionDelay(300)` spaces live inputs at least 300 ms apart
+across connections under one grant. The first input is immediate. Observations and steps
+within gestures aren't delayed. Set `0` to disable pacing (default). Keep delays well below
+the CLI's 30-second reply timeout. The app owns persistence.
+
 ## Hot reload
 
-With [hot reload enabled](building.md#build-options), Debug builds of `HARNESS` apps
+With [hot reload enabled](building.md#build-options), Debug builds of apps with a UI
 link LoopUI as a shared library.
 
 **Lifecycle on reload.** When `loopui start` hot-reloads an app (or `loopui reload` / a `.test`
@@ -233,7 +298,7 @@ process stays alive across reloads:
 - `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
   `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).
 
-**CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp HARNESS ...)` builds a
+**CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp ...)` builds a
 thin host executable `MyApp` plus a reloadable shared library `MyApp_module`. Standard CMake calls
 on `MyApp` work the same way in hot-reload and Release builds:
 

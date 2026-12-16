@@ -382,9 +382,15 @@ namespace UI::ListCore
 
         f32 MaxScrollX(const State* state) { return max(0.0f, state->ContentWidth - state->ViewportWidth); }
 
+        void ScrollHorizontal(State* state, f32 delta, bool animate)
+        {
+            if (ScrollCore::ApplyDelta(&state->ScrollXState, delta, 0.0f, MaxScrollX(state), animate) != 0.0f)
+                UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+
         void AdvanceHorizontalScroll(State* state)
         {
-            if (ScrollCore::Advance(&state->ScrollXState, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
+            ScrollCore::Advance(&state->ScrollXState);
             ScrollCore::ClampState(&state->ScrollXState, 0.0f, MaxScrollX(state));
             state->ScrollX = floorf(max(0.0f, ScrollCore::Displayed(state->ScrollXState)));
         }
@@ -522,23 +528,25 @@ namespace UI::ListCore
         return max(0.0f, ContentHeight(state) - EffectiveViewportHeight(state));
     }
 
-    void ScrollBy(State* state, FlexDirection axis, f32 deltaPixels, bool animate, bool byRows)
+    bool ScrollVertical(State* state, f32 delta, bool animate, bool rowSnap)
     {
-        if (!state || deltaPixels == 0.0f) return;
-
-        if (axis == FlexDirection::Row)
-        {
-            if (ScrollCore::ApplyDelta(&state->ScrollXState, deltaPixels, 0.0f, MaxScrollX(state), animate) != 0.0f)
-            {
-                UI::RequestNextFrame(UI::FrameReason::Input);
-            }
-            return;
-        }
-
+        if (!state || delta == 0.0f) return false;
         const ScrollCore::Metrics metrics = MakeMetrics(state);
-        if (byRows && state->RowSnap) ScrollCore::ApplyDeltaByRows(metrics, &state->Scroll, deltaPixels, animate);
-        else ScrollCore::ApplyDelta(metrics, &state->Scroll, deltaPixels, animate);
+        const f32 applied = ScrollCore::ApplyDelta(metrics, &state->Scroll, delta, animate, rowSnap);
         SyncScrollPixels(state, metrics);
+        return applied != 0.0f;
+    }
+
+    void ConsumeWheel(State* state, ElementID target)
+    {
+        ScrollAxes axes = ScrollAxes::Vertical;
+        if (MaxScrollX(state) > 0.0f) axes = axes | ScrollAxes::Horizontal;
+        ConsumeScrollEvents(target, axes, [&](const Event& event, WheelDelta delta)
+        {
+            const bool animate = !event.IsPreciseScroll();
+            ScrollHorizontal(state, delta.X, animate);
+            ScrollVertical(state, delta.Y, animate, state->RowSnap);
+        });
     }
 
     void EnsureRowVisible(State* state, i64 rowIndex)
@@ -743,29 +751,14 @@ namespace UI::ListCore
 
         if (options.HandleKeyboard) options.HandleKeyboard(state, &scroll, options.KeyboardContext);
 
-        for (Event* event = nullptr; NextEvent(&event);)
-        {
-            if (event->Kind == EventKind::Scroll && event->TargetID == scroll.ID)
-            {
-                ScrollAxes axes = ScrollAxes::Vertical;
-                if (MaxScroll(state, FlexDirection::Row) > 0.0f) axes = axes | ScrollAxes::Horizontal;
-
-                const WheelDelta delta = ResolveWheelDelta(*event, axes);
-                const bool animate = !event->IsPreciseScroll();
-                const bool byRows = !event->IsPreciseScroll();
-
-                ScrollBy(state, FlexDirection::Row, delta.X, animate);
-                ScrollBy(state, FlexDirection::Column, delta.Y, animate, byRows);
-                ConsumeEvent(event);
-            }
-        }
+        ConsumeWheel(state, scroll.ID);
 
         if (options.BeforeResolve)
         {
             options.BeforeResolve(state, options.BeforeResolveContext);
         }
 
-        if (ScrollCore::Advance(&state->Scroll, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
+        ScrollCore::Advance(&state->Scroll);
         metrics = RefreshMetrics(state);
 
         const Projection projection = options.Project ? options.Project(state, options.ProjectContext) : Projection{};
@@ -854,7 +847,7 @@ namespace UI::ListCore
                                                                              .Orientation = FlexDirection::Row,
                                                                          });
 
-            if (scrollbar.Changed) ScrollBy(state, FlexDirection::Row, scrollbar.ScrollPixels - state->ScrollX, false);
+            if (scrollbar.Changed) ScrollHorizontal(state, scrollbar.ScrollPixels - state->ScrollX, false);
         }
 
         if (scrollbarID)

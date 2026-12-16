@@ -78,6 +78,18 @@ _run_arch("query-cycles-detected" 0 "\"cycle_count\": 1" query cycles --level to
 _run_arch("check-pass" 0 "\"ok\": true" check --cache "${_base_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
 _run_arch("check-fail" 1 "\"rule\": \"layer_order\"" check --cache "${_cur_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
 
+set(_entry_cache "${LOOPUI_TEST_TMP_DIR}/entry.json")
+file(WRITE "${_entry_cache}" [[{
+  "edges": [
+    ["loopui/automation/app.cpp", 12, 5, "usr:run", "Automation", "call"]
+  ],
+  "owners": {
+    "usr:run": ["loopui/entry_internal.h", "Entry", "Run", true]
+  },
+  "api": {}
+}]])
+_run_arch("automation-cannot-call-entry" 1 "\"rule\": \"layer_order\"" check --cache "${_entry_cache}" --repo-root "${LOOPUI_REPO_ROOT}")
+
 set(_split_def_cache "${LOOPUI_TEST_TMP_DIR}/split_def.json")
 file(WRITE "${_split_def_cache}" [[{
   "edges": [

@@ -1,12 +1,12 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/toast.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/icon.h"
-#include "loopui/ui/animations.h"
 
 namespace UI::Toast
 {
@@ -75,7 +75,7 @@ namespace UI::Toast
             u32 DurationMs = 0;
             u64 RemainingUs = 0;
             u64 LastTickUs = 0;
-            AnimFloat Presence = {};
+            Animation::Float Presence = {};
             ElementID CardID = {};
             u8 Leaving : 1 = false;
             u8 Paused : 1 = false;
@@ -148,13 +148,8 @@ namespace UI::Toast
                     else if (!entry.Paused) UI::RequestFrameAfter(entry.RemainingUs);
                 }
 
-                Animate(&entry.Presence, entry.Leaving ? 0.0f : 1.0f, entry.Leaving ? Motion::Exit : Motion::Enter);
-                if (entry.Leaving && entry.Presence.Finished && entry.Presence.Value <= 0.0f)
-                {
-                    RemoveAt(state, i);
-                    continue;
-                }
-                ++i;
+                if (Overlay::Internal::AdvancePresence(entry.Presence, !entry.Leaving)) ++i;
+                else RemoveAt(state, i);
             }
         }
 
@@ -284,7 +279,7 @@ namespace UI::Toast
         entry.CardID = {};
         entry.Leaving = false;
         entry.Paused = false;
-        Snap(&entry.Presence, 0.0f);
+        Animation::Snap(&entry.Presence, 0.0f);
 
         state->Order[state->Count++] = slot;
         UI::RequestNextFrame(UI::FrameReason::Animation);

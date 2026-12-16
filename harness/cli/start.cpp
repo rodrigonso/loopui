@@ -46,38 +46,25 @@ namespace Harness::Cli
         bool InheritSessionLaunch(const SChar* executable, const StartOptions& options, const SChar** dataDirectory,
             LaunchOptions* launch)
         {
-            const bool same = g_session.Exists && Is(g_session.Executable, executable);
+            const bool same = g_session.Exists() && Is(g_session.Executable, executable);
             *dataDirectory = options.DataDirectory ? options.DataDirectory
                 : same && g_session.DataDirectory[0] ? g_session.DataDirectory : nullptr;
             // What the command line doesn't set, the same app keeps from its last start.
             *launch = options.Launch;
-            if (same)
-            {
-                const LaunchOptions& kept = g_session.Launch;
-                if (!launch->Size.Width) launch->Size = kept.Size;
-                if (!launch->Scale) launch->Scale = kept.Scale;
-                if (launch->Theme == ThemeChoice::Unset) launch->Theme = kept.Theme;
-                if (!launch->Clock) launch->Clock = kept.Clock;
-                launch->ReducedMotion = launch->ReducedMotion || kept.ReducedMotion;
-            }
+            if (same) launch->Inherit(g_session.Launch);
             return same;
         }
 
         bool LaunchUnchanged(const StartOptions& options, const LaunchOptions& launch)
         {
-            const LaunchOptions& kept = g_session.Launch;
-            return (!options.DataDirectory || Is(options.DataDirectory, g_session.DataDirectory))
-                && launch.Size.Width == kept.Size.Width && launch.Size.Height == kept.Size.Height
-                && launch.Scale == kept.Scale
-                && launch.Theme == kept.Theme
-                && (launch.Clock == kept.Clock || (launch.Clock && kept.Clock && Is(launch.Clock, kept.Clock)))
-                && launch.ReducedMotion == kept.ReducedMotion;
+            return (!options.DataDirectory || Is(options.DataDirectory, g_session.DataDirectory)) && launch == g_session.Launch;
         }
 
         bool ParseStartOptions(StartOptions* options)
         {
             *options = {};
-            if (!ParseBuildOptions(&options->Build) || !ParseLaunchOptions(&options->Launch)) return false;
+            if (!ParseBuildOptions(&options->Build)) return false;
+            if (const SChar* error = options->Launch.Parse(g_values)) return Invalid(error);
             options->App = g_positionalCount ? g_positionals[0] : nullptr;
             options->Script = g_values[OScript];
             options->DataDirectory = g_values[ODataDir];
@@ -86,8 +73,7 @@ namespace Harness::Cli
                 return Invalid(S("--script takes a file."));
             if (options->App && IsPath(options->App))
             {
-                if (options->Restart || options->Build.HasConfig || options->Build.HasArch
-                    || options->Build.ReleaseHarness || options->Build.Sdk)
+                if (options->Restart || options->Build.HasConfig || options->Build.HasArch || options->Build.Sdk)
                     return Invalid(S("Starting an executable path does not build, so build options cannot be used."));
             }
             return true;
@@ -103,11 +89,16 @@ namespace Harness::Cli
             const BuildOptions& build = options.Build;
 
             if (!LoadSession()) return;
+            if (g_session.Attached())
+            {
+                Invalid(S("Detach from the window before starting an offscreen session."));
+                return;
+            }
 
             // Raw executable path: verify staleness and launch directly without building.
             if (app && IsPath(app))
             {
-                if (ResolveApp(app, executable, &name) && CheckBuilt(executable))
+                if (ResolveBuiltApp(LoadManifest(), app, executable, &name))
                     StartApp(name, executable, options.DataDirectory, options.Launch);
                 return;
             }
@@ -119,7 +110,7 @@ namespace Harness::Cli
 
             if (!app)
             {
-                if (g_session.Exists && g_session.App[0])
+                if (g_session.Exists() && g_session.App[0])
                 {
                     if (project.Found && project.App[0])
                     {
@@ -137,18 +128,10 @@ namespace Harness::Cli
                 }
             }
 
-            if (build.IsRelease && !build.NoBuild && project.Found && !build.ReleaseHarness)
-            {
-                Invalid(S("Release builds leave the harness out by default. Pass --release-harness with --config Release to build and "
-                          "start a harness-enabled Release binary, or --no-build to start an existing one."));
-                return;
-            }
-
             // --no-build: resolve from the existing manifest, check staleness, and launch.
             if (build.NoBuild)
             {
-                const Manifest manifest = LoadManifest(manifestConfig, manifestArch);
-                if (!FindApp(manifest, app, true, executable, &name, nullptr) || !CheckBuilt(executable, &manifest)) return;
+                if (!ResolveBuiltApp(LoadManifest(manifestConfig, manifestArch), app, executable, &name)) return;
                 const SChar* dataDirectory = nullptr;
                 LaunchOptions launch = {};
                 InheritSessionLaunch(executable, options, &dataDirectory, &launch);
@@ -182,10 +165,10 @@ namespace Harness::Cli
                     }
                     if (!foundApp)
                     {
-                        StopApp();
+                        if (!StopApp()) return;
                         g_frame = 0;
                         const u64 buildStarted = Platform::FileTimeNow();
-                        ok = BuildProject(project, build.Sdk, build.Config, build.Arch, build.ReleaseHarness, !build.IsRelease, app, false,
+                        ok = BuildProject(project, build.Sdk, build.Config, build.Arch, !build.IsRelease, app, false,
                             false, &elapsedMs);
                         prebuilt = ok;
                         if (ok)
@@ -204,7 +187,11 @@ namespace Harness::Cli
                 foundApp = FindApp(manifest, app, false, executable, &name, nullptr, &hotModule, &hotLibrary);
             }
 
-            if (!ok || !foundApp) return;
+            if (!ok || !foundApp || !CheckProtocol(manifest.ProtocolVersion))
+            {
+                if (prebuilt) DiscardBuildOutput();
+                return;
+            }
 
             const SChar* dataDirectory = nullptr;
             LaunchOptions launch = {};
@@ -227,7 +214,7 @@ namespace Harness::Cli
                     if (!ready)
                     {
                         ClearError();
-                        StopApp();
+                        if (!StopApp()) return;
                         g_frame = 0;
                         ready = StartApp(name, executable, dataDirectory, launch);
                     }
@@ -237,7 +224,7 @@ namespace Harness::Cli
             {
                 if (!prebuilt)
                 {
-                    StopApp();
+                    if (!StopApp()) return;
                     g_frame = 0;
                 }
                 const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);

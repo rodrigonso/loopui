@@ -716,7 +716,8 @@ namespace Renderer
                 Windowing::Internal::NoteFrameCommitted();
             }
             g_rendererState->SubmittedFrameCount++;
-            target->HasCompletedFrame = !target->NativeWindow;
+            target->CompletedSurfaceIndex = target->ActiveSurfaceIndex;
+            target->HasCompletedFrame = true;
             FinishFrame(owner);
             return true;
         }
@@ -767,8 +768,11 @@ namespace Renderer
         {
             Image::Pixels result = {};
             S_FAIL_IF(g_rendererState->FrameActive, S("A render target is read between frames"));
-            id<MTLTexture> texture = MetalObject(target->TextureHandle);
-            if (!texture || !target->HasCompletedFrame || !arena) return result;
+            if (!target->HasCompletedFrame || !arena) return result;
+            const u32 index = target->CompletedSurfaceIndex;
+            void* handle = index < c_surfaceRingCount ? target->Surfaces[index].Texture : target->TextureHandle;
+            id<MTLTexture> texture = MetalObject(handle);
+            if (!texture) return result;
             LoopUIMetalOwner* owner = MetalOwner();
 
             const i32 frameWidth = (i32)target->Width;

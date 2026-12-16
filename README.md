@@ -88,6 +88,7 @@ Include `loopui/loopui.h` and implement the `App::` namespace from `loopui/host/
 void App::Configure(Host::Config& config)
 {
     config.AppName = S("MyApp");
+    config.Automation = Host::AutomationMode::Launch;
 }
 
 void App::Build()
@@ -108,7 +109,7 @@ CTest registration and backend libraries:
 
 ```cmake
 find_package(LoopUI REQUIRED)
-loopui_add_app(MyApp HARNESS TESTS SOURCES src/app.cpp)
+loopui_add_app(MyApp TESTS SOURCES src/app.cpp)
 ```
 
 [Writing an app](docs/writing-an-app.md) covers the frame lifecycle, hosts, every CMake option
@@ -116,9 +117,8 @@ and the recommended project layout.
 
 ## Driving an app from the command line
 
-Apps declared with `HARNESS` can be launched and driven by the `loopui` CLI. Release builds leave
-the harness out, so shipped apps don't carry it, unless
-[you opt in](docs/harness.md#release-builds):
+An app that sets `config.Automation = Host::AutomationMode::Launch` can be launched and driven by
+the `loopui` CLI, in Debug and [Release](docs/harness.md#release-builds) alike. It is off by default:
 
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
@@ -137,6 +137,11 @@ test "the slider starts at 40"
 click --name Inputs --wait
 assert volume_slider.value == 40
 ```
+
+An app that opts into `Host::AutomationMode::Attach` also supports
+[driving a live window](docs/harness.md#driving-a-live-window) via `loopui attach PID`.
+Find opted-in apps with `loopui windows`. Live requests are denied unless the app
+[handles permission requests or explicitly allows access](docs/writing-an-app.md#automation).
 
 See [Harness](docs/harness.md) for every command, and [AGENTS.md](AGENTS.md) for the workflow
 an agent follows.

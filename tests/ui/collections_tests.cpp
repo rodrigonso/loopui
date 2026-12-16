@@ -450,7 +450,7 @@ namespace UiTests
 
         DO(engine, "click --text Apple --in list --wait");
         CHECK(UI::ListView::CursorIndex(CollectionsTypeAheadApp::List) == 0);
-        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::GetEvents(app->Host);
         EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
         EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
         DO(engine, "wait --frames 1");

@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
-#include "loopui/ui/components/composites/overlays/overlay.h"
+#include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -19,13 +19,6 @@ namespace UI::Tooltip
 
     namespace
     {
-        enum : u8
-        {
-            c_phaseHidden = 0,
-            c_phaseMeasuring,
-            c_phaseShown,
-        };
-
         constexpr u16 c_maxWidthDesign = 280;
 
         Inset PlaceBubble(Rect32 anchor, Size32 size, Tooltip::Placement preferred, Tooltip::Placement* resolved)
@@ -79,86 +72,61 @@ namespace UI::Tooltip
         }
     }
 
-    static Element& BeginTooltip(const SChar* id, const ElementResult& anchor, SString text, const Options& options, bool custom)
+    static void BeginTooltip(const SChar* id, const ElementResult& anchor, SString text, const Options& options, bool custom)
     {
         Element& sink = MakeElement<Result>(id,
             ElementOptions{}.Width(SizePixels(0)).Height(SizePixels(0)).Position(Position::Absolute).Overflow(Overflow::Hidden));
         Result::Data& data = sink.DataAs<Result>();
         data.Text = CopyFrameString(text);
 
-        const Element* anchorBox = anchor.Box;
+        const Element* measured = anchor.Box ? GetElement(data.BubbleID) : nullptr;
         const bool engaged = (custom || !SString_IsEmpty(text)) && IsEngaged(anchor);
-
-        if (!engaged)
-        {
-            data.Engaged = false;
-            data.Suppressed = false;
-        }
+        if (!engaged) data.Suppressed = false;
         else if (anchor.MousePressed(::Input::PointerButton::Left) || anchor.Activated() || CancelPressed())
-        {
             data.Suppressed = true;
-        }
 
-        const u64 now = UI::GetFrameTimeUs();
-        bool visible = false;
-        if (engaged && !data.Suppressed)
+        bool visible = engaged && !data.Suppressed;
+        if (visible && !measured)
         {
-            if (!data.Engaged)
-            {
-                data.Engaged = true;
-                data.EngagedAtUs = now;
-            }
+            const u64 now = UI::GetFrameTimeUs();
+            if (!data.Engaged) data.EngagedAtUs = now;
             const u64 delayUs = (u64)options._DelayMs.Or(TooltipDelayMs) * 1000;
             const u64 elapsedUs = now - data.EngagedAtUs;
-            visible = data.Phase != c_phaseHidden || elapsedUs >= delayUs;
+            visible = elapsedUs >= delayUs;
             if (!visible) UI::RequestFrameAfter(delayUs - elapsedUs);
         }
-
-        if (visible && data.Phase == c_phaseHidden) data.Phase = c_phaseMeasuring;
-        if (!anchorBox) data.Phase = c_phaseHidden;
-        if (!visible && data.Phase == c_phaseMeasuring) data.Phase = c_phaseHidden;
+        data.Engaged = engaged;
+        data.Open = visible && measured;
 
         BeginParent(&sink);
-        if (data.Phase != c_phaseHidden)
+        const bool alive = measured ? Overlay::Internal::AdvancePresence(data.Presence, visible, Motion::Hover) : visible;
+        if (!alive)
         {
-            const Element* measured = GetElement(data.BubbleID);
-            const Size32 size = measured ? measured->Geometry.DesiredSize : Size32{};
-            Tooltip::Placement placement = options._Placement;
-            const ElementOptions bubbleOptions =
-                ResolveBubbleOptions(options, PlaceBubble(Overlay::ScreenRect(anchorBox), size, options._Placement, &placement));
-
-            Layer layer = GetCurrentFloatingLayer();
-            BeginFloatingLayer(layer == Layer::Normal ? Layer::Popup : layer);
-
-            Element& bubble = BeginContainer(KeyedID(S("__tooltip"), sink.ID.Value), bubbleOptions);
-            data.BubbleID = bubble.ID;
-
-            if (data.Phase == c_phaseMeasuring)
-            {
-                bubble.Style.Opacity = 0.0f;
-                data.Phase = c_phaseShown;
-                data.FreshOpen = true;
-                UI::RequestNextFrame(UI::FrameReason::Layout);
-            }
-            else
-            {
-                data.Placement = placement;
-                if (data.FreshOpen) Snap(&data.Presence, 0.0f);
-                const bool wantClose = !visible;
-                Overlay::ApplyPresence(&bubble, Animate(&data.Presence, wantClose ? 0.0f : 1.0f, wantClose ? Motion::Exit : Motion::Hover, Easing::EaseOut));
-                data.FreshOpen = false;
-                if (wantClose && data.Presence.Finished)
-                {
-                    UI::RequestNextFrame(UI::FrameReason::Animation);
-                    data.Phase = c_phaseHidden;
-                }
-            }
+            data.BubbleID = {};
+            data.Placement = options._Placement;
+            return;
         }
 
-        data.Open = visible && data.Phase == c_phaseShown && !data.FreshOpen;
-        if (data.Phase == c_phaseHidden) data.Placement = options._Placement;
+        const Size32 size = measured ? measured->Geometry.DesiredSize : Size32{};
+        Tooltip::Placement placement = options._Placement;
+        const ElementOptions bubbleOptions =
+            ResolveBubbleOptions(options, PlaceBubble(Overlay::ScreenRect(anchor.Box), size, options._Placement, &placement));
 
-        return sink;
+        const Layer layer = GetCurrentFloatingLayer();
+        BeginFloatingLayer(layer == Layer::Normal ? Layer::Popup : layer);
+        Element& bubble = BeginContainer(KeyedID(S("__tooltip"), sink.ID.Value), bubbleOptions);
+        data.BubbleID = bubble.ID;
+        if (!measured)
+        {
+            Animation::Snap(&data.Presence, 0.0f);
+            bubble.Style.Opacity = 0.0f;
+            UI::RequestNextFrame(UI::FrameReason::Layout);
+        }
+        else
+        {
+            data.Placement = placement;
+            Overlay::ApplyPresence(&bubble, data.Presence.Value);
+        }
     }
 
     void Begin(const SChar* id, const ElementResult& anchor, const Options& options)

@@ -1,4 +1,5 @@
 #include "tests/unit/support.h"
+#include "loopui/ui/animations.h"
 #include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/layout.h"
 #include <math.h>
@@ -39,6 +40,34 @@ namespace UnitTests
         Expect(isfinite(scroll.PositionX) && scroll.Transform.TranslateX > 0, "scroll jump clamps huge positive float");
         scroll.Jump(1, -1e20f);
         Expect(isfinite(scroll.PositionY) && scroll.Transform.TranslateY == INT32_MIN, "scroll jump clamps huge negative float");
+    }
+
+    void LayoutScroll_ReachingTarget_StopsRequestingFrames()
+    {
+        UI::LayoutNode row = { .Layout = { .Overflow = UI::Overflow::Auto } };
+        UI::LayoutNode first = { .Layout = { .Width = UI::SizePixels(100), .Height = UI::SizePixels(20), .FlexShrink = 0 } };
+        UI::LayoutNode second = first;
+        SetRow(row, first, second);
+        Arrange(row, 100, 20);
+
+        const auto scratch = SArena_BeginScratch();
+        row.Scroll.TargetX = 80.0f;
+        const auto moving = UI::LayoutArrange(&row, scratch.Arena, 0.5f);
+        Expect(moving.NeedsAnotherFrame && row.Scroll.PositionX == 40.0f, "smooth scrolling schedules the next step");
+        const auto reduced = UI::LayoutArrange(&row, scratch.Arena, 1.0f);
+        Expect(!reduced.NeedsAnotherFrame && row.Scroll.Transform.TranslateX == 80, "reduced motion settles in the current frame");
+        row.Scroll.TargetX = 80.015f;
+        const auto near = UI::LayoutArrange(&row, scratch.Arena, 0.5f);
+        Expect(!near.NeedsAnotherFrame && row.Scroll.PositionX == row.Scroll.TargetX, "the last fractional step settles immediately");
+        SArena_EndScratch(scratch);
+    }
+
+    void Animation_RoundedStep_SettlesOnlyWhenTimeAdvances()
+    {
+        f32 position = 400000.0f;
+        const f32 target = 400000.03125f;
+        Expect(UI::Animation::Approach(position, target, 0.0f) && position == 400000.0f, "zero delta preserves the pending step");
+        Expect(!UI::Animation::Approach(position, target, 0.5f) && position == target, "a rounded-away step cannot keep requesting frames");
     }
 
     void Layout_CombinedWidthsExceedUint32_ShrinksChildrenToFit()

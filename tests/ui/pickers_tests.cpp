@@ -247,6 +247,10 @@ namespace UiTests
         DO(engine, "assert range_cal:20240515.selected == false");
         DO(engine, "assert range_cal:20240518.selected == true");
         DO(engine, "assert range_cal:20240520.inRange == false");
+        const auto* calendar = SingleResult(DO(engine, "query range_cal --interactive --depth 0"));
+        CHECK(IsText(Json::Get(calendar, S("month")), S("2024-05")));
+        CHECK(IsText(Json::Get(calendar, S("selected")), S("2024-05-12")));
+        CHECK(IsText(Json::Get(calendar, S("selectedEnd")), S("2024-05-18")));
 
         DO(engine, "click range_cal:20240522 --wait");
         CHECK(PickerRangeSelectionApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 22 }) && !UI::Calendar::IsValid(PickerRangeSelectionApp::CalRange.End));
@@ -257,6 +261,10 @@ namespace UiTests
         DO(engine, "assert dp_range.expanded == false");
         DO(engine, "assert dp_range.start == 2024-05-10");
         DO(engine, "assert dp_range.end == 2024-05-14");
+        const auto* range = SingleResult(DO(engine, "query dp_range --interactive --depth 0"));
+        CHECK(IsText(Json::Get(range, S("start")), S("2024-05-10")));
+        CHECK(IsText(Json::Get(range, S("end")), S("2024-05-14")));
+        CHECK(!Json::AsBool(Json::Get(range, S("expanded")), true));
         DO(engine, "key delete --wait");
         DO(engine, "assert dp_range.start == null");
         DO(engine, "assert dp_range.end == null");

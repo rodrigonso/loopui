@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
 #include "harness/cli/gallery/state.h"
+#include "loopui/entry_internal.h"
 
 namespace Harness::Cli
 {
@@ -9,6 +10,6 @@ namespace Harness::Cli
         Reset();
         if (!Parse(arguments, Bit(OForeground), 0, 0)) return Usage();
         if (!Has(OForeground)) return RelaunchDetached(arguments, false);
-        return Host::RunWindow(GalleryApp::CreateConfig());
+        return Entry::RunInWindow(GalleryApp::CreateConfig());
     }
 }

@@ -247,7 +247,7 @@ namespace UiTests
         const u64 sh = QueryBorderDim(engine, S("shadow_cutout"), S("height"));
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 400, 360 }, readArena.Arena);
             auto sampleR = [&](u64 x, u64 y) { return frame.Data[y * frame.Stride + x * 4 + 2]; };
             const u8 interior = sampleR(sx + sw / 2, sy + sh / 2);
             const u8 outsideShadow = sampleR(sx + sw / 2, sy + sh + 3);
@@ -307,7 +307,7 @@ namespace UiTests
 
         auto withFrame = [&](auto&& fn) {
             const SArenaTemp readArena = SArena_BeginScratch();
-            fn(Host::Offscreen::ReadFrame(app->Host, { 0, 0, 560, 160 }, readArena.Arena));
+            fn(Host::ReadFrame(app->Host, { 0, 0, 560, 160 }, readArena.Arena));
             SArena_EndScratch(readArena);
         };
 

@@ -353,7 +353,7 @@ namespace UiTests
             UI::Settings::SetSurfaceAppearance(appearance);
             DO(app->Engine, "perf --reset");
             DO(app->Engine, "wait --frames 1");
-            return Host::Offscreen::ReadFrame(app->Host, { 0, 20, 200, 21 }, arena);
+            return Host::ReadFrame(app->Host, { 0, 20, 200, 21 }, arena);
         }
     };
 
@@ -461,7 +461,7 @@ namespace UiTests
             UI::Settings::SetSurfaceAppearance(appearance);
             DO(app->Engine, "wait --frames 2");
             const auto scratch = SArena_BeginScratch();
-            const auto frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 100, 40 }, scratch.Arena);
+            const auto frame = Host::ReadFrame(app->Host, { 0, 0, 100, 40 }, scratch.Arena);
             if (CHECK(frame.Data && frame.Width == 100 && frame.Height == 40))
             {
                 const auto red = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4 + 2]; };
@@ -872,7 +872,7 @@ namespace UiTests
 
         {
             const SArenaTemp readArena = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 200, 200 }, readArena.Arena);
             CHECK(frame.Width == 200 && frame.Height == 200);
 
             const u8 aaLeft = pixelR(frame, 10, 15);

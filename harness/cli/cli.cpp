@@ -7,11 +7,11 @@ namespace Harness::Cli
     namespace
     {
         constexpr Automation::OptionInfo c_options[OptionCount] = {
-            { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
-            { S("--theme"), true }, { S("--clock"), true },
-            { S("--tail"), true }, { S("--keep-going"), false }, { S("--reduced-motion"), false },
+            LaunchOptions::Fields[LaunchOptions::Size], LaunchOptions::Fields[LaunchOptions::Scale],
+            LaunchOptions::Fields[LaunchOptions::Theme], LaunchOptions::Fields[LaunchOptions::Clock], LaunchOptions::Fields[LaunchOptions::ReducedMotion],
+            { S("--data-dir"), true }, { S("--tail"), true }, { S("--keep-going"), false },
             { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
-            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true }, { S("--release-harness"), false },
+            { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false }, { S("--foreground"), false },
         };
 
@@ -30,6 +30,7 @@ namespace Harness::Cli
             const SChar* DefaultSession;
         };
         constexpr TopCommand c_topCommands[] = {
+            { S("windows"), Windows, false, nullptr },
             { S("start"), StartCmd, true, S("default") },
             { S("run"), RunScript, true, S("default") },
             { S("test"), Test, true, S("test") },
@@ -61,6 +62,8 @@ namespace Harness::Cli
         constexpr Command c_commands[] = {
             { S("start"), StartInScript, Bit(ONoBuild) | Bit(ORestart) | Bit(ODataDir) | c_buildOptions | c_launchOptions, 0, 1 },
             { S("stop"), Stop, 0, 0, 0 },
+            { S("attach"), AttachWindow, 0, 1, 1 },
+            { S("detach"), Detach, 0, 0, 0 },
             { S("reload"), Reload, 0, 0, 0 },
             { S("status"), Status, 0, 0, 0 },
             { S("logs"), Logs, Bit(OTail), 0, 0 },
@@ -72,119 +75,9 @@ namespace Harness::Cli
             return nullptr;
         }
 
-        constexpr const char* c_usage =
-            "usage: loopui [--session NAME] <command> [arguments]\n"
-            "\n"
-            "Session (--session NAME may appear before or after the command)\n"
-            "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
-            "        [--release-harness] [--sdk VER|PATH] [--script FILE] [--data-dir DIR]\n"
-            "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
-            "                                                Build (or hot-reload if running) and launch the app\n"
-            "                                                offscreen at WxH logical pixels (1280x800 by default).\n"
-            "                                                Re-running start on the same app keeps its dataDir and\n"
-            "                                                launch options and hot-reloads in place when only app\n"
-            "                                                sources changed. --restart forces a full rebuild and\n"
-            "                                                fresh process; --no-build launches an existing binary\n"
-            "                                                without building (failing with stale_build if sources\n"
-            "                                                are newer). --scale, --theme and --reduced-motion set\n"
-            "                                                the display scale (1 by default), system theme (dark)\n"
-            "                                                and motion; --clock sets local time (e.g. 2026-01-15T09:30).\n"
-            "  stop                                          Quit the app.\n"
-            "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
-            "                                                keeping the same process and data directory; unloads and\n"
-            "                                                reloads the module in hot-reload builds).\n"
-            "  status                                        Show the running app.\n"
-            "  logs [--tail N]                               Show the end of the app's log.\n"
-            "  view [--tail N] [--foreground]                Open a live window to watch and switch between active sessions.\n"
-            "  gallery [--foreground]                        Open the interactive LoopUI component gallery.\n"
-            "  resize WxH [--wait]                           Resize the app's viewport, in logical pixels.\n"
-            "  prefer [theme light|dark | scale N | motion full|reduced] [--wait]\n"
-            "                                                Change a system setting while the app runs, or\n"
-            "                                                report them all (systemTheme vs effectiveTheme,\n"
-            "                                                themeOverridden, scale, motion). Pass --wait to\n"
-            "                                                settle theme crossfades.\n"
-            "  desktop files PATH[,PATH...] | button INDEX | cancel | fail | accept     Answer the next desktop request.\n"
-            "  clock [set TIME] [--wait]                     The app's local time, or set it: clock set\n"
-            "                                                2026-01-15T09:30. It moves with frame time.\n"
-            "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
-            "Test\n"
-            "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64]\n"
-            "       [--release-harness] [--sdk VER|PATH]\n"
-            "                                                Build the app and run its .test files, from its\n"
-            "                                                tests directory unless named, each test in a fresh\n"
-            "                                                app with fresh data. In an SDK app with loopui.json,\n"
-            "                                                app defaults to the project's app.\n"
-            "Project & SDK\n"
-            "  new <Name> [--path DIR] [--sdk VER|PATH] [--no-build]\n"
-            "                                                Create an app from LoopUI's template in DIR or ./Name,\n"
-            "                                                pinned to the SDK in loopui.json, then build and test it.\n"
-            "  build [app] [--config Debug|Release] [--arch x64|arm64] [--release-harness] [--no-hot-reload]\n"
-            "        [--keep-going] [--sdk VER|PATH]\n"
-            "                                                Ensure the pinned SDK is installed and build the app.\n"
-            "  sdk [list | install [ver] | upgrade [ver] | remove <ver>]\n"
-            "                                                List installed SDKs (and active SDK path/docs), install,\n"
-            "                                                upgrade loopui.json to a release, or remove an SDK.\n"
-            "  docs [topic|symbol [query]] [--raw] [--sdk VER|PATH]\n"
-            "                                                List guides, read a guide or API symbol, or filter sections\n"
-            "                                                by query (--raw prints plain text instead of JSON).\n"
-            "  doctor                                        Check the local toolchain and installed SDKs.\n"
-            "  version                                       Report the CLI version, home directory and active SDK.\n"
-            "Observe\n"
-            "  query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]\n"
-            "                                                The UI tree, or the elements a target matches and their\n"
-            "                                                descendants to --depth (0 by default; unlimited with\n"
-            "                                                --interactive or --diagnostics). --diagnostics returns\n"
-            "                                                only elements with layout diagnostics. --interactive\n"
-            "                                                returns compact summaries of interactive elements.\n"
-            "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
-            "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
-            "                                                Count the pixels that differ from a reference image.\n"
-            "  ink [target] [--tolerance N]                  The bounds of what is drawn against the background.\n"
-            "  ink --at X,Y                                  The colour at a logical position.\n"
-            "Act (add --wait to let the app settle afterwards; the result says whether it did)\n"
-            "  click <target> [--button right|middle] [--count 2|3] [--modifiers A+B]\n"
-            "                                                --count 2 is a double-click.\n"
-            "  hover <target>                                Rest the pointer on the target.\n"
-            "  drag <target> --to <id> | --by DX,DY [--modifiers A+B]\n"
-            "                                                Press on the target, move to the id or by DX,DY\n"
-            "                                                logical pixels, and release.\n"
-            "  drop <target> [--files P,P] [--virtual P,P] [--url URL] [--plain TEXT] [--html HTML] [--image PNG]\n"
-            "       [--hold]                                 Drag files, a link, text, HTML or an image in from\n"
-            "                                                another app and drop it on the target. --hold leaves\n"
-            "                                                the drag over it; drop --leave carries it away.\n"
-            "  click, hover, drag and drop take --offset X,Y: where in the target to aim, from its top-left,\n"
-            "  rather than its centre.\n"
-            "  type [target] <text>                          Types into the target, or the focused input.\n"
-            "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
-            "  key --action <id> [--modifiers Shift]         Press what the action is bound to here, e.g. edit.deleteWordPrevious.\n"
-            "  scroll <target> [up|down|left|right [N]] [--by DX,DY] [--unit pixel|line] [--phase P] [--modifiers A+B]\n"
-            "                                                --unit defaults to pixel (direction default: 300px or 3 lines).\n"
-            "  scroll --into-view <target>                   Scroll scrollable ancestors so the target is in view.\n"
-            "  magnify <target> [--delta F] [--phase P] [--modifiers A+B]\n"
-            "  pointer <move|down|up> X,Y [--button left|right|middle] [--modifiers A+B]\n"
-            "                                                Raw pointer input at a position, for any other gesture.\n"
-            "  touch <down|move|up|cancel> <id> X,Y [--modifiers A+B]\n"
-            "                                                Raw touch contact input (multi-touch via contact id).\n"
-            "Time and checks\n"
-            "  wait [condition] [--max-frames N] [--timeout-ms N]\n"
-            "                                                Until the condition holds, or the app is idle.\n"
-            "  wait --frames N [--delta-us N]                Step exactly N frames of virtual time.\n"
-            "  assert <condition>                            Check a condition once.\n"
-            "Perf (counts of the app's work since the app started or the last --reset)\n"
-            "  perf [target] [--top N] [--by COUNTER]        Report the counts, the busiest elements and frame\n"
-            "                                                times; with a target, its subtree's counts.\n"
-            "  perf [target] <count> <op> <number>           Check a count: perf text.shaped == 0.\n"
-            "  perf --reset                                  Start counting again from zero.\n"
-            "\n"
-            "A target is an element id, or target options (--id, --type, --name, --text, --element 0x...,\n"
-            "or standalone root-to-leaf --path a/b/c). Add --in ID to restrict to elements inside that id\n"
-            "(works with an id or target options, and standalone on query).\n"
-            "A condition is a target, then missing, or a property, an operator and a value: field missing,\n"
-            "field.value == Hello, count.text >= 3. Operators: == != < <= > >= contains. A property is read\n"
-            "from data unless it is one of the element's own fields: value is data.value. With target\n"
-            "options, write the property as .path: --type modal .open == true.\n"
-            "App commands accept --frame N, which fails with stale_frame if the UI has moved on.\n";
         constexpr const char* c_helpHint = "Run 'loopui --help' for usage.\n";
+
+        bool IsHelpFlag(const SChar* word) { return Is(word, S("--help")) || Is(word, S("-h")); }
 
         bool ExtractSession(SArena* arena, const Platform::Arguments& input, Platform::Arguments* stripped,
             const SChar** sessionOut, bool* hasSessionOut)
@@ -365,7 +258,7 @@ namespace Harness::Cli
 
     u64 Random()
     {
-        static u64 s_state = Time::GetHighResTicks() ^ (Platform::CurrentProcessID() << 32);
+        static u64 s_state = Time::GetHighResTicks() ^ (SCurrentProcessId() << 32);
         u64 z = (s_state += 0x9E3779B97F4A7C15ull);
         z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
         z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
@@ -374,12 +267,16 @@ namespace Harness::Cli
 
     bool TempPath(const SChar* stem, const SChar* extension, SChar* path)
     {
-        SChar temp[c_maxPath], name[64];
+        SChar name[64];
         SStr_Format(name, S("loopui-%s-%08x%s"), stem, (u32)Random(), extension);
-        return Platform::TempDirectory(temp, c_maxPath) && FileSystem::JoinPath(temp, name, path, c_maxPath);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const SChar* temp = FileSystem::GetDirectory(scratch.Arena, FileSystem::Directory::Temporary);
+        const bool joined = temp && FileSystem::JoinPath(temp, name, path, c_maxPath);
+        SArena_EndScratch(scratch);
+        return joined;
     }
 
-    bool Standalone(const SChar* name) { return !Is(name, S("start")) && FindTopCommand(name) != nullptr; }
+    bool Standalone(const SChar* name) { return Is(name, S("attach")) || Is(name, S("detach")) || (!Is(name, S("start")) && FindTopCommand(name) != nullptr); }
     bool IsSessionCommand(const SChar* name) { return FindCommand(name) != nullptr; }
 
     int ExitCode() { return g_error ? (g_transport ? 2 : 1) : 0; }
@@ -406,7 +303,7 @@ namespace Harness::Cli
             if (!Json::IsNull(&g_hint)) Set(&output, S("hint"), g_hint);
         }
         u32 length = 0;
-        const char* text = Protocol::Encode(g_arena, output, &length);
+        const char* text = Json::ToUtf8(g_arena, output, &length, false);
         Platform::WriteOutput(text, length);
         return ExitCode();
     }
@@ -445,17 +342,17 @@ namespace Harness::Cli
         return Invalid(slots.Problem);
     }
 
-    void Perform(const Platform::Arguments& arguments, bool script)
+    void Perform(const Platform::Arguments& arguments, bool script, bool prepared)
     {
         Reset();
         const SChar* name = arguments.Count > 1 ? arguments.Values[1] : S("");
         const Command* command = FindCommand(name);
         if (script && Standalone(name)) Invalid(c_standaloneMessage);
-        else if (Automation::IsCommand(name)) Forward(arguments);
-        else if (!command) Invalid(arguments.Count > 1 ? S("Unknown command.") : S("No command given."));
+        else if (arguments.Count < 2) Invalid(S("No command given."));
+        else if (!command) Forward(arguments, prepared);
         else if (Parse(arguments, command->Options, command->MinPositionals, command->MaxPositionals))
             command->Run();
-        if (!Is(name, S("stop")) || g_error) Record(arguments, g_session.Name);
+        if (!g_session.Attached() && (!Is(name, S("stop")) || g_error)) Record(arguments, g_session.Name);
     }
 
     int Execute(const Platform::Arguments& arguments, u32 line)
@@ -467,7 +364,7 @@ namespace Harness::Cli
     int RelaunchDetached(const Platform::Arguments& arguments, bool includeSession)
     {
         SChar exe[c_maxPath] = {};
-        if (!Platform::ExecutablePath(exe, c_maxPath))
+        if (!Module::ExecutablePath(exe, c_maxPath))
         {
             FailTransport(S("launch_failed"));
             return Emit(0);
@@ -492,12 +389,34 @@ namespace Harness::Cli
         return 0;
     }
 
+    bool CheckProtocol(const Json::Value* version)
+    {
+        const u32 app = Json::AsUInt(version);
+        if (version && (!app || app != Json::AsNumber(version)))
+        {
+            Detail(S("message"), Text(S("Expected a positive integer protocolVersion.")));
+            return FailTransport(S("protocol_error"));
+        }
+        if (app == LOOPUI_AUTOMATION_PROTOCOL) return true;
+
+        Detail(S("cliVersion"), Json::MakeNumber(LOOPUI_AUTOMATION_PROTOCOL));
+        Detail(S("appVersion"), version ? Json::MakeNumber(app) : Json::MakeNull());
+        if (!version)
+            Detail(S("message"), Text(S("No protocolVersion in loopui-apps.json. Rebuild with a current SDK or use the CLI shipped with the SDK.")));
+        else if (app < LOOPUI_AUTOMATION_PROTOCOL)
+            Detail(S("message"), Text(S("The app uses an older automation protocol. Upgrade the SDK and rebuild, or use the CLI shipped with the SDK.")));
+        else
+            Detail(S("message"), Text(S("The app uses a newer automation protocol. Update the loopui CLI to match the app's SDK.")));
+        return FailTransport(S("protocol_mismatch"));
+    }
+
     int Version(const Platform::Arguments& arguments)
     {
         Reset();
         if (!Parse(arguments, 0, 0, 0)) return Usage();
         g_result = Object();
         Set(&g_result, S("version"), Text(c_version));
+        Set(&g_result, S("protocolVersion"), Json::MakeNumber(LOOPUI_AUTOMATION_PROTOCOL));
         SChar home[c_maxPath] = {};
         if (Platform::HomeDirectory(home, c_maxPath)) Set(&g_result, S("home"), Text(home));
         Project project;
@@ -513,18 +432,23 @@ namespace Harness::Cli
 
     int Dispatch(SArena* input, const Platform::Arguments& arguments)
     {
-        const SChar* first = arguments.Count > 1 ? arguments.Values[1] : S("");
-        if (Is(first, S("help")) || Is(first, S("--help")) || Is(first, S("-h")))
-        {
-            Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
-            return 0;
-        }
         Reset();
         Platform::Arguments stripped;
         const SChar* session = nullptr;
         bool hasSession = false;
         if (!ExtractSession(input, arguments, &stripped, &session, &hasSession)) return Usage();
         const SChar* name = stripped.Count > 1 ? stripped.Values[1] : S("");
+        const SChar* argument = stripped.Count == 3 ? stripped.Values[2] : nullptr;
+        if (Is(name, S("help")) || IsHelpFlag(name))
+        {
+            if (stripped.Count > 3)
+            {
+                Invalid(S("Use loopui help [command]."));
+                return Usage();
+            }
+            return ShowHelp(IsHelpFlag(argument) || Is(argument, S("help")) ? nullptr : argument);
+        }
+        if (IsHelpFlag(argument)) return ShowHelp(name);
         if (const TopCommand* top = FindTopCommand(name))
         {
             if (hasSession && !top->TakesSession)

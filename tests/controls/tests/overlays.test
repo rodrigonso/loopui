@@ -19,6 +19,21 @@ key escape
 wait
 assert end_tip.open == false
 
+test "tooltips resume during fade-out but wait again after closing"
+hover tip_above
+wait --frames 40
+assert above_tip.open == true
+pointer move 700,650
+assert above_tip.open == false
+hover tip_above
+assert above_tip.open == true
+pointer move 700,650
+wait
+hover tip_above
+assert above_tip.open == false
+wait --frames 40
+assert above_tip.open == true
+
 test "the filters popover closes on Escape and outside clicks" --reduced-motion
 click popover_trigger --wait
 assert filters_popover.open == true

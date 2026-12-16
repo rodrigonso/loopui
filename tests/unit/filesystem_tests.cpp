@@ -70,7 +70,7 @@ namespace UnitTests
 
         std::thread release([&file]()
         {
-            Harness::Platform::Pause(100);
+            SThreadSleep(100);
             FileSystem::Close(&file);
         });
         const u32 error = Harness::Platform::RenameDirectory(staging, dest);

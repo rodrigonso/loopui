@@ -393,7 +393,7 @@ namespace Harness::Cli
         u64 size = 0;
         Json::Value root;
         if (!FileSystem::ReadEntireFile(file, alloc, &data, &size, 256 * 1024)
-            || !Protocol::Decode(alloc, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
+            || !Json::FromUtf8(alloc, (const char*)data, (u32)size, &root) || !Json::IsObject(&root))
             return false;
         project->Found = true;
         SStr_Copy(project->Root, c_maxPath, full);
@@ -466,7 +466,7 @@ namespace Harness::Cli
         u64 size = 0;
         Json::Value json;
         bool ok = downloaded && FileSystem::ReadEntireFile(path, g_arena, &data, &size, 1 << 20)
-            && Protocol::Decode(g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
+            && Json::FromUtf8(g_arena, (const char*)data, (u32)size, &json) && Json::IsObject(&json);
         FileSystem::RemoveFile(path);
         if (!ok)
         {
@@ -746,15 +746,15 @@ namespace Harness::Cli
         return resolveVersion(c_version, nullptr);
     }
 
-    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool releaseHarness,
-        bool hotReload, const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
+    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool hotReload,
+        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
     {
         SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
         if (!ResolveSdk(&project, sdkOverride, true, sdkDir, sdkVer, sdkSha)) return false;
         if (resolvedSdkOut) SStr_Copy(resolvedSdkOut, c_maxPath, sdkDir);
 
         SChar self[c_maxPath] = {};
-        Platform::ExecutablePath(self, c_maxPath);
+        Module::ExecutablePath(self, c_maxPath);
 
         SChar output[c_maxPath];
         if (!SessionFile(g_session.Name, S(".build.txt"), output))
@@ -786,7 +786,6 @@ namespace Harness::Cli
             args[n++] = S("-Cli");
             args[n++] = self;
         }
-        if (releaseHarness) args[n++] = S("-ReleaseHarness");
         if (useHotReload) args[n++] = S("-HotReload");
         if (keepGoing) args[n++] = S("-KeepGoing");
         if (runTests) args[n++] = S("-Test");
@@ -809,7 +808,6 @@ namespace Harness::Cli
             args[n++] = S("--cli");
             args[n++] = self;
         }
-        if (releaseHarness) args[n++] = S("--release-harness");
         if (useHotReload) args[n++] = S("--hot-reload");
         if (keepGoing) args[n++] = S("--keep-going");
         if (runTests) args[n++] = S("--test");
@@ -837,7 +835,7 @@ namespace Harness::Cli
             u32 elapsedMs = 0;
             SChar sdkDir[c_maxPath] = {};
             const bool hotReload = !build.IsRelease && !build.NoHotReload;
-            if (BuildProject(project, build.Sdk, build.Config, build.Arch, build.ReleaseHarness, hotReload, target, build.KeepGoing,
+            if (BuildProject(project, build.Sdk, build.Config, build.Arch, hotReload, target, build.KeepGoing,
                     false, &elapsedMs, sdkDir))
             {
                 g_result = Object();
@@ -983,7 +981,7 @@ namespace Harness::Cli
                 if (sha256[0]) Set(&sdk, S("sha256"), Text(sha256));
                 Set(&root, S("sdk"), sdk);
                 u32 length = 0;
-                const char* bytes = Protocol::Encode(g_arena, root, &length, true);
+                const char* bytes = Json::ToUtf8(g_arena, root, &length, true);
                 if (!FileSystem::WriteEntireFileAtomic(project.File, bytes, length))
                 {
                     Detail(S("file"), Text(project.File));

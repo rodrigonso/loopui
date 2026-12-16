@@ -11,6 +11,7 @@
 #endif
 
 #include "loopui/core/types/schar.h"
+#include <string.h>
 
 static_assert(sizeof(SChar) == sizeof(UniChar), "macOS backend requires UTF-16 SChar");
 
@@ -37,6 +38,26 @@ namespace MacOS
         else dispatch_sync(dispatch_get_main_queue(), block);
     }
 #endif
+
+    inline bool ToUtf8(const SChar* text, char* out, u32 capacity)
+    {
+        const u32 units = SStr_Length(text);
+        const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
+        if (bytes >= capacity) return false;
+        SStr_ToUtf8(text, units, out, bytes);
+        out[bytes] = 0;
+        return true;
+    }
+
+    inline bool FromUtf8(const char* text, SChar* out, u32 capacity)
+    {
+        const u32 length = (u32)strlen(text);
+        const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
+        if (units >= capacity) return false;
+        SStr_FromUtf8(text, length, out, units);
+        out[units] = 0;
+        return true;
+    }
 
     inline CFStringRef CreateString(const SChar* text)
     {

@@ -223,8 +223,22 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 - **`UI::Motion` durations (ms):** `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
   100, `Expand` 120. Floating layers enter from `Motion::EnterScale` (0.96).
+- Keep `UI::Animation::Float` or `UI::Animation::Color` in persistent state.
+  `UI::Animation::To(&opacity, target, UI::Motion::Enter)` starts at the first target and
+  retargets from the current value. For floats, use `UI::Animation::Snap(&opacity, 0.0f)`
+  to set a value immediately or `UI::Animation::From(&opacity, 0.0f, 1.0f, UI::Motion::Enter)`
+  to start a fade from zero.
+- Transitions block [settling](harness.md#how-it-drives-the-app). For effects that don't affect interaction,
+  declare `UI::Animation::Float opacity = { .Kind = UI::Animation::Kind::Decorative };` instead.
+- `UI::Animation::Progress(startUs, durationMs, kind)` returns linear progress from 0 to 1
+  using the frame clock. `kind` defaults to `Transition`. `UI::Animation::Phase(periodMs, heldPhase)`
+  repeats from 0 to 1 as decorative motion. Both request their own frames.
+- For exponential smoothing, `UI::Animation::Approach(value, target, UI::GetAnimationRate(), epsilon)`
+  updates `value` in place and returns `true` while another step is needed. The default snap threshold
+  is `0.01`. Unlike `To`, it leaves frame requests to the caller so unused effects can stay idle.
 - `UI::Settings::SetMotionPreference` chooses `System` (default), `Full`, or `Reduced`. Under
-  reduced motion every transition, hover fade and smooth scroll lands immediately.
+  reduced motion transitions, hover fades and smooth scrolling land immediately, `Progress`
+  returns 1 and `Phase` returns `heldPhase` (default 0).
 
 `UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
 `Frost` or `LiquidGlass` and redraws dialogs, sheets, popovers, menus, tooltips and

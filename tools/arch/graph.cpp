@@ -131,7 +131,7 @@ namespace LoopUIArch
                                  bool isUtil, bool isBackend)
         {
             if (isBackend) return "backend";
-            if (topId == "apps" || topId == "tests" || topId == "harness") return "app";
+            if (topId == "entry" || topId == "apps" || topId == "tests" || topId == "harness") return "app";
             if (label.find("Internal") != std::string_view::npos ||
                 ToLowerAscii(nid).find("internal") != std::string::npos)
                 return "internal";
@@ -152,6 +152,7 @@ namespace LoopUIArch
             if (!parts.empty() && parts[0] == "loopui" && parts.size() >= 2)
             {
                 const std::string& layer = parts[1];
+                if (layer == "entry.cpp" || layer == "entry_internal.h") return { { "entry", "entry" } };
                 if (layer == "core")
                 {
                     if (parts.size() >= 3 && parts[2] == "types")
@@ -215,6 +216,10 @@ namespace LoopUIArch
                 {
                     return { { "host", "host" }, { "host/" + stem, stem } };
                 }
+                if (layer == "automation")
+                {
+                    return { { "automation", "automation" }, { "automation/" + stem, stem } };
+                }
                 if (layer == "ui")
                 {
                     if (parts.size() >= 3 && parts[2] == "components")
@@ -255,8 +260,7 @@ namespace LoopUIArch
             {
                 std::string sub = "core";
                 if (parts.size() >= 2 &&
-                    (parts[1] == "cli" || parts[1] == "automation" || parts[1] == "app" ||
-                     parts[1] == "win32" || parts[1] == "macos"))
+                    (parts[1] == "cli" || parts[1] == "win32" || parts[1] == "macos"))
                 {
                     sub = parts[1];
                 }
@@ -1626,7 +1630,8 @@ namespace LoopUIArch
     JsonValue DefaultArchRulesJson()
     {
         JsonValue layers = JsonValue::MakeArray();
-        layers.Push(StringArrayJson({ "apps", "harness", "tests" }));
+        layers.Push(StringArrayJson({ "apps", "entry", "harness", "tests" }));
+        layers.Push(StringArrayJson({ "automation" }));
         layers.Push(StringArrayJson({ "host" }));
         layers.Push(StringArrayJson({ "ui" }));
         layers.Push(StringArrayJson({ "platform" }));
@@ -1651,10 +1656,13 @@ namespace LoopUIArch
         addForbid("ui/components/controls/*", "ui/components/composites/*", "Controls must not depend on composites");
         addForbid("ui/*", "platform/renderer/internal/*", "UI must not depend on renderer internals");
         addForbid("host/*", "platform/renderer/internal/*", "Host must not depend on renderer internals");
+        addForbid("automation/*", "platform/renderer/internal/*", "Automation must not depend on renderer internals");
         addForbid("harness/*", "platform/renderer/internal/*", "Harness must not depend on renderer internals");
         addForbid("apps/*", "platform/renderer/internal/*", "Apps must not depend on renderer internals");
         addForbid("host/*", "ui/components/internal/*", "Host must not depend on component internals");
         addForbid("host/*", "ui/components/composites/internal/*", "Host must not depend on composite internals");
+        addForbid("automation/*", "ui/components/internal/*", "Automation must not depend on component internals");
+        addForbid("automation/*", "ui/components/composites/internal/*", "Automation must not depend on composite internals");
         addForbid("harness/*", "ui/components/internal/*", "Harness must not depend on component internals");
         addForbid("harness/*", "ui/components/composites/internal/*", "Harness must not depend on composite internals");
         addForbid("apps/*", "ui/components/internal/*", "Apps must not depend on component internals");

@@ -41,8 +41,13 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 - **Compiler diagnostics:** `start`, `build`, and `test` return structured `compilerErrors` on
   `build_failed` and `compilerWarnings` on success. Treat every compiler warning as a bug.
 - **Never run `loopui view` or `loopui gallery`:** they open interactive desktop windows for a person.
-- **Release builds strip the harness** (`harness_disabled`) unless opted in with
-  `tools/build.ps1 -Configuration Release -ReleaseHarness` (`build.sh Release --release-harness`).
+- **Automation is a runtime switch:** an app is drivable in every configuration once
+  `App::Configure` sets `config.Automation` to `Host::AutomationMode::Launch` or `Attach`.
+  `loopui windows` lists windows opted in with `Attach`. `loopui attach PID` requests access;
+  use `detach` to revoke it and leave the window running. The window runs in real time with real data.
+- **HTTP & files:** `loopui test` is offline; script responses with `http route|fail|hold`,
+  check them with `http requests --count N`, and inspect writes with `files changes`. User
+  folders are sandboxed under the data directory's `folders`.
 - **Sessions & settings:** `--session NAME` (before or after the command) isolates parallel
   instances (required when multiple agents share one build tree). Check layouts across sizes
   (`--size`, `resize`), themes (`--theme light|dark`, `prefer theme`), scales (`--scale 1.5`,
@@ -78,8 +83,8 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   `--in ID`, `--path a/b/c`, or `--element 0x...`. Avoid bare `query` without `--depth` and
   `--fields` (it dumps the entire tree).
 - **Virtual time:** The app only advances when the CLI steps it. Pass `--wait` after actions that
-  animate (built-in looping controls like `Spinner` and indeterminate progress bars use
-  `FrameReason::Looping` and do not block settle; any custom continuous `FrameReason::Animation`
+  animate (decorative effects like `Spinner` and indeterminate progress bars use
+  `FrameReason::Decorative` and do not block settle; any custom continuous `FrameReason::Animation`
   requester is reported in `requesters` on timeout); use `wait --frames N` (60 ≈ 1s) to step past
   hover/tooltip timers; use `clock` / `clock set` to test dates.
 - **Exit codes:** `0` ok; `1` app rejected command or assertion failed (app still running);

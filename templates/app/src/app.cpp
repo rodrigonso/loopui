@@ -14,7 +14,11 @@ namespace App
         SString Label(const SChar* text) { return SString_FromCStr(UI::GetArena(), text); }
     }
 
-    void Configure(Host::Config& config) { config.AppName = S("__APP_NAME__"); }
+    void Configure(Host::Config& config)
+    {
+        config.AppName = S("__APP_NAME__");
+        config.Automation = Host::AutomationMode::Launch;
+    }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {

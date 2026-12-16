@@ -13,7 +13,7 @@ namespace Http
     // Cancels every request and waits, at most a couple of seconds, until the platform can no
     // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
     void Shutdown();
-    u32 InFlight(EventQueue::Queue* queue);
+    u32 InFlight(EventQueue::Queue* queue, bool includeHeld = true);
 }
 
 // Shared portable HTTP core (implemented in http.cpp) and the thin backend hooks implemented by
@@ -46,6 +46,11 @@ namespace Http::Internal
         u32 RequestBodyLength;
         u32 Index;
 
+        bool Intercepted;
+        Method RequestMethod;
+        Header* ResponseHeaders;
+        u32 ResponseHeaderCount;
+
         u32 CompletionClaimed;
         u32 EventPosted; // 0 = not posted, 1 = queued on EventQueue, 2 = completed or abandoned
         u32 Abandoned;
@@ -63,6 +68,7 @@ namespace Http::Internal
 
     SChar* CopyString(SArena* arena, const SChar* source, u32 length);
     SChar* CopySChar(SArena* arena, const SChar* source);
+    Header* CopyHeaders(SArena* arena, const Header* headers, u32 count);
 
     void SetHttpStatusLocked(Slot* slot, u32 statusCode);
     bool ClaimCompletionLocked(Slot* slot, bool setError = false, Error error = Error::None, const SChar* domain = nullptr,
@@ -70,6 +76,37 @@ namespace Http::Internal
     void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
     void ReleaseSlot(Slot* slot);
     void ReleaseQueue(EventQueue::Queue* queue);
+
+    struct Scripted
+    {
+        u32 StatusCode = 0;
+        Http::Error Error = Http::Error::None;
+        const Header* Headers = nullptr;
+        u32 HeaderCount = 0;
+        const void* Body = nullptr;
+        u64 BodyLengthBytes = 0;
+    };
+
+    enum class Route : u8 { Live, Respond, Hold };
+
+    // Lets the automation engine answer a context's requests. Both run on the context's frame thread.
+    struct Interceptor
+    {
+        void* User = nullptr;
+        Route (*Intercept)(void* user, RequestId id, const Request& request, Scripted* response) = nullptr;
+        void (*Completed)(void* user, const Response& response) = nullptr;
+    };
+
+    struct HeldRequest
+    {
+        RequestId Id;
+        Method Verb;
+        const SChar* Url;
+    };
+    u32 HeldRequests(EventQueue::Queue* queue, HeldRequest (&held)[c_maxRequestSlots]);
+    void Bind(const Interceptor* interceptor);
+    // Answers a held request.
+    bool Deliver(RequestId id, const Scripted& response);
 }
 
 namespace Http::Backend

@@ -9,8 +9,10 @@
 
 #if defined(__APPLE__)
 #include <pthread.h>
+#include <unistd.h>
 #elif defined(_WIN32)
 extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(void);
 #endif
 
 static_assert(std::atomic_ref<u32>::is_always_lock_free, "u32 atomics must be lock-free");
@@ -136,3 +138,26 @@ u64 SCurrentThreadId()
     return tls_id;
 #endif
 }
+
+u64 SCurrentProcessId()
+{
+#if defined(_WIN32)
+    return (u64)GetCurrentProcessId();
+#else
+    return (u64)getpid();
+#endif
+}
+
+static_assert(sizeof(std::thread) <= sizeof(SThread) && alignof(std::thread) <= alignof(SThread), "SThread cannot hold a std::thread");
+
+void SThreadStart(SThread* thread, void (*main)(void* user), void* user) { new (thread->Opaque) std::thread(main, user); }
+
+void SThreadJoin(SThread* thread)
+{
+    auto* native = std::launder(reinterpret_cast<std::thread*>(thread->Opaque));
+    native->join();
+    native->~thread();
+    *thread = {};
+}
+
+void SThreadSleep(u32 milliseconds) { std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds)); }

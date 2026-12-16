@@ -87,6 +87,24 @@ namespace UiTests
         }
     };
 
+    void Automation_LiveGestures_ReportDeltasAndSingleScrollIntoView()
+    {
+        using Kind = Host::AutomationActionKind;
+        using App = AutomationActionsApp<TouchpadGestureApp>;
+        App::Count = 0;
+        auto* app = OpenAttachedFor<App>();
+        const auto& last = App::Last;
+        DO(app->Engine, "scroll canvas --by 0,3 --unit line");
+        CHECK(last.Kind == Kind::Scroll && last.Scroll.Y == 3 && last.Scroll.Unit == Input::ScrollUnit::Line);
+        const auto canvas = last.Target;
+        DO(app->Engine, "magnify canvas --delta 0.25 --phase changed");
+        CHECK(last.Kind == Kind::Magnify && last.Target == canvas && last.Magnify.Delta == 0.25f && last.Magnify.Phase == Input::GesturePhase::Changed);
+        const auto* result = Automation::Result(DO(app->Engine, "scroll --into-view bot:15"));
+        CHECK(Json::AsBool(Json::Get(result, S("scrolled"))));
+        CHECK(last.Kind == Kind::ScrollIntoView && last.Target != canvas && App::Count == 3);
+        Close(app);
+    }
+
     void Touchpad_GesturePhases_LatchScrollAndDeliverMagnification()
     {
         Session* app = OpenFor<TouchpadGestureApp>({ 700, 320 });
@@ -138,6 +156,9 @@ namespace UiTests
         DO(engine, "scroll editor --by 0,5 --unit pixel --wait");
         const UI::TextEditor::ViewportInfo pixelView = UI::TextEditor::Viewport(TouchpadGestureApp::Editor);
         CHECK(pixelView.FirstVisibleLine == 0 && pixelView.ScrollOffsetY > 0.0f && pixelView.ScrollOffsetY < pixelView.LineHeight);
+        DO(engine, "scroll editor --by 0,1 --unit line --wait");
+        const auto lineView = UI::TextEditor::Viewport(TouchpadGestureApp::Editor);
+        CHECK(lineView.FirstVisibleLine > 0 && lineView.ScrollOffsetY == 0.0f);
 
         Close(app);
     }
@@ -238,7 +259,7 @@ namespace UiTests
         TouchGestureApp::Reset();
         Session* app = OpenFor<TouchGestureApp>({ 640, 320 }, false);
         Automation::Engine* engine = app->Engine;
-        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::GetEvents(app->Host);
         DO(engine, "wait --frames 2");
 
         auto ListScrollY = [&]()

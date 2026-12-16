@@ -30,7 +30,7 @@ namespace UiTests
         const Json::Value& typo = FAILS(app->Engine, "wait name.valeu == x", "unknown_property");
         CHECK(IsText(ErrorDetail(typo, S("property")), S("data.valeu")));
         CHECK(IsText(ErrorDetail(typo, S("suggestion")), S("value")));
-        CHECK(Automation::IsFatal(S("unknown_property")));
+        CHECK(Json::AsBool(Json::Get(&typo, S("fatal"))));
         const Json::Value& field = FAILS(app->Engine, "assert increment.styel.opacity == 1", "unknown_property");
         CHECK(IsText(ErrorDetail(field, S("property")), S("data.styel.opacity")));
         CHECK(IsText(ErrorDetail(field, S("suggestion")), S("style")));
@@ -39,9 +39,86 @@ namespace UiTests
 
         const Json::Value& action = FAILS(app->Engine, "key --action edit.undoo", "unknown_action");
         CHECK(IsText(ErrorDetail(action, S("action")), S("edit.undoo")));
-        CHECK(Automation::IsFatal(S("unknown_action")));
+        CHECK(Json::AsBool(Json::Get(&action, S("fatal"))));
         FAILS(app->Engine, "key enter --action edit.undo", "invalid_arguments");
         FAILS(app->Engine, "key enter --modifiers Shift", "invalid_arguments");
+        Close(app);
+    }
+
+    void Harness_QueryFields_ResolvePropertiesAndSuggestPaths()
+    {
+        Session* app = Open<0>();
+        auto* engine = app->Engine;
+        DO(engine, "type name Hello");
+        const auto& reply = DO(engine, "query name --interactive --depth 0 --fields value,data.value,readOnly,selectionStart,style.opacity");
+        CHECK(!Json::Get(&reply, S("hint")));
+        const auto* input = SingleResult(reply);
+        CHECK(IsText(Json::Get(input, S("value")), S("Hello")));
+        CHECK(IsText(Json::Get(Json::Get(input, S("data")), S("value")), S("Hello")));
+        CHECK(!Json::AsBool(Json::Get(input, S("readOnly")), true));
+        CHECK(Json::IsNull(Json::Get(input, S("selectionStart"))));
+        CHECK(Json::AsNumber(Json::Get(Json::Get(input, S("style")), S("opacity"))) == 1);
+
+        const auto* count = SingleResult(DO(engine, "query count --fields text,data.style,geometry.content,geometry.border"));
+        CHECK(IsText(Json::Get(count, S("text")), S("0")));
+        CHECK(Json::IsArray(Json::Get(Json::Get(count, S("data")), S("style"))));
+        const auto* geometry = Json::Get(count, S("geometry"));
+        CHECK(Json::IsObject(Json::Get(geometry, S("content"))));
+        CHECK(Json::Equal(Json::Get(geometry, S("content")), Json::Get(geometry, S("border"))));
+
+        const auto& mixed = DO(engine, "query --depth 2 --fields text,value,variant,valeu");
+        const auto* mixedHint = Json::Get(&mixed, S("hint"));
+        const auto* missing = Json::Get(mixedHint, S("unknownFields"));
+        CHECK(Json::IsArray(missing) && missing->ArrayValue.Count == 1 && IsText(missing->ArrayValue.Items, S("valeu")));
+        CHECK(IsText(Json::Get(Json::Get(mixedHint, S("suggestions")), S("valeu")), S("value")));
+        const auto* rows = Json::Get(Automation::Result(mixed), S("elements"));
+        CHECK(Json::IsArray(rows) && rows->ArrayValue.Count && !Json::Get(rows->ArrayValue.Items, S("value")));
+        const auto* button = SingleResult(DO(engine, "query increment --fields data.variant,data"));
+        CHECK(IsText(Json::Get(Json::Get(button, S("data")), S("variant")), S("secondary")));
+
+        const auto& bad = DO(engine, "query name --fields value,valeu,bounds,geometry.broder.width,data.valeu,valeu,text");
+        CHECK(IsText(Json::Get(SingleResult(bad), S("value")), S("Hello")));
+        const auto* hint = Json::Get(&bad, S("hint"));
+        const auto* unknown = Json::Get(hint, S("unknownFields"));
+        CHECK(Json::IsArray(unknown) && unknown->ArrayValue.Count == 5);
+        const auto* suggestions = Json::Get(hint, S("suggestions"));
+        CHECK(IsText(Json::Get(suggestions, S("valeu")), S("value")));
+        CHECK(IsText(Json::Get(suggestions, S("data.valeu")), S("data.value")));
+        CHECK(IsText(Json::Get(suggestions, S("bounds")), S("geometry.border")));
+        CHECK(IsText(Json::Get(suggestions, S("text")), S("value")));
+        CHECK(IsText(Json::Get(suggestions, S("geometry.broder.width")), S("geometry.border.width")));
+        CHECK(!Json::Get(hint, S("availableFields")));
+        Close(app);
+    }
+
+    void Harness_Observe_ReturnsPostActionStateWithoutReplacingResults()
+    {
+        Session* app = Open<0>();
+        auto* engine = app->Engine;
+        FAILS(engine, "click increment --observe --wait", "invalid_arguments");
+        FAILS(engine, "query count --observe name", "invalid_arguments");
+
+        const auto* clicked = Automation::Result(DO(engine, "click increment --wait --observe count"));
+        CHECK(Json::AsBool(Json::Get(clicked, S("settled"))));
+        CHECK(IsText(Json::Get(Json::Get(clicked, S("observed")), S("text")), S("1")));
+        const auto* editor = Json::Get(Automation::Result(DO(engine, "type name Hello --observe name")), S("observed"));
+        CHECK(IsText(Json::Get(editor, S("value")), S("Hello")));
+        CHECK(IsText(Json::Get(editor, S("keyboardFocus")), S("active")));
+        CHECK(Json::AsUInt(Json::Get(editor, S("caret"))) == 5);
+        const auto* waited = Automation::Result(DO(engine, "wait count.text == 1 --observe name"));
+        CHECK(Json::Get(waited, S("frames")));
+        CHECK(IsText(Json::Get(Json::Get(waited, S("observed")), S("value")), S("Hello")));
+
+        auto checkProblem = [](const Json::Value& reply, const SChar* code)
+        {
+            CHECK(Json::IsNull(Json::Get(Automation::Result(reply), S("observed"))));
+            const auto* problem = Json::Get(Json::Get(&reply, S("hint")), S("observation"));
+            CHECK(IsText(Json::Get(problem, S("code")), code));
+        };
+        checkProblem(DO(engine, "click increment --observe absent"), S("missing_target"));
+        checkProblem(DO(engine, "wait --frames 1 --observe __text_input_text_area"), S("ambiguous_target"));
+        DO(engine, "assert count.text == 2");
+        CHECK(!Json::Get(Automation::Result(DO(engine, "click increment --wait")), S("observed")));
         Close(app);
     }
 
@@ -56,6 +133,7 @@ namespace UiTests
         FAILS(app->Engine, "assert increment.label contains CREM", "assertion_failed");
         const Json::Value& failed = FAILS(app->Engine, "assert count.text > 1", "assertion_failed");
         CHECK(IsText(ErrorDetail(failed, S("operator")), S(">")) && IsText(ErrorDetail(failed, S("actual")), S("1")));
+        CHECK(IsText(ErrorDetail(failed, S("expected")), S("1")));
         DO(app->Engine, "assert --type button --name Increment .behavior.disabled == false");
         DO(app->Engine, "assert --id count exists");
         DO(app->Engine, "wait --id dialog missing");
@@ -82,6 +160,9 @@ namespace UiTests
         const Json::Value& absent = FAILS(app->Engine, "assert incremnt", "assertion_failed");
         CHECK(ErrorDetail(absent, S("suggestions")));
         FAILS(app->Engine, "assert incremnt.label == x", "missing_target");
+        const auto& timeout = FAILS(app->Engine, "wait incremnt.label == x --max-frames 0", "condition_timeout");
+        CHECK(Json::IsArray(ErrorDetail(timeout, S("reasons"))) && !ErrorDetail(timeout, S("suggestions")));
+        FAILS(app->Engine, "assert --type button missing", "ambiguous_target");
 
         const Json::Value& ambiguous = FAILS(app->Engine, "wait --type button .label == x", "ambiguous_target");
         const Json::Value* count = ErrorDetail(ambiguous, S("count"));
@@ -116,7 +197,7 @@ namespace UiTests
         Close(app);
     }
 
-    void Harness_LoopingAnimations_DoNotBlockSettle()
+    void Harness_DecorativeAnimations_DoNotBlockSettle()
     {
         static int s_finiteFrames = 0;
         s_finiteFrames = 0;
@@ -131,21 +212,23 @@ namespace UiTests
         };
         Session* app = OpenApp(config, { 640, 480 }, false);
         const Json::Value* result = Automation::Result(DO(app->Engine, "wait"));
-        const Json::Value* looping = result ? Json::Get(result, S("looping")) : nullptr;
-        CHECK(result && Json::Get(result, S("frames")) && looping && Json::IsArray(looping) && looping->ArrayValue.Count == 2);
-        CHECK((IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_spinner"))
-                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_progress")))
-            || (IsText(Json::Get(&looping->ArrayValue.Items[0], S("id")), S("busy_progress"))
-                  && IsText(Json::Get(&looping->ArrayValue.Items[1], S("id")), S("busy_spinner"))));
+        const Json::Value* decorative = result ? Json::Get(result, S("decorative")) : nullptr;
+        if (CHECK(decorative && Json::IsArray(decorative) && decorative->ArrayValue.Count == 2))
+        {
+            const auto* first = Json::Get(&decorative->ArrayValue.Items[0], S("id"));
+            const auto* second = Json::Get(&decorative->ArrayValue.Items[1], S("id"));
+            CHECK((IsText(first, S("busy_spinner")) && IsText(second, S("busy_progress")))
+                || (IsText(first, S("busy_progress")) && IsText(second, S("busy_spinner"))));
+        }
 
         DO(app->Engine, "pointer move 500,400 --wait");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "perf requested.looping >= 2");
+        DO(app->Engine, "perf requested.decorative >= 2");
         DO(app->Engine, "perf requested.animation == 0");
 
         result = Automation::Result(DO(app->Engine, "click pulse --wait"));
-        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("looping")));
+        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && !Json::Get(result, S("decorative")));
         DO(app->Engine, "perf requested.animation >= 3");
         Close(app);
     }
@@ -164,7 +247,7 @@ namespace UiTests
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 1");
         DO(engine, "perf draw.pathTriangles == 0");
-        DO(engine, "perf requested.looping == 0");
+        DO(engine, "perf requested.decorative == 0");
         auto inkColor = [](const Json::Value& reply) { return Json::Get(Automation::Result(reply), S("color")); };
         CHECK(IsText(inkColor(DO(engine, "ink --at 34,4")), S("#ff0000ff")));
         CHECK(IsText(inkColor(DO(engine, "ink --at 32,60")), S("#ff0000ff")));
@@ -180,7 +263,7 @@ namespace UiTests
         CHECK(result && Json::AsUInt(Json::Get(result, S("width"))) == 320 && Json::AsUInt(Json::Get(result, S("height"))) == 200);
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 320 && frame.Height == 200);
             SArena_EndScratch(pixels);
         }
@@ -203,7 +286,7 @@ namespace UiTests
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("light"))
             && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
-        CHECK(!Host::Offscreen::GetLastOutput(app->Host).Dark);
+        CHECK(!Host::GetLastOutput(app->Host).Dark);
 
         CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
@@ -216,13 +299,13 @@ namespace UiTests
         CHECK(result && Json::AsNumber(Json::Get(result, S("scale"))) == 1.5);
         {
             const SArenaTemp pixels = SArena_BeginScratch();
-            const Image::Pixels frame = Host::Offscreen::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
+            const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 1 << 30, 1 << 30 }, pixels.Arena);
             CHECK(frame.Width == 480 && frame.Height == 300);
             SArena_EndScratch(pixels);
         }
 
         result = Automation::Result(DO(app->Engine, "prefer motion full"));
-        CHECK(text(result, S("motion"), S("full")) && !Host::Offscreen::GetEnvironment(app->Host).ReducedMotion);
+        CHECK(text(result, S("motion"), S("full")) && !Host::GetEnvironment(app->Host).ReducedMotion);
 
         FAILS(app->Engine, "prefer scale 0.75", "invalid_arguments");
         FAILS(app->Engine, "prefer scale 1.255", "invalid_arguments");
@@ -264,8 +347,7 @@ namespace UiTests
             default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
             }
             const Json::Value& reply = Automation::Run(app->Engine, line);
-            const SChar* code = Automation::ErrorCode(reply);
-            if (code && Automation::IsFatal(code))
+            if (Json::AsBool(Json::Get(&reply, S("fatal"))))
             {
                 ++LoopTest::g_failures;
                 printf("  FAIL %s, command %u: ", LoopTest::g_currentCase, i);

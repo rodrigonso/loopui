@@ -65,7 +65,7 @@ namespace UI
             ProgressKind Kind = ProgressKind::Accent;
             bool Indeterminate = false;
             u16 Thickness = 0;
-            AnimFloat Shown = {};
+            Animation::Float Shown = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

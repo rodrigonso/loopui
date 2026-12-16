@@ -121,7 +121,8 @@ namespace UI::ListCore
     bool Navigate(State* state, const Input::NavigateInfo& nav, i64* index, RowFilter selectable = nullptr, const void* context = nullptr);
     void EnsureRowVisible(State* state, i64 rowIndex);
     f32 SettleHorizontal(State* state, f32 contentWidth);
-    void ScrollBy(State* state, FlexDirection axis, f32 deltaPixels, bool animate, bool byRows = false);
+    bool ScrollVertical(State* state, f32 delta, bool animate, bool rowSnap = false);
+    void ConsumeWheel(State* state, ElementID target);
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
     i64 VisibleRowCount(const State* state);

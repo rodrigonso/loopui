@@ -117,7 +117,7 @@ namespace UiTests
     {
         Session* app = OpenFor<DragModeApp>();
         DO(app->Engine, "wait");
-        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto* queue = Host::GetEvents(app->Host);
         EventQueue::PostPointerMove(queue, 20, 20);
         EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
         DO(app->Engine, "wait --frames 1");
@@ -132,13 +132,26 @@ namespace UiTests
         Close(app);
     }
 
+    void Automation_NativeInputDuringDrag_CancelsWithoutReleasing()
+    {
+        auto* app = OpenAttachedFor<DragModeApp>([](void*) {
+            const auto& drag = DragModeApp::Drag;
+            if (drag.DragID.IsValid() && drag.Position.X > drag.PressPosition.X && !drag.Cancelled)
+                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1 }, 0);
+        });
+        FAILS(app->Engine, "drag source --by 80,0", "interrupted");
+        CHECK(DragModeApp::Drag.Cancelled && !DragModeApp::Drag.Released);
+        CHECK(!DragModeApp::Result.Activated() && !UI::GetActiveID(Input::PointerButton::Left).IsValid());
+        Close(app);
+    }
+
     void Drag_ThresholdMode_DistinguishesClicksFromDrags()
     {
         using App = DragModeApp;
         constexpr auto left = Input::PointerButton::Left;
         App::Threshold = true;
         Session* app = OpenFor<App>();
-        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto* queue = Host::GetEvents(app->Host);
         auto step = [&] { DO(app->Engine, "wait --frames 1"); };
         auto move = [&](i32 x, i32 y = 20) { EventQueue::PostPointerMove(queue, x, y); };
         auto down = [&] { move(20); EventQueue::PostPointerButton(queue, left, true, 0); };
@@ -225,7 +238,7 @@ namespace UiTests
         DO(app->Engine, "hover increment --wait");
         DO(app->Engine, "assert increment.state.hot == true");
 
-        EventQueue::PostPointerMove(Host::Offscreen::GetEvents(app->Host), -32768, -32768);
+        EventQueue::PostPointerMove(Host::GetEvents(app->Host), -32768, -32768);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
         Close(app);
@@ -263,13 +276,13 @@ namespace UiTests
         DO(engine, "assert inner.state.dropTarget == true");
         DO(engine, "assert zone.state.dropTarget == false");
         DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop zone --offset 4,190 --hold");
         DO(engine, "assert hovering.text == zone");
         FAILS(engine, "drop plain", "not_drop_target");
         DO(engine, "assert hovering missing");
         DO(engine, "assert dragging.text == \"\"");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop --leave");
         DO(engine, "assert hovering missing");
@@ -300,7 +313,7 @@ namespace UiTests
     void Drop_QueuedEvents_UpdateAcceptanceAndDeliverFiles()
     {
         Session* app = OpenFor<DropRoutingApp>();
-        EventQueue::Queue* events = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* events = Host::GetEvents(app->Host);
         DO(app->Engine, "wait");
         Input::DropPayload* payload = Input::Internal::Drop::Create();
         CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
@@ -310,7 +323,7 @@ namespace UiTests
         EventQueue::PostDropMove(events, 500, 400);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == false");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == 0);
+        CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         EventQueue::PostDropMove(events, 60, 60);
         EventQueue::PostDrop(events, 60, 60, payload);
         DO(app->Engine, "wait");
@@ -326,13 +339,13 @@ namespace UiTests
         DO(engine, "drop urls_only --files C:/photos/a.png --hold");
         DO(engine, "assert files_only.state.dropTarget == true");
         DO(engine, "assert urls_only.state.dropTarget == false");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
+        CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
 
         DO(engine, "drop urls_only --url https://example.com/x --hold");
         DO(engine, "assert urls_only.state.dropTarget == true");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
+        CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
         DO(engine, "drop urls_only");
         DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
 
@@ -341,7 +354,7 @@ namespace UiTests
         DO(engine, "drop dynamic_text --plain hello --hold");
         DO(engine, "assert dynamic_text.state.dropTarget == true");
         DO(engine, "assert hovering.text == dynamic_text");
-        CHECK(Host::Offscreen::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
+        CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop dynamic_text");
         DO(engine, "assert last.text == \"dynamic_text text hello\"");
         FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");

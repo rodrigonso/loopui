@@ -59,7 +59,7 @@ namespace UI::ListView
             static constexpr const SChar* TypeName = S("listRowState");
             struct Data
             {
-                AnimFloat Offset = {};
+                Animation::Float Offset = {};
             };
             static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
         };
@@ -287,21 +287,25 @@ namespace UI::ListView
             }
         }
 
-        void BeforeCoreResolve(ListCore::State*, void* context)
+        void BeforeCoreResolve(ListCore::State* core, void* context)
         {
             State* state = (State*)context;
             if (state->Reorder.Active() && !state->Frame.Drag.Released)
             {
-                Element* scroll = ListCore::ScrollElement(state->Core);
+                const Element* scroll = ListCore::ScrollElement(core);
                 const f32 top = (f32)scroll->Geometry.ContentRect.Top - (f32)scroll->Geometry.CumulativeScrollTransform.TranslateY;
-                const f32 height = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
+                const f32 height = ListCore::ViewportExtent(core, FlexDirection::Column);
                 const f32 edge = min(height * 0.25f, (f32)Sp(Theme::Spacing::L));
+                const f32 limit = max(1.0f, edge);
                 const f32 y = (f32)state->Frame.Drag.Position.Y - top;
-                const f32 direction = y < edge ? -min(1.0f, (edge - y) / max(1.0f, edge)) : y > height - edge ? min(1.0f, (y - height + edge) / max(1.0f, edge)) : 0.0f;
-                if (height > 0 && direction != 0)
+                f32 depth = 0.0f;
+                if (y < edge) depth = -min(limit, edge - y);
+                else if (y > height - edge) depth = min(limit, y - height + edge);
+                if (height > 0 && depth != 0.0f)
                 {
-                    ListCore::ScrollBy(state->Core, FlexDirection::Column, direction * max(1.0f, edge) * 12.0f * min(UI::GetFrameDeltaMs(), 50.0f) / 1000.0f, false);
-                    UI::RequestNextFrame(UI::FrameReason::Animation);
+                    const f32 step = depth * 12.0f * min(UI::GetFrameDeltaMs(), 50.0f) / 1000.0f;
+                    if (step == 0.0f || ListCore::ScrollVertical(core, step, false))
+                        UI::RequestNextFrame(UI::FrameReason::Animation);
                 }
             }
             if (state->Frame.ReorderActive) return;
@@ -314,9 +318,9 @@ namespace UI::ListView
             {
                 state->RevealCursorPending = false;
             }
-            else if (ListCore::ViewportExtent(state->Core, FlexDirection::Column) > 0.0f)
+            else if (ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
             {
-                ListCore::EnsureRowVisible(state->Core, state->CursorIndex);
+                ListCore::EnsureRowVisible(core, state->CursorIndex);
                 state->RevealCursorPending = false;
             }
             else
@@ -547,8 +551,8 @@ namespace UI::ListView
             Element& storage = MakeElement<RowStateResult>(S("__lv_row_state"), ElementOptions{}.Position(Position::Absolute).Width(SizePixels(0)).Height(SizePixels(0)));
             auto* data = &storage.DataAs<RowStateResult>();
             ListCore::PositionRow(state->Core, &row, rowIndex);
-            if (state->Frame.SnapOffsets) Snap(&data->Offset, 0);
-            row.VisualTransform.TranslateY += Animate(&data->Offset, ReorderCore::DisplacementAt(state->Frame.Arrangement, rowIndex), source ? 0.0f : Motion::State);
+            if (state->Frame.SnapOffsets) Animation::Snap(&data->Offset, 0);
+            row.VisualTransform.TranslateY += Animation::To(&data->Offset, ReorderCore::DisplacementAt(state->Frame.Arrangement, rowIndex), source ? 0.0f : Motion::State);
         }
         if (row.ID == state->SourceElementID) state->Frame.SourceBuilt = true;
         return row;

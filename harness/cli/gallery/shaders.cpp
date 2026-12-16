@@ -192,7 +192,7 @@ namespace Harness::Cli::GalleryApp
             if (preview.Playing)
             {
                 preview.Phase = fmodf(preview.Phase + UI::GetFrameDeltaMs() * 0.0001f, 1.0f);
-                UI::RequestNextFrame(UI::FrameReason::Looping);
+                UI::RequestNextFrame(UI::FrameReason::Decorative);
             }
             const i32 margin = UI::Sp(80);
             const i32 pan = (i32)roundf(margin * sinf(preview.Phase * TWO_PI));

@@ -1,9 +1,10 @@
 #include "loopui/pch.h"
-#include "harness/automation/command.h"
-#include "harness/common.h"
+#include "loopui/automation/command_internal.h"
+#include "loopui/automation/common_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include <algorithm>
 
-namespace Harness::Automation
+namespace Automation
 {
     namespace
     {
@@ -12,7 +13,7 @@ namespace Harness::Automation
             OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
-            OUnit, OPhase, ODelta, OIntoView,
+            OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom, OUserIdle, OObserve,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
@@ -26,10 +27,13 @@ namespace Harness::Automation
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
             { S("--hold"), false }, { S("--leave"), false }, { S("--diagnostics"), false }, { S("--interactive"), false },
             { S("--unit"), true }, { S("--phase"), true }, { S("--delta"), true }, { S("--into-view"), false },
+            { S("--method"), true }, { S("--status"), true }, { S("--body"), true }, { S("--json"), true }, { S("--headers"), true },
+            { S("--times"), true }, { S("--from"), true }, { S("--user-idle"), false }, { S("--observe"), true },
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
         constexpr u64 c_frame = Bit(OFrame);
+        constexpr u64 c_action = c_frame | Bit(OWait) | Bit(OObserve);
         constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
         constexpr u64 c_targetIdentity = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText);
         constexpr u64 c_target = c_targetIdentity | Bit(OIn);
@@ -136,7 +140,7 @@ namespace Harness::Automation
                     Set(selector, S("path"), path);
                     return true;
                 }
-                if (Has(OIn) && Out->Verb != Verb::Query && !identityOptions)
+                if (Has(OIn) && Out->Run != Handlers::QueryCommand && !identityOptions)
                     return Invalid(S("--in narrows a target, such as an id, --text or --type."), S("--in"));
                 if (Has(OId) && !Has(OType) && !Has(OName) && !Has(OElement) && !Has(OText) && !Has(OIn))
                 {
@@ -209,7 +213,11 @@ namespace Harness::Automation
                 else
                 {
                     SStr_ToLowerAscii(name);
-                    if (!Input::ParseKeyCodeStableName(name, &code)) return false;
+                    if (Is(name, S("left"))) code = Input::KeyCode::ArrowLeft;
+                    else if (Is(name, S("right"))) code = Input::KeyCode::ArrowRight;
+                    else if (Is(name, S("up"))) code = Input::KeyCode::ArrowUp;
+                    else if (Is(name, S("down"))) code = Input::KeyCode::ArrowDown;
+                    else if (!Input::ParseKeyCodeStableName(name, &code)) return false;
                     *key = Input::Key::FromCode(code);
                 }
                 return Input::IsValidKey(*key);
@@ -238,9 +246,6 @@ namespace Harness::Automation
                     else if (!options) return Invalid(S("A .path goes with target options; with an id, write id.path."));
                 }
                 if (!Target(id)) return false;
-                Json::Value* condition = &Out->Condition;
-                *condition = Object();
-                Set(condition, S("target"), Out->Target);
                 const SChar* const* rest = Positionals + next;
                 const u32 remaining = PositionalCount - next;
                 if (!path)
@@ -249,7 +254,7 @@ namespace Harness::Automation
                     if (remaining && !keyword)
                         return Invalid(options ? S("With target options, a condition is missing, exists, or .path, an operator and a value.")
                                                : S("A condition is missing, exists, or id.path, an operator and a value, such as field.value == Hello."));
-                    Set(condition, S("exists"), Json::MakeBool(!keyword || Is(rest[0], S("exists"))));
+                    Out->Condition.Missing = keyword && Is(rest[0], S("missing"));
                     return true;
                 }
                 Json::Value names;
@@ -258,10 +263,7 @@ namespace Harness::Automation
                 if (!IsOperator(rest[0])) return Invalid(S("The operator is ==, !=, <, <=, >, >= or contains."));
                 const Json::Value value = Literal(rest[1]);
                 if ((rest[0][0] == u'<' || rest[0][0] == u'>') && !Json::IsNumber(&value)) return Invalid(S("<, <=, > and >= compare with a number."));
-                Set(condition, S("property"), names);
-                Set(condition, S("operator"), Text(rest[0]));
-                Set(condition, S("value"), value);
-                Set(condition, S("text"), Text(rest[1]));
+                Out->Condition = { names, rest[0], value, rest[1] };
                 return true;
             }
 
@@ -271,17 +273,25 @@ namespace Harness::Automation
                 const SChar* message = S("--fields takes names separated by ',', such as type,data.value.");
                 Json::Value names, path;
                 if (!SplitText(Value(OFields), u',', &names)) return Invalid(message);
-                Json::Value* fields = &Out->Fields;
-                *fields = Json::MakeArray(Arena, names.ArrayValue.Count + 2);
-                SplitText(S("id"), u'.', &path);
-                Json::ArrayPush(Arena, fields, path);
-                SplitText(S("elementId"), u'.', &path);
-                Json::ArrayPush(Arena, fields, path);
+                auto& fields = Out->Fields;
+                fields = Json::MakeArray(Arena, names.ArrayValue.Count);
                 for (u32 i = 0; i < names.ArrayValue.Count; ++i)
                 {
                     if (!SplitText(Json::AsString(&names.ArrayValue.Items[i]), u'.', &path)) return Invalid(message);
-                    Json::ArrayPush(Arena, fields, path);
+                    Json::ArrayPush(Arena, &fields, path);
                 }
+                // Keep each parent immediately before its descendants, regardless of argument order.
+                auto* begin = fields.ArrayValue.Items;
+                auto* end = begin + fields.ArrayValue.Count;
+                std::sort(begin, end, [](const Json::Value& a, const Json::Value& b) {
+                    const auto& x = a.ArrayValue;
+                    const auto& y = b.ArrayValue;
+                    return std::lexicographical_compare(x.Items, x.Items + x.Count, y.Items, y.Items + y.Count,
+                        [](const Json::Value& l, const Json::Value& r) { return SStr_Compare(Json::AsString(&l), Json::AsString(&r)) < 0; });
+                });
+                fields.ArrayValue.Count = (u32)(std::unique(begin, end, [](const Json::Value& a, const Json::Value& b) {
+                    return Json::Equal(&a, &b);
+                }) - begin);
                 return true;
             }
 
@@ -311,9 +321,15 @@ namespace Harness::Automation
                     || Invalid(S("resize takes WxH in logical pixels from 1 to 16384."));
             }
 
+            bool Observe()
+            {
+                Out->Access = Has(OObserve) ? WindowAccess::Snapshot : WindowAccess::Observe;
+                return true;
+            }
+
             bool Prefer()
             {
-                if (PositionalCount == 0) return true;
+                if (PositionalCount == 0) return Observe();
                 constexpr const SChar* usage = S("prefer takes theme light|dark, scale N (1 to 4) or motion full|reduced.");
                 if (PositionalCount != 2) return Invalid(usage);
                 const SChar* name = Positionals[0];
@@ -360,9 +376,119 @@ namespace Harness::Automation
                 return true;
             }
 
+            bool Only(u64 allowed, const SChar* message)
+            {
+                for (u32 o = 0; o < OptionCount; ++o)
+                    if (Values[o] && !(allowed & Bit((Option)o))) return Invalid(message, c_options[o].Name);
+                return true;
+            }
+
+            bool HttpCommand()
+            {
+                constexpr u64 c_rule = c_frame | Bit(OMethod) | Bit(OTimes);
+                constexpr u64 c_response = c_rule | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders);
+                const SChar* action = Positionals[0];
+                constexpr const SChar* c_usage = S("http takes route, fail or hold and a URL pattern, release [ID], offline, live or requests.");
+                const bool rule = Is(action, S("route")) || Is(action, S("fail")) || Is(action, S("hold"));
+                if (rule)
+                {
+                    Out->Http = Is(action, S("route")) ? HttpAction::Route : Is(action, S("fail")) ? HttpAction::Fail : HttpAction::Hold;
+                    if (PositionalCount != 2) return Invalid(S("http route, fail and hold take a URL pattern, such as https://api.example.com/items*."));
+                    if (!Only(Out->Http == HttpAction::Route ? c_response : c_rule, S("Only http route takes a response.")))
+                        return false;
+                    Out->Pattern = Positionals[1];
+                    if (Has(OMethod))
+                    {
+                        constexpr Http::Method c_methods[] = { Http::Method::Get, Http::Method::Post, Http::Method::Put, Http::Method::Patch,
+                            Http::Method::Delete };
+                        constexpr const SChar* c_names[] = { S("GET"), S("POST"), S("PUT"), S("PATCH"), S("DELETE") };
+                        u32 m = 0;
+                        while (m < 5 && SStr_CompareIgnoreCaseAscii(Value(OMethod), c_names[m])) ++m;
+                        if (m == 5) return Invalid(S("--method takes GET, POST, PUT, PATCH or DELETE."), S("--method"));
+                        Out->HasMethod = true;
+                        Out->Method = c_methods[m];
+                    }
+                    i64 number = 0;
+                    if (!OptionInteger(OTimes, 1, 1000000, 0, &number, S("--times takes how many requests the rule answers, from 1."))) return false;
+                    Out->Times = (u32)number;
+                    if (!OptionInteger(OStatus, 100, 599, 200, &number, S("--status takes an HTTP status from 100 to 599."))) return false;
+                    Out->Status = (u32)number;
+                    if (Has(OBody) && Has(OJson)) return Invalid(S("Give the body as --body FILE or --json TEXT, not both."));
+                    Out->BodyPath = Value(OBody);
+                    Out->BodyJson = Value(OJson);
+                    bool parsed = true;
+                    if (Out->BodyJson) Json::Parse(Arena, Out->BodyJson, SStr_Length(Out->BodyJson), &parsed);
+                    if (!parsed) return Invalid(S("--json takes JSON, such as {\"items\":[]}."), S("--json"));
+                    if (Has(OHeaders))
+                    {
+                        Out->Headers = Json::Parse(Arena, Value(OHeaders), SStr_Length(Value(OHeaders)), &parsed);
+                        bool strings = parsed && Json::IsObject(&Out->Headers);
+                        for (u32 i = 0; strings && i < Out->Headers.ObjectValue.Count; ++i)
+                            strings = Json::IsString(&Out->Headers.ObjectValue.Members[i].Value);
+                        if (!strings) return Invalid(S("--headers takes a JSON object of names and values, such as {\"ETag\":\"v2\"}."), S("--headers"));
+                    }
+                    return true;
+                }
+                if (Is(action, S("release")))
+                {
+                    Out->Http = HttpAction::Release;
+                    i64 id = 0;
+                    if (PositionalCount == 2 && !ParseInteger(Positionals[1], 1, UINT32_MAX, &id))
+                        return Invalid(S("http release takes the id of a held request, or nothing for all of them."));
+                    Out->RequestId = (u32)id;
+                    return Only(c_frame | Bit(OWait), S("http release takes only --wait."));
+                }
+                if (PositionalCount != 1) return Invalid(c_usage);
+                if (Is(action, S("offline")) || Is(action, S("live")))
+                {
+                    Out->Http = Is(action, S("live")) ? HttpAction::Live : HttpAction::Offline;
+                    return Only(c_frame, S("http offline and live take no options."));
+                }
+                if (!Is(action, S("requests"))) return Invalid(c_usage);
+                Out->Http = HttpAction::Requests;
+                Out->Access = WindowAccess::Observe;
+                if (!Only(c_frame | Bit(OUrl) | Bit(OCount) | Bit(OReset), S("http requests takes --url, --count and --reset."))) return false;
+                Out->Pattern = Value(OUrl);
+                Out->Reset = Has(OReset);
+                i64 count = 0;
+                if (!OptionInteger(OCount, 0, 1000000, 0, &count, S("--count takes how many requests are expected."))) return false;
+                Out->HasExpectedCount = Has(OCount);
+                Out->ExpectedCount = (u32)count;
+                return true;
+            }
+
+            bool FilesCommand()
+            {
+                const SChar* action = Positionals[0];
+                if (Is(action, S("changes")) && PositionalCount == 1)
+                {
+                    Out->Reset = Has(OReset);
+                    return Only(c_frame | Bit(OReset), S("files changes takes only --reset.")) && Observe();
+                }
+                if (!Is(action, S("put")) || PositionalCount != 2 || !Has(OFrom))
+                    return Invalid(S("files takes changes [--reset], or put PATH --from FILE."));
+                if (!Only(c_frame | Bit(OFrom), S("files put takes only --from."))) return false;
+                Out->PutFile = true;
+                Out->Path = Positionals[1];
+                Out->From = Value(OFrom);
+                for (const SChar* part = Out->Path;;)
+                {
+                    const SChar* end = part;
+                    while (*end && *end != u'/' && *end != u'\\') ++end;
+                    const u32 length = (u32)(end - part);
+                    const bool dots = (length == 1 && part[0] == u'.') || (length == 2 && part[0] == u'.' && part[1] == u'.');
+                    bool colon = false;
+                    for (const SChar* c = part; c < end; ++c) colon = colon || *c == u':';
+                    if (!length || dots || colon)
+                        return Invalid(S("files put takes a path inside the data directory, such as folders/Documents/notes.txt."));
+                    if (!*end) return true;
+                    part = end + 1;
+                }
+            }
+
             bool Clock()
             {
-                if (PositionalCount == 0) return true;
+                if (PositionalCount == 0) return Observe();
                 if (PositionalCount != 2 || !Is(Positionals[0], S("set")))
                     return Invalid(S("clock takes nothing, to report the app's local time, or set and a time: clock set 2026-01-15T09:30."));
                 Out->SetClock = true;
@@ -490,16 +616,16 @@ namespace Harness::Automation
                                  "optional modifiers such as Primary+Shift+p."));
             }
 
-            bool ParseGesturePhase()
+            bool ParseGesturePhase(Input::GesturePhase* result)
             {
                 if (!Has(OPhase)) return true;
                 const SChar* phase = Value(OPhase);
-                if (Is(phase, S("none"))) Out->GesturePhase = Input::GesturePhase::None;
-                else if (Is(phase, S("began"))) Out->GesturePhase = Input::GesturePhase::Began;
-                else if (Is(phase, S("changed"))) Out->GesturePhase = Input::GesturePhase::Changed;
-                else if (Is(phase, S("momentum"))) Out->GesturePhase = Input::GesturePhase::Momentum;
-                else if (Is(phase, S("ended"))) Out->GesturePhase = Input::GesturePhase::Ended;
-                else if (Is(phase, S("cancelled"))) Out->GesturePhase = Input::GesturePhase::Cancelled;
+                if (Is(phase, S("none"))) *result = Input::GesturePhase::None;
+                else if (Is(phase, S("began"))) *result = Input::GesturePhase::Began;
+                else if (Is(phase, S("changed"))) *result = Input::GesturePhase::Changed;
+                else if (Is(phase, S("momentum"))) *result = Input::GesturePhase::Momentum;
+                else if (Is(phase, S("ended"))) *result = Input::GesturePhase::Ended;
+                else if (Is(phase, S("cancelled"))) *result = Input::GesturePhase::Cancelled;
                 else return Invalid(S("--phase takes none, began, changed, momentum, ended or cancelled."));
                 return true;
             }
@@ -537,11 +663,9 @@ namespace Harness::Automation
                 return true;
             }
 
-            bool ZeroDeltaPhase() const
+            static bool ZeroDeltaPhase(Input::GesturePhase phase)
             {
-                return Out->GesturePhase == Input::GesturePhase::Began
-                    || Out->GesturePhase == Input::GesturePhase::Ended
-                    || Out->GesturePhase == Input::GesturePhase::Cancelled;
+                return phase == Input::GesturePhase::Began || phase == Input::GesturePhase::Ended || phase == Input::GesturePhase::Cancelled;
             }
 
             bool Scroll()
@@ -554,17 +678,18 @@ namespace Harness::Automation
                 if (Has(OIntoView))
                 {
                     if (extra || HasAny(Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers)))
-                        return Invalid(S("scroll --into-view takes only a target and optional --wait."));
-                    Out->ScrollIntoView = true;
+                        return Invalid(S("Use scroll --into-view <target> [--wait] [--observe ID]."));
+                    Out->Kind = ActionKind::ScrollIntoView;
                     return true;
                 }
 
-                if (!PointerModifiers() || !ParseGesturePhase()) return false;
+                auto& scroll = Out->Scroll;
+                if (!PointerModifiers() || !ParseGesturePhase(&scroll.Phase)) return false;
                 if (Has(OUnit))
                 {
                     const SChar* unit = Value(OUnit);
-                    if (Is(unit, S("pixel"))) Out->ScrollUnit = Input::ScrollUnit::Pixel;
-                    else if (Is(unit, S("line"))) Out->ScrollUnit = Input::ScrollUnit::Line;
+                    if (Is(unit, S("pixel"))) scroll.Unit = Input::ScrollUnit::Pixel;
+                    else if (Is(unit, S("line"))) scroll.Unit = Input::ScrollUnit::Line;
                     else return Invalid(S("--unit takes pixel or line."));
                 }
 
@@ -572,7 +697,7 @@ namespace Harness::Automation
                 {
                     if (extra > 2) return Invalid(S("scroll takes an optional direction (up, down, left or right) and amount."));
                     if (Has(OBy)) return Invalid(S("Use either a direction (up, down, left, right) or --by, not both."));
-                    i64 amount = Out->ScrollUnit == Input::ScrollUnit::Line ? 3 : 300;
+                    i64 amount = scroll.Unit == Input::ScrollUnit::Line ? 3 : 300;
                     if (extra == 2 && !ParseInteger(Positionals[argIndex + 1], 1, 10000, &amount))
                         return Invalid(S("scroll distance takes a positive integer from 1 to 10000."));
                     struct Direction { const SChar* Name; i32 X, Y; };
@@ -580,8 +705,8 @@ namespace Harness::Automation
                     for (const Direction& d : c_dirs)
                     {
                         if (!Is(Positionals[argIndex], d.Name)) continue;
-                        Out->ScrollX = (f32)(d.X * amount);
-                        Out->ScrollY = (f32)(d.Y * amount);
+                        scroll.X = (f32)(d.X * amount);
+                        scroll.Y = (f32)(d.Y * amount);
                         return true;
                     }
                     return Invalid(S("scroll direction takes up, down, left or right."));
@@ -590,23 +715,20 @@ namespace Harness::Automation
                 Point32 delta = {};
                 if (Has(OBy) && !Pair(Value(OBy), -10000, 10000, &delta))
                     return Invalid(S("--by takes DX,DY scroll deltas from -10000 to 10000."));
-                if (!Has(OBy) && !ZeroDeltaPhase())
+                if (!Has(OBy) && !ZeroDeltaPhase(scroll.Phase))
                     return Invalid(S("scroll needs --by DX,DY, a direction (up/down/left/right), or --into-view."));
-                Out->ScrollX = (f32)delta.X;
-                Out->ScrollY = (f32)delta.Y;
+                scroll.X = (f32)delta.X;
+                scroll.Y = (f32)delta.Y;
                 return true;
             }
 
             bool Magnify()
             {
-                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase()) return false;
+                auto& magnify = Out->Magnify;
+                if (!RequiredTarget() || !PointerModifiers() || !ParseGesturePhase(&magnify.Phase)) return false;
                 if (!Has(ODelta))
-                {
-                    if (!ZeroDeltaPhase()) return Invalid(S("magnify needs --delta, such as --delta 0.25."));
-                    Out->MagnifyDelta = 0.0f;
-                    return true;
-                }
-                if (!ParseSignedDecimal(Value(ODelta), -10.0f, 10.0f, &Out->MagnifyDelta))
+                    return ZeroDeltaPhase(magnify.Phase) || Invalid(S("magnify needs --delta, such as --delta 0.25."));
+                if (!ParseSignedDecimal(Value(ODelta), -10.0f, 10.0f, &magnify.Delta))
                     return Invalid(S("--delta takes a fractional scale change from -10 to 10, such as 0.25."));
                 return true;
             }
@@ -649,19 +771,26 @@ namespace Harness::Automation
                 i64 frames = 0, delta = 0, maxFrames = 0, timeoutMs = 0;
                 if (!OptionInteger(OFrames, 1, 600, 0, &frames, S("--frames takes a count from 1 to 600."))
                     || !OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000."))
-                    || !OptionInteger(OMaxFrames, 0, 600, 600, &maxFrames, S("--max-frames takes a count from 0 to 600."))
-                    || !OptionInteger(OTimeoutMs, 1, 60000, 5000, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 60000.")))
+                    || !OptionInteger(OMaxFrames, 0, 600, Out->MaxFrames, &maxFrames, S("--max-frames takes a count from 0 to 600."))
+                    || !OptionInteger(OTimeoutMs, 1, 60000, Out->TimeoutMs, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 60000.")))
                     return false;
                 Out->Frames = (u32)frames;
                 Out->DeltaUs = (u32)delta;
                 Out->MaxFrames = (u32)maxFrames;
                 Out->TimeoutMs = (u32)timeoutMs;
                 const bool condition = PositionalCount || HasAny(c_target);
+                if (Has(OUserIdle))
+                {
+                    if (condition || HasAny(Bit(OFrames) | Bit(ODeltaUs)))
+                        return Invalid(S("--user-idle cannot be combined with a condition, --frames or --delta-us."));
+                    Out->UserIdle = true;
+                    return Observe();
+                }
                 if (Has(OFrames))
                     return (!condition && !HasAny(Bit(OMaxFrames) | Bit(OTimeoutMs)))
                         || Invalid(S("--frames steps a fixed number of frames, so it takes no condition, --max-frames or --timeout-ms."));
                 if (Has(ODeltaUs)) return Invalid(S("--delta-us goes with --frames."));
-                return !condition || Condition();
+                return (!condition || Condition()) && Observe();
             }
 
             bool Assert()
@@ -701,23 +830,20 @@ namespace Harness::Automation
                 if (!IsOperator(op) || Is(op, S("contains"))) return Invalid(S("perf compares counts with ==, !=, <, <=, > or >=."));
                 const Json::Value value = Literal(operand);
                 if (!Json::IsNumber(&value)) return Invalid(S("perf compares counts with a number."));
-                Json::Value* condition = &Out->Condition;
-                *condition = Object();
-                Set(condition, S("target"), Out->Target);
-                Set(condition, S("property"), names);
-                Set(condition, S("operator"), Text(op));
-                Set(condition, S("value"), value);
-                Set(condition, S("text"), Text(operand));
+                Out->Condition = { names, op, value, operand };
                 return true;
             }
 
-            bool Frame()
+            bool CommonOptions()
             {
                 i64 frame = 0;
                 if (!OptionInteger(OFrame, 0, UINT32_MAX, 0, &frame, S("--frame takes a frame number."))) return false;
                 Out->HasFrame = Has(OFrame);
                 Out->Frame = (u32)frame;
                 Out->Wait = Has(OWait);
+                Out->ObserveId = Value(OObserve);
+                if (Out->ObserveId && Out->ObserveId[0] == u'-' && Out->ObserveId[1] == u'-')
+                    return Invalid(S("--observe needs an element id."), S("--observe"));
                 return true;
             }
         };
@@ -725,39 +851,51 @@ namespace Harness::Automation
         struct VerbInfo
         {
             const SChar* Name;
-            Automation::Verb Verb;
+            Handler* Run;
+            WindowAccess Access;
+            ActionKind Kind;
             bool (Parser::*Parse)();
             u64 Options;
             u32 MinPositionals;
             u32 MaxPositionals;
+            void (*Report)() = nullptr;
         };
         constexpr VerbInfo c_verbs[] = {
-            { S("resize"), Verb::Resize, &Parser::Resize, c_frame | Bit(OWait), 0, 2 },
-            { S("query"), Verb::Query, &Parser::Query,
+            { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Resize, c_action, 0, 2, Handlers::ReportSize },
+            { S("query"), Handlers::QueryCommand, WindowAccess::Snapshot, ActionKind::Query, &Parser::Query,
                 c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
-            { S("screenshot"), Verb::Screenshot, &Parser::Screenshot,
+            { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Snapshot, ActionKind::Screenshot, &Parser::Screenshot,
                 c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
-            { S("ink"), Verb::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
-            { S("click"), Verb::Click, &Parser::Click,
-                c_frame | c_target | Bit(OWait) | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("hover"), Verb::Hover, &Parser::Hover, c_frame | c_target | Bit(OWait) | Bit(OOffset), 0, 1 },
-            { S("drag"), Verb::Drag, &Parser::Drag, c_frame | c_target | Bit(OWait) | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
-            { S("drop"), Verb::Drop, &Parser::Drop, c_frame | c_target | c_payload | Bit(OWait) | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
-            { S("type"), Verb::Type, &Parser::Type, c_frame | c_target | Bit(OWait), 1, 2 },
-            { S("key"), Verb::Key, &Parser::Key, c_frame | Bit(OWait) | Bit(OAction) | Bit(OModifiers), 0, 1 },
-            { S("scroll"), Verb::Scroll, &Parser::Scroll,
-                c_frame | c_target | Bit(OWait) | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
-            { S("magnify"), Verb::Magnify, &Parser::Magnify,
-                c_frame | c_target | Bit(OWait) | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
-            { S("pointer"), Verb::Pointer, &Parser::Pointer, c_frame | Bit(OWait) | Bit(OButton) | Bit(OModifiers), 2, 2 },
-            { S("touch"), Verb::Touch, &Parser::Touch, c_frame | Bit(OWait) | Bit(OModifiers), 3, 3 },
-            { S("wait"), Verb::Wait, &Parser::Wait,
-                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs), 0, 3 },
-            { S("assert"), Verb::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
-            { S("perf"), Verb::Perf, &Parser::Perf, c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
-            { S("prefer"), Verb::Prefer, &Parser::Prefer, c_frame | Bit(OWait), 0, 2 },
-            { S("desktop"), Verb::Desktop, &Parser::DesktopResponse, c_frame, 1, 2 },
-            { S("clock"), Verb::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2 },
+            { S("ink"), Handlers::InkCommand, WindowAccess::Observe, ActionKind::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
+            { S("click"), Handlers::ClickCommand, WindowAccess::Act, ActionKind::Click, &Parser::Click,
+                c_action | c_target | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("hover"), Handlers::HoverCommand, WindowAccess::Act, ActionKind::Hover, &Parser::Hover, c_action | c_target | Bit(OOffset), 0, 1 },
+            { S("drag"), Handlers::DragCommand, WindowAccess::Act, ActionKind::Drag, &Parser::Drag,
+                c_action | c_target | Bit(OTo) | Bit(OBy) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
+            { S("drop"), Handlers::DropCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Drop,
+                c_action | c_target | c_payload | Bit(OOffset) | Bit(OHold) | Bit(OLeave), 0, 1 },
+            { S("type"), Handlers::TypeCommand, WindowAccess::Act, ActionKind::Type, &Parser::Type, c_action | c_target, 1, 2 },
+            { S("key"), Handlers::KeyCommand, WindowAccess::Act, ActionKind::Key, &Parser::Key, c_action | Bit(OAction) | Bit(OModifiers), 0, 1 },
+            { S("scroll"), Handlers::ScrollCommand, WindowAccess::Act, ActionKind::Scroll, &Parser::Scroll,
+                c_action | c_target | Bit(OBy) | Bit(OUnit) | Bit(OPhase) | Bit(OModifiers) | Bit(OIntoView), 0, 3 },
+            { S("magnify"), Handlers::MagnifyCommand, WindowAccess::Act, ActionKind::Magnify, &Parser::Magnify,
+                c_action | c_target | Bit(ODelta) | Bit(OPhase) | Bit(OModifiers), 0, 1 },
+            { S("pointer"), Handlers::PointerCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Pointer,
+                c_action | Bit(OButton) | Bit(OModifiers), 2, 2 },
+            { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Touch, c_action | Bit(OButton) | Bit(OModifiers), 3, 3 },
+            { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, ActionKind::Wait, &Parser::Wait,
+                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle) | Bit(OObserve), 0, 3 },
+            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
+            { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, ActionKind::Perf, &Parser::Perf,
+                c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
+            { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, ActionKind::Preferences, &Parser::Prefer,
+                c_frame | Bit(OWait), 0, 2, Handlers::ReportPreferences },
+            { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::DesktopResponse, c_frame, 1, 2 },
+            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, ActionKind::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2, Handlers::ReportClock },
+            { S("http"), Handlers::HttpCommand, WindowAccess::Unsupported, ActionKind::HttpRequests, &Parser::HttpCommand,
+                c_frame | Bit(OWait) | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
+                    | Bit(OCount) | Bit(OReset), 1, 2 },
+            { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, ActionKind::FileChanges, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -779,9 +917,12 @@ namespace Harness::Automation
         if (!verb) parser.Invalid(count ? S("Unknown command.") : S("No command given."));
         else
         {
-            command->Verb = verb->Verb;
+            command->Run = verb->Run;
+            command->Access = verb->Access;
+            command->Kind = verb->Kind;
+            command->Report = verb->Report;
             parsed = parser.Arguments(words, count, verb->Options, verb->MinPositionals, verb->MaxPositionals)
-                && (parser.*verb->Parse)() && parser.Frame();
+                && (parser.*verb->Parse)() && parser.CommonOptions();
         }
         *error = parsed ? Json::MakeNull() : parser.Error;
         return parsed;
@@ -886,8 +1027,6 @@ namespace Harness::Automation
         return k;
     }
 
-    bool IsCommand(const SChar* name) { return FindVerb(name) != nullptr; }
-
     bool TakesValue(const SChar* option)
     {
         for (const auto& info : c_options)
@@ -898,7 +1037,7 @@ namespace Harness::Automation
     bool TakesPath(const SChar* option)
     {
         return Is(option, S("--out")) || Is(option, S("--reference")) || Is(option, S("--files")) || Is(option, S("--virtual"))
-            || Is(option, S("--image"));
+            || Is(option, S("--image")) || Is(option, S("--body")) || Is(option, S("--from"));
     }
 
     const SChar* ResolvePaths(SArena* arena, const SChar* option, const SChar* value,
@@ -927,9 +1066,37 @@ namespace Harness::Automation
         return joined;
     }
 
-    bool IsFatal(const SChar* code)
+    const SChar* LaunchOptions::Parse(const SChar* const* values)
     {
-        return Is(code, S("invalid_arguments")) || Is(code, S("unknown_property")) || Is(code, S("unknown_action")) || Is(code, S("app_closed"));
+        Host::OffscreenDesc desc;
+        bool light = false;
+        if (values[Size] && !ParseSize(values[Size], &desc.Size)) return S("--size takes WxH in logical pixels from 1 to 16384.");
+        if (values[Scale] && !ParseScale(values[Scale], &desc.Scale)) return c_scaleMessage;
+        if (values[Theme] && !ParseTheme(values[Theme], &light)) return c_themeMessage;
+        if (values[Clock] && !ParseClock(values[Clock], &desc.Clock)) return c_clockMessage;
+        desc.SystemDark = !light;
+        desc.ReducedMotion = values[ReducedMotion] != nullptr;
+        Resolved = desc;
+        for (u32 i = 0; i < Count; ++i) Arguments[i] = values[i];
+        return nullptr;
+    }
+
+    void LaunchOptions::Inherit(const LaunchOptions& other)
+    {
+        const SChar* merged[Count];
+        for (u32 i = 0; i < Count; ++i) merged[i] = Arguments[i] ? Arguments[i] : other.Arguments[i];
+        S_FAIL_IF(Parse(merged), S("Inherited launch settings were already validated"));
+    }
+
+    bool LaunchOptions::operator==(const LaunchOptions& other) const
+    {
+        const auto& a = Resolved;
+        const auto& b = other.Resolved;
+        return a.Size.Width == b.Size.Width && a.Size.Height == b.Size.Height && a.Scale == b.Scale
+            && a.SystemDark == b.SystemDark && a.ReducedMotion == b.ReducedMotion
+            && a.Clock.Year == b.Clock.Year && a.Clock.Month == b.Clock.Month && a.Clock.Day == b.Clock.Day
+            && a.Clock.Hour == b.Clock.Hour && a.Clock.Minute == b.Clock.Minute && a.Clock.Second == b.Clock.Second
+            && a.Clock.Milliseconds == b.Clock.Milliseconds && Offline == other.Offline && Preflight == other.Preflight;
     }
 
     bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u64 allowed,

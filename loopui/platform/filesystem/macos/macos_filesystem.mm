@@ -27,15 +27,7 @@ namespace
 
     bool ToNativePath(const SChar* path, NativePath* outPath)
     {
-        if (!path || !*path || !outPath) return false;
-
-        u32 sourceLength = SStr_Length(path);
-        u32 required = SStr_ToUtf8(path, sourceLength, nullptr, 0);
-        if (required == 0 || required >= sizeof(outPath->Bytes)) return false;
-        if (SStr_ToUtf8(path, sourceLength, outPath->Bytes, required) != required) return false;
-
-        outPath->Bytes[required] = '\0';
-        return true;
+        return path && *path && outPath && MacOS::ToUtf8(path, outPath->Bytes, sizeof(outPath->Bytes));
     }
 
     bool ReadExact(int fd, void* buffer, u64 size)
@@ -122,7 +114,7 @@ SChar FileSystem::Internal::PathSeparator() { return u'/'; }
 
 u32 FileSystem::Internal::RootLength(const SChar* path, u32) { return path[0] == '/' ? 1 : 0; }
 
-bool FileSystem::MakeDirectory(const SChar* path)
+bool FileSystem::Internal::NativeMakeDirectory(const SChar* path)
 {
     if (!path) return false;
 
@@ -137,7 +129,7 @@ bool FileSystem::MakeDirectory(const SChar* path)
     }
 }
 
-bool FileSystem::RemoveFile(const SChar* path)
+bool FileSystem::Internal::NativeRemoveFile(const SChar* path)
 {
     if (!path) return false;
 
@@ -154,7 +146,7 @@ bool FileSystem::RemoveFile(const SChar* path)
     }
 }
 
-bool FileSystem::RenameFile(const SChar* from, const SChar* to)
+bool FileSystem::Internal::NativeRenameFile(const SChar* from, const SChar* to)
 {
     NativePath nativeFrom = {};
     NativePath nativeTo = {};
@@ -246,7 +238,7 @@ bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData
     return true;
 }
 
-bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
     if (!path || (size > 0 && !data)) return false;
 
@@ -317,7 +309,7 @@ bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 
     return directorySynced;
 }
 
-FileSystem::File FileSystem::CreateForWrite(const SChar* path)
+FileSystem::File FileSystem::Internal::NativeCreateForWrite(const SChar* path)
 {
     NativePath native = {};
     if (!ToNativePath(path, &native)) return {};
@@ -348,7 +340,7 @@ void FileSystem::Close(File* file)
     file->Value = nullptr;
 }
 
-const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
+const SChar* FileSystem::Internal::NativeGetDirectory(SArena* arena, Directory directory)
 {
     if (!arena) return nullptr;
     @autoreleasepool
@@ -372,4 +364,35 @@ const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
         if (!url) url = [manager URLsForDirectory:key inDomains:NSUserDomainMask].firstObject;
         return MacOS::CopyString(arena, url.path);
     }
+}
+
+bool FileSystem::Internal::CopyFileTo(const SChar* source, const SChar* destination)
+{
+    NativePath from, to;
+    if (!ToNativePath(source, &from) || !ToNativePath(destination, &to)) return false;
+    const int input = ::open(from.Bytes, O_RDONLY | O_CLOEXEC);
+    if (input < 0) return false;
+    const int output = ::open(to.Bytes, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755);
+    if (output < 0)
+    {
+        ::close(input);
+        return false;
+    }
+    byte buffer[65536];
+    bool ok = true;
+    for (;;)
+    {
+        const ssize_t count = ::read(input, buffer, sizeof(buffer));
+        if (count == 0) break;
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0 || !WriteExact(output, buffer, (u64)count))
+        {
+            ok = false;
+            break;
+        }
+    }
+    ::close(input);
+    ::close(output);
+    if (!ok) ::unlink(to.Bytes);
+    return ok;
 }

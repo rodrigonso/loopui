@@ -52,7 +52,11 @@ namespace App
         }
     }
 
-    void Configure(Host::Config& config) { config.AppName = S("HotReloadApp"); }
+    void Configure(Host::Config& config)
+    {
+        config.AppName = S("HotReloadApp");
+        config.Automation = Host::AutomationMode::Launch;
+    }
 
     void Initialize(SArena* permanentArena, SArena*, const SChar*)
     {

@@ -105,7 +105,7 @@ namespace Harness::Cli
             Set(&root, S("sdk"), sdk);
 
             u32 length = 0;
-            const char* bytes = Protocol::Encode(g_arena, root, &length, true);
+            const char* bytes = Json::ToUtf8(g_arena, root, &length, true);
             if (!FileSystem::WriteEntireFileAtomic(manifestPath, bytes, length))
                 return CopyFailed(manifestPath, S("Could not write loopui.json."));
             return true;
@@ -187,7 +187,7 @@ namespace Harness::Cli
             Project newProject;
             if (!FindProjectAt(destination, &newProject)) return FailTransport(S("no_project"));
             u32 elapsedMs = 0;
-            if (!BuildProject(newProject, nullptr, S("Debug"), nullptr, false, true, nullptr, false, true, &elapsedMs))
+            if (!BuildProject(newProject, nullptr, S("Debug"), nullptr, true, nullptr, false, true, &elapsedMs))
             {
                 Detail(S("path"), Text(destination));
                 return false;

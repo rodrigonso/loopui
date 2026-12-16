@@ -78,8 +78,15 @@ namespace Harness::Cli
             FailTransport(S("io_failed"));
             return Emit(0);
         }
+        if (!lines.Next())
+        {
+            if (!Is(source, S("-"))) return 0;
+            Reset();
+            Invalid(S("No commands on stdin. Pipe one command per line to 'loopui run -'."));
+            return Emit(0);
+        }
         int worst = 0;
-        while (lines.Next())
+        do
         {
             Platform::Arguments line;
             int code = 0;
@@ -92,7 +99,7 @@ namespace Harness::Cli
             }
             if (code > worst) worst = code;
             if (code && !keepGoing) break;
-        }
+        } while (lines.Next());
         return worst;
     }
 

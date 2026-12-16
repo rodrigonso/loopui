@@ -1,36 +1,59 @@
 #pragma once
 #include "loopui/core/json.h"
+#include "loopui/host/host_internal.h"
 #include "loopui/platform/desktop/desktop.h"
 #include "loopui/core/time.h"
 #include "loopui/core/types/schar.h"
+#include "loopui/platform/http/http.h"
 #include "loopui/platform/input/input.h"
 
-namespace Harness::Automation
+namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
 
-    enum class Verb : u8
+    using ActionKind = Host::AutomationActionKind;
+    enum class WindowAccess : u8 { Unsupported, Observe, Snapshot, Act };
+    struct Command;
+    using Handler = void(const Command&);
+
+    namespace Handlers
     {
-        Resize,
-        Query,
-        Screenshot,
-        Ink,
-        Click,
-        Hover,
-        Drag,
-        Drop,
-        Type,
-        Key,
-        Scroll,
-        Magnify,
-        Pointer,
-        Touch,
-        Wait,
-        Assert,
-        Perf,
-        Prefer,
-        Clock,
-        Desktop,
+        Handler ResizeCommand;
+        Handler QueryCommand;
+        Handler ScreenshotCommand;
+        Handler InkCommand;
+        Handler ClickCommand;
+        Handler HoverCommand;
+        Handler DragCommand;
+        Handler DropCommand;
+        Handler TypeCommand;
+        Handler KeyCommand;
+        Handler ScrollCommand;
+        Handler MagnifyCommand;
+        Handler PointerCommand;
+        Handler TouchCommand;
+        Handler WaitCommand;
+        Handler AssertCommand;
+        Handler PerfCommand;
+        Handler PreferCommand;
+        Handler DesktopCommand;
+        Handler ClockCommand;
+        Handler HttpCommand;
+        Handler FilesCommand;
+        void ReportSize();
+        void ReportPreferences();
+        void ReportClock();
+    }
+
+    enum class HttpAction : u8
+    {
+        Route,
+        Fail,
+        Hold,
+        Release,
+        Offline,
+        Live,
+        Requests,
     };
 
     // A system setting `prefer` changes in the running app, as a person would in the OS's settings.
@@ -47,8 +70,8 @@ namespace Harness::Automation
         const SChar* Group;
         const SChar* Name;
     };
-    constexpr PerfElementCounter PerfElementCounters[] = { { S("elements"), S("built") }, { S("elements"), S("created") },
-        { S("layout"), S("computed") }, { S("text"), S("requests") }, { S("text"), S("shaped") } };
+    constexpr PerfElementCounter PerfElementCounters[] = { { LOOPUI_S("elements"), LOOPUI_S("built") }, { LOOPUI_S("elements"), LOOPUI_S("created") },
+        { LOOPUI_S("layout"), LOOPUI_S("computed") }, { LOOPUI_S("text"), LOOPUI_S("requests") }, { LOOPUI_S("text"), LOOPUI_S("shaped") } };
     constexpr u32 PerfElementCounterCount = sizeof(PerfElementCounters) / sizeof(PerfElementCounters[0]);
     u32 FindPerfElementCounter(const Json::Value& names);
 
@@ -59,15 +82,28 @@ namespace Harness::Automation
         Up,
     };
 
+    struct Predicate
+    {
+        Json::Value Property = {};
+        const SChar* Operator = nullptr;
+        Json::Value Value = {};
+        const SChar* Text = nullptr;
+        bool Missing = false;
+    };
+
     struct Command
     {
-        Automation::Verb Verb = Automation::Verb::Query;
+        Handler* Run = nullptr;
+        void (*Report)() = nullptr;
+        WindowAccess Access = WindowAccess::Unsupported;
+        ActionKind Kind = ActionKind::None;
         bool HasFrame = false;
         u32 Frame = 0;
         bool Wait = false;
+        const SChar* ObserveId = nullptr;
 
         Json::Value Target = {};
-        Json::Value Condition = {};
+        Predicate Condition = {};
         Json::Value Fields = {};
         u32 Depth = UINT32_MAX;
         bool OnlyDiagnostics = false;
@@ -89,13 +125,10 @@ namespace Harness::Automation
         Point32 AimOffset = {};
         Point32 Point = {};
         bool HasPoint = false;
-        f32 ScrollX = 0;
-        f32 ScrollY = 0;
-        bool ScrollIntoView = false;
-        Input::ScrollUnit ScrollUnit = Input::ScrollUnit::Pixel;
-        Input::GesturePhase GesturePhase = Input::GesturePhase::None;
-        f32 MagnifyDelta = 0;
+        Input::ScrollDelta Scroll = { .Unit = Input::ScrollUnit::Pixel };
+        Input::MagnifyDelta Magnify = {};
         u32 Frames = 0;
+        bool UserIdle = false;
         u32 DeltaUs = DefaultFrameDeltaUs;
         u32 MaxFrames = 600;
         u32 TimeoutMs = 5000;
@@ -123,6 +156,21 @@ namespace Harness::Automation
         const SChar* ImagePath = nullptr;
         bool Hold = false;
         bool Leave = false;
+        HttpAction Http = HttpAction::Requests;
+        const SChar* Pattern = nullptr;
+        bool HasMethod = false;
+        Http::Method Method = Http::Method::Get;
+        u32 Status = 200;
+        const SChar* BodyPath = nullptr;
+        const SChar* BodyJson = nullptr;
+        Json::Value Headers = {};
+        u32 Times = 0;
+        u32 RequestId = 0;
+        bool HasExpectedCount = false;
+        u32 ExpectedCount = 0;
+        bool PutFile = false;
+        const SChar* Path = nullptr;
+        const SChar* From = nullptr;
     };
 
     bool Parse(SArena* arena, const SChar* const* words, u32 count, Command* command, Json::Value* error);
@@ -135,22 +183,42 @@ namespace Harness::Automation
     bool ParseTheme(const SChar* text, bool* light);
     // A local date and time from 1970 to 9999: 2026-01-15T09:30, with :SS optional, or a date alone for midnight.
     bool ParseClock(const SChar* text, Time::DateTime* time);
-    constexpr const SChar* c_scaleMessage = S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
-    constexpr const SChar* c_themeMessage = S("--theme takes light or dark.");
-    constexpr const SChar* c_clockMessage = S("--clock takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15.");
+    constexpr const SChar* c_scaleMessage = LOOPUI_S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
+    constexpr const SChar* c_themeMessage = LOOPUI_S("--theme takes light or dark.");
+    constexpr const SChar* c_clockMessage = LOOPUI_S("--clock takes a local date and time, such as 2026-01-15T09:30 or 2026-01-15.");
 
-    bool IsCommand(const SChar* name);
     bool TakesValue(const SChar* option);
     bool TakesPath(const SChar* option);
     const SChar* ResolvePaths(SArena* arena, const SChar* option, const SChar* value,
         bool (*resolve)(const SChar* path, SChar* absolute, u32 capacity, void* user), void* user);
-    bool IsFatal(const SChar* code);
 
     struct OptionInfo
     {
         const SChar* Name;
         bool TakesValue;
     };
+    struct LaunchOptions
+    {
+        enum Field : u32 { Size, Scale, Theme, Clock, ReducedMotion, Count };
+        static constexpr OptionInfo Fields[Count] = {
+            { LOOPUI_S("--size"), true }, { LOOPUI_S("--scale"), true }, { LOOPUI_S("--theme"), true },
+            { LOOPUI_S("--clock"), true }, { LOOPUI_S("--reduced-motion"), false },
+        };
+        bool Offline = false;
+        bool Preflight = false;
+
+        const SChar* Parse(const SChar* const* values);
+        const Host::OffscreenDesc& Settings() const { return Resolved; }
+        const SChar* Argument(u32 field) const { return Arguments[field]; }
+        void Inherit(const LaunchOptions& other);
+        bool operator==(const LaunchOptions& other) const;
+
+    private:
+        Host::OffscreenDesc Resolved = {};
+        // Preserve omitted options and the original spelling for session storage and argv.
+        const SChar* Arguments[Count] = {};
+    };
+
     struct ArgumentSlots
     {
         const SChar** Values = nullptr;

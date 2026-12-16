@@ -445,12 +445,12 @@ namespace Renderer
                 ReleaseColorBuffer(&buffer);
             }
             target->Current = nullptr;
+            target->Completed = nullptr;
             ReleaseTextRenderingState(&target->TextRendering);
             S_RELEASE_AND_NULL(target->PresentationSurface);
             S_CLOSEHANDLE_AND_NULL(target->DCompSurfaceHandle);
             S_RELEASE_AND_NULL(target->DCompTarget);
             target->AllocatedSize = {};
-            target->HasCompletedFrame = false;
         }
 
         Target* AllocateTarget(HWND window)
@@ -790,7 +790,7 @@ namespace Renderer
         g_rendererState->Timings.WaitMs = 0.0f;
 
         Internal::BeginRecording(size);
-        if (target) target->HasCompletedFrame = false;
+        if (target) target->Completed = nullptr;
         if (size.Width == 0 || size.Height == 0) return;
 
         g_rendererState->CurrentTarget = target;
@@ -924,11 +924,8 @@ namespace Renderer
         else
         {
             S_FAIL_IF_FAILED(hrSubmit);
-            if (!target->NativeWindow)
-            {
-                target->CompletedSize = sz;
-                target->HasCompletedFrame = true;
-            }
+            target->Completed = target->Current;
+            target->CompletedSize = sz;
         }
 
         target->Current = nullptr;
@@ -956,8 +953,8 @@ namespace Renderer
     Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena)
     {
         Image::Pixels result = {};
-        if (g_rendererState->CurrentTarget || !target->HasCompletedFrame || !arena) return result;
-        const ColorBuffer* buffer = &target->Buffers[0];
+        if (g_rendererState->CurrentTarget || !target->Completed || !arena) return result;
+        const ColorBuffer* buffer = target->Completed;
 
         const Size32 size = target->CompletedSize;
         const i32 left = region.Left > 0 ? region.Left : 0;

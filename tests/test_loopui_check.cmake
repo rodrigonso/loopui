@@ -44,7 +44,7 @@ file(MAKE_DIRECTORY "${LOOPUI_TEST_TMP_DIR}")
 set(_clean "${LOOPUI_TEST_TMP_DIR}/clean")
 file(MAKE_DIRECTORY
     "${_clean}/loopui/core/types"
-    "${_clean}/loopui/host"
+    "${_clean}/loopui/automation"
     "${_clean}/loopui/platform/crash/win32"
     "${_clean}/loopui/platform/logging/win32"
     "${_clean}/loopui/platform/windowing/win32"
@@ -83,7 +83,8 @@ void Clean(void* mem)
 
 file(WRITE "${_clean}/loopui/core/time.cpp" "#include <chrono>\n")
 file(WRITE "${_clean}/loopui/core/types/synchronization.cpp" "#include <mutex>\n#include <chrono>\n")
-file(WRITE "${_clean}/loopui/host/entry.cpp" "#include <windows.h>\n")
+file(WRITE "${_clean}/loopui/entry.cpp" "#include <windows.h>\n#include \"loopui/entry_internal.h\"\n")
+file(WRITE "${_clean}/loopui/entry_internal.h" "#include \"loopui/automation/app_internal.h\"\n")
 file(WRITE "${_clean}/loopui/platform/crash/win32/win32_crash.cpp" "#include <windows.h>\nvoid f() { __debugbreak(); }\n")
 file(WRITE "${_clean}/loopui/platform/logging/win32/win32_logger.cpp" "void f(const char* s) { ::OutputDebugStringA(s); }\n")
 file(WRITE "${_clean}/loopui/platform/windowing/win32/win32_window.cpp" "#include <windows.h>\nconst wchar_t* k = L\"OK\";\n")
@@ -140,6 +141,18 @@ _test_case(platform_includes_host "loopui/platform/http/bad.cpp"
 _test_case(ui_includes_host "loopui/ui/bad.cpp"
     "#include \"loopui/host/host.h\"\n"
     "bad.cpp(1): error LOOPUI001:")
+
+_test_case(host_includes_automation "loopui/host/bad.cpp"
+    "#include \"loopui/automation/automation_internal.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(automation_includes_entry "loopui/automation/app.cpp"
+    "#include \"../entry_internal.h\"\n"
+    "app.cpp(1): error LOOPUI001:")
+
+_test_case(automation_entry_is_portable "loopui/automation/entry.cpp"
+    "#include <windows.h>\n"
+    "entry.cpp(1): error LOOPUI001:")
 
 _test_case(stl_header "loopui/ui/bad.cpp"
     "// line 1\n\n#include <vector>\n"

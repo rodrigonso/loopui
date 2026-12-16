@@ -1,7 +1,6 @@
 #include "tests/test_common.h"
 #include "harness/common.h"
 #include "harness/crash.h"
-#include "harness/protocol.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/core/types/spool.h"
@@ -189,19 +188,19 @@ namespace
         *(volatile u8*)secondSlab = 1;
     }
 
-    Host::Offscreen::Instance* OpenHost(const SChar* directory, Host::Config& config)
+    Host::Instance* OpenHost(const SChar* directory, Host::Config& config)
     {
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, true });
         config.AppName = S("LoopUICrashTests");
-        return Host::Offscreen::Create({ .App = &config });
+        return Host::CreateOffscreen({ .App = &config });
     }
 
     S_NOINLINE int DieLeakedState(const SChar* directory)
     {
         Host::Config config = { .Initialize = [](SArena*, SArena*, const SChar*) { (void)UI::TextInput::MakeState(); }, .Build = [] {} };
         auto* host = OpenHost(directory, config);
-        Host::Offscreen::Step(host, 16667);
-        Host::Offscreen::Destroy(host);
+        Host::Step(host, 16667);
+        Host::Destroy(host);
         return 0;
     }
 
@@ -240,7 +239,7 @@ namespace
     {
         Host::Config config = { .Initialize = GuardFrameMemory, .Build = build };
         auto* host = OpenHost(directory, config);
-        for (int frame = 0; frame < 3; ++frame) Host::Offscreen::Step(host, 16667);
+        for (int frame = 0; frame < 3; ++frame) Host::Step(host, 16667);
         return 0;
     }
 
@@ -420,7 +419,7 @@ namespace
             if (LoopTest::g_failures != before)
             {
                 u32 length = 0;
-                const char* text = Protocol::Encode(g_arena, crash, &length, true);
+                const char* text = Json::ToUtf8(g_arena, crash, &length, true);
                 printf("%.*s", (int)length, text);
             }
         }
@@ -442,7 +441,7 @@ int main(int argc, char** argv)
     }
 
     SChar self[FileSystem::MaxPathLength];
-    if (!Platform::ExecutablePath(self, FileSystem::MaxPathLength))
+    if (!Module::ExecutablePath(self, FileSystem::MaxPathLength))
     {
         fprintf(stderr, "Could not locate the crash test executable\n");
         return 1;

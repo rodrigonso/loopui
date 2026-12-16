@@ -18,14 +18,57 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   the Gallery's **Theme Studio → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
+- [Live window automation](docs/harness.md#driving-a-live-window): discover opted-in windows
+  with `loopui windows`, request access with `attach APP|PID`, and `detach` without quitting.
+  Human input takes priority. Live requests are denied by default.
+- [App authors](docs/writing-an-app.md#automation) can approve or revoke access, pace inputs
+  and display agent activity. Gallery's **Automation** page demonstrates these controls.
+- Actions and waits accept `--observe ID` to return one element's state in `result.observed`.
+  After an interruption, `wait --user-idle --observe field` waits for quiet and reads the editor.
 
 ### Changed
 
+- **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
+  match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
+- `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.
+- `query --fields` uses `assert` defaults and suggests corrections. `query --interactive`
+  adds focus, selection, group, tab and slider state. Only repeated IDs include `path`.
+- Live errors include recovery guidance and interrupted typing reports completed characters.
+  `key` accepts `Left`, `Right`, `Up` and `Down`. `--frame` is offscreen-only.
+- **Breaking:** [animation](docs/styling.md#motion--surface-appearance) now lives in `UI::Animation`.
+  Replace `UI::Anim<T>`, `UI::AnimFloat` and `UI::AnimColor` with `State<T>`, `Float` and `Color`
+  in that namespace.
+  Use `To`, `From` and `Snap` in that namespace instead of `UI::Animate`, `UI::AnimateFrom`
+  and `UI::Snap`. `UI::Easing` and `UI::Motion::Duration` also move there. `UI::Motion` holds
+  only design tokens.
+- `UI::Animation::Approach` shares the smoothing used for interaction feedback and scrolling.
+  Scroll animations stop requesting frames as soon as they settle, including under reduced motion.
+- **Breaking:** `UI::Tabs::ContentTransition` uses `Progress` and `Distance` instead of separate
+  `Slide` and `Fade` animations. `SeedTransition` and `BeginTransition` are unchanged.
+- **Breaking:** Tooltip data no longer exposes `Phase` or `FreshOpen`. Use `UI::Tooltip::Result::Open`
+  to check whether the tooltip is shown.
+- **Breaking:** `UI::FrameReason::Looping` is now `Decorative`. Update `looping` in CLI
+  wait results and `requested.looping` in `perf` to `decorative` and `requested.decorative`.
+  [Decorative motion](docs/styling.md#motion--surface-appearance) supports finite animations as
+  well as repeating effects, without delaying `wait` or `--wait`.
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
   Replace `config.Themes` with `UI::Theme::Set` in `App::Initialize`. Use `UI::Settings::SetTheme`
   with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.
 - **Breaking:** Create [font families](docs/styling.md#font-families) with `Font::FamilyOf(name)`.
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
+- **Breaking:** the window and offscreen hosts are one `Host::Instance`, stepped by `Host::Step`.
+  In C++ tests, replace `Host::Offscreen::Create(desc)` with `Host::CreateOffscreen(desc)`,
+  `Host::Offscreen::Desc` with `Host::OffscreenDesc`, and every other `Host::Offscreen::` with `Host::`.
+- **Breaking:** [automation](docs/writing-an-app.md#automation) is a runtime opt-in. Every app
+  links the engine (about 290 KB in Release). Replace `HARNESS` in `loopui_add_app` with
+  `config.Automation = Host::AutomationMode::Launch` in `App::Configure`. Remove `-ReleaseHarness`,
+  `--release-harness` and `LOOPUI_RELEASE_HARNESS`. `automation_disabled` replaces `harness_disabled`.
+- **Breaking:** `loopui test` runs offline. Unmatched HTTP requests fail. Offscreen apps get
+  user folders under the data directory. See [HTTP and files](docs/harness.md#http-and-files)
+  for scripted responses and file history.
+- **Breaking:** the automation engine is part of the framework, in `loopui/automation/`. C++ tests
+  link `LoopUI::Harness` instead of `LoopUI::Automation`, include
+  `loopui/automation/automation_internal.h`, and use `Automation::` instead of `Harness::Automation::`.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
 - **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and
@@ -61,6 +104,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls
   at their WGSL source locations.
+- CLI help works after `--session NAME` and as `<command> --help`. `run -` reports empty
+  or comment-only input instead of silently succeeding.
+- `files changes` excludes harness screenshots and image diffs and reports changes beyond the
+  first 1,024 in `hint.dropped`.
+- Live windows log discovery failures and remain attachable by PID. A failed listener ends
+  sharing and removes the listing without closing the window. On macOS a stale socket left
+  by a crashed app no longer blocks a new listener when its PID is reused.
 
 ## [0.7.0] - 2026-12-14
 
@@ -141,6 +191,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `loopui stop` keeps the session if it cannot confirm the launched app exited. A new `start`
+  or `test` no longer replaces a session whose app could not be stopped.
+- Hot reload recognizes equivalent launch settings such as `--scale 1.5` and `--scale 1.50`.
+- `loopui test` validates commands in batches before app initialization instead of making a
+  round trip per command.
 - `loopui view` now respects display scaling at 1:1 and in Fit mode, and smooths fractional zooms.
 - Windows SDK installs now retry the final directory rename when a file is briefly locked.
   If the rename fails, `sdk_install_failed` includes the OS error code. (#3)

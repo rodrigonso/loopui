@@ -64,14 +64,14 @@ namespace UI::RadioGroup
             const Rect32 box = { left, top, left + circle, top + circle };
             const u16 radius = (u16)(circle / 2);
 
-            const Color fill = Animate(&data.Fill, data.Selected ? data.SelectedColor : Chrome::FieldSurface(), Motion::State);
+            const Color fill = Animation::To(&data.Fill, data.Selected ? data.SelectedColor : Chrome::FieldSurface(), Motion::State);
             const Color edge = data.Selected ? data.SelectedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
             const Border bw = ControlBorder();
             Renderer::DrawBorder(box, fill, edge, bw.Left, bw.Top, bw.Right, bw.Bottom, radius, radius, radius, radius);
 
             Chrome::DrawStateOverlays(item, box, radius, fill);
 
-            const f32 dotT = Animate(&data.Dot, data.Selected ? 1.0f : 0.0f, Motion::State);
+            const f32 dotT = Animation::To(&data.Dot, data.Selected ? 1.0f : 0.0f, Motion::State);
             if (dotT > 0.01f)
             {
                 const f32 dot = DotDiameter(data.CircleSize) * (0.5f + 0.5f * dotT);

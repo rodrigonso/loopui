@@ -148,6 +148,35 @@ namespace UiTests
         }
     };
 
+    void Automation_NativeScrollDuringAiming_StopsProbingUntilMomentumEnds()
+    {
+        struct Probe
+        {
+            bool Armed = false;
+            bool Posted = false;
+            u32 FramesAfterInput = 0;
+        } probe;
+        auto* app = OpenAttachedFor<ScrollRoutingApp>([](void* user) {
+            auto& state = *static_cast<Probe*>(user);
+            if (state.Posted) ++state.FramesAfterInput;
+            else if (state.Armed && UI::GetMousePosition().X < 10)
+            {
+                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1, .Phase = Input::GesturePhase::Momentum }, 0);
+                state.Posted = true;
+            }
+        }, &probe);
+        // Put the inner scroller under the centre so automation tries the outer margin.
+        DO(app->Engine, "scroll outer --by 0,60 --wait");
+        probe.Armed = true;
+        FAILS(app->Engine, "scroll outer --by 0,10", "interrupted");
+        CHECK(probe.FramesAfterInput == 1);
+        Host::Step(app->Host, 600000);
+        FAILS(app->Engine, "wait --user-idle --max-frames 0", "user_active");
+        EventQueue::PostScroll(Host::GetEvents(app->Host), { .Phase = Input::GesturePhase::Ended }, 0);
+        DO(app->Engine, "wait --user-idle");
+        Close(app);
+    }
+
     void Scroll_NestedOverflow_RoutesDeltasByAxisAndBoundary()
     {
         using App = ScrollRoutingApp;

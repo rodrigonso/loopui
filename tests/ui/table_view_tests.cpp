@@ -225,7 +225,7 @@ namespace UiTests
         CHECK(TableColumnReorderApp::ReorderCount == 1);
         CHECK(TableColumnReorderApp::Order[0] == 0);
         DragBurst(app, S("__col_hdr:3"), -120, 0);
-        CHECK((Host::Offscreen::GetLastOutput(app->Host).Reasons & UI::FrameReason::Input) != 0);
+        CHECK((Host::GetLastOutput(app->Host).Reasons & UI::FrameReason::Input) != 0);
         CHECK(TableColumnReorderApp::ReorderCount == 2 && TableColumnReorderApp::SortCount == 1);
 
         DO(engine, "click toggle_hide");

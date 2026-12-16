@@ -7,6 +7,8 @@
 #include "loopui/host/host.h"
 #include "loopui/host/settings.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/http/http_internal.h"
+#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/ui/frame.h"
 
@@ -34,12 +36,37 @@ namespace Host
         Windowing::Handle Window = {};
     };
 
+    // Owned by the live grant and read by the host on the frame thread.
+    struct AutomationDriver
+    {
+        u64 Generation = 0;
+        u64 ExpiresUs = 0;
+        u64 ObservedRevision = 0;
+        u64 LastInputUs = 0;
+        bool Connected = false;
+        AutomationActionKind InputAction = AutomationActionKind::None;
+
+        bool Acting() const { return InputAction != AutomationActionKind::None; }
+        bool Active(u64 generation, u64 nowUs) const { return Generation == generation && nowUs < ExpiresUs; }
+        bool NeedsObservation(u64 revision) const { return ObservedRevision != revision; }
+    };
+
+    struct AppServices
+    {
+        Http::Internal::Interceptor Http = {};
+        FileSystem::Internal::Hooks Files = {};
+        Desktop::Internal::Responder Desktop = nullptr;
+        void* DesktopUser = nullptr;
+        const AutomationDriver* Driver = nullptr;
+    };
+
     struct ContextDesc
     {
         const Config* App = nullptr;
         const SChar* AppDataDirectory = nullptr;
         EventQueue::Queue* Events = nullptr;
         Services Services = {};
+        AppServices Hooks = {};
         UI::Environment Environment = {};
         bool Headless = false;
     };
@@ -71,6 +98,7 @@ namespace Host
         FrameRequester Requesters[MaxRequesters] = {};
         u32 RequesterCount = 0;
         u64 WakeAtUs = 0;
+        u64 InputRevision = 0;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
         bool Dark = true;
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
@@ -99,11 +127,11 @@ namespace Host::Settings::Internal
     void CompleteInitialization();
 }
 
-namespace Host::Offscreen
+namespace Host
 {
     struct Instance;
 
-    struct Desc
+    struct OffscreenDesc
     {
         const Config* App = nullptr;
         const SChar* AppDataDirectory = nullptr;
@@ -116,18 +144,43 @@ namespace Host::Offscreen
         Time::DateTime Clock = {};
     };
 
-    Instance* Create(const Desc& desc);
+    Instance* CreateOffscreen(const OffscreenDesc& desc);
     void Destroy(Instance* instance);
 
     void DestroyApp(Instance* instance, const void* unloadingModuleBase = nullptr, u64 unloadingModuleSize = 0);
-    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory);
+    void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks);
 
     void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
+    void SetAppServices(Instance* instance, const AppServices& hooks);
+
+    struct AutomationDecision
+    {
+        AutomationRequest Pending = {};
+        u64 ExpiresUs = 0;
+        bool Allowed = false;
+    };
+
+    // The host updates the decision as frames run. Keep the executable alive while pending.
+    const AutomationDecision& BeginAutomationRequest(Instance* instance, u64 processId, const SChar* executable);
+    u64 AutomationGeneration(Instance* instance);
+    AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs = nullptr);
+    void NotifyAutomationAction(Instance* instance, const AutomationAction& action);
+
+    struct WindowHooks
+    {
+        void* User = nullptr;
+        void (*Started)(void* user, Instance* instance) = nullptr;
+        void (*Between)(void* user) = nullptr;
+        void (*Stopping)(void* user) = nullptr;
+    };
+    int RunWindow(const Config& config, const WindowHooks& hooks);
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 
     const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
+    const UI::Environment& GetEnvironment(Instance* instance);
+    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 
     void Resize(Instance* instance, Size32 size, f32 scale);
     Size32 GetSize(Instance* instance);
@@ -136,11 +189,8 @@ namespace Host::Offscreen
     // The OS settings the app sees from the next frame, as when a person changes them.
     void SetSystemDark(Instance* instance, bool dark);
     void SetReducedMotion(Instance* instance, bool reduced);
-    const UI::Environment& GetEnvironment(Instance* instance);
 
     // The app's local time: Time::GetLocalDateTime. Setting it moves it there; it keeps moving with frame time.
     void SetClock(Instance* instance, const Time::DateTime& time);
     Time::DateTime GetClock(Instance* instance);
-
-    Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 }

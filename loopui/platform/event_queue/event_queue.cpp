@@ -53,7 +53,7 @@ namespace EventQueue
             bool posted = true;
             const u32 last = (queue->Tail + queue->Capacity - 1) % queue->Capacity;
             if (!stamped.IsCall && stamped.Input.Kind == Input::EventKind::MouseMove && Count(queue) >= queue->Capacity / 2
-                && !queue->Events[last].IsCall && queue->Events[last].Input.Kind == Input::EventKind::MouseMove)
+                && stamped.Automated == queue->Events[last].Automated && !queue->Events[last].IsCall && queue->Events[last].Input.Kind == Input::EventKind::MouseMove)
             {
                 queue->Events[last] = stamped;
             }
@@ -127,7 +127,10 @@ namespace EventQueue
 
     bool HasVirtualTime(Queue* queue) { return queue->Desc.VirtualTime; }
 
-    bool Post(Queue* queue, const Input::Event& event) { return Enqueue(queue, { .Input = event }); }
+    bool Post(Queue* queue, const Input::Event& event, bool automated)
+    {
+        return Enqueue(queue, { .Input = event, .Automated = automated });
+    }
 
     bool Pop(Queue* queue, Event* outEvent)
     {
@@ -207,24 +210,12 @@ namespace EventQueue
 
     void PostScroll(Queue* queue, const Input::ScrollDelta& delta, u16 modifiers)
     {
-        ProduceInput(queue, {
-            .Kind = Input::EventKind::Scroll,
-            .Modifiers = modifiers,
-            .ScrollDeltaX = delta.X,
-            .ScrollDeltaY = delta.Y,
-            .ScrollUnit = delta.Unit,
-            .GesturePhase = delta.Phase,
-        });
+        ProduceInput(queue, Input::Internal::ScrollEvent(delta, modifiers));
     }
 
     void PostMagnify(Queue* queue, const Input::MagnifyDelta& delta, u16 modifiers)
     {
-        ProduceInput(queue, {
-            .Kind = Input::EventKind::Magnify,
-            .Modifiers = modifiers,
-            .GesturePhase = delta.Phase,
-            .MagnifyDelta = delta.Delta,
-        });
+        ProduceInput(queue, Input::Internal::MagnifyEvent(delta, modifiers));
     }
 
     void PostTouch(Queue* queue, Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers)

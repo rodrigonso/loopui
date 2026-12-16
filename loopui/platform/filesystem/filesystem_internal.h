@@ -1,9 +1,28 @@
 #pragma once
-#include "loopui/core/types/schar.h"
+#include "loopui/platform/filesystem/filesystem.h"
 
 namespace FileSystem::Internal
 {
+    enum class Change : u8 { Write, Delete, Rename };
+    using Observer = void (*)(void* user, Change change, const SChar* path, const SChar* to);
+
+    struct Hooks
+    {
+        const SChar* Folders = nullptr;
+        Observer Observe = nullptr;
+        void* User = nullptr;
+    };
+    void Bind(const Hooks& hooks);
+
+    const SChar* NativeGetDirectory(SArena* arena, Directory directory);
+    bool NativeMakeDirectory(const SChar* path);
+    bool NativeRemoveFile(const SChar* path);
+    bool NativeRenameFile(const SChar* from, const SChar* to);
+    bool NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size);
+    File NativeCreateForWrite(const SChar* path);
+
     SChar PathSeparator();
     u32 RootLength(const SChar* path, u32 length);
     bool IsSinglePathComponent(const SChar* name);
+    bool CopyFileTo(const SChar* source, const SChar* destination);
 }

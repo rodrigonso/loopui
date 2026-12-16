@@ -150,7 +150,7 @@ namespace UI::TextEditor
             {
                 const ScrollCore::Metrics metrics = Metrics(map);
                 const f32 maxScrollX = MaxScrollX(map, wrapText);
-                if (delta.Y != 0.0f) ScrollCore::ApplyWheel(metrics, &Vertical, delta.Y, precise, rowSnap);
+                ScrollCore::ApplyDelta(metrics, &Vertical, delta.Y, !precise, rowSnap);
                 if (delta.X != 0.0f)
                 {
                     Horizontal = max(0.0f, min(Horizontal + delta.X, maxScrollX));
@@ -879,7 +879,7 @@ namespace UI::TextEditor
             state->View.ApplyWheel(lineMap, delta, evt.IsPreciseScroll(), options._RowSnap, options._WrapText);
         });
 
-        if (ScrollCore::Advance(&state->View.Vertical, GetAnimationRate())) UI::RequestNextFrame(UI::FrameReason::Animation);
+        ScrollCore::Advance(&state->View.Vertical);
         ReportScrollEnds(&content,
             ScrollCore::Compare(state->View.Vertical.Target, {}) <= 0,
             ScrollCore::Compare(state->View.Vertical.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,

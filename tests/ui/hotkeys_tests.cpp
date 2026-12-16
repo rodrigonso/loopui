@@ -1,7 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 
@@ -27,13 +26,6 @@ namespace UiTests
                                   : UI::Input::ActionHandle{};
         }
 
-        static void Count(const SChar* id, u32 value)
-        {
-            SChar text[16];
-            SStr_Format(text, S("%u"), value);
-            UI::Text(id, SString_FromCStr(UI::GetArena(), text));
-        }
-
         static void Build()
         {
             for (UI::Event* event = nullptr; UI::NextEvent(&event);)
@@ -44,9 +36,9 @@ namespace UiTests
             if (UI::Input::Use(s_find)) ++s_finds;
             if (s_later && UI::Input::Use(s_later)) ++s_laters;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            Count(S("saves"), s_saves);
-            Count(S("finds"), s_finds);
-            Count(S("laters"), s_laters);
+            ShowNumber(S("saves"), s_saves);
+            ShowNumber(S("finds"), s_finds);
+            ShowNumber(S("laters"), s_laters);
             UI::TextInput::Build(S("capture_field"), field, UI::TextInput::Options{}.Width(UI::SizePixels(180)));
             UI::EndContainer();
         }
@@ -134,7 +126,7 @@ namespace UiTests
         CHECK(!UI::Input::BeginCapture(HotkeyBindingApp::s_save, 3));
 
         DO(app->Engine, "type capture_field a");
-        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::GetEvents(app->Host);
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
         EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
@@ -168,7 +160,7 @@ namespace UiTests
     {
         Session* app = OpenFor<HotkeyBindingApp>();
         DO(app->Engine, "wait --frames 1");
-        EventQueue::Queue* queue = Host::Offscreen::GetEvents(app->Host);
+        EventQueue::Queue* queue = Host::GetEvents(app->Host);
         const u16 primary = Input::GetPrimaryModifier();
         for (u32 i = 0; i < 3; i++)
         {
@@ -286,9 +278,9 @@ namespace UiTests
             }
             else if (UI::Input::Use(UI::Input::Builtins::CloseTab)) ++s_closes;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            HotkeyBindingApp::Count(S("closes"), s_closes);
-            HotkeyBindingApp::Count(S("symbols"), s_symbols);
-            HotkeyBindingApp::Count(S("groups"), s_groups);
+            ShowNumber(S("closes"), s_closes);
+            ShowNumber(S("symbols"), s_symbols);
+            ShowNumber(S("groups"), s_groups);
             UI::EndContainer();
         }
     };

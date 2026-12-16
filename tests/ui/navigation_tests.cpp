@@ -140,9 +140,12 @@ namespace UiTests
     {
         FAILS(engine, "click --in seg_single __segment:1", "disabled_target");
         DO(engine, "assert seg_single.activeIndex == 0");
-        DO(engine, "key arrow-right --wait");
+        DO(engine, "key Right --wait");
         DO(engine, "key enter --wait");
         DO(engine, "assert seg_single.activeIndex == 2");
+        CHECK(QueryNumber(engine, S("query seg_single --interactive --depth 0"), { S("activeIndex") }) == 2);
+        const auto* segment = SingleResult(DO(engine, "query --interactive --in seg_single __segment:2"));
+        CHECK(Contains(Json::AsString(Json::Get(segment, S("path"))), S("seg_single/")));
 
         DO(engine, "click --in seg_multi __segment:2 --wait");
         CHECK(ControlsNavigationApp::SegMulti[0] && !ControlsNavigationApp::SegMulti[1] && ControlsNavigationApp::SegMulti[2]);
@@ -157,6 +160,23 @@ namespace UiTests
         DO(engine, "key arrow-up --wait");
         const u64 afterUpVal = QueryNumber(engine, S("query v_slider --fields data"), { S("data"), S("value") });
         CHECK(afterUpVal > afterClickVal);
+
+        const auto* range = SingleResult(DO(engine, "query v_range --interactive --depth 0"));
+        CHECK(Json::AsBool(Json::Get(range, S("vertical"))));
+        CHECK(Json::AsUInt(Json::Get(range, S("min")), UINT32_MAX) == 0);
+        const auto* low = Json::Get(range, S("lowOffset"));
+        const auto* high = Json::Get(range, S("highOffset"));
+        const u32 travel = Json::AsUInt(Json::Get(range, S("travel")));
+        const u32 x = Json::AsUInt(Json::Get(low, S("x")), UINT32_MAX);
+        const u32 y = Json::AsUInt(Json::Get(low, S("y")));
+        if (!CHECK(travel && x != UINT32_MAX && y > Json::AsUInt(Json::Get(high, S("y")), UINT32_MAX))) return;
+
+        SChar command[128];
+        SStr_Format(command, S("drag v_range --offset %u,%u --by 0,-%u --wait"), x, y, travel / 2);
+        Do(engine, command, __LINE__);
+        DO(engine, "assert v_range.low >= 69");
+        DO(engine, "assert v_range.low <= 71");
+        DO(engine, "assert v_range.high == 80");
     }
 
     static void CheckToolbarAndFallbackLayout(Automation::Engine* engine)

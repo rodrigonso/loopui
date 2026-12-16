@@ -25,3 +25,13 @@ void SEventWait(SEvent* event);
 bool SEventWaitFor(SEvent* event, u32 timeoutMs);
 
 u64 SCurrentThreadId();
+u64 SCurrentProcessId();
+
+struct SThread
+{
+    u64 Opaque[2] = {};
+};
+
+void SThreadStart(SThread* thread, void (*main)(void* user), void* user);
+void SThreadJoin(SThread* thread);
+void SThreadSleep(u32 milliseconds);

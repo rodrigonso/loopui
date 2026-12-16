@@ -37,14 +37,14 @@ u32 FileSystem::Internal::RootLength(const SChar* path, u32 length)
     return serverEnd == length ? length : componentEnd(serverEnd + 1);
 }
 
-bool FileSystem::MakeDirectory(const SChar* path)
+bool FileSystem::Internal::NativeMakeDirectory(const SChar* path)
 {
     if (!path) return false;
     if (::CreateDirectoryW(ToWide(path), nullptr)) return true;
     return ::GetLastError() == ERROR_ALREADY_EXISTS;
 }
 
-bool FileSystem::RemoveFile(const SChar* path)
+bool FileSystem::Internal::NativeRemoveFile(const SChar* path)
 {
     if (!path) return false;
     if (::DeleteFileW(ToWide(path))) return true;
@@ -52,7 +52,7 @@ bool FileSystem::RemoveFile(const SChar* path)
     return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
 }
 
-bool FileSystem::RenameFile(const SChar* from, const SChar* to)
+bool FileSystem::Internal::NativeRenameFile(const SChar* from, const SChar* to)
 {
     if (!from || !to) return false;
     return ::MoveFileExW(ToWide(from), ToWide(to), MOVEFILE_REPLACE_EXISTING) != FALSE;
@@ -162,7 +162,7 @@ static bool WriteAndReplace(const SChar* path, const void* data, u64 size, u32 s
     return false;
 }
 
-bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
+bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
     if (!path || (size > 0 && !data)) return false;
 
@@ -175,7 +175,7 @@ bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 
     return written;
 }
 
-FileSystem::File FileSystem::CreateForWrite(const SChar* path)
+FileSystem::File FileSystem::Internal::NativeCreateForWrite(const SChar* path)
 {
     File result = {};
     if (!path) return result;
@@ -206,7 +206,7 @@ void FileSystem::Close(File* file)
     file->Value = nullptr;
 }
 
-const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
+const SChar* FileSystem::Internal::NativeGetDirectory(SArena* arena, Directory directory)
 {
     if (!arena) return nullptr;
     const KNOWNFOLDERID* id = nullptr;
@@ -239,4 +239,9 @@ const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
     const SChar* result = SUCCEEDED(hr) ? SArena_PushCopy(arena, (const SChar*)path, wcslen(path) + 1) : nullptr;
     ::CoTaskMemFree(path);
     return result;
+}
+
+bool FileSystem::Internal::CopyFileTo(const SChar* source, const SChar* destination)
+{
+    return source && destination && ::CopyFileW((LPCWSTR)source, (LPCWSTR)destination, FALSE) != FALSE;
 }

@@ -106,7 +106,7 @@ namespace UI::Accordion
         {
             u64 Key = 0;
             bool Expanded = false;
-            AnimFloat Open = {};
+            Animation::Float Open = {};
             f32 ContentHeight = 0.0f;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);

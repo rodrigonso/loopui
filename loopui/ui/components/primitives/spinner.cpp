@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/ui/animations.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/internal/component.h"
 
@@ -22,7 +23,7 @@ namespace UI
 
             const f32 cx = (f32)box.Left + w * 0.5f;
             const f32 cy = (f32)box.Top + h * 0.5f;
-            const f32 head = (LoopPhase(data.PeriodMs, 0.0f) - 0.25f) * TWO_PI;
+            const f32 head = (Animation::Phase(data.PeriodMs) - 0.25f) * TWO_PI;
             const f32 sweep = min(max(data.Sweep * TWO_PI, 0.05f), TWO_PI - 0.05f);
             Renderer::DrawRingArc(cx, cy, radius, thickness, head, -sweep, data.ArcColor, data.TrackColor);
         }

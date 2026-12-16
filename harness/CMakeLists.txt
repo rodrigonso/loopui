@@ -9,24 +9,13 @@ else()
 endif()
 set_source_files_properties(${_harness_platform} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
-# The automation engine that drives an app in an offscreen host, the wire protocol, the reader of
-# crash reports, and the operating-system services the harness and the CLI share. C++ tests link it to drive apps the way the CLI does.
-add_library(LoopUIAutomation STATIC automation/automation.cpp automation/command.cpp crash.cpp diagnostics.cpp live_frame.cpp protocol.cpp ${_harness_platform})
-add_library(LoopUI::Automation ALIAS LoopUIAutomation)
-target_link_libraries(LoopUIAutomation PUBLIC LoopUI::LoopUI)
-if(WIN32)
-    target_link_libraries(LoopUIAutomation PRIVATE bcrypt.lib)
-endif()
-target_precompile_headers(LoopUIAutomation PRIVATE "${_loopui_root}/loopui/pch.h")
-loopui_configure_compilation(LoopUIAutomation)
-
-# Linked into apps declared with loopui_add_app(... HARNESS): the app's entry point, which serves
-# the CLI when it launches the app and otherwise runs the app in a window.
-add_library(LoopUIHarness OBJECT app/app.cpp)
+# The reader of crash reports, the parser of build diagnostics, and the operating-system services
+# of the CLI. C++ tests link it beside the automation engine, which is part of LoopUI.
+add_library(LoopUIHarness STATIC crash.cpp diagnostics.cpp ${_harness_platform})
 add_library(LoopUI::Harness ALIAS LoopUIHarness)
-target_link_libraries(LoopUIHarness PUBLIC LoopUI::Automation)
-if(LOOPUI_HOT_RELOAD)
-    target_compile_definitions(LoopUIHarness PRIVATE LOOPUI_HOT_RELOAD=1)
+target_link_libraries(LoopUIHarness PUBLIC LoopUI::LoopUI)
+if(WIN32)
+    target_link_libraries(LoopUIHarness PRIVATE bcrypt.lib)
 endif()
 target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHarness)
@@ -49,6 +38,7 @@ if(LOOPUI_BUILD_CLI)
     add_library(LoopUIGallery STATIC
         "${_generated}/loopui_gallery_icon.h"
         "${_generated}/st_mary_lake.h"
+        cli/gallery/agent.cpp
         cli/gallery/app.cpp
         cli/gallery/desktop.cpp
         cli/gallery/foundations.cpp
@@ -72,6 +62,7 @@ if(LOOPUI_BUILD_CLI)
         cli/build.cpp
         cli/doctor.cpp
         cli/gallery.cpp
+        cli/help.cpp
         cli/new.cpp
         cli/script.cpp
         cli/sdk.cpp
@@ -83,8 +74,9 @@ if(LOOPUI_BUILD_CLI)
         cli/view/canvas.cpp
         cli/view/preview.cpp
         cli/view/log.cpp)
-    target_link_libraries(LoopUICli PRIVATE LoopUI::Automation LoopUIGallery)
-    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
+    target_link_libraries(LoopUICli PRIVATE LoopUI::Harness LoopUIGallery)
+    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\""
+        "LOOPUI_AUTOMATION_PROTOCOL=$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
     target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
     set_target_properties(LoopUICli PROPERTIES
         OUTPUT_NAME loopui
@@ -121,7 +113,7 @@ if(LOOPUI_BUILD_CLI)
     endif()
 endif()
 
-# Describes the build tree next to the CLI: every harness app's executable and source
+# Describes the build tree next to the CLI: every app's executable and source
 # directory, so `loopui start Controls` finds the app, rebuilds it when needed, and knows
 # when to: the command that builds a target, the framework's source directories, and the
 # build directory, which lies inside a source directory and is not source.
@@ -136,12 +128,6 @@ function(_loopui_write_app_manifest)
     get_property(_apps GLOBAL PROPERTY LOOPUI_HARNESS_APPS)
     get_property(_directory GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR)
     get_property(_root GLOBAL PROPERTY LOOPUI_HARNESS_ROOT)
-    # Whether this configuration's HARNESS apps have the harness: see loopui_add_app.
-    if(LOOPUI_RELEASE_HARNESS)
-        set(_harness true)
-    else()
-        set(_harness "$<IF:$<CONFIG:Release>,false,true>")
-    endif()
     set(_entries "")
     foreach(_app IN LISTS _apps)
         if(_entries)
@@ -164,7 +150,7 @@ function(_loopui_write_app_manifest)
             set(_res_json ",\"resources\":[${_res_list}]")
         endif()
         string(APPEND _entries
-            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\",\"harness\":${_harness}${_hot_json}${_res_json}}")
+            "\"${_app}\":{\"executable\":\"$<TARGET_FILE:${_app}>\",\"sources\":\"$<TARGET_PROPERTY:${_app},SOURCE_DIR>\"${_hot_json}${_res_json}}")
     endforeach()
 
     set(_env_json "")
@@ -185,9 +171,6 @@ function(_loopui_write_app_manifest)
                 set(_build "${LOOPUI_POWERSHELL}" -NoProfile -File "${_root}/tools/build.ps1"
                     -Architecture "${LOOPUI_ARCH}" -Configuration "$<CONFIG>"
                     -SourceDirectory "${CMAKE_SOURCE_DIR}")
-                if(LOOPUI_RELEASE_HARNESS)
-                    list(APPEND _build -ReleaseHarness)
-                endif()
                 list(APPEND _build -Target)
             endif()
         endif()
@@ -210,8 +193,9 @@ function(_loopui_write_app_manifest)
         set(_sources_json "\"${_root_json}/loopui\",\"${_root_json}/harness\"")
     endif()
 
+    set(_protocol "$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
     file(GENERATE OUTPUT "${_directory}/$<CONFIG>/loopui-apps.json"
-        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
+        CONTENT "{\"protocolVersion\":${_protocol},\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
 endfunction()
 set_property(GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR "${_loopui_cli_directory}")
 set_property(GLOBAL PROPERTY LOOPUI_HARNESS_ROOT "${_loopui_root}")

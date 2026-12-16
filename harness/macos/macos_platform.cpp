@@ -1,21 +1,16 @@
 #include "loopui/pch_platform.h"
+#include "loopui/macos.h"
 #include "harness/platform.h"
 #include "loopui/core/types/arena.h"
 #include "loopui/core/time.h"
-#include <sys/socket.h>
-#include <sys/un.h>
+#include "loopui/platform/filesystem/filesystem.h"
 #include <sys/stat.h>
 #include <sys/wait.h>
-#include <sys/mman.h>
-#include <mach-o/dyld.h>
-#include <mach-o/loader.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
-#include <dlfcn.h>
 #include <spawn.h>
 #include <unistd.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <stdio.h>
@@ -30,9 +25,6 @@ namespace Harness::Platform
 {
     namespace
     {
-        int g_server = -1;
-        char g_path[104] = {};
-
         bool WriteAll(int descriptor, const char* bytes, u32 length)
         {
             signal(SIGPIPE, SIG_IGN);
@@ -44,34 +36,6 @@ namespace Harness::Platform
                 bytes += written;
                 length -= (u32)written;
             }
-            return true;
-        }
-
-        void* Handle(int fd) { return reinterpret_cast<void*>((intptr_t)fd + 1); }
-        int Descriptor(void* handle) { return (int)(intptr_t)handle - 1; }
-        Result Error(int error)
-        {
-            if (error == ENOENT || error == ECONNREFUSED) return Result::NotFound;
-            if (error == EPIPE || error == ECONNRESET || error == ENOTCONN) return Result::Disconnected;
-            return Result::Error;
-        }
-
-        bool Utf8(const SChar* text, char* out, u32 capacity)
-        {
-            const u32 units = SStr_Length(text);
-            const u32 bytes = SStr_ToUtf8(text, units, nullptr, 0);
-            if (bytes >= capacity) return false;
-            SStr_ToUtf8(text, units, out, bytes);
-            out[bytes] = 0;
-            return true;
-        }
-        bool FromUtf8(const char* text, SChar* out, u32 capacity)
-        {
-            const u32 length = (u32)strlen(text);
-            const u32 units = SStr_FromUtf8(text, length, nullptr, 0);
-            if (units >= capacity) return false;
-            SStr_FromUtf8(text, length, out, units);
-            out[units] = 0;
             return true;
         }
 
@@ -103,7 +67,7 @@ namespace Harness::Platform
 
         void RecordTreeFile(const char* path, u64 modified, Tree* tree)
         {
-            if (modified > tree->Newest && FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
+            if (modified > tree->Newest && MacOS::FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
                 tree->Newest = modified;
         }
 
@@ -122,7 +86,7 @@ namespace Harness::Platform
                 if (accept)
                 {
                     SChar wideName[NAME_MAX + 1];
-                    if (!FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
+                    if (!MacOS::FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
                 }
                 RecordTreeFile(path, Nanoseconds(info.st_mtimespec), tree);
             });
@@ -159,67 +123,10 @@ namespace Harness::Platform
                 }
                 const u32 length = (u32)strlen(path);
                 auto* text = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
-                if (FromUtf8(path, text, length + 1)) (*paths)[(*count)++] = text;
+                if (MacOS::FromUtf8(path, text, length + 1)) (*paths)[(*count)++] = text;
             });
         }
 
-        Result Path(const SChar* endpoint, sockaddr_un* address, bool create)
-        {
-            const u32 length = SStr_Length(endpoint);
-            if (!length || length > MaxEndpointLength) return Result::Error;
-            char name[MaxEndpointLength + 1];
-            for (u32 i = 0; i < length; ++i)
-            {
-                const SChar c = endpoint[i];
-                if (!((c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || (c >= u'0' && c <= u'9') || c == u'-'
-                        || c == u'_' || c == u'.'))
-                    return Result::Error;
-                name[i] = (char)c;
-            }
-            name[length] = 0;
-            char directory[48] = {};
-            snprintf(directory, sizeof(directory), "/tmp/loopui-%u", (unsigned)geteuid());
-            if (create && mkdir(directory, 0700) && errno != EEXIST) return Result::Error;
-            struct stat info = {};
-            if (lstat(directory, &info)) return Error(errno);
-            if (!S_ISDIR(info.st_mode) || info.st_uid != geteuid() || (info.st_mode & 077)) return Result::Error;
-            address->sun_family = AF_UNIX;
-            address->sun_len = sizeof(*address);
-            const int written = snprintf(address->sun_path, sizeof(address->sun_path), "%s/%s.sock", directory, name);
-            return written > 0 && (u32)written < sizeof(address->sun_path) ? Result::Success : Result::Error;
-        }
-        bool Configure(int fd)
-        {
-            const int one = 1;
-            return fcntl(fd, F_SETFD, FD_CLOEXEC) != -1 && fcntl(fd, F_SETFL, O_NONBLOCK) != -1
-                && setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) == 0;
-        }
-        Result Ready(int fd, short events, u32 timeoutMs)
-        {
-            const u64 deadline = Time::GetTickCountUs() / 1000 + timeoutMs;
-            for (;;)
-            {
-                const u64 now = Time::GetTickCountUs() / 1000;
-                pollfd descriptor = { fd, events, 0 };
-                const int result = poll(&descriptor, 1, now < deadline ? (int)(deadline - now) : 0);
-                if (result < 0 && errno == EINTR) continue;
-                if (result < 0) return Result::Error;
-                if (!result) return Result::Timeout;
-                if (descriptor.revents & events) return Result::Success;
-                return Result::Disconnected;
-            }
-        }
-        bool SameUser(int fd)
-        {
-            uid_t user;
-            gid_t group;
-            return getpeereid(fd, &user, &group) == 0 && user == geteuid();
-        }
-        Result Wait(int fd, short events, u64 deadline)
-        {
-            const u64 now = Time::GetTickCountUs() / 1000;
-            return Ready(fd, events, now < deadline ? (u32)(deadline - now) : 0);
-        }
     }
 
     Arguments ReadArguments(SArena* arena, int argc, char** argv)
@@ -260,111 +167,6 @@ namespace Harness::Platform
         *bytes = buffer;
         *length = total;
         return true;
-    }
-
-    Result Listen(const SChar* endpoint)
-    {
-        sockaddr_un address = {};
-        const auto path = Path(endpoint, &address, true);
-        if (path != Result::Success) return path;
-        struct stat info = {};
-        if (lstat(address.sun_path, &info) == 0) return Result::AlreadyExists;
-        g_server = socket(AF_UNIX, SOCK_STREAM, 0);
-        if (g_server < 0 || !Configure(g_server) || bind(g_server, reinterpret_cast<sockaddr*>(&address), sizeof(address)))
-        {
-            const bool exists = errno == EADDRINUSE;
-            StopListening();
-            return exists ? Result::AlreadyExists : Result::Error;
-        }
-        memcpy(g_path, address.sun_path, sizeof(g_path));
-        if (listen(g_server, 16)) { StopListening(); return Result::Error; }
-        return Result::Success;
-    }
-
-    void StopListening()
-    {
-        if (g_server >= 0) close(g_server);
-        if (g_path[0]) unlink(g_path);
-        g_server = -1;
-        g_path[0] = 0;
-    }
-
-    Result Accept(Connection* connection, u32 timeoutMs)
-    {
-        const auto ready = Ready(g_server, POLLIN, timeoutMs);
-        if (ready == Result::Timeout) return Result::Waiting;
-        if (ready != Result::Success) return ready;
-        const int fd = accept(g_server, nullptr, nullptr);
-        if (fd < 0) return errno == EINTR || errno == EAGAIN ? Result::Waiting : Result::Error;
-        if (!Configure(fd) || !SameUser(fd)) { close(fd); return Result::Waiting; }
-        connection->Value = Handle(fd);
-        return Result::Success;
-    }
-
-    Result Connect(const SChar* endpoint, Connection* connection, u32 timeoutMs)
-    {
-        sockaddr_un address = {};
-        const auto path = Path(endpoint, &address, false);
-        if (path != Result::Success) return path;
-        const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-        if (fd < 0) return Result::Error;
-        if (!Configure(fd)) { close(fd); return Result::Error; }
-        if (connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)))
-        {
-            const int error = errno;
-            if (error != EINPROGRESS) { close(fd); return Error(error); }
-            const auto ready = Ready(fd, POLLOUT, timeoutMs);
-            int failure = 0;
-            socklen_t size = sizeof(failure);
-            if (ready != Result::Success) { close(fd); return ready; }
-            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &failure, &size) || failure)
-            { close(fd); return failure ? Error(failure) : Result::Error; }
-        }
-        if (!SameUser(fd)) { close(fd); return Result::Error; }
-        connection->Value = Handle(fd);
-        return Result::Success;
-    }
-
-    Result ReadSome(Connection connection, void* bytes, u32 capacity, u32* count, u32 timeoutMs)
-    {
-        const int fd = Descriptor(connection.Value);
-        const u64 deadline = Time::GetTickCountUs() / 1000 + timeoutMs;
-        *count = 0;
-        for (;;)
-        {
-            const auto ready = Wait(fd, POLLIN, deadline);
-            if (ready != Result::Success && ready != Result::Disconnected) return ready;
-            const ssize_t received = recv(fd, bytes, capacity, 0);
-            if (received < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-            if (received < 0) return Error(errno);
-            if (!received) return Result::Disconnected;
-            *count = (u32)received;
-            return Result::Success;
-        }
-    }
-
-    Result Write(Connection connection, const void* bytes, u32 length, u32 timeoutMs)
-    {
-        const int fd = Descriptor(connection.Value);
-        const u64 deadline = Time::GetTickCountUs() / 1000 + timeoutMs;
-        auto* cursor = static_cast<const byte*>(bytes);
-        while (length)
-        {
-            const auto ready = Wait(fd, POLLOUT, deadline);
-            if (ready != Result::Success) return ready;
-            const ssize_t sent = send(fd, cursor, length, 0);
-            if (sent < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-            if (sent < 0) return Error(errno);
-            cursor += sent;
-            length -= (u32)sent;
-        }
-        return Result::Success;
-    }
-
-    void Close(Connection* connection)
-    {
-        if (connection->Value) close(Descriptor(connection->Value));
-        connection->Value = nullptr;
     }
 
     namespace
@@ -439,7 +241,7 @@ namespace Harness::Platform
         bool launched = false;
         posix_spawn_file_actions_t actions;
         posix_spawnattr_t attributes;
-        if (Utf8(outputPath, output, sizeof(output)) && !posix_spawn_file_actions_init(&actions))
+        if (MacOS::ToUtf8(outputPath, output, sizeof(output)) && !posix_spawn_file_actions_init(&actions))
         {
             if (!posix_spawnattr_init(&attributes))
             {
@@ -492,12 +294,13 @@ namespace Harness::Platform
         return launched;
     }
 
-    bool FindProcess(u64 id, Process* process)
+    Result FindProcess(u64 id, Process* process)
     {
-        if (!id || (kill((pid_t)id, 0) && errno != EPERM)) return false;
+        if (!id || id > INT32_MAX) return Result::Error;
+        if (kill((pid_t)id, 0) && errno != EPERM) return errno == ESRCH ? Result::NotFound : Result::Error;
         process->Value = nullptr;
         process->Id = id;
-        return true;
+        return Result::Success;
     }
 
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode)
@@ -518,15 +321,13 @@ namespace Harness::Platform
                 return Result::Success;
             }
             if (Time::GetTickCountUs() / 1000 >= deadline) return Result::Timeout;
-            Pause(10);
+            SThreadSleep(10);
         }
     }
 
     void Terminate(Process process) { if (process.Id) kill((pid_t)process.Id, SIGKILL); }
 
     void Release(Process* process) { *process = {}; }
-
-    u64 CurrentProcessID() { return (u64)getpid(); }
 
     bool FullPath(const SChar* path, SChar* out, u32 capacity)
     {
@@ -537,35 +338,16 @@ namespace Harness::Platform
             return true;
         }
         char directory[PATH_MAX];
-        if (!getcwd(directory, sizeof(directory)) || !FromUtf8(directory, out, capacity)) return false;
+        if (!getcwd(directory, sizeof(directory)) || !MacOS::FromUtf8(directory, out, capacity)) return false;
         const u32 length = SStr_Length(out);
         return SStr_Format(out + length, capacity - length, S("/%s"), path) < capacity - length - 1;
-    }
-
-    bool ExecutablePath(SChar* out, u32 capacity)
-    {
-        char executable[PATH_MAX] = {};
-        char canonical[PATH_MAX] = {};
-        u32 size = sizeof(executable);
-        if (_NSGetExecutablePath(executable, &size)) return false;
-        return FromUtf8(realpath(executable, canonical) ? canonical : executable, out, capacity);
-    }
-
-    bool TempDirectory(SChar* out, u32 capacity)
-    {
-        char directory[PATH_MAX] = {};
-        const size_t length = confstr(_CS_DARWIN_USER_TEMP_DIR, directory, sizeof(directory));
-        if (!length || length > sizeof(directory)) strcpy(directory, "/tmp");
-        size_t end = strlen(directory);
-        while (end > 1 && directory[end - 1] == '/') directory[--end] = 0;
-        return FromUtf8(directory, out, capacity);
     }
 
     bool NewestFile(const SChar* directory, const SChar* suffix, SChar* out, u32 capacity)
     {
         char path[PATH_MAX];
         char ending[64];
-        if (!Utf8(directory, path, sizeof(path)) || !Utf8(suffix, ending, sizeof(ending))) return false;
+        if (!MacOS::ToUtf8(directory, path, sizeof(path)) || !MacOS::ToUtf8(suffix, ending, sizeof(ending))) return false;
         char newest[PATH_MAX] = {};
         u64 newestTime = 0;
         bool found = false;
@@ -579,7 +361,7 @@ namespace Harness::Platform
             newestTime = modified;
             found = true;
         });
-        return found && FromUtf8(newest, out, capacity);
+        return found && MacOS::FromUtf8(newest, out, capacity);
     }
 
     bool ListFiles(const SChar* directory, const SChar* suffix, bool recursive, SArena* arena, const SChar*** paths, u32* count)
@@ -589,7 +371,7 @@ namespace Harness::Platform
         u32 capacity = 0;
         char path[PATH_MAX];
         char ending[64];
-        return Utf8(directory, path, sizeof(path)) && Utf8(suffix, ending, sizeof(ending))
+        return MacOS::ToUtf8(directory, path, sizeof(path)) && MacOS::ToUtf8(suffix, ending, sizeof(ending))
             && AddFiles(path, ending, recursive, arena, paths, count, &capacity);
     }
 
@@ -597,33 +379,33 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        return Utf8(path, name, sizeof(name)) && !stat(name, &info) && !chmod(name, (info.st_mode & 07777) | ((info.st_mode & 0444) >> 2));
+        return MacOS::ToUtf8(path, name, sizeof(name)) && !stat(name, &info) && !chmod(name, (info.st_mode & 07777) | ((info.st_mode & 0444) >> 2));
     }
 
     bool RemoveEmptyDirectory(const SChar* directory)
     {
         char path[PATH_MAX];
-        return Utf8(directory, path, sizeof(path)) && !rmdir(path);
+        return MacOS::ToUtf8(directory, path, sizeof(path)) && !rmdir(path);
     }
 
     bool RemoveTree(const SChar* directory)
     {
         char path[PATH_MAX];
-        return Utf8(directory, path, sizeof(path)) && RemoveTreeAt(path);
+        return MacOS::ToUtf8(directory, path, sizeof(path)) && RemoveTreeAt(path);
     }
 
     bool GetEnv(const SChar* name, SChar* out, u32 capacity)
     {
         if (!name || !out || !capacity) return false;
         char key[256];
-        if (!Utf8(name, key, sizeof(key))) return false;
+        if (!MacOS::ToUtf8(name, key, sizeof(key))) return false;
         const char* value = getenv(key);
         if (!value || !value[0])
         {
             out[0] = 0;
             return false;
         }
-        return FromUtf8(value, out, capacity);
+        return MacOS::FromUtf8(value, out, capacity);
     }
 
     bool CurrentDirectory(SChar* out, u32 capacity)
@@ -635,7 +417,7 @@ namespace Harness::Platform
             out[0] = 0;
             return false;
         }
-        return FromUtf8(cwd, out, capacity);
+        return MacOS::FromUtf8(cwd, out, capacity);
     }
 
     bool HomeDirectory(SChar* out, u32 capacity)
@@ -652,7 +434,7 @@ namespace Harness::Platform
         *names = nullptr;
         *count = 0;
         char dirPath[PATH_MAX];
-        if (!Utf8(directory, dirPath, sizeof(dirPath))) return false;
+        if (!MacOS::ToUtf8(directory, dirPath, sizeof(dirPath))) return false;
         DIR* dir = opendir(dirPath);
         if (!dir) return false;
         u32 capacity = 0;
@@ -684,91 +466,8 @@ namespace Harness::Platform
     u32 RenameDirectory(const SChar* from, const SChar* to)
     {
         char src[PATH_MAX], dst[PATH_MAX];
-        if (!Utf8(from, src, sizeof(src)) || !Utf8(to, dst, sizeof(dst))) return ENAMETOOLONG;
+        if (!MacOS::ToUtf8(from, src, sizeof(src)) || !MacOS::ToUtf8(to, dst, sizeof(dst))) return ENAMETOOLONG;
         return rename(src, dst) ? (u32)errno : 0;
-    }
-
-    bool CopyFileTo(const SChar* source, const SChar* destination)
-    {
-        char src[PATH_MAX], dst[PATH_MAX];
-        if (!Utf8(source, src, sizeof(src)) || !Utf8(destination, dst, sizeof(dst))) return false;
-        const int inFd = open(src, O_RDONLY | O_CLOEXEC);
-        if (inFd < 0) return false;
-        const int outFd = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0755);
-        if (outFd < 0) { close(inFd); return false; }
-        byte buffer[65536];
-        bool ok = true;
-        for (;;)
-        {
-            const ssize_t n = read(inFd, buffer, sizeof(buffer));
-            if (n == 0) break;
-            if (n < 0) { if (errno == EINTR) continue; ok = false; break; }
-            if (!WriteAll(outFd, reinterpret_cast<const char*>(buffer), (u32)n)) { ok = false; break; }
-        }
-        close(inFd);
-        close(outFd);
-        if (!ok) unlink(dst);
-        return ok;
-    }
-
-    bool OpenLibrary(const SChar* path, Library* library)
-    {
-        if (!path || !library) return false;
-        library->Value = nullptr;
-        char utf8[PATH_MAX];
-        if (!Utf8(path, utf8, sizeof(utf8))) return false;
-        void* handle = dlopen(utf8, RTLD_NOW | RTLD_LOCAL);
-        if (!handle) return false;
-        library->Value = handle;
-        return true;
-    }
-
-    void* FindSymbol(Library library, const char* name)
-    {
-        return (library.Value && name) ? dlsym(library.Value, name) : nullptr;
-    }
-
-    bool LibraryRange(Library library, void* knownSymbol, void** outBase, u64* outSize)
-    {
-        if (!library.Value || !knownSymbol || !outBase || !outSize) return false;
-        Dl_info info = {};
-        if (!dladdr(knownSymbol, &info) || !info.dli_fbase) return false;
-        const auto* header = static_cast<const mach_header_64*>(info.dli_fbase);
-        if (header->magic != MH_MAGIC_64) return false;
-        const u8* cursor = reinterpret_cast<const u8*>(header + 1);
-        u64 textVmAddr = 0;
-        u64 maxEnd = 0;
-        bool hasText = false;
-        for (u32 i = 0; i < header->ncmds; ++i)
-        {
-            const auto* cmd = reinterpret_cast<const load_command*>(cursor);
-            if (cmd->cmd == LC_SEGMENT_64)
-            {
-                const auto* seg = reinterpret_cast<const segment_command_64*>(cmd);
-                if (seg->vmsize > 0)
-                {
-                    if (!hasText && !strcmp(seg->segname, "__TEXT"))
-                    {
-                        textVmAddr = seg->vmaddr;
-                        hasText = true;
-                    }
-                    const u64 segEnd = seg->vmaddr + seg->vmsize;
-                    if (segEnd > maxEnd) maxEnd = segEnd;
-                }
-            }
-            cursor += cmd->cmdsize;
-        }
-        if (!hasText || maxEnd <= textVmAddr) return false;
-        *outBase = info.dli_fbase;
-        *outSize = maxEnd - textVmAddr;
-        return true;
-    }
-
-    void CloseLibrary(Library* library)
-    {
-        if (!library || !library->Value) return;
-        dlclose(library->Value);
-        library->Value = nullptr;
     }
 
     bool Sha256File(const SChar* path, SChar* hexOut, u32 capacity)
@@ -776,7 +475,7 @@ namespace Harness::Platform
         if (!path || !hexOut || capacity < 65) return false;
         hexOut[0] = 0;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_RDONLY | O_CLOEXEC);
         if (fd < 0) return false;
         CC_SHA256_CTX ctx;
@@ -807,7 +506,7 @@ namespace Harness::Platform
     void ScanTree(const SChar* directory, const SChar* skip, bool (*accept)(const SChar* name), Tree* tree)
     {
         char path[PATH_MAX], skipped[PATH_MAX];
-        if (!Utf8(directory, path, sizeof(path)) || (skip && !Utf8(skip, skipped, sizeof(skipped)))) return;
+        if (!MacOS::ToUtf8(directory, path, sizeof(path)) || (skip && !MacOS::ToUtf8(skip, skipped, sizeof(skipped)))) return;
         AddToTree(path, skip ? skipped : nullptr, accept, tree);
     }
 
@@ -815,7 +514,7 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        if (!Utf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
+        if (!MacOS::ToUtf8(path, name, sizeof(name)) || stat(name, &info) || !S_ISREG(info.st_mode)) return;
         RecordTreeFile(name, Nanoseconds(info.st_mtimespec), tree);
     }
 
@@ -823,14 +522,14 @@ namespace Harness::Platform
     {
         char name[PATH_MAX];
         struct stat info = {};
-        if (!Utf8(path, name, sizeof(name)) || stat(name, &info)) return 0;
+        if (!MacOS::ToUtf8(path, name, sizeof(name)) || stat(name, &info)) return 0;
         return Nanoseconds(info.st_mtimespec);
     }
 
     bool SetModifiedTime(const SChar* path, u64 time)
     {
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const timespec times[2] = { { 0, UTIME_OMIT }, { (time_t)(time / 1000000000ull), (long)(time % 1000000000ull) } };
         return !utimensat(AT_FDCWD, name, times, 0);
     }
@@ -847,7 +546,7 @@ namespace Harness::Platform
         *bytes = nullptr;
         *length = 0;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_RDONLY | O_CLOEXEC);
         if (fd < 0) return false;
         struct stat info = {};
@@ -870,7 +569,7 @@ namespace Harness::Platform
         *length = 0;
         *size = 0;
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_RDONLY | O_CLOEXEC);
         if (fd < 0) return false;
         struct stat info = {};
@@ -892,7 +591,7 @@ namespace Harness::Platform
     bool AppendFile(const SChar* path, const char* bytes, u32 length)
     {
         char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
+        if (!MacOS::ToUtf8(path, name, sizeof(name))) return false;
         const int fd = open(name, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
         if (fd < 0) return false;
         const bool ok = WriteAll(fd, bytes, length);
@@ -900,50 +599,15 @@ namespace Harness::Platform
         return ok;
     }
 
-    bool OpenMappedFile(const SChar* path, u64 size, bool create, bool writable, MappedFile* out)
-    {
-        *out = {};
-        if (!path || !path[0] || !size) return false;
-        char name[PATH_MAX];
-        if (!Utf8(path, name, sizeof(name))) return false;
-        const int flags = (writable ? O_RDWR : O_RDONLY) | (create ? O_CREAT : 0) | O_CLOEXEC;
-        const int fd = open(name, flags, 0600);
-        if (fd < 0) return false;
-        struct stat info = {};
-        if (fstat(fd, &info) != 0 || (!create && (u64)info.st_size < size))
-        {
-            close(fd);
-            return false;
-        }
-        if (create && (u64)info.st_size < size && ftruncate(fd, (off_t)size) != 0)
-        {
-            close(fd);
-            return false;
-        }
-        void* view = mmap(nullptr, (size_t)size, writable ? (PROT_READ | PROT_WRITE) : PROT_READ, MAP_SHARED, fd, 0);
-        close(fd);
-        if (view == MAP_FAILED) return false;
-        out->View = view;
-        out->Size = size;
-        return true;
-    }
-
-    void CloseMappedFile(MappedFile* file)
-    {
-        if (!file) return;
-        if (file->View && file->Size) munmap(file->View, (size_t)file->Size);
-        *file = {};
-    }
-
     void Symbolize(const SChar* module, u64 base, const u64* addresses, u32 count, SArena* arena, Symbol* symbols)
     {
         for (u32 i = 0; i < count; ++i) symbols[i] = {};
         if (!count) return;
 
-        SChar directory[PATH_MAX], output[PATH_MAX], name[64], load[32];
-        if (!TempDirectory(directory, PATH_MAX)) return;
-        SStr_Format(name, S("/loopui-atos-%llu.txt"), (unsigned long long)getpid());
-        if (SStr_Copy(output, PATH_MAX, directory) >= PATH_MAX || SStr_Append(output, PATH_MAX, name) >= PATH_MAX) return;
+        SChar output[PATH_MAX], name[64], load[32];
+        const SChar* directory = FileSystem::GetDirectory(arena, FileSystem::Directory::Temporary);
+        SStr_Format(name, S("loopui-atos-%llu.txt"), (unsigned long long)getpid());
+        if (!directory || !FileSystem::JoinPath(directory, name, output, PATH_MAX)) return;
         SStr_Format(load, S("0x%llx"), (unsigned long long)base);
 
         auto** arguments = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 6);
@@ -962,7 +626,7 @@ namespace Harness::Platform
         }
 
         char path[PATH_MAX];
-        if (!Utf8(output, path, sizeof(path))) return;
+        if (!MacOS::ToUtf8(output, path, sizeof(path))) return;
         unlink(path);
         Process process;
         if (!Launch(arguments, words, output, &process)) return;
@@ -1017,9 +681,4 @@ namespace Harness::Platform
         }
     }
 
-    void Pause(u32 milliseconds)
-    {
-        timespec delay = { (time_t)(milliseconds / 1000), (long)(milliseconds % 1000) * 1000000 };
-        while (nanosleep(&delay, &delay) && errno == EINTR) {}
-    }
 }

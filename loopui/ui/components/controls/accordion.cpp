@@ -314,7 +314,7 @@ namespace UI::Accordion
         auto& itemData = state->Item->DataAs<ItemResult>();
         itemData.Key = key;
         itemData.Expanded = expanded;
-        const f32 t = Animate(&itemData.Open, expanded ? 1.0f : 0.0f, Motion::Expand);
+        const f32 t = Animation::To(&itemData.Open, expanded ? 1.0f : 0.0f, Motion::Expand);
         const bool open = state->Instant ? expanded : (expanded || t > 0.0f);
 
         auto& headerData = headerElement.DataAs<HeaderResult>();

@@ -1,12 +1,13 @@
 #include "loopui/pch.h"
-#include "harness/live_frame.h"
+#include "loopui/automation/live_frame_internal.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
+#include "loopui/core/types/synchronization.h"
 #include "loopui/host/host_internal.h"
 #include <atomic>
 #include <string.h>
 
-namespace Harness::LiveFrame
+namespace Automation::LiveFrame
 {
     namespace
     {
@@ -77,20 +78,6 @@ namespace Harness::LiveFrame
             constexpr u64 c_align = 1024ull * 1024ull;
             return (cap + c_align - 1ull) & ~(c_align - 1ull);
         }
-
-        bool ParentAndStem(const SChar* prefix, SChar* directory, u32 dirCap, SChar* stem, u32 stemCap)
-        {
-            const SChar* last = prefix;
-            for (const SChar* c = prefix; *c; ++c)
-                if (*c == u'\\' || *c == u'/') last = c + 1;
-            const u32 dirLen = (u32)(last - prefix);
-            if (dirLen < 2 || dirLen >= dirCap) return false;
-            SStr_CopyCounted(directory, dirCap, prefix, dirLen - 1);
-            const u32 stemLen = SStr_Length(last);
-            if (!stemLen || stemLen >= stemCap) return false;
-            SStr_CopyCounted(stem, stemCap, last, stemLen);
-            return true;
-        }
     }
 
     bool Publisher::Open(const SChar* prefix)
@@ -100,58 +87,23 @@ namespace Harness::LiveFrame
             return false;
         SChar controlPath[FileSystem::MaxPathLength];
         if (!FormatControlPath(Prefix, controlPath, FileSystem::MaxPathLength)) return false;
-        if (!Platform::OpenMappedFile(controlPath, sizeof(ControlBlock), true, true, &Control)) return false;
+        if (!Ipc::OpenMappedFile(controlPath, sizeof(ControlBlock), true, true, &Control)) return false;
         EnsureInitialized(static_cast<ControlBlock*>(Control.View));
         Scratch = SArena_Create({ .Name = "live_frame_pub" });
         Perf::ExcludeArena(Scratch);
-        Pid = Platform::CurrentProcessID();
-        CleanupStaleFiles();
+        Pid = SCurrentProcessId();
         return true;
-    }
-
-    void Publisher::CleanupStaleFiles()
-    {
-        SChar directory[FileSystem::MaxPathLength];
-        SChar stem[256];
-        if (!ParentAndStem(Prefix, directory, FileSystem::MaxPathLength, stem, 256)) return;
-        SChar matchPrefix[300];
-        if (SStr_Format(matchPrefix, 300, S("%s."), stem) >= 300) return;
-        const u32 matchLen = SStr_Length(matchPrefix);
-
-        const SArenaTemp scratch = SArena_BeginScratch();
-        const SChar** files = nullptr;
-        u32 count = 0;
-        if (Platform::ListFiles(directory, S(".frame"), false, scratch.Arena, &files, &count))
-        {
-            for (u32 i = 0; i < count; ++i)
-            {
-                const SChar* name = files[i];
-                for (const SChar* c = files[i]; *c; ++c)
-                    if (*c == u'\\' || *c == u'/') name = c + 1;
-                bool matches = true;
-                for (u32 j = 0; j < matchLen; ++j)
-                {
-                    if (SChar_ToLowerAscii(name[j]) != SChar_ToLowerAscii(matchPrefix[j]))
-                    {
-                        matches = false;
-                        break;
-                    }
-                }
-                if (matches) FileSystem::RemoveFile(files[i]);
-            }
-        }
-        SArena_EndScratch(scratch);
     }
 
     void Publisher::Close()
     {
-        Platform::CloseMappedFile(&Pixels);
+        Ipc::CloseMappedFile(&Pixels);
         if (PixelPath[0])
         {
             FileSystem::RemoveFile(PixelPath);
             PixelPath[0] = 0;
         }
-        Platform::CloseMappedFile(&Control);
+        Ipc::CloseMappedFile(&Control);
         if (Scratch)
         {
             Perf::IncludeArena(Scratch);
@@ -191,10 +143,10 @@ namespace Harness::LiveFrame
         SChar newPath[FileSystem::MaxPathLength];
         if (!FormatPixelPath(Prefix, newGeneration, newPath, FileSystem::MaxPathLength)) return false;
 
-        Platform::MappedFile nextPixels = {};
-        if (!Platform::OpenMappedFile(newPath, newCapacity * 2ull, true, true, &nextPixels)) return false;
+        Ipc::MappedFile nextPixels = {};
+        if (!Ipc::OpenMappedFile(newPath, newCapacity * 2ull, true, true, &nextPixels)) return false;
 
-        Platform::CloseMappedFile(&Pixels);
+        Ipc::CloseMappedFile(&Pixels);
         if (PixelPath[0]) FileSystem::RemoveFile(PixelPath);
         Pixels = nextPixels;
         SStr_Copy(PixelPath, FileSystem::MaxPathLength, newPath);
@@ -203,19 +155,19 @@ namespace Harness::LiveFrame
         return true;
     }
 
-    bool Publisher::Publish(Host::Offscreen::Instance* host, bool force)
+    bool Publisher::Publish(Host::Instance* host, bool force)
     {
         if (!host || !Control.View) return false;
-        const Host::FrameOutput& output = Host::Offscreen::GetLastOutput(host);
+        const Host::FrameOutput& output = Host::GetLastOutput(host);
         if (!output.Frame) return false;
         const u64 nowUs = Time::GetTickCountUs();
         if (!ShouldPublish(nowUs, force)) return false;
 
-        const Size32 viewport = Host::Offscreen::GetEnvironment(host).Viewport;
+        const Size32 viewport = Host::GetEnvironment(host).Viewport;
         if (!viewport.Width || !viewport.Height) return false;
 
         SArena_Reset(Scratch);
-        const Image::Pixels frame = Host::Offscreen::ReadFrame(
+        const Image::Pixels frame = Host::ReadFrame(
             host, { 0, 0, (i32)viewport.Width, (i32)viewport.Height }, Scratch);
         if (!frame.Data || !frame.Width || !frame.Height || !frame.Stride) return false;
 
@@ -229,7 +181,7 @@ namespace Harness::LiveFrame
         u8* dst = static_cast<u8*>(Pixels.View) + (size_t)nextSlot * (size_t)CurrentSlotCapacity;
         memcpy(dst, frame.Data, (size_t)byteCount);
 
-        const f32 scale = Host::Offscreen::GetScale(host);
+        const f32 scale = Host::GetScale(host);
         SlotMeta& meta = ctrl->Slots[nextSlot];
         meta.Generation = CurrentGeneration;
         meta.Width = frame.Width;
@@ -255,7 +207,7 @@ namespace Harness::LiveFrame
             return false;
         SChar controlPath[FileSystem::MaxPathLength];
         if (!FormatControlPath(Prefix, controlPath, FileSystem::MaxPathLength)) return false;
-        if (!Platform::OpenMappedFile(controlPath, sizeof(ControlBlock), true, true, &Control)) return false;
+        if (!Ipc::OpenMappedFile(controlPath, sizeof(ControlBlock), true, true, &Control)) return false;
         EnsureInitialized(static_cast<ControlBlock*>(Control.View));
         TouchHeartbeat(Time::GetTickCountUs());
         return true;
@@ -263,8 +215,8 @@ namespace Harness::LiveFrame
 
     void Subscriber::Close()
     {
-        Platform::CloseMappedFile(&Pixels);
-        Platform::CloseMappedFile(&Control);
+        Ipc::CloseMappedFile(&Pixels);
+        Ipc::CloseMappedFile(&Control);
         Prefix[0] = 0;
         MappedGeneration = 0;
         MappedSlotCapacity = 0;
@@ -292,9 +244,9 @@ namespace Harness::LiveFrame
         SChar path[FileSystem::MaxPathLength];
         if (!FormatPixelPath(Prefix, generation, path, FileSystem::MaxPathLength)) return false;
 
-        Platform::MappedFile next = {};
-        if (!Platform::OpenMappedFile(path, slotCapacity * 2ull, false, false, &next)) return false;
-        Platform::CloseMappedFile(&Pixels);
+        Ipc::MappedFile next = {};
+        if (!Ipc::OpenMappedFile(path, slotCapacity * 2ull, false, false, &next)) return false;
+        Ipc::CloseMappedFile(&Pixels);
         Pixels = next;
         MappedGeneration = generation;
         MappedSlotCapacity = slotCapacity;

@@ -234,7 +234,7 @@ namespace UiTests
         CheckCheckboxStates(engine);
         CheckButtonAndBadgeStates(engine);
         CheckTextInputValidation(engine);
-        auto* queue = Host::Offscreen::GetEvents(app->Host);
+        auto* queue = Host::GetEvents(app->Host);
         CheckNumberFieldStepping(engine, queue);
         CheckTagDelimitersAndCapacity(engine, queue);
 
