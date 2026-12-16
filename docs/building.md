@@ -101,7 +101,7 @@ ordinary alpha blending. Metal samples CoreText masks. Both backends use a
 color-only entry point for large, pixel-snapped translucent fills without a
 rounded clip mask. Windows also uses it for large opaque fills with blending
 disabled. Both backends batch adjacent rings under `loopui_quad_ring` because
-the [arc branch slowed ordinary quads on Metal](benchmarks/metal-491add1/README.md).
+the arc branch slowed ordinary quads on Metal.
 Glyph rasterization and pipeline state remain native.
 
 For renderer comparisons use the handwritten shader baseline at `0708c33`.

@@ -22,7 +22,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - LoopUI builds all [renderer shaders](docs/building.md#shaders) from WGSL with
   [LoopShader](tools/loopshader/README.md), a standalone C++20 translator for Windows
   and macOS. The Metal quad shader applies clipping after
-  shading to [reduce GPU time](docs/benchmarks/metal-wgsl.md).
+  shading to reduce GPU time.
 - **Breaking:** [Image drawing](docs/ui.md#images) now uses `Renderer::DrawImage(image, destination, options)`.
   Replace positional source, sampling and tint arguments with `Renderer::ImageDrawOptions` fields.
   Replace `DrawImageRepeat` with `.Repeat = Renderer::ImageTile{ x, y, width, height }`.
