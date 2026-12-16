@@ -207,6 +207,32 @@ namespace UiTests
         };
     }
 
+    void Renderer_CutoutShadow_SkipsInteriorAndPreservesClippedEdges()
+    {
+        RendererTargetApp app;
+        app.Begin({ 480, 240 }, 1.25f);
+        Renderer::PushClipRect({ 24, 24, 360, 168 }, 24);
+        Renderer::DrawShadow({ 32, 32, 352, 160 }, { Color(255, 255, 255), 16, 0, 4, -2 }, 16, 0, 32, 8);
+        Renderer::PopClipRect();
+
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        CHECK(list.Commands.Count == 1);
+        for (u32 i = 0; i < list.Instances.Count; ++i)
+        {
+            const auto& clip = list.Clips.Data[list.Instances.Data[i].ClipIndex];
+            CHECK(clip.Right <= 80 || clip.Left >= 400 || clip.Bottom <= 48 || clip.Top >= 192);
+        }
+        Renderer::EndFrame();
+
+        const auto frame = Renderer::ReadTarget(app.Target, { 0, 0, 480, 240 }, app.Scratch.Arena);
+        if (!CHECK(frame.Data && frame.Width == 480 && frame.Height == 240)) return;
+        auto value = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4]; };
+        CHECK(value(240, 120) == 0 && value(31, 31) == 0 && value(451, 120) == 0);
+        CHECK(value(240, 35) > 0 && value(240, 205) > 0);
+        CHECK(value(35, 120) > 0 && value(445, 120) > 0);
+        CHECK(value(40, 40) > 0 && value(40, 41) > 0);
+    }
+
     void Renderer_Frost_FiltersAndClampsSamplingToRegion()
     {
         RendererTargetApp app;

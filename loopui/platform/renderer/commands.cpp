@@ -207,45 +207,39 @@ namespace Renderer
             return (i64)width * (i64)height >= c_minSplitArea;
         }
 
-        struct CornerClip
+        bool ClipToScissor(Rect32f* clip)
         {
-            f32 Left, Top, Right, Bottom;
-        };
-
-        bool ClipCornerToScissor(CornerClip* clip)
-        {
-            const DrawList& dl = g_frameState->DrawList;
-            const ClipEntry& curClip = dl.ClipStack[dl.ClipDepth - 1];
-            clip->Left = max(clip->Left, (f32)curClip.ScissorRect.Left);
-            clip->Top = max(clip->Top, (f32)curClip.ScissorRect.Top);
-            clip->Right = min(clip->Right, (f32)curClip.ScissorRect.Right);
-            clip->Bottom = min(clip->Bottom, (f32)curClip.ScissorRect.Bottom);
+            const Rect32 scissor = DrawListCurrentClip().ScissorRect;
+            clip->Left = max(clip->Left, (f32)scissor.Left);
+            clip->Top = max(clip->Top, (f32)scissor.Top);
+            clip->Right = min(clip->Right, (f32)scissor.Right);
+            clip->Bottom = min(clip->Bottom, (f32)scissor.Bottom);
             return clip->Left < clip->Right && clip->Top < clip->Bottom;
         }
 
-        bool ComputeCornerClip(Rect32 cornerLogical, CornerClip* out)
+        bool ComputeCornerClip(Rect32 cornerLogical, Rect32f* out)
         {
             f32 cx, cy, cw, ch;
             TransformRect((f32)cornerLogical.Left, (f32)cornerLogical.Top, (f32)(cornerLogical.Right - cornerLogical.Left),
                 (f32)(cornerLogical.Bottom - cornerLogical.Top), g_frameState->CurrentTransform, cx, cy, cw, ch);
             f32 dpi = g_frameState->DpiScale;
             *out = { SnapPhysical(cx * dpi), SnapPhysical(cy * dpi), SnapPhysical((cx + cw) * dpi), SnapPhysical((cy + ch) * dpi) };
-            return ClipCornerToScissor(out);
+            return ClipToScissor(out);
         }
 
-        void ApplyCornerClip(DrawInstance* inst, const CornerClip& clip)
+        void ApplyClip(DrawInstance* inst, const Rect32f& clip)
         {
             inst->ClipIndex = DrawListNarrowClip(clip.Left, clip.Top, clip.Right, clip.Bottom);
         }
 
         void EmitFillRectWithCornerClip(Rect32 position, Color color, Rect32 cornerLogical, Corners radii)
         {
-            CornerClip clip;
+            Rect32f clip;
             if (!ComputeCornerClip(cornerLogical, &clip)) return;
 
             DrawInstance* inst = EmitRect(position, color, ShadingType::SolidRect, radii);
             if (!inst) return;
-            ApplyCornerClip(inst, clip);
+            ApplyClip(inst, clip);
         }
 
         bool TryFillRoundedRectSplit(Rect32 position, Color color, Corners radii)
@@ -283,16 +277,13 @@ namespace Renderer
             return true;
         }
 
-        void EmitBorderCorner(Rect32 borderRect, const CornerClip& clip, Color color, Widths widths, Corners radii, bool present)
+        void EmitBorderCorner(Rect32 borderRect, Rect32f clip, Color color, Widths widths, Corners radii, bool present)
         {
-            if (!present) return;
-
-            CornerClip clipped = clip;
-            if (!ClipCornerToScissor(&clipped)) return;
+            if (!present || !ClipToScissor(&clip)) return;
 
             DrawInstance* inst = EmitBorderRect(borderRect, color, widths, radii);
             if (!inst) return;
-            ApplyCornerClip(inst, clipped);
+            ApplyClip(inst, clip);
         }
 
         bool TryDrawRoundedBorderSplit(Rect32 position, Color color, Widths widths, Corners radii)
@@ -412,11 +403,11 @@ namespace Renderer
         else if (!TryDrawRoundedBorderSplit(rect, borderColor, widths, radii)) EmitBorderRect(rect, borderColor, widths, radii);
     }
 
-    void EmitShadowInstance(f32 x, f32 y, f32 w, f32 h, u32 color, const f32 radii[4], f32 sigma, f32 extraX, f32 extraY,
+    static DrawInstance* EmitShadowInstance(f32 x, f32 y, f32 w, f32 h, u32 color, const f32 radii[4], f32 sigma, f32 extraX, f32 extraY,
         f32 extraW, f32 extraH, u32 shadowFlag)
     {
-        if (w <= 0.0f || h <= 0.0f) return;
-        if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return;
+        if (w <= 0.0f || h <= 0.0f) return nullptr;
+        if (!PhysicalRectIntersectsCurrentClip(x, y, w, h)) return nullptr;
 
         DrawInstance* inst = DrawListPushQuad(nullptr, DrawListResolveClip(x, y, w, h));
 
@@ -433,6 +424,7 @@ namespace Renderer
         memcpy(inst->CornerRadii, radii, sizeof(inst->CornerRadii));
         inst->BorderThickness = sigma;
         inst->Flags = (u32)ShadingType::Shadow | shadowFlag;
+        return inst;
     }
 
     void DrawShadow(Rect32 rect, const ShadowStyle& desc, u16 crTL, u16 crTR, u16 crBR, u16 crBL, bool casterFillsCore)
@@ -483,6 +475,40 @@ namespace Renderer
 
         const f32 shadowRight = quadX + quadW;
         const f32 shadowBottom = quadY + quadH;
+        const bool opaqueCaster = casterFillsCore && g_frameState->CurrentOpacity >= 1.0f;
+        if (!opaqueCaster && casterW > 0.0f && casterH > 0.0f)
+        {
+            Rect32f visible{ floorf(quadX), floorf(quadY), ceilf(shadowRight), ceilf(shadowBottom) };
+            if (!ClipToScissor(&visible)) return;
+
+            auto emitCutout = [&]()
+            {
+                return EmitShadowInstance(quadX, quadY, quadW, quadH, color, radii, sigma, casterX + casterW * 0.5f,
+                    casterY + casterH * 0.5f, casterW * 0.5f, casterH * 0.5f, LoopUIDrawFlagShadowCutout);
+            };
+            constexpr f32 c_minCutoutArea = 256 * 128;
+            const f32 left = max(visible.Left, ceilf(casterX + max(1.0f, max(radii[0], radii[3]))));
+            const f32 right = min(visible.Right, floorf(casterX + casterW - max(1.0f, max(radii[1], radii[2]))));
+            const f32 top = max(visible.Top, ceilf(casterY + 1.0f));
+            const f32 bottom = min(visible.Bottom, floorf(casterY + casterH - 1.0f));
+            if (right <= left || (right - left) * (bottom - top) < c_minCutoutArea)
+            {
+                emitCutout();
+                return;
+            }
+
+            auto emitStrip = [&](Rect32f clip)
+            {
+                if (clip.Left >= clip.Right || clip.Top >= clip.Bottom) return;
+                if (DrawInstance* inst = emitCutout()) ApplyClip(inst, clip);
+            };
+            emitStrip({ visible.Left, visible.Top, visible.Right, top });
+            emitStrip({ visible.Left, bottom, visible.Right, visible.Bottom });
+            emitStrip({ visible.Left, top, left, bottom });
+            emitStrip({ right, top, visible.Right, bottom });
+            return;
+        }
+
         const f32 coveredLeft = max(quadX, physX + max(radii[0], radii[3]));
         const f32 coveredTop = max(quadY, physY + max(radii[0], radii[1]));
         const f32 coveredRight = min(shadowRight, physX + physW - max(radii[1], radii[2]));
@@ -491,7 +517,6 @@ namespace Renderer
         const f32 coveredH = coveredBottom - coveredTop;
         const f32 shadowMPix = (quadW * quadH) / 1000000.0f;
 
-        const bool opaqueCaster = casterFillsCore && g_frameState->CurrentOpacity >= 1.0f;
         const bool skipCoveredCore = opaqueCaster && shadowMPix >= 0.5f && coveredW > 0.0f && coveredH > 0.0f;
 
         if (skipCoveredCore)
@@ -509,13 +534,6 @@ namespace Renderer
                 shapeHalfW, shapeHalfH, LoopUIDrawFlagShadowGlobal);
             EmitShadowInstance(coveredRight, coveredTop, shadowRight - coveredRight, coveredH, color, radii, sigma, shapeCenterX,
                 shapeCenterY, shapeHalfW, shapeHalfH, LoopUIDrawFlagShadowGlobal);
-            return;
-        }
-
-        if (!opaqueCaster && casterW > 0.0f && casterH > 0.0f)
-        {
-            EmitShadowInstance(quadX, quadY, quadW, quadH, color, radii, sigma, casterX + casterW * 0.5f, casterY + casterH * 0.5f,
-                casterW * 0.5f, casterH * 0.5f, LoopUIDrawFlagShadowCutout);
             return;
         }
 

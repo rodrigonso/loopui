@@ -80,6 +80,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)` and clip rounded corners explicitly.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
+- Shadows on large translucent surfaces, including Frost and Liquid Glass dialogs,
+  skip shading the transparent interior.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
   short, rounded accent that rotates once per second. A dedicated shader draws
   both in one quad instead of rebuilding a path each frame.
