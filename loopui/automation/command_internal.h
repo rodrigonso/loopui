@@ -6,6 +6,8 @@
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/input/input.h"
 
+namespace Host { struct OffscreenDesc; }
+
 namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
@@ -187,6 +189,22 @@ namespace Automation
         const SChar* Name;
         bool TakesValue;
     };
+    struct LaunchOptions
+    {
+        enum Field : u32 { Size, Scale, Theme, Clock, ReducedMotion, Count };
+        static constexpr OptionInfo Fields[Count] = {
+            { LOOPUI_S("--size"), true }, { LOOPUI_S("--scale"), true }, { LOOPUI_S("--theme"), true },
+            { LOOPUI_S("--clock"), true }, { LOOPUI_S("--reduced-motion"), false },
+        };
+        const SChar* Values[Count] = {};
+        bool Offline = false;
+        bool Preflight = false;
+
+        const SChar* Resolve(Host::OffscreenDesc* out = nullptr) const;
+        void Inherit(const LaunchOptions& other);
+        bool operator==(const LaunchOptions& other) const;
+    };
+
     struct ArgumentSlots
     {
         const SChar** Values = nullptr;

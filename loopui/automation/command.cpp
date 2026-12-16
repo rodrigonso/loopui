@@ -2,6 +2,7 @@
 #include "loopui/automation/command_internal.h"
 #include "loopui/automation/common_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/host/host_internal.h"
 
 namespace Automation
 {
@@ -1049,6 +1050,33 @@ namespace Automation
         }
         joined[used] = 0;
         return joined;
+    }
+
+    const SChar* LaunchOptions::Resolve(Host::OffscreenDesc* out) const
+    {
+        Host::OffscreenDesc desc;
+        bool light = false;
+        if (Values[Size] && !ParseSize(Values[Size], &desc.Size)) return S("--size takes WxH in logical pixels from 1 to 16384.");
+        if (Values[Scale] && !ParseScale(Values[Scale], &desc.Scale)) return c_scaleMessage;
+        if (Values[Theme] && !ParseTheme(Values[Theme], &light)) return c_themeMessage;
+        if (Values[Clock] && !ParseClock(Values[Clock], &desc.Clock)) return c_clockMessage;
+        desc.SystemDark = !light;
+        desc.ReducedMotion = Values[ReducedMotion] != nullptr;
+        if (out) *out = desc;
+        return nullptr;
+    }
+
+    void LaunchOptions::Inherit(const LaunchOptions& other)
+    {
+        for (u32 i = 0; i < Count; ++i)
+            if (!Values[i]) Values[i] = other.Values[i];
+    }
+
+    bool LaunchOptions::operator==(const LaunchOptions& other) const
+    {
+        for (u32 i = 0; i < Count; ++i)
+            if (Values[i] != other.Values[i] && !Is(Values[i], other.Values[i])) return false;
+        return Offline == other.Offline && Preflight == other.Preflight;
     }
 
     bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u64 allowed,

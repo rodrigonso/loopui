@@ -51,33 +51,21 @@ namespace Harness::Cli
                 : same && g_session.DataDirectory[0] ? g_session.DataDirectory : nullptr;
             // What the command line doesn't set, the same app keeps from its last start.
             *launch = options.Launch;
-            if (same)
-            {
-                const LaunchOptions& kept = g_session.Launch;
-                if (!launch->Size.Width) launch->Size = kept.Size;
-                if (!launch->Scale) launch->Scale = kept.Scale;
-                if (launch->Theme == ThemeChoice::Unset) launch->Theme = kept.Theme;
-                if (!launch->Clock) launch->Clock = kept.Clock;
-                launch->ReducedMotion = launch->ReducedMotion || kept.ReducedMotion;
-            }
+            if (same) launch->Inherit(g_session.Launch);
             return same;
         }
 
         bool LaunchUnchanged(const StartOptions& options, const LaunchOptions& launch)
         {
-            const LaunchOptions& kept = g_session.Launch;
-            return (!options.DataDirectory || Is(options.DataDirectory, g_session.DataDirectory))
-                && launch.Size.Width == kept.Size.Width && launch.Size.Height == kept.Size.Height
-                && launch.Scale == kept.Scale
-                && launch.Theme == kept.Theme
-                && (launch.Clock == kept.Clock || (launch.Clock && kept.Clock && Is(launch.Clock, kept.Clock)))
-                && launch.ReducedMotion == kept.ReducedMotion;
+            return (!options.DataDirectory || Is(options.DataDirectory, g_session.DataDirectory)) && launch == g_session.Launch;
         }
 
         bool ParseStartOptions(StartOptions* options)
         {
             *options = {};
-            if (!ParseBuildOptions(&options->Build) || !ParseLaunchOptions(&options->Launch)) return false;
+            if (!ParseBuildOptions(&options->Build)) return false;
+            for (u32 i = 0; i < LaunchOptions::Count; ++i) options->Launch.Values[i] = g_values[i];
+            if (const SChar* error = options->Launch.Resolve()) return Invalid(error);
             options->App = g_positionalCount ? g_positionals[0] : nullptr;
             options->Script = g_values[OScript];
             options->DataDirectory = g_values[ODataDir];

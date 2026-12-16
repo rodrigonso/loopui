@@ -752,38 +752,22 @@ namespace Automation
     {
         if (argumentCount < 2 || !Is(arguments[1], S("--harness"))) return RunWindow(makeConfig);
 
-        const SChar* endpoint = nullptr;
-        const SChar* directory = nullptr;
-        const SChar* livePrefix = nullptr;
-        Host::OffscreenDesc offscreen = {};
-        bool light = false;
-        bool offline = false, preflight = false;
-        u32 seen = 0;
-        const auto first = [&seen](u32 option)
+        using L = LaunchOptions;
+        constexpr OptionInfo options[] = { L::Fields[L::Size], L::Fields[L::Scale], L::Fields[L::Theme], L::Fields[L::Clock],
+            L::Fields[L::ReducedMotion], { S("--data-dir"), true }, { S("--live-frame"), true },
+            { S("--offline"), false }, { S("--preflight"), false } };
+        enum : u32 { Data = L::Count, Live, Offline, Preflight, Count };
+        static_assert(Count == sizeof(options) / sizeof(options[0]));
+        const SChar* values[Count] = {};
+        ArgumentSlots slots = { values };
+        if (argumentCount > 2 && ReadArguments(arguments + 3, argumentCount - 3, options, Count, UINT64_MAX, 0, 0, &slots) && values[Data])
         {
-            const bool fresh = !(seen & (1u << option));
-            seen |= 1u << option;
-            return fresh;
-        };
-        bool valid = argumentCount > 2;
-        if (valid) endpoint = arguments[2];
-        for (u32 i = 3; valid && i < argumentCount; ++i)
-        {
-            const SChar* argument = arguments[i];
-            const bool hasValue = i + 1 < argumentCount;
-            if (Is(argument, S("--data-dir")) && !directory && hasValue) directory = arguments[++i];
-            else if (Is(argument, S("--live-frame")) && !livePrefix && hasValue) livePrefix = arguments[++i];
-            else if (Is(argument, S("--size")) && first(0) && hasValue) valid = ParseSize(arguments[++i], &offscreen.Size);
-            else if (Is(argument, S("--scale")) && first(1) && hasValue) valid = ParseScale(arguments[++i], &offscreen.Scale);
-            else if (Is(argument, S("--theme")) && first(2) && hasValue) valid = ParseTheme(arguments[++i], &light);
-            else if (Is(argument, S("--clock")) && first(3) && hasValue) valid = ParseClock(arguments[++i], &offscreen.Clock);
-            else if (Is(argument, S("--reduced-motion")) && first(4)) offscreen.ReducedMotion = true;
-            else if (Is(argument, S("--offline")) && first(5)) offline = true;
-            else if (Is(argument, S("--preflight")) && first(6)) preflight = true;
-            else valid = false;
+            LaunchOptions launch;
+            for (u32 i = 0; i < L::Count; ++i) launch.Values[i] = values[i];
+            Host::OffscreenDesc offscreen;
+            if (!launch.Resolve(&offscreen))
+                return RunHarness(makeConfig, arguments[2], values[Data], values[Live], offscreen, values[Offline], values[Preflight]);
         }
-        offscreen.SystemDark = !light;
-        if (valid && directory && directory[0]) return RunHarness(makeConfig, endpoint, directory, livePrefix, offscreen, offline, preflight);
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
                "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--offline]\n");
         return 2;

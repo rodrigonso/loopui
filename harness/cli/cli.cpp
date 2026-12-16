@@ -7,9 +7,9 @@ namespace Harness::Cli
     namespace
     {
         constexpr Automation::OptionInfo c_options[OptionCount] = {
-            { S("--data-dir"), true }, { S("--size"), true }, { S("--scale"), true },
-            { S("--theme"), true }, { S("--clock"), true },
-            { S("--tail"), true }, { S("--keep-going"), false }, { S("--reduced-motion"), false },
+            LaunchOptions::Fields[LaunchOptions::Size], LaunchOptions::Fields[LaunchOptions::Scale],
+            LaunchOptions::Fields[LaunchOptions::Theme], LaunchOptions::Fields[LaunchOptions::Clock], LaunchOptions::Fields[LaunchOptions::ReducedMotion],
+            { S("--data-dir"), true }, { S("--tail"), true }, { S("--keep-going"), false },
             { S("--script"), true }, { S("--only"), true }, { S("--no-build"), false }, { S("--path"), true },
             { S("--sdk"), true }, { S("--config"), true }, { S("--arch"), true },
             { S("--restart"), false }, { S("--no-hot-reload"), false }, { S("--raw"), false }, { S("--foreground"), false },

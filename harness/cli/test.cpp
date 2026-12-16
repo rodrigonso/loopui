@@ -63,36 +63,10 @@ namespace Harness::Cli
             if (arguments.Count < 3 || !arguments.Values[2][0] || (arguments.Values[2][0] == u'-' && arguments.Values[2][1] == u'-'))
                 return InvalidTest(file, line, S("A test line names its test: test \"name\"."));
             test->Name = arguments.Values[2];
-            LaunchOptions& launch = test->Launch;
-            for (u32 i = 3; i < arguments.Count; ++i)
-            {
-                const SChar* option = arguments.Values[i];
-                if (Is(option, S("--reduced-motion")))
-                {
-                    launch.ReducedMotion = true;
-                    continue;
-                }
-                const bool size = Is(option, S("--size")), scale = Is(option, S("--scale")), theme = Is(option, S("--theme"));
-                const bool clock = Is(option, S("--clock"));
-                if (!size && !scale && !theme && !clock)
-                    return InvalidTest(file, line,
-                        S("A test line takes only --size WxH, --scale N, --theme light|dark, --clock TIME and --reduced-motion."));
-                const SChar* value = ++i < arguments.Count ? arguments.Values[i] : nullptr;
-                bool light = false;
-                Time::DateTime time;
-                if (size && !(value && Automation::ParseSize(value, &launch.Size))) return InvalidTest(file, line, c_sizeMessage);
-                if (scale && !(value && Automation::ParseScale(value, &launch.Scale))) return InvalidTest(file, line, Automation::c_scaleMessage);
-                if (clock)
-                {
-                    if (!value || !Automation::ParseClock(value, &time)) return InvalidTest(file, line, Automation::c_clockMessage);
-                    launch.Clock = value;
-                }
-                if (theme)
-                {
-                    if (!value || !Automation::ParseTheme(value, &light)) return InvalidTest(file, line, Automation::c_themeMessage);
-                    launch.Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
-                }
-            }
+            Automation::ArgumentSlots slots = { test->Launch.Values };
+            if (!Automation::ReadArguments(arguments.Values + 3, arguments.Count - 3, LaunchOptions::Fields, LaunchOptions::Count,
+                    c_launchOptions, 0, 0, &slots)) return InvalidTest(file, line, slots.Problem);
+            if (const SChar* error = test->Launch.Resolve()) return InvalidTest(file, line, error);
             return true;
         }
 

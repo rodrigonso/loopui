@@ -12,7 +12,6 @@ namespace Harness::Cli
     using Platform::Result;
 
     constexpr u32 c_maxPath = FileSystem::MaxPathLength;
-    constexpr const SChar* c_sizeMessage = S("--size takes WxH in logical pixels from 1 to 16384, such as 1024x768.");
     constexpr const SChar* c_standaloneMessage =
         S("run, attach, detach, view, gallery, build, test, new, sdk, docs, doctor and version run on their own, not in a script or a test.");
 #define LOOPUI_CLI_WIDEN(text) S(text)
@@ -52,12 +51,12 @@ namespace Harness::Cli
 
     enum Option : u32
     {
-        ODataDir, OSize, OScale, OTheme, OClock, OTail, OKeepGoing, OReducedMotion, OScript, OOnly, ONoBuild, OPath,
+        ODataDir = Automation::LaunchOptions::Count, OTail, OKeepGoing, OScript, OOnly, ONoBuild, OPath,
         OSdk, OConfig, OArch, ORestart, ONoHotReload, ORaw, OForeground,
         OptionCount
     };
     constexpr u32 Bit(Option option) { return 1u << option; }
-    constexpr u32 c_launchOptions = Bit(OSize) | Bit(OScale) | Bit(OTheme) | Bit(OClock) | Bit(OReducedMotion);
+    constexpr u32 c_launchOptions = Bit(ODataDir) - 1;
     constexpr u32 c_buildOptions = Bit(OConfig) | Bit(OArch) | Bit(OSdk);
     constexpr u32 c_maxPositionals = 256;
     extern const SChar* g_values[OptionCount];
@@ -79,27 +78,7 @@ namespace Harness::Cli
     void Perform(const Platform::Arguments& arguments, bool script, bool prepared = false);
     int Execute(const Platform::Arguments& arguments, u32 line);
 
-    enum class ThemeChoice : u8
-    {
-        Unset,
-        Light,
-        Dark,
-    };
-
-    // The viewport and system settings an app starts with. Unset fields take the app's defaults:
-    // 1280x800, scale 1, dark, full motion, the system's time.
-    struct LaunchOptions
-    {
-        Size32 Size = {};
-        f32 Scale = 0;
-        ThemeChoice Theme = ThemeChoice::Unset;
-        // The local time the app starts at, as --clock takes it, or null for the system's.
-        const SChar* Clock = nullptr;
-        bool ReducedMotion = false;
-        bool Offline = false;
-        bool Preflight = false;
-    };
-    bool ParseLaunchOptions(LaunchOptions* options);
+    using Automation::LaunchOptions;
 
     struct BuildOptions
     {

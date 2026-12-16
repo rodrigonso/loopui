@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
+#include "loopui/host/host_internal.h"
 
 namespace Harness::Cli
 {
@@ -152,18 +153,29 @@ namespace Harness::Cli
                 Set(&info, S("instance"), Text(g_session.WindowInstance));
                 return info;
             }
-            const LaunchOptions& launch = g_session.Launch;
-            Set(&info, S("reducedMotion"), Json::MakeBool(launch.ReducedMotion));
-            if (launch.Size.Width)
+            using L = LaunchOptions;
+            const auto& launch = g_session.Launch;
+            if (!withSession)
+            {
+                auto settings = Object();
+                for (u32 i = 0; i < L::Count; ++i)
+                    if (launch.Values[i]) Set(&settings, L::Fields[i].Name, Text(launch.Values[i]));
+                Set(&info, S("launch"), settings);
+                return info;
+            }
+            Host::OffscreenDesc desc;
+            launch.Resolve(&desc);
+            Set(&info, S("reducedMotion"), Json::MakeBool(desc.ReducedMotion));
+            if (launch.Values[L::Size])
             {
                 auto size = Object();
-                Set(&size, S("width"), Json::MakeNumber(launch.Size.Width));
-                Set(&size, S("height"), Json::MakeNumber(launch.Size.Height));
+                Set(&size, S("width"), Json::MakeNumber(desc.Size.Width));
+                Set(&size, S("height"), Json::MakeNumber(desc.Size.Height));
                 Set(&info, S("size"), size);
             }
-            if (launch.Scale) Set(&info, S("scale"), Json::MakeNumber(launch.Scale));
-            if (launch.Theme != ThemeChoice::Unset) Set(&info, S("theme"), Text(launch.Theme == ThemeChoice::Light ? S("light") : S("dark")));
-            if (launch.Clock) Set(&info, S("clock"), Text(launch.Clock));
+            if (launch.Values[L::Scale]) Set(&info, S("scale"), Json::MakeNumber(desc.Scale));
+            if (launch.Values[L::Theme]) Set(&info, S("theme"), Text(launch.Values[L::Theme]));
+            if (launch.Values[L::Clock]) Set(&info, S("clock"), Text(launch.Values[L::Clock]));
             return info;
         }
 
@@ -475,11 +487,6 @@ namespace Harness::Cli
         Json::Value value;
         if (!ReadSessionJson(g_arena, g_session.File, &value)) return true;
         const auto* pid = Field(&value, S("pid"));
-        const auto* reducedMotion = Field(&value, S("reducedMotion"));
-        const auto* scale = Field(&value, S("scale"));
-        const auto* dimensions = Field(&value, S("size"));
-        const auto* width = Field(dimensions, S("width"));
-        const auto* height = Field(dimensions, S("height"));
         g_session.Exists = true;
         g_session.App = StringField(&value, S("app"));
         g_session.Executable = StringField(&value, S("executable"));
@@ -488,20 +495,13 @@ namespace Harness::Cli
         g_session.Pid = (u64)Json::AsNumber(pid);
         g_session.WindowInstance = StringField(&value, S("instance"));
         g_session.Grant = StringField(&value, S("grant"));
-        LaunchOptions& launch = g_session.Launch;
-        launch.ReducedMotion = reducedMotion && Json::AsBool(reducedMotion);
-        if (width && height) launch.Size = { Json::AsUInt(width), Json::AsUInt(height) };
-        if (scale)
+        const auto* settings = Field(&value, S("launch"));
+        for (u32 i = 0; i < LaunchOptions::Count; ++i)
         {
-            const f32 scaleValue = (f32)Json::AsNumber(scale);
-            launch.Scale = scaleValue >= 1 && scaleValue <= 4 ? scaleValue : 0;
+            const auto* setting = Field(settings, LaunchOptions::Fields[i].Name);
+            g_session.Launch.Values[i] = String(setting) ? Json::AsString(setting) : nullptr;
         }
-        bool light = false;
-        if (Automation::ParseTheme(StringField(&value, S("theme")), &light)) launch.Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
-        Time::DateTime clock;
-        const SChar* clockText = StringField(&value, S("clock"));
-        if (Automation::ParseClock(clockText, &clock)) launch.Clock = clockText;
-        return true;
+        return !g_session.Launch.Resolve() || FailTransport(S("session_failed"));
     }
 
     bool ProcessAlive(u64 pid)
@@ -634,7 +634,7 @@ namespace Harness::Cli
     bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, const LaunchOptions& launch)
     {
         StopApp();
-        SChar directory[c_maxPath], endpoint[32], output[c_maxPath], livePrefix[c_maxPath], dimensions[32], scale[16];
+        SChar directory[c_maxPath], endpoint[32], output[c_maxPath], livePrefix[c_maxPath];
         if (dataDirectory)
         {
             if (!Platform::FullPath(dataDirectory, directory, c_maxPath)) return Invalid(S("The data directory is not a valid path."));
@@ -650,36 +650,19 @@ namespace Harness::Cli
         if (SessionScopeDirectory(scopeDirectory, false)) CleanupLiveFiles(scopeDirectory, g_session.Name, false);
         if (FileSystem::JoinPath(directory, S("hot"), hotDirectory, c_maxPath)) Platform::RemoveTree(hotDirectory);
         SStr_Format(endpoint, S("loopui-%016llx"), (unsigned long long)Random());
-        const SChar* arguments[20] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
+        const SChar* arguments[9 + 2 * LaunchOptions::Count] = { executable, S("--harness"), endpoint, S("--data-dir"), directory };
         u32 count = 5;
         if (SessionFile(g_session.Name, S(""), livePrefix))
         {
             arguments[count++] = S("--live-frame");
             arguments[count++] = livePrefix;
         }
-        if (launch.Size.Width)
+        for (u32 i = 0; i < LaunchOptions::Count; ++i)
         {
-            SStr_Format(dimensions, S("%ux%u"), launch.Size.Width, launch.Size.Height);
-            arguments[count++] = S("--size");
-            arguments[count++] = dimensions;
+            if (!launch.Values[i]) continue;
+            arguments[count++] = LaunchOptions::Fields[i].Name;
+            if (LaunchOptions::Fields[i].TakesValue) arguments[count++] = launch.Values[i];
         }
-        if (launch.Scale)
-        {
-            SStr_Format(scale, S("%.2f"), launch.Scale);
-            arguments[count++] = S("--scale");
-            arguments[count++] = scale;
-        }
-        if (launch.Theme != ThemeChoice::Unset)
-        {
-            arguments[count++] = S("--theme");
-            arguments[count++] = launch.Theme == ThemeChoice::Light ? S("light") : S("dark");
-        }
-        if (launch.Clock)
-        {
-            arguments[count++] = S("--clock");
-            arguments[count++] = launch.Clock;
-        }
-        if (launch.ReducedMotion) arguments[count++] = S("--reduced-motion");
         if (launch.Offline) arguments[count++] = S("--offline");
         if (launch.Preflight) arguments[count++] = S("--preflight");
         Platform::Process process;
@@ -752,26 +735,6 @@ namespace Harness::Cli
         g_result = Running();
         Set(&g_result, S("reloaded"), Json::MakeBool(true));
         Set(&g_result, S("moduleReloaded"), Json::MakeBool(swapped));
-        return true;
-    }
-
-    bool ParseLaunchOptions(LaunchOptions* options)
-    {
-        bool light = false;
-        if (Has(OSize) && !Automation::ParseSize(g_values[OSize], &options->Size)) return Invalid(c_sizeMessage);
-        if (Has(OScale) && !Automation::ParseScale(g_values[OScale], &options->Scale)) return Invalid(Automation::c_scaleMessage);
-        if (Has(OTheme))
-        {
-            if (!Automation::ParseTheme(g_values[OTheme], &light)) return Invalid(Automation::c_themeMessage);
-            options->Theme = light ? ThemeChoice::Light : ThemeChoice::Dark;
-        }
-        Time::DateTime clock;
-        if (Has(OClock))
-        {
-            if (!Automation::ParseClock(g_values[OClock], &clock)) return Invalid(Automation::c_clockMessage);
-            options->Clock = g_values[OClock];
-        }
-        options->ReducedMotion = Has(OReducedMotion);
         return true;
     }
 
