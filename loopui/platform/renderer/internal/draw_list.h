@@ -35,7 +35,6 @@ namespace Renderer
         Textured = LoopUIShadingTypeTextured,
         Ellipse = LoopUIShadingTypeEllipse,
         StrokedEllipse = LoopUIShadingTypeStrokedEllipse,
-        CompositeBackdrop = LoopUIShadingTypeCompositeBackdrop,
         Shadow = LoopUIShadingTypeShadow,
         LinearGradient = LoopUIShadingTypeLinearGradient,
         ColorGlyph = LoopUIShadingTypeColorGlyph,
@@ -54,7 +53,6 @@ namespace Renderer
     {
         Quads,
         Paths,
-        Material,
         Shader,
     };
 
@@ -72,16 +70,16 @@ namespace Renderer
         void* Attachment = nullptr;
         Size32 Size = {};
         u32 Frame = 0;
-        GPU::ShaderFormat Format = GPU::ShaderFormat::BGRA8;
+        ShaderFormat Format = ShaderFormat::BGRA8;
         bool Busy = false;
 
-        bool Matches(Size32 size, GPU::ShaderFormat format) const
+        bool Matches(Size32 size, ShaderFormat format) const
         {
             return Format == format && Size.Width == size.Width && Size.Height == size.Height;
         }
 
         u64 PixelCount() const { return (u64)Size.Width * Size.Height; }
-        u64 ByteSize() const { return PixelCount() * (Format == GPU::ShaderFormat::RGBA16Float ? 8 : 4); }
+        u64 ByteSize() const { return PixelCount() * (Format == ShaderFormat::RGBA16Float ? 8 : 4); }
     };
 
     struct ShaderPass
@@ -89,7 +87,7 @@ namespace Renderer
         static constexpr u32 c_maxInputs = 4;
         static constexpr u32 c_uniformCapacity = 4096;
 
-        const GPU::Internal::Program* Program = nullptr;
+        const Internal::ShaderProgram* Program = nullptr;
         ShaderSurface* Output = nullptr;
         TextureHandle Inputs[c_maxInputs] = {};
         const void* Uniforms = nullptr;
@@ -112,29 +110,12 @@ namespace Renderer
         TextureHandle GlyphTexture = nullptr;
     };
 
-    struct BlurPlan
-    {
-        u32 DownWidth;
-        u32 DownHeight;
-        u32 Iterations;
-        f32 OffsetScale; // Pass i taps at i * OffsetScale texels.
-    };
-
-    struct MaterialPassData
-    {
-        LoopUIDownscaleParams Source;
-        BlurPlan Blur;
-        LoopUIComposeParams Compose;
-        u32 InstanceIndex;
-    };
-
     struct DrawList
     {
         SArray<DrawInstance> Instances;
         SArray<ClipData> Clips;
         SArray<PathInternal::MeshVertex> PathVertices;
         SArray<u32> PathIndices;
-        SArray<MaterialPassData> MaterialPasses;
         SArray<DrawCommand> Commands;
         SArray<TextureHandle> RetainedTextures;
 
@@ -224,7 +205,6 @@ namespace Renderer
     {
         TextureHandle RetainTexture(TextureHandle texture);
         void ReleaseTexture(TextureHandle* retained);
-        bool CanCaptureBackdrop();
     }
 
     inline TextureHandle DrawListRetainTexture(DrawList& dl, TextureHandle texture)
@@ -511,7 +491,6 @@ namespace Renderer
     void DrawListPopClip();
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
-    DrawInstance* DrawListPushMaterial(const MaterialPassData& pass);
     void ReleaseRetainedTextures();
 
     namespace Internal

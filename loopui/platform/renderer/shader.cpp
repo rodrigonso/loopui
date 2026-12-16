@@ -5,62 +5,59 @@
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/internal/shader.h"
 
-GPU::Input GPU::Input::AtScale(f32 scale) const
+namespace Renderer
 {
-    S_FAIL_IF(Type == Kind::Image, S("Image handles cannot be rescaled as shader inputs"));
-    if (Type == Kind::Pass) return Pass.AtScale(scale);
-    return Input(ShaderOutput{ scale, Capture.Format });
-}
-
-GPU::Input GPU::Input::WithFormat(ShaderFormat format) const
-{
-    S_FAIL_IF(Type == Kind::Image, S("Image handles cannot be reformatted as shader inputs"));
-    if (Type == Kind::Pass) return Pass.WithFormat(format);
-    return Input(ShaderOutput{ Capture.Scale, format });
-}
-
-namespace GPU::Internal
-{
-    struct Node
+    ShaderInput ShaderInput::AtScale(f32 scale) const
     {
-        Program Code;
+        S_FAIL_IF(Type == Kind::Image, S("Image handles cannot be rescaled as shader inputs"));
+        if (Type == Kind::Pass) return Pass.AtScale(scale);
+        return ShaderInput(ShaderOutput{ scale, Capture.Format });
+    }
+
+    ShaderInput ShaderInput::WithFormat(ShaderFormat format) const
+    {
+        S_FAIL_IF(Type == Kind::Image, S("Image handles cannot be reformatted as shader inputs"));
+        if (Type == Kind::Pass) return Pass.WithFormat(format);
+        return ShaderInput(ShaderOutput{ Capture.Scale, format });
+    }
+
+    struct Internal::ShaderNode
+    {
+        ShaderProgram Code;
         const u8* Params;
         u32 ParamBytes;
-        const Input* Inputs;
+        const ShaderInput* Inputs;
         u32 InputCount;
     };
 
-    Shader MakeShader(Program program, const void* params, u32 bytes, const Input* inputs, u32 count)
+    Shader Internal::MakeShader(ShaderProgram program, const void* params, u32 bytes, const ShaderInput* inputs, u32 count)
     {
-        auto* frame = Renderer::g_frameState;
+        auto* frame = g_frameState;
         S_FAIL_IF(!frame || !frame->Recording, S("Create shaders during the frame that draws them"));
         S_FAIL_IF(!program.Data || !program.Size || (bytes && !params) || (count && !inputs));
-        S_FAIL_IF(bytes >= Renderer::ShaderPass::c_uniformCapacity - sizeof(LoopUIShaderUniforms),
+        S_FAIL_IF(bytes >= ShaderPass::c_uniformCapacity - sizeof(LoopUIShaderUniforms),
             S("Shader uniforms exceed the Metal inline buffer limit"));
-        S_FAIL_IF(count > Renderer::ShaderPass::c_maxInputs, S("Too many shader texture inputs"));
+        S_FAIL_IF(count > ShaderPass::c_maxInputs, S("Too many shader texture inputs"));
         bool animated = program.Animated;
         for (u32 i = 0; i < count; ++i)
         {
             const auto& input = inputs[i];
-            if (input.Type == Input::Kind::Pass)
+            if (input.Type == ShaderInput::Kind::Pass)
             {
                 S_FAIL_IF(!input.Pass, S("Missing shader texture input"));
                 S_FAIL_IF(input.Pass.Frame != frame->FrameCounter, S("Shader inputs cannot outlive their frame"));
                 animated |= input.Pass.Animated;
             }
-            else if (input.Type == Input::Kind::Image)
+            else if (input.Type == ShaderInput::Kind::Image)
                 S_FAIL_IF(!Image::IsValid(input.Texture), S("Missing shader texture input"));
         }
         auto* arena = frame->FrameArena;
         const auto* values = bytes ? SArena_PushCopy(arena, static_cast<const u8*>(params), bytes) : nullptr;
         const auto* textures = count ? SArena_PushCopy(arena, inputs, count) : nullptr;
-        const auto* node = SArena_Push<Node>(arena, Node{ program, values, bytes, textures, count });
+        const auto* node = SArena_Push<ShaderNode>(arena, ShaderNode{ program, values, bytes, textures, count });
         return { node, frame->FrameCounter, animated };
     }
-}
 
-namespace Renderer
-{
     namespace
     {
         struct Pipeline
@@ -68,13 +65,13 @@ namespace Renderer
             u64 Key;
             void* Handle;
             u32 Frame;
-            GPU::ShaderFormat Format;
+            ShaderFormat Format;
         };
 
         SArray<Pipeline> g_pipelines;
         SArray<ShaderSurface*> g_surfaces;
 
-        ShaderSurface* AcquireSurface(const DrawInstance& quad, GPU::ShaderOutput output)
+        ShaderSurface* AcquireSurface(const DrawInstance& quad, ShaderOutput output)
         {
             const u32 limit = Backend::MaxImageTextureDimension();
             const f32 width = quad.SizeW * output.Scale, height = quad.SizeH * output.Scale;
@@ -121,16 +118,16 @@ namespace Renderer
 
         struct Step
         {
-            const GPU::Internal::Node* Node;
-            GPU::ShaderOutput Output;
+            const Internal::ShaderNode* Node;
+            ShaderOutput Output;
             u32 Uses = 0;
             Step* Dependencies[ShaderPass::c_maxInputs] = {};
             ShaderPass Pass = {};
 
-            Step(const GPU::Internal::Node* node, GPU::ShaderOutput output) : Node(node), Output(output)
+            Step(const Internal::ShaderNode* node, ShaderOutput output) : Node(node), Output(output)
             {
                 S_FAIL_IF(!isfinite(output.Scale) || output.Scale <= 0, S("Invalid shader resolution scale"));
-                S_FAIL_IF(output.Format >= GPU::ShaderFormat::Count, S("Invalid shader texture format"));
+                S_FAIL_IF(output.Format >= ShaderFormat::Count, S("Invalid shader texture format"));
             }
 
             void BindInputs()
@@ -181,7 +178,7 @@ namespace Renderer
                     && quad.TexX == 0 && quad.TexY == 0 && quad.TexW == 1 && quad.TexH == 1;
             }
 
-            Step* Find(const GPU::Internal::Node* node, GPU::ShaderOutput output) const
+            Step* Find(const Internal::ShaderNode* node, ShaderOutput output) const
             {
                 for (u32 i = 0; i < Steps.Count; ++i)
                 {
@@ -191,7 +188,7 @@ namespace Renderer
                 return nullptr;
             }
 
-            Step* Capture(GPU::ShaderOutput output)
+            Step* Capture(ShaderOutput output)
             {
                 S_FAIL_IF(!Image && !Backdrop, S("UI::Shader has no attached source; supply an image or shader input"));
                 if (auto* existing = Find(nullptr, output)) return existing;
@@ -213,18 +210,18 @@ namespace Renderer
                 auto& dependency = step.Dependencies[index];
                 switch (input.Type)
                 {
-                case GPU::Input::Kind::Image:
+                case ShaderInput::Kind::Image:
                     texture = GetImageTexture(input.Texture);
                     return texture != nullptr;
-                case GPU::Input::Kind::Source:
-                    if (DirectImage && input.Capture == GPU::ShaderOutput{})
+                case ShaderInput::Kind::Source:
+                    if (DirectImage && input.Capture == ShaderOutput{})
                     {
                         texture = Image;
                         return true;
                     }
                     dependency = Capture(input.Capture);
                     break;
-                case GPU::Input::Kind::Pass:
+                case ShaderInput::Kind::Pass:
                     dependency = Visit(input.Pass, depth + 1);
                     break;
                 }
@@ -233,7 +230,7 @@ namespace Renderer
                 return true;
             }
 
-            Step* Visit(GPU::Shader shader, u32 depth)
+            Step* Visit(Shader shader, u32 depth)
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
                 const auto* node = shader.Node;
@@ -264,11 +261,20 @@ namespace Renderer
             SArray_Push(&dl.Instances, quad);
         }
 
-        DrawInstance SnapshotQuad(DrawInstance quad, bool backdrop)
+        DrawInstance BackdropQuad(DrawInstance quad, Size32 extent, f32 scale)
         {
-            if (backdrop)
+            if (scale < 0.5f)
             {
-                const Size32 extent = Backend::BackdropSize();
+                const auto frame = g_frameState->CurrentFrameSize;
+                quad.Flags = LoopUIShadingTypeDownsample;
+                quad.BorderThickness = 1.0f / scale;
+                quad.TexX = floorf(quad.PosX);
+                quad.TexY = floorf(quad.PosY);
+                quad.TexW = fminf(ceilf(quad.PosX + quad.SizeW), (f32)frame.Width) - 0.5f;
+                quad.TexH = fminf(ceilf(quad.PosY + quad.SizeH), (f32)frame.Height) - 0.5f;
+            }
+            else
+            {
                 quad.Flags = LoopUIShadingTypeTextured | LoopUIDrawFlagImageLinear;
                 quad.TexX = quad.PosX / extent.Width;
                 quad.TexY = quad.PosY / extent.Height;
@@ -278,7 +284,7 @@ namespace Renderer
             return quad;
         }
 
-        void DrawSurface(GPU::Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop)
+        void DrawSurface(Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop)
         {
             const Rect32f destination = { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
             DrawInstance quad = {};
@@ -287,14 +293,15 @@ namespace Renderer
         }
     }
 
-    void DrawShader(GPU::Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, false); }
-    void DrawBackdropShader(GPU::Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, true); }
+    void DrawShader(Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, false); }
+    void DrawBackdropShader(Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, true); }
 
-    void RecordShader(GPU::Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop)
+    void RecordShader(Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop)
     {
         S_FAIL_IF(!shader || !g_frameState->Recording || shader.Frame != g_frameState->FrameCounter, S("Shader must be built in the current frame"));
         // Metal can discard a frame when no presentation surface was acquired.
-        if (backdrop && !Backend::CanCaptureBackdrop()) return;
+        const Size32 extent = backdrop ? Backend::BackdropSize() : Size32{};
+        if (backdrop && !extent.Width) return;
         Plan plan(quad, image, backdrop);
         Step* last = plan.Visit(shader, 0);
         if (!last) return;
@@ -312,7 +319,8 @@ namespace Renderer
             if (step != last || step->Output.Scale != 1) step->Pass.Output = AcquireSurface(quad, step->Output);
             step->BindInputs();
             if (step->Node) step->SetUniforms(quad, context);
-            Emit(step->Pass, step->Node ? output : SnapshotQuad(quad, step->Pass.Backdrop));
+            if (step->Pass.Backdrop) Emit(step->Pass, BackdropQuad(quad, extent, step->Output.Scale));
+            else Emit(step->Pass, step->Node ? output : quad);
         }
         if (last->Pass.Output)
         {
@@ -327,7 +335,7 @@ namespace Renderer
         }
     }
 
-    void* GetShaderPipeline(const GPU::Internal::Program& program, GPU::ShaderFormat format)
+    void* GetShaderPipeline(const Internal::ShaderProgram& program, ShaderFormat format)
     {
         if (!g_pipelines.Arena) g_pipelines = SArray_Make<Pipeline>(g_frameState->PermanentArena, 4);
         for (u32 i = 0; i < g_pipelines.Count; ++i)

@@ -61,7 +61,7 @@ namespace UI
             _Draw.Tint = tint;
             return *this;
         }
-        ImageOptions& Shader(GPU::Shader shader)
+        ImageOptions& Shader(Renderer::Shader shader)
         {
             _Draw.Shader = shader;
             return *this;

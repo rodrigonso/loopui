@@ -227,7 +227,10 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   reduced motion every transition, hover fade and smooth scroll lands immediately.
 - Surfaces marked `Frost()` draw solid by default and switch to the theme's `FrostMaterial`
   (WinUI-style 30 DIP blur + luminosity/tint acrylic) when `UI::Settings::SetFrostedLayersEnabled(true)`
-  is active.
+  is active. The theme's `UI::FrostStyle` controls blur, saturation, luminosity,
+  tint, grain and the opacity cap on child backgrounds. A fully opaque tint skips
+  backdrop capture. For direct use without the settings switch, see
+  [prebuilt shaders](ui.md#app-shaders).
 
 ## New-component checklist
 

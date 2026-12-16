@@ -176,13 +176,13 @@ set(LOOPUI_RENDERER_SOURCES
     loopui/platform/renderer/internal/draw_list.cpp
     loopui/platform/renderer/internal/glyph_atlas.cpp
     loopui/platform/renderer/internal/image_cache.cpp
-    loopui/platform/renderer/internal/material.cpp
     loopui/platform/renderer/path.cpp
     loopui/platform/renderer/text.cpp)
 
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
     loopui/ui/ui.cpp
+    loopui/ui/effects.cpp
     loopui/ui/input_router.cpp
     loopui/ui/snapshot.cpp
     loopui/ui/input/actions.cpp
@@ -276,7 +276,6 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/core/memory/win32/win32_memory.cpp
     loopui/platform/logging/win32/win32_logger.cpp
     loopui/platform/text/win32/win32_typography.cpp
-    loopui/platform/renderer/d3d11/d3d11_material.cpp
     loopui/platform/renderer/d3d11/d3d11_renderer.cpp
     loopui/platform/renderer/d3d11/d3d11_text.cpp)
 
@@ -435,10 +434,7 @@ function(loopui_shader name stage entry)
     set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
     set(_stem "${name}_${stage}")
     set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${_stem}.${_shader_extension}")
-    set(_shared)
-    if(NOT stage STREQUAL "cs")
-        list(APPEND _shared "${_shader_constants}" "${_dir}/clip.wgsl")
-    endif()
+    set(_shared "${_shader_constants}" "${_dir}/clip.wgsl")
     foreach(_module IN LISTS ARGN)
         list(APPEND _shared "${_dir}/${_module}.wgsl")
     endforeach()
@@ -484,9 +480,6 @@ function(loopui_shader name stage entry)
 endfunction()
 
 set(_shader_outputs)
-loopui_shader(kawase_blur cs loopui_kawase_blur samplers)
-loopui_shader(compose cs loopui_compose)
-loopui_shader(downscale cs loopui_downscale)
 loopui_shader(path vs loopui_path_vertex vertex)
 loopui_shader(path ps loopui_path_fragment box coverage)
 loopui_shader(quad vs loopui_quad_vertex vertex)
@@ -634,6 +627,12 @@ loopui_configure_compilation(LoopUIHeadlessEntry)
 option(LOOPUI_RELEASE_HARNESS
     "Link the harness into Release builds of HARNESS apps, so the loopui CLI can drive them" OFF)
 include(cmake/LoopUIApp.cmake)
+
+loopui_add_shader(LoopUI LoopUIBlur loopui/ui/effects/blur.wgsl MODULES loopui/ui/effects/kawase.wgsl)
+loopui_add_shader(LoopUI LoopUIFrost loopui/ui/effects/frost.wgsl MODULES loopui/ui/effects/kawase.wgsl)
+loopui_add_shader(LoopUI LoopUIGrain loopui/ui/effects/grain.wgsl)
+loopui_add_shader(LoopUI LoopUISolid loopui/ui/effects/solid.wgsl)
+
 add_subdirectory(harness)
 if(LOOPUI_BUILD_TESTS)
     add_subdirectory(tests)

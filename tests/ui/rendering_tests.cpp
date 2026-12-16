@@ -4,6 +4,7 @@
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/effects.h"
 #include "loopui_shaders/Photo.h"
 #include "loopui_shaders/ShaderProbe.h"
 
@@ -154,7 +155,17 @@ namespace UiTests
         Close(app);
     }
 
-    void Renderer_MaterialBackdrop_ClampsSamplingToRegion()
+    static auto MatchShaderRow(Image::Pixels row)
+    {
+        return [row](u32 x, u8 r, u8 g, u8 b)
+        {
+            if (x >= row.Width || !row.Data) return false;
+            const auto* c = row.Data + x * 4;
+            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
+        };
+    }
+
+    void Renderer_Frost_FiltersAndClampsSamplingToRegion()
     {
         Host::Config config = {};
         config.AppName = S("LoopUIUiTests");
@@ -165,31 +176,29 @@ namespace UiTests
         const Rect32 region = { 11, 7, 14, 10 };
         Renderer::FillRect(region, Color(0, 255, 0));
         Renderer::FillRect({ 13, 7, 14, 10 }, Color(0, 0, 255));
-        Renderer::DrawMaterial(region,
-            { .TintColor = {}, .TintOpacity = 0.0f, .LuminosityOpacity = 0.0f, .NoiseStrength = 0.0f });
+        const auto frost = UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
+        Renderer::DrawBackdropShader(frost, region);
         Renderer::FillRect({ 15, 7, 16, 10 }, Color(255, 255, 255));
+        // A single bright texel in the corner is missed by a center-only bilinear capture.
+        Renderer::FillRect({ 16, 7, 20, 11 }, Color(0, 0, 0));
+        Renderer::FillRect({ 16, 7, 17, 8 }, Color(255, 255, 255));
+        Renderer::DrawBackdropShader(frost, { 16, 7, 20, 11 });
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        const u32 before = list.Commands.Count;
+        const auto opaque = UI::Effects::Frost({ .TintColor = Color(30, 60, 90, 128), .TintOpacity = 1 });
+        Renderer::DrawBackdropShader(opaque, { 20, 7, 24, 11 });
+        CHECK(list.Commands.Count == before + 1);
         Renderer::EndFrame();
 
         const SArenaTemp scratch = SArena_BeginScratch();
-        const auto row = Renderer::ReadTarget(target, { 12, 8, 16, 9 }, scratch.Arena);
-        CHECK(row.Width == 4 && row.Height == 1);
-        const u8* bgra = row.Data;
-        CHECK(bgra[0] >= 127 && bgra[0] <= 128 && bgra[1] >= 127 && bgra[1] <= 128 && bgra[2] == 0);
-        CHECK(bgra[8] == 0 && bgra[9] == 0 && bgra[10] == 255);
-        CHECK(bgra[12] == 255 && bgra[13] == 255 && bgra[14] == 255);
+        const auto pixel = MatchShaderRow(Renderer::ReadTarget(target, { 0, 8, 24, 9 }, scratch.Arena));
+        CHECK(pixel(12, 0, 127, 127) || pixel(12, 0, 128, 128));
+        CHECK(pixel(14, 255, 0, 0) && pixel(15, 255, 255, 255));
+        CHECK(pixel(18, 16, 16, 16));
+        CHECK(pixel(22, 30, 60, 90));
         SArena_EndScratch(scratch);
         Renderer::DestroyTarget(target);
         Close(app);
-    }
-
-    static auto MatchShaderRow(Image::Pixels row)
-    {
-        return [row](u32 x, u8 r, u8 g, u8 b)
-        {
-            if (x >= row.Width || !row.Data) return false;
-            const auto* c = row.Data + x * 4;
-            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
-        };
     }
 
     void Renderer_Shaders_ComposeImagesAndSnapshotBackdrop()
@@ -206,7 +215,7 @@ namespace UiTests
                 { .GenerateMipmaps = false }).Image;
             CHECK(Image::IsValid(image));
             Renderer::BeginFrame(target, { width, 12 }, 1.0f, Color(16, 0, 0));
-            auto brighten = [](GPU::Input source = GPU::Source())
+            auto brighten = [](Renderer::ShaderInput source = Renderer::ShaderSource())
             {
                 return Shaders::Photo({ .exposure = 2, .contrast = 1, .saturation = 1, .source = source });
             };
@@ -284,7 +293,7 @@ namespace UiTests
         const auto discard = Shaders::ShaderProbe(p);
         Renderer::DrawShader(discard, { 45, 0, 48, 7 });
         Renderer::DrawShader(discard.AtScale(0.5f), { 48, 0, 55, 7 });
-        const auto mixed = Shaders::ShaderProbe({ .mode = 7, .a = GPU::Source(), .b = GPU::Source().AtScale(0.5f) });
+        const auto mixed = Shaders::ShaderProbe({ .mode = 7, .a = Renderer::ShaderSource(), .b = Renderer::ShaderSource().AtScale(0.5f) });
         Renderer::DrawImage(image, { 55, 0, 62, 7 }, { .Shader = mixed });
         Renderer::EndFrame();
         const auto scratch = SArena_BeginScratch();
@@ -314,9 +323,9 @@ namespace UiTests
         Session* app = OpenApp(config);
         auto* target = Renderer::CreateTextureTarget();
         Renderer::BeginFrame(target, { 96, 24 }, 2, Color(4, 5, 6));
-        const auto fp16 = GPU::ShaderFormat::RGBA16Float;
-        const auto half = GPU::Source().AtScale(0.5f);
-        const auto quarter = GPU::Source().WithFormat(fp16).AtScale(0.25f);
+        const auto fp16 = Renderer::ShaderFormat::RGBA16Float;
+        const auto half = Renderer::ShaderSource().AtScale(0.5f);
+        const auto quarter = Renderer::ShaderSource().WithFormat(fp16).AtScale(0.25f);
         const auto& list = Renderer::Internal::CurrentDrawList();
         const auto start = list.Commands.Count;
         Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 7, .a = quarter, .b = half }), { 1, 1, 10, 10 });
@@ -332,6 +341,11 @@ namespace UiTests
         Renderer::FillRect({ 33, 1, 38, 10 }, Color(0, 32, 64));
         Renderer::DrawBackdropShader(Shaders::Photo({ .exposure = 2, .contrast = 1, .saturation = 1, .source = quarter }),
             { 28, 1, 38, 10 });
+        // A capture that rounds up to one texel must still sample both halves of the host.
+        Renderer::FillRect({ 38, 1, 42, 10 }, Color(64, 0, 0));
+        Renderer::FillRect({ 42, 1, 46, 10 }, Color(0, 32, 0));
+        Renderer::DrawBackdropShader(Shaders::Photo({ .contrast = 1, .saturation = 1,
+            .source = Renderer::ShaderSource().AtScale(0.01f) }), { 38, 1, 46, 10 });
         Renderer::EndFrame();
 
         const auto scratch = SArena_BeginScratch();
@@ -342,6 +356,7 @@ namespace UiTests
         CHECK(pixel(28, 22, 36, 64));
         CHECK(pixel(46, 0, 255, 0));
         CHECK(pixel(58, 64, 128, 0) && pixel(73, 0, 64, 128));
+        CHECK(pixel(84, 32, 16, 0));
         SArena_EndScratch(scratch);
         Renderer::DestroyTarget(target);
         Close(app);
@@ -353,7 +368,7 @@ namespace UiTests
         config.AppName = S("LoopUIUiTests");
         config.Build = []()
         {
-            const auto probe = Shaders::ShaderProbe({ .mode = 9, .b = GPU::Source() });
+            const auto probe = Shaders::ShaderProbe({ .mode = 9, .b = Renderer::ShaderSource() });
             UI::BeginContainer(S("host"), UI::ElementOptions{}.Width(UI::SizePixels(40)).Height(UI::SizePixels(30))
                 .BorderRadius(UI::BorderRadius(1, 2, 3, 4)).BackdropShader(probe.AtScale(0.5f)));
             UI::EndContainer();

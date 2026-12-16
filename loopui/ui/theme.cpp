@@ -533,7 +533,7 @@ namespace UI::Theme
 
     const ElevationShadow& Shadow(Elevation elevation) { return g_theme->Active.Shadows[(u8)elevation]; }
 
-    const Renderer::MaterialStyle& FrostMaterial() { return g_theme->Active.FrostMaterial; }
+    const FrostStyle& FrostMaterial() { return g_theme->Active.FrostMaterial; }
 
     f32 MaxOverlayOpacity() { return g_theme->Active.FrostMaterial.MaxOverlayOpacity; }
 

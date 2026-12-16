@@ -240,7 +240,7 @@ is reused before submission.
 ## App shaders
 
 `renderer/shader.cpp` records [app shader](ui.md#app-shaders) graphs in draw order.
-Each draw resolves dependencies once per node and resolution scale, retaining inputs
+Each draw resolves dependencies once per node, scale and texture format, retaining inputs
 through submission. Full linear images bind directly. Cropped, tiled or nearest images
 and backdrops first draw into a separate texture, with the original target unbound.
 Intermediate passes reuse exact-size surfaces after their last consumer. Pass dimensions
@@ -248,7 +248,13 @@ are relative to the destination. At scale one the final pass draws directly into
 original target. Otherwise a linear blit composites its surface with the original
 clip, tint and opacity.
 Native pipelines are cached by compiled shader content, not app module addresses.
-Frost keeps its specialized compute path.
+
+`ui/effects.cpp` builds Frost with the same generated bindings as app shaders.
+An opaque tint needs only a solid color pass. Otherwise Frost captures the
+backdrop at quarter width and height, runs a DPI-adjusted Kawase
+blur in FP16, and applies luminosity and tint in the last blur pass. A final
+full-resolution pass adds screen-anchored grain when enabled. The UI layer owns
+the solid fallback and child opacity policy; neither backend knows about materials.
 
 ## Text rendering
 

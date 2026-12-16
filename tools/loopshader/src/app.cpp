@@ -86,7 +86,7 @@ namespace LoopShader
                     textures += "@group(2) @binding(" + std::to_string(5 + count) + ") var " + texture + ": texture_2d<f32>;\n";
                     args += ", " + texture;
                     addField(p);
-                    fields += "    GPU::Input " + p.name.text + " = " + (count ? "{}" : "GPU::Source()") + ";\n";
+                    fields += "    Renderer::ShaderInput " + p.name.text + " = " + (count ? "{}" : "Renderer::ShaderSource()") + ";\n";
                     if (count) inputs += ", ";
                     inputs += "p." + p.name.text;
                     ++count;
@@ -124,11 +124,11 @@ namespace LoopShader
             result.header =
                 "#pragma once\n#include <cstring>\n#include \"loopui/platform/renderer/shader.h\"\n#include \"" + name + ".data.h\"\n\n"
                 "namespace Shaders\n{\nstruct " + name + "Params\n{\n" + fields +
-                "};\ninline GPU::Shader " + name + "(const " + name + "Params&" + (fields.empty() ? "" : " p") + " = {})\n{\n";
+                "};\ninline Renderer::Shader " + name + "(const " + name + "Params&" + (fields.empty() ? "" : " p") + " = {})\n{\n";
             const auto bytes = uniforms.bytes;
             if (bytes) result.header += "    u8 uniforms[" + std::to_string(bytes) + "] = {};\n" + uniforms.copies;
-            if (count) result.header += "    const GPU::Input inputs[] = { " + inputs + " };\n";
-            result.header += "    return GPU::Internal::MakeShader({ " + symbol + ", sizeof(" + symbol + "), " + symbol + "_key, " +
+            if (count) result.header += "    const Renderer::ShaderInput inputs[] = { " + inputs + " };\n";
+            result.header += "    return Renderer::Internal::MakeShader({ " + symbol + ", sizeof(" + symbol + "), " + symbol + "_key, " +
                 (animated ? "true" : "false") + " }, " + (bytes ? "uniforms" : "nullptr") + ", " + std::to_string(bytes) +
                 ", " + (count ? "inputs" : "nullptr") + ", " + std::to_string(count) + ");\n}\n}\n";
             return result;

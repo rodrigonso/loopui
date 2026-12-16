@@ -3,9 +3,9 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/platform/renderer/types.h"
 
-namespace GPU
+namespace Renderer
 {
-    struct Input
+    struct ShaderInput
     {
         enum class Kind : u8 { Image, Pass, Source };
         Kind Type = Kind::Image;
@@ -16,19 +16,19 @@ namespace GPU
             ShaderOutput Capture;
         };
 
-        Input() : Texture{} {}
-        Input(Image::Handle texture) : Texture(texture) {}
-        Input(Shader shader) : Type(Kind::Pass), Pass(shader) {}
-        explicit Input(ShaderOutput capture) : Type(Kind::Source), Capture(capture) {}
+        ShaderInput() : Texture{} {}
+        ShaderInput(Image::Handle texture) : Texture(texture) {}
+        ShaderInput(Shader shader) : Type(Kind::Pass), Pass(shader) {}
+        explicit ShaderInput(ShaderOutput capture) : Type(Kind::Source), Capture(capture) {}
 
-        [[nodiscard]] Input AtScale(f32 scale) const;
-        [[nodiscard]] Input WithFormat(ShaderFormat format) const;
+        [[nodiscard]] ShaderInput AtScale(f32 scale) const;
+        [[nodiscard]] ShaderInput WithFormat(ShaderFormat format) const;
     };
 
-    inline Input Source() { return Input(ShaderOutput{}); }
+    inline ShaderInput ShaderSource() { return ShaderInput(ShaderOutput{}); }
 
     namespace Internal
     {
-        Shader MakeShader(Program program, const void* params, u32 bytes, const Input* inputs, u32 count);
+        Shader MakeShader(ShaderProgram program, const void* params, u32 bytes, const ShaderInput* inputs, u32 count);
     }
 }

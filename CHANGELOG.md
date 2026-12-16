@@ -15,7 +15,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [App shaders](docs/ui.md#app-shaders): compile WGSL to typed C++ bindings and compose
   GPU passes with `UI::Shader`, `ImageOptions::Shader` and `BackdropShader`. Share
   WGSL modules, read host bounds and corner radii, and choose capture scale and
-  FP16 precision independently for sources and intermediate passes.
+  FP16 precision independently for sources and intermediate passes. Generated
+  `Shaders::` functions return `Renderer::Shader` and accept `Renderer::ShaderInput`
+  for textures. Use `Renderer::ShaderSource()` for the attached source.
 - Explore Photo Studio and Liquid Glass on the Gallery's **Custom shaders** page,
   with live controls and the WGSL source for each effect.
 - [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math
@@ -36,8 +38,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
-- Frosted surfaces now read directly from the render target on Direct3D 11 and
-  Metal, eliminating a full-resolution backdrop copy and its temporary texture.
+- `.Frost()` now uses the prebuilt [backdrop shader](docs/ui.md#app-shaders)
+  `UI::Effects::Frost()`. Backdrops captured below half scale use four filtered
+  samples per pixel to reduce aliasing, without a full-resolution copy.
+- **Breaking:** Replace `Renderer::MaterialStyle` with `UI::FrostStyle` and
+  `Renderer::DrawMaterial(rect, style)` with
+  `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)`. Use
+  `PushClipRect` / `PopClipRect` for rounded corners in low-level draws.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a

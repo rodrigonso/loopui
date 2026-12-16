@@ -1,7 +1,5 @@
 @group(2) @binding(0) var image: texture_2d<f32>;
-@group(2) @binding(1) var backdrop: texture_2d<f32>;
-@group(2) @binding(2) var noise: texture_2d<f32>;
-@group(2) @binding(3) var glyphs: texture_2d<f32>;
+@group(2) @binding(1) var glyphs: texture_2d<f32>;
 
 const ShadowEdgeCutoff: f32 = 0.1353352832;
 
@@ -47,6 +45,22 @@ fn shade_color_glyph(p: QuadFragment) -> vec4f {
     return textureSample(glyphs, point_clamp, p.uv) * p.color.a;
 }
 
+fn downsample(position: vec2f, bounds: vec4f, footprint: f32) -> vec4f {
+    // Four bilinear taps cover a 4x4 box. Repeat edge pixels for partial boxes,
+    // but don't let a scale that rounds up to one texel skip the entire source.
+    let span = bounds.zw - bounds.xy + 0.5;
+    let stride = min(vec2f(footprint), max(vec2f(4.0), span));
+    let base = bounds.xy + floor(position) * stride;
+    let size = vec2f(textureDimensions(image));
+    let a = min(base + 0.25 * stride, bounds.zw) / size;
+    let b = min(base + 0.75 * stride, bounds.zw) / size;
+    var sum = textureSampleLevel(image, linear_clamp, a, 0.0);
+    sum += textureSampleLevel(image, linear_clamp, vec2f(a.x, b.y), 0.0);
+    sum += textureSampleLevel(image, linear_clamp, vec2f(b.x, a.y), 0.0);
+    sum += textureSampleLevel(image, linear_clamp, b, 0.0);
+    return sum * 0.25;
+}
+
 fn shade(f: QuadFragment) -> vec4f {
     let local = f.local;
     let extent = f.extent;
@@ -88,6 +102,8 @@ fn shade(f: QuadFragment) -> vec4f {
             pixel = textureSample(image, point_clamp, f.uv);
         }
         result = pixel * color;
+    } else if kind == ShadingTypeDownsample {
+        result = downsample(f.position.xy, extra, border);
     } else if kind == ShadingTypeEllipse {
         result = color * (1.0 - smoothstep(-1.0, 1.0, ellipse_distance(local - extent, extent)));
     } else if kind == ShadingTypeStrokedEllipse {
@@ -95,15 +111,6 @@ fn shade(f: QuadFragment) -> vec4f {
         let outer = 1.0 - smoothstep(-1.0, 1.0, d);
         let inner = 1.0 - smoothstep(-1.0, 1.0, d + border);
         result = color * (outer - inner);
-    } else if kind == ShadingTypeCompositeBackdrop {
-        let content = ceil(extra.xy + 2.0 * extent) * extra.zw;
-        let texel = clamp((local + extra.xy) * extra.zw, vec2f(0.5), max(content - 0.5, vec2f(0.5)));
-        let backdrop_uv = texel / vec2f(textureDimensions(backdrop));
-        let base = textureSampleLevel(backdrop, linear_clamp, backdrop_uv, 0.0).rgb;
-        let grain = textureSampleLevel(noise, point_repeat, f.position.xy / 256.0, 0.0).r;
-        let rgb = mix(base, vec3f(grain), border);
-        let mask = coverage(box_distance(local - extent, extent, radii));
-        result = vec4f(rgb * mask, mask) * color.a;
     } else if kind == ShadingTypeShadow {
         let sigma = max(border, 0.5);
         var original = extent - sigma * ShadowSigmaWindow;

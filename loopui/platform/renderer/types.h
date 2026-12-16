@@ -2,12 +2,12 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/platform/text/text.h"
 
-namespace GPU
+namespace Renderer
 {
     namespace Internal
     {
-        struct Node;
-        struct Program
+        struct ShaderNode;
+        struct ShaderProgram
         {
             const u8* Data;
             u32 Size;
@@ -33,7 +33,7 @@ namespace GPU
 
     struct Shader
     {
-        const Internal::Node* Node = nullptr;
+        const Internal::ShaderNode* Node = nullptr;
         u32 Frame = 0;
         bool Animated = false;
         f32 ResolutionScale = 1;
@@ -44,10 +44,7 @@ namespace GPU
         [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale, Format }; }
         [[nodiscard]] Shader WithFormat(ShaderFormat format) const { return { Node, Frame, Animated, ResolutionScale, format }; }
     };
-}
 
-namespace Renderer
-{
     struct ShaderContext
     {
         f32 PointerX = 0;
@@ -67,19 +64,6 @@ namespace Renderer
         f32 Spread = 0.0f;
 
         constexpr bool operator==(const ShadowStyle&) const = default;
-    };
-
-    struct MaterialStyle
-    {
-        Color TintColor;
-        f32 TintOpacity = 0.5f;
-        Opt<f32> LuminosityOpacity;
-        f32 BlurSigma = 30.0f;
-        f32 SaturationBoost = 1.0f;
-        f32 NoiseStrength = 0.02f;
-        f32 MaxOverlayOpacity = 0.65f;
-
-        constexpr bool operator==(const MaterialStyle&) const = default;
     };
 
     struct GradientStyle

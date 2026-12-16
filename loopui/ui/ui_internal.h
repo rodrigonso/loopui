@@ -36,8 +36,8 @@ namespace UI::Internal
     void DeferFrameCleanup(void (*fn)(void*), void* ctx);
     void DeferArenaRelease(SArena*& arena);
     void ApplyFocusedBorder(Element& element, bool active);
-    Renderer::ShaderContext ShaderInputs(GPU::Shader shader, const Element* element);
-    void DrawElementShader(const Element* element, GPU::Shader shader, bool backdrop);
+    Renderer::ShaderContext ShaderInputs(Renderer::Shader shader, const Element* element);
+    void DrawElementShader(const Element* element, Renderer::Shader shader, bool backdrop);
 
     struct StatePoolDesc
     {
@@ -100,7 +100,7 @@ namespace UI::Internal
         SArena* Arena = nullptr;
         Size32 WindowSize = {};
         f32 Scale = 1.0f;
-        SArray<GPU::Shader> Backdrops = {};
+        SArray<Renderer::Shader> Backdrops = {};
     };
     struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
     struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };

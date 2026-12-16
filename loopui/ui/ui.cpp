@@ -2,6 +2,7 @@
 #include "loopui/core/crash_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/ui/ui_internal.h"
+#include "loopui/ui/effects.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
 
@@ -611,7 +612,7 @@ namespace UI
             if (so.Backdrop)
             {
                 auto& backdrops = ctx->FrameContext->Backdrops;
-                if (!backdrops.Arena) backdrops = SArray_Make<GPU::Shader>(GetArena(), 4);
+                if (!backdrops.Arena) backdrops = SArray_Make<Renderer::Shader>(GetArena(), 4);
                 SArray_Push(&backdrops, so.Backdrop);
                 style.Backdrop = backdrops.Count;
             }
@@ -997,7 +998,7 @@ namespace UI
         ctx->FrameComplete = true;
     }
 
-    Renderer::ShaderContext Internal::ShaderInputs(GPU::Shader shader, const Element* element)
+    Renderer::ShaderContext Internal::ShaderInputs(Renderer::Shader shader, const Element* element)
     {
         const auto mouse = GetMousePosition();
         Renderer::ShaderContext ctx = { (f32)mouse.X, (f32)mouse.Y };
@@ -1012,12 +1013,11 @@ namespace UI
         return ctx;
     }
 
-    void Internal::DrawElementShader(const Element* element, GPU::Shader shader, bool backdrop)
+    void Internal::DrawElementShader(const Element* element, Renderer::Shader shader, bool backdrop)
     {
         const auto rect = backdrop ? element->Geometry.BorderRect : element->Geometry.ContentRect;
-        const auto cr = element->Style.BorderRadius;
         const auto context = ShaderInputs(shader, element);
-        Renderer::PushClipRect(rect, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+        Renderer::PushSurfaceClip(rect, context.CornerRadii);
         if (backdrop) Renderer::DrawBackdropShader(shader, rect, context);
         else Renderer::DrawShader(shader, rect, context);
         Renderer::PopClipRect();
@@ -1044,7 +1044,7 @@ namespace UI
         }
         if (frosted)
         {
-            Renderer::DrawMaterial(element->Geometry.BorderRect, Theme::FrostMaterial(), cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+            Internal::DrawElementShader(element, Effects::Frost(), true);
             return;
         }
         Color bg = element->Style.BackgroundColor;

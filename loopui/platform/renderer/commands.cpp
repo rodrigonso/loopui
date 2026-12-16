@@ -532,14 +532,24 @@ namespace Renderer
         inst->BorderThickness = gradient.AngleDegrees * 3.14159265f / 180.0f;
     }
 
-    void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
+    static Rect32f PhysicalClipRect(Rect32 clipRect)
     {
-        f32 dpi = g_frameState->DpiScale;
+        const f32 dpi = g_frameState->DpiScale;
         f32 txX, txY, txW, txH;
         TransformRect((f32)clipRect.Left, (f32)clipRect.Top, (f32)(clipRect.Right - clipRect.Left), (f32)(clipRect.Bottom - clipRect.Top),
             g_frameState->CurrentTransform, txX, txY, txW, txH);
+        return { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
+    }
 
-        Rect32f physRect = { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
+    void PushSurfaceClip(Rect32 rect, Corners radii)
+    {
+        // Match the fractional bounds used by PrepareSurfaceQuad, regardless of pixel snapping.
+        DrawListPushClip(PhysicalClipRect(rect), radii);
+    }
+
+    void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)
+    {
+        Rect32f physRect = PhysicalClipRect(clipRect);
         if (ShouldSnapToPixelGrid())
         {
             physRect = { SnapPhysical(physRect.Left), SnapPhysical(physRect.Top), SnapPhysical(physRect.Right),
@@ -589,6 +599,12 @@ namespace Renderer
         S_FAIL_IF(g_frameState->TransformDepth == 0);
         g_frameState->TransformDepth--;
         g_frameState->CurrentTransform = g_frameState->TransformStack[g_frameState->TransformDepth];
+    }
+
+    f32 GetFrameScale()
+    {
+        S_FAIL_IF(!g_frameState || !g_frameState->Recording, S("Frame scale requires an active frame"));
+        return g_frameState->DpiScale;
     }
 
     bool SetPixelSnapping(bool enabled)

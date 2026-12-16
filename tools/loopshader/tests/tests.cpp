@@ -98,7 +98,7 @@ namespace
                 }
             )", metal);
             Check(result.error.empty() && !result.code.empty(), "app translation: " + result.error);
-            Check(InOrder(result.header, {"f32 time", "f32 tint[3]", "i32 offset[2]", "u32 mode", "GPU::Input image",
+            Check(InOrder(result.header, {"f32 time", "f32 tint[3]", "i32 offset[2]", "u32 mode", "Renderer::ShaderInput image",
                 "uniforms + 16, &p.tint", "uniforms + 32, &p.offset", "uniforms + 48, &p.mode", "false }, uniforms, 64, inputs, 1"}),
                 "app numeric slots, separate texture argument and static clock");
             const auto clock = compile("fn phase(c: ShaderContext) -> f32 { return c.delta; }"

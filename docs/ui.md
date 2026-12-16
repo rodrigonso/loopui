@@ -621,6 +621,20 @@ valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry
 
 ## App shaders
 
+`UI::Effects::Frost()` is a prebuilt shader. Use `.Frost()` for the standard
+settings-aware surface, or attach the effect directly to a transparent element
+to apply it regardless of the frost setting. The direct form doesn't change
+child opacity or shadow defaults and needs no app shader registration:
+
+```cpp
+auto style = UI::Theme::FrostMaterial();
+style.BlurSigma = 18;
+UI::BeginContainer(S("panel"), UI::ElementOptions{}
+    .Width(UI::SizeFill()).Height(UI::SizePixels(120))
+    .BackdropShader(UI::Effects::Frost(style)));
+UI::EndContainer();
+```
+
 Write a fragment function in [LoopShader's WGSL subset](../tools/loopshader/README.md#language-subset).
 Register it **after** `loopui_add_app` in your `CMakeLists.txt`:
 
@@ -667,8 +681,9 @@ UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Heig
   matrices and fixed arrays of those values. For example, `mat2x3f` becomes
   `f32 transform[2][3]` (column, then row) and `array<vec3f, 4>` becomes
   `f32 colors[4][3]`. The generated wrapper packs the values for both GPUs.
-- Each texture accepts an `Image::Handle`, another `GPU::Shader`, or `GPU::Source()`.
-  The first defaults to `GPU::Source()`: the fitted image or a snapshot of the pixels
+- Each texture is a `Renderer::ShaderInput`. Pass an `Image::Handle`, another
+  `Renderer::Shader`, or `Renderer::ShaderSource()`.
+  The first defaults to `Renderer::ShaderSource()`: the fitted image or a snapshot of the pixels
   already painted behind the element. `UI::Shader` has no implicit source or intrinsic
   size. Supply all inputs and give it layout space.
 - `ctx.uv` runs from `(0, 0)` at the top left to `(1, 1)` at the bottom right.
@@ -692,11 +707,12 @@ UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Heig
   width and height. Each scale is relative to the destination, **not** its
   inputs. Use a positive finite factor; dimensions round up to at least one pixel.
   The default is `1`. A scaled final pass is linearly resampled to the element size.
-- `GPU::Source().AtScale(0.25f)` captures the same backdrop directly at quarter width
-  and height. This is a linear sample, not a blur. Setting a scale on a shader does
+- `Renderer::ShaderSource().AtScale(0.25f)` captures the same backdrop directly at quarter width
+  and height. Below half scale, a backdrop capture uses a 2×2 grid of bilinear
+  samples (a 4×4 box average at quarter scale). Setting a scale on a shader does
   **not** change its input capture. For a fitted image, non-default capture settings
   request a snapshot instead of sampling the original image directly.
-- Use `.WithFormat(GPU::ShaderFormat::RGBA16Float)` on `GPU::Source()` or a shader
+- Use `.WithFormat(Renderer::ShaderFormat::RGBA16Float)` on `Renderer::ShaderSource()` or a shader
   to preserve finer color steps in its intermediate texture (8 bytes/pixel instead
   of the default `BGRA8`'s 4). This doesn't change the `[0, 1]` output range or the
   window format. An unscaled final shader draws directly without an intermediate.

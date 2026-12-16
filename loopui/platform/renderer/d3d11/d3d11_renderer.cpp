@@ -4,7 +4,6 @@
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
-#include "loopui/platform/renderer/internal/material.h"
 #include "loopui/platform/renderer/internal/shader.h"
 #include "loopui/platform/renderer/internal/text.h"
 #include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
@@ -48,7 +47,7 @@ namespace Renderer
         }
     }
 
-    ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride)
+    static ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride = 0)
     {
         D3D11_BUFFER_DESC desc = {};
         desc.ByteWidth = bytes;
@@ -62,7 +61,7 @@ namespace Renderer
         return buffer;
     }
 
-    void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size)
+    static void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size)
     {
         if (size == 0) return;
         ID3D11DeviceContext* ctx = g_rendererState->DeviceResources.Context;
@@ -235,8 +234,6 @@ namespace Renderer
             for (auto& sampler : pl.Samplers) S_RELEASE_AND_NULL(sampler);
             S_RELEASE_AND_NULL(pl.WhiteTextureSRV);
             S_RELEASE_AND_NULL(pl.WhiteTexture);
-            S_RELEASE_AND_NULL(pl.NoiseTextureSRV);
-            S_RELEASE_AND_NULL(pl.NoiseTexture);
             pl.InstanceBufferCapacity = 0;
             pl.ClipBufferCapacity = 0;
         }
@@ -354,31 +351,6 @@ namespace Renderer
             S_FAIL_IF_FAILED(device->CreateTexture2D(&whiteDesc, &whiteData, &g_rendererState->Pipeline.WhiteTexture));
             S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.WhiteTexture, nullptr,
                 &g_rendererState->Pipeline.WhiteTextureSRV));
-        }
-
-        void EnsureNoiseTexture()
-        {
-            if (g_rendererState->Pipeline.NoiseTextureSRV) return;
-
-            ID3D11Device* device = g_rendererState->DeviceResources.Device;
-            u8 noisePixels[c_noiseTextureDimension * c_noiseTextureDimension];
-            FillNoiseTexture(noisePixels, c_noiseTextureDimension);
-
-            D3D11_TEXTURE2D_DESC noiseDesc = {};
-            noiseDesc.Width = c_noiseTextureDimension;
-            noiseDesc.Height = c_noiseTextureDimension;
-            noiseDesc.MipLevels = 1;
-            noiseDesc.ArraySize = 1;
-            noiseDesc.Format = DXGI_FORMAT_R8_UNORM;
-            noiseDesc.SampleDesc.Count = 1;
-            noiseDesc.Usage = D3D11_USAGE_IMMUTABLE;
-            noiseDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            D3D11_SUBRESOURCE_DATA noiseData = {};
-            noiseData.pSysMem = noisePixels;
-            noiseData.SysMemPitch = c_noiseTextureDimension;
-            S_FAIL_IF_FAILED(device->CreateTexture2D(&noiseDesc, &noiseData, &g_rendererState->Pipeline.NoiseTexture));
-            S_FAIL_IF_FAILED(device->CreateShaderResourceView(g_rendererState->Pipeline.NoiseTexture, nullptr,
-                &g_rendererState->Pipeline.NoiseTextureSRV));
         }
 
         void ReleaseColorBuffer(ColorBuffer* buffer)
@@ -626,7 +598,6 @@ namespace Renderer
         void ReleaseDeviceResources(DeviceResources* deviceResources)
         {
             ReleasePipeline();
-            MaterialReleaseResources();
             ReleasePathPipeline();
 
             for (auto& frame : g_rendererState->GpuTiming)
@@ -1077,7 +1048,7 @@ namespace Renderer
         ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, LoopUISamplerCount, pl.Samplers);
         ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
         ctx->PSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
-        ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
+        ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, pl.WhiteTextureSRV };
         ctx->PSSetShaderResources(LoopUITextureIndexPrimary, _countof(boundTextures), boundTextures);
 
         ID3D11VertexShader* boundVS = nullptr;
@@ -1208,21 +1179,6 @@ namespace Renderer
                 }
                 break;
             }
-
-            case DrawCommandKind::Material:
-            {
-                const MaterialPassData& pass = dl.MaterialPasses.Data[command.Start];
-                SubmitMaterialPass(pass);
-                EnsureNoiseTexture();
-                BindQuadPipeline(command);
-                BindTexture(LoopUITextureIndexBackdrop, g_rendererState->Material.BlurOutputSRV);
-                BindTexture(LoopUITextureIndexNoise, pl.NoiseTextureSRV);
-                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, pass.InstanceIndex);
-                ID3D11ShaderResourceView* none = nullptr;
-                ctx->PSSetShaderResources(LoopUITextureIndexBackdrop, 1, &none);
-                boundTextures[LoopUITextureIndexBackdrop] = nullptr;
-                break;
-            }
             }
         }
 
@@ -1233,7 +1189,7 @@ namespace Renderer
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
     }
 
-    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program, GPU::ShaderFormat)
+    void* Backend::CreateShaderPipeline(const Internal::ShaderProgram& program, ShaderFormat)
     {
         ID3D11PixelShader* ps = nullptr;
         S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreatePixelShader(program.Data, program.Size, nullptr, &ps));
@@ -1246,7 +1202,7 @@ namespace Renderer
     {
         auto* device = g_rendererState->DeviceResources.Device;
         auto desc = Make2DTextureDesc(surface.Size.Width, surface.Size.Height, false);
-        if (surface.Format == GPU::ShaderFormat::RGBA16Float) desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (surface.Format == ShaderFormat::RGBA16Float) desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         ID3D11Texture2D* texture = nullptr;
         ID3D11ShaderResourceView* srv = nullptr;
         ID3D11RenderTargetView* rtv = nullptr;
@@ -1267,7 +1223,9 @@ namespace Renderer
 
     Size32 Backend::BackdropSize()
     {
-        const auto* buffer = g_rendererState->CurrentTarget->Current;
+        const auto* target = g_rendererState->CurrentTarget;
+        if (!target || !target->Current) return {};
+        const auto* buffer = target->Current;
         return { buffer->AllocatedWidth, buffer->AllocatedHeight };
     }
 

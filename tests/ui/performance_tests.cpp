@@ -61,7 +61,7 @@ namespace UiTests
         static void Build()
         {
             if (UI::Settings::IsMotionReduced()) return;
-            const auto source = HalfFloat ? GPU::Source().AtScale(0.5f).WithFormat(GPU::ShaderFormat::RGBA16Float) : GPU::Source();
+            const auto source = HalfFloat ? Renderer::ShaderSource().AtScale(0.5f).WithFormat(Renderer::ShaderFormat::RGBA16Float) : Renderer::ShaderSource();
             UI::Shader(S("panel"), Shaders::Spectrum(), UI::ElementOptions{}
                 .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Blur({ .source = source }).AtScale(0.5f)));
         }

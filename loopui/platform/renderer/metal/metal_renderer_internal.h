@@ -47,7 +47,7 @@ namespace Renderer
     std::atomic<float> GpuTimeMs;
     Renderer::MetalDrawBuffers DrawBuffers[Renderer::c_maxFramesInFlight];
     __strong id<MTLSamplerState> Samplers[LoopUISamplerCount];
-    __strong id<MTLRenderPipelineState> QuadPipelines[(u8)GPU::ShaderFormat::Count];
+    __strong id<MTLRenderPipelineState> QuadPipelines[(u8)Renderer::ShaderFormat::Count];
 }
 
 @property(nonatomic, strong) id<MTLDevice> Device;
@@ -68,13 +68,6 @@ namespace Renderer
 @property(nonatomic, strong) id<MTLBuffer> QuadIndexBuffer;
 
 @property(nonatomic, strong) id<MTLTexture> WhiteTexture;
-@property(nonatomic, strong) id<MTLTexture> NoiseTexture;
-
-@property(nonatomic, strong) id<MTLComputePipelineState> DownscalePipeline;
-@property(nonatomic, strong) id<MTLComputePipelineState> KawasePipeline;
-@property(nonatomic, strong) id<MTLComputePipelineState> ComposePipeline;
-@property(nonatomic, strong) id<MTLTexture> MaterialDownTexture;
-@property(nonatomic, strong) id<MTLTexture> MaterialOutputTexture;
 
 @property(nonatomic, strong) NSMutableArray<NSData*>* RegisteredFontData;
 
@@ -108,12 +101,6 @@ namespace Renderer
         bool HasCompletedFrame = false;
     };
 
-    struct MaterialResources
-    {
-        u32 DownWidth = 0;
-        u32 DownHeight = 0;
-    };
-
     struct RendererState
     {
         void* OwnerHandle = nullptr;
@@ -130,10 +117,6 @@ namespace Renderer
 
         f32 SmoothedWorkMs = 0.0f;
         u64 FrameWorkStartTick = 0;
-
-        MaterialResources Material = {};
-
-        bool MaterialDownShrinkPending = false;
     };
 
     static_assert(std::is_trivially_destructible_v<RendererState>);
@@ -159,13 +142,7 @@ namespace Renderer
 
     void SubmitFramePasses(u32 viewportWidth, u32 viewportHeight);
 
-    id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder(id<MTLTexture> intermediate = nil);
-    void MetalEndRenderEncoder();
-
     void InitializeTextResources(SArena* permanentArena);
     void ReleaseTextResources();
     void PrepareTextFrame();
-
-    void MaterialReleaseResources();
-    void SubmitMaterialPass(const MaterialPassData& pass);
 }

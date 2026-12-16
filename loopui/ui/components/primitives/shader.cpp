@@ -11,7 +11,7 @@ namespace UI
         return value;
     }
 
-    ShaderResult Shader(const SChar* id, GPU::Shader shader, const ElementOptions& options)
+    ShaderResult Shader(const SChar* id, Renderer::Shader shader, const ElementOptions& options)
     {
         S_FAIL_IF(!shader, S("UI::Shader requires a shader"));
         ElementOptions box = options;

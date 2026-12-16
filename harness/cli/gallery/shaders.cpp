@@ -203,12 +203,12 @@ namespace Harness::Cli::GalleryApp
             UI::EndGrid();
         }
 
-        GPU::Input BlurBackdrop(f32 radius)
+        Renderer::ShaderInput BlurBackdrop(f32 radius)
         {
-            if (radius == 0) return GPU::Source();
+            if (radius == 0) return Renderer::ShaderSource();
             const f32 scale = radius >= 8 ? 0.5f : 1.0f;
-            const auto format = scale < 1 ? GPU::ShaderFormat::RGBA16Float : GPU::ShaderFormat::BGRA8;
-            const auto source = GPU::Source().AtScale(scale).WithFormat(format);
+            const auto format = scale < 1 ? Renderer::ShaderFormat::RGBA16Float : Renderer::ShaderFormat::BGRA8;
+            const auto source = Renderer::ShaderSource().AtScale(scale).WithFormat(format);
             const auto horizontal = Shaders::Blur({ .direction = { radius, 0 }, .source = source }).AtScale(scale).WithFormat(format);
             return Shaders::Blur({ .direction = { 0, radius }, .source = horizontal }).AtScale(scale).WithFormat(format);
         }

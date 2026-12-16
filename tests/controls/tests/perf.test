@@ -12,6 +12,22 @@ perf text.shaped == 0
 perf glyphs.rasterized == 0
 perf memory.committedChange == 0
 
+test "frost captures only when enabled and reuses its textures" --reduced-motion
+perf --reset
+click open_dialog --wait
+assert dialog.style.material == frost
+perf shader.snapshots == 0
+key escape --wait
+click frost --wait
+click open_dialog --wait
+assert dialog.style.material == frost
+perf --reset
+wait --frames 2
+perf shader.snapshots == 2
+perf shader.passes > 0
+perf shader.surfaceCreates == 0
+perf shader.surfaceReuses > 0
+
 test "opening a page stays within the element and text shaping budgets" --reduced-motion
 perf --reset
 click --in page_nav --text Feedback --wait
