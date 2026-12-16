@@ -7,6 +7,7 @@
 #include "loopui_shaders/LoopUIGrain.h"
 #include "loopui_shaders/LoopUILiquidGlass.h"
 #include "loopui_shaders/LoopUISolid.h"
+#include <float.h>
 #include <iterator>
 
 namespace UI::Effects
