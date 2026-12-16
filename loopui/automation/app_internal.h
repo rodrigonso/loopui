@@ -4,7 +4,6 @@
 namespace Automation
 {
     constexpr int DisabledExitCode = 78;
-    constexpr u32 ProtocolVersion = 2;
     constexpr u32 MaxRequestBytes = 65536;
 
     template <size_t N> void WindowEndpoint(SChar (&out)[N], u64 pid)

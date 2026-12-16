@@ -160,6 +160,7 @@ namespace Harness::Cli
 
     struct Manifest
     {
+        const Json::Value* ProtocolVersion = nullptr;
         Json::Value Apps = {};
         Json::Value Build = {};
         Json::Value Env = {};
@@ -170,13 +171,13 @@ namespace Harness::Cli
 
     Manifest LoadManifest(const SChar* config = nullptr, const SChar* arch = nullptr);
     Manifest LoadSelfManifest();
+    bool CheckProtocol(const Json::Value* version);
     bool HasManifestApp(const Manifest& manifest, const SChar* app);
     bool FindApp(const Manifest& manifest, const SChar* app, bool built, SChar* executable, const SChar** name, const SChar** sources,
         const SChar** hotModule = nullptr, const SChar** hotLibrary = nullptr);
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
     bool IsPath(const SChar* app);
-    bool ResolveApp(const SChar* app, SChar* executable, const SChar** name);
-    bool CheckBuilt(const SChar* executable, const Manifest* manifest = nullptr);
+    bool ResolveBuiltApp(const Manifest& manifest, const SChar* app, SChar* executable, const SChar** name, const SChar** sources = nullptr);
     // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
     // warnings, with paths relative to root.
     bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs,

@@ -434,7 +434,7 @@ namespace Automation
         {
             SArena* arena = server->ReplyArena;
             auto hello = Json::MakeObject(arena, 3);
-            Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(ProtocolVersion));
+            Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(LOOPUI_AUTOMATION_PROTOCOL));
             Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)SCurrentProcessId()));
             if (!server->Attached)
                 Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));

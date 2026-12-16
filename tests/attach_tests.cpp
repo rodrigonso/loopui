@@ -207,6 +207,38 @@ namespace
         SArena_EndScratch(scratch);
     }
 
+    void Cli_IncompatibleWindow_ReportsProtocolMismatch()
+    {
+        LoopTest::TempDir dir(S("protocol"));
+        SChar cli[c_path], output[c_path], endpoint[Ipc::MaxEndpointLength], pid[32];
+        if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path)
+                && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "protocol test paths")) return;
+        SStr_Format(pid, S("%llu"), (unsigned long long)SCurrentProcessId());
+        Automation::WindowEndpoint(endpoint, SCurrentProcessId());
+        if (!Expect(Ipc::Listen(endpoint) == Ipc::Result::Success, "listen for attach")) return;
+        const SChar* args[] = { cli, S("--session"), S("protocol-test"), S("attach"), pid };
+        Platform::Process child;
+        if (Expect(Platform::Launch(args, 5, output, &child), "launch attach"))
+        {
+            Ipc::Connection connection;
+            if (Expect(Ipc::Accept(&connection, 5000) == Ipc::Result::Success, "accept attach"))
+            {
+                constexpr char hello[] = "{\"protocolVersion\":2}\n";
+                Expect(Ipc::Write(connection, hello, sizeof(hello) - 1, 2000) == Ipc::Result::Success, "send old hello");
+            }
+            int code = 0;
+            if (!Expect(Platform::WaitForExit(child, 5000, &code) == Platform::Result::Success, "attach exits")) Platform::Terminate(child);
+            Platform::Release(&child);
+            Ipc::Close(&connection);
+            const auto scratch = SArena_BeginScratch();
+            const char* text = ReadOutput(scratch.Arena, output);
+            Expect(code == 2 && text && strstr(text, "protocol_mismatch") && strstr(text, "\"appVersion\":2")
+                && strstr(text, "Upgrade the SDK"), "reject an old app before requesting control");
+            SArena_EndScratch(scratch);
+        }
+        Ipc::StopListening();
+    }
+
     void CheckUnauthorized(u64 pid)
     {
         SChar endpoint[Ipc::MaxEndpointLength];
@@ -383,6 +415,7 @@ int main(int argc, char** argv)
         Ipc_AbandonedEndpoint_AllowsNewListener(args.Values[0]);
         Window_AutomationFailure_KeepsWindowRunning(args.Values[0]);
         Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
+        Cli_IncompatibleWindow_ReportsProtocolMismatch();
         Cli_CommandHelp_ShowsOnlyRelevantUsage();
         Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
         result = LoopTest::g_failures ? 1 : 0;

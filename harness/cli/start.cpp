@@ -98,7 +98,7 @@ namespace Harness::Cli
             // Raw executable path: verify staleness and launch directly without building.
             if (app && IsPath(app))
             {
-                if (ResolveApp(app, executable, &name) && CheckBuilt(executable))
+                if (ResolveBuiltApp(LoadManifest(), app, executable, &name))
                     StartApp(name, executable, options.DataDirectory, options.Launch);
                 return;
             }
@@ -131,8 +131,7 @@ namespace Harness::Cli
             // --no-build: resolve from the existing manifest, check staleness, and launch.
             if (build.NoBuild)
             {
-                const Manifest manifest = LoadManifest(manifestConfig, manifestArch);
-                if (!FindApp(manifest, app, true, executable, &name, nullptr) || !CheckBuilt(executable, &manifest)) return;
+                if (!ResolveBuiltApp(LoadManifest(manifestConfig, manifestArch), app, executable, &name)) return;
                 const SChar* dataDirectory = nullptr;
                 LaunchOptions launch = {};
                 InheritSessionLaunch(executable, options, &dataDirectory, &launch);
@@ -188,7 +187,11 @@ namespace Harness::Cli
                 foundApp = FindApp(manifest, app, false, executable, &name, nullptr, &hotModule, &hotLibrary);
             }
 
-            if (!ok || !foundApp) return;
+            if (!ok || !foundApp || !CheckProtocol(manifest.ProtocolVersion))
+            {
+                if (prebuilt) DiscardBuildOutput();
+                return;
+            }
 
             const SChar* dataDirectory = nullptr;
             LaunchOptions launch = {};

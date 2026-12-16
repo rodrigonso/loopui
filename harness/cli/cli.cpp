@@ -389,12 +389,34 @@ namespace Harness::Cli
         return 0;
     }
 
+    bool CheckProtocol(const Json::Value* version)
+    {
+        const u32 app = Json::AsUInt(version);
+        if (version && (!app || app != Json::AsNumber(version)))
+        {
+            Detail(S("message"), Text(S("Expected a positive integer protocolVersion.")));
+            return FailTransport(S("protocol_error"));
+        }
+        if (app == LOOPUI_AUTOMATION_PROTOCOL) return true;
+
+        Detail(S("cliVersion"), Json::MakeNumber(LOOPUI_AUTOMATION_PROTOCOL));
+        Detail(S("appVersion"), version ? Json::MakeNumber(app) : Json::MakeNull());
+        if (!version)
+            Detail(S("message"), Text(S("No protocolVersion in loopui-apps.json. Rebuild with a current SDK or use the CLI shipped with the SDK.")));
+        else if (app < LOOPUI_AUTOMATION_PROTOCOL)
+            Detail(S("message"), Text(S("The app uses an older automation protocol. Upgrade the SDK and rebuild, or use the CLI shipped with the SDK.")));
+        else
+            Detail(S("message"), Text(S("The app uses a newer automation protocol. Update the loopui CLI to match the app's SDK.")));
+        return FailTransport(S("protocol_mismatch"));
+    }
+
     int Version(const Platform::Arguments& arguments)
     {
         Reset();
         if (!Parse(arguments, 0, 0, 0)) return Usage();
         g_result = Object();
         Set(&g_result, S("version"), Text(c_version));
+        Set(&g_result, S("protocolVersion"), Json::MakeNumber(LOOPUI_AUTOMATION_PROTOCOL));
         SChar home[c_maxPath] = {};
         if (Platform::HomeDirectory(home, c_maxPath)) Set(&g_result, S("home"), Text(home));
         Project project;

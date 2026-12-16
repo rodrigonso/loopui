@@ -153,10 +153,18 @@ endif()
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
 set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
 if(TARGET LoopUICli)
+    add_test(NAME LoopUIProtocolTests
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCLI=$<TARGET_FILE:LoopUICli>"
+            "-DAPP=$<TARGET_FILE:LoopUITemplateApp>"
+            "-DPROJECT=${CMAKE_CURRENT_BINARY_DIR}/protocol-test-$<CONFIG>"
+            "-DARCH=${LOOPUI_ARCH}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_protocol.cmake")
+    set_tests_properties(LoopUIProtocolTests PROPERTIES TIMEOUT 60 RESOURCE_LOCK LoopUIBuild)
     loopui_add_test(LoopUIAttachTests SOURCES attach_tests.cpp)
     add_dependencies(LoopUIAttachTests LoopUICli)
     set_tests_properties(LoopUIAttachTests PROPERTIES ENVIRONMENT "LOOPUI_TEST_CLI=$<TARGET_FILE:LoopUICli>" TIMEOUT 90 LABELS "window")
-    list(APPEND _gpu_tests LoopUIAttachTests)
+    list(APPEND _gpu_tests LoopUIAttachTests LoopUIProtocolTests)
 endif()
 if(TARGET LoopUIGalleryTests)
     list(APPEND _gpu_tests LoopUIGalleryTests)

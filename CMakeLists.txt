@@ -525,6 +525,10 @@ add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_RENDERER_SOURCES}
     ${LOOPUI_UI_SOURCES})
 add_library(LoopUI::LoopUI ALIAS LoopUI)
+# Bump for incompatible changes to automation launch arguments or the wire protocol.
+set_property(TARGET LoopUI PROPERTY LOOPUI_AUTOMATION_PROTOCOL 3)
+target_compile_definitions(LoopUI PRIVATE
+    "LOOPUI_AUTOMATION_PROTOCOL=$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
 if(LOOPUI_HOT_RELOAD)
     set_target_properties(LoopUI PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
     if(WIN32)

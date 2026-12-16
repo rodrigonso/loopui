@@ -75,7 +75,8 @@ if(LOOPUI_BUILD_CLI)
         cli/view/preview.cpp
         cli/view/log.cpp)
     target_link_libraries(LoopUICli PRIVATE LoopUI::Harness LoopUIGallery)
-    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\"")
+    target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\""
+        "LOOPUI_AUTOMATION_PROTOCOL=$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
     target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
     set_target_properties(LoopUICli PROPERTIES
         OUTPUT_NAME loopui
@@ -192,8 +193,9 @@ function(_loopui_write_app_manifest)
         set(_sources_json "\"${_root_json}/loopui\",\"${_root_json}/harness\"")
     endif()
 
+    set(_protocol "$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
     file(GENERATE OUTPUT "${_directory}/$<CONFIG>/loopui-apps.json"
-        CONTENT "{\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
+        CONTENT "{\"protocolVersion\":${_protocol},\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
 endfunction()
 set_property(GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR "${_loopui_cli_directory}")
 set_property(GLOBAL PROPERTY LOOPUI_HARNESS_ROOT "${_loopui_root}")

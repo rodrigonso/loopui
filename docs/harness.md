@@ -78,7 +78,7 @@ loopui [--session NAME] <command> [arguments]
 | `sdk [list \| install [ver] \| upgrade [ver] \| remove <ver>]` | Lists installed source SDKs under `LOOPUI_HOME` (along with the active SDK's `path` and `docs`), installs (SHA-256 verified) or removes a release, or upgrades `loopui.json` to the newest (or named) release. See [Upgrading LoopUI](#upgrading-loopui). |
 | `docs [topic\|symbol [query]] [--raw] [--sdk VER\|PATH]` | Lists guides in the active SDK's `docs/` directory, reads a guide, filters its `##` sections by `query`, or searches the compiler-generated `api.md` reference directly when given a symbol/header name (for example `loopui docs TextInput --raw` or `loopui docs api TextInput --raw`). `--raw` prints plain text/Markdown instead of JSON. |
 | `doctor` | Checks the local toolchain (CMake, Ninja, LLVM/Windows SDK or Xcode, git, curl, tar) and installed SDKs. |
-| `version` | Reports the CLI version, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
+| `version` | Reports the CLI version, automation `protocolVersion`, `LOOPUI_HOME`, and the active project's SDK from `loopui.json`. Also `--version`. |
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `view [--tail N] [--foreground]` | Opens a detached live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. Pass `--foreground` to keep the process attached to the calling terminal. |
@@ -532,6 +532,19 @@ loopui_add_harness_test(MyAppTests COMMAND test MyApp --session ctest PROPERTIES
 
 ## Upgrading LoopUI
 
+The CLI and app can use different LoopUI releases **if their automation protocols match**.
+`loopui version` shows the CLI's `protocolVersion`. Protocol 3 requires offline test launches
+and supports command validation before app initialization. A protocol 2 CLI or SDK cannot
+be paired with protocol 3. Stop running sessions before switching protocols.
+
+The CLI checks `protocolVersion` in the generated `loopui-apps.json` before launching a
+listed app, then checks the running app on every connection. An older manifest without
+this field must be regenerated. For `protocol_mismatch` (exit 2), `error.cliVersion` and
+`error.appVersion` are **protocol numbers**, not release versions; `appVersion` is null
+for an unversioned manifest. Update the older CLI, or upgrade the older SDK and rebuild
+the app. For a pinned project, you can instead use the CLI released with that SDK.
+The CLI never retries a test without offline mode or preflight to work around a mismatch.
+
 LoopUI is released as `vX.Y.Z` tags, listed with their changes in
 [CHANGELOG.md](../CHANGELOG.md). Before 1.0, a minor release can change APIs and a patch release
 only fixes bugs. An app moves to a release with:
@@ -865,7 +878,7 @@ the same engine, so agents, scripts and tests share one language.
 
 The offscreen app listens on a private, per-session local endpoint: a named pipe restricted to the current
 user on Windows, a Unix-domain socket in a private directory on macOS. Each CLI invocation (or
-`run` script) connects, reads a hello, `{"protocolVersion":2,"pid":N,"frame":N}`, exchanges JSON
+`run` script) connects, reads a hello, `{"protocolVersion":3,"pid":N,"frame":N}`, exchanges JSON
 lines, and disconnects. Both ends encode and decode lines with `Json::ToUtf8` and
 `Json::FromUtf8`. In the app a transport thread reads the connection and
 hands each line to the thread that runs frames, which replies before taking the next:

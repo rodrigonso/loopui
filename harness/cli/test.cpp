@@ -206,18 +206,19 @@ namespace Harness::Cli
                 LaunchOptions launch = test.Launch;
                 launch.Offline = true;
                 launch.Preflight = *checkCount != 0;
-                if (StartApp(app, executable, dataDirectory, launch) && launch.Preflight)
+                const bool launched = StartApp(app, executable, dataDirectory, launch);
+                if (Is(g_error, S("protocol_mismatch")) || (launched && launch.Preflight && !Preflight(checks, *checkCount)))
                 {
-                    if (!Preflight(checks, *checkCount))
+                    g_details = Keep(g_details);
+                    if (StopApp())
                     {
-                        g_details = Keep(g_details);
-                        if (StopApp())
-                        {
-                            CleanupSession(g_session.Name);
-                            Platform::RemoveTree(dataDirectory);
-                        }
-                        return -1;
+                        CleanupSession(g_session.Name);
+                        Platform::RemoveTree(dataDirectory);
                     }
+                    return -1;
+                }
+                if (launched && launch.Preflight)
+                {
                     *checkCount = 0;
                     BeginTest();
                 }
@@ -345,8 +346,10 @@ namespace Harness::Cli
         else if (ok)
         {
             manifest = LoadManifest(manifestConfig, manifestArch);
-            ok = FindApp(manifest, appArg, !build, executable, &name, &directory);
+            ok = build ? FindApp(manifest, appArg, false, executable, &name, &directory)
+                       : ResolveBuiltApp(manifest, appArg, executable, &name, &directory);
         }
+        if (ok && build) ok = CheckProtocol(manifest.ProtocolVersion);
         ok = ok && FindTestFiles(fileArgs, fileArgCount, directory, &files, &fileCount);
         TestCommand* checks = nullptr;
         u32 checkCount = 0, checkCapacity = 0;
@@ -366,9 +369,10 @@ namespace Harness::Cli
             }
         }
         if (ok && !prebuilt) ok = StopApp();
-        if (ok && !prebuilt) ok = build ? Build(manifest, name, executable, &buildMs) : CheckBuilt(executable, &manifest);
+        if (ok && !prebuilt && build) ok = Build(manifest, name, executable, &buildMs);
         if (!ok)
         {
+            if (prebuilt) DiscardBuildOutput();
             Record(arguments, g_session.Name);
             return Emit(0);
         }

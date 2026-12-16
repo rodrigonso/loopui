@@ -44,6 +44,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** the CLI and app now require matching automation protocols (currently 3),
+  not matching release versions. `loopui version` reports the protocol. Rebuild older
+  apps with a compatible SDK or use the CLI released with their SDK. See
+  [Upgrading LoopUI](docs/harness.md#upgrading-loopui).
 - `loopui help <command>` and `loopui <command> --help` show only the requested command
   and its shared options. `loopui --help` still lists all commands.
 - `query --fields` resolves the same component properties and defaults as `assert`. Use

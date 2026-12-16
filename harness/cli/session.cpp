@@ -307,12 +307,11 @@ namespace Harness::Cli
             Json::Value hello;
             const bool parsed = Json::FromUtf8(replyArena, line, length, &hello);
             const auto* version = parsed ? Field(&hello, S("protocolVersion")) : nullptr;
-            if (!version || !Json::IsNumber(version)) return FailTransport(S("protocol_error"));
-            if (version->NumberValue != Automation::ProtocolVersion)
+            const bool compatible = version ? CheckProtocol(version) : FailTransport(S("protocol_error"));
+            if (!compatible)
             {
-                Detail(S("appVersion"), Json::MakeNumber(version->NumberValue));
-                Detail(S("cliVersion"), Json::MakeNumber(Automation::ProtocolVersion));
-                return FailTransport(S("protocol_mismatch"));
+                Disconnect();
+                return false;
             }
             if (request == WindowRequest::Attach || g_session.Attached())
             {
@@ -806,7 +805,7 @@ namespace Harness::Cli
         if (id) process.Id = (u64)id;
         else
         {
-            if (!ResolveApp(target, executable, &name) || !CheckBuilt(executable)) return;
+            if (!ResolveBuiltApp(LoadManifest(), target, executable, &name)) return;
             const SChar* arguments[] = { executable };
             if (!TempPath(g_session.Name, S("-output.txt"), output) || !Platform::Launch(arguments, 1, output, &process))
             {

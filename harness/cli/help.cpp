@@ -84,7 +84,7 @@ namespace Harness::Cli
             { S("docs"), "  docs [topic|symbol [query]] [--raw] [--sdk VER|PATH]\n"
                 "    List guides, read a guide or API symbol, or filter sections. --raw prints text instead of JSON.\n" },
             { S("doctor"), "  doctor    Check the local toolchain and installed SDKs.\n" },
-            { S("version"), "  version    Report the CLI version, home directory and active SDK.\n" },
+            { S("version"), "  version    Report CLI and automation protocol versions, home directory and active SDK.\n" },
 
             { nullptr, "\nObserve\n" },
             { S("query"), "  query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]\n"
