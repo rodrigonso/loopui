@@ -120,6 +120,13 @@ namespace Harness::Cli::GalleryApp
         return clicked != selected ? clicked : -1;
     }
 
+    inline void SurfacePicker(const SChar* id)
+    {
+        const SChar* choices[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
+        const i32 picked = Segmented(id, choices, (i32)UI::Settings::GetSurfaceAppearance());
+        if (picked >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)picked);
+    }
+
     enum class PageId : u32
     {
         Overview = 0,

@@ -96,7 +96,7 @@ namespace Harness::Cli::GalleryApp
                                                      .Column()
                                                      .Gap(UI::Sp(UI::Theme::Spacing::L))
                                                      .Padding(UI::Padding(UI::Sp(24)))
-                                                     .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
+                                                     .SurfaceBackground()
                                                      .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
                                                      .Border(UI::Border(1))
                                                      .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
@@ -169,24 +169,16 @@ namespace Harness::Cli::GalleryApp
 
                 UI::Divider(S("studio_div_2"));
 
+                SectionLabel(S("surface_lbl"), S("SURFACE APPEARANCE"));
                 UI::BeginContainer(S("surf_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
+                    SurfacePicker(S("seg_surface"));
                     if (UI::Toggle::Build(S("tog_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
                         UI::Settings::SetRoundedCornersEnabled(!UI::Settings::IsRoundedCornersEnabled());
                     if (UI::Toggle::Build(S("tog_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)
                         UI::Settings::SetShadowsEnabled(!UI::Settings::IsShadowsEnabled());
-                    if (UI::Toggle::Build(S("tog_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
-                        UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
                     if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset")), UI::Button::Options{}.Small().Ghost()).Activated())
-                    {
-                        UI::Settings::SetTheme(UI::Theme::System);
-                        UI::Settings::SetAccent(UI::Theme::Accent::Neutral);
-                        UI::Settings::SetDefaultComponentSize(UI::ComponentSize::Medium);
-                        UI::Settings::SetMotionPreference(UI::Settings::MotionPreference::System);
-                        UI::Settings::SetRoundedCornersEnabled(true);
-                        UI::Settings::SetShadowsEnabled(true);
-                        UI::Settings::SetFrostedLayersEnabled(false);
-                    }
+                        UI::Settings::ResetToDefaults();
                 }
                 UI::EndContainer();
             }

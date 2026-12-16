@@ -5,6 +5,7 @@
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/effects.h"
+#include "loopui/ui/settings.h"
 #include "loopui_shaders/Photo.h"
 #include "loopui_shaders/ShaderProbe.h"
 
@@ -237,6 +238,59 @@ namespace UiTests
         CHECK(pixel(3, 0, 255, 0) && pixel(48, 0, 0, 0));
         CHECK(row.Data && row.Width == 192 && row.Data[143 * 4] > 0 && row.Data[144 * 4] < 255);
         CHECK(pixel(110, 0, 0, 0) && pixel(180, 255, 255, 255));
+    }
+
+    struct RendererSurfaceBackgroundApp
+    {
+        static void Build()
+        {
+            const auto green = UI::Effects::LiquidGlass({ .Tint = Color(0x00ff00) });
+            const auto surface = UI::ElementOptions{}.Width(UI::SizePixels(40)).Height(UI::SizePixels(40))
+                .BackgroundColor(Color(0xff0000)).BackdropShader(green).SurfaceBackground();
+            UI::BeginContainer(S("base"), UI::ElementOptions{}.Row().BackgroundColor(Color(0x000000)));
+            UI::BeginContainer(S("panel"), surface);
+            UI::MakeElement(S("child"), UI::ElementOptions{}.Width(UI::SizePixels(20)).Height(UI::SizeFill()).BackgroundColor(Color(0xffffff)));
+            UI::EndContainer();
+            UI::MakeElement(S("solid"), UI::ElementOptions{}.BackgroundColor(Color(0xff0000)).WithDefaults(surface));
+            UI::MakeElement(S("clear"), UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(surface));
+            UI::MakeElement(S("shader"), UI::ElementOptions{}.BackdropShader(green).WithDefaults(surface));
+            UI::MakeElement(S("combined"), UI::ElementOptions{}.BackdropShader(green).BackgroundColor(Color(0, 0, 255, 128)).WithDefaults(surface));
+            UI::EndContainer();
+        }
+    };
+
+    void Renderer_SurfaceBackground_RespectsChildOpacityAndExplicitFills()
+    {
+        Session* app = OpenFor<RendererSurfaceBackgroundApp>();
+        auto theme = UI::Theme::GetBuiltInDark();
+        theme.Colors[(u8)UI::Theme::ColorToken::SurfaceRaised] = Color(0x0000ff);
+        CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
+        CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
+        for (auto appearance : { UI::SurfaceAppearance::Frost, UI::SurfaceAppearance::LiquidGlass, UI::SurfaceAppearance::Solid })
+        {
+            UI::Settings::SetSurfaceAppearance(appearance);
+            DO(app->Engine, "perf --reset");
+            DO(app->Engine, "wait --frames 1");
+            const bool solid = appearance == UI::SurfaceAppearance::Solid;
+            if (solid) DO(app->Engine, "perf shader.snapshots == 0");
+            else DO(app->Engine, "perf shader.snapshots == 1");
+            const auto scratch = SArena_BeginScratch();
+            const auto row = Host::Offscreen::ReadFrame(app->Host, { 0, 20, 200, 21 }, scratch.Arena);
+            if (CHECK(row.Data && row.Width == 200))
+            {
+                const auto pixel = MatchShaderRow(row);
+                CHECK(pixel(10, 255, 255, 255));
+                const auto* tint = row.Data + 30 * 4;
+                CHECK(solid ? pixel(30, 0, 0, 255) : tint[0] > tint[2] + 32);
+                CHECK(pixel(60, 255, 0, 0));
+                CHECK(pixel(100, 0, 0, 0));
+                CHECK(pixel(140, 0, 255, 0));
+                CHECK(pixel(180, 0, 127, 128));
+            }
+            SArena_EndScratch(scratch);
+        }
+        DO(app->Engine, "assert panel.style.backdropShader == false");
+        Close(app);
     }
 
     void Renderer_Blur_KeepsThinStripesCentered()

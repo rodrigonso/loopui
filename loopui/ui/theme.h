@@ -4,19 +4,6 @@
 
 namespace UI
 {
-    struct FrostStyle
-    {
-        Color TintColor = {};
-        f32 TintOpacity = 0.5f;
-        Opt<f32> LuminosityOpacity = {};
-        f32 BlurSigma = 30.0f;
-        f32 SaturationBoost = 1.0f;
-        f32 NoiseStrength = 0.02f;
-        f32 MaxOverlayOpacity = 0.65f;
-
-        constexpr bool operator==(const FrostStyle&) const = default;
-    };
-
     enum class ComponentSize : u8
     {
         Small = 0,
@@ -163,7 +150,6 @@ namespace UI::Theme
         Radii Radii = {};
 
         ElevationShadow Shadows[(u8)Elevation::Count] = {};
-        FrostStyle FrostMaterial;
 
         // The user's accent replaces Accent, AccentSubtle, AccentForeground, FocusRing, and
         // BorderFocus. The built-in Dark and Light themes always follow it.
@@ -204,8 +190,6 @@ namespace UI::Theme
     u16 PanelRadius();
     u16 SurfaceRadius();
     const ElevationShadow& Shadow(Elevation elevation);
-    const FrostStyle& FrostMaterial();
-    f32 MaxOverlayOpacity();
 
     const Definition& GetBuiltInDark();
     const Definition& GetBuiltInLight();

@@ -307,7 +307,6 @@ namespace UI::Internal
         PhaseTimings Phases = {};
         Cursor FrameCursor = Cursor::Arrow;
         f32 AnimRate = 0.0f;
-        u8 FrostEnabled : 1 = false;
 
         Element* RootElement = nullptr;
         Element* CurrentParent = nullptr;

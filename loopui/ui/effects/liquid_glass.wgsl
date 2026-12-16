@@ -1,6 +1,7 @@
 struct LiquidGlass {
     refraction: f32,
     highlight: f32,
+    tint: vec4f,
 }
 
 fn shade(ctx: ShaderContext, settings: LiquidGlass, source: texture_2d<f32>) -> vec4f {
@@ -19,5 +20,6 @@ fn shade(ctx: ShaderContext, settings: LiquidGlass, source: texture_2d<f32>) -> 
     let glint = exp(-abs(d + 1.5) * 0.75) * (0.32 + abs(light));
     let sheen = edge * (0.08 - 0.21 * light) + glint;
     let glass = vec3f(red, green, blue);
-    return vec4f(saturate(glass + ((1.0 - glass) * 0.08 + sheen) * settings.highlight), 1.0);
+    let lit = saturate(glass + ((1.0 - glass) * 0.08 + sheen) * settings.highlight);
+    return vec4f(mix(lit, settings.tint.rgb, settings.tint.a), 1.0);
 }

@@ -9,6 +9,7 @@ namespace UI::Settings
         Internal::State* g_settings = nullptr;
 
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
+        constexpr const SChar* c_surfaceNames[] = { S("Solid"), S("Frost"), S("LiquidGlass") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };
 
         template <typename E, u32 N> const SChar* EnumName(const SChar* const (&names)[N], E value, E fallback)
@@ -68,7 +69,7 @@ namespace UI::Settings
     Json::Value Internal::SaveConfig(SArena* arena, void*)
     {
         const auto& prefs = g_settings->Appearance;
-        Json::Value root = Json::MakeObject(arena, 8);
+        Json::Value root = Json::MakeObject(arena, 9);
         Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, Theme::GetName(prefs.Selected)));
         SChar customAccent[8] = {};
         if (prefs.CustomAccent)
@@ -86,7 +87,8 @@ namespace UI::Settings
         Json::ObjectSet(arena, &root, S("uiSize"),
             Json::MakeString(arena, EnumName(c_componentSizeNames, g_settings->DefaultComponentSize, ComponentSize::Medium)));
         Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
-        Json::ObjectSet(arena, &root, S("frostedLayers"), Json::MakeBool(g_settings->FrostedLayers));
+        Json::ObjectSet(arena, &root, S("surfaceAppearance"),
+            Json::MakeString(arena, EnumName(c_surfaceNames, g_settings->Surface, SurfaceAppearance::Solid)));
         return root;
     }
 
@@ -150,9 +152,12 @@ namespace UI::Settings
             g_settings->ShadowsEnabled = Json::AsBool(value, true);
         }
 
-        if (const Json::Value* value = Json::Get(section, S("frostedLayers")); value && Json::IsBool(value))
+        if (const auto* value = Json::Get(section, S("surfaceAppearance"));
+            value && !EnumFromName(c_surfaceNames, Json::AsString(value), &g_settings->Surface))
         {
-            g_settings->FrostedLayers = Json::AsBool(value, false);
+            Log::Error(S("UI settings: invalid surface appearance; using Solid"));
+            g_settings->Surface = SurfaceAppearance::Solid;
+            UI::Internal::RequestSaveSettings();
         }
     }
 
@@ -322,15 +327,20 @@ namespace UI::Settings
 
     bool IsShadowsEnabled() { return g_settings && g_settings->ShadowsEnabled; }
 
-    void SetFrostedLayersEnabled(bool enabled)
+    SurfaceAppearance GetSurfaceAppearance() { return g_settings ? g_settings->Surface : SurfaceAppearance::Solid; }
+
+    void SetSurfaceAppearance(SurfaceAppearance appearance)
     {
-        if (g_settings->FrostedLayers == enabled) return;
-        g_settings->FrostedLayers = enabled;
+        if (appearance >= SurfaceAppearance::Count)
+        {
+            Log::Error(S("UI settings: invalid surface appearance"));
+            return;
+        }
+        if (g_settings->Surface == appearance) return;
+        g_settings->Surface = appearance;
         UI::RequestNextFrame(UI::FrameReason::Window);
         UI::Internal::SaveSettings();
     }
-
-    bool IsFrostedLayersEnabled() { return g_settings && g_settings->FrostedLayers; }
 
     bool IsEffectiveThemeDark() { return Theme::Internal::IsActiveDark(); }
 }

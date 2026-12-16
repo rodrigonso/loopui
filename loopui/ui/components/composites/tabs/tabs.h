@@ -118,7 +118,6 @@ namespace UI::Tabs
     struct BarOptions
     {
         Opt<Color> BackgroundColor = {};
-        Opt<UI::Material> Material = {};
         Opt<Padding> Padding = {};
         Opt<u16> Gap = {};
         Opt<u16> Height = {};

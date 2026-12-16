@@ -257,11 +257,14 @@ passes rather than spreading samples too far apart, so thin features don't
 split into displaced copies. The spacing limit grows from half a texel for
 two or three passes to two-thirds for four, six or seven and one for longer chains.
 At the 12-pass cap, spacing can grow further to reach the requested blur.
-An opaque Frost tint needs only a solid color pass. Otherwise Frost captures the
+An opaque tint on either effect needs only a solid color pass. Otherwise Frost captures the
 backdrop at quarter width and height, runs a DPI-adjusted Kawase
 blur in FP16, and applies luminosity and tint in the last blur pass. A final
-full-resolution pass adds screen-anchored grain when enabled. The UI layer owns
-the solid fallback and child opacity policy; neither backend knows about materials.
+full-resolution pass adds screen-anchored grain when enabled.
+
+`Chrome::Surface` uses `.SurfaceBackground()` for floating surfaces and dialogs.
+It resolves the preference to a fill or shader at build time, so neither element
+painting nor the rendering backends need to know the preference.
 
 ## Text rendering
 

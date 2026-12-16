@@ -66,7 +66,8 @@ mean faster. The main runs and separate phase probes total 518,400 frames.
 | Instrumented Controls dialogs, reduced motion | 120 / 480 | [CPU and GPU phases](phases.csv) |
 
 Run `controls.txt` with `loopui run -` in a fresh harness-enabled Release
-Controls session at each scale, dark theme, motion enabled. The `plain`
+Controls session at each scale, dark theme, motion enabled. For the original
+benchmarked revisions, use the script from `74a735a` with the old Frost toggle. The `plain`
 scene disables Frost after returning from Stress. In Gallery, `Image` skips
 the photo filter, `Blank` skips Spectrum and glass, and `Spectrum` skips glass.
 

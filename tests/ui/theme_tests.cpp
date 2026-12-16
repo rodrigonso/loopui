@@ -6,6 +6,25 @@ namespace UiTests
     namespace Theme = UI::Theme;
     namespace Settings = UI::Settings;
 
+    void Settings_SurfaceAppearance_PersistsAndResets()
+    {
+        LoopTest::TempDir directory(S("surface"));
+        if (!CHECK(directory.Ready)) return;
+        Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
+        Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
+        Close(app);
+
+        app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::LiquidGlass);
+        Settings::ResetToDefaults();
+        Close(app);
+
+        app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
+        Close(app);
+    }
+
     void Theme_CustomAccent_PersistsContrastAndResets()
     {
         LoopTest::TempDir directory(S("accent"));
@@ -49,7 +68,6 @@ namespace UiTests
         Theme::Definition dark;
         CHECK(Theme::Get(Theme::Dark, &dark));
         dark.Colors[(u8)Theme::ColorToken::Background] = Color(0x102030);
-        dark.FrostMaterial.BlurSigma = 41.0f;
         CHECK(Theme::Set(Theme::Dark, dark));
         Theme::Definition brand = Theme::GetBuiltInDark();
         SStr_Copy(brand.Name, S("Brand"));
@@ -67,7 +85,6 @@ namespace UiTests
         CHECK(UI::Theme::Shadow(UI::Theme::Elevation::Control).IsVisible());
         CHECK(UI::Theme::Shadow(UI::Theme::Elevation::Floating).Key.ShadowColor.A > 0
             && UI::Theme::Shadow(UI::Theme::Elevation::Floating).Ambient.ShadowColor.A > 0);
-        CHECK(UI::Theme::FrostMaterial().BlurSigma == 41.0f);
 
         CHECK(Settings::SetTheme(id));
         DO(app->Engine, "wait --frames 1");

@@ -305,8 +305,8 @@ namespace Harness::Cli::GalleryApp
                 UI::EndContainer();
 
                 UI::Divider(S("sp_div"));
-                if (UI::Toggle::Build(S("sp_frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted overlays"))).Toggled)
-                    UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
+                SectionLabel(S("sp_surface_lbl"), S("SURFACE APPEARANCE"));
+                SurfacePicker(S("sp_surface"));
                 if (UI::Toggle::Build(S("sp_corners"), UI::Settings::IsRoundedCornersEnabled(), Label(S("Rounded corners"))).Toggled)
                     UI::Settings::SetRoundedCornersEnabled(!UI::Settings::IsRoundedCornersEnabled());
                 if (UI::Toggle::Build(S("sp_shadows"), UI::Settings::IsShadowsEnabled(), Label(S("Shadows"))).Toggled)

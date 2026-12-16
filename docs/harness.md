@@ -463,6 +463,9 @@ error names the `property` and the element's `type`, lists the names `available`
 broke, and gives the closest as a `suggestion`. A failed property assertion reports the `actual`
 value, the `operator` and the `expected` value.
 
+`style.backdropShader` reports both explicit shaders and those selected by
+`.SurfaceBackground()`. Use `perf shader.snapshots` to count captures.
+
 ## Perf
 
 `perf` counts the work the app does in the frames the harness steps: frames, elements built and

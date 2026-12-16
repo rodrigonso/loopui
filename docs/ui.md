@@ -89,7 +89,7 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 |---|---|---|
 | Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
-| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `BorderRadius`, `BoxShadow`, `Material`, `Frost`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
+| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `SurfaceBackground`, `BorderRadius`, `BoxShadow`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
 | Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` takes a [family handle](styling.md#font-families) such as `Font::Monospace` or a fallback chain created with `Font::FamilyOf`. Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
@@ -326,7 +326,7 @@ without bound. There is no separate automation name or diagnostic-only ID table.
 An element exposes:
 
 - `Type` and `Data`: component identity and one persistent, typed payload.
-- `Style`: resolved paint, opacity, material, cursor, and `UI::Layer`.
+- `Style`: paint, opacity, backdrop shader, cursor, and `UI::Layer`.
 - `Behavior`: interaction capabilities, disabled/selected flags, and keyboard capture.
 - `State`: current interaction state and framework bookkeeping.
 - The existing layout, geometry, scroll, visual-parent, and logical-parent information.
@@ -389,7 +389,7 @@ Each element has:
 | `parent`, `visualParent` | The logical parent; the visual parent only where it differs (floating layers). |
 | `geometry` | Window-space `border` rect; `content` and `hit` only where they differ from it; the element's own `transform` when not identity. |
 | `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `rowGap`, `columnGap`, `flexDirection` (`row`, `column`, `rowReverse`, `columnReverse`), alignment, `position`, `inset`, flex values, `flexWrap`. |
-| `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `material`. |
+| `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `backdropShader`. |
 | `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. |
 | `state` | `hot`, `active`, `keyboardFocus` (`"hot"` or `"active"`), and `dropTarget` on the element a drag from another app would drop on ([Dropping from other apps](input.md#dropping-from-other-apps)). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
@@ -623,7 +623,7 @@ valid until `Resources::Close(&view)`. The name must match its `RESOURCES` entry
 
 `UI::Effects::LiquidGlass()` refracts the backdrop along the element's edges,
 following its border radius. Attach it to a transparent surface; child content
-stays sharp. No app shader registration or frosted-layer setting is needed.
+stays sharp. No app shader registration is needed.
 
 ```cpp
 UI::BeginContainer(S("glass"), UI::ElementOptions{}
@@ -634,20 +634,21 @@ UI::EndContainer();
 ```
 
 Pass a `UI::LiquidGlassStyle` to adjust `Refraction` (26 logical pixels),
-`BlurRadius` (4 logical pixels) and `Highlight` (1 by default).
+`BlurRadius` (4 logical pixels), `Highlight` (1) and `Tint` (transparent by default).
 `UI::Effects::LiquidGlass({ .BlurRadius = 0 })` skips the blur passes.
 
-`UI::Effects::Frost()` is also a prebuilt shader. Use `.Frost()` for the standard
-settings-aware surface, or attach the effect directly to a transparent element
-to apply it regardless of the frost setting. The direct form doesn't change
-child opacity or shadow defaults and needs no app shader registration:
+Use `.SurfaceBackground()` to follow the [surface appearance preference](styling.md#motion--surface-appearance).
+Standard floating surfaces use it by default.
+Setting `.BackgroundColor(...)` or `.BackdropShader(...)` replaces the default fill or
+effect. When you set both, the fill draws over the shader.
+
+`UI::Effects::Frost()` uses the built-in Frost preset with the current theme's
+`SurfaceRaised` color. Pass a `UI::FrostStyle` to supply your own parameters:
 
 ```cpp
-auto style = UI::Theme::FrostMaterial();
-style.BlurSigma = 18;
 UI::BeginContainer(S("panel"), UI::ElementOptions{}
     .Width(UI::SizeFill()).Height(UI::SizePixels(120))
-    .BackdropShader(UI::Effects::Frost(style)));
+    .BackdropShader(UI::Effects::Frost({ .TintColor = Color(0x24314a), .BlurSigma = 18 })));
 UI::EndContainer();
 ```
 

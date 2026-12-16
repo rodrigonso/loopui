@@ -19,7 +19,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `Shaders::` functions return `Renderer::Shader` and accept `Renderer::ShaderInput`
   for textures. Use `Renderer::ShaderSource()` for the attached source.
 - Apply [Liquid Glass](docs/ui.md#app-shaders) with `.BackdropShader(UI::Effects::LiquidGlass())`.
-  Customize refraction, blur and highlights with `UI::LiquidGlassStyle`.
+  Customize refraction, blur, highlights and tint with `UI::LiquidGlassStyle`.
 - Explore Photo Studio, Liquid Glass, Aurora, Holographic Card and Retro CRT with
   live controls on the Gallery's **Custom shaders** page.
 - [LoopShader](tools/loopshader/README.md#language-subset) now supports more WGSL math
@@ -44,9 +44,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Use `Font::GetName(family)`, `Font::GetNames(family)` and `Font::Hash(family)` instead of member functions.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
-- `.Frost()` now uses the prebuilt [backdrop shader](docs/ui.md#app-shaders)
-  `UI::Effects::Frost()`. Backdrops captured below half scale use four filtered
-  samples per pixel to reduce aliasing, without a full-resolution copy.
+- **Breaking:** `UI::Settings::SetSurfaceAppearance` and `GetSurfaceAppearance` replace the
+  Frost toggle with [Solid, Frost or Liquid Glass](docs/styling.md#motion--surface-appearance).
+  The default is `Solid`; the old flag is not migrated. Floating surfaces follow this setting.
+  Replace `.Frost()` or `.Material(...)` with `.SurfaceBackground()` to follow it elsewhere,
+  or `.BackdropShader(...)` for a fixed effect. Presets use `ColorToken::SurfaceRaised`
+  instead of `FrostMaterial` and leave child opacity unchanged.
+- Backdrops captured below half scale use four filtered samples per pixel to reduce aliasing,
+  without a full-resolution copy.
 - **Breaking:** Replace `Renderer::MaterialStyle` with `UI::FrostStyle` and
   `Renderer::DrawMaterial(rect, style)` with
   `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)`. Use

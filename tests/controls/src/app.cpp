@@ -51,8 +51,9 @@ namespace App
                 const i32 pickedSize = Segmented(S("size"), sizes, (i32)UI::Settings::GetDefaultComponentSize());
                 if (pickedSize >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)pickedSize);
 
-                if (UI::Toggle::Build(S("frost"), UI::Settings::IsFrostedLayersEnabled(), Label(S("Frosted"))).Toggled)
-                    UI::Settings::SetFrostedLayersEnabled(!UI::Settings::IsFrostedLayersEnabled());
+                const SChar* surfaces[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
+                const i32 pickedSurface = Segmented(S("surface"), surfaces, (i32)UI::Settings::GetSurfaceAppearance());
+                if (pickedSurface >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)pickedSurface);
             }
             UI::EndContainer();
 

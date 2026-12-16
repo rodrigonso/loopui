@@ -60,6 +60,10 @@ namespace
             DO(engine, "click bar_studio --wait");
             DO(engine, "assert studio_popover.open == true");
             MaybeCapture(engine, S("02_studio_popover.png"));
+            DO(engine, "click --in sp_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "assert studio_popover.style.backdropShader == true");
+            DO(engine, "click --in sp_surface --text Solid --wait");
+            DO(engine, "assert studio_popover.style.backdropShader == false");
             DO(engine, "key Escape --wait");
         } },
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
@@ -67,6 +71,10 @@ namespace
             DO(engine, "assert studio_card.geometry.border.width > 100");
             DO(engine, "assert tok_grid.geometry.border.width > 100");
             MaybeCapture(engine, S("03_theme_studio.png"));
+            DO(engine, "click --in seg_surface --text Frost --wait");
+            DO(engine, "assert studio_card.style.backdropShader == true");
+            DO(engine, "click --in seg_surface --text Solid --wait");
+            DO(engine, "assert studio_card.style.backdropShader == false");
         } },
         { "Text_Navigation_ShowsScaleAndRichText", [](Automation::Engine* engine) {
             DO(engine, "click nav_item:2 --wait");

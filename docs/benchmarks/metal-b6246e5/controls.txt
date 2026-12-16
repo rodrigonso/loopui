@@ -4,9 +4,9 @@ wait --frames 120
 perf --reset
 wait --frames 480
 perf --top 0
-click frost --wait
+click --in surface --text Frost --wait
 click open_dialog --wait
-assert dialog.style.material == frost
+assert dialog.style.backdropShader == true
 wait --frames 120
 perf --reset
 wait --frames 480
@@ -24,9 +24,9 @@ perf --reset
 wait --frames 480
 perf --top 0
 click --in page_nav --text Core --wait
-click frost --wait
+click --in surface --text Solid --wait
 click open_dialog --wait
-assert dialog
+assert dialog.style.backdropShader == false
 wait --frames 120
 perf --reset
 wait --frames 480

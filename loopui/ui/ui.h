@@ -75,12 +75,6 @@ namespace UI
     using BorderRadius = Corners;
     using Cursor = Windowing::Cursor;
 
-    enum class Material : u8
-    {
-        Solid = 0,
-        Frost
-    };
-
     enum class Layer : u8
     {
         Normal = 0,
@@ -154,8 +148,6 @@ namespace UI
         const Theme::ElevationShadow* Shadow = nullptr;
         UI::Cursor Cursor = UI::Cursor::Arrow;
         UI::Layer Layer = UI::Layer::Normal;
-        UI::Material Material = UI::Material::Solid;
-        UI::Material SurfaceMaterial = UI::Material::Solid;
         Color BackgroundColor = {};
         Color BorderColor = {};
         UI::BorderRadius BorderRadius = {};
@@ -614,7 +606,6 @@ namespace UI
         Opt<BorderRadius> BorderRadius = {};
         Opt<f32> Opacity = {};
         Opt<bool> PixelSnapping = {};
-        Opt<Material> Material = {};
         Renderer::Shader Backdrop = {};
         Opt<Theme::ElevationShadow> Shadow = {};
     };
@@ -630,6 +621,9 @@ namespace UI
         Opt<ComponentSize> _Size = {};
 
         ElementOptions WithDefaults(const ElementOptionsData& defaults) const;
+
+      protected:
+        void ApplySurfaceBackground();
     };
 
     namespace OptionCap
@@ -690,6 +684,7 @@ namespace UI
         Derived& Padding(UI::Padding p) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Padding = p; return static_cast<Derived&>(*this); }
         Derived& Border(UI::Border b) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Border = b; return static_cast<Derived&>(*this); }
         Derived& BackgroundColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BackgroundColor = c; return static_cast<Derived&>(*this); }
+        Derived& SurfaceBackground() requires ((Caps & OptionCap::Surface) != 0) { this->ApplySurfaceBackground(); return static_cast<Derived&>(*this); }
         Derived& BorderColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderColor = c; return static_cast<Derived&>(*this); }
         Derived& BorderRadius(UI::BorderRadius r) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderRadius = r; return static_cast<Derived&>(*this); }
         Derived& BoxShadow(Theme::ElevationShadow s) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = s; return static_cast<Derived&>(*this); }
@@ -703,8 +698,6 @@ namespace UI
             this->Style.Shadow = Theme::ElevationShadow{};
             return static_cast<Derived&>(*this);
         }
-        Derived& Material(UI::Material m) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = m; return static_cast<Derived&>(*this); }
-        Derived& Frost(bool v = true) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Material = v ? UI::Material::Frost : UI::Material::Solid; return static_cast<Derived&>(*this); }
         Derived& BackdropShader(Renderer::Shader shader) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Backdrop = shader; return static_cast<Derived&>(*this); }
         Derived& RenderBackground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderBackground = fn; return static_cast<Derived&>(*this); }
         Derived& RenderForeground(UI::ElementRenderFn fn) requires ((Caps & OptionCap::Surface) != 0) { this->Style.RenderForeground = fn; return static_cast<Derived&>(*this); }
@@ -1128,8 +1121,6 @@ namespace UI
     u32 GetCurrentFrame();
 
     f32 GetAnimationRate();
-
-    bool IsFrostEnabled();
 
     u32 GetElementPoolCount();
     u32 GetElementPoolCapacity();

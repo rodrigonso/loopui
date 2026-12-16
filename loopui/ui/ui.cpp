@@ -2,7 +2,6 @@
 #include "loopui/core/crash_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/ui/effects.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
 
@@ -607,7 +606,6 @@ namespace UI
             style.BackgroundColor = so.BackgroundColor.Or(Color{});
             style.BorderColor = so.BorderColor.Or(Color{});
             style.BorderRadius = so.BorderRadius.Or(BorderRadius{});
-            style.Material = so.Material.Or(Material::Solid);
             style.Backdrop = 0;
             if (so.Backdrop)
             {
@@ -619,7 +617,6 @@ namespace UI
             style.HasShadow = so.Shadow.Set;
             style.PixelSnapping = so.PixelSnapping.Set ? (so.PixelSnapping.Value ? 2u : 1u) : 0u;
             if (style.HasShadow) style.Shadow = Internal::ResolveShadow(*so.Shadow);
-            style.SurfaceMaterial = ctx->CurrentParent ? ctx->CurrentParent->Style.Material : Material::Solid;
 
             const ElementBehaviorOptions& bo = options.Behavior;
             const u32 dropKinds = bo.DropKinds.Or(0u) & ::Input::DropKind::All;
@@ -928,7 +925,6 @@ namespace UI
         ctx->FrameContext->Scale = safeScale;
         ctx->FrameContext->Backdrops = {};
         ctx->FrameContext->WindowSize = { (u32)(windowSize.Width / safeScale), (u32)(windowSize.Height / safeScale) };
-        ctx->FrostEnabled = Settings::IsFrostedLayersEnabled();
 
         Internal::BeginFrameInput(doubleClickTimeMs);
         ctx->Floating.Reset();
@@ -1026,13 +1022,11 @@ namespace UI
     void DefaultRenderBackground(Element* element)
     {
         const BorderRadius cr = element->Style.BorderRadius;
-        const bool frost = IsFrostEnabled();
-        const bool frosted = element->Style.Material == Material::Frost && frost;
-        const bool onFrost = element->Style.SurfaceMaterial == Material::Frost && frost;
+        const Color bg = element->Style.BackgroundColor;
 
         if (element->Style.HasShadow && element->Style.Shadow && Settings::IsShadowsEnabled())
         {
-            const bool fillsOwnRect = element->Style.BackgroundColor.A == 255 && !frosted && !onFrost;
+            const bool fillsOwnRect = bg.A == 255;
             if (element->Style.Shadow->Ambient.ShadowColor.A > 0)
             {
                 Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow->Ambient, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
@@ -1042,19 +1036,8 @@ namespace UI
                 Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow->Key, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
             }
         }
-        if (frosted)
-        {
-            Internal::DrawElementShader(element, Effects::Frost(), true);
-            return;
-        }
-        Color bg = element->Style.BackgroundColor;
-        if (bg.A == 0) return;
-        if (onFrost)
-        {
-            const u8 ceiling = (u8)(255.0f * Theme::MaxOverlayOpacity());
-            if (bg.A > ceiling) bg.A = ceiling;
-        }
-        Renderer::FillRect(element->Geometry.BorderRect, bg, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
+        if (bg.A)
+            Renderer::FillRect(element->Geometry.BorderRect, bg, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
     }
 
     void DefaultRenderForeground(Element* element)
@@ -1341,15 +1324,14 @@ namespace UI
         result.Style.Cursor = Style.Cursor.Or(defaults.Style.Cursor);
         result.Style.Layer = Style.Layer.Or(defaults.Style.Layer);
         result.Style.MeasureContent = Style.MeasureContent ? Style.MeasureContent : defaults.Style.MeasureContent;
-        result.Style.BackgroundColor = Style.BackgroundColor.Or(defaults.Style.BackgroundColor);
         result.Style.BorderColor = Style.BorderColor.Or(defaults.Style.BorderColor);
         result.Style.BorderRadius = Style.BorderRadius.Or(defaults.Style.BorderRadius);
         result.Style.Opacity = Style.Opacity.Or(defaults.Style.Opacity);
         result.Style.PixelSnapping = Style.PixelSnapping.Or(defaults.Style.PixelSnapping);
-        result.Style.Material = Style.Material.Or(defaults.Style.Material);
-        result.Style.Backdrop = Style.Backdrop ? Style.Backdrop : defaults.Style.Backdrop;
-        // Explicit shadows always win. Only a solid fill or frosted surface inherits one.
-        const bool castsShadow = result.Style.Material.Or(Material::Solid) == Material::Frost || result.Style.BackgroundColor.Or(Color{}).A == 255;
+        const auto& background = (Style.BackgroundColor || Style.Backdrop) ? Style : defaults.Style;
+        result.Style.BackgroundColor = background.BackgroundColor;
+        result.Style.Backdrop = background.Backdrop;
+        const bool castsShadow = background.Backdrop || background.BackgroundColor.Or(Color{}).A == 255;
         result.Style.Shadow = castsShadow ? Style.Shadow.Or(defaults.Style.Shadow) : Style.Shadow;
 
         result.Behavior.Hoverable = Behavior.Hoverable.Or(defaults.Behavior.Hoverable);
@@ -1432,7 +1414,6 @@ namespace UI
     SArena* GetPermanentArena() { return g_Context->Arena; }
     Size32 GetWindowSize() { return g_Context->FrameContext->WindowSize; }
     Layer GetCurrentFloatingLayer() { return g_Context->Floating.CurrentLayer; }
-    bool IsFrostEnabled() { return g_Context->FrostEnabled; }
     Cursor Internal::GetFrameCursor() { return g_Context->FrameCursor; }
     void Internal::SetElementCursor(Element& element, Cursor cursor)
     {

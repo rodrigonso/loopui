@@ -1,5 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/effects.h"
+#include "loopui/ui/settings.h"
+#include "loopui/ui/ui.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui_shaders/LoopUIBlur.h"
 #include "loopui_shaders/LoopUIFrost.h"
@@ -12,6 +14,11 @@ namespace UI::Effects
 {
     namespace
     {
+        Renderer::Shader SolidTint(Color tint)
+        {
+            return Shaders::LoopUISolid({ .color = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f } });
+        }
+
         struct BlurPlan
         {
             u32 Passes;
@@ -46,20 +53,27 @@ namespace UI::Effects
         }
     }
 
+    Renderer::Shader Frost()
+    {
+        const bool dark = Settings::IsEffectiveThemeDark();
+        return Frost({
+            .TintColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised),
+            .TintOpacity = dark ? 0.28f : 0.06f,
+            .LuminosityOpacity = dark ? 0.80f : 0.85f,
+        });
+    }
+
     Renderer::Shader Frost(const FrostStyle& style)
     {
         const Color tint = style.TintColor;
-        const f32 r = tint.R / 255.0f;
-        const f32 g = tint.G / 255.0f;
-        const f32 b = tint.B / 255.0f;
-        if (style.TintOpacity >= 1) return Shaders::LoopUISolid({ .color = { r, g, b } });
+        if (style.TintOpacity >= 1) return SolidTint(tint);
 
         const auto plan = PlanBlur(style.BlurSigma * Renderer::GetFrameScale(), 0.25f);
         const u32 finalPass = plan.Passes - 1;
         const f32 alpha = tint.A / 255.0f * style.TintOpacity;
         const f32 opacity = style.LuminosityOpacity.Or(alpha * 0.88f + 0.15f);
         const auto composed = Shaders::LoopUIFrost({
-            .tint = { r, g, b, alpha },
+            .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, alpha },
             .opacity = fminf(1, fmaxf(0, opacity)),
             .saturation = style.SaturationBoost,
             .offset = finalPass * plan.Spacing,
@@ -71,6 +85,9 @@ namespace UI::Effects
 
     Renderer::Shader LiquidGlass(const LiquidGlassStyle& style)
     {
+        const Color tint = style.Tint;
+        if (tint.A == 255) return SolidTint(tint);
+
         auto source = Renderer::ShaderSource();
         if (style.BlurRadius > 0)
         {
@@ -80,6 +97,40 @@ namespace UI::Effects
             const auto plan = PlanBlur(sigma, scale);
             source = plan.Apply(plan.Passes);
         }
-        return Shaders::LoopUILiquidGlass({ .refraction = style.Refraction, .highlight = style.Highlight, .source = source });
+        return Shaders::LoopUILiquidGlass({
+            .refraction = style.Refraction,
+            .highlight = style.Highlight,
+            .tint = { tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, tint.A / 255.0f },
+            .source = source,
+        });
+    }
+}
+
+namespace UI
+{
+    void ElementOptionsData::ApplySurfaceBackground()
+    {
+        const auto appearance = Settings::GetSurfaceAppearance();
+        if (appearance == SurfaceAppearance::Solid)
+        {
+            Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+            Style.Backdrop = {};
+            return;
+        }
+
+        Style.BackgroundColor = Color{};
+        if (appearance == SurfaceAppearance::Frost)
+        {
+            Style.Backdrop = Effects::Frost();
+            return;
+        }
+
+        const bool dark = Settings::IsEffectiveThemeDark();
+        Style.Backdrop = Effects::LiquidGlass({
+            .Refraction = 12,
+            .BlurRadius = 12,
+            .Highlight = dark ? 0.65f : 0.45f,
+            .Tint = Theme::GetColor(Theme::ColorToken::SurfaceRaised).WithOpacity(dark ? 0.88f : 0.84f),
+        });
     }
 }

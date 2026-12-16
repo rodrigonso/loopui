@@ -159,23 +159,17 @@ namespace UiTests
             const UI::ElementOptions opaqueDefaults = UI::ElementOptions{}
                                                           .BackgroundColor(Color(0x222229))
                                                           .BoxShadow(ctrlShadow);
-            const UI::ElementOptions frostDefaults = UI::ElementOptions{}
-                                                         .BackgroundColor(Color(0x1c1c23))
-                                                         .Frost()
-                                                         .BoxShadow(ctrlShadow);
 
             const UI::ElementOptions transparentMerged = UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(opaqueDefaults);
             const UI::ElementOptions translucentMerged =
                 UI::ElementOptions{}.BackgroundColor(Color(255, 255, 255, 40)).WithDefaults(opaqueDefaults);
             const UI::ElementOptions explicitShadowMerged =
                 UI::ElementOptions{}.BackgroundColor(Color{}).BoxShadow(ctrlShadow).WithDefaults(opaqueDefaults);
-            const UI::ElementOptions frostMerged = UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(frostDefaults);
             const UI::ElementOptions opaqueMerged = UI::ElementOptions{}.WithDefaults(opaqueDefaults);
 
             OptionsMergeOk = !transparentMerged.Style.Shadow.Set
                 && !translucentMerged.Style.Shadow.Set
                 && explicitShadowMerged.Style.Shadow.Set
-                && frostMerged.Style.Shadow.Set
                 && opaqueMerged.Style.Shadow.Set;
 
             SArena* frame = UI::GetArena();

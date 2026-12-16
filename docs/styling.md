@@ -34,8 +34,8 @@ headers. `loopui gallery` (`harness/cli/gallery`) and the `tests/controls` test 
     rows share `ComputeControlHeight(size)` (`24`/`28`/`32` design px), so controls align cleanly.
 11. **Motion uses `UI::Motion` tokens** and lands immediately under reduced motion. Only loading
     indicators loop, and they hold still under reduced motion.
-12. **Windows are opaque.** Frost is opt-in (`UI::Settings::SetFrostedLayersEnabled(true)`) and applies
-    only to floating surfaces marked `Frost()`.
+12. **Windows are opaque.** Floating surfaces follow the app's
+    [surface appearance](#motion--surface-appearance) preference. Other components can opt in.
 
 ## Colour roles & accents
 
@@ -219,18 +219,27 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   preferences, not definitions. If the saved theme is missing when initialization ends,
   Settings selects and saves `Theme::System`.
 
-## Motion & frosted layers
+## Motion & surface appearance
 
 - **`UI::Motion` durations (ms):** `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
   100, `Expand` 120. Floating layers enter from `Motion::EnterScale` (0.96).
 - `UI::Settings::SetMotionPreference` chooses `System` (default), `Full`, or `Reduced`. Under
   reduced motion every transition, hover fade and smooth scroll lands immediately.
-- Surfaces marked `Frost()` draw solid by default and switch to the theme's `FrostMaterial`
-  (WinUI-style 30 DIP blur + luminosity/tint acrylic) when `UI::Settings::SetFrostedLayersEnabled(true)`
-  is active. The theme's `UI::FrostStyle` controls blur, saturation, luminosity,
-  tint, grain and the opacity cap on child backgrounds. A fully opaque tint skips
-  backdrop capture. For direct use without the settings switch, see
-  [prebuilt shaders](ui.md#app-shaders).
+
+`UI::Settings::SetSurfaceAppearance` saves the app's choice of `Solid` (default), `Frost`
+or `LiquidGlass` and redraws open surfaces. `GetSurfaceAppearance()` reads it.
+Dialogs, sheets, popovers, menus, tooltips and toasts follow it automatically.
+Call `.SurfaceBackground()` each build to opt in without adding borders, corners or shadows.
+
+```cpp
+UI::BeginContainer(S("panel"), UI::ElementOptions{}.SurfaceBackground());
+UI::EndContainer();
+```
+
+`.SurfaceBackground()` replaces any earlier fill and backdrop on the options. Solid fills
+with `ColorToken::SurfaceRaised` without a capture. Frost and Liquid Glass use that color
+as a tint. Child backgrounds keep their own opacity. To always use Frost, set
+[`.BackdropShader(UI::Effects::Frost())`](ui.md#app-shaders) instead.
 
 ## New-component checklist
 
