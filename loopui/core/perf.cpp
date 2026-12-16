@@ -28,6 +28,8 @@ namespace
         SArena* IdArena = nullptr;
 
         u64 FrameArenaPeak = 0;
+        u64 ShaderTextureBytes = 0;
+        u64 ShaderTextureBytesPeak = 0;
 
         f32 PendingLayoutMs = 0;
         f32 PendingRenderMs = 0;
@@ -209,6 +211,8 @@ void Perf::Reset()
     g_state.Truncated = false;
 
     g_state.FrameArenaPeak = 0;
+    // Reset the measurement interval, not the renderer's texture pool.
+    g_state.ShaderTextureBytesPeak = g_state.ShaderTextureBytes;
     g_state.PendingLayoutMs = 0;
     g_state.PendingRenderMs = 0;
     g_state.TimingNext = 0;
@@ -231,6 +235,25 @@ const Perf::ElementCounts* Perf::FindElement(u64 key)
 }
 
 u64 Perf::GetFrameArenaPeak() { return g_state.FrameArenaPeak; }
+
+void Perf::ShaderSurfaceCreated(u64 bytes)
+{
+    g_state.ShaderTextureBytes += bytes;
+    if (!Internal::EnabledOnThisThread()) return;
+    Internal::g_counters[(u32)Counter::ShaderSurfaceCreates]++;
+    if (g_state.ShaderTextureBytes > g_state.ShaderTextureBytesPeak)
+        g_state.ShaderTextureBytesPeak = g_state.ShaderTextureBytes;
+}
+
+void Perf::ShaderSurfaceReleased(u64 bytes)
+{
+    S_FAIL_IF(bytes > g_state.ShaderTextureBytes);
+    g_state.ShaderTextureBytes -= bytes;
+    Count(Counter::ShaderSurfaceReleases);
+}
+
+u64 Perf::GetShaderTextureBytes() { return g_state.ShaderTextureBytes; }
+u64 Perf::GetShaderTextureBytesPeak() { return g_state.ShaderTextureBytesPeak; }
 
 void Perf::RecordUiPhases(f32 layoutMs, f32 renderMs)
 {

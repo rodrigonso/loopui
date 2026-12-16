@@ -22,6 +22,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   fixed-size arrays. Generated C++ settings accept matrices and arrays.
 - Set a shader pass's resolution with `.AtScale()` and choose nearest or linear
   filtering with clamp, repeat or mirror addressing in WGSL.
+- [LoopUI perf](docs/harness.md#perf) reports shader passes, snapshots, pixel
+  counts, pipeline creation, texture reuse and current and peak intermediate texture bytes.
 
 ### Changed
 

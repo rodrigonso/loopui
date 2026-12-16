@@ -1167,6 +1167,7 @@ namespace Renderer
             case DrawCommandKind::Shader:
             {
                 const auto& pass = *command.Pass;
+                CountShaderPass(pass, dl.Instances.Data[command.Start]);
                 if (pass.Output)
                 {
                     auto* output = static_cast<ID3D11RenderTargetView*>(pass.Output->Attachment);

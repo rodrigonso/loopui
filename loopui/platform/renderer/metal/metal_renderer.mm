@@ -938,6 +938,7 @@ namespace Renderer
             case DrawCommandKind::Shader:
             {
                 const auto& pass = *command.Pass;
+                CountShaderPass(pass, drawList.Instances.Data[command.Start]);
                 if (pass.Output)
                 {
                     if (pass.Backdrop && !g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();

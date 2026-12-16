@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/perf_internal.h"
 #include "loopui/platform/renderer/renderer.h"
 #include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
@@ -81,8 +82,20 @@ namespace Renderer
             available->Frame = g_frameState->FrameCounter;
             available->Busy = true;
             available->Size = size;
-            if (!available->Texture) Backend::CreateShaderSurface(*available);
+            if (!available->Texture)
+            {
+                Backend::CreateShaderSurface(*available);
+                Perf::ShaderSurfaceCreated(available->ByteSize());
+            }
+            else Perf::Count(Perf::Counter::ShaderSurfaceReuses);
             return available;
+        }
+
+        void ReleaseSurface(ShaderSurface& surface)
+        {
+            if (!surface.Texture) return;
+            Perf::ShaderSurfaceReleased(surface.ByteSize());
+            Backend::ReleaseShaderSurface(surface);
         }
 
         struct Step
@@ -271,6 +284,7 @@ namespace Renderer
             return p.Handle;
         }
         auto* handle = Backend::CreateShaderPipeline(program);
+        Perf::Count(Perf::Counter::ShaderPipelineCreates);
         SArray_Push(&g_pipelines, Pipeline{ program.Key, handle, g_frameState->FrameCounter });
         return handle;
     }
@@ -281,7 +295,7 @@ namespace Renderer
         for (u32 i = 0; i < g_surfaces.Count; ++i)
         {
             auto& surface = *g_surfaces.Data[i];
-            if (surface.Texture && frame - surface.Frame > 1) Backend::ReleaseShaderSurface(surface);
+            if (frame - surface.Frame > 1) ReleaseSurface(surface);
         }
         for (u32 i = g_pipelines.Count; i-- > 0;)
         {
@@ -294,7 +308,7 @@ namespace Renderer
 
     void ClearShaderResources()
     {
-        for (u32 i = 0; i < g_surfaces.Count; ++i) Backend::ReleaseShaderSurface(*g_surfaces.Data[i]);
+        for (u32 i = 0; i < g_surfaces.Count; ++i) ReleaseSurface(*g_surfaces.Data[i]);
         for (u32 i = 0; i < g_pipelines.Count; ++i) Backend::ReleaseShaderPipeline(g_pipelines.Data[i].Handle);
         g_surfaces = {};
         g_pipelines = {};

@@ -73,6 +73,9 @@ namespace Renderer
         Size32 Size = {};
         u32 Frame = 0;
         bool Busy = false;
+
+        u64 PixelCount() const { return (u64)Size.Width * Size.Height; }
+        u64 ByteSize() const { return PixelCount() * 4; } // BGRA8
     };
 
     struct ShaderPass
@@ -180,6 +183,22 @@ namespace Renderer
         Perf::Count(Perf::Counter::DrawCalls, list.Commands.Count);
         Perf::Count(Perf::Counter::DrawInstances, list.Instances.Count);
         Perf::Count(Perf::Counter::DrawPathTriangles, list.PathIndices.Count / 3);
+    }
+
+    inline void CountShaderPass(const ShaderPass& pass, const DrawInstance& quad)
+    {
+        if (pass.Program)
+        {
+            if (!Perf::IsEnabled()) return;
+            const u64 pixels = pass.Output ? pass.Output->PixelCount() : (u64)ceilf(quad.SizeW) * (u64)ceilf(quad.SizeH);
+            Perf::Count(Perf::Counter::ShaderPasses);
+            Perf::Count(Perf::Counter::ShaderPixels, pixels);
+        }
+        else if (pass.Output)
+        {
+            // Only copies into a surface are snapshots, not the final scaled composite.
+            Perf::Count(Perf::Counter::ShaderSnapshots);
+        }
     }
 
     namespace Backend

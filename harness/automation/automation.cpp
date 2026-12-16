@@ -2370,9 +2370,21 @@ namespace Harness::Automation
             Set(&draw, S("pathTriangles"), count(Counter::DrawPathTriangles));
             Set(&report, S("draw"), draw);
 
+            auto shader = Object();
+            Set(&shader, S("passes"), count(Counter::ShaderPasses));
+            Set(&shader, S("snapshots"), count(Counter::ShaderSnapshots));
+            Set(&shader, S("pixels"), count(Counter::ShaderPixels));
+            Set(&shader, S("pipelineCreates"), count(Counter::ShaderPipelineCreates));
+            Set(&shader, S("surfaceCreates"), count(Counter::ShaderSurfaceCreates));
+            Set(&shader, S("surfaceReuses"), count(Counter::ShaderSurfaceReuses));
+            Set(&shader, S("surfaceReleases"), count(Counter::ShaderSurfaceReleases));
+            Set(&report, S("shader"), shader);
+
             auto memory = Object();
             const u64 committed = Perf::GetCommitted();
             Set(&memory, S("framePeak"), Amount(Perf::GetFrameArenaPeak()));
+            Set(&memory, S("shaderTextures"), Amount(Perf::GetShaderTextureBytes()));
+            Set(&memory, S("shaderTexturesPeak"), Amount(Perf::GetShaderTextureBytesPeak()));
             Set(&memory, S("committed"), Amount(committed));
             Set(&memory, S("committedChange"), Json::MakeNumber((f64)(i64)(committed - Perf::GetCommittedAtReset())));
             if (memSnapshot.PoolCount > 1)
