@@ -153,6 +153,15 @@ namespace Host
     void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
     void SetAppServices(Instance* instance, const AppServices& hooks);
 
+    struct AutomationDecision
+    {
+        AutomationRequest Pending = {};
+        u64 ExpiresUs = 0;
+        bool Allowed = false;
+    };
+
+    // The host updates the decision as frames run. Keep the executable alive while pending.
+    const AutomationDecision& BeginAutomationRequest(Instance* instance, u64 processId, const SChar* executable);
     u64 AutomationGeneration(Instance* instance);
     AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs = nullptr);
     void NotifyAutomationAction(Instance* instance, const AutomationAction& action);

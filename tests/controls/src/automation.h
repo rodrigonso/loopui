@@ -3,6 +3,34 @@
 
 namespace Controls
 {
+    struct PermissionDialog
+    {
+        UI::Modal::State* Dialog = nullptr;
+        u64 RequestId = 0;
+
+        void Build(const Host::AutomationRequest& request)
+        {
+            if (RequestId != request.Id)
+            {
+                UI::Modal::Reset(Dialog);
+                RequestId = request.Id;
+                if (request.Id) UI::Modal::Open(Dialog);
+            }
+            if (!request.Id) return;
+
+            SChar message[FileSystem::MaxPathLength + 256];
+            SStr_Format(message, S("This program can read the UI, take screenshots and act on your behalf. "
+                "Access ends on detach, when you stop sharing or after 10 minutes of inactivity.\n\nPID %llu\n%s"),
+                (unsigned long long)request.ProcessId, request.Executable);
+            const UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Deny")),
+                UI::Modal::Button{}.Label(S("Allow control")).Variant(UI::Button::Variant::Primary) };
+            const auto result = UI::Modal::Build(UI::KeyedID(S("attach_request"), request.Id), Dialog,
+                UI::Modal::Options{}.Title(S("Allow this program to control the window?")).Message(message).LightDismiss(false).Buttons(buttons, 2));
+            const bool cancelled = result.Box && UI::WasFocusScopeCancelled(result.Box->ID);
+            if (result.Closed || cancelled) Host::RespondToAutomationRequest(request.Id, !cancelled && result.ButtonIndex == 1);
+        }
+    };
+
     struct DriverFeedback
     {
         const SChar* Action = nullptr;

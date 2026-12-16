@@ -11,7 +11,6 @@
 #include "loopui/core/types/synchronization.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/crash/crash_internal.h"
-#include "loopui/platform/desktop/desktop.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/image/image_internal.h"
@@ -100,8 +99,6 @@ namespace Automation
             u64 PeerId = 0;
             SChar ClientPath[FileSystem::MaxPathLength] = {};
             WindowGrant Grant = {};
-            Desktop::RequestId Prompt = {};
-            bool Allowed = false;
             int ExitCode = 0;
 
             Host::Instance* Host = nullptr;
@@ -306,37 +303,6 @@ namespace Automation
             server->Grant = {};
         }
 
-        bool Ask(Server* server, u64 generation)
-        {
-            const Host::AutomationClient client = { server->PeerId, server->ClientPath };
-            if (server->App.Authorize) return server->App.Authorize(client);
-            const Desktop::MessageButton buttons[] = { { S("Deny"), Desktop::ButtonRole::Cancel }, { S("Allow") } };
-            SChar detail[FileSystem::MaxPathLength + 256];
-            SStr_Format(detail, S("This program can read the UI, take screenshots and perform actions with your data. "
-                "Access ends on detach, revocation, or 10 minutes of inactivity.\n\n%s\nProcess %llu"),
-                client.Executable, (unsigned long long)client.ProcessId);
-            server->Allowed = false;
-            server->Prompt = Desktop::ShowMessage({ .Title = S("LoopUI automation"),
-                .Message = S("Allow this program to control this window?"), .Detail = detail, .Kind = Desktop::MessageKind::Warning,
-                .Buttons = buttons, .ButtonCount = 2 }, [](const Desktop::Result& result)
-            {
-                auto* owner = static_cast<Server*>(result.UserData);
-                if (owner->Prompt.Value != result.Id.Value) return;
-                owner->Prompt = {};
-                owner->Allowed = result.Accepted() && result.ButtonIndex == 1;
-            }, server);
-            const u64 deadline = Time::GetTickCountUs() + 60000000;
-            while (server->Prompt.IsValid() && !Closing(server) && Time::GetTickCountUs() < deadline
-                && Host::AutomationGeneration(server->Host) == generation)
-                Host::Step(server->Host, 100000);
-            if (server->Prompt.IsValid())
-            {
-                Desktop::Cancel(server->Prompt);
-                server->Prompt = {};
-            }
-            return server->Allowed;
-        }
-
         Json::Value Authenticate(Server* server, const Json::Value* message)
         {
             SArena* arena = server->ReplyArena;
@@ -349,7 +315,9 @@ namespace Automation
             if (attach && Json::IsBool(attach) && attach->BoolValue)
             {
                 const u64 generation = Host::AutomationGeneration(server->Host);
-                if (!Ask(server, generation) || Closing(server) || generation != Host::AutomationGeneration(server->Host))
+                const auto& decision = Host::BeginAutomationRequest(server->Host, server->PeerId, server->ClientPath);
+                while (decision.Pending.Id && !Closing(server)) Host::Step(server->Host, 0);
+                if (!decision.Allowed || Closing(server) || generation != Host::AutomationGeneration(server->Host))
                     return Failure(arena, S("authorization_denied"));
                 EndGrant(server);
                 if (!server->Grant.Issue(server->ClientPath, generation)) return Failure(arena, S("authorization_denied"));

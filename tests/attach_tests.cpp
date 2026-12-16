@@ -29,14 +29,11 @@ namespace
         config.AppName = S("LoopUIAttachTests");
         config.AppDataDirectory = g_directory;
         config.Automation = Host::AutomationMode::Attach;
-        config.Authorize = [](const Host::AutomationClient& client)
-        {
-            return client.ProcessId && client.Executable && client.Executable[0] && ++g_authorizations > 1;
-        };
         config.Driven = [](bool driven) { g_driven = driven; };
         config.OnAutomationAction = [](const Host::AutomationAction& action) { g_feedback.OnAction(action); };
         config.Initialize = [](SArena*, SArena*, const SChar* directory)
         {
+            Host::SetAutomationPermissionMode(Host::AutomationPermissionMode::AppPrompt);
             Host::SetAutomationActionDelay(300);
             if (!g_directory) g_directory = directory;
             g_field = UI::TextInput::MakeState(100);
@@ -45,6 +42,21 @@ namespace
         {
             SArena* frame = UI::GetArena();
             const auto driver = Host::GetAutomationState();
+            const auto request = driver.PendingRequest;
+            if (request.Id)
+            {
+                static u64 seen = 0;
+                if (seen != request.Id)
+                {
+                    seen = request.Id;
+                    UI::RequestNextFrame(UI::FrameReason::Animation);
+                }
+                else
+                {
+                    const bool identified = request.ProcessId && request.Executable && request.Executable[0];
+                    Host::RespondToAutomationRequest(request.Id, identified && ++g_authorizations > 1);
+                }
+            }
             if (driver.Authorized && !driver.Connected) g_sharedBetweenCommands = true;
             UI::AppBar::Begin(S("app_bar"));
             Controls::BuildSharingStatus(driver, g_feedback);

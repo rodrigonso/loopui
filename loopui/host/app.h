@@ -10,12 +10,6 @@ namespace Host
 {
     enum class AutomationMode : u8 { Off, Launch, Attach };
 
-    struct AutomationClient
-    {
-        u64 ProcessId = 0;
-        const SChar* Executable = nullptr;
-    };
-
     enum class AutomationActionKind : u8
     {
         None,
@@ -55,7 +49,6 @@ namespace Host
         void (*Begin)() = nullptr;
         void (*Build)() = nullptr;
         void (*End)() = nullptr;
-        bool (*Authorize)(const AutomationClient& client) = nullptr;
         void (*Driven)(bool driven) = nullptr;
         // Live commands only, on the frame thread. A reported action can still be interrupted.
         void (*OnAutomationAction)(const AutomationAction& action) = nullptr;

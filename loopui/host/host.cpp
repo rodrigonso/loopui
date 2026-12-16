@@ -29,6 +29,7 @@ namespace Host
         constexpr u64 c_minHeadlessFrameIntervalUs = 4000;
         constexpr u64 c_wakeFrameDeltaUs = 16667;
         constexpr u64 c_userQuietUs = 500000;
+        constexpr u64 c_automationRequestTimeoutUs = 60000000;
 
         struct ProcessState
         {
@@ -275,6 +276,9 @@ namespace Host
         bool FrameOpen = false;
 
         u64 AutomationGeneration = 0;
+        AutomationPermissionMode PermissionMode = AutomationPermissionMode::Deny;
+        AutomationDecision AttachDecision = {};
+        u64 NextRequestId = 0;
         u64 AutomationActionDelayUs = 0;
         u64 InputRevision = 0;
         u64 UserQuietAtUs = 0;
@@ -318,9 +322,9 @@ namespace Host
         {
             if (actionWaitUs) *actionWaitUs = 0;
             const auto* driver = context->Hooks.Driver;
-            if (!driver) return {};
-            const u64 now = EventQueue::Now(context->Events);
-            if (!driver->Active(context->AutomationGeneration, now)) return {};
+            const u64 now = driver ? EventQueue::Now(context->Events) : 0;
+            if (!driver || !driver->Active(context->AutomationGeneration, now))
+                return { .PendingRequest = context->AttachDecision.Pending };
 
             if (actionWaitUs && driver->LastInputUs)
             {
@@ -333,7 +337,7 @@ namespace Host
             else if (driver->Acting()) activity = AutomationActivity::Acting;
             return { .Authorized = true, .Connected = driver->Connected, .Activity = activity,
                 .HasPointer = context->HasDriverPosition, .PointerPosition = context->DriverPosition,
-                .PointerButtons = context->SyntheticGestures.Buttons };
+                .PointerButtons = context->SyntheticGestures.Buttons, .PendingRequest = context->AttachDecision.Pending };
         }
 
         void Deliver(Context* context, const EventQueue::Event& evt)
@@ -409,13 +413,16 @@ namespace Host
             for (u32 i = 0; i < context->FrameRequesterCount; ++i) output.Requesters[i] = context->FrameRequesters[i];
             output.WakeAtUs = context->HasDeadline ? context->DeadlineUs : 0;
             output.InputRevision = context->InputRevision;
+            const auto wakeAt = [&](u64 timeUs)
+            {
+                if (timeUs > context->FrameTimeUs && (!output.WakeAtUs || timeUs < output.WakeAtUs)) output.WakeAtUs = timeUs;
+            };
+            wakeAt(context->AttachDecision.ExpiresUs);
             if (const auto* driver = context->Hooks.Driver)
             {
                 // Refresh an otherwise idle window when a time-based driver state changes.
-                const u64 quiet = context->UserQuietAtUs;
-                u64 next = driver->ExpiresUs;
-                if (!context->NativeGestures.Held() && quiet > context->FrameTimeUs && quiet < next) next = quiet;
-                if (next > context->FrameTimeUs && (!output.WakeAtUs || next < output.WakeAtUs)) output.WakeAtUs = next;
+                wakeAt(driver->ExpiresUs);
+                if (!context->NativeGestures.Held() && context->UserQuietAtUs < driver->ExpiresUs) wakeAt(context->UserQuietAtUs);
             }
             output.ShutdownRequested = context->ShutdownRequested;
             if (!context->DesktopState.Window.IsValid() && context->DesktopState.First) output.Reasons |= UI::FrameReason::Input;
@@ -620,6 +627,8 @@ namespace Host
         context->FrameReasons = 0;
         context->FrameRequesterCount = 0;
         if (context->HasDeadline && context->DeadlineUs <= input.TimeUs) context->HasDeadline = false;
+        auto& decision = context->AttachDecision;
+        if (decision.Pending.Id && input.TimeUs >= decision.ExpiresUs) decision = {};
         Tasks::Internal::Advance(context->Events);
 
         const bool systemAppearanceChanged = context->Env.SystemDark != input.Environment.SystemDark;
@@ -690,7 +699,12 @@ namespace Host
         return FinishOutput(context, output);
     }
 
-    void RequestShutdown() { Current()->ShutdownRequested = true; }
+    void RequestShutdown()
+    {
+        auto* context = Current();
+        context->ShutdownRequested = true;
+        context->AttachDecision = {};
+    }
 
     void SetAppData(void* data) { Current()->AppData = data; }
 
@@ -999,6 +1013,33 @@ namespace Host
 
     AutomationState GetAutomationState() { return ReadAutomation(Current()); }
     AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs) { return ReadAutomation(instance->Context, actionWaitUs); }
+    void SetAutomationPermissionMode(AutomationPermissionMode mode) { Current()->PermissionMode = mode; }
+
+    const AutomationDecision& BeginAutomationRequest(Instance* instance, u64 processId, const SChar* executable)
+    {
+        auto* context = instance->Context;
+        auto& decision = context->AttachDecision;
+        decision = { .Allowed = context->PermissionMode == AutomationPermissionMode::Allow };
+        if (context->PermissionMode == AutomationPermissionMode::AppPrompt)
+        {
+            decision.Pending = { ++context->NextRequestId, processId, executable };
+            decision.ExpiresUs = EventQueue::Now(context->Events) + c_automationRequestTimeoutUs;
+            EventQueue::Wake(context->Events);
+        }
+        return decision;
+    }
+
+    bool RespondToAutomationRequest(u64 requestId, bool allow)
+    {
+        auto* context = Current();
+        auto& decision = context->AttachDecision;
+        if (!requestId || decision.Pending.Id != requestId) return false;
+        const bool timely = EventQueue::Now(context->Events) < decision.ExpiresUs;
+        decision = { .Allowed = timely && allow };
+        EventQueue::Wake(context->Events);
+        return timely;
+    }
+
     void SetAutomationActionDelay(u32 milliseconds) { Current()->AutomationActionDelayUs = (u64)milliseconds * 1000; }
 
     void NotifyAutomationAction(Instance* instance, const AutomationAction& action)
@@ -1014,6 +1055,7 @@ namespace Host
     {
         auto* context = Current();
         ++context->AutomationGeneration;
+        context->AttachDecision = {};
         EventQueue::Wake(context->Events);
     }
 

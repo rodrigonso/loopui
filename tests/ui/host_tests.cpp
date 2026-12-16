@@ -210,6 +210,63 @@ namespace UiTests
         Close(app);
     }
 
+    struct AutomationPermissionApp
+    {
+        static inline Controls::PermissionDialog Prompt;
+        static void Initialize(SArena*, SArena*, const SChar*) { Prompt = { UI::Modal::MakeState() }; }
+        static void Build() { Prompt.Build(Host::GetAutomationState().PendingRequest); }
+        static void Shutdown() { UI::Modal::ReleaseState(Prompt.Dialog); }
+    };
+
+    void Automation_AttachRequests_DenyUntilAppOptsIn()
+    {
+        using Mode = Host::AutomationPermissionMode;
+        auto config = ConfigFor<AutomationPermissionApp>();
+        config.Automation = Host::AutomationMode::Attach;
+        auto* app = OpenApp(config);
+        const auto denied = Host::BeginAutomationRequest(app->Host, 123, S("client"));
+        CHECK(!denied.Allowed && !denied.Pending.Id);
+        Host::SetAutomationPermissionMode(Mode::Allow);
+        const auto allowed = Host::BeginAutomationRequest(app->Host, 123, S("client"));
+        CHECK(allowed.Allowed && !allowed.Pending.Id);
+
+        Host::SetAutomationPermissionMode(Mode::AppPrompt);
+        const auto& first = Host::BeginAutomationRequest(app->Host, 123, S("client"));
+        const auto request = Host::GetAutomationState().PendingRequest;
+        CHECK(!first.Allowed && request.Id && request.ProcessId == 123);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "click --name Deny --wait");
+        CHECK(!first.Pending.Id && !first.Allowed);
+
+        const auto& second = Host::BeginAutomationRequest(app->Host, 124, S("other client"));
+        const u64 id = second.Pending.Id;
+        CHECK(!Host::RespondToAutomationRequest(request.Id, true));
+        Host::SetAutomationPermissionMode(Mode::Deny);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "click --name \"Allow control\" --wait");
+        CHECK(!second.Pending.Id && second.Allowed);
+        CHECK(!Host::RespondToAutomationRequest(id, false));
+        Close(app);
+    }
+
+    void Automation_UnansweredRequest_ExpiresInIdleWindow()
+    {
+        auto* app = OpenFor<AutomationPermissionApp>();
+        Host::SetAutomationPermissionMode(Host::AutomationPermissionMode::AppPrompt);
+        const auto& decision = Host::BeginAutomationRequest(app->Host, 123, S("client"));
+        const u64 id = decision.Pending.Id;
+        const u64 deadline = UI::GetFrameTimeUs() + 60000000;
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "assert --name \"Allow control\"");
+        const auto& last = Host::Step(app->Host, deadline - UI::GetFrameTimeUs() - 1);
+        CHECK(last.WakeAtUs == deadline && decision.Pending.Id == id);
+        Host::Step(app->Host, 1);
+        CHECK(!decision.Pending.Id && !decision.Allowed);
+        CHECK(!Host::RespondToAutomationRequest(id, true));
+        DO(app->Engine, "assert --name \"Allow control\" missing");
+        Close(app);
+    }
+
     void Automation_ActionDelay_SpacesOnlyLiveInputsAcrossConnections()
     {
         using App = AutomationActionsApp<HarnessInteractionApp<0>>;

@@ -26,9 +26,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   shows how to visualize both in app code.
 - `Host::SetAutomationActionDelay(milliseconds)` lets apps pace live inputs at runtime.
   The Controls example includes an agent speed selector.
-- `loopui windows` discovers running windows and `attach` accepts an app name or PID. Live
-  control requires approval through the default native prompt or `config.Authorize`. Call
-  `Host::RevokeAutomation()` to withdraw approval.
+- `loopui windows` discovers running windows and `attach` accepts an app name or PID.
+  Live requests are denied immediately by default. Use `Host::SetAutomationPermissionMode`
+  to handle `PendingRequest` with `Host::RespondToAutomationRequest` or explicitly allow
+  access without a prompt. Call `Host::RevokeAutomation()` to withdraw approval.
 - Live automation yields to human input instead of buffering it. After an interruption, use
   `wait --user-idle` and inspect the window with `query` or `screenshot` before acting again.
 

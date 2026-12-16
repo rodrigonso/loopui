@@ -11,6 +11,14 @@ namespace Host
     void RequestShutdown();
 
     enum class AutomationActivity : u8 { Idle, Acting, Yielding, Observing };
+    enum class AutomationPermissionMode : u8 { Deny, AppPrompt, Allow };
+
+    struct AutomationRequest
+    {
+        u64 Id = 0;
+        u64 ProcessId = 0;
+        const SChar* Executable = nullptr; // Borrowed while this request is pending.
+    };
 
     struct AutomationState
     {
@@ -20,6 +28,7 @@ namespace Host
         bool HasPointer = false;
         Point32 PointerPosition = {}; // Last driver position in logical window pixels.
         u32 PointerButtons = 0;
+        AutomationRequest PendingRequest = {};
 
         bool IsPointerDown(Input::PointerButton button) const
         {
@@ -27,8 +36,12 @@ namespace Host
         }
     };
 
-    // Frame thread only. Offscreen launches and windows without a live grant return an empty state.
+    // Frame thread only. A pending request is not an authorization.
     AutomationState GetAutomationState();
+    // New requests are denied by default. Allow grants control without asking.
+    void SetAutomationPermissionMode(AutomationPermissionMode mode);
+    // In AppPrompt mode, only the first answer for the current request is accepted.
+    bool RespondToAutomationRequest(u64 requestId, bool allow);
     // Minimum spacing between live input actions in this window. Zero (the default) disables pacing.
     void SetAutomationActionDelay(u32 milliseconds);
     void RevokeAutomation();

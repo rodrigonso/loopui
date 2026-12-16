@@ -17,6 +17,7 @@ namespace App
         {
             UI::ComboBox::State* Accent = nullptr;
             UI::ComboBox::State* AgentSpeed = nullptr;
+            Controls::PermissionDialog Permission;
             i64 SpeedIndex = 0;
             i32 Page = 0;
             Controls::DriverFeedback Driver;
@@ -92,6 +93,8 @@ namespace App
         g = SArena_Push<State>(permanentArena);
         g->Accent = UI::ComboBox::MakeState();
         g->AgentSpeed = UI::ComboBox::MakeState();
+        g->Permission.Dialog = UI::Modal::MakeState();
+        Host::SetAutomationPermissionMode(Host::AutomationPermissionMode::AppPrompt);
         for (u32 i = 0; i < c_pageCount; i++) c_pages[i]->Initialize(permanentArena);
     }
 
@@ -126,6 +129,7 @@ namespace App
         UI::EndContainer();
 
         for (u32 i = 0; i < c_pageCount; i++) c_pages[i]->BuildLayers();
+        g->Permission.Build(driver.PendingRequest);
         Controls::BuildDriverPointer(driver, g->Driver);
     }
 
@@ -136,5 +140,6 @@ namespace App
         for (u32 i = 0; i < c_pageCount; i++) c_pages[i]->Shutdown();
         UI::ComboBox::ReleaseState(g->Accent);
         UI::ComboBox::ReleaseState(g->AgentSpeed);
+        UI::Modal::ReleaseState(g->Permission.Dialog);
     }
 }

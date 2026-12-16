@@ -15,7 +15,7 @@ void App::Configure(Host::Config& config)
 ```
 
 With `Launch`, the app listens to nothing in a normal window. For [live windows](#driving-a-live-window),
-use `Attach` instead. An app
+use `Attach` instead and [configure permissions](writing-an-app.md#automation). An app
 that leaves the setting `Off` fails `loopui start` with `automation_disabled`. See
 [Automation](writing-an-app.md#automation). The build also produces
 the `loopui` CLI (`build/cmake/<preset>/harness/<Config>/loopui.exe`, also in an app that adds
@@ -213,9 +213,9 @@ loopui --session live screenshot --out window.png
 loopui --session live detach
 ```
 
-**Consent.** By default, `attach` shows a native prompt in the app with the local client's
-executable path and PID. Denying, closing or not answering within 60 seconds denies access
-(`authorization_denied`). An app can [replace the prompt](writing-an-app.md#automation).
+**Consent.** `attach` returns `authorization_denied` immediately unless the app
+[opts into handling requests or explicitly allows access](writing-an-app.md#automation).
+The app owns any permission UI. Unanswered requests are denied after 60 seconds.
 Only approve a request you expected. The displayed program may be the CLI acting on behalf of
 an agent. It can read the UI, capture pixels and take actions with your data. The window keeps
 its real files, clipboard, desktop requests and network. `UI::IsAutomated()` stays false.

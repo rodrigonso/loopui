@@ -219,12 +219,27 @@ void App::Configure(Host::Config& config)
 }
 ```
 
-For `Attach`, the default is a native Allow/Deny prompt. To replace it, set `config.Authorize`
-to a `bool (*)(const Host::AutomationClient&)` callback. It runs on the frame thread on a new
-attachment request. Return true to grant access or false to deny it; do not block the frame
-thread. `client.ProcessId` and `client.Executable` identify the connecting program as reported
-by the OS. Copy the path if you need it later. A path is not a signature or proof of which
-agent is using a shared CLI. Leave the callback unset unless you have a separate trust policy.
+`Attach` makes the window discoverable but **denies live requests by default**. LoopUI doesn't
+show a permission dialog. Call `Host::SetAutomationPermissionMode` on the frame thread in
+`App::Initialize` or at runtime. The mode applies to **new** requests in this window, not a
+pending decision or an existing grant.
+
+| `Host::AutomationPermissionMode` | Behavior |
+|---|---|
+| `Deny` (default) | Reject new requests immediately without prompting. |
+| `AppPrompt` | Expose the request to the app. The app decides when and how to ask. |
+| `Allow` | Grant control to any connecting local client without prompting. Only use in a trusted environment. |
+
+With `AppPrompt`, read `Host::GetAutomationState().PendingRequest` in `App::Build`. A nonzero
+`Id` identifies a pending request, not an approval. Show the OS-reported `ProcessId` and
+`Executable` path. The path is valid while pending; copy it if needed later. It isn't a
+signature or proof of which agent is using a shared CLI.
+
+Use `Host::RespondToAutomationRequest(request.Id, allow)` on the frame thread when the user
+decides. Pass `false` on dismissal. Don't block the frame thread. Only the first answer for
+the current ID is accepted; stale answers return `false`. Unanswered requests are denied
+after 60 seconds. Close your UI when the request disappears or changes. See
+[the Controls dialog](../tests/controls/src/automation.h) for an example.
 
 Call `Host::RevokeAutomation()` on the frame thread, for example from a Stop sharing button,
 to invalidate a pending approval or the current grant. A command in progress may finish; later
@@ -293,8 +308,8 @@ The app owns the setting and its persistence. [Controls](../tests/controls/src/a
 changes the delay at runtime with its **Agent** selector. Pass `0` for no delay (the default).
 Keep delays well below the CLI's 30-second reply timeout.
 
-Without a live grant, including under `loopui start`, the snapshot is empty (`Idle`, flags
-false) and there are no action callbacks or delays. See [Controls](../tests/controls/src/automation.h)
+Without a live grant, only `PendingRequest` can be populated. Under `loopui start`, the
+snapshot is empty and there are no prompts, action callbacks or delays. See [Controls](../tests/controls/src/automation.h)
 for an app-owned status badge, stop button, action labels and pointer feedback.
 
 The setting applies to every configuration, so a Release build is driven exactly as it ships.
