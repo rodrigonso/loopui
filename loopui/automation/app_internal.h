@@ -11,5 +11,6 @@ namespace Automation
         SStr_Format(out, LOOPUI_S("loopui-attach-%llu"), (unsigned long long)pid);
     }
 
+    bool WindowDirectory(SChar* path, u32 capacity);
     int RunApp(Host::Config (*makeConfig)(), u32 argumentCount, const SChar* const* arguments);
 }

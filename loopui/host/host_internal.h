@@ -126,6 +126,7 @@ namespace Host
     void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
     void SetHttpInterceptor(Instance* instance, const Http::Internal::Interceptor& interceptor);
 
+    u64 AutomationGeneration(Instance* instance);
     void HoldNativeInput(Instance* instance, u64 durationUs);
 
     struct WindowHooks

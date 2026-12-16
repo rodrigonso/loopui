@@ -209,7 +209,7 @@ Every app links the automation engine the [`loopui` CLI](harness.md) drives, and
 |---|---|
 | `Off` (default) | Refuses to be driven: `loopui start` fails with `automation_disabled`. |
 | `Launch` | Serves the process that launched it with `--harness`, [offscreen](harness.md#how-it-drives-the-app), on a private endpoint. Launched any other way it runs in its window and listens to nothing. |
-| `Attach` | Allows `Launch` and [driving a real window](harness.md#driving-a-live-window) by PID. Same-user processes can connect without a consent prompt. |
+| `Attach` | Allows `Launch` and [driving a real window](harness.md#driving-a-live-window) by name or PID, subject to authorization. |
 
 ```cpp
 void App::Configure(Host::Config& config)
@@ -218,6 +218,17 @@ void App::Configure(Host::Config& config)
     config.Automation = Host::AutomationMode::Launch;
 }
 ```
+
+For `Attach`, the default is a native Allow/Deny prompt. To replace it, set `config.Authorize`
+to a `bool (*)(const Host::AutomationClient&)` callback. It runs on the frame thread on a new
+attachment request. Return true to grant access or false to deny it; do not block the frame
+thread. `client.ProcessId` and `client.Executable` identify the connecting program as reported
+by the OS. Copy the path if you need it later. A path is not a signature or proof of which
+agent is using a shared CLI. Leave the callback unset unless you have a separate trust policy.
+
+Call `Host::RevokeAutomation()` on the frame thread, for example from a Stop sharing button,
+to invalidate a pending approval or the current grant. A command in progress may finish; later
+commands require fresh approval. This policy applies to live windows, not offscreen launches.
 
 For a live window, set `config.Driven` to a `void (*)(bool)` callback to show when a client is
 connected. Update app state there and draw the indicator in `App::Build`, as in

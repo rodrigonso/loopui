@@ -7,6 +7,7 @@ namespace Host
     int RunHeadless(const Config& config);
 
     void RequestShutdown();
+    void RevokeAutomation();
 
     void SetAppData(void* data);
     void* GetAppData();

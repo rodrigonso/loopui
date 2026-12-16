@@ -125,6 +125,7 @@ namespace Harness::Cli
         const SChar* DataDirectory = S("");
         u64 Pid = 0;
         const SChar* WindowInstance = S("");
+        const SChar* Grant = S("");
         bool Attached() const { return WindowInstance[0] != 0; }
         LaunchOptions Launch = {};
     };
@@ -156,6 +157,7 @@ namespace Harness::Cli
     bool ReloadApp(const SChar* libraryPath);
     void StartInScript();
     void Stop();
+    int Windows(const Platform::Arguments& arguments);
     void AttachWindow();
     void Detach();
     void Reload();

@@ -140,7 +140,7 @@ assert volume_slider.value == 40
 
 An app that opts into `Host::AutomationMode::Attach` also supports
 [driving a live window](docs/harness.md#driving-a-live-window) via `loopui attach PID`.
-Use only in a trusted environment: same-user clients can connect without a consent prompt.
+Find opted-in apps with `loopui windows`. A native prompt requests approval by default.
 
 See [Harness](docs/harness.md) for every command, and [AGENTS.md](AGENTS.md) for the workflow
 an agent follows.

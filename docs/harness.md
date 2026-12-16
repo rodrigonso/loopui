@@ -60,9 +60,11 @@ loopui [--session NAME] <command> [arguments]
 | Command | Does |
 |---|---|
 | `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. See [Edit, build, look](#edit-build-look). |
-| `attach PID` | Select an existing [live window](#driving-a-live-window) by process ID. |
-| `attach APP\|PATH` | Open an already built app in a real window and select it. Does not build. |
-| `detach` | Forget the selected window without quitting it. |
+| `windows` | List opted-in windows for this user across projects without requesting access. |
+| `attach PID` | Ask to drive a [live window](#driving-a-live-window) by process ID. |
+| `attach APP` | Ask to drive the one running window named APP. If none is registered, open the built app. |
+| `attach PATH` | Open the specified executable in a new window and request access. Does not build. |
+| `detach` | Revoke the session's access and forget the window without quitting it. |
 | `stop` | For attached windows, the same as `detach`. Otherwise quits the app through normal shutdown, waits for it to exit (ending it after 10 s with `forced: true`), and removes the session's files. |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
@@ -194,11 +196,14 @@ counts. The viewer stays open across `stop`, `reload`, and `start` until you clo
 
 ## Driving a live window
 
-`Host::AutomationMode::Attach` allows both `start` and `attach`. Use a separate session for a
-window; `attach` refuses to replace a running session (`session_busy`). For example, with the
-Controls test app already running as PID 1234:
+`Host::AutomationMode::Attach` enables both `start` and `attach` in Debug and Release.
+`loopui windows` lists the app name, PID and instance identifier of each registered window.
+It neither asks for access nor reads UI data. App names come from `config.AppName`. When more
+than one window matches, `attach APP` returns `ambiguous_window` with the choices; use the PID.
+Use a separate session for a window; `attach` refuses to replace a running session (`session_busy`).
 
 ```sh
+loopui windows
 loopui --session live attach 1234
 loopui --session live query --interactive
 loopui --session live type field Hello
@@ -207,17 +212,27 @@ loopui --session live screenshot --out window.png
 loopui --session live detach
 ```
 
-**Use only with trusted local clients.** An opted-in window listens on a local, same-user
-endpoint in Debug and Release. There is no authorization prompt yet. Any process running as
-that user can inspect the UI, capture pixels and act with the app's privileges. This is the
-real app: clicks and keystrokes can change real data. Attaching does not restart it or redirect
-its files, clipboard, desktop requests or network. `UI::IsAutomated()` stays false.
+**Consent.** By default, `attach` shows a native prompt in the app with the local client's
+executable path and PID. Denying, closing or not answering within 60 seconds denies access
+(`authorization_denied`). An app can [replace the prompt](writing-an-app.md#automation).
+Only approve a request you expected. The displayed program may be the CLI acting on behalf of
+an agent. It can read the UI, capture pixels and take actions with your data. The window keeps
+its real files, clipboard, desktop requests and network. `UI::IsAutomated()` stays false.
 
-The CLI stores the PID and an instance identifier so it won't reconnect to another window if
-the PID is reused. It opens a connection per command, or one for an entire `run` script.
-`config.Driven(bool)` notifies the app on the frame thread while connected; it is not consent.
-Use `run` for a continuous indication. `attach` and `detach` are standalone commands. `stop`
-never quits or force-terminates a window, even if `attach APP` opened it. Close it normally.
+**Lifetime.** One approval covers the session, including subsequent CLI invocations. A new
+approval replaces the previous one. Access ends on `detach`, `stop`, app exit, app revocation
+or 10 minutes of inactivity. After `authorization_expired`, detach and request fresh approval.
+The CLI checks the server PID and instance ID on reconnect to prevent PID reuse. `stop` never
+quits or terminates an attached window, even if `attach APP` opened it.
+
+**Trust boundary.** Approvals are bound to the client executable path and a random grant kept
+in the local session file, not to an individual AI agent. Treat that file as sensitive. Other
+processes with access to your account and the same CLI can use your approved session. The grant
+is not in `windows`, `status` or the activity log. Discovery uses per-user registrations under
+`LoopUI/windows`, removed at shutdown; entries for dead processes are ignored.
+
+`config.Driven(bool)` reports authorized connections, not the lifetime of the grant. The CLI
+connects per command, or once per `run` script. `windows`, `attach` and `detach` are standalone.
 
 - `query`, `assert`, `click`, `hover`, `drag`, `type`, `key`, `scroll` and `magnify` use the same
   targets and checks as `start`. If a mouse button is down, actions wait up to five seconds for
@@ -598,7 +613,7 @@ settled.
 |---|---|
 | `0` | Success. |
 | `1` | The app rejected the command or a check failed. The app is still running. |
-| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `automation_disabled`, `session_busy`, `not_attachable`, `window_changed`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
+| `2` | A CLI, session or transport error: `invalid_arguments`, `unknown_property`, `unknown_action`, `not_running`, `not_responding`, `app_closed` (the command made the app quit), `app_exited`, `timeout`, `unknown_app`, `app_not_built`, `stale_build`, `automation_disabled`, `session_busy`, `not_attachable`, `ambiguous_window`, `window_changed`, `authorization_denied`, `authorization_expired`, `build_failed`, `launch_failed`, `protocol_error`, `protocol_mismatch`, `io_failed`, `invalid_test`, `no_tests`, `destination_not_empty`, `no_project`, `sdk_missing`, `sdk_install_failed`, `download_failed`, `checksum_failed`, `docs_missing`. |
 
 When the app has crashed or exited, commands fail with `app_exited` and include its `exitCode`
 where available, its `crash` when it left a report, the log path, and the tails of its log and
@@ -737,7 +752,7 @@ command it checks with the command language (`loopui/automation/command_internal
 without an app, then forwards to the engine. C++ tests run the same commands in-process through
 the same engine, so agents, scripts and tests share one language.
 
-The app listens on a private, per-session local endpoint: a named pipe restricted to the current
+The offscreen app listens on a private, per-session local endpoint: a named pipe restricted to the current
 user on Windows, a Unix-domain socket in a private directory on macOS. Each CLI invocation (or
 `run` script) connects, reads a hello, `{"protocolVersion":2,"pid":N,"frame":N}`, exchanges JSON
 lines, and disconnects. Both ends encode and decode lines with `Json::ToUtf8` and

@@ -576,6 +576,7 @@ if(WIN32)
         imm32.lib
         dwmapi.lib
         comctl32.lib
+        bcrypt.lib
         winhttp.lib
         windowscodecs.lib
         delayimp.lib)

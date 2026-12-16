@@ -30,6 +30,7 @@ namespace Harness::Cli
             const SChar* DefaultSession;
         };
         constexpr TopCommand c_topCommands[] = {
+            { S("windows"), Windows, false, nullptr },
             { S("start"), StartCmd, true, S("default") },
             { S("run"), RunScript, true, S("default") },
             { S("test"), Test, true, S("test") },
@@ -95,6 +96,7 @@ namespace Harness::Cli
             "  reload                                        Reload the app in place (App::Shutdown -> App::Initialize,\n"
             "                                                keeping the same process and data directory; unloads and\n"
             "                                                reloads the module in hot-reload builds).\n"
+            "  windows                                       List running windows that accept attachment requests.\n"
             "  attach <pid|app|path>                         Drive an app in its window: one running, by process id,\n"
             "                                                or one launched for it. The app must allow Attach.\n"
             "  detach                                        Leave an attached app running and end the session.\n"

@@ -14,6 +14,7 @@ namespace
     const SChar* g_directory = nullptr;
     UI::TextInput::State* g_field = nullptr;
     bool g_driven = false;
+    u32 g_authorizations = 0;
     u64 g_clickedAt = 0;
 
     Host::Config WindowConfig()
@@ -22,6 +23,10 @@ namespace
         config.AppName = S("LoopUIAttachTests");
         config.AppDataDirectory = g_directory;
         config.Automation = Host::AutomationMode::Attach;
+        config.Authorize = [](const Host::AutomationClient& client)
+        {
+            return client.ProcessId && client.Executable && client.Executable[0] && ++g_authorizations > 1;
+        };
         config.Driven = [](bool driven) { g_driven = driven; };
         config.Initialize = [](SArena*, SArena*, const SChar*) { g_field = UI::TextInput::MakeState(100); };
         config.Build = []
@@ -35,6 +40,8 @@ namespace
                 UI::RequestFrameAfter(100000);
             }
             if (g_clickedAt && UI::GetFrameTimeUs() >= g_clickedAt + 100000) UI::Text(S("done"), SString_Literal(frame, S("Done")));
+            if (UI::Button::Build(S("revoke"), SString_Literal(frame, S("Revoke"))).Activated()) Host::RevokeAutomation();
+            if (g_authorizations == 2) UI::Text(S("approved_once"), SString_Literal(frame, S("Approved once")));
             if (g_driven && !UI::IsAutomated()) UI::Text(S("driven"), SString_Literal(frame, S("Attached")));
             UI::EndContainer();
             if (FileSystem::Exists(FileSystem::JoinPath(frame, g_directory, S("finish")))) Host::RequestShutdown();
@@ -42,6 +49,36 @@ namespace
         };
         config.Shutdown = [] { UI::TextInput::ReleaseState(g_field); };
         return config;
+    }
+
+    void CheckUnauthorized(u64 pid)
+    {
+        SChar endpoint[Ipc::MaxEndpointLength];
+        Automation::WindowEndpoint(endpoint, pid);
+        Ipc::Connection connection;
+        if (!Expect(Ipc::Connect(endpoint, &connection, 2000) == Ipc::Result::Success, "connect without CLI")) return;
+        char buffer[1024];
+        auto read = [&]()
+        {
+            u32 used = 0;
+            while (used + 1 < sizeof(buffer))
+            {
+                u32 count = 0;
+                if (Ipc::ReadSome(connection, buffer + used, (u32)sizeof(buffer) - used - 1, &count, 2000) != Ipc::Result::Success || !count) return false;
+                used += count;
+                buffer[used] = 0;
+                if (buffer[used - 1] == '\n') return true;
+            }
+            return false;
+        };
+        Expect(read() && !strstr(buffer, "frame") && !strstr(buffer, "grant"), "public hello contains no UI or grant");
+        constexpr char query[] = "{\"args\":[\"query\",\"field\"]}\n";
+        Expect(Ipc::Write(connection, query, sizeof(query) - 1, 2000) == Ipc::Result::Success && read()
+            && strstr(buffer, "authorization_required"), "direct query refused before authorization");
+        constexpr char invalid[] = "{\"resume\":\"invalid\"}\n";
+        Expect(Ipc::Write(connection, invalid, sizeof(invalid) - 1, 2000) == Ipc::Result::Success && read()
+            && strstr(buffer, "authorization_expired"), "wrong grant refused");
+        Ipc::Close(&connection);
     }
 
     void Window_Attach_DrivesAndLeavesRunning(const SChar* self)
@@ -61,8 +98,23 @@ namespace
             int code = -1;
             return LoopTest::RunChild(cmd, output, &code) && Expect(code == expected, "CLI exit code");
         };
-        if (run(0, S("attach"), pid))
+        run(2, S("attach"), pid);
+        SChar listing[c_path];
+        dir.Join(S("windows.json"), listing, c_path);
+        const SChar* list[] = { cli, S("windows") };
+        int listExit = -1;
+        if (LoopTest::RunChild(list, listing, &listExit))
         {
+            SArenaTemp scratch = SArena_BeginScratch();
+            byte* data = nullptr;
+            u64 length = 0;
+            Expect(listExit == 0 && FileSystem::ReadEntireFile(listing, scratch.Arena, &data, &length, 1 << 20)
+                && strstr((const char*)data, "LoopUIAttachTests") && !strstr((const char*)data, "grant"), "window discovery");
+            SArena_EndScratch(scratch);
+        }
+        if (run(0, S("attach"), S("LoopUIAttachTests")))
+        {
+            CheckUnauthorized(child.Id);
             run(0, S("assert"), S("driven"));
             run(2, S("attach"), pid);
             run(2, S("start"), S("--no-build"));
@@ -86,6 +138,9 @@ namespace
             run(1, S("prefer"), S("theme"), S("light"));
             run(1, S("resize"), S("640x480"));
             run(1, S("reload"));
+            run(0, S("assert"), S("approved_once"));
+            run(0, S("click"), S("revoke"));
+            run(2, S("query"), S("field"));
             run(0, S("detach"));
             run(0, S("attach"), pid);
             run(0, S("assert"), S("field.value"), S("=="), S("live!"));
@@ -97,6 +152,15 @@ namespace
         if (!Expect(Platform::WaitForExit(child, 5000, &exit) == Platform::Result::Success, "window exits")) Platform::Terminate(child);
         Platform::Release(&child);
         Expect(exit == 0, "clean shutdown");
+        {
+            SArenaTemp scratch = SArena_BeginScratch();
+            byte* data = nullptr;
+            u64 length = 0;
+            Expect(FileSystem::ReadEntireFile(output, scratch.Arena, &data, &length, 1 << 20)
+                && strstr((const char*)data, "authorization_denied") && strstr((const char*)data, "authorization_expired")
+                && !strstr((const char*)data, "grant"), "denial, revocation and private grants");
+            SArena_EndScratch(scratch);
+        }
         if (LoopTest::g_failures)
         {
             SArenaTemp scratch = SArena_BeginScratch();

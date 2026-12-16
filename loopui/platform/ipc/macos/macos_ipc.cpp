@@ -3,6 +3,8 @@
 #include "loopui/platform/ipc/ipc_internal.h"
 #include "loopui/core/time.h"
 #include <sys/socket.h>
+#include <libproc.h>
+#include <stdlib.h>
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
@@ -149,6 +151,25 @@ namespace Ipc
         if (!SameUser(fd)) { close(fd); return Result::Error; }
         connection->Value = Handle(fd);
         return Result::Success;
+    }
+
+    u64 PeerId(Connection connection)
+    {
+        pid_t pid = 0;
+        socklen_t size = sizeof(pid);
+        return getsockopt(Descriptor(connection.Value), SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0 && pid > 0 ? (u64)pid : 0;
+    }
+
+    bool PeerExecutable(u64 pid, SChar* path, u32 capacity)
+    {
+        char name[PROC_PIDPATHINFO_MAXSIZE] = {};
+        return proc_pidpath((int)pid, name, sizeof(name)) > 0 && MacOS::FromUtf8(name, path, capacity);
+    }
+
+    bool RandomBytes(u8* bytes, u32 count)
+    {
+        arc4random_buf(bytes, count);
+        return true;
     }
 
     Result ReadSome(Connection connection, void* bytes, u32 capacity, u32* count, u32 timeoutMs)

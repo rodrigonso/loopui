@@ -10,6 +10,7 @@
 #include "loopui/core/types/synchronization.h"
 #include "loopui/core/time.h"
 #include "loopui/platform/crash/crash_internal.h"
+#include "loopui/platform/desktop/desktop.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/image/image_internal.h"
@@ -22,6 +23,13 @@
 
 namespace Automation
 {
+    bool WindowDirectory(SChar* path, u32 capacity)
+    {
+        SChar home[FileSystem::MaxPathLength];
+        return FileSystem::ResolveAppDataDirectory(S("LoopUI"), home, FileSystem::MaxPathLength)
+            && FileSystem::JoinPath(home, S("windows"), path, capacity) && FileSystem::MakeDirectory(path);
+    }
+
     namespace
     {
         using Ipc::Result;
@@ -54,6 +62,15 @@ namespace Automation
             bool Attached = false;
             bool Driven = false;
             SChar InstanceId[48] = {};
+            SChar Registration[FileSystem::MaxPathLength] = {};
+            u64 PeerId = 0;
+            SChar ClientPath[FileSystem::MaxPathLength] = {};
+            SChar ApprovedPath[FileSystem::MaxPathLength] = {};
+            SChar Grant[65] = {};
+            u64 Generation = 0;
+            u64 ExpiresUs = 0;
+            Desktop::RequestId Prompt = {};
+            bool Allowed = false;
             int ExitCode = 0;
 
             Host::Instance* Host = nullptr;
@@ -241,9 +258,115 @@ namespace Automation
             return reply;
         }
 
+        void SetDriven(Server* server, bool driven);
+
+        bool Approved(Server* server)
+        {
+            return server->Grant[0] && server->Generation == Host::AutomationGeneration(server->Host)
+                && Time::GetTickCountUs() < server->ExpiresUs;
+        }
+
+        void EndGrant(Server* server)
+        {
+            memset(server->Grant, 0, sizeof(server->Grant));
+            SetDriven(server, false);
+            if (server->Engine) Automation::Destroy(server->Engine);
+            server->Engine = nullptr;
+        }
+
+        bool Ask(Server* server, u64 generation)
+        {
+            const Host::AutomationClient client = { server->PeerId, server->ClientPath };
+            if (server->App.Authorize) return server->App.Authorize(client);
+            const Desktop::MessageButton buttons[] = { { S("Deny"), Desktop::ButtonRole::Cancel }, { S("Allow") } };
+            SChar detail[FileSystem::MaxPathLength + 256];
+            SStr_Format(detail, S("This program can read the UI, take screenshots and perform actions with your data. "
+                "Access ends on detach, revocation, or 10 minutes of inactivity.\n\n%s\nProcess %llu"),
+                client.Executable, (unsigned long long)client.ProcessId);
+            server->Allowed = false;
+            server->Prompt = Desktop::ShowMessage({ .Title = S("LoopUI automation"),
+                .Message = S("Allow this program to control this window?"), .Detail = detail, .Kind = Desktop::MessageKind::Warning,
+                .Buttons = buttons, .ButtonCount = 2 }, [](const Desktop::Result& result)
+            {
+                auto* owner = static_cast<Server*>(result.UserData);
+                if (owner->Prompt.Value != result.Id.Value) return;
+                owner->Prompt = {};
+                owner->Allowed = result.Accepted() && result.ButtonIndex == 1;
+            }, server);
+            const u64 deadline = Time::GetTickCountUs() + 60000000;
+            while (server->Prompt.IsValid() && !Closing(server) && Time::GetTickCountUs() < deadline
+                && Host::AutomationGeneration(server->Host) == generation)
+                Host::Step(server->Host, 100000);
+            if (server->Prompt.IsValid())
+            {
+                Desktop::Cancel(server->Prompt);
+                server->Prompt = {};
+            }
+            return server->Allowed;
+        }
+
+        bool MatchesGrant(const Server* server, const Json::Value& key)
+        {
+            if (key.StringValue.Length != 64 || !Is(server->ApprovedPath, server->ClientPath)) return false;
+            u32 difference = 0;
+            for (u32 i = 0; i < 64; ++i) difference |= server->Grant[i] ^ key.StringValue.Chars[i];
+            return difference == 0;
+        }
+
+        Json::Value Authenticate(Server* server, const Json::Value* message)
+        {
+            SArena* arena = server->ReplyArena;
+            const auto* attach = Field(message, S("attach"));
+            const auto* resume = Field(message, S("resume"));
+            const auto* detach = Field(message, S("detach"));
+            if (!Json::IsObject(message) || message->ObjectValue.Count != 1 || !server->PeerId || !server->ClientPath[0])
+                return Failure(arena, S("authorization_required"));
+            auto reply = Json::MakeObject(arena, 3);
+            if (attach && Json::IsBool(attach) && attach->BoolValue)
+            {
+                const u64 generation = Host::AutomationGeneration(server->Host);
+                if (!Ask(server, generation) || Closing(server) || generation != Host::AutomationGeneration(server->Host))
+                    return Failure(arena, S("authorization_denied"));
+                u8 random[32];
+                if (!Ipc::RandomBytes(random, sizeof(random))) return Failure(arena, S("authorization_denied"));
+                EndGrant(server);
+                server->Generation = generation;
+                constexpr const SChar* digits = S("0123456789abcdef");
+                for (u32 i = 0; i < sizeof(random); ++i)
+                {
+                    server->Grant[i * 2] = digits[random[i] >> 4];
+                    server->Grant[i * 2 + 1] = digits[random[i] & 15];
+                }
+                SStr_Copy(server->ApprovedPath, server->ClientPath);
+                Json::ObjectSet(arena, &reply, S("grant"), Json::MakeString(arena, server->Grant));
+            }
+            else
+            {
+                const auto* key = detach ? detach : resume;
+                if (!String(key)) return Failure(arena, S("authorization_required"));
+                if (!Approved(server) || !MatchesGrant(server, *key))
+                    return Failure(arena, S("authorization_expired"));
+            }
+            if (detach) EndGrant(server);
+            else
+            {
+                server->ExpiresUs = Time::GetTickCountUs() + 600000000;
+                SetDriven(server, true);
+            }
+            Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
+            Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+            return reply;
+        }
+
         Json::Value Respond(Server* server, const Json::Value* message)
         {
             SArena* arena = server->ReplyArena;
+            if (server->Attached)
+            {
+                if (!server->Driven) return Authenticate(server, message);
+                if (!Approved(server)) return Failure(arena, S("authorization_expired"));
+                server->ExpiresUs = Time::GetTickCountUs() + 600000000;
+            }
             const auto* args = Json::IsObject(message) ? Json::Get(message, S("args")) : nullptr;
             const auto* quit = Json::IsObject(message) ? Json::Get(message, S("quit")) : nullptr;
             if (quit && Json::IsBool(quit) && quit->BoolValue && message->ObjectValue.Count == 1)
@@ -281,9 +404,11 @@ namespace Automation
             auto hello = Json::MakeObject(arena, 3);
             Json::ObjectSet(arena, &hello, S("protocolVersion"), Json::MakeNumber(ProtocolVersion));
             Json::ObjectSet(arena, &hello, S("pid"), Json::MakeNumber((f64)SCurrentProcessId()));
-            Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
-            if (server->Attached)
+            if (!server->Attached)
+                Json::ObjectSet(arena, &hello, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+            else
             {
+                Json::ObjectSet(arena, &hello, S("authorization"), Json::MakeBool(true));
                 Json::ObjectSet(arena, &hello, S("instance"), Json::MakeString(arena, server->InstanceId));
                 Json::ObjectSet(arena, &hello, S("app"), Json::MakeString(arena, server->App.AppName));
             }
@@ -295,7 +420,11 @@ namespace Automation
             SArena* arena = server->ReplyArena;
             SArena_Reset(arena);
             Json::Value reply;
-            if (request == Request::Hello) reply = Hello(server);
+            if (request == Request::Hello)
+            {
+                if (server->Attached) SetDriven(server, false);
+                reply = Hello(server);
+            }
             else if (request == Request::TooLarge) reply = Failure(arena, S("message_too_large"));
             else
             {
@@ -328,15 +457,22 @@ namespace Automation
 
         void Converse(Server* server, Ipc::Connection connection)
         {
+            if (server->Attached)
+            {
+                server->PeerId = Ipc::PeerId(connection);
+                if (!server->PeerId || !Ipc::PeerExecutable(server->PeerId, server->ClientPath, FileSystem::MaxPathLength)) return;
+            }
             if (!Exchange(server, connection, Request::Hello, 0)) return;
             u32 length = 0;
             u64 closingSinceUs = 0;
+            u64 idleSince = Time::GetTickCountUs();
             while (!SAtomicLoad(&server->Stopping))
             {
                 if (auto* end = (char*)memchr(server->Line, '\n', length))
                 {
                     const u32 consumed = (u32)(end - server->Line) + 1;
                     if (!Exchange(server, connection, Request::Line, consumed - 1)) return;
+                    idleSince = Time::GetTickCountUs();
                     memmove(server->Line, server->Line + consumed, length - consumed);
                     length -= consumed;
                     continue;
@@ -352,6 +488,7 @@ namespace Automation
                     if (!closingSinceUs) closingSinceUs = now;
                     else if (now - closingSinceUs > 5000000) return;
                 }
+                if (server->Attached && Time::GetTickCountUs() - idleSince > 10000000) return;
                 u32 count = 0;
                 const auto read = Ipc::ReadSome(connection, server->Line + length, sizeof(server->Line) - length, &count, 100);
                 if (read == Result::Timeout) continue;
@@ -491,6 +628,15 @@ namespace Automation
         {
             auto* server = static_cast<Server*>(user);
             server->Host = instance;
+            SChar directory[FileSystem::MaxPathLength], name[48];
+            SStr_Format(name, S("%llu.json"), (unsigned long long)SCurrentProcessId());
+            if (WindowDirectory(directory, FileSystem::MaxPathLength)
+                && FileSystem::JoinPath(directory, name, server->Registration, FileSystem::MaxPathLength))
+            {
+                u32 size = 0;
+                const char* bytes = Json::ToUtf8(server->ReplyArena, Hello(server), &size, false);
+                if (!FileSystem::WriteEntireFileAtomic(server->Registration, bytes, size)) server->Registration[0] = 0;
+            }
             SThreadStart(&server->Transport, TransportMain, server);
         }
 
@@ -511,12 +657,9 @@ namespace Automation
         void AttachBetween(void* user)
         {
             auto* server = static_cast<Server*>(user);
-            if (SAtomicLoad(&server->Pending))
-            {
-                SetDriven(server, true);
-                ProcessRequest(server);
-            }
+            if (server->Grant[0] && !Approved(server)) EndGrant(server);
             else if (!SAtomicLoad(&server->Connected)) SetDriven(server, false);
+            ProcessRequest(server);
         }
 
         void AttachStopping(void* user)
@@ -525,8 +668,8 @@ namespace Automation
             SAtomicStore(&server->Stopping, 1);
             SEventSignal(&server->Replied);
             SThreadJoin(&server->Transport);
-            SetDriven(server, false);
-            if (server->Engine) Automation::Destroy(server->Engine);
+            EndGrant(server);
+            if (server->Registration[0]) FileSystem::RemoveFile(server->Registration);
         }
 
         int RunAttachable(const Host::Config& config)

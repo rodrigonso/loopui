@@ -20,8 +20,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
 - [Live window automation](docs/harness.md#driving-a-live-window): opt in with
   `Host::AutomationMode::Attach`, use `loopui attach PID` and `loopui detach`, and show the
-  connection state via `config.Driven`. Same-user clients can drive opted-in windows without
-  a consent prompt. `Off` remains the default.
+  connection state via `config.Driven`. `Off` remains the default.
+- `loopui windows` discovers running windows and `attach` accepts an app name or PID. Live
+  control requires approval through the default native prompt or `config.Authorize`. Call
+  `Host::RevokeAutomation()` to withdraw approval.
 
 ### Changed
 

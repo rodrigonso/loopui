@@ -272,6 +272,7 @@ namespace Host
         bool ShutdownRequested = false;
         bool FrameOpen = false;
 
+        u64 AutomationGeneration = 0;
         u64 HoldUntilUs = 0;
         static constexpr u32 MaxHeldInput = 256;
         EventQueue::Event* HeldInput = nullptr;
@@ -938,6 +939,10 @@ namespace Host
     {
         return instance->Windowed ? Time::GetLocalDateTime() : Time::Internal::FromLocalMs(LocalMs(instance));
     }
+
+    void RevokeAutomation() { ++Current()->AutomationGeneration; }
+
+    u64 AutomationGeneration(Instance* instance) { return instance->Context->AutomationGeneration; }
 
     void HoldNativeInput(Instance* instance, u64 durationUs)
     {

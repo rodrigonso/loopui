@@ -1,5 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/ipc/ipc_internal.h"
+#include <bcrypt.h>
 
 namespace Ipc
 {
@@ -168,6 +169,29 @@ namespace Ipc
             if (now >= deadline) return Result::Timeout;
             if (!WaitNamedPipeW(path, (DWORD)(deadline - now))) return Error(GetLastError());
         }
+    }
+
+    u64 PeerId(Connection connection)
+    {
+        ULONG pid = 0;
+        const BOOL ok = connection.Value == g_server ? GetNamedPipeClientProcessId(connection.Value, &pid)
+                                                    : GetNamedPipeServerProcessId(connection.Value, &pid);
+        return ok ? pid : 0;
+    }
+
+    bool PeerExecutable(u64 pid, SChar* path, u32 capacity)
+    {
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+        if (!process) return false;
+        DWORD size = capacity;
+        const bool ok = QueryFullProcessImageNameW(process, 0, (LPWSTR)path, &size) != FALSE;
+        CloseHandle(process);
+        return ok;
+    }
+
+    bool RandomBytes(u8* bytes, u32 count)
+    {
+        return BCryptGenRandom(nullptr, bytes, count, BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0;
     }
 
     Result ReadSome(Connection connection, void* bytes, u32 capacity, u32* count, u32 timeoutMs)
