@@ -396,6 +396,41 @@ namespace UiTests
         Image::Release(&image);
     }
 
+    void Renderer_Shaders_FitTextureBudget()
+    {
+        Renderer::ShaderOutput bgra{ .Scale = 2 };
+        const auto wide = Renderer::ShaderSurface::FitSize(8192, 4096, 16384, bgra);
+        CHECK(wide.Width == 8192 && wide.Height == 4096 && bgra.Scale == 1);
+
+        Renderer::ShaderOutput fp16{ .Format = Renderer::ShaderFormat::RGBA16Float };
+        const auto square = Renderer::ShaderSurface::FitSize(8192, 8192, 16384, fp16);
+        CHECK(square.Width == 4096 && square.Height == 4096 && fp16.Scale == 0.5f);
+
+        fp16.Scale = 1;
+        const auto rounded = Renderer::ShaderSurface::FitSize(6000, 4000, 16384, fp16);
+        CHECK(rounded.Width == 5016 && rounded.Height == 3344 && fp16.Scale == 0.836f);
+    }
+
+    void Renderer_Shaders_DownscaleOversizedPassesAndCaptures()
+    {
+        ShaderTestApp app;
+        Renderer::BeginFrame(app.Target, { 64, 16 }, 2, Color(4, 5, 6));
+        const auto limit = Renderer::Backend::MaxImageTextureDimension();
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        const auto start = list.Commands.Count;
+        const auto source = Renderer::ShaderSource();
+        const auto probe = Shaders::ShaderProbe({ .mode = 6, .a = source, .b = source });
+        Renderer::DrawBackdropShader(probe.AtScale(1e38f), { 0, 0, (i32)limit * 2, 8 });
+        CHECK(list.Commands.Count == start + 3);
+        const auto& capture = list.Commands.Data[start];
+        CHECK(capture.Pass->Output->Size.Width == limit && capture.Pass->Output->Size.Height == 4);
+        CHECK((list.Instances.Data[capture.Start].Flags & LoopUIDrawFlagDownsample) != 0);
+        Renderer::EndFrame();
+
+        const auto pixel = MatchShaderRow(app.ReadRow(8, 64));
+        CHECK(pixel(0, 255, 4, 64) && pixel(63, 255, 4, 64));
+    }
+
     void Renderer_Shaders_ShareCapturesByScaleAndFormat()
     {
         ShaderTestApp app;

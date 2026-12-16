@@ -73,6 +73,8 @@ namespace Renderer
         ShaderFormat Format = ShaderFormat::BGRA8;
         bool Busy = false;
 
+        static Size32 FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output);
+
         bool Matches(Size32 size, ShaderFormat format) const
         {
             return Format == format && Size.Width == size.Width && Size.Height == size.Height;

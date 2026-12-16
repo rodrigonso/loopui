@@ -58,6 +58,33 @@ namespace Renderer
         return { node, frame->FrameCounter, animated };
     }
 
+    Size32 ShaderSurface::FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output)
+    {
+        constexpr u64 maxBytes = 128 * 1024 * 1024;
+        const auto surfaceAt = [&](f32 scale)
+        {
+            ShaderSurface surface{ .Format = output.Format };
+            surface.Size.Width = (u32)fminf((f32)limit, ceilf(fmaxf(width * scale, 1)));
+            surface.Size.Height = (u32)fminf((f32)limit, ceilf(fmaxf(height * scale, 1)));
+            return surface;
+        };
+
+        output.Scale = fminf(output.Scale, (f32)limit / fmaxf(width, height));
+        const auto requested = surfaceAt(output.Scale);
+        if (requested.ByteSize() <= maxBytes) return requested.Size;
+
+        f32 low = 0, high = output.Scale;
+        for (;;)
+        {
+            const f32 mid = low + (high - low) * 0.5f;
+            if (mid == low || mid == high) break;
+            if (surfaceAt(mid).ByteSize() <= maxBytes) low = mid;
+            else high = mid;
+        }
+        output.Scale = low;
+        return surfaceAt(low).Size;
+    }
+
     namespace
     {
         struct Pipeline
@@ -71,20 +98,15 @@ namespace Renderer
         SArray<Pipeline> g_pipelines;
         SArray<ShaderSurface*> g_surfaces;
 
-        ShaderSurface* AcquireSurface(const DrawInstance& quad, ShaderOutput output)
+        ShaderSurface* AcquireSurface(Size32 size, ShaderFormat format)
         {
-            const u32 limit = Backend::MaxImageTextureDimension();
-            const f32 width = quad.SizeW * output.Scale, height = quad.SizeH * output.Scale;
-            S_FAIL_IF(width > limit || height > limit, S("Shader surface exceeds the device texture limit"));
-            const Size32 size = { (u32)ceilf(fmaxf(width, 1)), (u32)ceilf(fmaxf(height, 1)) };
-
             if (!g_surfaces.Arena) g_surfaces = SArray_Make<ShaderSurface*>(g_frameState->PermanentArena, 4);
             ShaderSurface* available = nullptr;
             for (u32 i = 0; i < g_surfaces.Count; ++i)
             {
                 auto* surface = g_surfaces.Data[i];
                 if (surface->Busy) continue;
-                if (surface->Texture && surface->Matches(size, output.Format))
+                if (surface->Texture && surface->Matches(size, format))
                 {
                     available = surface;
                     break;
@@ -101,7 +123,7 @@ namespace Renderer
             if (!available->Texture)
             {
                 available->Size = size;
-                available->Format = output.Format;
+                available->Format = format;
                 Backend::CreateShaderSurface(*available);
                 Perf::ShaderSurfaceCreated(available->ByteSize());
             }
@@ -311,7 +333,11 @@ namespace Renderer
         for (u32 i = 0; i < plan.Steps.Count; ++i)
         {
             auto* step = plan.Steps.Data[i];
-            if (step != last || step->Output.Scale != 1) step->Pass.Output = AcquireSurface(quad, step->Output);
+            if (step != last || step->Output.Scale != 1)
+            {
+                const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, Backend::MaxImageTextureDimension(), step->Output);
+                step->Pass.Output = AcquireSurface(size, step->Output.Format);
+            }
             step->BindInputs();
             auto instance = step->Node ? output : quad;
             if (step->Node) step->SetUniforms(quad, context);
