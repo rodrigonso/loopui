@@ -82,6 +82,15 @@ namespace Automation
         Up,
     };
 
+    struct Predicate
+    {
+        Json::Value Property = {};
+        const SChar* Operator = nullptr;
+        Json::Value Value = {};
+        const SChar* Text = nullptr;
+        bool Missing = false;
+    };
+
     struct Command
     {
         Handler* Run = nullptr;
@@ -94,7 +103,7 @@ namespace Automation
         const SChar* ObserveId = nullptr;
 
         Json::Value Target = {};
-        Json::Value Condition = {};
+        Predicate Condition = {};
         Json::Value Fields = {};
         u32 Depth = UINT32_MAX;
         bool OnlyDiagnostics = false;

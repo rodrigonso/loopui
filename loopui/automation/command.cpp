@@ -246,9 +246,6 @@ namespace Automation
                     else if (!options) return Invalid(S("A .path goes with target options; with an id, write id.path."));
                 }
                 if (!Target(id)) return false;
-                Json::Value* condition = &Out->Condition;
-                *condition = Object();
-                Set(condition, S("target"), Out->Target);
                 const SChar* const* rest = Positionals + next;
                 const u32 remaining = PositionalCount - next;
                 if (!path)
@@ -257,7 +254,7 @@ namespace Automation
                     if (remaining && !keyword)
                         return Invalid(options ? S("With target options, a condition is missing, exists, or .path, an operator and a value.")
                                                : S("A condition is missing, exists, or id.path, an operator and a value, such as field.value == Hello."));
-                    Set(condition, S("exists"), Json::MakeBool(!keyword || Is(rest[0], S("exists"))));
+                    Out->Condition.Missing = keyword && Is(rest[0], S("missing"));
                     return true;
                 }
                 Json::Value names;
@@ -266,10 +263,7 @@ namespace Automation
                 if (!IsOperator(rest[0])) return Invalid(S("The operator is ==, !=, <, <=, >, >= or contains."));
                 const Json::Value value = Literal(rest[1]);
                 if ((rest[0][0] == u'<' || rest[0][0] == u'>') && !Json::IsNumber(&value)) return Invalid(S("<, <=, > and >= compare with a number."));
-                Set(condition, S("property"), names);
-                Set(condition, S("operator"), Text(rest[0]));
-                Set(condition, S("value"), value);
-                Set(condition, S("text"), Text(rest[1]));
+                Out->Condition = { names, rest[0], value, rest[1] };
                 return true;
             }
 
@@ -836,13 +830,7 @@ namespace Automation
                 if (!IsOperator(op) || Is(op, S("contains"))) return Invalid(S("perf compares counts with ==, !=, <, <=, > or >=."));
                 const Json::Value value = Literal(operand);
                 if (!Json::IsNumber(&value)) return Invalid(S("perf compares counts with a number."));
-                Json::Value* condition = &Out->Condition;
-                *condition = Object();
-                Set(condition, S("target"), Out->Target);
-                Set(condition, S("property"), names);
-                Set(condition, S("operator"), Text(op));
-                Set(condition, S("value"), value);
-                Set(condition, S("text"), Text(operand));
+                Out->Condition = { names, op, value, operand };
                 return true;
             }
 

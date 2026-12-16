@@ -473,19 +473,25 @@ namespace Automation
             return distance <= max(1u, length / 3) || (length >= 3 && (Contains(actual, query) || (SStr_Length(actual) >= 3 && Contains(query, actual))));
         }
 
-        const Json::Value* Find(const Json::Value* selector, u32* count)
+        struct TargetMatches
         {
-            const Json::Value* result = nullptr;
-            *count = 0;
+            static constexpr u32 Limit = 10;
+            const Json::Value* Items[Limit] = {};
+            u32 Count = 0;
+        };
+
+        TargetMatches Find(const Json::Value* selector, u32 stopAfter = UINT32_MAX)
+        {
+            TargetMatches matches;
             const auto* elements = Elements();
-            for (u32 i = 0; i < elements->ArrayValue.Count && *count < 2; ++i)
+            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
                 const auto* element = &elements->ArrayValue.Items[i];
                 if (!Matches(element, selector)) continue;
-                result = element;
-                ++*count;
+                if (matches.Count < TargetMatches::Limit) matches.Items[matches.Count] = element;
+                if (++matches.Count == stopAfter) break;
             }
-            return *count == 1 ? result : nullptr;
+            return matches;
         }
 
         template <typename T, typename Better>
@@ -647,28 +653,24 @@ namespace Automation
             AddTypeHint(selector, &g->Details);
         }
 
-        const Json::Value* Resolve(const Json::Value* selector)
+        const Json::Value* Resolve(const Json::Value* selector, const SChar* missingError = S("missing_target"))
         {
-            u32 count = 0;
-            if (const auto* target = Find(selector, &count)) return target;
-            if (!count)
+            const auto matches = Find(selector);
+            if (matches.Count == 1) return matches.Items[0];
+            if (!matches.Count)
             {
-                Suggest(selector);
-                Fail(S("missing_target"));
+                if (missingError)
+                {
+                    Suggest(selector);
+                    Fail(missingError);
+                }
                 return nullptr;
             }
-            constexpr u32 c_maxMatches = 10;
-            auto matches = Json::MakeArray(g->Arena, c_maxMatches);
-            const auto* elements = Elements();
-            count = 0;
-            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
-            {
-                const auto* element = &elements->ArrayValue.Items[i];
-                if (!Matches(element, selector) || count++ >= c_maxMatches) continue;
-                Json::ArrayPush(g->Arena, &matches, Describe(element));
-            }
-            Detail(S("count"), Json::MakeNumber(count));
-            Detail(S("matches"), matches);
+            const u32 shown = min(matches.Count, TargetMatches::Limit);
+            auto list = Json::MakeArray(g->Arena, shown);
+            for (u32 i = 0; i < shown; ++i) Json::ArrayPush(g->Arena, &list, Describe(matches.Items[i]));
+            Detail(S("count"), Json::MakeNumber(matches.Count));
+            Detail(S("matches"), list);
             Fail(S("ambiguous_target"));
             return nullptr;
         }
@@ -724,12 +726,16 @@ namespace Automation
             *identity = Keep(Field(target, S("elementId")));
             return true;
         }
-        bool Move(Point32 logical)
+        Point32 Physical(Point32 logical)
         {
             const f64 scale = Number(Root(), S("scale"));
+            return { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
+        }
+        bool Move(Point32 logical)
+        {
             Event event = {};
             event.Kind = EventKind::MouseMove;
-            event.Position = { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
+            event.Position = Physical(logical);
             return Push(event);
         }
         bool Button(Input::PointerButton button, bool down, u16 modifiers)
@@ -946,45 +952,7 @@ namespace Automation
             }
             return Step() && Follow();
         }
-        bool Hover(const Json::Value* selector, const Point32* offset)
-        {
-            Json::Value identity;
-            Point32 at;
-            if (!ResolvePointerTarget(selector, &identity) || !Aim(identity, S("hover"), &at, offset)) return false;
-            NotifyInput({ .Kind = ActionKind::Hover, .Hover = { at } }, &identity);
-            return Follow();
-        }
 
-        constexpr i32 c_dragSteps = 8;
-
-        bool Drag(const Json::Value* selector, const Json::Value* destination, Point32 offset, u16 modifiers, const Point32* grip)
-        {
-            Json::Value sourceIdentity;
-            if (!ResolvePointerTarget(selector, &sourceIdentity)) return false;
-            Point32 to = {};
-            if (destination)
-            {
-                const auto* target = Resolve(destination);
-                if (!target) return false;
-                if (const auto* error = AimPoint(target, &to)) return Fail(error);
-            }
-            Point32 from = {};
-            if (!Aim(sourceIdentity, S("press"), &from, grip)) return false;
-            if (!destination) to = { from.X + offset.X, from.Y + offset.Y };
-            if (to.X < 0 || to.Y < 0 || to.X >= (i32)Number(Root(), S("width")) || to.Y >= (i32)Number(Root(), S("height")))
-            {
-                Detail(S("to"), Point(to));
-                return Fail(S("outside_frame"));
-            }
-            NotifyInput({ .Kind = ActionKind::Drag, .Modifiers = modifiers, .Drag = { from, to } }, &sourceIdentity);
-            if (!Button(Input::PointerButton::Left, true, modifiers) || !Step()) return false;
-            for (i32 i = 1; i <= c_dragSteps; ++i)
-                if (!Move({ from.X + (to.X - from.X) * i / c_dragSteps, from.Y + (to.Y - from.Y) * i / c_dragSteps }) || !Step()) return false;
-            if (!Step() || !Button(Input::PointerButton::Left, false, modifiers) || !Step() || !Step() || !Follow()) return false;
-            Set(&g->Result, S("from"), Point(from));
-            Set(&g->Result, S("to"), Point(to));
-            return true;
-        }
         bool ReadDropFile(const SChar* path, byte** bytes, u64* size)
         {
             if (FileSystem::ReadEntireFile(path, g->PixelArena, bytes, size, Input::MaxDropBytes)) return true;
@@ -1045,12 +1013,6 @@ namespace Automation
             return true;
         }
 
-        Point32 Physical(Point32 logical)
-        {
-            const f64 scale = Number(Root(), S("scale"));
-            return { (i32)(logical.X * scale), (i32)(logical.Y * scale) };
-        }
-
         bool LeaveDrag()
         {
             if (!g->Dragging) return true;
@@ -1066,87 +1028,6 @@ namespace Automation
             for (; element; element = VisualParent(element))
                 if (Flag(Field(element, S("behavior")), S("droppable"))) return true;
             return false;
-        }
-
-        bool Drop(const Command& c)
-        {
-            if (c.Leave)
-            {
-                const bool held = g->Dragging;
-                if (!LeaveDrag()) return false;
-                Set(&g->Result, S("left"), Json::MakeBool(held));
-                return true;
-            }
-            const bool carries = c.Files || c.VirtualFiles || c.Url || c.PlainText || c.Html || c.ImagePath;
-            if (!carries && !g->Dragging)
-                return Invalid(S("drop needs what the drag carries: --files, --virtual, --url, --plain, --html or --image."));
-
-            Input::DropPayload* payload = nullptr;
-            if (carries)
-            {
-                if (!MakeDropPayload(c, &payload)) return false;
-                if (!LeaveDrag())
-                {
-                    Input::Internal::Drop::Release(payload);
-                    return false;
-                }
-            }
-            const auto* aimed = Resolve(&c.Target);
-            if (!aimed)
-            {
-                Input::Internal::Drop::Release(payload);
-                return false;
-            }
-            const Json::Value identity = Keep(Field(aimed, S("elementId")));
-            Point32 at = {};
-            if (const auto* error = AimPoint(aimed, &at, c.HasAimOffset ? &c.AimOffset : nullptr))
-            {
-                Input::Internal::Drop::Release(payload);
-                return Fail(error);
-            }
-            if (carries) g->HeldDrop = payload;
-            const Point32 physical = Physical(at);
-            EventQueue::Queue* events = Host::GetEvents(g->Host);
-            if (!g->Dragging) EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
-            else EventQueue::PostDropMove(events, physical.X, physical.Y);
-            g->Dragging = true;
-            if (!Step() || !Follow()) return false;
-
-            const auto* drop = Field(Root(), S("drop"));
-            const auto* landing = ByIdentity(Field(drop, S("target")));
-            const auto* aimedNow = ByIdentity(&identity);
-            const SChar* refusal = nullptr;
-            if (!landing)
-            {
-                const auto* hit = ByIdentity(Field(drop, S("hit")));
-                const bool hitWithin = Within(aimedNow, hit) || Within(hit, aimedNow);
-                refusal = (!hitWithin && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
-                if (hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
-            }
-            else if (!Within(aimedNow, landing) && !Within(landing, aimedNow))
-            {
-                Detail(S("blockedBy"), Describe(landing));
-                refusal = S("blocked_target");
-            }
-            if (refusal)
-            {
-                LeaveDrag();
-                return Fail(refusal);
-            }
-
-            Set(&g->Result, S("target"), Describe(landing));
-            Set(&g->Result, S("at"), Point(at));
-            Set(&g->Result, S("kinds"), Copy(Field(drop, S("kinds"))));
-            if (c.Hold)
-            {
-                Set(&g->Result, S("held"), Json::MakeBool(true));
-                return true;
-            }
-            Input::DropPayload* dropped = g->HeldDrop;
-            g->HeldDrop = nullptr;
-            g->Dragging = false;
-            EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
-            return Step() && Follow();
         }
 
         bool Key(Input::Key key, u16 modifiers)
@@ -1337,27 +1218,6 @@ namespace Automation
             Set(&g->Result, S("delta"), Point({ totalX, totalY }));
             return true;
         }
-        bool Magnify(const Json::Value* selector, Input::MagnifyDelta delta, u16 modifiers)
-        {
-            Json::Value identity;
-            if (!ResolvePointerTarget(selector, &identity) || !Aim(identity, S("hover"))) return false;
-            NotifyInput({ .Kind = ActionKind::Magnify, .Modifiers = modifiers, .Magnify = delta }, &identity);
-            return Push(Input::Internal::MagnifyEvent(delta, modifiers)) && Step() && Follow();
-        }
-        bool PointerAt(i32 x, i32 y, const Input::PointerButton* button, bool down, u16 modifiers)
-        {
-            return Move({ x, y }) && (!button || Button(*button, down, modifiers)) && Step() && Follow();
-        }
-        bool TouchAt(Input::EventKind kind, u32 touchId, i32 x, i32 y, u16 modifiers)
-        {
-            const f64 scale = Number(Root(), S("scale"));
-            Event event = {};
-            event.Kind = kind;
-            event.TouchId = touchId;
-            event.Position = { (i32)(x * scale), (i32)(y * scale) };
-            event.Modifiers = modifiers;
-            return Push(event) && Step() && Follow();
-        }
 
         Json::Value PropertyPath(const Json::Value& given)
         {
@@ -1442,12 +1302,11 @@ namespace Automation
             return true;
         }
 
-        bool Holds(const Json::Value* actual, const Json::Value* condition)
+        bool Holds(const Json::Value* actual, const Predicate& condition)
         {
-            const SChar* op = Json::AsString(Field(condition, S("operator")));
-            const auto* value = Field(condition, S("value"));
-            const SChar* text = Json::AsString(Field(condition, S("text")));
-            auto equal = [&](const Json::Value* item) { return Equal(item, value) || (String(item) && Is(Json::AsString(item), text)); };
+            const auto* op = condition.Operator;
+            const auto* text = condition.Text;
+            auto equal = [&](const Json::Value* item) { return Equal(item, &condition.Value) || Named(item, text); };
             if (Is(op, S("=="))) return equal(actual);
             if (Is(op, S("!="))) return !equal(actual);
             if (Is(op, S("contains")))
@@ -1459,47 +1318,35 @@ namespace Automation
             }
             f64 number = 0;
             if (!Numeric(actual, &number)) return false;
-            const f64 bound = value->NumberValue;
+            const f64 bound = condition.Value.NumberValue;
             if (Is(op, S("<"))) return number < bound;
             if (Is(op, S("<="))) return number <= bound;
             if (Is(op, S(">"))) return number > bound;
             return number >= bound;
         }
 
-        bool Condition(const Json::Value* condition, bool* matches)
+        void DescribeMismatch(const Predicate& condition, const Json::Value* actual)
         {
-            *matches = false;
-            const auto* exists = Field(condition, S("exists"));
-            const auto* selector = Field(condition, S("target"));
-            u32 count = 0;
-            const auto* target = Find(selector, &count);
-            if (!target)
-            {
-                if (!count)
-                {
-                    *matches = exists && !exists->BoolValue;
-                    return true;
-                }
-                Resolve(selector);
-                return false;
-            }
-            if (exists)
-            {
-                *matches = exists->BoolValue;
-                return true;
-            }
-            const auto* value = Property(target, Field(condition, S("property")));
-            if (!value) return false;
-            *matches = Holds(value, condition);
-            return true;
+            Detail(S("actual"), Copy(actual));
+            Detail(S("operator"), Text(condition.Operator));
+            Detail(S("expected"), String(actual) ? Text(condition.Text) : condition.Value);
         }
 
-        enum class Waited
+        bool MatchesCondition(const Command& c)
         {
-            Done,
-            TimedOut,
-            Failed,
-        };
+            const auto& condition = c.Condition;
+            const bool asserting = c.Kind == ActionKind::Assert;
+            const SChar* missingError = nullptr;
+            if (asserting && !condition.Missing) missingError = condition.Operator ? S("missing_target") : S("assertion_failed");
+            const auto* target = Resolve(&c.Target, missingError);
+            if (!target) return condition.Missing && !g->Error;
+            if (!condition.Operator) return !condition.Missing;
+            const auto* actual = Property(target, &condition.Property);
+            if (!actual) return false;
+            if (Holds(actual, condition)) return true;
+            if (asserting) DescribeMismatch(condition, actual);
+            return false;
+        }
 
         Json::Value ReasonNames(u32 reasons)
         {
@@ -1554,47 +1401,69 @@ namespace Automation
         }
 
         const Json::Value* Target(const Command& c) { return Json::IsNull(&c.Target) ? nullptr : &c.Target; }
+        const Point32* AimOffset(const Command& c) { return c.HasAimOffset ? &c.AimOffset : nullptr; }
 
-        Waited Until(const Command& wait, u32* frames, Report* busy)
+        bool UserActiveError()
+        {
+            return Fail(S("user_active"), S("The user is active. Run 'wait --user-idle --observe ID' or "
+                "'wait --user-idle' then 'query --interactive' before continuing."));
+        }
+
+        enum class WaitMode { Standalone, AfterAction };
+
+        bool ReportWait(const Command& wait, WaitMode mode, const Report& report, u32 frames, bool matches)
+        {
+            // A timeout after an action describes its result; it must not invite a retry.
+            const bool afterAction = mode == WaitMode::AfterAction;
+            if (afterAction) Set(&g->Result, S("settled"), Json::MakeBool(matches));
+            if (matches || afterAction) Set(&g->Result, S("frames"), Json::MakeNumber(frames));
+            if (matches)
+            {
+                if (!afterAction && !wait.UserIdle && !Target(wait) && (report.Output.Reasons & FrameReason::Decorative))
+                    Set(&g->Result, S("decorative"), DescribeRequesters(report.Output, FrameReason::Decorative, false));
+                return true;
+            }
+            if (wait.UserIdle) return UserActiveError();
+            auto* details = afterAction ? &g->Result : &g->Details;
+            Set(details, S("reasons"), Busy(report));
+            if (report.Output.RequesterCount) Set(details, S("requesters"), DescribeRequesters(report.Output, ~0u, true));
+            return afterAction || Fail(Target(wait) ? S("condition_timeout") : S("settle_timeout"));
+        }
+
+        bool WaitFor(const Command& wait, WaitMode mode)
         {
             const u64 deadline = Time::GetTickCountUs() + (u64)wait.TimeoutMs * 1000;
-            for (u32 i = 0;;)
+            for (u32 frames = 0;;)
             {
                 const Report report = Current();
                 const u32 blocking = report.Output.Reasons & ~FrameReason::Decorative;
                 const bool background = report.Tasks || report.Requests;
+                const bool idle = !blocking && !report.Events;
                 bool matches = false;
                 if (wait.UserIdle) matches = !UserActive();
                 else if (Target(wait))
                 {
-                    if (!Condition(&wait.Condition, &matches)) return Waited::Failed;
+                    matches = MatchesCondition(wait);
+                    if (g->Error) return false;
                 }
-                else matches = !blocking && !report.Events && !background && !report.Timers;
-                if (matches || i == wait.MaxFrames || Time::GetTickCountUs() >= deadline)
-                {
-                    *frames = i;
-                    *busy = report;
-                    return matches ? Waited::Done : Waited::TimedOut;
-                }
-                const bool idle = !blocking && !report.Events;
-                if (wait.UserIdle || !EventQueue::HasVirtualTime(Host::GetEvents(g->Host)))
-                {
-                    if (!Step()) return Waited::Failed;
-                    ++i;
-                    continue;
-                }
-                if (idle && background)
-                {
-                    SThreadSleep(1);
-                    continue;
-                }
-                if (background) SThreadSleep(16);
-                // Nothing moves until a delayed task is due, so skip straight to it.
+                else matches = idle && !background && !report.Timers;
+                if (matches || frames == wait.MaxFrames || Time::GetTickCountUs() >= deadline)
+                    return ReportWait(wait, mode, report, frames, matches);
                 u64 deltaUs = DefaultFrameDeltaUs;
-                const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));
-                if (idle && report.NextTimerUs != UINT64_MAX && report.NextTimerUs > nowUs + deltaUs) deltaUs = report.NextTimerUs - nowUs;
-                if (!Step(deltaUs)) return Waited::Failed;
-                ++i;
+                if (!wait.UserIdle && EventQueue::HasVirtualTime(Host::GetEvents(g->Host)))
+                {
+                    if (idle && background)
+                    {
+                        SThreadSleep(1);
+                        continue;
+                    }
+                    if (background) SThreadSleep(16);
+                    // Nothing moves until a delayed task is due, so skip straight to it.
+                    const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));
+                    if (idle && report.NextTimerUs != UINT64_MAX && report.NextTimerUs > nowUs + deltaUs) deltaUs = report.NextTimerUs - nowUs;
+                }
+                if (!Step(deltaUs)) return false;
+                ++frames;
             }
         }
 
@@ -1607,12 +1476,6 @@ namespace Automation
                 if (!Step()) return false;
             }
             return true;
-        }
-
-        bool Resize(Size32 size)
-        {
-            Host::Resize(g->Host, size, Host::GetScale(g->Host));
-            return Step() && SettleWindow();
         }
 
         bool Region(const Json::Value* selector, const SChar* box, Rect32* region)
@@ -1824,28 +1687,6 @@ namespace Automation
             return result;
         }
 
-        void ReportDecorative(const Host::FrameOutput& output)
-        {
-            if (output.Reasons & FrameReason::Decorative)
-                Set(&g->Result, S("decorative"), DescribeRequesters(output, FrameReason::Decorative, false));
-        }
-
-        bool Settle()
-        {
-            u32 frames = 0;
-            Report busy;
-            const Waited waited = Until({}, &frames, &busy);
-            if (waited == Waited::Failed) return false;
-            Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
-            Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (waited != Waited::Done)
-            {
-                Set(&g->Result, S("reasons"), Busy(busy));
-                if (busy.Output.RequesterCount) Set(&g->Result, S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
-            }
-            return true;
-        }
-
         bool HasScrollOverflow(const Json::Value* element)
         {
             const auto* scroll = Field(element, S("scroll"));
@@ -1986,17 +1827,17 @@ namespace Automation
         bool ObserveTarget(const SChar* id)
         {
             const auto selector = Text(id);
-            u32 count = 0;
             const bool active = g->Driver && UserActive();
-            const auto* element = active ? nullptr : Find(&selector, &count);
-            if (element)
+            const auto matches = active ? TargetMatches{} : Find(&selector, 2);
+            if (matches.Count == 1)
             {
+                const auto* element = matches.Items[0];
                 Set(&g->Result, S("observed"), DescribeSummary(element, SummaryFor(element), { .IncludeText = true }));
                 return true;
             }
 
             // The command already succeeded. Report the observation problem without inviting a retry.
-            const auto* code = count ? S("ambiguous_target") : S("missing_target");
+            const auto* code = matches.Count ? S("ambiguous_target") : S("missing_target");
             auto problem = Object();
             Set(&problem, S("id"), selector);
             Set(&problem, S("code"), Text(active ? S("user_active") : code));
@@ -2433,7 +2274,7 @@ namespace Automation
 
         void PerfAssert(const Command& c, const Json::Value& report, const IndexedElements& elements, const bool* subtree)
         {
-            const auto* names = Field(&c.Condition, S("property"));
+            const auto* names = &c.Condition.Property;
             const u32 count = names->ArrayValue.Count;
             auto** parts = SArena_PushArrayRaw<const SChar*>(g->Arena, (size_t)count + 1);
             for (u32 i = 0; i < count; ++i) parts[i] = Json::AsString(&names->ArrayValue.Items[i]);
@@ -2452,7 +2293,7 @@ namespace Automation
                 UnknownCount(parts, count, at, actual, property);
                 return;
             }
-            if (Holds(actual, &c.Condition))
+            if (Holds(actual, c.Condition))
             {
                 Set(&g->Result, S("property"), property);
                 Set(&g->Result, S("actual"), *actual);
@@ -2460,9 +2301,7 @@ namespace Automation
             }
             Fail(S("assertion_failed"));
             Detail(S("property"), property);
-            Detail(S("actual"), *actual);
-            Detail(S("operator"), *Field(&c.Condition, S("operator")));
-            Detail(S("expected"), *Field(&c.Condition, S("value")));
+            DescribeMismatch(c.Condition, actual);
             if (const u32 counter = FindPerfElementCounter(*names); counter < PerfElementCounterCount)
             {
                 const Json::Value busiest = Busiest(elements, subtree, counter, 5);
@@ -2796,12 +2635,6 @@ namespace Automation
             }
         }
 
-        bool UserActiveError()
-        {
-            return Fail(S("user_active"), S("The user is active. Run 'wait --user-idle --observe ID' or "
-                "'wait --user-idle' then 'query --interactive' before continuing."));
-        }
-
         bool PrepareLiveCommand(const Command& c)
         {
             if (c.HasFrame || c.Access == WindowAccess::Unsupported)
@@ -2849,7 +2682,7 @@ namespace Automation
                 driver->InputAction = ActionKind::None;
                 EventQueue::Wake(Host::GetEvents(g->Host));
             }
-            if (g->Error || (c.Wait && !Settle())) return;
+            if (g->Error || (c.Wait && !WaitFor({}, WaitMode::AfterAction))) return;
             if (c.Report) c.Report();
             if (c.ObserveId && !ObserveTarget(c.ObserveId)) return;
             if (driver && c.Access == WindowAccess::Snapshot && !g->Error && NeedsObservation() && !UserActive())
@@ -2907,7 +2740,8 @@ namespace Automation
     {
         void ResizeCommand(const Command& c)
         {
-            Resize(c.Size);
+            Host::Resize(g->Host, c.Size, Host::GetScale(g->Host));
+            if (Step()) SettleWindow();
         }
 
         void QueryCommand(const Command& c)
@@ -3007,23 +2841,125 @@ namespace Automation
         {
             Json::Value identity;
             if (ResolvePointerTarget(&c.Target, &identity))
-                Press(identity, c.Button, c.Count, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr);
+                Press(identity, c.Button, c.Count, c.Modifiers, AimOffset(c));
         }
 
         void HoverCommand(const Command& c)
         {
-            Hover(&c.Target, c.HasAimOffset ? &c.AimOffset : nullptr);
+            Json::Value identity;
+            Point32 at;
+            if (!ResolvePointerTarget(&c.Target, &identity) || !Aim(identity, S("hover"), &at, AimOffset(c))) return;
+            NotifyInput({ .Kind = ActionKind::Hover, .Hover = { at } }, &identity);
+            Follow();
         }
 
         void DragCommand(const Command& c)
         {
-            const bool to = !Json::IsNull(&c.Destination);
-            Drag(&c.Target, to ? &c.Destination : nullptr, c.Offset, c.Modifiers, c.HasAimOffset ? &c.AimOffset : nullptr);
+            constexpr i32 c_dragSteps = 8;
+            Json::Value sourceIdentity;
+            if (!ResolvePointerTarget(&c.Target, &sourceIdentity)) return;
+            Point32 to = {};
+            if (!Json::IsNull(&c.Destination))
+            {
+                const auto* target = Resolve(&c.Destination);
+                if (!target) return;
+                if (const auto* error = AimPoint(target, &to)) return (void)Fail(error);
+            }
+            Point32 from = {};
+            if (!Aim(sourceIdentity, S("press"), &from, AimOffset(c))) return;
+            if (Json::IsNull(&c.Destination)) to = { from.X + c.Offset.X, from.Y + c.Offset.Y };
+            if (to.X < 0 || to.Y < 0 || to.X >= (i32)Number(Root(), S("width")) || to.Y >= (i32)Number(Root(), S("height")))
+            {
+                Detail(S("to"), Point(to));
+                return (void)Fail(S("outside_frame"));
+            }
+            NotifyInput({ .Kind = ActionKind::Drag, .Modifiers = c.Modifiers, .Drag = { from, to } }, &sourceIdentity);
+            if (!Button(Input::PointerButton::Left, true, c.Modifiers) || !Step()) return;
+            for (i32 i = 1; i <= c_dragSteps; ++i)
+                if (!Move({ from.X + (to.X - from.X) * i / c_dragSteps, from.Y + (to.Y - from.Y) * i / c_dragSteps }) || !Step()) return;
+            if (!Step() || !Button(Input::PointerButton::Left, false, c.Modifiers) || !Step() || !Step() || !Follow()) return;
+            Set(&g->Result, S("from"), Point(from));
+            Set(&g->Result, S("to"), Point(to));
         }
 
         void DropCommand(const Command& c)
         {
-            Drop(c);
+            if (c.Leave)
+            {
+                const bool held = g->Dragging;
+                if (LeaveDrag()) Set(&g->Result, S("left"), Json::MakeBool(held));
+                return;
+            }
+            const bool carries = c.Files || c.VirtualFiles || c.Url || c.PlainText || c.Html || c.ImagePath;
+            if (!carries && !g->Dragging)
+                return (void)Invalid(S("drop needs what the drag carries: --files, --virtual, --url, --plain, --html or --image."));
+
+            Input::DropPayload* payload = nullptr;
+            if (carries)
+            {
+                if (!MakeDropPayload(c, &payload)) return;
+                if (!LeaveDrag())
+                {
+                    Input::Internal::Drop::Release(payload);
+                    return;
+                }
+            }
+            const auto* aimed = Resolve(&c.Target);
+            if (!aimed)
+            {
+                Input::Internal::Drop::Release(payload);
+                return;
+            }
+            const Json::Value identity = Keep(Field(aimed, S("elementId")));
+            Point32 at = {};
+            if (const auto* error = AimPoint(aimed, &at, AimOffset(c)))
+            {
+                Input::Internal::Drop::Release(payload);
+                return (void)Fail(error);
+            }
+            if (carries) g->HeldDrop = payload;
+            const Point32 physical = Physical(at);
+            EventQueue::Queue* events = Host::GetEvents(g->Host);
+            if (!g->Dragging) EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
+            else EventQueue::PostDropMove(events, physical.X, physical.Y);
+            g->Dragging = true;
+            if (!Step() || !Follow()) return;
+
+            const auto* drop = Field(Root(), S("drop"));
+            const auto* landing = ByIdentity(Field(drop, S("target")));
+            const auto* aimedNow = ByIdentity(&identity);
+            const SChar* refusal = nullptr;
+            if (!landing)
+            {
+                const auto* hit = ByIdentity(Field(drop, S("hit")));
+                const bool hitWithin = Within(aimedNow, hit) || Within(hit, aimedNow);
+                refusal = (!hitWithin && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
+                if (hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
+            }
+            else if (!Within(aimedNow, landing) && !Within(landing, aimedNow))
+            {
+                Detail(S("blockedBy"), Describe(landing));
+                refusal = S("blocked_target");
+            }
+            if (refusal)
+            {
+                LeaveDrag();
+                return (void)Fail(refusal);
+            }
+
+            Set(&g->Result, S("target"), Describe(landing));
+            Set(&g->Result, S("at"), Point(at));
+            Set(&g->Result, S("kinds"), Copy(Field(drop, S("kinds"))));
+            if (c.Hold)
+            {
+                Set(&g->Result, S("held"), Json::MakeBool(true));
+                return;
+            }
+            Input::DropPayload* dropped = g->HeldDrop;
+            g->HeldDrop = nullptr;
+            g->Dragging = false;
+            EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
+            if (Step()) Follow();
         }
 
         void TypeCommand(const Command& c)
@@ -3079,70 +3015,44 @@ namespace Automation
 
         void MagnifyCommand(const Command& c)
         {
-            Magnify(&c.Target, c.Magnify, c.Modifiers);
+            Json::Value identity;
+            if (!ResolvePointerTarget(&c.Target, &identity) || !Aim(identity, S("hover"))) return;
+            NotifyInput({ .Kind = ActionKind::Magnify, .Modifiers = c.Modifiers, .Magnify = c.Magnify }, &identity);
+            if (Push(Input::Internal::MagnifyEvent(c.Magnify, c.Modifiers)) && Step()) Follow();
         }
 
         void PointerCommand(const Command& c)
         {
-            const bool move = c.Action == PointerAction::Move;
-            PointerAt(c.Point.X, c.Point.Y, move ? nullptr : &c.Button, c.Action == PointerAction::Down, c.Modifiers);
+            if (!Move(c.Point)) return;
+            if (c.Action != PointerAction::Move && !Button(c.Button, c.Action == PointerAction::Down, c.Modifiers)) return;
+            if (Step()) Follow();
         }
 
         void TouchCommand(const Command& c)
         {
-            TouchAt(c.TouchKind, c.TouchId, c.Point.X, c.Point.Y, c.Modifiers);
+            Event event = {};
+            event.Kind = c.TouchKind;
+            event.TouchId = c.TouchId;
+            event.Position = Physical(c.Point);
+            event.Modifiers = c.Modifiers;
+            if (Push(event) && Step()) Follow();
         }
 
         void WaitCommand(const Command& c)
         {
-            u32 frames = 0;
-            Report report;
-            if (c.Frames)
+            if (!c.Frames)
             {
-                while (frames < c.Frames && Step(c.DeltaUs)) ++frames;
-                if (frames < c.Frames) return;
+                WaitFor(c, WaitMode::Standalone);
+                return;
             }
-            else
-            {
-                const Waited waited = Until(c, &frames, &report);
-                if (waited == Waited::Failed) return;
-                if (waited == Waited::TimedOut)
-                {
-                    if (c.UserIdle) return (void)UserActiveError();
-                    Detail(S("reasons"), Busy(report));
-                    if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
-                    Fail(Target(c) ? S("condition_timeout") : S("settle_timeout"));
-                    return;
-                }
-            }
-            Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (!c.Frames && !c.UserIdle && !Target(c)) ReportDecorative(report.Output);
+            for (u32 i = 0; i < c.Frames; ++i)
+                if (!Step(c.DeltaUs)) return;
+            Set(&g->Result, S("frames"), Json::MakeNumber(c.Frames));
         }
 
         void AssertCommand(const Command& c)
         {
-            bool matches = false;
-            if (!Condition(&c.Condition, &matches) || matches) return;
-            const auto* path = Field(&c.Condition, S("property"));
-            u32 count = 0;
-            const auto* target = Find(&c.Target, &count);
-            if (!target)
-            {
-                if (path)
-                {
-                    Resolve(&c.Target);
-                    return;
-                }
-                Suggest(&c.Target);
-                Fail(S("assertion_failed"));
-                return;
-            }
-            Fail(S("assertion_failed"));
-            if (!path) return;
-            const auto* actual = Property(target, path);
-            Detail(S("actual"), Copy(actual));
-            Detail(S("operator"), *Field(&c.Condition, S("operator")));
-            Detail(S("expected"), *Field(&c.Condition, String(actual) ? S("text") : S("value")));
+            if (!MatchesCondition(c) && !g->Error) Fail(S("assertion_failed"));
         }
 
         void PerfCommand(const Command& c)
@@ -3167,7 +3077,7 @@ namespace Automation
                 report = PerfTargetReport(elements, subtree, target);
             }
             else report = PerfReport(elements);
-            if (Json::IsObject(&c.Condition))
+            if (c.Condition.Operator)
             {
                 PerfAssert(c, report, elements, subtree);
                 return;

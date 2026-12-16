@@ -133,6 +133,7 @@ namespace UiTests
         FAILS(app->Engine, "assert increment.label contains CREM", "assertion_failed");
         const Json::Value& failed = FAILS(app->Engine, "assert count.text > 1", "assertion_failed");
         CHECK(IsText(ErrorDetail(failed, S("operator")), S(">")) && IsText(ErrorDetail(failed, S("actual")), S("1")));
+        CHECK(IsText(ErrorDetail(failed, S("expected")), S("1")));
         DO(app->Engine, "assert --type button --name Increment .behavior.disabled == false");
         DO(app->Engine, "assert --id count exists");
         DO(app->Engine, "wait --id dialog missing");
@@ -159,6 +160,9 @@ namespace UiTests
         const Json::Value& absent = FAILS(app->Engine, "assert incremnt", "assertion_failed");
         CHECK(ErrorDetail(absent, S("suggestions")));
         FAILS(app->Engine, "assert incremnt.label == x", "missing_target");
+        const auto& timeout = FAILS(app->Engine, "wait incremnt.label == x --max-frames 0", "condition_timeout");
+        CHECK(Json::IsArray(ErrorDetail(timeout, S("reasons"))) && !ErrorDetail(timeout, S("suggestions")));
+        FAILS(app->Engine, "assert --type button missing", "ambiguous_target");
 
         const Json::Value& ambiguous = FAILS(app->Engine, "wait --type button .label == x", "ambiguous_target");
         const Json::Value* count = ErrorDetail(ambiguous, S("count"));

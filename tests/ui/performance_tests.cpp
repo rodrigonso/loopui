@@ -33,6 +33,7 @@ namespace UiTests
         CHECK(busiest == nullptr);
         DO(app->Engine, "wait --frames 2");
         const Json::Value& counted = FAILS(app->Engine, "perf elements.built == 0", "assertion_failed");
+        CHECK(Json::AsUInt(ErrorDetail(counted, S("expected")), UINT32_MAX) == 0);
         busiest = ErrorDetail(counted, S("busiest"));
         CHECK(busiest && Json::IsArray(busiest) && busiest->ArrayValue.Count == 5);
 
