@@ -19,6 +19,13 @@ fn shade(ctx: ShaderContext, p: Probe, a: texture_2d<f32>, b: texture_2d<f32>) -
             let sizes = vec3u(textureDimensions(a), textureDimensions(b).x);
             return vec4f(vec3f(sizes) / 255.0, 1.0);
         }
+        case 9: { return probe_host(ctx); }
+        case 10: { return vec4f(1.0 / 1024.0, 0, 0, 1); }
+        case 11: {
+            let x = textureSampleLevel(a, point_clamp, ctx.uv, 0).r;
+            let y = textureSampleLevel(b, point_clamp, ctx.uv, 0).r;
+            return vec4f(x * 1024.0, y * 1024.0, 0, 1);
+        }
         default: { discard; }
     }
     return vec4f(p.transform * pixel.rg, 1.0);

@@ -179,11 +179,6 @@ namespace Renderer
         inst->BorderThickness = desc.NoiseStrength;
         inst->ClipIndex = DrawListResolveClip(quadX, quadY, quadW, quadH);
 
-        const f32 crScale = dpi * fabsf(g_frameState->CurrentTransform.M11);
-        const f32 limit = 0.5f * min(quadW, quadH);
-        inst->CornerRadii[0] = min((f32)crTL * crScale, limit);
-        inst->CornerRadii[1] = min((f32)crTR * crScale, limit);
-        inst->CornerRadii[2] = min((f32)crBR * crScale, limit);
-        inst->CornerRadii[3] = min((f32)crBL * crScale, limit);
+        PhysicalCornerRadii(inst->CornerRadii, { crTL, crTR, crBR, crBL }, quadW, quadH);
     }
 }

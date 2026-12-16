@@ -108,8 +108,13 @@ namespace Renderer
             return layout;
         }
 
+        MTLPixelFormat ShaderPixelFormat(GPU::ShaderFormat format)
+        {
+            return format == GPU::ShaderFormat::RGBA16Float ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
+        }
+
         id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment,
-            id<MTLLibrary> library = nil)
+            id<MTLLibrary> library = nil, GPU::ShaderFormat format = GPU::ShaderFormat::BGRA8)
         {
             LoopUIMetalOwner* owner = MetalOwner();
             MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
@@ -119,7 +124,7 @@ namespace Renderer
             descriptor.vertexDescriptor = VertexLayout(kind);
             descriptor.rasterSampleCount = 1;
             MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
-            color.pixelFormat = MTLPixelFormatBGRA8Unorm;
+            color.pixelFormat = ShaderPixelFormat(format);
             color.blendingEnabled = YES;
             color.rgbBlendOperation = MTLBlendOperationAdd;
             color.alphaBlendOperation = MTLBlendOperationAdd;
@@ -131,6 +136,13 @@ namespace Renderer
             NSError* error = nil;
             id<MTLRenderPipelineState> pipeline = [owner.Device newRenderPipelineStateWithDescriptor:descriptor error:&error];
             if (!pipeline) FailMetal(label.UTF8String, error);
+            return pipeline;
+        }
+
+        id<MTLRenderPipelineState> QuadPipeline(LoopUIMetalOwner* owner, GPU::ShaderFormat format = GPU::ShaderFormat::BGRA8)
+        {
+            auto& pipeline = owner->QuadPipelines[(u8)format];
+            if (!pipeline) pipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI quads", @"loopui_quad_fragment", nil, format);
             return pipeline;
         }
 
@@ -364,7 +376,7 @@ namespace Renderer
 
     static void InitializeCorePipeline(LoopUIMetalOwner* owner)
     {
-        owner.QuadPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI quads", @"loopui_quad_fragment");
+        QuadPipeline(owner);
         owner.FlatAlphaPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI flat alpha", @"loopui_quad_flat");
         owner.RingPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI rings", @"loopui_quad_ring");
 
@@ -485,7 +497,7 @@ namespace Renderer
             owner.CommandBuffer = nil;
             owner.Target = nil;
             owner.PathPipeline = nil;
-            owner.QuadPipeline = nil;
+            for (auto& pipeline : owner->QuadPipelines) pipeline = nil;
             owner.FlatAlphaPipeline = nil;
             owner.RingPipeline = nil;
             owner.QuadVertexBuffer = nil;
@@ -916,7 +928,7 @@ namespace Renderer
                 switch (command.Mode)
                 {
                 case QuadMode::Standard:
-                case QuadMode::Opaque: pipeline = owner.QuadPipeline; break;
+                case QuadMode::Opaque: pipeline = QuadPipeline(owner); break;
                 case QuadMode::FlatAlpha: pipeline = owner.FlatAlphaPipeline; break;
                 case QuadMode::Ring: pipeline = owner.RingPipeline; break;
                 }
@@ -945,7 +957,9 @@ namespace Renderer
                     MetalEndRenderEncoder();
                     MetalEnsureRenderEncoder(MetalObject(pass.Output->Texture));
                 }
-                id<MTLRenderPipelineState> pipeline = pass.Program ? MetalObject(GetShaderPipeline(*pass.Program)) : owner.QuadPipeline;
+                const auto format = pass.Output ? pass.Output->Format : GPU::ShaderFormat::BGRA8;
+                id<MTLRenderPipelineState> pipeline = pass.Program ? MetalObject(GetShaderPipeline(*pass.Program, format))
+                                                                  : QuadPipeline(owner, format);
                 id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
                 if (pass.Program)
                 {
@@ -967,7 +981,7 @@ namespace Renderer
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 EnsureNoiseTexture();
-                id<MTLRenderCommandEncoder> current = BindPipeline(owner.QuadPipeline);
+                id<MTLRenderCommandEncoder> current = BindPipeline(QuadPipeline(owner));
                 BindTexture(current, LoopUITextureIndexNoise, (__bridge TextureHandle)owner.NoiseTexture);
                 DrawQuads(current, pass.InstanceIndex, 1);
                 break;
@@ -976,17 +990,17 @@ namespace Renderer
         }
     }
 
-    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program)
+    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program, GPU::ShaderFormat format)
     {
         id<MTLLibrary> library = LoadShaderLibrary(MetalOwner().Device, program.Data, program.Size, @"LoopUI app shader");
-        return MetalRetainObject(CreateRenderPipeline(DrawCommandKind::Quads, library.label, @"loopui_app_fragment", library));
+        return MetalRetainObject(CreateRenderPipeline(DrawCommandKind::Quads, library.label, @"loopui_app_fragment", library, format));
     }
 
     void Backend::ReleaseShaderPipeline(void* pipeline) { MetalReleaseObject(&pipeline); }
 
     void Backend::CreateShaderSurface(ShaderSurface& surface)
     {
-        surface.Texture = MetalRetainObject(CreateTexture(MTLPixelFormatBGRA8Unorm, surface.Size.Width, surface.Size.Height,
+        surface.Texture = MetalRetainObject(CreateTexture(ShaderPixelFormat(surface.Format), surface.Size.Width, surface.Size.Height,
             MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget, MTLStorageModePrivate));
     }
 

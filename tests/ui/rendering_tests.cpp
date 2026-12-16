@@ -182,6 +182,16 @@ namespace UiTests
         Close(app);
     }
 
+    static auto MatchShaderRow(Image::Pixels row)
+    {
+        return [row](u32 x, u8 r, u8 g, u8 b)
+        {
+            if (x >= row.Width || !row.Data) return false;
+            const auto* c = row.Data + x * 4;
+            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
+        };
+    }
+
     void Renderer_Shaders_ComposeImagesAndSnapshotBackdrop()
     {
         Host::Config config = {};
@@ -225,11 +235,7 @@ namespace UiTests
             const SArenaTemp scratch = SArena_BeginScratch();
             const auto row = Renderer::ReadTarget(target, { 0, 6, (i32)width, 7 }, scratch.Arena);
             CHECK(row.Width == width && row.Height == 1);
-            auto pixel = [&](u32 x, u8 r, u8 g, u8 b)
-            {
-                const auto* p = row.Data + x * 4;
-                return p[2] == r && p[1] == g && p[0] == b && p[3] == 255;
-            };
+            const auto pixel = MatchShaderRow(row);
             CHECK(pixel(1, 32, 0, 0));
             CHECK(pixel(5, 32, 64, 128) && pixel(7, 64, 128, 255) && pixel(9, 0, 255, 0));
             CHECK(pixel(16, 8, 32, 0));
@@ -252,7 +258,7 @@ namespace UiTests
         auto image = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
             { .GenerateMipmaps = false }).Image;
         CHECK(Image::IsValid(image));
-        Renderer::BeginFrame(target, { 55, 7 }, 1, Color(4, 5, 6));
+        Renderer::BeginFrame(target, { 62, 7 }, 1, Color(4, 5, 6));
         Shaders::ShaderProbeParams p = { .transform = { { 0, 0, 1 }, { 1, 0, 0 } },
             .coordinates = { 1.375f, 1.875f }, .a = image, .b = image };
         for (i32 i = 0; i < 6; ++i)
@@ -278,15 +284,13 @@ namespace UiTests
         const auto discard = Shaders::ShaderProbe(p);
         Renderer::DrawShader(discard, { 45, 0, 48, 7 });
         Renderer::DrawShader(discard.AtScale(0.5f), { 48, 0, 55, 7 });
+        const auto mixed = Shaders::ShaderProbe({ .mode = 7, .a = GPU::Source(), .b = GPU::Source().AtScale(0.5f) });
+        Renderer::DrawImage(image, { 55, 0, 62, 7 }, { .Shader = mixed });
         Renderer::EndFrame();
         const auto scratch = SArena_BeginScratch();
-        const auto row = Renderer::ReadTarget(target, { 0, 3, 55, 4 }, scratch.Arena);
-        CHECK(row.Width == 55 && row.Height == 1);
-        auto pixel = [&](u32 x, u8 r, u8 g, u8 b)
-        {
-            const auto* c = row.Data + x * 4;
-            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
-        };
+        const auto row = Renderer::ReadTarget(target, { 0, 3, 62, 4 }, scratch.Arena);
+        CHECK(row.Width == 62 && row.Height == 1);
+        const auto pixel = MatchShaderRow(row);
         CHECK(pixel(0, 128, 0, 0) && pixel(4, 128, 0, 0));
         CHECK(pixel(8, 0, 0, 128) && pixel(11, 128, 0, 0));
         CHECK(pixel(12, 32, 0, 96) && pixel(15, 96, 0, 32));
@@ -295,9 +299,69 @@ namespace UiTests
         CHECK(pixel(27, 4, 4, 64));
         CHECK(pixel(34, 4, 4, 11) && pixel(41, 4, 4, 4));
         CHECK(pixel(46, 4, 5, 6) && pixel(51, 4, 5, 6));
+        CHECK(pixel(58, 2, 1, 4));
         SArena_EndScratch(scratch);
         Image::Release(&image);
         Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_Shaders_ShareCapturesByScaleAndFormat()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        auto* target = Renderer::CreateTextureTarget();
+        Renderer::BeginFrame(target, { 96, 24 }, 2, Color(4, 5, 6));
+        const auto fp16 = GPU::ShaderFormat::RGBA16Float;
+        const auto half = GPU::Source().AtScale(0.5f);
+        const auto quarter = GPU::Source().WithFormat(fp16).AtScale(0.25f);
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        const auto start = list.Commands.Count;
+        Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 7, .a = quarter, .b = half }), { 1, 1, 10, 10 });
+        CHECK(list.Commands.Count == start + 3);
+        Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 9, .a = half, .b = half }).AtScale(0.5f),
+            { 10, 1, 19, 10 }, { .CornerRadii = { 1, 2, 3, 20 } });
+        CHECK(list.Commands.Count == start + 6);
+        const auto faint = Shaders::ShaderProbe({ .mode = 10, .a = half, .b = half.WithFormat(fp16) });
+        Renderer::DrawBackdropShader(Shaders::ShaderProbe({ .mode = 11, .a = faint.AtScale(0.5f),
+            .b = faint.WithFormat(fp16).AtScale(0.5f) }), { 19, 1, 28, 10 });
+        CHECK(list.Commands.Count == start + 11);
+        Renderer::FillRect({ 28, 1, 33, 10 }, Color(32, 64, 0));
+        Renderer::FillRect({ 33, 1, 38, 10 }, Color(0, 32, 64));
+        Renderer::DrawBackdropShader(Shaders::Photo({ .exposure = 2, .contrast = 1, .saturation = 1, .source = quarter }),
+            { 28, 1, 38, 10 });
+        Renderer::EndFrame();
+
+        const auto scratch = SArena_BeginScratch();
+        const auto row = Renderer::ReadTarget(target, { 0, 10, 96, 11 }, scratch.Arena);
+        CHECK(row.Width == 96 && row.Height == 1);
+        const auto pixel = MatchShaderRow(row);
+        CHECK(pixel(10, 5, 5, 9));
+        CHECK(pixel(28, 22, 36, 64));
+        CHECK(pixel(46, 0, 255, 0));
+        CHECK(pixel(58, 64, 128, 0) && pixel(73, 0, 64, 128));
+        SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Renderer_Shaders_UseElementCornersForBackdrop()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []()
+        {
+            const auto probe = Shaders::ShaderProbe({ .mode = 9, .b = GPU::Source() });
+            UI::BeginContainer(S("host"), UI::ElementOptions{}.Width(UI::SizePixels(40)).Height(UI::SizePixels(30))
+                .BorderRadius(UI::BorderRadius(1, 2, 3, 4)).BackdropShader(probe.AtScale(0.5f)));
+            UI::EndContainer();
+        };
+        Session* app = OpenApp(config);
+        DO(app->Engine, "wait --frames 2");
+        const auto* ink = Automation::Result(DO(app->Engine, "ink --at 20,15"));
+        CHECK(ink && IsText(Json::Get(ink, S("color")), S("#00461eff")));
         Close(app);
     }
 

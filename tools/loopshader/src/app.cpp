@@ -50,12 +50,12 @@ namespace LoopShader
         };
     }
 
-    Result CompileAppShader(std::vector<Source> sources, const std::string& name, bool metal)
+    Result CompileAppShader(std::vector<Source> sources, const std::string& name, bool metal, size_t appSourceCount)
     {
         try
         {
-            if (sources.empty()) return {{}, "expected an app shader source"};
-            const auto module = Parse(Lex({sources.data(), 1}));
+            if (!appSourceCount || appSourceCount > sources.size()) return {{}, "expected an app shader source"};
+            const auto module = Parse(Lex({sources.data(), appSourceCount}));
             constexpr std::string_view letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
             if (name.empty() || letters.find(name.front()) == letters.npos ||
                 name.find_first_not_of(std::string(letters) + "0123456789_") != name.npos)
@@ -65,6 +65,7 @@ namespace LoopShader
                 if (!helper.attrs.values.empty()) Fail(helper.result.name, "app shaders cannot declare stage entry points");
             if (!module.functions.contains("shade")) Fail(module.start, "expected fn shade(ctx: ShaderContext, ...) -> vec4f");
             const auto& fn = module.functions.at("shade");
+            if (fn.result.name.file != sources.front().filename) Fail(fn.result.name, "declare shade in the main shader, not a module");
             if (fn.params.empty() || fn.params[0].type != "ShaderContext" || fn.result.type != "vec4f")
                 Fail(fn.result.name, "expected fn shade(ctx: ShaderContext, ...) -> vec4f");
             std::string fields, args = "ctx", textures, inputs;
@@ -110,9 +111,7 @@ namespace LoopShader
                 "struct LoopUniforms {\n    geometry: vec4f,\n    frame: vec4f,\n" + uniforms.declarations +
                 "}\n@group(1) @binding(3) var<uniform> loop_uniforms: LoopUniforms;\n"
                 "@fragment\nfn loopui_app_fragment(f: QuadFragment) -> @location(0) vec4f {\n"
-                "    let g = loop_uniforms.geometry;\n"
-                "    let t = loop_uniforms.frame;\n"
-                "    let ctx = ShaderContext(f.uv, f.uv * g.xy, g.xy, g.zw, t.x, t.y, t.z, t.w);\n"
+                "    let ctx = loopui_shader_context(f, loop_uniforms.geometry, loop_uniforms.frame);\n"
                 "    let color = saturate(shade(" + args + "));\n"
                 "    return vec4f(color.rgb * color.a, color.a) * f.color * clip_coverage(f.position.xy, f.mask);\n"
                 "}\n"});

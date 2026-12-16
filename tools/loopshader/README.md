@@ -21,8 +21,10 @@ or `LoopShader::CompileMsl(sources, bindings)`. The result contains generated `c
 or an `error`. No framework headers are required.
 
 For [LoopUI app shaders](../../docs/ui.md#app-shaders), `loopui_add_shader` invokes
-`--app Name --header PATH` with the app source first, followed by the shared fragment,
-sampler and clipping modules. `CompileAppShader` generates the entry point, fixed resource
+`--app Name --header PATH` with the main source first, optional `MODULES` files, then
+`--framework` and the framework sources. `CompileAppShader` takes the number of app files
+(default one) as its fourth argument. All app files share the same restrictions on resources
+and entry points; only the first can define `shade`. The compiler generates the entry point, fixed resource
 bindings and C++ `header`. Scalars, vectors and matrix columns each occupy one
 16-byte uniform slot, repeated per array element (253 slots total for settings).
 The wrapper reconstructs aggregates in WGSL. Texture handles are separate.

@@ -76,15 +76,17 @@ namespace
 
     void CheckAppShaders()
     {
-        const auto compile = [](const std::string& body, bool metal = false)
+        const auto compile = [](const std::string& body, bool metal = false, const std::string& helpers = "")
         {
-            return LoopShader::CompileAppShader({{"app.wgsl", body}, {"shared.wgsl", R"(
-                struct ShaderContext { uv: vec2f, position: vec2f, resolution: vec2f, pointer: vec2f,
-                                       time: f32, delta: f32, scale: f32, hover: f32 }
+            return LoopShader::CompileAppShader({{"app.wgsl", body}, {"helpers.wgsl", helpers}, {"shared.wgsl", R"(
+                struct ShaderContext { uv: vec2f, position: vec2f, time: f32, delta: f32, cornerRadii: vec4f }
                 struct QuadFragment { @builtin(position) position: vec4f, @location(0) uv: vec2f,
                                       @location(1) color: vec4f, @location(2) @interpolate(flat) mask: u32 }
+                fn loopui_shader_context(f: QuadFragment, g: vec4f, t: vec4f) -> ShaderContext {
+                    return ShaderContext(f.uv, f.uv * g.xy, t.x, t.y, vec4f());
+                }
                 fn clip_coverage(pos: vec2f, mask: u32) -> f32 { return 1.0; }
-            )"}}, "Effect", metal);
+            )"}}, "Effect", metal, 2);
         };
         for (bool metal : {false, true})
         {
@@ -102,6 +104,9 @@ namespace
             const auto clock = compile("fn phase(c: ShaderContext) -> f32 { return c.delta; }"
                                        "fn shade(c: ShaderContext) -> vec4f { return vec4f(phase(c)); }", metal);
             Check(clock.header.find("true }, nullptr, 0") != std::string::npos, "clock access through helper: " + clock.error);
+            const auto shared = compile("fn shade(c: ShaderContext, p: Settings) -> vec4f { return glow(c, p); }", metal,
+                "struct Settings { amount: f32 } fn glow(c: ShaderContext, p: Settings) -> vec4f { return c.cornerRadii * p.amount * c.time; }");
+            Check(InOrder(shared.header, {"f32 amount", "true }, uniforms, 16"}), "settings and clock from module: " + shared.error);
             const auto transforms = compile(R"(
                 struct Settings { transforms: array<mat3x2f, 2>, offsets: array<vec2<f32>, 2> }
                 fn shade(c: ShaderContext, p: Settings) -> vec4f {
@@ -113,6 +118,11 @@ namespace
                                               "uniforms + 96, &p.offsets[0]", "uniforms, 128,"}),
                   "matrix columns and array elements must occupy separate uniform slots: " + transforms.error);
         }
+        Check(compile("fn shade(c: ShaderContext) -> vec4f { return vec4f(); }", false,
+                      "@fragment fn other() -> @location(0) vec4f { return vec4f(); }").error.starts_with("helpers.wgsl:"),
+              "stage entry points in helper modules must be rejected at their source");
+        Check(compile("", false, "fn shade(c: ShaderContext) -> vec4f { return vec4f(); }").error.starts_with("helpers.wgsl:"),
+              "shade must be in the main source");
         Check(compile("struct Params { weights: array<mat4x4f, 64> } fn shade(c: ShaderContext, p: Params) -> vec4f { return vec4f(); }")
                   .error.find("inline buffer limit") != std::string::npos, "app uniform limit includes all matrix columns");
         Check(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }").error.starts_with("app.wgsl:"),

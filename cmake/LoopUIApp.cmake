@@ -682,6 +682,10 @@ extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Host::Config* out) { *ou
 endfunction()
 
 function(loopui_add_shader target name source)
+    cmake_parse_arguments(PARSE_ARGV 3 ARG "" "" "MODULES")
+    if(ARG_KEYWORDS_MISSING_VALUES OR ARG_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "Expected loopui_add_shader(target name source [MODULES file...]).")
+    endif()
     if(NOT TARGET "${target}" OR NOT name MATCHES "^[A-Za-z][A-Za-z0-9_]*$")
         message(FATAL_ERROR "loopui_add_shader requires an existing target and a shader identifier.")
     endif()
@@ -693,8 +697,14 @@ function(loopui_add_shader target name source)
     get_target_property(_constants loopui_shaders LOOPUI_CONSTANTS)
     set(_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../loopui/platform/renderer/shaders")
     cmake_path(ABSOLUTE_PATH source)
-    set(_inputs "${source}" "${_dir}/app.wgsl" "${_dir}/fragment.wgsl" "${_dir}/samplers.wgsl" "${_constants}"
+    set(_inputs "${source}")
+    foreach(_file IN LISTS ARG_MODULES)
+        cmake_path(ABSOLUTE_PATH _file)
+        list(APPEND _inputs "${_file}")
+    endforeach()
+    set(_framework "${_dir}/app.wgsl" "${_dir}/fragment.wgsl" "${_dir}/samplers.wgsl" "${_constants}"
         "${_dir}/clip.wgsl" "${_dir}/box.wgsl" "${_dir}/coverage.wgsl")
+    set(_args ${_inputs} --framework ${_framework} --app "${name}")
     set(_out "${CMAKE_CURRENT_BINARY_DIR}/app_shaders/${target}/$<CONFIG>")
     set(_base "${_out}/${name}")
     set(_header "${_out}/loopui_shaders/${name}")
@@ -707,7 +717,7 @@ function(loopui_add_shader target name source)
             DEPENDS "${_translated}" VERBATIM)
         if(LOOPUI_BUILD_TESTS)
             add_test(NAME LoopUIShaderMetal_${target}_${name}
-                COMMAND "${_translator}" ${_inputs} --app "${name}" --target msl -o "${_base}.metal")
+                COMMAND "${_translator}" ${_args} --target msl -o "${_base}.metal")
         endif()
     else()
         set(_language msl)
@@ -721,8 +731,8 @@ function(loopui_add_shader target name source)
     endif()
     add_custom_command(OUTPUT "${_translated}" "${_header}.h"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_out}/loopui_shaders"
-        COMMAND "${_translator}" ${_inputs} --app "${name}" --header "${_header}.h" --target ${_language} -o "${_translated}"
-        DEPENDS loopui_shaders "${_translator}" ${_inputs} VERBATIM)
+        COMMAND "${_translator}" ${_args} --header "${_header}.h" --target ${_language} -o "${_translated}"
+        DEPENDS loopui_shaders "${_translator}" ${_inputs} ${_framework} VERBATIM)
     loopui_embed_binary("${_binary}" "${_header}.data.h" "g_loopui_shader_${name}" -DSHADER=ON)
     target_sources(${target} PRIVATE "${_header}.h" "${_header}.data.h")
     get_target_property(_type "${target}" TYPE)

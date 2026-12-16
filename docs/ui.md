@@ -628,6 +628,12 @@ Register it **after** `loopui_add_app` in your `CMakeLists.txt`:
 loopui_add_shader(MyApp Adjust src/adjust.wgsl)
 ```
 
+Share WGSL helpers, constants and settings types by listing their files explicitly:
+`loopui_add_shader(MyApp Adjust src/adjust.wgsl MODULES src/color.wgsl src/noise.wgsl)`.
+Paths are relative to the current CMake source directory. The files share one namespace;
+only the main file defines `shade`. The build tracks each dependency and omits unused
+helpers from the compiled shader.
+
 ```wgsl
 // src/adjust.wgsl
 struct Settings { gain: f32, bias: vec3f }
@@ -670,6 +676,12 @@ UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Heig
   `ctx.scale` is the display scale times the pass scale. `ctx.hover` is `0.0` or `1.0`.
   Using `ctx.time` or `ctx.delta` (seconds) requests looping frames while painted.
   Reduced motion freezes both at zero.
+- `ctx.hostOrigin` and `ctx.hostSize` describe the full destination in physical window
+  pixels, before clipping or pass scaling. That's the border box for a backdrop, the
+  content box for `UI::Shader`, or the fitted destination for an image. `ctx.cornerRadii`
+  holds the four physical radii clockwise from top left, capped at half the shorter side.
+  For a rounded edge, use `box_distance((ctx.uv - 0.5) * ctx.hostSize, ctx.hostSize * 0.5, ctx.cornerRadii)`.
+  The signed distance is negative inside.
 - `sample_image(texture, uv)` returns straight RGBA using linear clamp sampling.
   For custom sampling, use `textureSample(source, linear_mirror, ctx.uv * 2.0)`.
   Pick `point_clamp`, `point_repeat`, `point_mirror` for nearest filtering or
@@ -680,14 +692,22 @@ UI::Shader(S("preview"), bright, UI::ElementOptions{}.Width(UI::SizeFill()).Heig
   width and height. Each scale is relative to the destination, **not** its
   inputs. Use a positive finite factor; dimensions round up to at least one pixel.
   The default is `1`. A scaled final pass is linearly resampled to the element size.
-- Within one draw, shared passes run once per scale. Intermediate textures have
-  8-bit channels; they are not history buffers. Graphs can be up to 64 passes deep.
+- `GPU::Source().AtScale(0.25f)` captures the same backdrop directly at quarter width
+  and height. This is a linear sample, not a blur. Setting a scale on a shader does
+  **not** change its input capture. For a fitted image, non-default capture settings
+  request a snapshot instead of sampling the original image directly.
+- Use `.WithFormat(GPU::ShaderFormat::RGBA16Float)` on `GPU::Source()` or a shader
+  to preserve finer color steps in its intermediate texture (8 bytes/pixel instead
+  of the default `BGRA8`'s 4). This doesn't change the `[0, 1]` output range or the
+  window format. An unscaled final shader draws directly without an intermediate.
+- Within one draw, shared passes and captures run once per scale and format.
+  Intermediate textures are not history buffers. Graphs can be up to 64 passes deep.
   Keep input images alive through rendering and rebuild the graph each frame.
 
 For custom render callbacks use `Renderer::DrawShader`, `Renderer::DrawBackdropShader`
 or `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` explicitly
-for timing and input (pointer in logical window coordinates); low-level draws don't
-schedule frames.
+for timing, input and `CornerRadii` (pointer and radii in logical units). Low-level
+draws don't schedule frames or apply a clip for you.
 
 In `loopui gallery`, open **Graphics → Custom shaders** to adjust a photo in Photo
 Studio or drag Liquid Glass over live UI. **View shader code**

@@ -27,5 +27,5 @@ namespace LoopShader
     Result CompileHlsl(std::span<const Source> sources, const Bindings& bindings = {});
     Result CompileMsl(std::span<const Source> sources, const Bindings& bindings = {});
 
-    Result CompileAppShader(std::vector<Source> sources, const std::string& name, bool metal);
+    Result CompileAppShader(std::vector<Source> sources, const std::string& name, bool metal, std::size_t appSourceCount = 1);
 }

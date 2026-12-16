@@ -56,11 +56,14 @@ namespace UiTests
 
     struct PerfShaderApp
     {
+        static inline bool HalfFloat = false;
+
         static void Build()
         {
             if (UI::Settings::IsMotionReduced()) return;
+            const auto source = HalfFloat ? GPU::Source().AtScale(0.5f).WithFormat(GPU::ShaderFormat::RGBA16Float) : GPU::Source();
             UI::Shader(S("panel"), Shaders::Spectrum(), UI::ElementOptions{}
-                .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Blur().AtScale(0.5f)));
+                .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Blur({ .source = source }).AtScale(0.5f)));
         }
     };
 
@@ -97,6 +100,16 @@ namespace UiTests
         DO(engine, "perf memory.shaderTexturesPeak == 700");
         DO(engine, "perf --reset");
         DO(engine, "perf memory.shaderTexturesPeak == 0");
+
+        // Same 8x5 extent for both passes, but the snapshot uses eight bytes per pixel.
+        PerfShaderApp::HalfFloat = true;
+        DO(engine, "prefer motion full");
+        DO(engine, "perf memory.shaderTextures == 480");
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf shader.surfaceReuses == 4");
+        DO(engine, "perf memory.shaderTexturesPeak == 480");
+        PerfShaderApp::HalfFloat = false;
         Close(app);
     }
 

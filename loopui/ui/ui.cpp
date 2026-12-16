@@ -1001,6 +1001,7 @@ namespace UI
     {
         const auto mouse = GetMousePosition();
         Renderer::ShaderContext ctx = { (f32)mouse.X, (f32)mouse.Y };
+        ctx.CornerRadii = element->Style.BorderRadius;
         ctx.Hover = !element->Behavior.Disabled && PointInRect(mouse, HitRect(element)) ? 1.0f : 0.0f;
         if (shader.Animated && !Settings::IsMotionReduced())
         {

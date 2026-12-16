@@ -47,6 +47,7 @@ namespace Renderer
     std::atomic<float> GpuTimeMs;
     Renderer::MetalDrawBuffers DrawBuffers[Renderer::c_maxFramesInFlight];
     __strong id<MTLSamplerState> Samplers[LoopUISamplerCount];
+    __strong id<MTLRenderPipelineState> QuadPipelines[(u8)GPU::ShaderFormat::Count];
 }
 
 @property(nonatomic, strong) id<MTLDevice> Device;
@@ -59,7 +60,6 @@ namespace Renderer
 @property(nonatomic, strong) id<MTLBlitCommandEncoder> UploadEncoder;
 @property(nonatomic, strong) id<MTLRenderCommandEncoder> RenderEncoder;
 
-@property(nonatomic, strong) id<MTLRenderPipelineState> QuadPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> FlatAlphaPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> RingPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> PathPipeline;

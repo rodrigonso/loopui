@@ -72,10 +72,16 @@ namespace Renderer
         void* Attachment = nullptr;
         Size32 Size = {};
         u32 Frame = 0;
+        GPU::ShaderFormat Format = GPU::ShaderFormat::BGRA8;
         bool Busy = false;
 
+        bool Matches(Size32 size, GPU::ShaderFormat format) const
+        {
+            return Format == format && Size.Width == size.Width && Size.Height == size.Height;
+        }
+
         u64 PixelCount() const { return (u64)Size.Width * Size.Height; }
-        u64 ByteSize() const { return PixelCount() * 4; } // BGRA8
+        u64 ByteSize() const { return PixelCount() * (Format == GPU::ShaderFormat::RGBA16Float ? 8 : 4); }
     };
 
     struct ShaderPass
@@ -175,6 +181,19 @@ namespace Renderer
     static_assert(std::is_trivially_destructible_v<FrameState>);
 
     inline FrameState* g_frameState = nullptr;
+
+    inline f32 PhysicalLengthScale() { return g_frameState->DpiScale * fabsf(g_frameState->CurrentTransform.M11); }
+
+    inline bool PhysicalCornerRadii(f32 (&out)[4], Corners radii, f32 width, f32 height)
+    {
+        const f32 scale = PhysicalLengthScale();
+        const f32 limit = fmaxf(0.0f, 0.5f * fminf(width, height));
+        out[0] = fminf(radii.TopLeft * scale, limit);
+        out[1] = fminf(radii.TopRight * scale, limit);
+        out[2] = fminf(radii.BottomRight * scale, limit);
+        out[3] = fminf(radii.BottomLeft * scale, limit);
+        return out[0] > 0 || out[1] > 0 || out[2] > 0 || out[3] > 0;
+    }
 
     inline void CountFrameDraws()
     {
@@ -488,7 +507,7 @@ namespace Renderer
 
     u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending);
 
-    void DrawListPushClip(Rect32f rect, const f32 radii[4]);
+    void DrawListPushClip(Rect32f rect, Corners radii);
     void DrawListPopClip();
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);

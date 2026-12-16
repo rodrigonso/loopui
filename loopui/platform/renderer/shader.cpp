@@ -5,6 +5,20 @@
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/internal/shader.h"
 
+GPU::Input GPU::Input::AtScale(f32 scale) const
+{
+    S_FAIL_IF(Type == Kind::Image, S("Image handles cannot be rescaled as shader inputs"));
+    if (Type == Kind::Pass) return Pass.AtScale(scale);
+    return Input(ShaderOutput{ scale, Capture.Format });
+}
+
+GPU::Input GPU::Input::WithFormat(ShaderFormat format) const
+{
+    S_FAIL_IF(Type == Kind::Image, S("Image handles cannot be reformatted as shader inputs"));
+    if (Type == Kind::Pass) return Pass.WithFormat(format);
+    return Input(ShaderOutput{ Capture.Scale, format });
+}
+
 namespace GPU::Internal
 {
     struct Node
@@ -28,9 +42,14 @@ namespace GPU::Internal
         for (u32 i = 0; i < count; ++i)
         {
             const auto& input = inputs[i];
-            S_FAIL_IF(!input.Attached && !Image::IsValid(input.Texture) && !input.Pass, S("Missing shader texture input"));
-            S_FAIL_IF(input.Pass && input.Pass.Frame != frame->FrameCounter, S("Shader inputs cannot outlive their frame"));
-            animated |= input.Pass.Animated;
+            if (input.Type == Input::Kind::Pass)
+            {
+                S_FAIL_IF(!input.Pass, S("Missing shader texture input"));
+                S_FAIL_IF(input.Pass.Frame != frame->FrameCounter, S("Shader inputs cannot outlive their frame"));
+                animated |= input.Pass.Animated;
+            }
+            else if (input.Type == Input::Kind::Image)
+                S_FAIL_IF(!Image::IsValid(input.Texture), S("Missing shader texture input"));
         }
         auto* arena = frame->FrameArena;
         const auto* values = bytes ? SArena_PushCopy(arena, static_cast<const u8*>(params), bytes) : nullptr;
@@ -49,15 +68,16 @@ namespace Renderer
             u64 Key;
             void* Handle;
             u32 Frame;
+            GPU::ShaderFormat Format;
         };
 
         SArray<Pipeline> g_pipelines;
         SArray<ShaderSurface*> g_surfaces;
 
-        ShaderSurface* AcquireSurface(const DrawInstance& quad, f32 scale)
+        ShaderSurface* AcquireSurface(const DrawInstance& quad, GPU::ShaderOutput output)
         {
             const u32 limit = Backend::MaxImageTextureDimension();
-            const f32 width = quad.SizeW * scale, height = quad.SizeH * scale;
+            const f32 width = quad.SizeW * output.Scale, height = quad.SizeH * output.Scale;
             S_FAIL_IF(width > limit || height > limit, S("Shader surface exceeds the device texture limit"));
             const Size32 size = { (u32)ceilf(fmaxf(width, 1)), (u32)ceilf(fmaxf(height, 1)) };
 
@@ -67,7 +87,7 @@ namespace Renderer
             {
                 auto* surface = g_surfaces.Data[i];
                 if (surface->Busy) continue;
-                if (surface->Texture && surface->Size.Width == size.Width && surface->Size.Height == size.Height)
+                if (surface->Texture && surface->Matches(size, output.Format))
                 {
                     available = surface;
                     break;
@@ -81,9 +101,10 @@ namespace Renderer
             }
             available->Frame = g_frameState->FrameCounter;
             available->Busy = true;
-            available->Size = size;
             if (!available->Texture)
             {
+                available->Size = size;
+                available->Format = output.Format;
                 Backend::CreateShaderSurface(*available);
                 Perf::ShaderSurfaceCreated(available->ByteSize());
             }
@@ -100,11 +121,17 @@ namespace Renderer
 
         struct Step
         {
-            const GPU::Internal::Node* Node = nullptr;
-            f32 Scale = 1;
+            const GPU::Internal::Node* Node;
+            GPU::ShaderOutput Output;
             u32 Uses = 0;
             Step* Dependencies[ShaderPass::c_maxInputs] = {};
             ShaderPass Pass = {};
+
+            Step(const GPU::Internal::Node* node, GPU::ShaderOutput output) : Node(node), Output(output)
+            {
+                S_FAIL_IF(!isfinite(output.Scale) || output.Scale <= 0, S("Invalid shader resolution scale"));
+                S_FAIL_IF(output.Format >= GPU::ShaderFormat::Count, S("Invalid shader texture format"));
+            }
 
             void BindInputs()
             {
@@ -131,7 +158,7 @@ namespace Renderer
                     width, height,
                     (context.PointerX * dpi - quad.PosX) * (width / quad.SizeW),
                     (context.PointerY * dpi - quad.PosY) * (height / quad.SizeH),
-                    context.Time, context.Delta, dpi * Scale, context.Hover
+                    context.Time, context.Delta, dpi * Output.Scale, context.Hover
                 };
                 Pass.UniformBytes = sizeof(uniforms) + Node->ParamBytes;
                 auto* values = SArena_PushArrayRaw<u8>(g_frameState->FrameArena, Pass.UniformBytes);
@@ -144,46 +171,78 @@ namespace Renderer
         struct Plan
         {
             SArray<Step*> Steps = SArray_Make<Step*>(g_frameState->FrameArena, 4);
-            TextureHandle DirectImage = nullptr;
-            Step* Snapshot = nullptr;
+            TextureHandle Image;
+            bool Backdrop;
+            bool DirectImage;
+
+            Plan(const DrawInstance& quad, TextureHandle image, bool backdrop) : Image(image), Backdrop(backdrop)
+            {
+                DirectImage = image && (quad.Flags & LoopUIDrawFlagImageLinear)
+                    && quad.TexX == 0 && quad.TexY == 0 && quad.TexW == 1 && quad.TexH == 1;
+            }
+
+            Step* Find(const GPU::Internal::Node* node, GPU::ShaderOutput output) const
+            {
+                for (u32 i = 0; i < Steps.Count; ++i)
+                {
+                    auto* other = Steps.Data[i];
+                    if (other->Node == node && other->Output == output) return other;
+                }
+                return nullptr;
+            }
+
+            Step* Capture(GPU::ShaderOutput output)
+            {
+                S_FAIL_IF(!Image && !Backdrop, S("UI::Shader has no attached source; supply an image or shader input"));
+                if (auto* existing = Find(nullptr, output)) return existing;
+                auto* step = SArena_Push<Step>(g_frameState->FrameArena, nullptr, output);
+                step->Pass.Backdrop = Backdrop;
+                if (Image)
+                {
+                    step->Pass.Inputs[0] = Image;
+                    step->Pass.InputCount = 1;
+                }
+                SArray_Push(&Steps, step);
+                return step;
+            }
+
+            bool ResolveInput(Step& step, u32 index, u32 depth)
+            {
+                const auto& input = step.Node->Inputs[index];
+                auto& texture = step.Pass.Inputs[index];
+                auto& dependency = step.Dependencies[index];
+                switch (input.Type)
+                {
+                case GPU::Input::Kind::Image:
+                    texture = GetImageTexture(input.Texture);
+                    return texture != nullptr;
+                case GPU::Input::Kind::Source:
+                    if (DirectImage && input.Capture == GPU::ShaderOutput{})
+                    {
+                        texture = Image;
+                        return true;
+                    }
+                    dependency = Capture(input.Capture);
+                    break;
+                case GPU::Input::Kind::Pass:
+                    dependency = Visit(input.Pass, depth + 1);
+                    break;
+                }
+                if (!dependency) return false;
+                ++dependency->Uses;
+                return true;
+            }
 
             Step* Visit(GPU::Shader shader, u32 depth)
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
-                S_FAIL_IF(!isfinite(shader.ResolutionScale) || shader.ResolutionScale <= 0, S("Invalid shader resolution scale"));
                 const auto* node = shader.Node;
-                for (u32 i = 0; i < Steps.Count; ++i)
-                {
-                    auto* other = Steps.Data[i];
-                    if (other->Node == node && other->Scale == shader.ResolutionScale) return other;
-                }
-
-                auto* step = SArena_Push<Step>(g_frameState->FrameArena);
-                step->Node = node;
-                step->Scale = shader.ResolutionScale;
+                if (auto* existing = Find(node, shader.Output())) return existing;
+                auto* step = SArena_Push<Step>(g_frameState->FrameArena, node, shader.Output());
                 step->Pass.Program = &node->Code;
                 step->Pass.InputCount = node->InputCount;
                 for (u32 i = 0; i < node->InputCount; ++i)
-                {
-                    const auto& input = node->Inputs[i];
-                    if (input.Attached && !DirectImage)
-                    {
-                        if (!Snapshot) Snapshot = SArena_Push<Step>(g_frameState->FrameArena);
-                        step->Dependencies[i] = Snapshot;
-                    }
-                    else if (input.Pass)
-                    {
-                        step->Dependencies[i] = Visit(input.Pass, depth + 1);
-                        if (!step->Dependencies[i]) return nullptr;
-                    }
-                    else
-                    {
-                        step->Pass.Inputs[i] = input.Attached ? DirectImage : GetImageTexture(input.Texture);
-                        if (!step->Pass.Inputs[i]) return nullptr;
-                        continue;
-                    }
-                    ++step->Dependencies[i]->Uses;
-                }
+                    if (!ResolveInput(*step, i, depth)) return nullptr;
                 SArray_Push(&Steps, step);
                 return step;
             }
@@ -205,10 +264,8 @@ namespace Renderer
             SArray_Push(&dl.Instances, quad);
         }
 
-        void SnapshotSource(ShaderPass& blit, DrawInstance quad, TextureHandle image, bool backdrop)
+        DrawInstance SnapshotQuad(DrawInstance quad, bool backdrop)
         {
-            blit.Output = AcquireSurface(quad, 1);
-            blit.Backdrop = backdrop;
             if (backdrop)
             {
                 const Size32 extent = Backend::BackdropSize();
@@ -218,12 +275,7 @@ namespace Renderer
                 quad.TexW = quad.SizeW / extent.Width;
                 quad.TexH = quad.SizeH / extent.Height;
             }
-            else
-            {
-                blit.Inputs[0] = DrawListRetainTexture(g_frameState->DrawList, image);
-                blit.InputCount = 1;
-            }
-            Emit(blit, quad);
+            return quad;
         }
 
         void DrawSurface(GPU::Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop)
@@ -243,49 +295,51 @@ namespace Renderer
         S_FAIL_IF(!shader || !g_frameState->Recording || shader.Frame != g_frameState->FrameCounter, S("Shader must be built in the current frame"));
         // Metal can discard a frame when no presentation surface was acquired.
         if (backdrop && !Backend::CanCaptureBackdrop()) return;
-        Plan plan = {};
-        if (image && (quad.Flags & LoopUIDrawFlagImageLinear) && quad.TexX == 0 && quad.TexY == 0 && quad.TexW == 1 && quad.TexH == 1)
-            plan.DirectImage = image;
+        Plan plan(quad, image, backdrop);
         Step* last = plan.Visit(shader, 0);
         if (!last) return;
-        S_FAIL_IF(plan.Snapshot && !image && !backdrop, S("UI::Shader has no attached source; supply an image or shader input"));
-        if (plan.Snapshot) SnapshotSource(plan.Snapshot->Pass, quad, image, backdrop);
 
         DrawInstance output = quad;
-        output.TexX = output.TexY = 0;
-        output.TexW = output.TexH = 1;
+        // App fragments derive UV from local coordinates, leaving the quad's extra slot for the unscaled host.
+        output.TexX = quad.PosX;
+        output.TexY = quad.PosY;
+        output.TexW = quad.SizeW;
+        output.TexH = quad.SizeH;
+        PhysicalCornerRadii(output.CornerRadii, context.CornerRadii, quad.SizeW, quad.SizeH);
         for (u32 i = 0; i < plan.Steps.Count; ++i)
         {
             auto* step = plan.Steps.Data[i];
-            if (step != last || step->Scale != 1) step->Pass.Output = AcquireSurface(quad, step->Scale);
+            if (step != last || step->Output.Scale != 1) step->Pass.Output = AcquireSurface(quad, step->Output);
             step->BindInputs();
-            step->SetUniforms(quad, context);
-            Emit(step->Pass, output);
+            if (step->Node) step->SetUniforms(quad, context);
+            Emit(step->Pass, step->Node ? output : SnapshotQuad(quad, step->Pass.Backdrop));
         }
         if (last->Pass.Output)
         {
             auto* blit = SArena_Push<ShaderPass>(g_frameState->FrameArena);
             blit->Inputs[0] = last->Pass.Output->Texture;
             blit->InputCount = 1;
+            output.TexX = output.TexY = 0;
+            output.TexW = output.TexH = 1;
             output.Flags = LoopUIShadingTypeTextured | LoopUIDrawFlagImageLinear;
             Emit(*blit, output);
             last->Pass.Output->Busy = false;
         }
     }
 
-    void* GetShaderPipeline(const GPU::Internal::Program& program)
+    void* GetShaderPipeline(const GPU::Internal::Program& program, GPU::ShaderFormat format)
     {
         if (!g_pipelines.Arena) g_pipelines = SArray_Make<Pipeline>(g_frameState->PermanentArena, 4);
         for (u32 i = 0; i < g_pipelines.Count; ++i)
         {
             auto& p = g_pipelines.Data[i];
-            if (p.Key != program.Key) continue;
+            if (p.Key != program.Key || p.Format != format) continue;
             p.Frame = g_frameState->FrameCounter;
             return p.Handle;
         }
-        auto* handle = Backend::CreateShaderPipeline(program);
+        auto* handle = Backend::CreateShaderPipeline(program, format);
         Perf::Count(Perf::Counter::ShaderPipelineCreates);
-        SArray_Push(&g_pipelines, Pipeline{ program.Key, handle, g_frameState->FrameCounter });
+        SArray_Push(&g_pipelines, Pipeline{ program.Key, handle, g_frameState->FrameCounter, format });
         return handle;
     }
 

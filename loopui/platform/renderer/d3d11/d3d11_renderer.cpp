@@ -1233,7 +1233,7 @@ namespace Renderer
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
     }
 
-    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program)
+    void* Backend::CreateShaderPipeline(const GPU::Internal::Program& program, GPU::ShaderFormat)
     {
         ID3D11PixelShader* ps = nullptr;
         S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreatePixelShader(program.Data, program.Size, nullptr, &ps));
@@ -1245,7 +1245,8 @@ namespace Renderer
     void Backend::CreateShaderSurface(ShaderSurface& surface)
     {
         auto* device = g_rendererState->DeviceResources.Device;
-        const auto desc = Make2DTextureDesc(surface.Size.Width, surface.Size.Height, false);
+        auto desc = Make2DTextureDesc(surface.Size.Width, surface.Size.Height, false);
+        if (surface.Format == GPU::ShaderFormat::RGBA16Float) desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         ID3D11Texture2D* texture = nullptr;
         ID3D11ShaderResourceView* srv = nullptr;
         ID3D11RenderTargetView* rtv = nullptr;

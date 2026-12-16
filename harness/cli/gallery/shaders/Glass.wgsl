@@ -5,12 +5,11 @@ struct GlassSettings {
 }
 
 fn shade(ctx: ShaderContext, settings: GlassSettings, blurred: texture_2d<f32>) -> vec4f {
-    let size = ctx.resolution / ctx.scale;
+    let size = ctx.hostSize / ctx.scale;
     let extent = min(vec2f(158.0, 89.0), size * 0.44);
     let radius = min(44.0, extent.y);
     let p = (ctx.uv - settings.center) * size;
-    let q = abs(p) - extent + radius;
-    let d = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+    let d = box_distance(p, extent, vec4f(radius));
     let edge = exp(-abs(d) * 0.075);
     let normal = p / extent;
     let offset = normal * (0.18 + edge) * settings.refraction / size;

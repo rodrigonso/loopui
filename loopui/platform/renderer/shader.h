@@ -7,21 +7,25 @@ namespace GPU
 {
     struct Input
     {
-        Shader Pass = {};
-        Image::Handle Texture = {};
-        bool Attached = false;
+        enum class Kind : u8 { Image, Pass, Source };
+        Kind Type = Kind::Image;
+        union
+        {
+            Image::Handle Texture;
+            Shader Pass;
+            ShaderOutput Capture;
+        };
 
-        Input() = default;
-        Input(Shader shader) : Pass(shader) {}
+        Input() : Texture{} {}
         Input(Image::Handle texture) : Texture(texture) {}
+        Input(Shader shader) : Type(Kind::Pass), Pass(shader) {}
+        explicit Input(ShaderOutput capture) : Type(Kind::Source), Capture(capture) {}
+
+        [[nodiscard]] Input AtScale(f32 scale) const;
+        [[nodiscard]] Input WithFormat(ShaderFormat format) const;
     };
 
-    inline Input Source()
-    {
-        Input input;
-        input.Attached = true;
-        return input;
-    }
+    inline Input Source() { return Input(ShaderOutput{}); }
 
     namespace Internal
     {

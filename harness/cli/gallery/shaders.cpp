@@ -207,8 +207,10 @@ namespace Harness::Cli::GalleryApp
         {
             if (radius == 0) return GPU::Source();
             const f32 scale = radius >= 8 ? 0.5f : 1.0f;
-            const auto horizontal = Shaders::Blur({ .direction = { radius, 0 } }).AtScale(scale);
-            return Shaders::Blur({ .direction = { 0, radius }, .source = horizontal }).AtScale(scale);
+            const auto format = scale < 1 ? GPU::ShaderFormat::RGBA16Float : GPU::ShaderFormat::BGRA8;
+            const auto source = GPU::Source().AtScale(scale).WithFormat(format);
+            const auto horizontal = Shaders::Blur({ .direction = { radius, 0 }, .source = source }).AtScale(scale).WithFormat(format);
+            return Shaders::Blur({ .direction = { 0, radius }, .source = horizontal }).AtScale(scale).WithFormat(format);
         }
 
         void LiquidGlass()

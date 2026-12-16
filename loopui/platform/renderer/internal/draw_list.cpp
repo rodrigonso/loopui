@@ -128,7 +128,7 @@ namespace Renderer
         SArray_Clear(&dl.RetainedTextures);
     }
 
-    void DrawListPushClip(Rect32f rect, const f32 radii[4])
+    void DrawListPushClip(Rect32f rect, Corners radii)
     {
         DrawList& dl = g_frameState->DrawList;
         if (dl.ClipDepth >= c_maxClipDepth)
@@ -144,22 +144,17 @@ namespace Renderer
         if (inner.Left >= inner.Right) inner.Right = inner.Left;
         if (inner.Top >= inner.Bottom) inner.Bottom = inner.Top;
 
-        const f32 halfW = (rect.Right - rect.Left) * 0.5f;
-        const f32 halfH = (rect.Bottom - rect.Top) * 0.5f;
-        const f32 maxRadius = fmaxf(0.0f, fminf(halfW, halfH));
+        const f32 width = rect.Right - rect.Left;
+        const f32 height = rect.Bottom - rect.Top;
         f32 clamped[4] = {};
-        bool rounded = false;
-        for (u32 i = 0; radii && i < 4; i++)
-        {
-            clamped[i] = fminf(fmaxf(radii[i], 0.0f), maxRadius);
-            rounded |= clamped[i] > 0.0f;
-        }
 
         const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
         ClipEntry entry = current;
         entry.ScissorRect = inner;
-        if (rounded)
+        if (PhysicalCornerRadii(clamped, radii, width, height))
         {
+            const f32 halfW = width * 0.5f;
+            const f32 halfH = height * 0.5f;
             entry.ClipIndex = PushRectClip(dl, (f32)inner.Left, (f32)inner.Top, (f32)inner.Right, (f32)inner.Bottom, parentMask);
             entry.UnmaskedClipIndex = UINT32_MAX;
             ClipData& clip = dl.Clips.Data[entry.ClipIndex];

@@ -16,15 +16,33 @@ namespace GPU
         };
     }
 
+    enum class ShaderFormat : u8
+    {
+        BGRA8,
+        RGBA16Float,
+        Count,
+    };
+
+    struct ShaderOutput
+    {
+        f32 Scale = 1;
+        ShaderFormat Format = ShaderFormat::BGRA8;
+
+        constexpr bool operator==(const ShaderOutput&) const = default;
+    };
+
     struct Shader
     {
         const Internal::Node* Node = nullptr;
         u32 Frame = 0;
         bool Animated = false;
         f32 ResolutionScale = 1;
+        ShaderFormat Format = ShaderFormat::BGRA8;
         explicit operator bool() const { return Node != nullptr; }
 
-        [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale }; }
+        ShaderOutput Output() const { return { ResolutionScale, Format }; }
+        [[nodiscard]] Shader AtScale(f32 scale) const { return { Node, Frame, Animated, scale, Format }; }
+        [[nodiscard]] Shader WithFormat(ShaderFormat format) const { return { Node, Frame, Animated, ResolutionScale, format }; }
     };
 }
 
@@ -37,6 +55,7 @@ namespace Renderer
         f32 Time = 0;
         f32 Delta = 0;
         f32 Hover = 0;
+        Corners CornerRadii = {};
     };
 
     struct ShadowStyle
