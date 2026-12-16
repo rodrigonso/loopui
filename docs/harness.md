@@ -232,6 +232,10 @@ processes with access to your account and the same CLI can use your approved ses
 is not in `windows`, `status` or the activity log. Discovery uses per-user registrations under
 `LoopUI/windows`, removed at shutdown; entries for dead processes are ignored.
 
+If registration fails, the app logs a warning with the `loopui attach PID` command to use
+instead. If the listener fails, the app logs the error, withdraws the window from discovery
+and ends any grant. The window stays open; restart the app to enable live automation again.
+
 Apps can [show sharing status and the driver pointer](writing-an-app.md#automation) with
 `Host::GetAutomationState()` and receive live input and observation notifications through
 `config.OnAutomationAction`. `Authorized` covers the grant; `Connected` and `config.Driven(bool)`

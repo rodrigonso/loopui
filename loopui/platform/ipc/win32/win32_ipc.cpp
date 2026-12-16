@@ -125,6 +125,7 @@ namespace Ipc
 
     Result Accept(Connection* connection, u32 timeoutMs)
     {
+        if (g_server == INVALID_HANDLE_VALUE) return Result::Error;
         if (!g_acceptPending)
         {
             HANDLE event = g_accept.hEvent;

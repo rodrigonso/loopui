@@ -584,6 +584,14 @@ namespace Automation
             Wake(server);
         }
 
+        void StopTransport(Server* server)
+        {
+            SAtomicStore(&server->Stopping, 1);
+            SEventSignal(&server->Replied);
+            SThreadJoin(&server->Transport);
+            Ipc::StopListening();
+        }
+
         bool ProcessRequest(Server* server)
         {
             const auto request = (Request)SAtomicLoad(&server->Pending);
@@ -619,9 +627,7 @@ namespace Automation
                 if (server->Live.IsOpen()) SEventWaitFor(&server->Wake, 10);
                 else SEventWait(&server->Wake);
             }
-            SAtomicStore(&server->Stopping, 1);
-            SThreadJoin(&server->Transport);
-
+            StopTransport(server);
             Host::BeginProcessShutdown();
             server->Live.Close();
             if (server->Engine) Automation::Destroy(server->Engine);
@@ -674,7 +680,6 @@ namespace Automation
                 result = Serve(server);
                 Host::ShutdownProcess();
 
-                Ipc::StopListening();
                 Perf::IncludeArena(server->ReplyArena);
                 SArena_Release(server->ReplyArena);
             }
@@ -683,38 +688,49 @@ namespace Automation
             return result;
         }
 
+        bool RegisterWindow(Server* server)
+        {
+            SChar directory[FileSystem::MaxPathLength], name[48];
+            WindowRegistrationName(name, SCurrentProcessId());
+            if (!WindowDirectory(directory, FileSystem::MaxPathLength)
+                || !FileSystem::JoinPath(directory, name, server->Registration, FileSystem::MaxPathLength)) return false;
+            u32 size = 0;
+            const char* bytes = Json::ToUtf8(server->ReplyArena, Hello(server), &size, false);
+            return FileSystem::WriteEntireFileAtomic(server->Registration, bytes, size);
+        }
+
         void AttachStarted(void* user, Host::Instance* instance)
         {
             auto* server = static_cast<Server*>(user);
             server->Host = instance;
-            SChar directory[FileSystem::MaxPathLength], name[48];
-            SStr_Format(name, S("%llu.json"), (unsigned long long)SCurrentProcessId());
-            if (WindowDirectory(directory, FileSystem::MaxPathLength)
-                && FileSystem::JoinPath(directory, name, server->Registration, FileSystem::MaxPathLength))
+            if (!RegisterWindow(server))
             {
-                u32 size = 0;
-                const char* bytes = Json::ToUtf8(server->ReplyArena, Hello(server), &size, false);
-                if (!FileSystem::WriteEntireFileAtomic(server->Registration, bytes, size)) server->Registration[0] = 0;
+                server->Registration[0] = 0;
+                Log::Warn(S("Automation: could not register this window for discovery. Use 'loopui attach %llu' instead."),
+                    (unsigned long long)SCurrentProcessId());
             }
             SThreadStart(&server->Transport, TransportMain, server);
-        }
-
-        void AttachBetween(void* user)
-        {
-            auto* server = static_cast<Server*>(user);
-            if (server->Grant.Key[0] && !server->Grant.Active(server->Host)) EndGrant(server);
-            else if (!SAtomicLoad(&server->TransportConnected)) SetDriven(server, false);
-            ProcessRequest(server);
         }
 
         void AttachStopping(void* user)
         {
             auto* server = static_cast<Server*>(user);
-            SAtomicStore(&server->Stopping, 1);
-            SEventSignal(&server->Replied);
-            SThreadJoin(&server->Transport);
+            if (SAtomicLoad(&server->Stopping)) return;
+            StopTransport(server);
             EndGrant(server);
-            if (server->Registration[0]) FileSystem::RemoveFile(server->Registration);
+            if (server->Registration[0] && !FileSystem::RemoveFile(server->Registration))
+                Log::Warn(S("Automation: could not remove window registration '%s'."), server->Registration);
+            if (SAtomicLoad(&server->Failed))
+                Log::Error(S("Automation: the window listener failed. Live automation is disabled for this window."));
+        }
+
+        void AttachBetween(void* user)
+        {
+            auto* server = static_cast<Server*>(user);
+            if (SAtomicLoad(&server->Failed)) return AttachStopping(user);
+            if (server->Grant.Key[0] && !server->Grant.Active(server->Host)) EndGrant(server);
+            else if (!SAtomicLoad(&server->TransportConnected)) SetDriven(server, false);
+            ProcessRequest(server);
         }
     }
 
@@ -739,7 +755,8 @@ namespace Automation
         Perf::ExcludeArena(server->ReplyArena);
         const Host::WindowHooks hooks = { server, AttachStarted, AttachBetween, AttachStopping };
         const int result = Host::RunWindow(server->App, hooks);
-        Ipc::StopListening();
+        // Window startup can fail before the transport thread is started.
+        if (!SAtomicLoad(&server->Stopping)) Ipc::StopListening();
         Perf::IncludeArena(server->ReplyArena);
         SArena_Release(server->ReplyArena);
         SArena_Release(arena);

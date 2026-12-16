@@ -85,7 +85,7 @@ namespace Harness::Cli
                 const u32 pid = Json::AsUInt(Field(&entry, S("pid")));
                 if (!pid || pid > INT32_MAX || !app[0] || !instance[0] || (filter && SStr_CompareIgnoreCaseAscii(app, filter))) continue;
                 SChar name[48];
-                SStr_Format(name, S("%u.json"), pid);
+                Automation::WindowRegistrationName(name, pid);
                 if (!Is(name, LastComponent(files[i])) || !ProcessAlive(pid)) continue;
                 auto item = Object();
                 Set(&item, S("app"), Text(app));

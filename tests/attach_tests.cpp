@@ -4,6 +4,7 @@
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -69,6 +70,99 @@ namespace
         };
         config.Shutdown = [] { UI::TextInput::ReleaseState(g_field); };
         return config;
+    }
+
+    void Ipc_AbandonedEndpoint_AllowsNewListener(const SChar* self)
+    {
+        LoopTest::TempDir dir(S("listener"));
+        SChar output[c_path], endpoint[Ipc::MaxEndpointLength];
+        if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path), "listener test paths")) return;
+        SStr_Format(endpoint, S("loopui-test-%llu"), (unsigned long long)SCurrentProcessId());
+        const SChar* args[] = { self, S("--abandon-listener"), endpoint };
+        int code = -1;
+        if (!LoopTest::RunChild(args, output, &code) || !Expect(code == 0, "leave endpoint without cleanup")) return;
+        if (!Expect(Ipc::Listen(endpoint) == Ipc::Result::Success, "reclaim abandoned endpoint")) return;
+        Expect(LoopTest::RunChild(args, output, &code) && code == 1, "cannot replace a live listener");
+        Ipc::StopListening();
+    }
+
+    const char* ReadOutput(SArena* arena, const SChar* path)
+    {
+        byte* data = nullptr;
+        u64 size = 0;
+        return FileSystem::ReadEntireFile(path, arena, &data, &size, 1 << 20) ? (const char*)data : nullptr;
+    }
+
+    enum class Failure { Listener, Registration };
+
+    template <Failure failure> int RunFailureWindow()
+    {
+        LoopTest::TempDir dir(S("window-failure"));
+        SChar log[c_path];
+        if (!Expect(dir.Ready && dir.Join(S("attachfailure.log"), log, c_path), "failure log path")) return 1;
+        static SChar registration[c_path];
+        Host::Config config = {};
+        config.AppName = S("AttachFailure");
+        config.AppDataDirectory = dir.Path;
+        config.Automation = Host::AutomationMode::Attach;
+        config.Initialize = [](SArena*, SArena*, const SChar* directory)
+        {
+            // Redirect discovery for this child only, before the transport thread starts.
+            FileSystem::Internal::Bind({ .Folders = directory });
+            SChar windows[c_path], name[48];
+            Automation::WindowRegistrationName(name, SCurrentProcessId());
+            if (!Expect(Automation::WindowDirectory(windows, c_path) && FileSystem::JoinPath(windows, name, registration, c_path),
+                    "private registration path")) return;
+            if constexpr (failure == Failure::Listener) Ipc::StopListening();
+            else Expect(FileSystem::MakeDirectory(registration), "block registration write");
+        };
+        config.Build = []
+        {
+            if constexpr (failure == Failure::Listener)
+            {
+                const bool listed = FileSystem::Exists(registration);
+                if (UI::GetCurrentFrame() == 1) Expect(listed, "window registered before the first listener health check");
+                if (listed && UI::GetCurrentFrame() < 120)
+                {
+                    UI::RequestFrameAfter(16000);
+                    return;
+                }
+                Expect(!listed, "failed listener withdrawn while the window is still running");
+            }
+            else
+            {
+                SChar endpoint[Ipc::MaxEndpointLength];
+                Automation::WindowEndpoint(endpoint, SCurrentProcessId());
+                Ipc::Connection connection;
+                Expect(Ipc::Connect(endpoint, &connection, 1000) == Ipc::Result::Success, "PID endpoint remains available");
+                Ipc::Close(&connection);
+            }
+            Host::RequestShutdown();
+        };
+        const int result = Entry::RunInWindow(config);
+        const auto scratch = SArena_BeginScratch();
+        const char* text = ReadOutput(scratch.Arena, log);
+        char fallback[64];
+        snprintf(fallback, sizeof(fallback), "loopui attach %llu", (unsigned long long)SCurrentProcessId());
+        Expect(text && strstr(text, failure == Failure::Listener ? "window listener failed" : fallback), "actionable log message");
+        SArena_EndScratch(scratch);
+        return LoopTest::g_failures ? 1 : result;
+    }
+
+    void Window_AutomationFailure_KeepsWindowRunning(const SChar* self)
+    {
+        LoopTest::TempDir dir(S("failure"));
+        SChar output[c_path];
+        if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path), "failure test paths")) return;
+        for (const auto* mode : { S("--fail-listener"), S("--fail-registration") })
+        {
+            const SChar* args[] = { self, mode };
+            int code = -1;
+            if (LoopTest::RunChild(args, output, &code) && Expect(code == 0, "window handles automation failure")) continue;
+            const auto scratch = SArena_BeginScratch();
+            if (const char* text = ReadOutput(scratch.Arena, output)) fputs(text, stdout);
+            SArena_EndScratch(scratch);
+        }
     }
 
     void Session_BusyOffscreenApp_RetainsSessionForStop(const SChar* self)
@@ -156,10 +250,8 @@ namespace
         if (LoopTest::RunChild(list, listing, &listExit))
         {
             SArenaTemp scratch = SArena_BeginScratch();
-            byte* data = nullptr;
-            u64 length = 0;
-            Expect(listExit == 0 && FileSystem::ReadEntireFile(listing, scratch.Arena, &data, &length, 1 << 20)
-                && strstr((const char*)data, "LoopUIAttachTests") && !strstr((const char*)data, "grant"), "window discovery");
+            const char* text = ReadOutput(scratch.Arena, listing);
+            Expect(listExit == 0 && text && strstr(text, "LoopUIAttachTests") && !strstr(text, "grant"), "window discovery");
             SArena_EndScratch(scratch);
         }
         if (run(0, S("attach"), S("LoopUIAttachTests")))
@@ -216,23 +308,12 @@ namespace
         if (!Expect(Platform::WaitForExit(child, 5000, &exit) == Platform::Result::Success, "window exits")) Platform::Terminate(child);
         Platform::Release(&child);
         Expect(exit == 0, "clean shutdown");
-        {
-            SArenaTemp scratch = SArena_BeginScratch();
-            byte* data = nullptr;
-            u64 length = 0;
-            Expect(FileSystem::ReadEntireFile(output, scratch.Arena, &data, &length, 1 << 20)
-                && strstr((const char*)data, "authorization_denied") && strstr((const char*)data, "authorization_expired")
-                && !strstr((const char*)data, "grant"), "denial, revocation and private grants");
-            SArena_EndScratch(scratch);
-        }
-        if (LoopTest::g_failures)
-        {
-            SArenaTemp scratch = SArena_BeginScratch();
-            byte* data = nullptr;
-            u64 length = 0;
-            if (FileSystem::ReadEntireFile(output, scratch.Arena, &data, &length, 1 << 20)) printf("%.*s", (int)length, (const char*)data);
-            SArena_EndScratch(scratch);
-        }
+        const auto scratch = SArena_BeginScratch();
+        const char* text = ReadOutput(scratch.Arena, output);
+        Expect(text && strstr(text, "authorization_denied") && strstr(text, "authorization_expired")
+            && !strstr(text, "grant"), "denial, revocation and private grants");
+        if (LoopTest::g_failures && text) fputs(text, stdout);
+        SArena_EndScratch(scratch);
     }
 }
 
@@ -243,6 +324,13 @@ int main(int argc, char** argv)
     int result = 0;
     if (args.Count > 1 && !SStr_Compare(args.Values[1], S("--harness")))
         result = Entry::Run(WindowConfig, args.Count, args.Values);
+    else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--abandon-listener")))
+    {
+        const auto listening = Ipc::Listen(args.Values[2]);
+        result = listening == Ipc::Result::Success ? 0 : listening == Ipc::Result::AlreadyExists ? 1 : 2;
+    }
+    else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--fail-listener"))) result = RunFailureWindow<Failure::Listener>();
+    else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--fail-registration"))) result = RunFailureWindow<Failure::Registration>();
     else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--window")))
     {
         g_directory = args.Values[2];
@@ -250,6 +338,8 @@ int main(int argc, char** argv)
     }
     else
     {
+        Ipc_AbandonedEndpoint_AllowsNewListener(args.Values[0]);
+        Window_AutomationFailure_KeepsWindowRunning(args.Values[0]);
         Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
         Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
         result = LoopTest::g_failures ? 1 : 0;

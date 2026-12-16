@@ -95,6 +95,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   at their WGSL source locations.
 - `files changes` excludes harness screenshots and image diffs and reports changes beyond the
   first 1,024 in `hint.dropped`.
+- Live windows log discovery failures and remain attachable by PID. A failed listener ends
+  sharing and removes the listing without closing the window. On macOS a stale socket left
+  by a crashed app no longer blocks a new listener when its PID is reused.
 
 ## [0.7.0] - 2026-12-14
 

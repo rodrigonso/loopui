@@ -88,6 +88,24 @@ namespace Ipc
             const u64 now = Time::GetTickCountUs() / 1000;
             return Ready(fd, events, now < deadline ? (u32)(deadline - now) : 0);
         }
+
+        Result ClearStaleSocket(const SChar* endpoint, const char* path)
+        {
+            struct stat info = {};
+            if (lstat(path, &info)) return errno == ENOENT ? Result::Success : Result::Error;
+            if (!S_ISSOCK(info.st_mode) || info.st_uid != geteuid()) return Result::AlreadyExists;
+
+            // A crashed listener can leave its socket behind when the OS reuses its PID.
+            Connection probe;
+            const auto status = Connect(endpoint, &probe, 0);
+            Close(&probe);
+            if (status != Result::NotFound) return Result::AlreadyExists;
+
+            struct stat current = {};
+            if (lstat(path, &current)) return errno == ENOENT ? Result::Success : Result::Error;
+            if (current.st_dev != info.st_dev || current.st_ino != info.st_ino) return Result::AlreadyExists;
+            return !unlink(path) || errno == ENOENT ? Result::Success : Result::Error;
+        }
     }
 
     Result Listen(const SChar* endpoint)
@@ -95,8 +113,8 @@ namespace Ipc
         sockaddr_un address = {};
         const auto path = Path(endpoint, &address, true);
         if (path != Result::Success) return path;
-        struct stat info = {};
-        if (lstat(address.sun_path, &info) == 0) return Result::AlreadyExists;
+        const auto cleared = ClearStaleSocket(endpoint, address.sun_path);
+        if (cleared != Result::Success) return cleared;
         g_server = socket(AF_UNIX, SOCK_STREAM, 0);
         if (g_server < 0 || !Configure(g_server) || bind(g_server, reinterpret_cast<sockaddr*>(&address), sizeof(address)))
         {
@@ -111,14 +129,15 @@ namespace Ipc
 
     void StopListening()
     {
-        if (g_server >= 0) close(g_server);
         if (g_path[0]) unlink(g_path);
+        if (g_server >= 0) close(g_server);
         g_server = -1;
         g_path[0] = 0;
     }
 
     Result Accept(Connection* connection, u32 timeoutMs)
     {
+        if (g_server < 0) return Result::Error;
         const auto ready = Ready(g_server, POLLIN, timeoutMs);
         if (ready == Result::Timeout) return Result::Waiting;
         if (ready != Result::Success) return ready;
