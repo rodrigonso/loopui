@@ -4,6 +4,7 @@
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
+#include <string.h>
 
 namespace UiTests
 {
@@ -130,6 +131,7 @@ namespace UiTests
         Image::Handle discarded = Image::LoadFromPixels({ 2, 1, 8, pixels, Image::PixelFormat::BGRA8Premultiplied },
             { .GenerateMipmaps = false, .DiscardPixels = true }).Image;
         CHECK(Image::IsValid(encoded) && Image::IsValid(discarded));
+        CHECK(Image::UpdatePixels(encoded, { 2, 1, 8, pixels }) == Image::Error::InvalidArgument);
 
         auto draw = [&]()
         {
@@ -146,6 +148,8 @@ namespace UiTests
         CHECK(draw() == 1);
         CHECK(Image::GetInfo(encoded).Status == Image::Status::Ready);
         CHECK(Image::GetInfo(discarded).Status == Image::Status::Lost);
+        CHECK(Image::UpdatePixels(discarded, { 2, 1, 8, pixels }) == Image::Error::None);
+        CHECK(draw() == 2 && Image::GetInfo(discarded).Status == Image::Status::Ready);
         Image::Release(&discarded);
         Image::Release(&encoded);
         Renderer::DestroyTarget(target);
@@ -232,6 +236,68 @@ namespace UiTests
         CHECK(pixel(320) == Color(127, 0, 128));
         CHECK(pixel(600) == Color(255, 0, 0));
         SArena_EndScratch(scratch);
+        Renderer::DestroyTarget(target);
+        Close(app);
+    }
+
+    void Image_UpdatePixels_ReusesTextureAcrossFrames()
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUIUiTests");
+        config.Build = []() {};
+        Session* app = OpenApp(config);
+        Renderer::Target* target = Renderer::CreateTextureTarget();
+        const u32 redPixels[] = { 0xffff0000, 0xffff0000, 0xffff0000, 0xffff0000 };
+        const u32 bluePixels[] = { 0xff0000ff, 0xff0000ff, 0xff0000ff, 0xff0000ff };
+        const Image::PixelView red = { 2, 2, 8, redPixels };
+        const Image::PixelView blue = { 2, 2, 8, bluePixels };
+        auto checkFrame = [&](const Image::PixelView& expected)
+        {
+            Renderer::EndFrame();
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const auto frame = Renderer::ReadTarget(target, { 0, 0, 2, 1 }, scratch.Arena);
+            CHECK(frame.Data && frame.Width == 2 && frame.Height == 1 && !memcmp(frame.Data, expected.Data, expected.Stride));
+            SArena_EndScratch(scratch);
+        };
+        for (bool mipmaps : { false, true })
+        {
+            auto image = Image::LoadFromPixels(red, { .GenerateMipmaps = mipmaps, .DiscardPixels = !mipmaps }).Image;
+            auto draw = [&]()
+            {
+                Renderer::BeginFrame(target, { 2, 1 }, 1.0f, Color(0, 0, 0));
+                Renderer::DrawImage(image, { 0, 0, 2, 1 });
+            };
+
+            Renderer::BeginFrame(target, { 2, 1 }, 1.0f, Color(0, 0, 0));
+            Renderer::DrawImage(image, { 0, 0, 1, 1 });
+            const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+            CHECK(commands.Count == 1);
+            auto original = Renderer::Backend::RetainTexture(commands.Data[0].Texture);
+            CHECK(Image::UpdatePixels(image, blue) == Image::Error::None);
+            Renderer::DrawImage(image, { 1, 0, 2, 1 });
+            checkFrame(red);
+
+            draw();
+            CHECK(commands.Count == 1 && commands.Data[0].Texture == original);
+            checkFrame(blue);
+            for (const auto& next : { red, blue, red })
+            {
+                CHECK(Image::UpdatePixels(image, next) == Image::Error::None);
+                draw();
+                CHECK(commands.Count == 1 && commands.Data[0].Texture == original);
+                checkFrame(next);
+            }
+            Renderer::Backend::ReleaseTexture(&original);
+
+            CHECK(Image::UpdatePixels(image, red) == Image::Error::None);
+            CHECK(Image::UpdatePixels(image, blue) == Image::Error::None);
+            draw();
+            Renderer::CancelFrame();
+            if (mipmaps) Renderer::ClearImageTextures();
+            draw();
+            checkFrame(blue);
+            Image::Release(&image);
+        }
         Renderer::DestroyTarget(target);
         Close(app);
     }

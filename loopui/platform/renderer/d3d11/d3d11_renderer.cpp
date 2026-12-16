@@ -1206,8 +1206,7 @@ namespace Renderer
         return 2048;
     }
 
-    Backend::ImageAllocation Backend::AllocateImageTexture(const Image::PixelView& pixels, bool mipmaps,
-        Image::PlatformError* outError)
+    TextureHandle Backend::CreateImageTexture(const Image::PixelView& pixels, bool mipmaps, Image::PlatformError* outError)
     {
         ID3D11Device* device = g_rendererState->DeviceResources.Device;
         if (mipmaps)
@@ -1226,7 +1225,7 @@ namespace Renderer
         textureDesc.ArraySize = 1;
         textureDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         textureDesc.SampleDesc.Count = 1;
-        textureDesc.Usage = mipmaps ? D3D11_USAGE_DEFAULT : D3D11_USAGE_IMMUTABLE;
+        textureDesc.Usage = D3D11_USAGE_DEFAULT;
         textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         if (mipmaps)
         {
@@ -1248,9 +1247,14 @@ namespace Renderer
         if (FAILED(hr))
         {
             if (outError) *outError = { S("hresult"), (i64)hr };
-            return {};
+            return nullptr;
         }
-        return { srv, !mipmaps };
+        if (mipmaps && !UploadImageTexture(srv, pixels, outError))
+        {
+            srv->Release();
+            return nullptr;
+        }
+        return srv;
     }
 
     bool Backend::UploadImageTexture(TextureHandle handle, const Image::PixelView& pixels, Image::PlatformError*)
@@ -1261,8 +1265,9 @@ namespace Renderer
         ID3D11DeviceContext* context = g_rendererState->DeviceResources.Context;
         context->UpdateSubresource(texture, 0, nullptr, pixels.Data, pixels.Stride, 0);
         texture->Release();
-        // Non-mipmapped D3D11 images are immutable and initialized at allocation.
-        context->GenerateMips(srv);
+        D3D11_SHADER_RESOURCE_VIEW_DESC desc = {};
+        srv->GetDesc(&desc);
+        if (desc.Texture2D.MipLevels > 1) context->GenerateMips(srv);
         return true;
     }
 

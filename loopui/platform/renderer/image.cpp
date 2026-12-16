@@ -72,7 +72,7 @@ namespace Renderer
         quad.Flags = (u32)ShadingType::Textured;
         if (!PrepareImageUV(quad, destination, info, options) || !PrepareImageGeometry(quad, destination)) return;
 
-        TextureHandle texture = GetImageTexture(image);
+        TextureHandle texture = GetImageTexture(image, info.Revision);
         if (!texture) return;
         quad.Color = PackPremulColor(options.Tint, g_frameState->CurrentOpacity);
         *DrawListPushQuad(texture, quad.ClipIndex) = quad;

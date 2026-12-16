@@ -25,6 +25,7 @@ namespace Image
             Image::PlatformError Platform = {};
             u32 Generation = 1;
             u32 PinCount = 0;
+            u64 Revision = 0;
             void* Owner = nullptr;
             u8 GenerateMipmaps : 1 = true;
             u8 DiscardPixels : 1 = false;
@@ -263,6 +264,7 @@ namespace Image
             record->EncodedBytes = encodedBytes;
             record->EncodedByteCount = encodedByteCount;
             record->Buffer = *decoded;
+            record->Revision = 1;
             record->Decode = decode;
             record->GenerateMipmaps = options.GenerateMipmaps;
             record->DiscardPixels = options.DiscardPixels;
@@ -447,6 +449,19 @@ namespace Image
                 }
             }
         }
+
+        bool CopyToOwnedBuffer(const PixelView& source, Pixels& buffer)
+        {
+            if (!buffer.Data)
+            {
+                const u32 stride = source.Width * 4;
+                byte* data = AllocateBuffer((u64)stride * source.Height);
+                if (!data) return false;
+                buffer = { source.Width, source.Height, stride, data };
+            }
+            CopyPixels(source, buffer.Data);
+            return true;
+        }
     }
 
     Pixels Internal::CopyToArena(SArena* arena, const PixelView& pixels)
@@ -465,11 +480,31 @@ namespace Image
         const Error error = ValidatePixels(pixels, options.MaxDecodedBytes);
         if (error != Error::None) return MakeError(error);
 
-        const u32 stride = pixels.Width * 4;
-        Pixels decoded = { pixels.Width, pixels.Height, stride, AllocateBuffer((u64)stride * pixels.Height) };
-        if (!decoded.Data) return MakeError(Error::OutOfMemory);
-        CopyPixels(pixels, decoded.Data);
+        Pixels decoded = {};
+        if (!CopyToOwnedBuffer(pixels, decoded)) return MakeError(Error::OutOfMemory);
         return StoreImage(nullptr, 0, &decoded, options);
+    }
+
+    Error UpdatePixels(Handle image, const PixelView& pixels)
+    {
+        if (!g_imageSystem || IsShuttingDown()) return Error::NotInitialized;
+        Error error = ValidatePixels(pixels, UINT32_MAX);
+        if (error != Error::None) return error;
+
+        SLockAcquire(&g_imageSystem->Lock);
+        ImageRecord* record = LookupRecord(image);
+        if (!record || record->EncodedBytes) error = Error::InvalidArgument;
+        else if (pixels.Width != record->Buffer.Width || pixels.Height != record->Buffer.Height) error = Error::InvalidDimensions;
+        else if (record->PinCount) error = Error::UploadInProgress;
+        else if (!CopyToOwnedBuffer(pixels, record->Buffer)) error = Error::OutOfMemory;
+        else
+        {
+            ++record->Revision;
+            record->Error = Error::None;
+            record->Platform = {};
+        }
+        SLockRelease(&g_imageSystem->Lock);
+        return error;
     }
 
     Info GetInfo(Handle image)
@@ -479,7 +514,7 @@ namespace Image
         SLockAcquire(&g_imageSystem->Lock);
         if (const ImageRecord* record = LookupRecord(image))
         {
-            info = { record->Buffer.Width, record->Buffer.Height, Status::Ready, record->Error, record->Platform };
+            info = { record->Buffer.Width, record->Buffer.Height, Status::Ready, record->Error, record->Platform, record->Revision };
             switch (record->Error)
             {
             case Error::UploadFailed:
@@ -563,7 +598,7 @@ namespace Image
             SLockRelease(&g_imageSystem->Lock);
         }
 
-        PixelView AcquirePixels(Image::Handle image, bool* generateMipmaps)
+        PixelView AcquirePixels(Image::Handle image, bool* generateMipmaps, u64* revision)
         {
             if (!g_imageSystem) return {};
             SLockAcquire(&g_imageSystem->Lock);
@@ -619,6 +654,7 @@ namespace Image
 
             const PixelView view = record->Buffer;
             if (generateMipmaps) *generateMipmaps = record->GenerateMipmaps;
+            if (revision) *revision = record->Revision;
             SLockRelease(&g_imageSystem->Lock);
             return view;
         }

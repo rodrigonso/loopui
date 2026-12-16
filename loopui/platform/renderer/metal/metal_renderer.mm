@@ -323,6 +323,17 @@ namespace Renderer
             g_rendererState->FrameActive = false;
         }
 
+        id<MTLBlitCommandEncoder> UploadEncoder(LoopUIMetalOwner* owner)
+        {
+            if (!owner.CommandBuffer || owner.RenderEncoder) return nil;
+            if (!owner.UploadEncoder)
+            {
+                owner.UploadEncoder = [owner.CommandBuffer blitCommandEncoder];
+                owner.UploadEncoder.label = @"LoopUI texture uploads";
+            }
+            return owner.UploadEncoder;
+        }
+
         f32 EstimatedWorkMs() { return g_rendererState ? g_rendererState->SmoothedWorkMs : 0.0f; }
 
         void RecordFrameWorkMs(f32 workMs)
@@ -374,6 +385,56 @@ namespace Renderer
         owner.WhiteTexture = CreateTexture(MTLPixelFormatBGRA8Unorm, 1, 1, MTLTextureUsageShaderRead, MTLStorageModeShared);
         const u32 white = 0xFFFFFFFFu;
         [owner.WhiteTexture replaceRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0 withBytes:&white bytesPerRow:sizeof(white)];
+    }
+
+    bool MetalUploadPixels(id<MTLTexture> texture, u32 x, u32 y, u32 width, u32 height, const void* pixels, u32 bytesPerRow)
+    {
+        constexpr u32 c_stagingBufferBytes = 1u << 20;
+        constexpr u32 c_blitRowAlignment = 256;
+        LoopUIMetalOwner* owner = MetalOwner();
+        id<MTLBlitCommandEncoder> blit = UploadEncoder(owner);
+        if (!blit) return false;
+        const u32 stride = (bytesPerRow + c_blitRowAlignment - 1) & ~(c_blitRowAlignment - 1);
+        const u32 byteCount = stride * height;
+        auto& buffers = owner->DrawBuffers[g_rendererState->FrameResourceIndex];
+        id<MTLBuffer> staging = nil;
+        u32 offset = 0;
+        if (buffers.UploadBytes + byteCount <= c_stagingBufferBytes)
+        {
+            if (!buffers.Uploads)
+            {
+                buffers.Uploads = [owner.Device newBufferWithLength:c_stagingBufferBytes options:MTLResourceStorageModeShared];
+                buffers.Uploads.label = @"LoopUI texture staging";
+            }
+            staging = buffers.Uploads;
+            offset = buffers.UploadBytes;
+            buffers.UploadBytes += byteCount;
+        }
+        else
+        {
+            staging = [owner.Device newBufferWithLength:byteCount options:MTLResourceStorageModeShared];
+            staging.label = @"LoopUI texture staging (oversize)";
+        }
+        if (!staging) return false;
+
+        u8* destination = (u8*)staging.contents + offset;
+        if (stride == bytesPerRow) memcpy(destination, pixels, byteCount);
+        else
+        {
+            for (u32 row = 0; row < height; ++row)
+                memcpy(destination + (size_t)row * stride, (const u8*)pixels + (size_t)row * bytesPerRow, bytesPerRow);
+        }
+        [blit copyFromBuffer:staging
+                 sourceOffset:offset
+            sourceBytesPerRow:stride
+          sourceBytesPerImage:byteCount
+                   sourceSize:MTLSizeMake(width, height, 1)
+                    toTexture:texture
+             destinationSlice:0
+             destinationLevel:0
+            destinationOrigin:MTLOriginMake(x, y, 0)];
+        if (texture.mipmapLevelCount > 1) [blit generateMipmapsForTexture:texture];
+        return true;
     }
 
     id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder()
@@ -592,10 +653,11 @@ namespace Renderer
             owner.CommandBuffer.label = @"LoopUI frame";
 
             ApplyShrinkSignals();
-            PrepareTextFrame();
+            g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
+            owner->DrawBuffers[g_rendererState->FrameResourceIndex].UploadBytes = 0;
+            GlyphAtlas::BeginFrame(g_frameState->FrameArena, g_frameState->DpiScale);
             CollectReleasedImageResources();
 
-            g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
             g_rendererState->CurrentTarget = target;
             g_rendererState->FrameWorkStartTick = target->NativeWindow ? Time::GetHighResTicks() : 0;
             g_rendererState->FrameActive = true;
@@ -613,14 +675,6 @@ namespace Renderer
             }
             LoopUIMetalOwner* owner = MetalOwner();
 
-            GlyphAtlas::EndFrame();
-            const bool hadUploads = owner.UploadEncoder != nil;
-            if (owner.UploadEncoder)
-            {
-                [owner.UploadEncoder endEncoding];
-                owner.UploadEncoder = nil;
-            }
-
             const Size32 size = g_frameState->CurrentFrameSize;
             id<MTLCommandBuffer> commandBuffer = owner.CommandBuffer;
             Target* target = g_rendererState->CurrentTarget;
@@ -633,25 +687,13 @@ namespace Renderer
 
             if (resizeSync == Windowing::Internal::ResizeSync::Stale)
             {
-                if (hadUploads)
-                {
-                    [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer>) {
-                        if (activeSlot) SAtomicStore(&activeSlot->GpuBusy, 0);
-                        dispatch_semaphore_signal(semaphore);
-                    }];
-                    [commandBuffer commit];
-                    g_rendererState->SubmittedFrameCount++;
-                }
-                else
-                {
-                    if (activeSlot) SAtomicStore(&activeSlot->GpuBusy, 0);
-                    dispatch_semaphore_signal(semaphore);
-                }
-
-                FinishFrame(owner);
+                CancelFrame();
                 return true;
             }
 
+            GlyphAtlas::EndFrame();
+            [owner.UploadEncoder endEncoding];
+            owner.UploadEncoder = nil;
             CountFrameDraws();
             SubmitFramePasses(size.Width, size.Height);
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
@@ -731,18 +773,27 @@ namespace Renderer
             LoopUIMetalOwner* owner = MetalOwner();
 
             GlyphAtlas::EndFrame();
+            dispatch_semaphore_t semaphore = owner.FrameSemaphore;
+            Target* target = g_rendererState->CurrentTarget;
+            SurfaceSlot* activeSlot = target && target->ActiveSurfaceIndex < c_surfaceRingCount
+                ? &target->Surfaces[target->ActiveSurfaceIndex] : nullptr;
+            [owner.RenderEncoder endEncoding];
             if (owner.UploadEncoder)
             {
                 [owner.UploadEncoder endEncoding];
                 owner.UploadEncoder = nil;
+                [owner.CommandBuffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+                    if (activeSlot) SAtomicStore(&activeSlot->GpuBusy, 0);
+                    dispatch_semaphore_signal(semaphore);
+                }];
+                [owner.CommandBuffer commit];
+                g_rendererState->SubmittedFrameCount++;
             }
-            if (owner.RenderEncoder) [owner.RenderEncoder endEncoding];
-            Target* target = g_rendererState->CurrentTarget;
-            if (target && target->ActiveSurfaceIndex < c_surfaceRingCount)
+            else
             {
-                SAtomicStore(&target->Surfaces[target->ActiveSurfaceIndex].GpuBusy, 0);
+                if (activeSlot) SAtomicStore(&activeSlot->GpuBusy, 0);
+                dispatch_semaphore_signal(semaphore);
             }
-            dispatch_semaphore_signal(owner.FrameSemaphore);
             FinishFrame(owner);
         }
     }
@@ -951,8 +1002,7 @@ namespace Renderer
         return 8192;
     }
 
-    Backend::ImageAllocation Backend::AllocateImageTexture(const Image::PixelView& pixels, bool mipmaps,
-        Image::PlatformError* outError)
+    TextureHandle Backend::CreateImageTexture(const Image::PixelView& pixels, bool mipmaps, Image::PlatformError* outError)
     {
         @autoreleasepool
         {
@@ -966,10 +1016,24 @@ namespace Renderer
             if (!texture)
             {
                 if (outError) *outError = { S("metal"), -2 };
-                return {};
+                return nullptr;
             }
             texture.label = @"LoopUI image";
-            return { MetalRetainObject(texture), false };
+            [texture replaceRegion:MTLRegionMake2D(0, 0, pixels.Width, pixels.Height)
+                       mipmapLevel:0
+                         withBytes:pixels.Data
+                       bytesPerRow:pixels.Stride];
+            if (mipmaps)
+            {
+                id<MTLBlitCommandEncoder> blit = UploadEncoder(MetalOwner());
+                if (!blit)
+                {
+                    if (outError) *outError = { S("metal"), -4 };
+                    return nullptr;
+                }
+                [blit generateMipmapsForTexture:texture];
+            }
+            return MetalRetainObject(texture);
         }
     }
 
@@ -978,31 +1042,9 @@ namespace Renderer
         @autoreleasepool
         {
             id<MTLTexture> texture = (__bridge id<MTLTexture>)handle;
-            [texture replaceRegion:MTLRegionMake2D(0, 0, pixels.Width, pixels.Height)
-                       mipmapLevel:0
-                         withBytes:pixels.Data
-                       bytesPerRow:pixels.Stride];
-
-            if (texture.mipmapLevelCount > 1)
-            {
-                id<MTLCommandBuffer> commandBuffer = [MetalOwner().CommandQueue commandBuffer];
-                if (!commandBuffer)
-                {
-                    if (outError) *outError = { S("metal"), -3 };
-                    return false;
-                }
-                commandBuffer.label = @"LoopUI image mip upload";
-                id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
-                if (!blit)
-                {
-                    if (outError) *outError = { S("metal"), -4 };
-                    return false;
-                }
-                [blit generateMipmapsForTexture:texture];
-                [blit endEncoding];
-                [commandBuffer commit];
-            }
-            return true;
+            if (MetalUploadPixels(texture, 0, 0, pixels.Width, pixels.Height, pixels.Data, pixels.Stride)) return true;
+            if (outError) *outError = { S("metal"), -3 };
+            return false;
         }
     }
 

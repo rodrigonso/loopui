@@ -17,9 +17,6 @@ namespace Renderer
         constexpr u32 c_maxPhysicalFonts = 64;
         constexpr u32 c_initialScratchDimension = 128;
 
-        constexpr u32 c_stagingBufferBytes = 1u << 20;
-        constexpr u32 c_blitRowAlignment = 256;
-
         struct FontCacheEntry
         {
             Font::Family Family = {};
@@ -57,9 +54,6 @@ namespace Renderer
             u32 PhysicalFontCount = 0;
             RasterScratch GrayScratch = {};
             RasterScratch ColorScratch = {};
-            void* StagingBuffers[c_maxFramesInFlight] = {};
-            u32 StagingSlot = 0;
-            u32 StagingUsed = 0;
             SArray<void*> RegisteredFonts = {};
         };
         static_assert(std::is_trivially_destructible_v<TextState>);
@@ -1235,22 +1229,8 @@ namespace Renderer
             SArray_ReleaseOwned(&g_textState->RegisteredFonts);
             [owner.RegisteredFontData removeAllObjects];
             GlyphAtlas::Shutdown();
-            for (u32 index = 0; index < c_maxFramesInFlight; ++index)
-            {
-                MetalReleaseObject(&g_textState->StagingBuffers[index]);
-            }
             g_textState = nullptr;
         }
-    }
-
-    void PrepareTextFrame()
-    {
-        if (g_textState)
-        {
-            g_textState->StagingSlot = (g_textState->StagingSlot + 1) % c_maxFramesInFlight;
-            g_textState->StagingUsed = 0;
-        }
-        GlyphAtlas::BeginFrame(g_frameState->FrameArena, g_frameState->DpiScale);
     }
 
     bool RegisterFontData(const void* fontData, u32 fontDataSize)
@@ -1400,65 +1380,7 @@ namespace Renderer
 
             @autoreleasepool
             {
-                LoopUIMetalOwner* owner = MetalOwner();
-                // Glyph blits must finish before the frame opens its render encoder.
-                if (!owner.CommandBuffer || owner.RenderEncoder) return false;
-                const u32 stagingBytesPerRow = (bytesPerRow + c_blitRowAlignment - 1) & ~(c_blitRowAlignment - 1);
-                const u32 byteCount = stagingBytesPerRow * height;
-
-                id<MTLBuffer> staging = nil;
-                u32 offset = 0;
-                if (byteCount <= c_stagingBufferBytes)
-                {
-                    void** slot = &g_textState->StagingBuffers[g_textState->StagingSlot];
-                    if (!*slot)
-                    {
-                        id<MTLBuffer> created = [owner.Device newBufferWithLength:c_stagingBufferBytes
-                                                                          options:MTLResourceStorageModeShared];
-                        if (!created) return false;
-                        created.label = @"LoopUI glyph atlas staging";
-                        *slot = MetalRetainObject(created);
-                    }
-                    if (g_textState->StagingUsed + byteCount <= c_stagingBufferBytes)
-                    {
-                        staging = (__bridge id<MTLBuffer>)*slot;
-                        offset = g_textState->StagingUsed;
-                        g_textState->StagingUsed += byteCount;
-                    }
-                }
-
-                if (!staging)
-                {
-                    staging = [owner.Device newBufferWithLength:byteCount options:MTLResourceStorageModeShared];
-                    if (!staging) return false;
-                    staging.label = @"LoopUI glyph atlas staging (oversize)";
-                    offset = 0;
-                }
-
-                u8* destination = (u8*)staging.contents + offset;
-                for (u32 row = 0; row < height; ++row)
-                {
-                    memcpy(destination + (size_t)row * stagingBytesPerRow, pixels + (size_t)row * bytesPerRow, bytesPerRow);
-                }
-
-                id<MTLBlitCommandEncoder> blit = owner.UploadEncoder;
-                if (!blit)
-                {
-                    blit = [owner.CommandBuffer blitCommandEncoder];
-                    if (!blit) return false;
-                    blit.label = @"LoopUI glyph atlas uploads";
-                    owner.UploadEncoder = blit;
-                }
-                [blit copyFromBuffer:staging
-                           sourceOffset:offset
-                      sourceBytesPerRow:stagingBytesPerRow
-                    sourceBytesPerImage:(size_t)stagingBytesPerRow * height
-                             sourceSize:MTLSizeMake(width, height, 1)
-                              toTexture:(__bridge id<MTLTexture>)page
-                       destinationSlice:0
-                       destinationLevel:0
-                      destinationOrigin:MTLOriginMake(x, y, 0)];
-                return true;
+                return MetalUploadPixels((__bridge id<MTLTexture>)page, x, y, width, height, pixels, bytesPerRow);
             }
         }
 

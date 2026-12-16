@@ -2,6 +2,7 @@
 #include "harness/cli/view/state.h"
 #include "loopui/core/time.h"
 #include "loopui/host/host.h"
+#include "loopui/platform/logging/logger.h"
 #include "loopui/ui/components/composites/overlays/tooltip.h"
 #include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/controls/badge.h"
@@ -515,6 +516,27 @@ namespace Harness::Cli::ViewApp
             g_view->Watcher = std::thread(WatcherLoop, g_view);
         }
 
+        bool SetFramePixels(const LiveFrame::Frame& frame)
+        {
+            const Image::PixelView pixels = { frame.Width, frame.Height, frame.Stride, frame.Pixels };
+            if (Image::IsValid(g_view->FrameImage) && g_view->Width == frame.Width && g_view->Height == frame.Height)
+            {
+                const auto error = Image::UpdatePixels(g_view->FrameImage, pixels);
+                if (error == Image::Error::None) return true;
+                Log::Warn("Live frame update failed (code %u), reloading image", (u32)error);
+            }
+
+            const auto loaded = Image::LoadFromPixels(pixels, { .GenerateMipmaps = false });
+            if (!loaded.Succeeded())
+            {
+                Log::Error("Live frame load failed (code %u)", (u32)loaded.Error);
+                return false;
+            }
+            Image::Release(&g_view->FrameImage);
+            g_view->FrameImage = loaded.Image;
+            return true;
+        }
+
         void ViewBegin()
         {
             if (!g_view) return;
@@ -553,22 +575,14 @@ namespace Harness::Cli::ViewApp
                         std::lock_guard<std::mutex> guard(g_view->Lock);
                         gotFrame = g_view->Subscriber.Read(&frame, g_view->PixelArena);
                     }
-                    if (gotFrame)
+                    if (gotFrame && SetFramePixels(frame))
                     {
-                        const Image::LoadResult loaded = Image::LoadFromPixels(
-                            { frame.Width, frame.Height, frame.Stride, frame.Pixels },
-                            { .GenerateMipmaps = false, .DiscardPixels = true });
-                        if (loaded.Succeeded())
-                        {
-                            if (Image::IsValid(g_view->FrameImage)) Image::Release(&g_view->FrameImage);
-                            g_view->FrameImage = loaded.Image;
-                            g_view->FrameNumber = frame.FrameNumber;
-                            g_view->Width = frame.Width;
-                            g_view->Height = frame.Height;
-                            g_view->Scale = frame.Scale;
-                            g_view->AppDark = frame.Dark;
-                            g_view->AppPid = frame.Pid;
-                        }
+                        g_view->FrameNumber = frame.FrameNumber;
+                        g_view->Width = frame.Width;
+                        g_view->Height = frame.Height;
+                        g_view->Scale = frame.Scale;
+                        g_view->AppDark = frame.Dark;
+                        g_view->AppPid = frame.Pid;
                     }
                 }
 

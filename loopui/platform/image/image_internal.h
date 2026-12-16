@@ -38,6 +38,6 @@ namespace Image::Internal
     void ReleaseOwnedBy(void* owner);
 
     // A non-empty view pins the image until FinishUpload, including on upload failure.
-    PixelView AcquirePixels(Image::Handle image, bool* generateMipmaps = nullptr);
+    PixelView AcquirePixels(Image::Handle image, bool* generateMipmaps = nullptr, u64* revision = nullptr);
     void FinishUpload(Image::Handle image, Image::Error error, Image::PlatformError platform = {});
 }

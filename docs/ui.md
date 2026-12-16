@@ -576,26 +576,36 @@ For encoded images, `Image::LoadOptions::Decode` holds `ApplyOrientation`, `Mana
 `MaxEncodedBytes` and `MaxDecodedBytes`. The same decode settings apply when restoring the
 texture after device loss. Encoded images free their decoded pixels after upload.
 
-`Image::GetInfo(handle)` returns a snapshot of `Width`, `Height`, `Status`, `Error` and `Platform`.
+`Image::GetInfo(handle)` returns a snapshot of `Width`, `Height`, `Revision`, `Status`, `Error` and `Platform`.
 Use `info.Status == Image::Status::Ready` to check readiness. An invalid or released handle
 returns `Status::Invalid` and zero dimensions. `Image::IsValid` checks only the handle's shape.
 
-`Image::LoadFromPixels` and `Image::EncodePng` borrow an `Image::PixelView` for the duration of
-the call. Its stride is in bytes, including row padding. The default format is premultiplied BGRA8.
+`Image::LoadFromPixels`, `Image::UpdatePixels` and `Image::EncodePng` borrow an `Image::PixelView`
+for the duration of the call. Its stride is in bytes, including row padding. The default format is premultiplied BGRA8.
 
 ```cpp
 Image::PixelView input{ width, height, stride, bytes, Image::PixelFormat::RGBA8Straight };
 auto loaded = Image::LoadFromPixels(input, { .GenerateMipmaps = false });
 ```
 
+`Image::UpdatePixels(loaded.Image, nextFrame)` replaces the whole image without changing the
+handle or reallocating its GPU texture. Width and height must match; format and stride can change.
+Success returns `Image::Error::None` and increments `Revision`. The first draw in each frame uses
+the latest update; later updates wait for the next frame. Updating does not schedule a frame.
+
+Only `LoadFromPixels` images can be updated. Encoded or released handles return `InvalidArgument`,
+size changes return `InvalidDimensions`, and a concurrent upload returns `UploadInProgress`
+(retry later). A rejected update leaves the previous pixels intact.
+
 `Image::Pixels` is the writable result of decoding or reading a frame. Its data belongs to the
-supplied arena and can be passed directly to either function before that arena is reset.
+supplied arena and can be passed directly to these functions before that arena is reset.
 
 `Image::PixelOptions` controls `MaxDecodedBytes` and `DiscardPixels` for raw pixel loads.
 Both load paths accept `GenerateMipmaps` (on by default). Zero byte limits use framework defaults.
 `LoadFromPixels` keeps its CPU pixel copy unless `DiscardPixels` is set; with it set,
 the copy is freed after upload, and after device loss the image becomes `Image::Status::Lost` and
-draws nothing. Watch `Image::LostCount()` to detect lost images and reload them.
+draws nothing. Watch `Image::LostCount()` to detect lost images. `UpdatePixels` restores a lost
+image and the next successful upload discards the new CPU copy again.
 
 `UI::Image` supports `Fill`, `Contain`, `Cover`, `None` and `ScaleDown`, nine-way alignment,
 source rectangles, tint, and linear or nearest-neighbour sampling.

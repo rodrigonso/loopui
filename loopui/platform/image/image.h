@@ -72,6 +72,7 @@ namespace Image
         TextureTooLarge,
         UploadFailed,
         PixelsDiscarded,
+        UploadInProgress,
     };
 
     enum class Status : u8
@@ -95,6 +96,7 @@ namespace Image
         Image::Status Status = Image::Status::Invalid;
         Image::Error Error = Image::Error::None;
         PlatformError Platform = {};
+        u64 Revision = 0;
     };
 
     struct DecodeOptions
@@ -131,6 +133,7 @@ namespace Image
     LoadResult LoadFromMemory(const void* encodedBytes, u32 encodedByteCount, const LoadOptions& options = {});
     LoadResult LoadFromResource(const SChar* relativePath, const LoadOptions& options = {});
     LoadResult LoadFromPixels(const PixelView& pixels, const PixelOptions& options = {});
+    [[nodiscard]] Error UpdatePixels(Handle image, const PixelView& pixels);
 
     Info GetInfo(Handle image);
     void Release(Handle* image);

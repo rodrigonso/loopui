@@ -36,6 +36,8 @@ namespace Renderer
         __strong id<MTLBuffer> Clips = nil;
         __strong id<MTLBuffer> PathVertices = nil;
         __strong id<MTLBuffer> PathIndices = nil;
+        __strong id<MTLBuffer> Uploads = nil;
+        u32 UploadBytes = 0;
         bool ShrinkQuads = false;
         bool ShrinkPaths = false;
     };
@@ -163,10 +165,10 @@ namespace Renderer
 
     id<MTLRenderCommandEncoder> MetalEnsureRenderEncoder();
     void MetalEndRenderEncoder();
+    bool MetalUploadPixels(id<MTLTexture> texture, u32 x, u32 y, u32 width, u32 height, const void* pixels, u32 bytesPerRow);
 
     void InitializeTextResources(SArena* permanentArena);
     void ReleaseTextResources();
-    void PrepareTextFrame();
 
     void MaterialReleaseResources();
     void SubmitMaterialPass(const MaterialPassData& pass);

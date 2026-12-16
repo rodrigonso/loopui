@@ -232,10 +232,11 @@ the existing quad batch. Each backend's quad shader isolates image sampling and 
 applying shared clip coverage.
 
 The image system owns source bytes and pins pixels during upload. `internal/image_cache.cpp`
-owns GPU textures by handle generation, including failure and device-loss handling. Backends
-allocate textures and upload pixels separately, except that immutable D3D11 textures take
-their initial data at allocation. Draw commands retain their texture even if the image slot
-is reused before submission.
+owns GPU textures by handle generation, including failure and device-loss handling. The first
+draw per frame checks the pixel revision and uploads changed pixels to the existing texture.
+D3D11 uses `UpdateSubresource`; Metal queues blits alongside glyph uploads so a previous frame
+can finish sampling before the write. Draw commands retain their texture even if the image
+slot is reused before submission.
 
 ## Text rendering
 

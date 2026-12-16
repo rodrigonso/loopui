@@ -10,6 +10,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- [`Image::UpdatePixels`](docs/ui.md#images) replaces the pixels of a fixed-size `LoadFromPixels`
+  image without recreating its handle or GPU texture.
+
 ### Changed
 
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.

@@ -38,6 +38,38 @@ namespace UnitTests
             "the pixel limit applies to packed output");
     }
 
+    void Image_UpdatePixels_ValidatesAndPreservesPinnedData()
+    {
+        Image::Initialize(g_arena);
+        const byte initial[8] = {};
+        byte rgba[] = { 30, 20, 10, 128, 99, 99, 99, 99, 3, 2, 1, 255, 0, 0, 0, 0 };
+        const Image::PixelView update = { 1, 2, 8, rgba, Image::PixelFormat::RGBA8Straight };
+        auto image = Image::LoadFromPixels({ 1, 2, 4, initial }, { .GenerateMipmaps = false }).Image;
+        const u64 revision = Image::GetInfo(image).Revision;
+        Expect(Image::UpdatePixels(image, { 2, 1, 8, initial }) == Image::Error::InvalidDimensions, "updates cannot reshape the image");
+        Expect(Image::UpdatePixels(image, { 1, 2, 3, initial }) == Image::Error::InvalidArgument, "updates validate row length");
+        Expect(Image::UpdatePixels(image, { 1, 2, 4, initial, (Image::PixelFormat)255 }) == Image::Error::UnsupportedFormat,
+            "updates reject unknown formats");
+        const auto pinned = Image::Internal::AcquirePixels(image);
+        Expect(Image::UpdatePixels(image, update) == Image::Error::UploadInProgress, "an upload cannot be overwritten");
+        Expect(pinned.Data && !memcmp(pinned.Data, initial, sizeof(initial)) && Image::GetInfo(image).Revision == revision,
+            "failed updates leave contents and revision unchanged");
+        Image::Internal::FinishUpload(image, Image::Error::None);
+
+        Expect(Image::UpdatePixels(image, update) == Image::Error::None, "a completed upload can be updated");
+        memset(rgba, 0, sizeof(rgba));
+        bool mipmaps = true;
+        const auto next = Image::Internal::AcquirePixels(image, &mipmaps);
+        const byte expected[] = { 5, 10, 15, 128, 1, 2, 3, 255 };
+        Expect(next.Data && next.Data == pinned.Data && !memcmp(next.Data, expected, sizeof(expected)),
+            "updates reuse owned memory and normalize padded input immediately");
+        Expect(!mipmaps && Image::GetInfo(image).Revision == revision + 1, "an update preserves the mipmap policy");
+        Image::Internal::FinishUpload(image, Image::Error::None);
+        const auto stale = image;
+        Image::Release(&image);
+        Expect(Image::UpdatePixels(stale, update) == Image::Error::InvalidArgument, "updates reject a released handle");
+    }
+
     void Image_DiscardAfterUpload_ReportsLostPixelsOnlyOnce()
     {
         Image::Initialize(g_arena);

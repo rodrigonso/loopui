@@ -10,7 +10,9 @@ namespace Renderer
         struct ImageTexture
         {
             TextureHandle Texture = nullptr;
+            u64 Revision = 0;
             u32 HandleGeneration = 0;
+            u32 LastDrawFrame = 0;
         };
 
         struct ImageResourceState
@@ -25,7 +27,7 @@ namespace Renderer
         void ReleaseTexture(ImageTexture& entry)
         {
             Backend::ReleaseTexture(&entry.Texture);
-            entry.HandleGeneration = 0;
+            entry = {};
         }
     }
 
@@ -57,7 +59,7 @@ namespace Renderer
         }
     }
 
-    TextureHandle GetImageTexture(Image::Handle image)
+    TextureHandle GetImageTexture(Image::Handle image, u64 revision)
     {
         if (!g_imageResources || !Image::IsValid(image) || image.Index >= Image::Internal::c_maxImageCount)
         {
@@ -65,28 +67,34 @@ namespace Renderer
         }
 
         ImageTexture& entry = g_imageResources->Textures[image.Index];
-        // Cache failures too, until device loss or a new handle generation.
-        if (entry.HandleGeneration == image.Generation) return entry.Texture;
+        if (entry.HandleGeneration != image.Generation) ReleaseTexture(entry);
+        else if (entry.LastDrawFrame == g_frameState->FrameCounter) return entry.Texture;
+
+        entry.LastDrawFrame = g_frameState->FrameCounter;
+        if (entry.Revision == revision) return entry.Texture;
 
         bool mipmaps = false;
-        const auto view = Image::Internal::AcquirePixels(image, &mipmaps);
+        const auto view = Image::Internal::AcquirePixels(image, &mipmaps, &entry.Revision);
         if (!view.Data) return nullptr;
 
-        ReleaseTexture(entry);
         entry.HandleGeneration = image.Generation;
-        const u32 limit = Backend::MaxImageTextureDimension();
-        if (view.Width > limit || view.Height > limit)
-        {
-            Image::Internal::FinishUpload(image, Image::Error::TextureTooLarge, Backend::ImageTooLargeError());
-            Log::Error("Image upload rejected: %ux%u exceeds this device's %u-pixel limit", view.Width, view.Height, limit);
-            return nullptr;
-        }
-
         Image::PlatformError error = {};
-        const auto allocation = Backend::AllocateImageTexture(view, mipmaps && (view.Width > 1 || view.Height > 1), &error);
-        entry.Texture = allocation.Texture;
-        if (entry.Texture && !allocation.Initialized && !Backend::UploadImageTexture(entry.Texture, view, &error))
+        if (!entry.Texture)
+        {
+            const u32 limit = Backend::MaxImageTextureDimension();
+            if (view.Width > limit || view.Height > limit)
+            {
+                Image::Internal::FinishUpload(image, Image::Error::TextureTooLarge, Backend::ImageTooLargeError());
+                Log::Error("Image upload rejected: %ux%u exceeds this device's %u-pixel limit", view.Width, view.Height, limit);
+                return nullptr;
+            }
+
+            entry.Texture = Backend::CreateImageTexture(view, mipmaps && (view.Width > 1 || view.Height > 1), &error);
+        }
+        else if (!Backend::UploadImageTexture(entry.Texture, view, &error))
+        {
             Backend::ReleaseTexture(&entry.Texture);
+        }
 
         Image::Internal::FinishUpload(image, entry.Texture ? Image::Error::None : Image::Error::UploadFailed, error);
         if (!entry.Texture) Log::Error("Image texture upload failed (code %lld)", (long long)error.Code);
