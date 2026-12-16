@@ -3,7 +3,7 @@
 #include "ast.h"
 #include <sstream>
 
-namespace shaderc
+namespace LoopShader
 {
     class Writer
     {

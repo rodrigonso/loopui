@@ -86,7 +86,7 @@ Edit `loopui/platform/renderer/shaders/*.wgsl`. CMake assembles seven shaders pe
 from WGSL modules and the constants in `shader_abi.h`. Only the compiled shaders ship
 with the app. There is no native shader fallback.
 
-Both platforms build [shaderc](../tools/shaderc/README.md) as a native C++20 host
+Both platforms build [LoopShader](../tools/loopshader/README.md) as a native C++20 host
 tool, including when cross-compiling for Windows ARM64. CMake generates `constants.wgsl`
 and supplies the native binding map.
 

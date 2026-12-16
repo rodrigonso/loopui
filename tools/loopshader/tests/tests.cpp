@@ -1,4 +1,4 @@
-#include "shaderc.h"
+#include "loopshader.h"
 #include <initializer_list>
 #include <iostream>
 #include <string_view>
@@ -29,10 +29,10 @@ namespace
 
     void Reject(const std::string& input, const std::string& reason, bool hlslOnly = false)
     {
-        const shaderc::Source sources[] = {{"bad.wgsl", input}};
-        for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+        const LoopShader::Source sources[] = {{"bad.wgsl", input}};
+        for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
         {
-            if (hlslOnly && compile == shaderc::CompileMsl) continue;
+            if (hlslOnly && compile == LoopShader::CompileMsl) continue;
             const auto r = compile(sources, {});
             Check(r.code.empty() && r.error.starts_with("bad.wgsl:") && r.error.find(reason) != std::string::npos,
                   "expected " + reason + ", got: " + r.error);
@@ -76,7 +76,7 @@ namespace
 
     void CheckExpressions()
     {
-        const shaderc::Source numbers[] = {{"numbers.wgsl", R"(
+        const LoopShader::Source numbers[] = {{"numbers.wgsl", R"(
             const scale = 1 + 1;
             fn positive(n: u32) -> bool { return n > 0; }
             @fragment fn run(@location(0) x: f32) -> @location(0) vec4f {
@@ -89,7 +89,7 @@ namespace
                 return vec4f(x * 2, scale * x, v[1], f32(u));
             }
         )"}};
-        const shaderc::Source writes[] = {{"writes.wgsl", R"(
+        const LoopShader::Source writes[] = {{"writes.wgsl", R"(
             @group(0) @binding(0) var dst: texture_storage_2d<rgba16float, write>;
             fn mark(p: vec2u) -> bool { textureStore(dst, p, vec4f(1.0)); return true; }
             fn record(p: vec2u) -> bool { return mark(p); }
@@ -100,7 +100,7 @@ namespace
                 let b = select(mark(id.xy), record(id.yx), a);
             }
         )"}};
-        const shaderc::Source vertex[] = {{"vertex.wgsl", R"(
+        const LoopShader::Source vertex[] = {{"vertex.wgsl", R"(
             @group(0) @binding(0) var tex: texture_2d<f32>;
             @group(0) @binding(1) var filt: sampler;
             @vertex fn run(@location(0) i: u32) -> @builtin(position) vec4f {
@@ -108,7 +108,7 @@ namespace
                 return vec4f(color[i]);
             }
         )"}};
-        for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+        for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
         {
             const auto explicitLevel = compile(vertex, {});
             Check(explicitLevel.error.empty(), explicitLevel.error);
@@ -133,7 +133,7 @@ int main()
 {
     CheckValidation();
     CheckExpressions();
-    const shaderc::Source sources[] = {
+    const LoopShader::Source sources[] = {
         {"entry.wgsl", R"(
             @fragment fn tint(@location(0) uv: vec2f) -> @location(0) vec4f {
                 return apply(textureSample(image, filter, uv), 0.5);
@@ -149,13 +149,13 @@ int main()
             }
         )"},
     };
-    const auto result = shaderc::CompileHlsl(sources, {{{0, 4}, 1}});
+    const auto result = LoopShader::CompileHlsl(sources, {{{0, 4}, 1}});
     Check(result.error.empty(), result.error);
     Check(result.code.find("register(t3)") != std::string::npos && result.code.find("register(s1)") != std::string::npos &&
               result.code.find(".Sample(") != std::string::npos,
           "texture and sampler binding");
     Check(InOrder(result.code, {"fn_apply", "float4 tint("}), "forward call order");
-    const shaderc::Source shared[] = {{"shared.wgsl", R"(
+    const LoopShader::Source shared[] = {{"shared.wgsl", R"(
         const base = 0.5;
         const factor = base * 2.0;
         const unused = 3.0;
@@ -167,7 +167,7 @@ int main()
         fn scale() -> f32 { return params.value * factor; }
         @fragment fn draw() -> @location(0) vec4f { return vec4f(scale()); }
     )"}};
-    for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+    for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
     {
         const auto output = compile(shared, {});
         Check(output.error.empty(), output.error);
@@ -176,7 +176,7 @@ int main()
         for (const char* dead : {"g_unused", "T_Spare", "g_spare", "fn_other", "make_Params"})
             Check(output.code.find(dead) == std::string::npos, std::string("unused declaration emitted: ") + dead);
     }
-    const shaderc::Source shadow[] = {{"shadow.wgsl", R"(
+    const LoopShader::Source shadow[] = {{"shadow.wgsl", R"(
         struct Value { x: f32, }
         fn select(v: Value) -> f32 { return v.x; }
         @fragment fn draw() -> @location(0) f32 {
@@ -184,7 +184,7 @@ int main()
             return select(v);
         }
     )"}};
-    for (auto compile : {shaderc::CompileHlsl, shaderc::CompileMsl})
+    for (auto compile : {LoopShader::CompileHlsl, LoopShader::CompileMsl})
     {
         const auto output = compile(shadow, {});
         Check(output.error.empty(), output.error);
@@ -192,7 +192,7 @@ int main()
               "a user-defined function must take precedence over a builtin with the same name");
     }
     Reject("fn unused() -> u32 { return false; } @compute @workgroup_size(1) fn f() {}", "expected u32");
-    const auto fragment = shaderc::CompileMsl(sources, {{{0, 4}, 1}});
+    const auto fragment = LoopShader::CompileMsl(sources, {{{0, 4}, 1}});
     Check(fragment.error.empty(), fragment.error);
     Check(fragment.code.find("g_image [[texture(3)]]") != std::string::npos &&
               fragment.code.find("g_filter [[sampler(1)]]") != std::string::npos &&
@@ -200,7 +200,7 @@ int main()
               fragment.code.find("[[user(loc0), center_perspective]]") != std::string::npos &&
               fragment.code.find("[[color(0)]]") != std::string::npos,
           "Metal fragment bindings and interpolation");
-    const shaderc::Source sample[] = {{"sample.wgsl", R"(
+    const LoopShader::Source sample[] = {{"sample.wgsl", R"(
         @group(0) @binding(0) var tex: texture_2d<f32>;
         @group(0) @binding(1) var point: sampler;
         @fragment fn repeat_uv(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -209,13 +209,13 @@ int main()
             return textureSampleLevel(tex, point, coord, 0.0);
         }
     )"}};
-    const auto sampled = shaderc::CompileMsl(sample);
+    const auto sampled = LoopShader::CompileMsl(sample);
     Check(sampled.error.empty(), sampled.error);
     Check(sampled.code.find("fmod(v_uv, float2(1.0f))") != std::string::npos &&
               sampled.code.find("select(v_wrapped, (-v_wrapped),") != std::string::npos &&
               sampled.code.find("g_tex.sample(g_point, v_coord, level(0.0f))") != std::string::npos,
           "Metal floating-point remainder, vector select and explicit sample level");
-    const shaderc::Source geometry[] = {{"geometry.wgsl", R"(
+    const LoopShader::Source geometry[] = {{"geometry.wgsl", R"(
         enable clip_distances;
         alias Planes = array<f32, 4>;
         struct Item { id: u32, }
@@ -233,8 +233,8 @@ int main()
         }
         @vertex fn simple() -> @builtin(position) vec4f { return vec4f(1.0); }
     )"}};
-    Check(shaderc::CompileMsl(geometry).error.find("overlapping Metal buffer") != std::string::npos, "shared Metal buffer slots");
-    const auto vertex = shaderc::CompileMsl(geometry, {{{1, 0}, 2}, {{2, 0}, 3}});
+    Check(LoopShader::CompileMsl(geometry).error.find("overlapping Metal buffer") != std::string::npos, "shared Metal buffer slots");
+    const auto vertex = LoopShader::CompileMsl(geometry, {{{1, 0}, 2}, {{2, 0}, 3}});
     Check(vertex.error.empty(), vertex.error);
     Check(vertex.code.find("constant T_Item& g_first [[buffer(2)]]") != std::string::npos &&
               vertex.code.find("const device T_Item* g_items [[buffer(3)]]") != std::string::npos &&
@@ -247,29 +247,29 @@ int main()
               vertex.code.find("float m_planes [[clip_distance]] [4]") != std::string::npos &&
               vertex.code.find("{result.m_planes.x, result.m_planes.y, result.m_planes.z, result.m_planes.w}") != std::string::npos,
           "Metal vertex attributes, flat varyings and clip plane order");
-    const shaderc::Source compute[] = {{"filter.wgsl", R"(
+    const LoopShader::Source compute[] = {{"filter.wgsl", R"(
         @group(0) @binding(0) var src: texture_2d<f32>;
         @group(0) @binding(1) var dst: texture_storage_2d<rgba16float, write>;
         @compute @workgroup_size(8, 4) fn copy(@builtin(global_invocation_id) id: vec3u) {
             textureStore(dst, id.xy, textureLoad(src, id.xy, 0));
         }
     )"}};
-    const auto kernel = shaderc::CompileMsl(compute);
+    const auto kernel = LoopShader::CompileMsl(compute);
     Check(kernel.error.empty(), kernel.error);
     Check(kernel.code.find("[[max_total_threads_per_threadgroup(32)]] kernel void copy(") != std::string::npos &&
               kernel.code.find("[[thread_position_in_grid]]") != std::string::npos &&
               kernel.code.find("g_dst.write(g_src.read(uint2(v_id.xy), 0), uint2(v_id.xy))") != std::string::npos,
           "Metal compute dispatch and texture operations");
-    Check(shaderc::CompileMsl(compute, {{{0, 1}, 0}}).error.find("overlapping Metal texture") != std::string::npos,
+    Check(LoopShader::CompileMsl(compute, {{{0, 1}, 0}}).error.find("overlapping Metal texture") != std::string::npos,
           "sampled and writable Metal textures share slots");
-    const shaderc::Source layout[] = {{"params.wgsl", R"(
+    const LoopShader::Source layout[] = {{"params.wgsl", R"(
         struct Params { a: vec3f, b: f32, }
         @group(0) @binding(0) var<uniform> params: Params;
         @compute @workgroup_size(1) fn run() {}
     )"}};
-    Check(shaderc::CompileMsl(layout).error.find("layout differs from Metal") != std::string::npos, "Metal vec3 size mismatch");
-    const shaderc::Source invalid[] = {sources[0], {"common.wgsl", "\nfn apply(c: vec4f, a: f32) -> vec4f {\n return c.r;\n}"}};
-    Check(shaderc::CompileHlsl(invalid).error.starts_with("common.wgsl:3:11:"), "wrong module or token in diagnostic");
+    Check(LoopShader::CompileMsl(layout).error.find("layout differs from Metal") != std::string::npos, "Metal vec3 size mismatch");
+    const LoopShader::Source invalid[] = {sources[0], {"common.wgsl", "\nfn apply(c: vec4f, a: f32) -> vec4f {\n return c.r;\n}"}};
+    Check(LoopShader::CompileHlsl(invalid).error.starts_with("common.wgsl:3:11:"), "wrong module or token in diagnostic");
     Reject("@fragment fn tint() -> @location(0) vec4f { return vec4f(1.0, 2.0); }", "component count");
     Reject("@compute @workgroup_size(1) fn f() { let x = 2u; x++; }", "mutable local");
     Reject("@compute @workgroup_size(1) fn f() { var a = 2u; a = 1.0; }", "expected u32");

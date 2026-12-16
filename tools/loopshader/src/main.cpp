@@ -1,4 +1,4 @@
-#include "shaderc.h"
+#include "loopshader.h"
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -7,7 +7,7 @@
 
 namespace
 {
-    bool ParseBinding(std::string_view arg, shaderc::Bindings& bindings)
+    bool ParseBinding(std::string_view arg, LoopShader::Bindings& bindings)
     {
         unsigned group, binding, slot;
         const char* end = arg.data() + arg.size();
@@ -27,8 +27,8 @@ namespace
 
 int main(int argc, char** argv)
 {
-    shaderc::Bindings bindings;
-    std::vector<shaderc::Source> sources;
+    LoopShader::Bindings bindings;
+    std::vector<LoopShader::Source> sources;
     std::string output;
     std::string_view target = "hlsl";
     for (int i = 1; i < argc; ++i)
@@ -61,8 +61,8 @@ int main(int argc, char** argv)
         }
     }
     if (sources.empty() || output.empty())
-        return Error("usage: shaderc INPUT.wgsl ... --target hlsl|msl -o OUTPUT [--bind GROUP:BINDING=SLOT]");
-    const auto result = target == "msl" ? shaderc::CompileMsl(sources, bindings) : shaderc::CompileHlsl(sources, bindings);
+        return Error("usage: loopshader INPUT.wgsl ... --target hlsl|msl -o OUTPUT [--bind GROUP:BINDING=SLOT]");
+    const auto result = target == "msl" ? LoopShader::CompileMsl(sources, bindings) : LoopShader::CompileHlsl(sources, bindings);
     if (!result.error.empty()) return Error(result.error);
     std::ofstream file(output, std::ios::binary);
     file << result.code;

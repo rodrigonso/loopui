@@ -10,7 +10,7 @@ if(NOT host STREQUAL TARGET_ARCH)
     set(ENV{LIB} "${host_lib}")
 endif()
 execute_process(
-    COMMAND "${CMAKE_COMMAND}" -S "${ROOT}/tools/shaderc" -B "${BUILD}" -G Ninja
+    COMMAND "${CMAKE_COMMAND}" -S "${ROOT}/tools/loopshader" -B "${BUILD}" -G Ninja
         "-DCMAKE_MAKE_PROGRAM=${NINJA}" "-DCMAKE_TOOLCHAIN_FILE=${ROOT}/cmake/toolchains/windows-llvm.cmake"
         "-DLOOPUI_LLVM_ROOT=${LLVM}" "-DLOOPUI_ARCH=${host}" -DCMAKE_BUILD_TYPE=Release
         "-DBUILD_TESTING=${TESTS}"

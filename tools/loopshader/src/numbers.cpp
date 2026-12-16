@@ -5,7 +5,7 @@
 #include <sstream>
 #include <utility>
 
-namespace shaderc
+namespace LoopShader
 {
     namespace
     {

@@ -1,4 +1,4 @@
-# shaderc
+# LoopShader
 
 A standalone C++20 library and command-line tool for translating a **subset** of
 WGSL directly to Shader Model 5 HLSL or Metal Shading Language (MSL). It needs
@@ -6,18 +6,18 @@ only the standard library and CMake 3.25+. It does not compile GPU bytecode or
 implement full WebGPU validation.
 
 ```sh
-cmake -S tools/shaderc -B build/shaderc -G Ninja
-cmake --build build/shaderc
-ctest --test-dir build/shaderc --output-on-failure
-build/shaderc/shaderc tint.wgsl common.wgsl --target hlsl -o tint.hlsl --bind 1:2=0
-build/shaderc/shaderc tint.wgsl common.wgsl --target msl -o tint.metal --bind 1:2=3
+cmake -S tools/loopshader -B build/loopshader -G Ninja
+cmake --build build/loopshader
+ctest --test-dir build/loopshader --output-on-failure
+build/loopshader/loopshader tint.wgsl common.wgsl --target hlsl -o tint.hlsl --bind 1:2=0
+build/loopshader/loopshader tint.wgsl common.wgsl --target msl -o tint.metal --bind 1:2=3
 ```
 
 Inputs form one module. Declarations can reference functions and structures in
 other input files. Both targets validate the full module but omit unused structures,
 helpers, constants and resource bindings. Diagnostics use the original `filename:line:column`. In C++ link
-`shaderc_lib`, include `shaderc.h` and call `shaderc::CompileHlsl(sources, bindings)`
-or `shaderc::CompileMsl(sources, bindings)`. The result contains generated `code`
+`loopshader_lib`, include `loopshader.h` and call `LoopShader::CompileHlsl(sources, bindings)`
+or `LoopShader::CompileMsl(sources, bindings)`. The result contains generated `code`
 or an `error`. No framework headers are required.
 
 ## Language subset

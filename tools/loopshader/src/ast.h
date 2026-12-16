@@ -1,13 +1,13 @@
 #pragma once
 
-#include "shaderc.h"
+#include "loopshader.h"
 #include <cstdint>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <vector>
 
-namespace shaderc
+namespace LoopShader
 {
     struct Token
     {

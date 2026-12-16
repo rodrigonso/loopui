@@ -195,7 +195,7 @@ metal_sources=$(grep -c '^loopui_translate_shader(' "$repo_root/CMakeLists.txt")
 if printf '%s\n' "$commands" | grep -F 'cargo build' >/dev/null; then
     fail "Metal shader builds must not depend on Cargo"
 fi
-wgsl_count=$(printf '%s\n' "$commands" | grep -Ec 'shaderc.*\.wgsl.*--target msl.*\.metal')
+wgsl_count=$(printf '%s\n' "$commands" | grep -Ec 'loopshader.*\.wgsl.*--target msl.*\.metal')
 [ "$wgsl_count" -eq "$metal_sources" ] ||
     fail "expected $metal_sources WGSL-to-Metal commands, found $wgsl_count"
 metal_count=$(printf '%s\n' "$commands" | grep -Ec "xcrun.*-sdk macosx metal -c.*generated/macos/$configuration/metal/.*\\.metal")

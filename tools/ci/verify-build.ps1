@@ -93,7 +93,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 $commandText = $commands -join "`n"
 $expectedTranslations = [regex]::Matches($cmakeText, '(?m)^loopui_translate_shader\(').Count
-$translations = @($commands | Where-Object { $_ -match 'shaderc\.exe.*\.wgsl.*--target hlsl.*\.hlsl' })
+$translations = @($commands | Where-Object { $_ -match 'loopshader\.exe.*\.wgsl.*--target hlsl.*\.hlsl' })
 if ($commandText -match 'cargo\.exe') {
     throw 'Windows shader builds must not depend on Cargo.'
 }

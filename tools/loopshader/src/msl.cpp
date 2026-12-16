@@ -1,6 +1,6 @@
 #include "writer.h"
 
-namespace shaderc
+namespace LoopShader
 {
     namespace
     {

@@ -19,8 +19,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
   short, rounded accent that rotates once per second. The GPU draws both in one
   quad instead of rebuilding a path each frame.
-- LoopUI builds all [renderer shaders](docs/building.md#shaders) from WGSL with a standalone
-  C++20 translator on Windows and macOS. The Metal quad shader applies clipping after
+- LoopUI builds all [renderer shaders](docs/building.md#shaders) from WGSL with
+  [LoopShader](tools/loopshader/README.md), a standalone C++20 translator for Windows
+  and macOS. The Metal quad shader applies clipping after
   shading to [reduce GPU time](docs/benchmarks/metal-wgsl.md).
 - **Breaking:** [Image drawing](docs/ui.md#images) now uses `Renderer::DrawImage(image, destination, options)`.
   Replace positional source, sampling and tint arguments with `Renderer::ImageDrawOptions` fields.
@@ -33,7 +34,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
-- [shaderc](tools/shaderc/README.md) preserves conditional texture writes and `select`
+- LoopShader preserves conditional texture writes and `select`
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls
   at their WGSL source locations.

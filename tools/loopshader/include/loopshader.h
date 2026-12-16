@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-namespace shaderc
+namespace LoopShader
 {
     struct Source
     {

@@ -365,35 +365,35 @@ endif()
 if(WIN32)
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders")
     set(_shader_extension hlsl)
-    set(_shaderc_build "${CMAKE_CURRENT_BINARY_DIR}/shaderc")
-    set(_translator "${_shaderc_build}/shaderc.exe")
-    file(GLOB _shaderc_inputs CONFIGURE_DEPENDS
-        "tools/shaderc/src/*.cpp" "tools/shaderc/src/*.h" "tools/shaderc/include/*.h")
-    set(_shaderc_outputs "${_translator}")
+    set(_loopshader_build "${CMAKE_CURRENT_BINARY_DIR}/loopshader")
+    set(_translator "${_loopshader_build}/loopshader.exe")
+    file(GLOB _loopshader_inputs CONFIGURE_DEPENDS
+        "tools/loopshader/src/*.cpp" "tools/loopshader/src/*.h" "tools/loopshader/include/*.h")
+    set(_loopshader_outputs "${_translator}")
     if(LOOPUI_BUILD_TESTS)
-        list(APPEND _shaderc_inputs tools/shaderc/tests/tests.cpp)
-        list(APPEND _shaderc_outputs "${_shaderc_build}/shaderc_tests.exe")
-        add_test(NAME LoopUIShaderCompilerTests COMMAND "${_shaderc_build}/shaderc_tests.exe")
+        list(APPEND _loopshader_inputs tools/loopshader/tests/tests.cpp)
+        list(APPEND _loopshader_outputs "${_loopshader_build}/loopshader_tests.exe")
+        add_test(NAME loopshader_tests COMMAND "${_loopshader_build}/loopshader_tests.exe")
     endif()
     add_custom_command(
-        OUTPUT ${_shaderc_outputs}
-        COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" "-DBUILD=${_shaderc_build}"
+        OUTPUT ${_loopshader_outputs}
+        COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}" "-DBUILD=${_loopshader_build}"
             "-DNINJA=${CMAKE_MAKE_PROGRAM}" "-DLLVM=${LOOPUI_LLVM_ROOT}" "-DTARGET_ARCH=${LOOPUI_ARCH}"
             "-DHOST_ARCH=${CMAKE_HOST_SYSTEM_PROCESSOR}" "-DTESTS=${LOOPUI_BUILD_TESTS}"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_shaderc.cmake"
-        DEPENDS ${_shaderc_inputs} tools/shaderc/CMakeLists.txt cmake/build_shaderc.cmake cmake/toolchains/windows-llvm.cmake
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_loopshader.cmake"
+        DEPENDS ${_loopshader_inputs} tools/loopshader/CMakeLists.txt cmake/build_loopshader.cmake cmake/toolchains/windows-llvm.cmake
         VERBATIM)
 else()
     set(LOOPUI_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/macos/$<CONFIG>/metal")
     set(_shader_extension metal)
-    set(SHADERC_BUILD_TESTS ${LOOPUI_BUILD_TESTS})
-    add_subdirectory(tools/shaderc)
-    loopui_configure_compilation(shaderc_lib)
-    loopui_configure_compilation(shaderc)
+    set(LOOPSHADER_BUILD_TESTS ${LOOPUI_BUILD_TESTS})
+    add_subdirectory(tools/loopshader)
+    loopui_configure_compilation(loopshader_lib)
+    loopui_configure_compilation(loopshader)
     if(LOOPUI_BUILD_TESTS)
-        loopui_configure_compilation(shaderc_tests)
+        loopui_configure_compilation(loopshader_tests)
     endif()
-    set(_translator shaderc)
+    set(_translator loopshader)
 endif()
 
 set(_shader_constants "${LOOPUI_SHADER_OUTPUT_DIR}/constants.wgsl")
@@ -434,7 +434,7 @@ function(loopui_translate_shader name)
         set(_args ${_hlsl_args})
         if(LOOPUI_BUILD_TESTS)
             add_test(NAME LoopUIShaderMetal_${name} COMMAND "${_translator}" ${_metal_sources}
-                ${_metal_args} -o "${_shaderc_build}/${name}.metal")
+                ${_metal_args} -o "${_loopshader_build}/${name}.metal")
         endif()
     else()
         set(_sources ${_metal_sources})

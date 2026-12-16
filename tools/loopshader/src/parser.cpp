@@ -1,6 +1,6 @@
 #include "ast.h"
 
-namespace shaderc
+namespace LoopShader
 {
     namespace
     {

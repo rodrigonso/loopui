@@ -2,7 +2,7 @@
 #include <charconv>
 #include <cctype>
 
-namespace shaderc
+namespace LoopShader
 {
     [[noreturn]] void Fail(const Token& token, const std::string& message)
     {

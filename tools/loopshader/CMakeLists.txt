@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.25)
+project(LoopShader LANGUAGES CXX)
+
+add_library(loopshader_lib STATIC src/lexer.cpp src/parser.cpp src/numbers.cpp src/validator.cpp src/writer.cpp src/hlsl.cpp src/msl.cpp)
+target_include_directories(loopshader_lib PUBLIC include)
+target_compile_features(loopshader_lib PUBLIC cxx_std_20)
+add_executable(loopshader src/main.cpp)
+target_link_libraries(loopshader PRIVATE loopshader_lib)
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    set(LOOPSHADER_BUILD_TESTS ${BUILD_TESTING})
+endif()
+if(LOOPSHADER_BUILD_TESTS)
+    add_executable(loopshader_tests tests/tests.cpp)
+    target_link_libraries(loopshader_tests PRIVATE loopshader_lib)
+    add_test(NAME loopshader_tests COMMAND loopshader_tests)
+endif()
