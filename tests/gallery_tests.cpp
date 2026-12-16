@@ -284,10 +284,14 @@ namespace
             DO(engine, "click feat_card:3 --wait");
             DO(engine, "assert tabs_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("10_tabs.png"));
+            DO(engine, "assert __tabs_item:1.reorderable == false");
             DO(engine, "click ctrl_tabs_reorder --wait");
+            DO(engine, "assert __tabs_item:1.reorderable == true");
+            DO(engine, "assert __tabs_item:1.tearOut == false");
             DO(engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
             DO(engine, "assert tabs_status.text == \"Reordered \\\"Overview\\\" (1 -> 3)\"");
             DO(engine, "click ctrl_tabs_tearout --wait");
+            DO(engine, "assert __tabs_item:2.tearOut == true");
             DO(engine, "drag __tabs_item:2 --by 0,120 --wait");
             DO(engine, "assert stage_doc_tabs.count == 3");
             DO(engine, "assert tabs_status.text == \"Torn out \\\"Activity\\\"\"");
@@ -300,6 +304,14 @@ namespace
             DO(engine, "click btn_open_modal --wait");
             DO(engine, "assert gal_info_modal.open == true");
             MaybeCapture(engine, S("11_modal_open.png"));
+            const auto* input = SingleResult(DO(engine, "query m_in --interactive --depth 0"));
+            CHECK(IsText(Json::Get(input, S("keyboardFocus")), S("hot")));
+            const auto& inactive = FAILS(engine, "type v1.0.0-demo", "not_text_target");
+            CHECK(IsText(ErrorDetail(inactive, S("keyboardFocus")), S("hot")));
+            DO(engine, "click m_in");
+            DO(engine, "key Primary+a");
+            DO(engine, "type v1.0.0-demo");
+            DO(engine, "assert m_in.value == v1.0.0-demo");
             DO(engine, "key Escape --wait");
         } },
         { "Featured_TableCard_OpensTableView", [](Automation::Engine* engine) {

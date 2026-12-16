@@ -71,6 +71,8 @@ namespace UI::Tabs
             bool Closable = false;
             bool Disabled = false;
             bool Pinned = false;
+            bool Reorderable = false;
+            bool TearOut = false;
             bool IsLifted = false;
             bool Built = false;
         };

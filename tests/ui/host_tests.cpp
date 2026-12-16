@@ -85,6 +85,7 @@ namespace UiTests
         EventQueue::PostText(queue, u'x');
         const auto& busy = FAILS(engine, "type y", "user_active");
         CHECK(Json::AsBool(ErrorDetail(busy, S("userActive"))));
+        CHECK(Contains(Json::AsString(ErrorDetail(busy, S("message"))), S("wait --user-idle")));
         CHECK(Host::GetAutomationState().Activity == AutomationActivity::Yielding);
         DO(engine, "query name");
         const auto& lastBusyFrame = Host::Step(app->Host, 499999);
@@ -92,10 +93,11 @@ namespace UiTests
         FAILS(engine, "type y", "user_active");
         Host::Step(app->Host, 1);
         CHECK(Host::GetAutomationState().Activity == AutomationActivity::Observing);
-        FAILS(engine, "type y", "observation_required");
+        const auto& observe = FAILS(engine, "type y", "observation_required");
+        CHECK(Contains(Json::AsString(ErrorDetail(observe, S("message"))), S("query --interactive")));
         DO(engine, "assert name.value == x");
         FAILS(engine, "type y", "observation_required");
-        DO(engine, "query name");
+        CHECK(!Json::Get(&DO(engine, "query name"), S("hint")));
         CHECK(Host::GetAutomationState().Activity == AutomationActivity::Idle);
         DO(engine, "type y");
         DO(engine, "assert name.value == xy");
@@ -356,7 +358,9 @@ namespace UiTests
                 EventQueue::PostText(EventQueue::Current(), u'!');
         });
         DO(app->Engine, "click name");
-        FAILS(app->Engine, "type 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefSTOP", "interrupted");
+        const auto& interrupted = FAILS(app->Engine, "type 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefSTOP", "interrupted");
+        CHECK(Json::AsUInt(ErrorDetail(interrupted, S("completedCharacters"))) == 64);
+        CHECK(Contains(Json::AsString(ErrorDetail(interrupted, S("message"))), S("query --interactive")));
         DO(app->Engine, "assert name.value == 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef!");
         Close(app);
     }

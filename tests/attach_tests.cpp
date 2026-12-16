@@ -254,6 +254,8 @@ namespace
             int code = -1;
             return LoopTest::RunChild(cmd, output, &code) && Expect(code == expected, "CLI exit code");
         };
+        run(0, S("--help"));
+        run(0, S("query"), S("--help"));
         run(2, S("attach"), pid);
         SChar listing[c_path];
         dir.Join(S("windows.json"), listing, c_path);

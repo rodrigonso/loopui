@@ -22,6 +22,7 @@ namespace UiTests
     using LoopTest::Expect;
     const Json::Value& Do(Automation::Engine* engine, const SChar* line, int sourceLine);
     const Json::Value& Fails(Automation::Engine* engine, const SChar* line, const SChar* code, int sourceLine);
+    const Json::Value* SingleResult(const Json::Value& reply);
     u32 QueryCount(Automation::Engine* engine, const SChar* line);
     Session* OpenApp(const Host::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
         const SChar* dataDirectory = nullptr, const SChar* imageDirectory = nullptr);

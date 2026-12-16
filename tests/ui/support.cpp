@@ -40,6 +40,12 @@ namespace UiTests
         return reply;
     }
 
+    const Json::Value* SingleResult(const Json::Value& reply)
+    {
+        const auto* result = Automation::Result(reply);
+        return Json::IsArray(result) && result->ArrayValue.Count == 1 ? &result->ArrayValue.Items[0] : nullptr;
+    }
+
     u32 QueryCount(Automation::Engine* engine, const SChar* line)
     {
         const Json::Value* result = Automation::Result(Automation::Run(engine, line));
@@ -101,11 +107,10 @@ namespace UiTests
 
     u64 QueryNumber(Automation::Engine* engine, const SChar* line, std::initializer_list<const SChar*> path)
     {
-        const Json::Value* result = Automation::Result(Automation::Run(engine, line));
-        if (!result || !Json::IsArray(result) || result->ArrayValue.Count != 1) return UINT64_MAX;
-        const Json::Value* value = &result->ArrayValue.Items[0];
-        for (const SChar* key : path) value = value ? Json::Get(value, key) : nullptr;
-        return value ? Json::AsUInt(value) : 0;
+        const auto* value = SingleResult(Automation::Run(engine, line));
+        if (!value) return UINT64_MAX;
+        for (const SChar* key : path) value = Json::Get(value, key);
+        return Json::AsUInt(value);
     }
 
     u64 QueryBorderDim(Automation::Engine* engine, const SChar* selector, const SChar* dim)

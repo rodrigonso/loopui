@@ -73,13 +73,15 @@ namespace UI::Tabs
 
     Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("label"), CaptureString(arena, data.Label));
         Json::ObjectSet(arena, &value, S("key"), data.Key ? Json::MakeNumber(data.Key) : Json::MakeNull());
         Json::ObjectSet(arena, &value, S("selected"), Json::MakeBool(data.Selected));
         Json::ObjectSet(arena, &value, S("closable"), Json::MakeBool(data.Closable));
         Json::ObjectSet(arena, &value, S("disabled"), Json::MakeBool(data.Disabled));
         Json::ObjectSet(arena, &value, S("pinned"), Json::MakeBool(data.Pinned));
+        Json::ObjectSet(arena, &value, S("reorderable"), Json::MakeBool(data.Reorderable));
+        Json::ObjectSet(arena, &value, S("tearOut"), Json::MakeBool(data.TearOut));
         return value;
     }
 
@@ -1427,6 +1429,8 @@ namespace UI::Tabs
         data.Closable = IsClosable(item);
         data.Disabled = m.Disabled || item.Disabled;
         data.Pinned = item.Pinned;
+        data.Reorderable = !data.Disabled && b.ReorderAllowed;
+        data.TearOut = !data.Disabled && options._AllowTearOut;
         data.IsLifted = frame.IsLifted;
         b.TabElements[index] = tabElement.ID;
         if (m.ShowCoverStrip && isLifted && !isActive && b.HideT < 1.0f)

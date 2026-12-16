@@ -147,7 +147,7 @@ namespace UiTests
         DO(app->Engine, "perf requested.animation == 0");
 
         result = Automation::Result(DO(app->Engine, "click pulse --wait"));
-        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && Json::Get(result, S("decorative")));
+        CHECK(result && Json::AsBool(Json::Get(result, S("settled"))) && s_finiteFrames == 0 && !Json::Get(result, S("decorative")));
         DO(app->Engine, "perf requested.animation >= 3");
         Close(app);
     }

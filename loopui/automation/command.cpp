@@ -211,7 +211,11 @@ namespace Automation
                 else
                 {
                     SStr_ToLowerAscii(name);
-                    if (!Input::ParseKeyCodeStableName(name, &code)) return false;
+                    if (Is(name, S("left"))) code = Input::KeyCode::ArrowLeft;
+                    else if (Is(name, S("right"))) code = Input::KeyCode::ArrowRight;
+                    else if (Is(name, S("up"))) code = Input::KeyCode::ArrowUp;
+                    else if (Is(name, S("down"))) code = Input::KeyCode::ArrowDown;
+                    else if (!Input::ParseKeyCodeStableName(name, &code)) return false;
                     *key = Input::Key::FromCode(code);
                 }
                 return Input::IsValidKey(*key);

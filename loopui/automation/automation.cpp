@@ -15,6 +15,11 @@
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/host/host_internal.h"
+#include "loopui/ui/components/composites/tabs/tabs.h"
+#include "loopui/ui/components/controls/calendar.h"
+#include "loopui/ui/components/controls/segmented_button.h"
+#include "loopui/ui/components/controls/slider.h"
+#include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
@@ -22,6 +27,7 @@
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
 #include <algorithm>
+#include <initializer_list>
 #include <math.h>
 
 namespace Automation
@@ -66,6 +72,27 @@ namespace Automation
             FileSystem::Internal::Change Kind;
             const SChar* Path;
             const SChar* To;
+        };
+
+        struct IndexedElements
+        {
+            const Json::Value* Items = nullptr;
+            u32 Count = 0;
+            u64* Keys = nullptr;
+            u32* Parents = nullptr;
+            u32* Slots = nullptr;
+            u32 Mask = 0;
+
+            u32 Slot(u64 key) const
+            {
+                u32 slot = (u32)((key * 0x9E3779B97F4A7C15ULL) >> 40) & Mask;
+                while (Slots[slot] != UINT32_MAX && Keys[Slots[slot]] != key) slot = (slot + 1) & Mask;
+                return slot;
+            }
+
+            u32 IndexOf(u64 key) const { return key ? Slots[Slot(key)] : UINT32_MAX; }
+            const Json::Value* At(u32 index) const { return index < Count ? &Items[index] : nullptr; }
+            const Json::Value* Find(u64 key) const { return At(IndexOf(key)); }
         };
     }
 
@@ -116,6 +143,7 @@ namespace Automation
 
         u32 Frame = 0;
         UI::FrameSnapshot Snapshot = {};
+        IndexedElements Index = {};
         bool HasRoot = false;
         Json::Value EmptyRoot = {};
     };
@@ -128,18 +156,6 @@ namespace Automation
 
         Engine* g = nullptr;
 
-        bool Fail(const SChar* code)
-        {
-            if (!g->Fatal) g->Error = code;
-            return false;
-        }
-        bool FailFatal(const SChar* code)
-        {
-            if (!g->Fatal) g->Error = code;
-            g->Fatal = true;
-            return false;
-        }
-
         Json::Value Text(const SChar* text) { return Json::MakeString(g->Arena, text); }
         Json::Value Object() { return Json::MakeObject(g->Arena, 4); }
         void Set(Json::Value* object, const SChar* name, const Json::Value& value) { Json::ObjectSet(g->Arena, object, name, value); }
@@ -148,11 +164,20 @@ namespace Automation
             if (Json::IsNull(&g->Details)) g->Details = Object();
             Set(&g->Details, name, value);
         }
-        bool Invalid(const SChar* message)
+        bool Fail(const SChar* code, const SChar* message = nullptr)
         {
-            Detail(S("message"), Text(message));
-            return FailFatal(S("invalid_arguments"));
+            if (g->Fatal) return false;
+            g->Error = code;
+            if (message) Detail(S("message"), Text(message));
+            return false;
         }
+        bool FailFatal(const SChar* code, const SChar* message = nullptr)
+        {
+            Fail(code, message);
+            g->Fatal = true;
+            return false;
+        }
+        bool Invalid(const SChar* message) { return FailFatal(S("invalid_arguments"), message); }
 
         bool Flag(const Json::Value* object, const SChar* name)
         {
@@ -199,16 +224,15 @@ namespace Automation
             g->Frame = output.Frame;
             if (g->OnFrame) g->OnFrame(g->OnFrameUser);
             if (Interrupted())
-            {
-                Detail(S("message"), Text(S("User input interrupted this action. Some effects may already be visible; inspect the UI before continuing.")));
-                return Fail(S("interrupted"));
-            }
+                return Fail(S("interrupted"), S("User input interrupted this action. Run 'wait --user-idle', then 'query --interactive' "
+                    "and check for partial changes before retrying."));
             return true;
         }
 
         const Json::Value* Root()
         {
             if (g->HasRoot) return &g->Snapshot.Root;
+            g->Index = {};
             if (Closed())
             {
                 FailFatal(S("app_closed"));
@@ -253,6 +277,32 @@ namespace Automation
             return value;
         }
 
+        const IndexedElements& IndexElements()
+        {
+            auto& index = g->Index;
+            if (g->HasRoot && index.Slots) return index;
+            const auto* elements = Elements();
+            index.Items = elements->ArrayValue.Items;
+            index.Count = elements->ArrayValue.Count;
+            u32 capacity = 16;
+            while (capacity < index.Count * 2) capacity <<= 1;
+            index.Mask = capacity - 1;
+            index.Keys = SArena_PushArrayRaw<u64>(g->SnapshotArena, index.Count);
+            index.Parents = SArena_PushArrayRaw<u32>(g->SnapshotArena, index.Count);
+            index.Slots = SArena_PushArrayRaw<u32>(g->SnapshotArena, capacity);
+            std::fill_n(index.Slots, capacity, UINT32_MAX);
+            for (u32 i = 0; i < index.Count; ++i)
+            {
+                const u64 key = IdentityValue(Field(&index.Items[i], S("elementId")));
+                index.Keys[i] = key;
+                if (!key) continue;
+                u32& slot = index.Slots[index.Slot(key)];
+                if (slot == UINT32_MAX) slot = i;
+            }
+            for (u32 i = 0; i < index.Count; ++i) index.Parents[i] = index.IndexOf(IdentityValue(Field(&index.Items[i], S("parent"))));
+            return index;
+        }
+
         void NotifyInput(Host::AutomationAction action, const Json::Value* identity = nullptr)
         {
             // Suppress helper gestures such as the focus click inside a type command.
@@ -266,26 +316,21 @@ namespace Automation
         Json::Value Keep(const Json::Value* identity) { return String(identity) ? Text(Json::AsString(identity)) : Json::MakeNull(); }
         const Json::Value* ByIdentity(const Json::Value* identity)
         {
-            if (!String(identity)) return nullptr;
-            const auto* elements = Elements();
-            for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
-            {
-                const auto* element = &elements->ArrayValue.Items[i];
-                if (Equal(Field(element, S("elementId")), identity)) return element;
-            }
-            return nullptr;
+            const u64 key = IdentityValue(identity);
+            if (!key) return nullptr;
+            return IndexElements().Find(key);
         }
-        i32 Depth(const Json::Value* element, const Json::Value* identity, u32 maxDepth)
+        const Json::Value* Parent(const Json::Value* element)
         {
-            for (u32 depth = 0; element && depth <= maxDepth; ++depth)
-            {
-                if (identity && Equal(Field(element, S("elementId")), identity)) return (i32)depth;
-                element = ByIdentity(Field(element, S("parent")));
-                if (!element && !identity) return (i32)depth;
-            }
-            return -1;
+            const auto& index = IndexElements();
+            return index.At(index.Parents[element - index.Items]);
         }
-        bool Within(const Json::Value* element, const Json::Value& identity) { return Depth(element, &identity, UINT32_MAX) >= 0; }
+        bool Within(const Json::Value* element, const Json::Value* ancestor)
+        {
+            for (; element; element = Parent(element))
+                if (element == ancestor) return true;
+            return false;
+        }
         bool IsTextEditor(const Json::Value* element)
         {
             const auto* type = Field(element, S("type"));
@@ -302,19 +347,17 @@ namespace Automation
         {
             if (Shows(element, text)) return true;
             if (!holds) return false;
-            const auto* identity = Field(element, S("elementId"));
-            if (!String(identity)) return false;
             const auto* elements = Elements();
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
                 const auto* candidate = &elements->ArrayValue.Items[i];
-                if (candidate != element && Shows(candidate, text) && Within(candidate, *identity)) return true;
+                if (candidate != element && Shows(candidate, text) && Within(candidate, element)) return true;
             }
             return false;
         }
         bool Inside(const Json::Value* element, const Json::Value* containerId)
         {
-            for (const auto* parent = ByIdentity(Field(element, S("parent"))); parent; parent = ByIdentity(Field(parent, S("parent"))))
+            for (const auto* parent = Parent(element); parent; parent = Parent(parent))
                 if (Equal(Field(parent, S("id")), containerId)) return true;
             return false;
         }
@@ -331,7 +374,7 @@ namespace Automation
                 for (u32 i = path->ArrayValue.Count; i > 0; --i)
                 {
                     if (!current || !Equal(Field(current, S("id")), &path->ArrayValue.Items[i - 1])) return false;
-                    current = ByIdentity(Field(current, S("parent")));
+                    current = Parent(current);
                 }
                 return current && Equal(Field(current, S("elementId")), Field(&elements->ArrayValue.Items[0], S("elementId")));
             }
@@ -385,17 +428,17 @@ namespace Automation
             return Text(text);
         }
 
-        Json::Value Describe(const Json::Value* element)
+        Json::Value Describe(const Json::Value* element, bool includePath = true)
         {
             constexpr const SChar* c_keys[] = { S("id"), S("type"), S("name"), S("elementId") };
             auto result = Object();
             for (const SChar* key : c_keys)
                 if (const auto* value = Field(element, key); String(value)) Set(&result, key, Copy(value));
+            if (!includePath) return result;
             constexpr u32 c_maxDepth = 64;
             const SChar* ids[c_maxDepth];
             u32 depth = 0;
-            for (const auto* parent = ByIdentity(Field(element, S("parent"))); parent && depth < c_maxDepth;
-                 element = parent, parent = ByIdentity(Field(element, S("parent"))))
+            for (const auto* parent = Parent(element); parent && depth < c_maxDepth; element = parent, parent = Parent(parent))
                 ids[c_maxDepth - ++depth] = Json::AsString(Field(element, S("id")));
             Set(&result, S("path"), Join(ids + c_maxDepth - depth, depth, u'/'));
             return result;
@@ -721,7 +764,13 @@ namespace Automation
         const Json::Value* VisualParent(const Json::Value* element)
         {
             const auto* visual = Field(element, S("visualParent"));
-            return ByIdentity(visual ? visual : Field(element, S("parent")));
+            return visual ? ByIdentity(visual) : Parent(element);
+        }
+        const Json::Value* GeometryBox(const Json::Value* element, const SChar* name)
+        {
+            const auto* geometry = Field(element, S("geometry"));
+            const auto* box = Field(geometry, name);
+            return box ? box : Field(geometry, S("border"));
         }
         i32 ScrollDeltaAxis(f64 elMin, f64 elMax, f64 clipMin, f64 clipMax, f64 pos, f64 overflow)
         {
@@ -762,13 +811,11 @@ namespace Automation
             {
                 const auto* scroll = Field(ancestor, S("scroll"));
                 if (!scroll) continue;
-                const auto* ag = Field(ancestor, S("geometry"));
-                const auto* box = Field(ag, S("content"));
-                if (!box) box = Field(ag, S("border"));
+                const auto* box = GeometryBox(ancestor, S("content"));
                 if (!box) continue;
                 f64 clipL = Number(box, S("x")), clipT = Number(box, S("y"));
                 f64 clipR = clipL + Number(box, S("width")), clipB = clipT + Number(box, S("height"));
-                if (const auto* hit = Field(ag, S("hit")))
+                if (const auto* hit = Field(Field(ancestor, S("geometry")), S("hit")))
                 {
                     const f64 hitL = Number(hit, S("x")), hitT = Number(hit, S("y"));
                     clipL = fmax(clipL, hitL);
@@ -806,9 +853,7 @@ namespace Automation
                 if (Transparent(ancestor)) return S("invisible_target");
                 if (Field(Field(ancestor, S("geometry")), S("transform"))) return S("transformed_target");
             }
-            const auto* geometry = Field(element, S("geometry"));
-            const auto* hit = Field(geometry, S("hit"));
-            if (!hit) hit = Field(geometry, S("border"));
+            const auto* hit = GeometryBox(element, S("hit"));
             const f64 width = Number(hit, S("width"));
             const f64 height = Number(hit, S("height"));
             if (width <= 0 || height <= 0)
@@ -829,8 +874,7 @@ namespace Automation
         {
             const auto* hit = ByIdentity(Field(Pointer(), purpose));
             const auto* target = ByIdentity(&identity);
-            const bool holdsTarget = !Is(purpose, S("scroll")) && target && hit && Within(target, *Field(hit, S("elementId")));
-            const bool reaches = hit && (Within(hit, identity) || holdsTarget);
+            const bool reaches = Within(hit, target) || (!Is(purpose, S("scroll")) && Within(target, hit));
             if (Is(purpose, S("hover")) && (!hit || reaches)) return nullptr;
             if (!hit) return S("unsupported_target");
             if (Flag(Field(hit, S("behavior")), S("disabled"))) return S("disabled_target");
@@ -868,15 +912,9 @@ namespace Automation
             return Fail(S("moving_target"));
         }
 
-        const Json::Value* HitBox(const Json::Value* element)
-        {
-            const auto* geometry = Field(element, S("geometry"));
-            const auto* hit = Field(geometry, S("hit"));
-            return hit ? hit : Field(geometry, S("border"));
-        }
         bool IsClipped(const Json::Value* element)
         {
-            const auto* hit = HitBox(element);
+            const auto* hit = GeometryBox(element, S("hit"));
             return Number(hit, S("width")) <= 0 || Number(hit, S("height")) <= 0;
         }
         bool PointIn(Point32 point, const Json::Value* box)
@@ -890,14 +928,14 @@ namespace Automation
             Point32 at = {};
             if (!Aim(identity, S("press"), &at, offset)) return false;
             NotifyInput({ .Kind = ActionKind::Click, .Modifiers = modifiers, .Click = { at, button, count } }, &identity);
-            const Json::Value from = Copy(HitBox(ByIdentity(&identity)));
+            const Json::Value from = Copy(GeometryBox(ByIdentity(&identity), S("hit")));
             for (u32 i = 0; i < count; ++i)
             {
                 if (!Button(button, true, modifiers) || !Step()) return false;
                 // Something that landed in the press's frame, such as a completion, can move the target
                 // from under the pointer, and the release then misses it.
                 const auto* moved = ByIdentity(&identity);
-                const auto* to = moved ? HitBox(moved) : nullptr;
+                const auto* to = GeometryBox(moved, S("hit"));
                 if (i == 0 && !Equal(to, &from) && (!to || !PointIn(at, to)))
                 {
                     Detail(S("from"), from);
@@ -1079,16 +1117,16 @@ namespace Automation
 
             const auto* drop = Field(Root(), S("drop"));
             const auto* landing = ByIdentity(Field(drop, S("target")));
+            const auto* aimedNow = ByIdentity(&identity);
             const SChar* refusal = nullptr;
             if (!landing)
             {
                 const auto* hit = ByIdentity(Field(drop, S("hit")));
-                const auto* aimedNow = ByIdentity(&identity);
-                const bool hitWithin = hit && aimedNow && (Within(aimedNow, *Field(hit, S("elementId"))) || Within(hit, identity));
+                const bool hitWithin = Within(aimedNow, hit) || Within(hit, aimedNow);
                 refusal = (!hitWithin && DroppableWithin(aimedNow)) ? S("blocked_target") : S("not_drop_target");
                 if (hit && Is(refusal, S("blocked_target"))) Detail(S("blockedBy"), Describe(hit));
             }
-            else if (!Within(ByIdentity(&identity), *Field(landing, S("elementId"))) && !Within(landing, identity))
+            else if (!Within(aimedNow, landing) && !Within(landing, aimedNow))
             {
                 Detail(S("blockedBy"), Describe(landing));
                 refusal = S("blocked_target");
@@ -1124,7 +1162,7 @@ namespace Automation
             return Push(press) && (!text || !press.IsTextKey() || Push(Input::Internal::TextEvent(text)))
                 && Step() && Push(release) && Step() && Step() && Follow();
         }
-        bool Type(const Json::Value* selector, const SChar* text)
+        bool Type(const Json::Value* selector, const SChar* text, u32* completed)
         {
             const u32 length = SStr_Length(text);
             if (!length || length > 8192) return Fail(S("invalid_text"));
@@ -1146,33 +1184,33 @@ namespace Automation
                 if (!target) return false;
                 if (!IsTextEditor(target))
                 {
-                    const auto* targetId = Field(target, S("elementId"));
-                    if (String(targetId))
+                    const auto* elements = Elements();
+                    auto editors = Json::MakeArray(g->Arena, 4);
+                    for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
                     {
-                        const auto* elements = Elements();
-                        auto editors = Json::MakeArray(g->Arena, 4);
-                        for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
-                        {
-                            const auto* candidate = &elements->ArrayValue.Items[i];
-                            if (candidate != target && IsTextEditor(candidate) && Within(candidate, *targetId))
-                                Json::ArrayPush(g->Arena, &editors, Describe(candidate));
-                        }
-                        if (editors.ArrayValue.Count) Detail(S("textTargets"), editors);
+                        const auto* candidate = &elements->ArrayValue.Items[i];
+                        if (IsTextEditor(candidate) && Within(candidate, target)) Json::ArrayPush(g->Arena, &editors, Describe(candidate));
                     }
+                    if (editors.ArrayValue.Count) Detail(S("textTargets"), editors);
                     return Fail(S("not_text_target"));
                 }
                 if (Flag(Field(target, S("data")), S("readOnly"))) return Fail(S("read_only_target"));
                 const Json::Value identity = Keep(Field(target, S("elementId")));
                 if (!PointerReleased() || !Press(identity)) return false;
-                if (!Within(ByIdentity(Field(Root(), S("focus"))), identity)) return Fail(S("focus_failed"));
+                if (!Within(ByIdentity(Field(Root(), S("focus"))), ByIdentity(&identity))) return Fail(S("focus_failed"));
             }
             const Json::Value focus = Keep(Field(Root(), S("focus")));
             const auto* focused = ByIdentity(&focus);
-            if (!focused || Flag(Field(focused, S("behavior")), S("disabled")) || !Named(Field(Root(), S("focusState")), S("active")))
-                return Fail(S("not_text_target"));
             const Json::Value* editor = focused;
-            while (editor && !IsTextEditor(editor)) editor = ByIdentity(Field(editor, S("parent")));
-            if (!editor) return Fail(S("not_text_target"));
+            while (editor && !IsTextEditor(editor)) editor = Parent(editor);
+            const auto* state = Field(Root(), S("focusState"));
+            if (!editor || Flag(Field(focused, S("behavior")), S("disabled")) || !Named(state, S("active")))
+            {
+                Detail(S("keyboardFocus"), Copy(state));
+                if (focused) Detail(S("focused"), Describe(focused));
+                return Fail(S("not_text_target"), S("Typing needs an active editor. Use 'type ID TEXT' to click it first, "
+                    "or 'click ID', 'key Primary+a', then 'type TEXT' to replace its contents."));
+            }
             if (Flag(Field(editor, S("data")), S("readOnly"))) return Fail(S("read_only_target"));
             NotifyInput({ .Kind = ActionKind::Type, .Type = { characters } }, Field(editor, S("elementId")));
             auto stillFocused = [&]()
@@ -1181,6 +1219,13 @@ namespace Automation
                     || Fail(S("focus_changed"));
             };
             u32 pending = 0;
+            auto flush = [&]()
+            {
+                if (pending && !Step()) return false;
+                *completed += pending;
+                pending = 0;
+                return true;
+            };
             for (u32 i = 0; i < length; ++i)
             {
                 u32 scalar = text[i];
@@ -1191,23 +1236,18 @@ namespace Automation
                 }
                 if (scalar == u'\n' || scalar == u'\t')
                 {
-                    if (pending && !Step()) return false;
-                    pending = 0;
                     const auto code = scalar == u'\n' ? Input::KeyCode::Enter : Input::KeyCode::Tab;
-                    if (!stillFocused() || !Key(Input::Key::FromCode(code), 0)) return false;
+                    if (!flush() || !stillFocused() || !Key(Input::Key::FromCode(code), 0)) return false;
+                    ++*completed;
                 }
                 else
                 {
                     if (!pending && !stillFocused()) return false;
                     if (!Push(Input::Internal::TextEvent(scalar))) return false;
-                    if (++pending == 64)
-                    {
-                        if (!Step()) return false;
-                        pending = 0;
-                    }
+                    if (++pending == 64 && !flush()) return false;
                 }
             }
-            return (!pending || Step()) && Step() && Follow();
+            return flush() && Step() && Follow();
         }
         bool AimScroll(const Json::Value& identity)
         {
@@ -1218,7 +1258,7 @@ namespace Automation
 
             // The container's centre landed on a nested scrollable descendant; aim at an
             // unobstructed margin point on the container so wheel events scroll it directly.
-            const auto* hit = HitBox(target);
+            const auto* hit = GeometryBox(target, S("hit"));
             const i32 w = hit ? (i32)Number(hit, S("width")) : 0;
             const i32 h = hit ? (i32)Number(hit, S("height")) : 0;
             if (w <= 0 || h <= 0) return true;
@@ -1564,9 +1604,7 @@ namespace Automation
             const auto* target = Resolve(selector);
             if (!target) return false;
             const f64 scale = Number(Root(), S("scale"));
-            const auto* geometry = Field(target, S("geometry"));
-            const auto* rect = Field(geometry, box);
-            if (!rect) rect = Field(geometry, S("border"));
+            const auto* rect = GeometryBox(target, box);
             const f64 x = Number(rect, S("x"));
             const f64 y = Number(rect, S("y"));
             const i32 frameWidth = (i32)(Number(Root(), S("width")) * scale + 0.5);
@@ -1671,6 +1709,17 @@ namespace Automation
             return result;
         }
 
+        bool MatchesWithin(const Json::Value* element, const Json::Value* target, u32 depth)
+        {
+            if (!target && depth == UINT32_MAX) return true;
+            for (u32 level = 0; element; element = Parent(element))
+            {
+                if (target ? Matches(element, target) : !Field(element, S("parent"))) return true;
+                if (level++ == depth) return false;
+            }
+            return false;
+        }
+
         Json::Value View(u32 maxDepth, const Json::Value* fields)
         {
             const auto* snapshot = Root();
@@ -1686,20 +1735,10 @@ namespace Automation
             for (u32 i = 0; i < all->ArrayValue.Count; ++i)
             {
                 const auto* element = &all->ArrayValue.Items[i];
-                if (Depth(element, nullptr, maxDepth) >= 0) Json::ArrayPush(g->Arena, &elements, fields ? Project(element, *fields) : *element);
+                if (MatchesWithin(element, nullptr, maxDepth)) Json::ArrayPush(g->Arena, &elements, fields ? Project(element, *fields) : *element);
             }
             Set(&result, S("elements"), elements);
             return result;
-        }
-
-        bool MatchesWithin(const Json::Value* element, const Json::Value* target, u32 depth)
-        {
-            for (u32 level = 0; element; element = ByIdentity(Field(element, S("parent"))))
-            {
-                if (Matches(element, target)) return true;
-                if (level++ == depth) return false;
-            }
-            return false;
         }
 
         void ReportDecorative(const Host::FrameOutput& output)
@@ -1717,8 +1756,7 @@ namespace Automation
             if (!Json::IsObject(&g->Result)) g->Result = Object();
             Set(&g->Result, S("settled"), Json::MakeBool(waited == Waited::Done));
             Set(&g->Result, S("frames"), Json::MakeNumber(frames));
-            if (waited == Waited::Done) ReportDecorative(busy.Output);
-            else
+            if (waited != Waited::Done)
             {
                 Set(&g->Result, S("reasons"), Busy(busy));
                 if (busy.Output.RequesterCount) Set(&g->Result, S("requesters"), DescribeRequesters(busy.Output, ~0u, true));
@@ -1732,58 +1770,135 @@ namespace Automation
             return scroll && (Number(scroll, S("overflowWidth")) > 0 || Number(scroll, S("overflowHeight")) > 0);
         }
 
-        bool IsInteractive(const Json::Value* element)
+        struct InteractiveSummary
+        {
+            const SChar* Type;
+            bool Group;
+            std::initializer_list<const SChar*> Fields;
+        };
+
+        constexpr InteractiveSummary c_summaries[] = {
+            { UI::SegmentedButton::Result::TypeName, true, { S("activeIndex") } },
+            { UI::Tabs::Result::TypeName, true, { S("activeIndex") } },
+            { UI::Calendar::Result::TypeName, true, { S("month"), S("selected"), S("selectedEnd") } },
+            { UI::SplitView::Result::TypeName, true, { S("position"), S("available"), S("vertical"), S("collapsedPane") } },
+            { UI::Tabs::ItemResult::TypeName, false, { S("reorderable"), S("tearOut") } },
+            { UI::Slider::Result::TypeName, false, { S("min"), S("max"), S("step"), S("vertical"), S("travel") } },
+            { UI::Slider::RangeResult::TypeName, false, { S("min"), S("max"), S("step"), S("vertical"), S("travel"), S("low"), S("high") } },
+        };
+
+        const InteractiveSummary* InteractiveSummaryFor(const Json::Value* element)
         {
             const auto* border = Field(Field(element, S("geometry")), S("border"));
-            if (!border || Number(border, S("width")) <= 0 || Number(border, S("height")) <= 0) return false;
-            for (const auto* ancestor = element; ancestor; ancestor = VisualParent(ancestor))
-                if (Transparent(ancestor)) return false;
+            if (!border || Number(border, S("width")) <= 0 || Number(border, S("height")) <= 0) return nullptr;
+            static constexpr InteractiveSummary common = {};
+            const auto* summary = &common;
+            const auto* type = Field(element, S("type"));
+            for (const auto& candidate : c_summaries)
+                if (Named(type, candidate.Type)) { summary = &candidate; break; }
             const auto* behavior = Field(element, S("behavior"));
-            return Flag(behavior, S("clickable")) || Flag(behavior, S("keyboardFocusable"))
-                || Flag(behavior, S("draggable")) || Flag(behavior, S("droppable"))
-                || HasScrollOverflow(element);
+            const bool interactive = summary->Group || Flag(behavior, S("clickable")) || Flag(behavior, S("keyboardFocusable"))
+                || Flag(behavior, S("draggable")) || Flag(behavior, S("droppable")) || HasScrollOverflow(element);
+            if (!interactive) return nullptr;
+            for (const auto* ancestor = element; ancestor; ancestor = VisualParent(ancestor))
+                if (Transparent(ancestor)) return nullptr;
+            return summary;
         }
 
-        Json::Value DescribeInteractive(const Json::Value* element)
+        void DescribeThumbs(Json::Value* result, const Json::Value* element, UI::Internal::SnapshotField data)
         {
-            auto result = Describe(element);
+            const auto* content = GeometryBox(element, S("content"));
+            const auto* hit = GeometryBox(element, S("hit"));
+            const bool vertical = Json::AsBool(data.Child(S("vertical")).Value());
+            auto thumb = [&](const SChar* position, const SChar* offset)
+            {
+                const auto* value = data.Child(position).Value();
+                if (!value) return;
+                const i32 axis = (i32)Json::AsNumber(value);
+                const Point32 center = {
+                    (i32)Number(content, S("x")) + (vertical ? (i32)Number(content, S("width")) / 2 : axis),
+                    (i32)Number(content, S("y")) + (vertical ? axis : (i32)Number(content, S("height")) / 2)
+                };
+                if (PointIn(center, hit))
+                    Set(result, offset, Point({ center.X - (i32)Number(hit, S("x")), center.Y - (i32)Number(hit, S("y")) }));
+            };
+            thumb(S("thumbPosition"), S("thumbOffset"));
+            thumb(S("lowPosition"), S("lowOffset"));
+            thumb(S("highPosition"), S("highOffset"));
+        }
+
+        Json::Value Preview(const Json::Value& value)
+        {
+            constexpr u32 c_limit = 120;
+            if (!Json::IsString(&value) || value.StringValue.Length <= c_limit) return value;
+            const SChar* text = value.StringValue.Chars;
+            const u32 length = SChar_IsHighSurrogate(text[c_limit - 1]) ? c_limit - 1 : c_limit;
+            SChar truncated[c_limit + 4];
+            memcpy(truncated, text, length * sizeof(SChar));
+            SStr_Copy(truncated + length, 4, S("..."));
+            return Text(truncated);
+        }
+
+        Json::Value DescribeInteractive(const Json::Value* element, const InteractiveSummary& summary, bool includePath)
+        {
+            auto result = Describe(element, includePath);
+            auto copyFlag = [&](const Json::Value* source, const SChar* key)
+            {
+                if (Flag(source, key)) Set(&result, key, Json::MakeBool(true));
+            };
             const auto* behavior = Field(element, S("behavior"));
-            if (Flag(behavior, S("disabled"))) Set(&result, S("disabled"), Json::MakeBool(true));
-            if (Flag(behavior, S("selected"))) Set(&result, S("selected"), Json::MakeBool(true));
+            if (summary.Group) Set(&result, S("group"), Json::MakeBool(true));
+            copyFlag(behavior, S("disabled"));
+            copyFlag(behavior, S("selected"));
             if (IsClipped(element)) Set(&result, S("clipped"), Json::MakeBool(true));
             if (HasScrollOverflow(element)) Set(&result, S("scrollable"), Json::MakeBool(true));
-            if (Flag(behavior, S("draggable"))) Set(&result, S("draggable"), Json::MakeBool(true));
-            if (Flag(behavior, S("droppable"))) Set(&result, S("droppable"), Json::MakeBool(true));
-            if (const auto* focus = Field(Field(element, S("state")), S("keyboardFocus"));
-                String(focus) && !Is(Json::AsString(focus), S("none")))
-                Set(&result, S("focused"), Json::MakeBool(true));
-            if (const auto* data = Field(element, S("data")))
+            copyFlag(behavior, S("draggable"));
+            copyFlag(behavior, S("droppable"));
+            const auto* focus = Field(Field(element, S("state")), S("keyboardFocus"));
+            if (focus)
             {
-                constexpr const SChar* c_dataKeys[] = { S("value"), S("on"), S("checked"), S("expanded") };
-                for (const SChar* key : c_dataKeys)
+                Set(&result, S("focused"), Json::MakeBool(true));
+                Set(&result, S("keyboardFocus"), *focus);
+            }
+            const auto data = UI::Internal::SnapshotData(g->Snapshot, element);
+            auto scalar = [&](const SChar* key)
+            {
+                const auto* value = data.Child(key).Value();
+                if (value && !Json::IsObject(value) && !Json::IsArray(value)) Set(&result, key, Preview(*value));
+            };
+            for (const auto* key : { S("value"), S("on"), S("checked"), S("expanded"), S("start"), S("end") })
+                scalar(key);
+            for (const auto* key : summary.Fields) scalar(key);
+            copyFlag(data.Actual, S("indeterminate"));
+            if (Is(summary.Type, UI::Tabs::ItemResult::TypeName)) copyFlag(data.Actual, S("pinned"));
+            if (IsTextEditor(element))
+            {
+                copyFlag(data.Actual, S("readOnly"));
+                if (focus) scalar(S("caret"));
+                if (Field(data.Actual, S("selectionStart")))
                 {
-                    const auto* v = Field(data, key);
-                    if (!v || Json::IsNull(v) || Json::IsObject(v) || Json::IsArray(v)) continue;
-                    if (String(v))
-                    {
-                        const SChar* text = Json::AsString(v);
-                        constexpr u32 c_maxLen = 120;
-                        if (v->StringValue.Length > c_maxLen)
-                        {
-                            SChar* truncated = SArena_PushArrayRaw<SChar>(g->Arena, c_maxLen + 4);
-                            memcpy(truncated, text, c_maxLen * sizeof(SChar));
-                            truncated[c_maxLen] = u'.';
-                            truncated[c_maxLen + 1] = u'.';
-                            truncated[c_maxLen + 2] = u'.';
-                            truncated[c_maxLen + 3] = 0;
-                            Set(&result, key, Text(truncated));
-                        }
-                        else Set(&result, key, Text(text));
-                    }
-                    else Set(&result, key, *v);
+                    scalar(S("selectionStart"));
+                    scalar(S("selectionEnd"));
                 }
             }
+            if (Is(summary.Type, UI::Slider::Result::TypeName) || Is(summary.Type, UI::Slider::RangeResult::TypeName))
+                DescribeThumbs(&result, element, data);
             return result;
+        }
+
+        const bool* RepeatedIds(const Json::Value* elements)
+        {
+            const u32 count = elements->ArrayValue.Count;
+            if (!count) return nullptr;
+            struct Entry { const SChar* Id; u32 Index; };
+            auto* sorted = SArena_PushArrayRaw<Entry>(g->Arena, count);
+            for (u32 i = 0; i < count; ++i)
+                sorted[i] = { Json::AsString(Field(&elements->ArrayValue.Items[i], S("id"))), i };
+            std::sort(sorted, sorted + count, [](const Entry& a, const Entry& b) { return SStr_Compare(a.Id, b.Id) < 0; });
+            auto* repeated = SArena_PushArray<bool>(g->Arena, count);
+            for (u32 i = 1; i < count; ++i)
+                if (Is(sorted[i - 1].Id, sorted[i].Id)) repeated[sorted[i - 1].Index] = repeated[sorted[i].Index] = true;
+            return repeated;
         }
 
         void AddFieldHint(const Json::Value& fields, Json::Value* dest)
@@ -1836,11 +1951,7 @@ namespace Automation
                 SStr_Copy(path, c_maxPath, out);
                 return true;
             }
-            if (!g->HasImageDirectory)
-            {
-                Detail(S("message"), Text(S("This engine has no image directory; give --out PATH.")));
-                return FailFatal(S("invalid_arguments"));
-            }
+            if (!g->HasImageDirectory) return Invalid(S("This engine has no image directory; give --out PATH."));
             if (!FileSystem::MakeDirectory(g->ImageDirectory)) return Fail(S("screenshot_failed"));
             SChar name[48];
             for (u32 n = 1;; ++n)
@@ -1945,54 +2056,6 @@ namespace Automation
         Json::Value Amount(u64 value) { return Json::MakeNumber((f64)value); }
         Json::Value Milliseconds(f64 value) { return Json::MakeNumber(round(value * 1000.0) / 1000.0); }
 
-        struct IndexedElements
-        {
-            const Json::Value* Items = nullptr;
-            u32 Count = 0;
-            u64* Keys = nullptr;
-            u32* Parents = nullptr;
-            u32* Slots = nullptr;
-            u32 Mask = 0;
-        };
-
-        u32 Slot(u64 key, u32 mask) { return (u32)((key * 0x9E3779B97F4A7C15ULL) >> 40) & mask; }
-
-        u32 IndexOf(const IndexedElements& elements, u64 key)
-        {
-            if (!key) return UINT32_MAX;
-            for (u32 slot = Slot(key, elements.Mask);; slot = (slot + 1) & elements.Mask)
-            {
-                const u32 entry = elements.Slots[slot];
-                if (!entry) return UINT32_MAX;
-                if (elements.Keys[entry - 1] == key) return entry - 1;
-            }
-        }
-
-        IndexedElements IndexElements()
-        {
-            IndexedElements result;
-            const auto* elements = Elements();
-            result.Items = elements->ArrayValue.Items;
-            result.Count = elements->ArrayValue.Count;
-            u32 capacity = 16;
-            while (capacity < result.Count * 2) capacity <<= 1;
-            result.Mask = capacity - 1;
-            result.Keys = SArena_PushArrayRaw<u64>(g->Arena, (size_t)result.Count + 1);
-            result.Parents = SArena_PushArrayRaw<u32>(g->Arena, (size_t)result.Count + 1);
-            result.Slots = SArena_PushArray<u32>(g->Arena, capacity);
-            for (u32 i = 0; i < result.Count; ++i)
-            {
-                const u64 key = IdentityValue(Field(&result.Items[i], S("elementId")));
-                result.Keys[i] = key;
-                if (!key || IndexOf(result, key) != UINT32_MAX) continue;
-                u32 slot = Slot(key, result.Mask);
-                while (result.Slots[slot]) slot = (slot + 1) & result.Mask;
-                result.Slots[slot] = i + 1;
-            }
-            for (u32 i = 0; i < result.Count; ++i) result.Parents[i] = IndexOf(result, IdentityValue(Field(&result.Items[i], S("parent"))));
-            return result;
-        }
-
         const bool* Subtree(const IndexedElements& elements, u32 target)
         {
             enum : u8
@@ -2047,13 +2110,7 @@ namespace Automation
             };
             auto consider = [&](const Perf::ElementCounts* counts)
             {
-                if (!counts || !counts->Counts[by]) return;
-                u32 at = found;
-                while (at > 0 && before(counts, best[at - 1])) --at;
-                if (at >= top) return;
-                for (u32 j = min(found, top - 1); j > at; --j) best[j] = best[j - 1];
-                best[at] = counts;
-                found = min(found + 1, top);
+                if (counts && counts->Counts[by]) InsertTop(best, &found, top, counts, before);
             };
             if (subtree)
             {
@@ -2068,9 +2125,8 @@ namespace Automation
             for (u32 i = 0; i < found; ++i)
             {
                 const Perf::ElementCounts& counts = *best[i];
-                const u32 index = IndexOf(elements, counts.Key);
                 Json::Value entry;
-                if (index != UINT32_MAX) entry = Describe(&elements.Items[index]);
+                if (const auto* element = elements.Find(counts.Key)) entry = Describe(element);
                 else
                 {
                     entry = Object();
@@ -2652,15 +2708,17 @@ namespace Automation
             }
         }
 
+        bool UserActiveError()
+        {
+            return Fail(S("user_active"), S("The user is active. Run 'wait --user-idle', then 'query --interactive' before continuing."));
+        }
+
         bool PrepareLiveCommand(const Command& c)
         {
             if (c.HasFrame || c.Access == WindowAccess::Unsupported)
-            {
-                Detail(S("message"), Text(c.HasFrame
+                return Fail(S("attach_unsupported"), c.HasFrame
                     ? S("--frame requires an offscreen session. A live window advances between commands.")
-                    : S("This command requires an offscreen session.")));
-                return Fail(S("attach_unsupported"));
-            }
+                    : S("This command requires an offscreen session."));
             if (c.Access == WindowAccess::Observe && !c.UserIdle) return true;
 
             for (;;)
@@ -2671,8 +2729,9 @@ namespace Automation
                 u64 waitUs = 0;
                 const auto state = Host::GetAutomationState(g->Host, &waitUs);
                 if (!state.Authorized) return FailFatal(S("authorization_expired"));
-                if (state.Activity == Host::AutomationActivity::Yielding) return Fail(S("user_active"));
-                if (state.Activity == Host::AutomationActivity::Observing) return Fail(S("observation_required"));
+                if (state.Activity == Host::AutomationActivity::Yielding) return UserActiveError();
+                if (state.Activity == Host::AutomationActivity::Observing)
+                    return Fail(S("observation_required"), S("The user interacted with the window. Run 'query --interactive' before continuing."));
                 if (!waitUs) return true;
                 // A window wakes earlier for input, animation or a scheduled frame.
                 if (!Step(waitUs)) return false;
@@ -2714,10 +2773,14 @@ namespace Automation
             if (g->Fatal) Set(&reply, S("fatal"), Json::MakeBool(true));
             if (g->Driver && !g->Fatal)
             {
-                auto& info = g->Error ? g->Details : g->Hint;
-                if (Json::IsNull(&info)) info = Object();
-                Set(&info, S("userActive"), Json::MakeBool(UserActive()));
-                Set(&info, S("observationRequired"), Json::MakeBool(NeedsObservation()));
+                const bool active = UserActive(), observe = NeedsObservation();
+                if (g->Error || active || observe)
+                {
+                    auto& info = g->Error ? g->Details : g->Hint;
+                    if (Json::IsNull(&info)) info = Object();
+                    Set(&info, S("userActive"), Json::MakeBool(active));
+                    Set(&info, S("observationRequired"), Json::MakeBool(observe));
+                }
             }
             if (g->Frame) Set(&reply, S("frame"), Json::MakeNumber(g->Frame));
             if (g->Error)
@@ -2758,7 +2821,8 @@ namespace Automation
         void QueryCommand(const Command& c)
         {
             const Json::Value* fields = Json::IsNull(&c.Fields) ? nullptr : &c.Fields;
-            if (!Target(c) && !c.OnlyDiagnostics && !c.OnlyInteractive)
+            const auto* target = Target(c);
+            if (!target && !c.OnlyDiagnostics && !c.OnlyInteractive)
             {
                 g->Result = View(c.Depth, fields);
                 if (fields) AddFieldHint(*fields, &g->Hint);
@@ -2766,23 +2830,23 @@ namespace Automation
             }
             g->Result = Json::MakeArray(g->Arena, 4);
             const auto* elements = Elements();
-            const bool hasTarget = Target(c);
+            const bool* repeated = c.OnlyInteractive && !fields ? RepeatedIds(elements) : nullptr;
             for (u32 i = 0; i < elements->ArrayValue.Count; ++i)
             {
                 const auto* element = &elements->ArrayValue.Items[i];
                 if (c.OnlyDiagnostics)
                 {
                     const auto* diagnostics = Field(element, S("diagnostics"));
-                    if (!diagnostics || !Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
+                    if (!Json::IsArray(diagnostics) || !diagnostics->ArrayValue.Count) continue;
                 }
-                if (c.OnlyInteractive && !IsInteractive(element)) continue;
-                const bool matched = hasTarget ? MatchesWithin(element, &c.Target, c.Depth) : Depth(element, nullptr, c.Depth) >= 0;
-                if (!matched) continue;
-                Json::Value entry = fields ? Project(element, *fields)
-                    : (c.OnlyInteractive ? DescribeInteractive(element) : *element);
+                const auto* summary = c.OnlyInteractive ? InteractiveSummaryFor(element) : nullptr;
+                if (c.OnlyInteractive && !summary) continue;
+                if (!MatchesWithin(element, target, c.Depth)) continue;
+                const auto entry = fields ? Project(element, *fields)
+                    : summary ? DescribeInteractive(element, *summary, repeated[i]) : *element;
                 Json::ArrayPush(g->Arena, &g->Result, entry);
             }
-            if (!g->Result.ArrayValue.Count && hasTarget) AddTypeHint(&c.Target, &g->Hint);
+            if (!g->Result.ArrayValue.Count && target) AddTypeHint(target, &g->Hint);
             if (fields) AddFieldHint(*fields, &g->Hint);
         }
 
@@ -2874,7 +2938,9 @@ namespace Automation
 
         void TypeCommand(const Command& c)
         {
-            Type(Target(c), c.Text);
+            u32 completed = 0;
+            if (!Type(Target(c), c.Text, &completed) && Is(g->Error, S("interrupted")))
+                Detail(S("completedCharacters"), Json::MakeNumber(completed));
         }
 
         void KeyCommand(const Command& c)
@@ -2953,7 +3019,7 @@ namespace Automation
                 if (waited == Waited::Failed) return;
                 if (waited == Waited::TimedOut)
                 {
-                    if (c.UserIdle) return (void)Fail(S("user_active"));
+                    if (c.UserIdle) return (void)UserActiveError();
                     Detail(S("reasons"), Busy(report));
                     if (report.Output.RequesterCount) Detail(S("requesters"), DescribeRequesters(report.Output, ~0u, true));
                     Fail(Target(c) ? S("condition_timeout") : S("settle_timeout"));
@@ -3002,7 +3068,7 @@ namespace Automation
                 Set(&g->Result, S("frames"), Amount(frames));
                 return;
             }
-            const IndexedElements elements = IndexElements();
+            const auto& elements = IndexElements();
             if (g->Error) return;
             const bool* subtree = nullptr;
             Json::Value report;

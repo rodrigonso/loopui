@@ -11,9 +11,17 @@ namespace UiTests
     void TextInput_CopyPaste_PreservesQuotedText()
     {
         Session* app = Open<0>();
+        const auto& inactive = FAILS(app->Engine, "type text", "not_text_target");
+        CHECK(ErrorDetail(inactive, S("keyboardFocus")));
+        CHECK(Contains(Json::AsString(ErrorDetail(inactive, S("message"))), S("Primary+a")));
         DO(app->Engine, "type name \"Hello, World!\" --wait");
         DO(app->Engine, "assert name.value == \"Hello, World!\"");
         DO(app->Engine, "key Primary+a --wait");
+        const auto* input = SingleResult(DO(app->Engine, "query name --interactive --depth 0"));
+        CHECK(IsText(Json::Get(input, S("keyboardFocus")), S("active")));
+        CHECK(Json::AsUInt(Json::Get(input, S("selectionStart")), UINT32_MAX) == 0);
+        CHECK(Json::AsUInt(Json::Get(input, S("selectionEnd"))) == 13);
+        CHECK(!Json::Get(input, S("path")));
         DO(app->Engine, "key Primary+c --wait");
         DO(app->Engine, "click copy --wait");
         DO(app->Engine, "key Primary+v --wait");

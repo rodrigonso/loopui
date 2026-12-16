@@ -40,6 +40,17 @@ namespace UI::Internal
     Renderer::ShaderContext ShaderInputs(Renderer::Shader shader, const Element* element);
     void DrawElementShader(const Element* element, Renderer::Shader shader, bool backdrop);
 
+    struct SnapshotField
+    {
+        const Json::Value* Actual;
+        const Json::Value* Default;
+
+        const Json::Value* Value() const { return Actual ? Actual : Default; }
+        SnapshotField Child(const SChar* key) const { return { Json::Get(Actual, key), Json::Get(Default, key) }; }
+    };
+
+    SnapshotField SnapshotData(const FrameSnapshot& snapshot, const Json::Value* element);
+
     struct StatePoolDesc
     {
         const char* Name = nullptr;

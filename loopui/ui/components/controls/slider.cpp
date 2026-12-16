@@ -405,21 +405,30 @@ namespace UI::Slider
 
     namespace
     {
-        void CaptureRange(SArena* arena, Json::Value* value, f32 min, f32 max, f32 step)
+        void CaptureRange(SArena* arena, Json::Value* value, f32 min, f32 max, f32 step, const TrackData& track)
         {
             Json::ObjectSet(arena, value, S("min"), Json::MakeNumber(min));
             Json::ObjectSet(arena, value, S("max"), Json::MakeNumber(max));
             Json::ObjectSet(arena, value, S("step"), Json::MakeNumber(step));
+            Json::ObjectSet(arena, value, S("vertical"), Json::MakeBool(track.Config.Vertical));
+            Json::ObjectSet(arena, value, S("travel"), Json::MakeNumber(TravelExtent(track)));
+        }
+
+        Json::Value ThumbPosition(const TrackData& track, f32 fraction)
+        {
+            // Hit testing uses the logical thumb, not the animated paint position.
+            const i32 origin = track.TravelLeft - track.Config.ThumbDiameter / 2;
+            return Json::MakeNumber(ThumbCenterAxis(track, fraction) - origin);
         }
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 6);
+        Json::Value value = Json::MakeObject(arena, 8);
         Json::ObjectSet(arena, &value, S("value"), Json::MakeNumber(data.Value));
-        CaptureRange(arena, &value, data.Min, data.Max, data.Step);
+        CaptureRange(arena, &value, data.Min, data.Max, data.Step, data.Track);
         Json::ObjectSet(arena, &value, S("dragging"), Json::MakeBool(data.Dragging));
-        Json::ObjectSet(arena, &value, S("vertical"), Json::MakeBool(data.Track.Config.Vertical));
+        Json::ObjectSet(arena, &value, S("thumbPosition"), ThumbPosition(data.Track, data.Track.TargetHigh));
         return value;
     }
 
@@ -432,13 +441,14 @@ namespace UI::Slider
 
     Json::Value RangeResult::CaptureData(const Data& data, SArena* arena)
     {
-        Json::Value value = Json::MakeObject(arena, 7);
+        Json::Value value = Json::MakeObject(arena, 10);
         Json::ObjectSet(arena, &value, S("low"), Json::MakeNumber(data.Low));
         Json::ObjectSet(arena, &value, S("high"), Json::MakeNumber(data.High));
-        CaptureRange(arena, &value, data.Min, data.Max, data.Step);
+        CaptureRange(arena, &value, data.Min, data.Max, data.Step, data.Track);
         Json::ObjectSet(arena, &value, S("dragging"),
             data.DragThumb >= 0 ? Json::MakeString(arena, data.DragThumb == 0 ? S("low") : S("high")) : Json::MakeNull());
-        Json::ObjectSet(arena, &value, S("vertical"), Json::MakeBool(data.Track.Config.Vertical));
+        Json::ObjectSet(arena, &value, S("lowPosition"), ThumbPosition(data.Track, data.Track.TargetLow));
+        Json::ObjectSet(arena, &value, S("highPosition"), ThumbPosition(data.Track, data.Track.TargetHigh));
         return value;
     }
 

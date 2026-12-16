@@ -114,6 +114,7 @@ namespace Harness::Cli
             "  clock [set TIME] [--wait]                     The app's local time, or set it: clock set\n"
             "                                                2026-01-15T09:30. It moves with frame time.\n"
             "  run <file|-> [--keep-going]                   Run commands from a file or stdin, one per line.\n"
+            "                                                PowerShell: 'click field','type Hello' | loopui run -\n"
             "Test\n"
             "  test [app] [file|dir ...] [--only TEXT] [--no-build] [--config Debug|Release] [--arch x64|arm64]\n"
             "       [--sdk VER|PATH]\n"
@@ -142,7 +143,7 @@ namespace Harness::Cli
             "                                                descendants to --depth (0 by default; unlimited with\n"
             "                                                --interactive or --diagnostics). --diagnostics returns\n"
             "                                                only elements with layout diagnostics. --interactive\n"
-            "                                                returns compact summaries of interactive elements.\n"
+            "                                                shows controls, keyboard focus, values and drag offsets.\n"
             "  screenshot [target] [--out PATH]              Save the last frame, or one element, as a PNG.\n"
             "  screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]\n"
             "                                                Count the pixels that differ from a reference image.\n"
@@ -161,7 +162,8 @@ namespace Harness::Cli
             "                                                the drag over it; drop --leave carries it away.\n"
             "  click, hover, drag and drop take --offset X,Y: where in the target to aim, from its top-left,\n"
             "  rather than its centre.\n"
-            "  type [target] <text>                          Types into the target, or the focused input.\n"
+            "  type [target] <text>                          Click the target first, or type into the active editor.\n"
+            "                                                To replace: click ID, key Primary+a, then type TEXT (no ID).\n"
             "  key <chord>                                   For example enter, Primary+s, Shift+arrow-down, +.\n"
             "  key --action <id> [--modifiers Shift]         Press what the action is bound to here, e.g. edit.deleteWordPrevious.\n"
             "  scroll <target> [up|down|left|right [N]] [--by DX,DY] [--unit pixel|line] [--phase P] [--modifiers A+B]\n"
@@ -527,18 +529,18 @@ namespace Harness::Cli
 
     int Dispatch(SArena* input, const Platform::Arguments& arguments)
     {
-        const SChar* first = arguments.Count > 1 ? arguments.Values[1] : S("");
-        if (Is(first, S("help")) || Is(first, S("--help")) || Is(first, S("-h")))
-        {
-            Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
-            return 0;
-        }
         Reset();
         Platform::Arguments stripped;
         const SChar* session = nullptr;
         bool hasSession = false;
         if (!ExtractSession(input, arguments, &stripped, &session, &hasSession)) return Usage();
         const SChar* name = stripped.Count > 1 ? stripped.Values[1] : S("");
+        const auto help = [](const SChar* word) { return Is(word, S("--help")) || Is(word, S("-h")); };
+        if (Is(name, S("help")) || help(name) || (stripped.Count == 3 && help(stripped.Values[2])))
+        {
+            Platform::WriteOutput(c_usage, (u32)strlen(c_usage));
+            return 0;
+        }
         if (const TopCommand* top = FindTopCommand(name))
         {
             if (hasSession && !top->TakesSession)

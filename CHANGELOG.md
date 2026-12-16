@@ -42,6 +42,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- `query --interactive` shows keyboard focus, selections, control group state, tab drag
+  capabilities, and slider travel and thumb offsets. Only repeated IDs include `path`.
+  Successful actions omit idle live hints and leave decorative effects to standalone `wait`.
+- Live input errors explain how to resume. Interrupted typing reports completed characters.
+  `key` accepts `Left`, `Right`, `Up` and `Down` as aliases for arrow keys.
 - **Breaking:** [animation](docs/styling.md#motion--surface-appearance) now lives in `UI::Animation`.
   Replace `UI::Anim<T>`, `UI::AnimFloat` and `UI::AnimColor` with `State<T>`, `Float` and `Color`
   in that namespace.
@@ -117,6 +122,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   evaluation order across backends, infers unsuffixed integer operands, and reports
   out-of-range literals, invalid constant indices and stage-incompatible texture calls
   at their WGSL source locations.
+- CLI help works after `--session NAME` and as `<command> --help`. `run -` reports empty
+  or comment-only input instead of silently succeeding.
 - `files changes` excludes harness screenshots and image diffs and reports changes beyond the
   first 1,024 in `hint.dropped`.
 - Live windows log discovery failures and remain attachable by PID. A failed listener ends

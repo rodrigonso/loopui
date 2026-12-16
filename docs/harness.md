@@ -51,6 +51,10 @@ wait dialog
 
 ## Commands
 
+`loopui --help` and `loopui <command> --help` print usage without connecting to an app,
+including with `--session NAME`. If an installed CLI lacks a command, compare `loopui version`
+with `& $loopui version` using the build-tree path above.
+
 ```text
 loopui [--session NAME] <command> [arguments]
 ```
@@ -85,7 +89,7 @@ loopui [--session NAME] <command> [arguments]
 | `http route PATTERN [--method M] [--status N] [--json TEXT \| --body FILE] [--headers JSON] [--times N]`, `http fail PATTERN`, `http hold PATTERN`, `http release [ID]`, `http offline \| live`, `http requests [--url PATTERN] [--count N] [--reset]` | Answer, fail or hold the app's HTTP requests, and list them. See [HTTP and files](#http-and-files). |
 | `files changes [--reset]`, `files put PATH --from FILE` | List the files the app wrote, renamed or deleted, or put a file in the data directory. See [HTTP and files](#http-and-files). |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
-| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` returns compact summaries (`id`, `type`, `name`, `path`, interaction flags including `disabled`/`selected`/`clipped`/`scrollable`/`draggable`/`droppable`/`focused`, and scalar values) of visible interactive elements unless `--fields` is specified. Unknown top-level keys in `--fields` attach `hint.unknownFields` and `hint.availableFields`. |
+| `query [target] [--depth N] [--fields a,b.c] [--diagnostics] [--interactive]` | With no target, the full UI snapshot. With one, every element the target matches (possibly none), with their logical descendants down to `--depth` levels (0 by default; unlimited with `--interactive` or `--diagnostics`). `--diagnostics` returns only elements that have layout diagnostics (`[]` when clean). `--interactive` summarizes visible controls and their state unless `--fields` is specified. Unknown top-level keys in `--fields` attach `hint.unknownFields` and `hint.availableFields`. |
 | `screenshot [target] [--out PATH]` | Saves the last frame, or the target's border box, as a PNG. |
 | `screenshot [target] --reference PNG [--origin X,Y] [--tolerance N] [--out PATH]` | Instead counts the pixels of the frame, or the target's border box, that differ from a reference image, and writes an image of the differences to `--out`. |
 | `ink [target] [--tolerance N]` | The logical bounds of everything drawn in the target's content box (or the frame) that differs from its background, the colour most common along its edge. |
@@ -94,7 +98,7 @@ loopui [--session NAME] <command> [arguments]
 | `hover <target>` | Rests the pointer on the target and steps until the hover lands, without pressing anything. |
 | `drag <target> --to <id> \| --by DX,DY [--modifiers A+B]` | Presses the left button on the target, moves in steps to the centre of the `--to` element or by `DX,DY` logical pixels, rests a frame and releases. Returns `{"from":{x,y},"to":{x,y}}`. |
 | `drop <target> [--files P,P] [--virtual P,P] [--url URL] [--plain TEXT] [--html HTML] [--image PNG] [--hold]` | Drags what another app would offer in over the window, to the target, and drops it: file paths, virtual files (a file's name and bytes, as a browser offers an image), a URL, plain text, HTML, a PNG image, or several at once as a browser does. Returns the element that took it as `target`, `at`, and the `kinds` it carried. `--hold` leaves the drag over the target, to check its highlight; a later `drop` moves it on, dropping what it holds unless given something new, and `drop --leave` carries it away. See [Drops from other apps](#drops-from-other-apps). |
-| `type [target] <text>` | Clicks the target to focus it, or uses the focused editor, then types. Inserts; does not replace. `\n` and `\t` press Enter and Tab. |
+| `type [target] <text>` | Clicks the target first, or uses the active editor without clicking. Inserts at the caret or replaces the current selection. `\n` and `\t` press Enter and Tab. |
 | `key <chord>` | Presses and releases a key: `enter`, `escape`, `arrow-down`, `a`, `A`, `+`, `Primary+s`, `Shift+Tab`. |
 | `key --action <id> [--modifiers M]` | Presses the chord an action is bound to on this platform, such as `edit.deleteWordPrevious` (Ctrl+Backspace on Windows, Option+Backspace on macOS); `--modifiers Shift` extends a selection. The result gives the `chord`. |
 | `scroll <target> [up\|down\|left\|right [N]] [--by DX,DY] [--unit pixel\|line] [--phase P] [--modifiers M]` | Scrolls by pixel (default) or line deltas (`--by DX,DY`, positive right and down), or by a direction (`up`, `down`, `left`, `right`) with an optional positive distance (default 300 px or 3 lines), with optional gesture phase (`none`, `began`, `changed`, `momentum`, `ended`, `cancelled`). |
@@ -113,17 +117,43 @@ loopui [--session NAME] <command> [arguments]
 `click`, `hover`, `drag` and `drop` take `--offset X,Y`, a point in the target's hit area from its top-left,
 instead of its centre: to double-click a word in a wide field, or grab a row by its edge.
 
+**Reading `query --interactive`.** Each entry has `id`, `type`, `elementId`, a `name` when available,
+and a `path` if the ID occurs more than once in the full tree. Flags such as `disabled`, `selected`,
+`clipped`, `scrollable`, `draggable` and `droppable` describe the target. Values include defaults
+like `on:false` and `step:0`. Text previews are limited to 120 UTF-16 units. Use `--fields data`
+for full values. A `group:true` entry summarizes its children: for example, a segmented button's
+`activeIndex`, a calendar's `month`, `selected` and `selectedEnd`, or a split view's `position`
+and `available` space. Date range pickers show `start` and `end`. For tabs, inspect `reorderable`
+and `tearOut` separately: a draggable tab need not support both.
+
+`focused:true` includes both `keyboardFocus:"hot"` (keyboard navigation) and `"active"` (editing
+when on an editor). Check `caret`, `selectionStart` and `selectionEnd` on the editor. To replace
+text, **omit the target on the final `type`** so a second click doesn't reset the selection:
+
+```text
+click field
+key Primary+a
+type "Release candidate"
+assert field.value == "Release candidate"
+```
+
+For sliders, use `thumbOffset` (`lowOffset` and `highOffset` for a range) directly with `--offset`.
+An offset is omitted if the thumb centre is outside the hit area. `travel` is the logical pixel
+distance from `min` to `max`, excluding labels and thumb padding. Increasing values move right
+or, for `vertical:true`, up. For a 0–100 slider with `travel:160` and `thumbOffset:{"x":72,"y":14}`,
+`drag volume --offset 72,14 --by 40,0 --wait` increases the value by 25, subject to bounds and `step`.
+
 `click`, `hover`, `drag`, `drop`, `type`, `key`, `scroll`, `magnify`, `pointer`, `touch` and `resize` accept `--wait`, which settles after the
 action. Use it after anything that animates (opening a modal, smooth scrolling) instead of
 guessing a frame count. The result then says whether the app got there:
-`{"settled":true,"frames":N}` (plus `"decorative":[...]` when visual effects such as
-spinners are active), or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
+`{"settled":true,"frames":N}`, or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
 it was still busy after 600 frames or 5 s. An app that never settles is not an error, since the
 action happened; a plain `wait` that runs out is. In offscreen sessions, `--frame N` fails
 with `stale_frame` unless N is still the current frame.
 
 **Keys.** `key` types the way a US keyboard does. Key names (`enter`, `page-up`) are
-case-insensitive; one character is sent as given. An uppercase letter adds Shift, and a shifted
+case-insensitive; `left`, `right`, `up` and `down` are shorthand for the `arrow-` names.
+One character is sent as given. An uppercase letter adds Shift, and a shifted
 symbol such as `+` or `?` implies it; Shift on a symbol gives its shifted symbol, so `Shift+=` is
 `+`. A key that produces text, including `space` and the numpad digits and operators, also types
 it, as a native text event would, unless Control, Alt or Super is held. Shortcuts take a
@@ -141,7 +171,8 @@ the user rebound. The built-in editing actions are `edit.moveWordPrevious`, `edi
 
 **Scripts.** A `run` script has one command per line, without the `loopui` prefix. Arguments
 are separated by spaces; `"..."` quotes with the escapes `\"`, `\\`, `\n` and `\t`, and `'...'`
-quotes literally. Blank lines and lines starting with `#` are skipped. Every line uses the
+quotes literally. Blank lines and lines starting with `#` are skipped. If stdin contains no
+commands, `run -` reports `invalid_arguments` (exit 2). Every command uses the
 script's `--session` and prints its own result with a `line` number. The script stops at the
 first failure unless `--keep-going`, and exits with the worst code of its lines. A script cannot
 `run` another, or `view`, `build`, `test`, `new`, `sdk`, `docs`, `doctor`, or `version`; neither can a test.
@@ -270,12 +301,12 @@ steps within a gesture or offscreen sessions.
 **Human input takes priority.** Clicks, drags, typing, touch, scrolling, pinching and drops
 interrupt an attached action immediately. Moving the mouse without pressing a button does not.
 You can still inspect the window. App replies report `userActive` and `observationRequired`
-in `hint` on success or `error` on rejection.
+in `hint` on success (omitted when both are false) or `error` on rejection.
 
 | Action rejected | What to do |
 |---|---|
 | `user_active` | A gesture is held or the last input was less than 500 ms ago. Use `wait --user-idle` (default limits: 5 s or 600 frames). |
-| `interrupted` | Stop the sequence. A pending press or drag is cancelled without a synthetic release. Effects already applied, such as text typed in earlier batches, remain. Do not blindly retry. |
+| `interrupted` | Stop the sequence. A pending press or drag is cancelled without a synthetic release. For `type`, `completedCharacters` counts Unicode characters in completed batches, not necessarily the text inserted. The interrupted batch may have had partial effects. Check the actual value after `wait --user-idle` before retrying. |
 | `observation_required` | Run a successful `query` or `screenshot` **after** the quiet period, then reassess the next action. Waiting, checking `status`, or observing while the user is active does not clear this requirement. |
 
 ```sh
@@ -833,7 +864,7 @@ nothing else to do, `wait` steps straight to it in one frame (reason `timers` wh
 back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
 example a tooltip's hover delay); step past them with `wait --frames` instead.
 [Decorative animations](styling.md#motion--surface-appearance) request `UI::FrameReason::Decorative`
-without blocking `wait` or `--wait`. The `decorative` list identifies active effects, including
+without blocking `wait` or `--wait`. A standalone `wait` lists active effects in `decorative`, including
 cursor feedback, spinners and indeterminate progress bars and rings. Custom components that
 request `UI::FrameReason::Animation` every frame still report in `requesters` on timeout.
 

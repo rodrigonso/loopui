@@ -539,6 +539,12 @@ namespace UI
         return snap;
     }
 
+    Internal::SnapshotField Internal::SnapshotData(const FrameSnapshot& snapshot, const Json::Value* element)
+    {
+        const auto* type = Json::Get(element, S("type"));
+        return { Json::Get(element, S("data")), Json::Get(&snapshot.DataDefaults, Json::AsString(type, nullptr)) };
+    }
+
     PropertyLookup FindProperty(const FrameSnapshot& snapshot, const Json::Value* element, const Json::Value* path)
     {
         struct PropertyAlias { const SChar* Section; const SChar* Key; const SChar* Target; };
@@ -549,31 +555,21 @@ namespace UI
             { S("scroll"), S("targetX"), S("x") },
             { S("scroll"), S("targetY"), S("y") },
         };
-        auto memberOf = [](const Json::Value* o, const SChar* k) { return o ? Json::Get(o, k) : nullptr; };
-
-        const Json::Value* actual = element;
-        const Json::Value* known = &snapshot.ElementDefaults;
+        Internal::SnapshotField field = { element, &snapshot.ElementDefaults };
         const u32 count = path && Json::IsArray(path) ? path->ArrayValue.Count : 0;
         for (u32 i = 0; i < count; ++i)
         {
             const SChar* key = Json::AsString(&path->ArrayValue.Items[i]);
-            const Json::Value* knownChild = memberOf(known, key);
-            if (i == 0 && !SStr_Compare(key, S("data")))
-            {
-                const Json::Value* type = memberOf(element, S("type"));
-                knownChild = type && Json::IsString(type) ? memberOf(&snapshot.DataDefaults, Json::AsString(type)) : nullptr;
-            }
-            const Json::Value* actualChild = memberOf(actual, key);
+            auto child = i == 0 && !SStr_Compare(key, S("data")) ? Internal::SnapshotData(snapshot, element) : field.Child(key);
             for (const PropertyAlias& a : c_aliases)
             {
-                if (actualChild || i > 1 || SStr_Compare(a.Key, key)) continue;
+                if (child.Actual || i > 1 || SStr_Compare(a.Key, key)) continue;
                 if (i == 0 ? !a.Section : a.Section && !SStr_Compare(a.Section, Json::AsString(&path->ArrayValue.Items[0])))
-                    actualChild = memberOf(actual, a.Target);
+                    child.Actual = Json::Get(field.Actual, a.Target);
             }
-            if (!actualChild && !knownChild) return { nullptr, known, i };
-            actual = actualChild;
-            known = knownChild;
+            if (!child.Value()) return { nullptr, field.Default, i };
+            field = child;
         }
-        return { actual ? actual : known, known, count };
+        return { field.Value(), field.Default, count };
     }
 }
