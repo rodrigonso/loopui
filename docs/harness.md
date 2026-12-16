@@ -236,6 +236,27 @@ If registration fails, the app logs a warning with the `loopui attach PID` comma
 instead. If the listener fails, the app logs the error, withdraws the window from discovery
 and ends any grant. The window stays open; restart the app to enable live automation again.
 
+For a working example, open `loopui gallery` and choose **Automation** under **Start**.
+Copy the prompt for an AI agent or run `loopui attach "LoopUI Gallery"` yourself, then
+review the requesting program in Gallery's dialog. Expand **Request details** to see the
+full executable path, process ID and inactivity timeout before approving or denying access.
+Set **New requests** to **Deny** to block future requests without ending a current session,
+or **Ask each time** to review each new request.
+The **Action delay** slider sets the minimum time between live inputs from 0 to 1,000 ms
+in 10 ms steps. Changes apply to the current session. Zero disables pacing.
+Pointer size, animation, click ripples, the status label and action indicator are independent
+of that delay. The pointer follows Gallery's accent color. **Pointer animation** controls
+entrance and exit, gliding, click compression and takeover fades. The label fades in new
+text and smoothly resizes to fit actions and shortcut keycaps, keeping the edge nearest
+the pointer in place. These effects don't hold up `--wait`. Reduced motion skips them and click ripples.
+The cursor is 80% opaque when **Idle** and fully opaque when **Acting**. The **Action indicator**
+replaces the status with the latest action and shortcut keycaps for 1.2 seconds, using the platform's key names.
+Text input appears as **Typing** without revealing the characters. When you take over, the
+cursor freezes at 40% opacity and says **You’re in control**. After the quiet period
+it stays frozen at 65% opacity with **Awaiting inspection** until the agent runs a
+successful `query` or `screenshot`.
+**Stop sharing** stays in the top bar on every page, even with both label and actions hidden.
+
 Apps can [show sharing status and the driver pointer](writing-an-app.md#automation) with
 `Host::GetAutomationState()` and receive live input and observation notifications through
 `config.OnAutomationAction`. `Authorized` covers the grant; `Connected` and `config.Driven(bool)`

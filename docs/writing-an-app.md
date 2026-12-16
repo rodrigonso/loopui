@@ -239,7 +239,7 @@ Use `Host::RespondToAutomationRequest(request.Id, allow)` on the frame thread wh
 decides. Pass `false` on dismissal. Don't block the frame thread. Only the first answer for
 the current ID is accepted; stale answers return `false`. Unanswered requests are denied
 after 60 seconds. Close your UI when the request disappears or changes. See
-[the Controls dialog](../tests/controls/src/automation.h) for an example.
+[Gallery's dialog](../harness/cli/gallery/agent.cpp) for an example.
 
 Call `Host::RevokeAutomation()` on the frame thread, for example from a Stop sharing button,
 to invalidate a pending approval or the current grant. A command in progress may finish; later

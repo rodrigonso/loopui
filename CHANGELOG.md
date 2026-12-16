@@ -21,6 +21,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [Live window automation](docs/harness.md#driving-a-live-window): opt in with
   `Host::AutomationMode::Attach`, use `loopui attach PID` and `loopui detach`, and show the
   connection state via `config.Driven`. `Off` remains the default.
+- Gallery supports live attachment with an in-app permission dialog, an agent cursor with
+  a status label and shortcut keycaps, and **Stop sharing** in the top bar. The cursor animates on
+  arrival, clicks and departure. Its opacity and label distinguish idle, acting, user
+  control and waiting for inspection. The label resizes smoothly for actions and shortcut
+  keycaps without delaying commands. The Automation page includes a copyable
+  agent prompt and controls for permissions, action delay (0 to 1,000 ms in 10 ms steps)
+  and visual feedback.
 - `Host::GetAutomationState()` exposes live sharing, co-driving activity and the driver's
   pointer. `config.OnAutomationAction` reports individual inputs and observations. Controls
   shows how to visualize both in app code.

@@ -58,6 +58,18 @@ namespace UiTests
         return session;
     }
 
+    Session* OpenAttachedApp(const Host::Config& app, const SChar* dataDirectory, const SChar* imageDirectory,
+        void (*onFrame)(void*), void* user)
+    {
+        auto* session = new Session();
+        session->App = app;
+        session->Host = Host::CreateOffscreen({ .App = &session->App, .AppDataDirectory = dataDirectory, .ReducedMotion = true });
+        session->Driver.ExpiresUs = UINT64_MAX;
+        session->Engine = Automation::Create({ .Host = session->Host, .ImageDirectory = imageDirectory,
+            .OnFrame = onFrame, .OnFrameUser = user, .Driver = &session->Driver });
+        return session;
+    }
+
     void Close(Session* session)
     {
         Automation::Destroy(session->Engine);

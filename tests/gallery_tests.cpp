@@ -1,5 +1,7 @@
 #include "tests/ui/support.h"
 #include "harness/cli/gallery/state.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
+#include <iterator>
 
 namespace
 {
@@ -62,6 +64,7 @@ namespace
 
     constexpr GalleryCase c_tests[] = {
         { "Overview_ThemeSwitch_ShowsFeaturedGridAndStudioPopover", [](Automation::Engine* engine) {
+            DO(engine, "assert stop_sharing missing");
             DO(engine, "assert overview_hero.geometry.border.width > 100");
             DO(engine, "assert featured_grid.geometry.border.width > 100");
             MaybeCapture(engine, S("01_overview_dark.png"));
@@ -222,6 +225,20 @@ namespace
             NarrowViewport(engine, S("scene_canvas"));
             CHECK(QueryBorderDim(engine, S("studio_card"), S("width")) < QueryBorderDim(engine, S("scene_canvas"), S("width")));
             MaybeCapture(engine, S("03_playground_narrow.png"));
+        } },
+        { "Automation_CopyPrompt_CopiesDisplayedInstructions", [](Automation::Engine* engine) {
+            DO(engine, "click --name Automation --wait");
+            DO(engine, "assert agent_connection.label == \"Not sharing\"");
+            MaybeCapture(engine, S("automation.png"));
+            DO(engine, "click copy_prompt");
+            const auto scratch = SArena_BeginScratch();
+            const auto* text = Clipboard::GetText(scratch.Arena);
+            if (CHECK(text && Contains(text, S("LoopUI Gallery"))))
+            {
+                const SChar* words[] = { S("assert"), S("agent_prompt.text"), S("=="), text };
+                CHECK(Automation::Succeeded(Automation::Execute(engine, words, std::size(words))));
+            }
+            SArena_EndScratch(scratch);
         } },
         { "Text_Navigation_ShowsScaleAndRichText", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Text);
@@ -416,6 +433,289 @@ namespace
         } },
     };
 
+    void Gallery_AttachRequest_RequiresExplicitApproval()
+    {
+        LoopTest::TempDir dir(S("gallery-request"));
+        if (!CHECK(dir.Ready)) return;
+        SChar executable[FileSystem::MaxPathLength];
+        if (!CHECK(FileSystem::JoinPath(dir.Path, S("loopui.exe"), executable, FileSystem::MaxPathLength))) return;
+        auto* app = OpenApp(Harness::Cli::GalleryApp::CreateConfig(), { 980, 760 }, false, dir.Path, g_shotDir);
+        auto* engine = app->Engine;
+        DO(engine, "prefer scale 1.25 --wait");
+        const auto& escaped = Host::BeginAutomationRequest(app->Host, 314, executable);
+        DO(engine, "wait --frames 20");
+        DO(engine, "assert access.text == \"loopui.exe wants to view and control this window. It can also take screenshots.\"");
+        DO(engine, "assert agent_executable missing");
+        DO(engine, "assert agent_process missing");
+        DO(engine, "assert duration missing");
+        DO(engine, "assert stop_sharing missing");
+        MaybeCapture(engine, S("agent_request.png"));
+        DO(engine, "click __header --in request_details --wait");
+        const auto headerX = QueryBorderDim(engine, S("__header --in request_details"), S("x"));
+        const auto titleX = QueryBorderDim(engine, S("__title --in request_details"), S("x"));
+        CHECK(headerX == QueryBorderDim(engine, S("access"), S("x")));
+        CHECK(titleX > headerX);
+        CHECK(titleX == QueryBorderDim(engine, S("agent_executable"), S("x")));
+        CHECK(titleX == QueryBorderDim(engine, S("agent_process"), S("x")));
+        CHECK(titleX == QueryBorderDim(engine, S("duration"), S("x")));
+        const SChar* words[] = { S("assert"), S("agent_executable.text"), S("=="), executable };
+        CHECK(Automation::Succeeded(Automation::Execute(engine, words, std::size(words))));
+        DO(engine, "assert agent_process.text contains 314");
+        DO(engine, "assert duration.text contains \"10 minutes\"");
+        MaybeCapture(engine, S("agent_request_details.png"));
+        DO(engine, "key escape");
+        CHECK(!escaped.Pending.Id && !escaped.Allowed);
+
+        Host::SetReducedMotion(app->Host, true);
+        const auto& denied = Host::BeginAutomationRequest(app->Host, 315, S("second.exe"));
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert access.text contains second.exe");
+        DO(engine, "assert agent_executable missing");
+        DO(engine, "click __header --in request_details --wait");
+        DO(engine, "assert agent_executable.text == second.exe");
+        DO(engine, "click __header --in request_details --wait");
+        DO(engine, "assert agent_executable missing");
+        DO(engine, "click agent_deny --wait");
+        CHECK(!denied.Pending.Id && !denied.Allowed);
+
+        const auto& allowed = Host::BeginAutomationRequest(app->Host, 316, S("third.exe"));
+        DO(engine, "wait --frames 2");
+        DO(engine, "click agent_allow --wait");
+        CHECK(!allowed.Pending.Id && allowed.Allowed);
+        DO(engine, "assert agent_allow missing");
+
+        const auto& revoked = Host::BeginAutomationRequest(app->Host, 317, S("revoked.exe"));
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert agent_allow");
+        Host::RevokeAutomation();
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert agent_allow missing");
+        CHECK(!revoked.Pending.Id && !revoked.Allowed);
+        DO(engine, "click --name Automation --wait");
+        DO(engine, "click __segment:1 --in agent_permission");
+        const auto blocked = Host::BeginAutomationRequest(app->Host, 318, S("blocked.exe"));
+        CHECK(!blocked.Pending.Id && !blocked.Allowed);
+        DO(engine, "click __segment:0 --in agent_permission");
+        CHECK(Host::BeginAutomationRequest(app->Host, 319, S("again.exe")).Pending.Id);
+        Close(app);
+    }
+
+    void Gallery_LiveDriver_ShowsActionsAndYieldsToUserInput(Session* app)
+    {
+        auto* host = app->Host;
+        auto* engine = app->Engine;
+
+        DO(engine, "assert stop_sharing --in app_bar");
+        DO(engine, "assert agent_strip missing");
+        DO(engine, "assert agent_pointer missing");
+        DO(engine, "key arrow-left");
+        DO(engine, "assert agent_key --in agent_label");
+        DO(engine, "click nav_item:11");
+        DO(engine, "assert agent_status.text == \"Clicking Form Field\"");
+        DO(engine, "assert agent_status --in agent_label");
+        DO(engine, "assert agent_name missing");
+        DO(engine, "assert agent_pointer.style.opacity == 1");
+        UI::Settings::SetCustomAccent(Color(0x126578));
+        Host::Step(host, 16667);
+        DO(engine, "assert agent_label.style.backgroundColor == \"#126578ff\"");
+
+        const auto pointerX = [&] { return QueryBorderDim(engine, S("agent_pointer"), S("x")); };
+        const u64 start = pointerX();
+        CHECK(start == (u64)Host::GetAutomationState().PointerPosition.X);
+        Host::SetReducedMotion(host, false);
+        DO(engine, "click ff_email_in");
+        const u64 end = (u64)Host::GetAutomationState().PointerPosition.X;
+        Host::Step(host, 75000);
+        const u64 moving = pointerX();
+        CHECK(start < moving && moving < end);
+        DO(engine, "assert agent_press missing");
+        Host::Step(host, 250000);
+        CHECK(pointerX() == end);
+        DO(engine, "assert agent_press");
+        Host::Step(host, 45000);
+        DO(engine, "assert agent_pointer.geometry.transform.scaleX < 0.9");
+        CHECK(pointerX() == end);
+        Host::Step(host, 90000);
+        DO(engine, "assert agent_pointer.geometry.transform.scaleX > 1");
+
+        Host::SetReducedMotion(host, true);
+        DO(engine, "key --action edit.selectAll");
+        MaybeCapture(engine, S("agent_keys.png"));
+        DO(engine, "assert agent_status.text == Pressing");
+        DO(engine, "assert agent_key.label == A");
+        DO(engine, "assert agent_key.style.opacity == 1");
+        DO(engine, "assert agent_status.style.opacity == 1");
+        const u64 shortcutHeight = QueryBorderDim(engine, S("agent_label"), S("height"));
+        const u64 shortcutBaseline = QueryBorderDim(engine, S("agent_status"), S("y"));
+        SChar modifier[96];
+        const u16 primary = Input::GetPrimaryModifier();
+        SStr_Format(modifier, S("assert agent_modifier:%u.label == \"%s\""), primary, Input::GetModifierDisplayName(primary));
+        Do(engine, modifier, __LINE__);
+        DO(engine, "key Shift+x");
+        DO(engine, "assert agent_status.text == Typing");
+        DO(engine, "assert agent_keys missing");
+        CHECK(QueryBorderDim(engine, S("agent_label"), S("height")) == shortcutHeight);
+        CHECK(QueryBorderDim(engine, S("agent_status"), S("y")) == shortcutBaseline);
+        DO(engine, "key arrow-left");
+        DO(engine, "assert agent_key");
+        DO(engine, "key arrow-right");
+        Host::Step(host, 1300000);
+        DO(engine, "assert agent_keys missing");
+        DO(engine, "assert agent_status.text == Idle");
+        CHECK(QueryBorderDim(engine, S("agent_status"), S("y")) == shortcutBaseline);
+        const auto pointerOpacity = [] {
+            const auto* pointer = UI::FindChild(UI::GetRootElement(), S("agent_pointer"));
+            return CHECK(pointer) ? pointer->Style.Opacity : 0.0f;
+        };
+        CHECK(pointerOpacity() == 0.8f);
+        CHECK(QueryBorderDim(engine, S("agent_label"), S("height")) == shortcutHeight);
+
+        DO(engine, "type ff_email_in demo");
+        MaybeCapture(engine, S("agent.png"));
+        DO(engine, "assert agent_status.text == \"Typing in Work email\"");
+        DO(engine, "assert agent_keys missing");
+        Host::SetReducedMotion(host, false);
+        DO(engine, "click nav_item:11");
+        Host::Step(host, 75000);
+        const u64 interrupted = pointerX();
+        CHECK(start < interrupted && interrupted < end);
+        EventQueue::PostText(Host::GetEvents(host), u'x');
+        Host::Step(host, 1);
+        DO(engine, "assert agent_status.text == \"You\u2019re in control\"");
+        Host::Step(host, 75000);
+        DO(engine, "assert agent_pointer.style.opacity > 0.4");
+        DO(engine, "assert agent_pointer.style.opacity < 1");
+        DO(engine, "assert agent_status.style.opacity < 1");
+        Host::Step(host, 75000);
+        CHECK(pointerOpacity() == 0.4f);
+        DO(engine, "assert agent_press missing");
+        MaybeCapture(engine, S("agent_yielding.png"));
+        DO(engine, "wait --user-idle");
+        DO(engine, "assert agent_status.text == \"Awaiting inspection\"");
+        Host::Step(host, 150000);
+        CHECK(pointerOpacity() == 0.65f);
+        CHECK(pointerX() == interrupted);
+        MaybeCapture(engine, S("agent_observing.png"));
+        DO(engine, "query ff_email_in");
+        Host::Step(host, 1);
+        Host::Step(host, 75000);
+        const f32 resuming = pointerOpacity();
+        CHECK(resuming > 0.65f && resuming < 0.8f);
+        CHECK(pointerX() < interrupted);
+        Host::Step(host, 350000);
+        CHECK(pointerOpacity() == 0.8f);
+        CHECK(pointerX() == start);
+        DO(engine, "assert agent_press missing");
+    }
+
+    void Gallery_AutomationSettings_ApplyToCurrentDriverUntilRevoked(Session* app)
+    {
+        auto* host = app->Host;
+        auto* engine = app->Engine;
+        DO(engine, "click --name Automation --wait");
+        DO(engine, "assert agent_connection.label == Sharing");
+        DO(engine, "assert agent_speed.value == 0");
+        DO(engine, "click agent_speed");
+        DO(engine, "key end");
+        DO(engine, "assert delay_value.text == \"1000 ms\"");
+        DO(engine, "key arrow-left");
+        DO(engine, "assert delay_value.text == \"990 ms\"");
+        const u64 before = app->Driver.LastInputUs;
+        DO(engine, "key home");
+        CHECK(app->Driver.LastInputUs >= before + 990000);
+        DO(engine, "assert delay_value.text == \"0 ms\"");
+        DO(engine, "click __segment:2 --in agent_size");
+        DO(engine, "click agent_animation");
+        DO(engine, "click agent_ripple");
+        DO(engine, "click agent_show_label");
+        CHECK(UI::FindChild(UI::GetRootElement(), S("agent_label")));
+        Host::Step(host, 1300000);
+        DO(engine, "assert agent_label missing");
+        DO(engine, "click agent_show_action");
+        Host::SetReducedMotion(host, false);
+        DO(engine, "click nav_item:0");
+        DO(engine, "assert agent_pointer.geometry.border.width == 28");
+        CHECK(QueryBorderDim(engine, S("agent_pointer"), S("x")) == (u64)Host::GetAutomationState().PointerPosition.X);
+        DO(engine, "assert agent_press missing");
+        DO(engine, "assert agent_label missing");
+        DO(engine, "assert agent_status missing");
+        DO(engine, "assert stop_sharing --in app_bar");
+        DO(engine, "key enter");
+        DO(engine, "assert agent_keys missing");
+        DO(engine, "click stop_sharing");
+        CHECK(!Host::GetAutomationState().Authorized);
+    }
+
+    void Gallery_AgentFeedback_AnimatesWithoutBlockingCommands(Session* app)
+    {
+        auto* host = app->Host;
+        Host::SetReducedMotion(host, false);
+        DO(app->Engine, "key arrow-left --wait");
+        const auto pointer = [] { return UI::FindChild(UI::GetRootElement(), S("agent_pointer")); };
+        const auto label = [] { return UI::FindChild(UI::GetRootElement(), S("agent_label")); };
+        const auto key = [&] { return UI::FindChild(UI::FindChild(label(), S("agent_keys")), S("agent_key")); };
+        CHECK(pointer() && pointer()->Style.Opacity > 0 && pointer()->Style.Opacity < 1);
+        CHECK(label() && label()->VisualTransform.ScaleX < 1);
+        CHECK(key() && key()->Style.Opacity > 0 && key()->Style.Opacity < 1);
+        Host::Step(host, 55000);
+        CHECK(key() && key()->Style.Opacity == 1 && key()->VisualTransform.ScaleX < 1);
+        Host::Step(host, 150000);
+        CHECK(key() && key()->VisualTransform.IsIdentity());
+        CHECK(pointer() && pointer()->Style.Opacity == 0.8f && pointer()->VisualTransform.IsIdentity());
+
+        Host::RevokeAutomation();
+        Host::Step(host, 1);
+        CHECK(!Host::GetAutomationState().Authorized);
+        Host::Step(host, 75000);
+        CHECK(pointer() && pointer()->Style.Opacity > 0 && pointer()->Style.Opacity < 1);
+        CHECK(label() && pointer() && label()->Style.Opacity * 0.8f == pointer()->Style.Opacity);
+        Host::Step(host, 75000);
+        CHECK(!pointer() && !label());
+    }
+
+    void Gallery_AgentLabel_ResizesAroundShortcutsWithoutMovingItsAnchor(Session* app)
+    {
+        auto* host = app->Host;
+        const auto bounds = [] {
+            const auto* label = UI::FindChild(UI::GetRootElement(), S("agent_label"));
+            return CHECK(label) ? label->Geometry.BorderRect : Rect32{};
+        };
+        DO(app->Engine, "key arrow-left");
+        const auto wide = bounds();
+        Host::Step(host, 1300000);
+        const auto idle = bounds();
+        CHECK(idle.Left > wide.Left && idle.Right == wide.Right);
+
+        const auto checkTransition = [&](i32 destination) {
+            Host::Step(host, 16667);
+            Host::Step(host, 50000);
+            const auto moving = bounds();
+            CHECK(wide.Left < moving.Left && moving.Left < idle.Left);
+            CHECK(moving.Right == idle.Right && moving.Top == idle.Top && moving.Bottom == idle.Bottom);
+            Host::Step(host, 150000);
+            CHECK(bounds().Left == destination);
+        };
+        Host::SetReducedMotion(host, false);
+        DO(app->Engine, "key arrow-left --wait");
+        CHECK(bounds().Left > wide.Left);
+        checkTransition(wide.Left);
+
+        Host::Step(host, 1300000);
+        CHECK(bounds().Left == wide.Left);
+        checkTransition(idle.Left);
+    }
+
+    void RunAttachedCase(LoopTest::Runner& runner, const char* name, void (*test)(Session*))
+    {
+        runner.Run(name, [test] {
+            LoopTest::TempDir dir(S("gallery-driver"));
+            if (!CHECK(dir.Ready)) return;
+            auto* app = OpenAttachedApp(Harness::Cli::GalleryApp::CreateConfig(), dir.Path, g_shotDir);
+            test(app);
+            Close(app);
+        });
+    }
+
     void RunGalleryCase(const GalleryCase& test)
     {
         LoopTest::TempDir dataDir(S("gallery"));
@@ -446,6 +746,11 @@ int main(int argc, char** argv)
 
     Host::InitializeProcess({ S("LoopUIGalleryTests"), nullptr, nullptr, true });
     LoopTest::Runner runner{ only };
+    runner.Run("Gallery_AttachRequest_RequiresExplicitApproval", Gallery_AttachRequest_RequiresExplicitApproval);
+    RunAttachedCase(runner, "Gallery_LiveDriver_ShowsActionsAndYieldsToUserInput", Gallery_LiveDriver_ShowsActionsAndYieldsToUserInput);
+    RunAttachedCase(runner, "Gallery_AutomationSettings_ApplyToCurrentDriverUntilRevoked", Gallery_AutomationSettings_ApplyToCurrentDriverUntilRevoked);
+    RunAttachedCase(runner, "Gallery_AgentFeedback_AnimatesWithoutBlockingCommands", Gallery_AgentFeedback_AnimatesWithoutBlockingCommands);
+    RunAttachedCase(runner, "Gallery_AgentLabel_ResizesAroundShortcutsWithoutMovingItsAnchor", Gallery_AgentLabel_ResizesAroundShortcutsWithoutMovingItsAnchor);
     for (const GalleryCase& test : c_tests) runner.Run(test.Name, [&] { RunGalleryCase(test); });
     Host::ShutdownProcess();
     return runner.Result();

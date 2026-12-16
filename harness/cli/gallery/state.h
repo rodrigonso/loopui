@@ -175,6 +175,7 @@ namespace Harness::Cli::GalleryApp
         Desktop,
 
         CustomShaders,
+        Automation,
 
         Count,
     };
@@ -186,13 +187,6 @@ namespace Harness::Cli::GalleryApp
         void (*Navigate)(PageId page) = nullptr;
     };
 
-    struct PageMeta
-    {
-        PageId Id;
-        const SChar* Name;
-        const SChar* Group;
-    };
-
     struct DomainModule
     {
         void (*Initialize)(SArena* permanentArena, GalleryHost* host) = nullptr;
@@ -201,6 +195,7 @@ namespace Harness::Cli::GalleryApp
         void (*Shutdown)() = nullptr;
     };
 
+    extern const DomainModule AutomationModule;
     extern const DomainModule DesktopModule;
     extern const DomainModule OverviewModule;
     extern const DomainModule FoundationsModule;
@@ -214,5 +209,6 @@ namespace Harness::Cli::GalleryApp
 
     void BuildQuickAppearance();
     void BuildSurfacePlayground();
+    void OnAutomationAction(const Host::AutomationAction& action);
     Host::Config CreateConfig();
 }

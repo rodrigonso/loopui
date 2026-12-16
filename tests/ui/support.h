@@ -25,6 +25,8 @@ namespace UiTests
     u32 QueryCount(Automation::Engine* engine, const SChar* line);
     Session* OpenApp(const Host::Config& app, Size32 size = { 640, 480 }, bool reducedMotion = true,
         const SChar* dataDirectory = nullptr, const SChar* imageDirectory = nullptr);
+    Session* OpenAttachedApp(const Host::Config& app, const SChar* dataDirectory, const SChar* imageDirectory,
+        void (*onFrame)(void*) = nullptr, void* user = nullptr);
     void Close(Session* session);
     Input::KeyChord Primary(SChar c);
     bool IsText(const Json::Value* value, const SChar* text);
@@ -77,16 +79,10 @@ namespace UiTests
         return OpenApp(ConfigFor<App>(), { 640, 480 }, true, directory.Path);
     }
 
-    // Start the app before attaching the engine, keeping the offscreen host's virtual clock.
     template <typename App>
     Session* OpenAttachedFor(void (*onFrame)(void*) = nullptr, void* user = nullptr)
     {
-        auto* session = new Session();
-        session->App = ConfigFor<App>();
-        session->Host = Host::CreateOffscreen({ .App = &session->App, .ReducedMotion = true });
-        session->Driver.ExpiresUs = UINT64_MAX;
-        session->Engine = Automation::Create({ .Host = session->Host, .OnFrame = onFrame, .OnFrameUser = user, .Driver = &session->Driver });
-        return session;
+        return OpenAttachedApp(ConfigFor<App>(), nullptr, nullptr, onFrame, user);
     }
 }
 
