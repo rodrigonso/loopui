@@ -7,7 +7,6 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
-#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 
@@ -61,13 +60,6 @@ namespace UiTests
             ++g->Completions;
         }
 
-        static void Text(const SChar* id, u64 value)
-        {
-            SChar text[32];
-            SStr_Format(text, S("%llu"), (unsigned long long)value);
-            UI::Text(id, SString_FromCStr(UI::GetArena(), text));
-        }
-
         static void Build()
         {
             SArena* frame = UI::GetArena();
@@ -82,9 +74,9 @@ namespace UiTests
                 if (UI::Button::Build(S("submit_slow_task"), SString_Literal(frame, S("Submit slow task"))).Activated())
                     CHECK(Tasks::IsValid(Tasks::Submit(SlowWork, Completed, nullptr)));
                 if (UI::Button::Build(S("open_dialog"), SString_Literal(frame, S("Open dialog"))).Activated()) UI::Modal::Open(g->Dialog);
-                Text(S("count"), g->Clicks);
-                Text(S("completions"), g->Completions);
-                Text(S("time"), UI::GetFrameTimeUs());
+                ShowNumber(S("count"), g->Clicks);
+                ShowNumber(S("completions"), g->Completions);
+                ShowNumber(S("time"), UI::GetFrameTimeUs());
                 UI::TextInput::Build(S("name"), g->Name, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 UI::TextInput::Build(S("copy"), g->Copy, UI::TextInput::Options{}.Width(UI::SizePixels(240)));
                 openMenu = UI::Button::Build(S("open_menu"), SString_Literal(frame, S("Open menu")));

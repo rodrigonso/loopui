@@ -1,6 +1,7 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/ui/components/primitives/text.h"
 
 namespace UiTests
 {
@@ -84,6 +85,13 @@ namespace UiTests
     }
 
     Input::KeyChord Primary(SChar c) { return Input::PrimaryChord(Input::Keys::Character(c)); }
+
+    void ShowNumber(const SChar* id, u64 value)
+    {
+        SChar text[32];
+        SStr_Format(text, S("%llu"), (unsigned long long)value);
+        UI::Text(id, SString_FromCStr(UI::GetArena(), text));
+    }
 
     bool IsText(const Json::Value* value, const SChar* text) { return value && Json::IsString(value) && !SStr_Compare(Json::AsString(value), text); }
 

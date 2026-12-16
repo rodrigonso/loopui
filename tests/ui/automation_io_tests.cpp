@@ -11,13 +11,6 @@ namespace UiTests
     {
         void Show(const SChar* id, const SChar* text) { UI::Text(id, SString_FromCStr(UI::GetArena(), text[0] ? text : S("-"))); }
 
-        void Show(const SChar* id, u64 value)
-        {
-            SChar text[32];
-            SStr_Format(text, S("%llu"), (unsigned long long)value);
-            Show(id, text);
-        }
-
         bool Pressed(const SChar* id, const SChar* label)
         {
             return UI::Button::Build(id, SString_FromCStr(UI::GetArena(), label)).Activated();
@@ -72,8 +65,8 @@ namespace UiTests
                 if (Pressed(S("save"), S("Save"))) Start(Http::Method::Post, S("https://api.example.test/save"));
                 if (Pressed(S("cancel"), S("Cancel"))) Http::Cancel(g->Pending);
                 Show(S("state"), g->Pending ? S("loading") : g->Failed ? S("failed") : S("idle"));
-                Show(S("status"), g->Status);
-                Show(S("responses"), g->Responses);
+                ShowNumber(S("status"), g->Status);
+                ShowNumber(S("responses"), g->Responses);
                 Show(S("body"), g->Body);
                 Show(S("tag"), g->Tag);
                 UI::EndContainer();
@@ -101,8 +94,14 @@ namespace UiTests
         const Json::Value* Item(const Json::Value& reply, u32 index, const SChar* field)
         {
             const Json::Value* result = Automation::Result(reply);
-            if (!result || !Json::IsArray(result) || index >= result->ArrayValue.Count) return nullptr;
+            if (!CHECK(Json::IsArray(result) && index < result->ArrayValue.Count)) return nullptr;
             return Json::Get(&result->ArrayValue.Items[index], field);
+        }
+
+        bool HasCount(const Json::Value& reply, u32 count)
+        {
+            const auto* result = Automation::Result(reply);
+            return Json::IsArray(result) && result->ArrayValue.Count == count;
         }
     }
 
@@ -154,11 +153,10 @@ namespace UiTests
         DO(app->Engine, "assert status.text == 200");
         DO(app->Engine, "assert body.text contains items");
         DO(app->Engine, "assert tag.text == v2");
-        DO(app->Engine, "http requests --count 1");
-        FAILS(app->Engine, "http requests --count 2", "assertion_failed");
-        const Json::Value& first = DO(app->Engine, "http requests");
+        const auto& first = DO(app->Engine, "http requests --count 1");
         CHECK(IsText(Item(first, 0, S("served")), S("route")));
         CHECK(IsText(Item(first, 0, S("method")), S("GET")));
+        FAILS(app->Engine, "http requests --count 2", "assertion_failed");
 
         DO(app->Engine, "click fetch");
         DO(app->Engine, "wait responses.text == 2");
@@ -238,8 +236,7 @@ namespace UiTests
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert seed.text == yes");
         DO(app->Engine, "screenshot");
-        const Json::Value& history = DO(app->Engine, "files changes");
-        CHECK(Automation::Result(history) && Automation::Result(history)->ArrayValue.Count == 0);
+        CHECK(HasCount(DO(app->Engine, "files changes"), 0));
         FAILS(app->Engine, "files put ../outside.txt --from seed.txt", "invalid_arguments");
 
         DO(app->Engine, "click write");
@@ -248,8 +245,7 @@ namespace UiTests
         CHECK(IsText(Item(changes, 0, S("change")), S("write")));
         CHECK(IsText(Item(changes, 0, S("path")), S("folders/Documents/note.txt")));
         CHECK(IsText(Item(changes, 1, S("change")), S("delete")));
-        const Json::Value& none = DO(app->Engine, "files changes");
-        CHECK(Automation::Result(none) && Automation::Result(none)->ArrayValue.Count == 0);
+        CHECK(HasCount(DO(app->Engine, "files changes"), 0));
 
         Close(app);
     }
@@ -267,7 +263,7 @@ namespace UiTests
             FileSystem::Close(&file);
         }
         const auto& history = DO(app->Engine, "files changes --reset");
-        CHECK(Automation::Result(history) && Automation::Result(history)->ArrayValue.Count == 1024);
+        CHECK(HasCount(history, 1024));
         CHECK(Json::AsUInt(Json::Get(Json::Get(&history, S("hint")), S("dropped"))) == 1);
         const auto& cleared = DO(app->Engine, "files changes");
         CHECK(!Json::Get(&cleared, S("hint")));

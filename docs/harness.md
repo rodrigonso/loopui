@@ -1,53 +1,30 @@
 # Harness
 
-The **harness** lets an AI agent (or a script) drive a real app from the command line: launch it,
-inspect UI state, send real input, step frames and assert on the result, with no manual clicking.
-The engine that drives the app is part of the framework (`loopui/automation/`) and of every app;
-the `loopui` CLI that talks to it is in the repository's `harness/` directory. An app allows it
-with one setting, off by default:
+The `loopui` CLI lets agents and scripts inspect an app, send input and assert on the result.
+For offscreen automation, set `config.Automation = Host::AutomationMode::Launch;` in
+`App::Configure`. The default `Off` rejects `start` with `automation_disabled`. For
+[live windows](#driving-a-live-window), use `Attach` and [configure permissions](writing-an-app.md#automation).
 
-```cpp
-void App::Configure(Host::Config& config)
-{
-    config.AppName = S("MyApp");
-    config.Automation = Host::AutomationMode::Launch;
-}
-```
-
-With `Launch`, the app listens to nothing in a normal window. For [live windows](#driving-a-live-window),
-use `Attach` instead and [configure permissions](writing-an-app.md#automation). An app
-that leaves the setting `Off` fails `loopui start` with `automation_disabled`. See
-[Automation](writing-an-app.md#automation). The build also produces
-the `loopui` CLI (`build/cmake/<preset>/harness/<Config>/loopui.exe`, also in an app that adds
-LoopUI as a subdirectory) and, next to it,
-`loopui-apps.json`, which gives each app's executable and source directory by its
-target name, and the command that builds a target. Build once with `tools/build.ps1` (or
-`tools/build.sh`), which also builds the CLI; after that `loopui start` rebuilds an app.
+Build the repository once with `tools/build.ps1` or `tools/build.sh`. Beside the CLI,
+`loopui-apps.json` maps target names to executables, sources and build commands.
+After that, `loopui start` rebuilds just the app target.
 
 ```powershell
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 
 & $loopui start Controls
-& $loopui type field "Typed by an agent"
-& $loopui assert field.value == "Typed by an agent"
-& $loopui click open_dialog
-& $loopui wait dialog
-& $loopui screenshot
-& $loopui stop
-```
-
-Every command is a separate, short-lived invocation, so an agent drives the app from a single
-shell. The app keeps running between commands, in the background, until `stop`. `run` executes
-many commands over one connection, from a file or stdin:
-
-```powershell
 @'
 type field "Typed by a script"
 assert field.value == "Typed by a script"
 click open_dialog
 wait dialog
 '@ | & $loopui run -
+& $loopui screenshot
+& $loopui stop
 ```
+
+The app keeps running between commands until `stop`. Use `run FILE` or `run -` (stdin)
+to execute several commands over one connection.
 
 ## Commands
 
@@ -64,7 +41,7 @@ loopui [--session NAME] <command> [arguments]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | Builds (or hot-reloads if already running) and launches an app under the harness, waiting for its first frame. `app` defaults to the session's previous app or the app named in `loopui.json`, or takes a name from `loopui-apps.json` or a path to an executable. When [hot reload](#hot-reload) is enabled and only app sources changed, rebuilds `<App>_module` and reloads in place (`"reloaded":true`, same PID); `--restart` forces a full rebuild and fresh process. `--no-build` launches an existing binary without building (failing with `stale_build`, naming `changed`, if a recognized source/build file or declared `RESOURCES` file is newer). The app runs offscreen at `--size` logical pixels (1280x800 by default). `--scale` (1–4, default 1), `--theme` (`light`\|`dark`, default `dark`), `--reduced-motion`, and `--clock` configure the app's environment from the first frame. See [Edit, build, look](#edit-build-look). |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | [Builds and starts or reloads](#edit-build-look) an offscreen app and waits for its first frame. Defaults: 1280x800 logical pixels, scale 1 (range 1–4), dark theme. |
 | `windows` | List opted-in windows for this user across projects without requesting access. |
 | `attach PID` | Ask to drive a [live window](#driving-a-live-window) by process ID. |
 | `attach APP` | Ask to drive the one running window named APP. If none is registered, open the built app. |
@@ -225,17 +202,14 @@ session, so each build tree keeps its own sessions: agents working in two checko
 worktrees of one, can both use `default` without reaching each other's apps. Two agents sharing
 one build tree still need a `--session` each.
 
-**Offscreen data directory.** Commands perform real application actions and can save or delete data, so
-the app never uses your normal app-data directory. `start` creates a fresh temporary directory
+**Offscreen sessions.** `start` needs no desktop window and takes no OS input. Instead of
+using your normal app-data directory, it creates a fresh temporary directory
 unless `--data-dir` is given. The app's log, its captured stdout/stderr (`output.txt`) and
 images (`screenshots/screenshot-N.png`, `screenshots/diff-N.png`) are written there, and the
 user's folders the app asks for ([HTTP and files](#http-and-files)) are under `folders`. Because
 stdout and stderr are redirected to `output.txt`, Windows apps spawning ConPTY child processes
 must set `STARTF_USESTDHANDLES` with null standard handles so children bind to the pseudoconsole
 rather than inheriting the log file.
-
-**Offscreen.** `start` runs the app offscreen, so it needs no desktop window and never takes OS input.
-To see what it looks like, take a `screenshot`, or attach `loopui view` to watch the live screen.
 
 **Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
 and the error or result payload) to the session's activity log, `LoopUI/sessions/KEY/NAME.log`
@@ -253,28 +227,23 @@ counts. The viewer stays open across `stop`, `reload`, and `start` until you clo
 
 ## Driving a live window
 
-`Host::AutomationMode::Attach` enables both `start` and `attach` in Debug and Release.
-`loopui windows` lists the app name, PID and instance identifier of each registered window.
-It neither asks for access nor reads UI data. App names come from `config.AppName`. When more
-than one window matches, `attach APP` returns `ambiguous_window` with the choices; use the PID.
-Use a separate session for a window; `attach` refuses to replace a running session (`session_busy`).
+`loopui windows` lists opted-in windows by app name, PID and instance ID without reading UI
+data or requesting access. Use a separate session (`attach` won't replace a running one).
+If `attach APP` returns `ambiguous_window`, choose a PID from the list.
 
 ```sh
 loopui windows
 loopui --session live attach 1234
 loopui --session live query --interactive
-loopui --session live type field Hello
-loopui --session live assert field.value == Hello
+loopui --session live type field Hello --observe field
 loopui --session live screenshot --out window.png
 loopui --session live detach
 ```
 
-**Consent.** `attach` returns `authorization_denied` immediately unless the app
-[opts into handling requests or explicitly allows access](writing-an-app.md#automation).
-The app owns any permission UI. Unanswered requests are denied after 60 seconds.
-Only approve a request you expected. The displayed program may be the CLI acting on behalf of
-an agent. It can read the UI, capture pixels and take actions with your data. The window keeps
-its real files, clipboard, desktop requests and network. `UI::IsAutomated()` stays false.
+**Consent.** Only approve requests you expect. A driver can inspect the UI, take screenshots
+and act on real data. The window keeps its files, clipboard, desktop requests and network;
+`UI::IsAutomated()` stays false. Apps [deny requests by default](writing-an-app.md#automation)
+(`authorization_denied`). Unanswered prompts expire after 60 seconds.
 
 **Lifetime.** One approval covers the session, including subsequent CLI invocations. A new
 approval replaces the previous one. Access ends on `detach`, `stop`, app exit, app revocation
@@ -292,36 +261,11 @@ If registration fails, the app logs a warning with the `loopui attach PID` comma
 instead. If the listener fails, the app logs the error, withdraws the window from discovery
 and ends any grant. The window stays open; restart the app to enable live automation again.
 
-For a working example, open `loopui gallery` and choose **Automation** under **Start**.
-Copy the prompt for an AI agent or run `loopui attach "LoopUI Gallery"` yourself, then
-review the requesting program in Gallery's dialog. Expand **Request details** to see the
-full executable path, process ID and inactivity timeout before approving or denying access.
-Set **New requests** to **Deny** to block future requests without ending a current session,
-or **Ask each time** to review each new request.
-The **Action delay** slider sets the minimum time between live inputs from 0 to 1,000 ms
-in 10 ms steps. Changes apply to the current session. Zero disables pacing.
-Pointer size, animation, click ripples, the status label and action indicator are independent
-of that delay. The pointer follows Gallery's accent color. **Pointer animation** controls
-entrance and exit, gliding, click compression and takeover fades. The label fades in new
-text and smoothly resizes to fit actions and shortcut keycaps, keeping the edge nearest
-the pointer in place. These effects don't hold up `--wait`. Reduced motion skips them and click ripples.
-The cursor is 80% opaque when **Idle** and fully opaque when **Acting**. The **Action indicator**
-replaces the status with the latest action and shortcut keycaps for 1.2 seconds, using the platform's key names.
-Text input appears as **Typing** without revealing the characters. When you take over, the
-cursor freezes at 40% opacity and says **You’re in control**. After the quiet period
-it stays frozen at 65% opacity with **Awaiting inspection** until the agent inspects the
-window with `query`, `screenshot` or a `wait` that returns a matching `observed` element.
-**Stop sharing** stays in the top bar on every page, even with both label and actions hidden.
-
-Apps can [show sharing status and the driver pointer](writing-an-app.md#automation) with
-`Host::GetAutomationState()` and receive live input and observation notifications through
-`config.OnAutomationAction`. `Authorized` covers the grant; `Connected` and `config.Driven(bool)`
-cover individual authorized connections. The CLI connects per command or once per `run` script.
-`windows`, `attach` and `detach` are standalone.
-
-Apps can set a minimum interval between live inputs with `Host::SetAutomationActionDelay`
-(default: no delay). This applies across commands in the same grant, not to observations,
-steps within a gesture or offscreen sessions.
+**Gallery example.** In **Start → Automation**, copy the agent prompt or run
+`loopui attach "LoopUI Gallery"`. Expand **Request details** to review the executable,
+PID and timeout. **New requests** controls future access; **Stop sharing** in the top bar
+ends the current grant. **Action delay** spaces inputs by 0–1,000 ms independently of
+cursor and shortcut feedback. The indicator shows **Typing**, not the characters.
 
 **Human input takes priority.** Clicks, drags, typing, touch, scrolling, pinching and drops
 interrupt an attached action immediately. Moving the mouse without pressing a button does not.
@@ -334,16 +278,12 @@ in `hint` on success (omitted when both are false) or `error` on rejection.
 | `interrupted` | Stop the sequence. A pending press or drag is cancelled without a synthetic release. For `type`, `completedCharacters` counts Unicode characters in completed batches, not necessarily the text inserted. The interrupted batch may have had partial effects. Check the actual value after `wait --user-idle` before retrying. |
 | `observation_required` | Inspect the window **after** the quiet period with `query`, `screenshot` or `wait --user-idle --observe ID`, then reassess the next action. A wait without a matching observation, `status` or observing while the user is active does not clear this requirement. |
 
-```sh
-loopui --session live wait --user-idle
-loopui --session live query --interactive --depth 5
-```
+An observation stays valid across commands until the next human input. Animation frames
+don't invalidate it. Nothing replays automatically.
 
-An observation is shared across commands on the same approved session. New human input invalidates
-it again, even between CLI invocations. Nothing replays or resumes automatically. Animation frames
-alone do not invalidate an observation.
+**Differences from offscreen sessions.** `windows`, `attach` and `detach` are standalone.
+Targets and action checks are the same as for `start`.
 
-- Targets and action checks are the same as for `start`.
 - `wait` and `--wait` run on real time, without advancing timers. `perf` counts real frames and
   is not deterministic. Live windows advance between commands, so `--frame` is rejected with
   `attach_unsupported`.
@@ -364,18 +304,14 @@ After changing code, one command brings the running app up to date:
 & $loopui start Controls --script nav.txt
 ```
 
-`start` brings the session's app up to date, starts or reloads it, and runs the script. In a
-static build it stops the app (since a running executable cannot be replaced), builds the app's
-target and nothing else, and starts a fresh process. In a [hot-reload](#hot-reload) build it
-rebuilds only `<App>_module` and reloads the module inside the running process. Either way, the
-app's in-memory state resets (`App::Shutdown` → `App::Initialize`), so `--script` is how it gets
-back to the screen being worked on, using a few `click` and `type` lines that `run` would take.
-What the app saved survives, because an app the session has run before keeps its data directory,
-`--size`, `--scale`, `--theme`, `--clock`, and `--reduced-motion`; give an option to
-change it. Without a name, `start` builds the app the session last ran (or the project's `app` in
-`loopui.json`). Pass `--no-build` to launch an already-built binary without invoking the build, or
-pass a path to an executable directly (which skips building and checks staleness if registered in
-`loopui-apps.json`).
+`start` rebuilds the named target and restarts the app or [hot-reloads](#hot-reload) it.
+Omit the name to reuse the session's last app or the project's `app` in `loopui.json`.
+Both paths reset in-memory state (`App::Shutdown` → `App::Initialize`) but keep the app's
+data directory and launch settings unless you override them. Use `--script` with a `run`
+script to navigate back to the screen you're editing.
+
+`--no-build` or an executable path skips the build. For apps in `loopui-apps.json`, a newer
+source, build file or declared `RESOURCES` file causes `stale_build`; `changed` names the file.
 
 ### Hot reload
 
@@ -398,20 +334,17 @@ See [Hot reload in Writing an app](writing-an-app.md#hot-reload) for lifecycle c
 how CMake forwards libraries, includes, defines and `.rc` files between `<App>` and
 `<App>_module`.
 
-When `start` builds, it adds `buildMs`, the time the build took, and, when the build
-printed warnings, `compilerWarnings` (up to 20, each once) and `compilerWarningCount`.
-Those are the warnings in what the build recompiled. Then it prints one line for
-each line of the script; its exit code is the worst of them. A build that fails prints
-`build_failed` with the build's `exitCode`, its `compilerErrors` (up to 20, each once) and
-`compilerErrorCount`, its warnings, and the `outputPath` of all it printed, and leaves the app
-stopped. Each error or warning is an object: `file` (relative to the checkout when it is in it),
-`line`, `column` and `message`, with the `flag` that enables a warning (`-Wunused-variable`) or
-the tool's `code` (`C2065`, `LNK2019`), the compiler's `notes` (each with its own `file`, `line`
-and `message`), and for a linker error, the `tool` and the lines of `detail` it printed. A
-linker error takes its `file` and `line` from where the symbol was referenced, when the linker
-says. A failure with no error to point at, as when CMake or the build script fails, gives the
-end of the `output` instead. For the `Controls` test app, a change to one of its files takes about
-two seconds from the command to the app running again.
+### Build diagnostics
+
+`start` reports `buildMs` and, if applicable, `compilerWarnings` and `compilerWarningCount`.
+With `--script`, it then prints one result per command and returns the worst exit code.
+`build_failed` leaves the app stopped and includes the build's `exitCode`, `compilerErrors`,
+`compilerErrorCount`, warnings and full log `outputPath`. If no diagnostic could be parsed,
+look at the tail in `output`.
+
+Each list contains up to 20 distinct diagnostics with `file`, `line`, `column`, `message`,
+and any `flag`, `code` or compiler `notes`. Paths inside the checkout are relative. Linker
+errors include the `tool`, `detail` lines and the reference location when available.
 
 ## Tests
 
@@ -465,8 +398,15 @@ so a failed check gives 1 and an app that exited gives 2.
 Tests run one at a time in the session `test`, so they leave an agent's `default` session alone,
 and `loopui view --session test` follows them. On Windows a running executable cannot be
 replaced, so a build fails with `build_failed` while another session runs the same app: stop it,
-or pass `--no-build`. CTest runs the `Controls` tests as `LoopUIControlsTests`, and the app
-template's as `LoopUITemplateTests`.
+or pass `--no-build`.
+
+CTest runs `LoopUIControlsTests` and `LoopUITemplateTests` in this repository. For your own
+app, use [`loopui_add_app(... TESTS ...)`](writing-an-app.md#adding-loopui-to-your-build)
+for automatic registration or register a custom command:
+
+```cmake
+loopui_add_harness_test(MyAppTests COMMAND test MyApp --session ctest PROPERTIES TIMEOUT 300)
+```
 
 ## Making an app
 
@@ -510,7 +450,7 @@ earlier failure removes what `new` made: `sdk_missing` or `io_failed`.
 
 ## Release builds
 
-A Release build is driven like a Debug one, so what is measured and tested is what ships:
+The same [automation setting](writing-an-app.md#automation) controls Release and Debug builds:
 
 ```powershell
 .\tools\build.ps1 -Configuration Release
@@ -521,29 +461,16 @@ A Release build is driven like a Debug one, so what is measured and tested is wh
 ./tools/build.sh Release
 ```
 
-Whether a shipped app can be driven is the app's choice: `config.Automation` holds in every
-configuration, and an app that wants it during development only sets it under `#if !defined(NDEBUG)`.
-
-An app registers its `.test` files with CTest through `loopui_add_harness_test`:
-
-```cmake
-loopui_add_harness_test(MyAppTests COMMAND test MyApp --session ctest PROPERTIES TIMEOUT 300)
-```
-
 ## Upgrading LoopUI
 
-The CLI and app can use different LoopUI releases **if their automation protocols match**.
-`loopui version` shows the CLI's `protocolVersion`. Protocol 3 requires offline test launches
-and supports command validation before app initialization. A protocol 2 CLI or SDK cannot
-be paired with protocol 3. Stop running sessions before switching protocols.
+**Match automation protocols, not release numbers.** `loopui version` shows `protocolVersion`.
+The CLI checks it in `loopui-apps.json` before launching a listed app and on every connection.
+Protocol 3 supports offline tests and validation before initialization; the CLI never retries
+without these guarantees.
 
-The CLI checks `protocolVersion` in the generated `loopui-apps.json` before launching a
-listed app, then checks the running app on every connection. An older manifest without
-this field must be regenerated. For `protocol_mismatch` (exit 2), `error.cliVersion` and
-`error.appVersion` are **protocol numbers**, not release versions; `appVersion` is null
-for an unversioned manifest. Update the older CLI, or upgrade the older SDK and rebuild
-the app. For a pinned project, you can instead use the CLI released with that SDK.
-The CLI never retries a test without offline mode or preflight to work around a mismatch.
+On `protocol_mismatch` (exit 2), compare `error.cliVersion` and `error.appVersion` (protocol
+numbers). Stop running sessions, then update the older CLI or upgrade the SDK and rebuild.
+A null `appVersion` means the manifest needs regenerating. For a pinned SDK, use its CLI.
 
 LoopUI is released as `vX.Y.Z` tags, listed with their changes in
 [CHANGELOG.md](../CHANGELOG.md). Before 1.0, a minor release can change APIs and a patch release
@@ -568,8 +495,7 @@ SHA-256 checksum, installs the SDK under `LOOPUI_HOME/sdk/v<ver>/`, and rewrites
 update the CLI (`install.ps1` / `install.sh`). It fails with
 `no_project` when no `loopui.json` is found, `download_failed` when GitHub cannot be reached,
 `checksum_failed` if verification fails, `sdk_install_failed` if extraction/install fails, or
-`io_failed` if `loopui.json` cannot be written. `loopui version` reports the CLI version,
-`LOOPUI_HOME`, and the active app's SDK.
+`io_failed` if `loopui.json` cannot be written.
 
 On Windows, `sdk install` and `sdk upgrade` retry the final rename for about 2.3 seconds on
 access-denied or sharing violations. If the rename fails, `error.osError` contains the Win32

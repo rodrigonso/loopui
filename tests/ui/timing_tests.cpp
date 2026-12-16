@@ -10,10 +10,8 @@ namespace UiTests
 {
     static u64 NumberText(Automation::Engine* engine, const SChar* line)
     {
-        const Json::Value* result = Automation::Result(Automation::Run(engine, line));
-        if (!result || !Json::IsArray(result) || result->ArrayValue.Count != 1) return UINT64_MAX;
-        const Json::Value* data = Json::Get(&result->ArrayValue.Items[0], S("data"));
-        const Json::Value* text = data ? Json::Get(data, S("text")) : nullptr;
+        const auto* data = Json::Get(SingleResult(Automation::Run(engine, line)), S("data"));
+        const auto* text = Json::Get(data, S("text"));
         if (!text || !Json::IsString(text)) return UINT64_MAX;
         u64 value = 0;
         for (const SChar* c = Json::AsString(text); *c; ++c) value = value * 10 + (u64)(*c - u'0');
@@ -39,13 +37,6 @@ namespace UiTests
         static void Done(void*) { ++g->Done; }
         static void Tick(void*) { ++g->Ticks; }
 
-        static void Number(const SChar* id, u32 value)
-        {
-            SChar text[16];
-            SStr_Format(text, S("%u"), value);
-            UI::Text(id, SString_FromCStr(UI::GetArena(), text));
-        }
-
         static void Build()
         {
             SArena* frame = UI::GetArena();
@@ -54,8 +45,8 @@ namespace UiTests
             if (UI::Button::Build(S("cancel_delay"), SString_Literal(frame, S("Cancel"))).Activated()) Tasks::Cancel(g->Delayed);
             if (UI::Button::Build(S("periodic"), SString_Literal(frame, S("Every 1 s"))).Activated()) g->Periodic = Tasks::SubmitPeriodic(nullptr, Tick, nullptr, 1000);
             if (UI::Button::Build(S("stop_periodic"), SString_Literal(frame, S("Stop"))).Activated()) Tasks::Cancel(g->Periodic);
-            Number(S("done"), g->Done);
-            Number(S("ticks"), g->Ticks);
+            ShowNumber(S("done"), g->Done);
+            ShowNumber(S("ticks"), g->Ticks);
             SChar today[16];
             UI::Calendar::FormatDateIso(UI::Calendar::Today(), today, 16);
             UI::Text(S("today"), SString_FromCStr(frame, today));

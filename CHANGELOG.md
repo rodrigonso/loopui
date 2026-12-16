@@ -18,46 +18,23 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   the Gallery's **Theme Studio → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
-- [Live window automation](docs/harness.md#driving-a-live-window): opt in with
-  `Host::AutomationMode::Attach`, use `loopui attach PID` and `loopui detach`, and show the
-  connection state via `config.Driven`. `Off` remains the default.
-- Gallery supports live attachment with an in-app permission dialog, an agent cursor with
-  a status label and shortcut keycaps, and **Stop sharing** in the top bar. The cursor animates on
-  arrival, clicks and departure. Its opacity and label distinguish idle, acting, user
-  control and waiting for inspection. The label resizes smoothly for actions and shortcut
-  keycaps without delaying commands. The Automation page includes a copyable
-  agent prompt and controls for permissions, action delay (0 to 1,000 ms in 10 ms steps)
-  and visual feedback.
-- `Host::GetAutomationState()` exposes live sharing, co-driving activity and the driver's
-  pointer. `config.OnAutomationAction` reports individual inputs and observations. Controls
-  shows how to visualize both in app code.
-- `Host::SetAutomationActionDelay(milliseconds)` lets apps pace live inputs at runtime.
-  The Controls example includes an agent speed selector.
-- `loopui windows` discovers running windows and `attach` accepts an app name or PID.
-  Live requests are denied immediately by default. Use `Host::SetAutomationPermissionMode`
-  to handle `PendingRequest` with `Host::RespondToAutomationRequest` or explicitly allow
-  access without a prompt. Call `Host::RevokeAutomation()` to withdraw approval.
-- Live automation yields to human input instead of buffering it. After an interruption, use
-  `wait --user-idle` and inspect the window with `query` or `screenshot` before acting again.
+- [Live window automation](docs/harness.md#driving-a-live-window): discover opted-in windows
+  with `loopui windows`, request access with `attach APP|PID`, and `detach` without quitting.
+  Human input takes priority. Live requests are denied by default.
+- [App authors](docs/writing-an-app.md#automation) can approve or revoke access, pace inputs
+  and display agent activity. Gallery's **Automation** page demonstrates these controls.
 - Actions and waits accept `--observe ID` to return one element's state in `result.observed`.
-  Use `wait --user-idle --observe field` to wait for quiet and inspect a live editor in one call.
+  After an interruption, `wait --user-idle --observe field` waits for quiet and reads the editor.
 
 ### Changed
 
-- **Breaking:** the CLI and app now require matching automation protocols (currently 3),
-  not matching release versions. `loopui version` reports the protocol. Rebuild older
-  apps with a compatible SDK or use the CLI released with their SDK. See
-  [Upgrading LoopUI](docs/harness.md#upgrading-loopui).
-- `loopui help <command>` and `loopui <command> --help` show only the requested command
-  and its shared options. `loopui --help` still lists all commands.
-- `query --fields` resolves the same component properties and defaults as `assert`. Use
-  `--fields value` for a flat result or `--fields data.value` for a nested one. Unknown
-  paths get targeted corrections in `hint.suggestions` when available.
-- `query --interactive` shows keyboard focus, selections, control group state, tab drag
-  capabilities, and slider travel and thumb offsets. Only repeated IDs include `path`.
-  Successful actions omit idle live hints and leave decorative effects to standalone `wait`.
-- Live input errors explain how to resume. Interrupted typing reports completed characters.
-  `key` accepts `Left`, `Right`, `Up` and `Down` as aliases for arrow keys.
+- **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
+  match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
+- `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.
+- `query --fields` uses `assert` defaults and suggests corrections. `query --interactive`
+  adds focus, selection, group, tab and slider state. Only repeated IDs include `path`.
+- Live errors include recovery guidance and interrupted typing reports completed characters.
+  `key` accepts `Left`, `Right`, `Up` and `Down`. `--frame` is offscreen-only.
 - **Breaking:** [animation](docs/styling.md#motion--surface-appearance) now lives in `UI::Animation`.
   Replace `UI::Anim<T>`, `UI::AnimFloat` and `UI::AnimColor` with `State<T>`, `Float` and `Color`
   in that namespace.
@@ -82,22 +59,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** the window and offscreen hosts are one `Host::Instance`, stepped by `Host::Step`.
   In C++ tests, replace `Host::Offscreen::Create(desc)` with `Host::CreateOffscreen(desc)`,
   `Host::Offscreen::Desc` with `Host::OffscreenDesc`, and every other `Host::Offscreen::` with `Host::`.
-- **Breaking:** [automation](docs/writing-an-app.md#automation) is a runtime setting instead of a
-  build flavour. Every app links the engine the `loopui` CLI drives, about 290 KB in a Release
-  build, and is driven in Release as in Debug. Set `config.Automation = Host::AutomationMode::Launch`
-  in `App::Configure` to allow it; an app that leaves it `Off`, the default, fails `loopui start`
-  with `automation_disabled`, which replaces `harness_disabled`. Remove `HARNESS` from
-  `loopui_add_app`, and `-ReleaseHarness`, `--release-harness` and `LOOPUI_RELEASE_HARNESS` from
-  build commands.
-- The harness [scripts HTTP and the user's folders](docs/harness.md#http-and-files): `http route`,
-  `fail` and `hold` answer the app's requests, `http requests` lists them, and `files changes`
-  lists what the app wrote. **Breaking:** `loopui test` runs offline, so a request no rule answers
-  fails, and `FileSystem::GetDirectory` returns folders under the data directory in a harnessed app.
+- **Breaking:** [automation](docs/writing-an-app.md#automation) is a runtime opt-in. Every app
+  links the engine (about 290 KB in Release). Replace `HARNESS` in `loopui_add_app` with
+  `config.Automation = Host::AutomationMode::Launch` in `App::Configure`. Remove `-ReleaseHarness`,
+  `--release-harness` and `LOOPUI_RELEASE_HARNESS`. `automation_disabled` replaces `harness_disabled`.
+- **Breaking:** `loopui test` runs offline. Unmatched HTTP requests fail. Offscreen apps get
+  user folders under the data directory. See [HTTP and files](docs/harness.md#http-and-files)
+  for scripted responses and file history.
 - **Breaking:** the automation engine is part of the framework, in `loopui/automation/`. C++ tests
   link `LoopUI::Harness` instead of `LoopUI::Automation`, include
   `loopui/automation/automation_internal.h`, and use `Automation::` instead of `Harness::Automation::`.
-- `--frame` is offscreen-only. Attached windows return `attach_unsupported` because they advance
-  between commands.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
 - **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and

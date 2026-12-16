@@ -30,6 +30,7 @@ namespace UiTests
         void (*onFrame)(void*) = nullptr, void* user = nullptr);
     void Close(Session* session);
     Input::KeyChord Primary(SChar c);
+    void ShowNumber(const SChar* id, u64 value);
     bool IsText(const Json::Value* value, const SChar* text);
     const Json::Value* ErrorDetail(const Json::Value& reply, const SChar* key);
     bool Contains(const SChar* text, const SChar* part);

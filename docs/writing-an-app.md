@@ -200,122 +200,6 @@ the app with no window, renderer or UI, for a background process; it cannot be c
 `loopui_add_test(Target SOURCES ...)` builds a C++ test executable linking `LoopUI::Harness`
 and registers it with CTest. See [Contributing](contributing.md#tests).
 
-### Automation
-
-Every app links the automation engine the [`loopui` CLI](harness.md) drives, and
-`Host::Config::Automation` decides whether it may be used:
-
-| `Host::AutomationMode` | The app |
-|---|---|
-| `Off` (default) | Refuses to be driven: `loopui start` fails with `automation_disabled`. |
-| `Launch` | Serves the process that launched it with `--harness`, [offscreen](harness.md#how-it-drives-the-app), on a private endpoint. Launched any other way it runs in its window and listens to nothing. |
-| `Attach` | Allows `Launch` and [driving a real window](harness.md#driving-a-live-window) by name or PID, subject to authorization. |
-
-```cpp
-void App::Configure(Host::Config& config)
-{
-    config.AppName = S("MyApp");
-    config.Automation = Host::AutomationMode::Launch;
-}
-```
-
-`Attach` makes the window discoverable but **denies live requests by default**. LoopUI doesn't
-show a permission dialog. Call `Host::SetAutomationPermissionMode` on the frame thread in
-`App::Initialize` or at runtime. The mode applies to **new** requests in this window, not a
-pending decision or an existing grant.
-
-| `Host::AutomationPermissionMode` | Behavior |
-|---|---|
-| `Deny` (default) | Reject new requests immediately without prompting. |
-| `AppPrompt` | Expose the request to the app. The app decides when and how to ask. |
-| `Allow` | Grant control to any connecting local client without prompting. Only use in a trusted environment. |
-
-With `AppPrompt`, read `Host::GetAutomationState().PendingRequest` in `App::Build`. A nonzero
-`Id` identifies a pending request, not an approval. Show the OS-reported `ProcessId` and
-`Executable` path. The path is valid while pending; copy it if needed later. It isn't a
-signature or proof of which agent is using a shared CLI.
-
-Use `Host::RespondToAutomationRequest(request.Id, allow)` on the frame thread when the user
-decides. Pass `false` on dismissal. Don't block the frame thread. Only the first answer for
-the current ID is accepted; stale answers return `false`. Unanswered requests are denied
-after 60 seconds. Close your UI when the request disappears or changes. See
-[Gallery's dialog](../harness/cli/gallery/agent.cpp) for an example.
-
-Call `Host::RevokeAutomation()` on the frame thread, for example from a Stop sharing button,
-to invalidate a pending approval or the current grant. A command in progress may finish; later
-commands require fresh approval. This policy applies to live windows, not offscreen launches.
-
-Read `Host::GetAutomationState()` on the frame thread to present live sharing in your app.
-The host supplies a snapshot, not a built-in indicator. For example, in `App::Build`:
-
-```cpp
-const auto driver = Host::GetAutomationState();
-if (driver.Authorized)
-{
-    UI::Text(S("sharing"), SString_Literal(UI::GetArena(), S("Sharing this window")));
-    if (UI::Button::Build(S("stop_sharing"), SString_Literal(UI::GetArena(), S("Stop sharing"))).Activated())
-        Host::RevokeAutomation();
-}
-```
-
-- `Authorized` stays true between CLI commands. `Connected` only covers an authorized
-  connection (one command or a `run` script). Keep using `config.Driven(bool)` if you need
-  every connection change, including ones between frames.
-- `Activity` is `Host::AutomationActivity::Idle`, `Acting` during an input action, `Yielding`
-  while the user is interacting or in the 500 ms quiet period, or `Observing` until the driver
-  gets a fresh snapshot via `query`, `screenshot` or a matching `wait --observe ID` after
-  an interruption. `Observing` can include time between commands. The window wakes for
-  these transitions and grant expiry.
-- `HasPointer` means the driver has moved a pointer in this grant. `PointerPosition` is its
-  last position in logical window pixels, independent of the human pointer. `PointerButtons`
-  is the current driver-only mask; use `driver.IsPointerDown(Input::PointerButton::Left)`
-  for one button. A press can last just one frame.
-
-Set `config.OnAutomationAction` to receive individual actions, including ones that fit
-between frames. The callback runs on the frame thread outside `Build`. Copy the action by
-value if needed and draw in the next `Build`. The app owns presentation and timing.
-
-```cpp
-config.OnAutomationAction = [](const Host::AutomationAction& action)
-{
-    if (action.Kind == Host::AutomationActionKind::Type)
-        ShowTypingFeedback(action.Target, action.Type.CharacterCount);
-};
-```
-
-Inputs are reported once when resolved, not on completion. A command can still be interrupted.
-For example, `type` may click to focus and press Enter, but reports only `Type`. Commands
-rejected by the co-driving checks do not notify. `Target` is the resolved `UI::ElementID`
-when available. Read only the union member matching `Kind`:
-
-| Kind | Details |
-|---|---|
-| `Click`, `Hover`, `Drag` | `Click.Position`, `Click.Button`, `Click.Count`, `Hover.Position`, or `Drag.From` and `Drag.To` in logical window pixels. |
-| `Type` | `Type.CharacterCount` counts requested Unicode code points, not UTF-16 units. No typed text is included. |
-| `Key` | `Key` and `Modifiers` are the resolved physical chord, including for `key --action`. |
-| `Scroll`, `Magnify` | `Scroll` or `Magnify` carries the delta and gesture phase. Use the state snapshot for pointer position. |
-| `ScrollIntoView` | The requested target, not the individual wheel events. |
-
-Observations report only their kind at dispatch: `Query`, `Screenshot`, `Ink`, `Wait`,
-`Assert`, `Perf`, `Preferences`, `Clock`, `HttpRequests` or `FileChanges`. They don't expose
-command arguments or results.
-
-Call `Host::SetAutomationActionDelay(300)` on the frame thread to space live inputs at least
-300 ms apart. The first input is immediate. Time since the last resolved input counts across
-CLI connections under the same grant. Observations and individual gesture steps aren't paced.
-The window stays responsive and human input still takes priority.
-
-The app owns the setting and its persistence. [Controls](../tests/controls/src/app.cpp)
-changes the delay at runtime with its **Agent** selector. Pass `0` for no delay (the default).
-Keep delays well below the CLI's 30-second reply timeout.
-
-Without a live grant, only `PendingRequest` can be populated. Under `loopui start`, the
-snapshot is empty and there are no prompts, action callbacks or delays. See [Controls](../tests/controls/src/automation.h)
-for an app-owned status badge, stop button, action labels and pointer feedback.
-
-The setting applies to every configuration, so a Release build is driven exactly as it ships.
-An app that should only be drivable during development sets it under `#if !defined(NDEBUG)`.
-
 The consuming build must use LoopUI's Windows LLVM toolchain contract or the macOS
 AppleClang / arm64 / macOS 14.0 contract. `loopui build` handles toolchain discovery and CMake
 configuration automatically using the SDK pinned in `loopui.json` (set `LOOPUI_SDK_DIR` to test
@@ -325,6 +209,71 @@ against a local LoopUI checkout).
 by default (`LOOPUI_WARNINGS_AS_ERRORS=ON`). If an app includes noisy third-party headers, mark
 those include directories `SYSTEM` (`target_include_directories(MyApp SYSTEM PRIVATE ...)`) or
 configure with `-DLOOPUI_WARNINGS_AS_ERRORS=OFF`.
+
+## Automation
+
+Set `config.Automation` in `App::Configure`. The setting applies to Debug and Release;
+guard it with `#if !defined(NDEBUG)` for development-only access.
+
+| `Host::AutomationMode` | Offscreen (`loopui start` or `test`) | Live window |
+|---|---|---|
+| `Off` (default) | Refused (`automation_disabled`) | No listener |
+| `Launch` | Allowed on a private endpoint | No listener |
+| `Attach` | Same as `Launch` | Discoverable; [live requests](harness.md#driving-a-live-window) denied by default |
+
+Use `config.Automation = Host::AutomationMode::Launch;` for automated tests without live
+control. Use the live-window APIs below on the frame thread. Offscreen sessions have an empty
+automation state and no prompts, action callbacks or input delays.
+
+**Permissions.** LoopUI doesn't show a permission dialog. Call `Host::SetAutomationPermissionMode`
+in `App::Initialize` or later. Changing the mode affects only new requests.
+
+| `Host::AutomationPermissionMode` | Behavior |
+|---|---|
+| `Deny` (default) | Reject new requests immediately without prompting. |
+| `AppPrompt` | Expose the request to the app. The app decides when and how to ask. |
+| `Allow` | Grant control to any connecting local client without prompting. Only use in a trusted environment. |
+
+With `AppPrompt`, read `Host::GetAutomationState().PendingRequest` in `App::Build`. For a
+nonzero `Id`, show the OS-reported `ProcessId` and `Executable` without blocking the frame
+thread. The path is valid only while pending and doesn't identify the agent behind a shared
+CLI. Call `Host::RespondToAutomationRequest(request.Id, allow)` once (`false` on dismissal).
+Stale answers return `false`. Close the prompt when the ID changes or disappears, including
+after the 60-second timeout. See [Gallery's dialog](../harness/cli/gallery/agent.cpp).
+
+`Host::RevokeAutomation()` cancels a pending request or ends a grant. An in-progress
+command may finish. To also prevent new requests, set the mode to `Deny`.
+
+**Sharing indicators.** Draw your own feedback from `Host::GetAutomationState()`, as in
+[Controls](../tests/controls/src/automation.h). Without a grant, only `PendingRequest` can be populated.
+
+| Field | Meaning |
+|---|---|
+| `Authorized` | Access remains granted between commands. Use this for a **Stop sharing** button. |
+| `Connected` | An authorized connection is open. `config.Driven(bool)` reports changes even between frames. |
+| `Activity` | `Idle`, `Acting`, `Yielding` to human input, or `Observing` until the agent [inspects the window again](harness.md#driving-a-live-window). |
+| `HasPointer`, `PointerPosition`, `PointerButtons` | The driver's last position in logical window pixels and its own button mask. Use `IsPointerDown` for a single button. |
+
+**Action feedback.** `config.OnAutomationAction` runs on the frame thread outside `Build`.
+Copy the action by value to draw feedback next frame. Inputs notify once when resolved,
+not on completion: a `Type` can still be interrupted. Rejected inputs don't notify.
+`Target` is the resolved `UI::ElementID` when available. Read only the member matching `Kind`:
+
+| Kind | Details |
+|---|---|
+| `Click`, `Hover`, `Drag` | `Click.Position`, `Click.Button`, `Click.Count`, `Hover.Position`, or `Drag.From` and `Drag.To` in logical window pixels. |
+| `Type` | `Type.CharacterCount` counts requested Unicode code points, not UTF-16 units. No typed text is included. |
+| `Key` | `Key` and `Modifiers` are the resolved physical chord, including for `key --action`. |
+| `Scroll`, `Magnify` | `Scroll` or `Magnify` carries the delta and gesture phase. Use the state snapshot for pointer position. |
+| `ScrollIntoView` | The requested target, not the individual wheel events. |
+
+Observations report only their kind at dispatch (for example `Query` or `Screenshot`),
+never arguments or results.
+
+**Pacing.** `Host::SetAutomationActionDelay(300)` spaces live inputs at least 300 ms apart
+across connections under one grant. The first input is immediate. Observations and steps
+within gestures aren't delayed. Set `0` to disable pacing (default). Keep delays well below
+the CLI's 30-second reply timeout. The app owns persistence.
 
 ## Hot reload
 

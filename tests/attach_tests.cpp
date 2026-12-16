@@ -15,6 +15,7 @@ namespace
     namespace Platform = Harness::Platform;
     using LoopTest::Expect;
     constexpr u32 c_path = FileSystem::MaxPathLength;
+    SChar g_cli[c_path];
     const SChar* g_directory = nullptr;
     UI::TextInput::State* g_field = nullptr;
     bool g_driven = false;
@@ -105,6 +106,13 @@ namespace
         return FileSystem::ReadEntireFile(path, arena, &data, &size, 1 << 20) ? (const char*)data : nullptr;
     }
 
+    bool RunCli(const SChar* output, int expected, auto... words)
+    {
+        const SChar* args[] = { g_cli, words... };
+        int code = -1;
+        return LoopTest::RunChild(args, output, &code) && Expect(code == expected, "CLI exit code");
+    }
+
     enum class Failure { Listener, Registration };
 
     template <Failure failure> int RunFailureWindow()
@@ -180,14 +188,10 @@ namespace
     void Session_BusyOffscreenApp_RetainsSessionForStop(const SChar* self)
     {
         LoopTest::TempDir dir(S("busy"));
-        SChar cli[c_path], output[c_path], session[32];
-        if (!Expect(dir.Ready && dir.Join(S("cli.txt"), output, c_path)
-                && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "offscreen test paths")) return;
+        SChar output[c_path], session[32];
+        if (!Expect(dir.Ready && dir.Join(S("cli.txt"), output, c_path), "offscreen test paths")) return;
         SStr_Format(session, S("busy-%llu"), (unsigned long long)SCurrentProcessId());
-        const SChar* start[] = { cli, S("--session"), session, S("start"), self, S("--data-dir"), dir.Path };
-        const SChar* stop[] = { cli, S("--session"), session, S("stop") };
-        int code = -1;
-        if (!LoopTest::RunChild(start, output, &code) || !Expect(code == 0, "start offscreen app")) return;
+        if (!RunCli(output, 0, S("--session"), session, S("start"), self, S("--data-dir"), dir.Path)) return;
         const auto scratch = SArena_BeginScratch();
         byte* bytes = nullptr;
         u64 length = 0;
@@ -198,25 +202,23 @@ namespace
                 && Ipc::Connect(Json::AsString(Json::Get(Json::Get(&reply, S("result")), S("endpoint"))), &busy, 2000)
                     == Ipc::Result::Success, "keep the app's connection busy"))
         {
-            Expect(LoopTest::RunChild(stop, output, &code) && code == 2, "stop must not claim the busy app exited");
+            RunCli(output, 2, S("--session"), session, S("stop"));
             Ipc::Close(&busy);
-            const SChar* check[] = { cli, S("--session"), session, S("assert"), S("field") };
-            Expect(LoopTest::RunChild(check, output, &code) && code == 0, "busy session still available");
+            RunCli(output, 0, S("--session"), session, S("assert"), S("field"));
         }
-        Expect(LoopTest::RunChild(stop, output, &code) && code == 0, "retry stop");
+        RunCli(output, 0, S("--session"), session, S("stop"));
         SArena_EndScratch(scratch);
     }
 
     void Cli_IncompatibleWindow_ReportsProtocolMismatch()
     {
         LoopTest::TempDir dir(S("protocol"));
-        SChar cli[c_path], output[c_path], endpoint[Ipc::MaxEndpointLength], pid[32];
-        if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path)
-                && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "protocol test paths")) return;
+        SChar output[c_path], endpoint[Ipc::MaxEndpointLength], pid[32];
+        if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path), "protocol test paths")) return;
         SStr_Format(pid, S("%llu"), (unsigned long long)SCurrentProcessId());
         Automation::WindowEndpoint(endpoint, SCurrentProcessId());
         if (!Expect(Ipc::Listen(endpoint) == Ipc::Result::Success, "listen for attach")) return;
-        const SChar* args[] = { cli, S("--session"), S("protocol-test"), S("attach"), pid };
+        const SChar* args[] = { g_cli, S("--session"), S("protocol-test"), S("attach"), pid };
         Platform::Process child;
         if (Expect(Platform::Launch(args, 5, output, &child), "launch attach"))
         {
@@ -272,16 +274,12 @@ namespace
     void Cli_CommandHelp_ShowsOnlyRelevantUsage()
     {
         LoopTest::TempDir dir(S("help"));
-        SChar cli[c_path];
-        if (!Expect(dir.Ready && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "help test paths")) return;
+        if (!Expect(dir.Ready, "help test directory")) return;
         const auto scratch = SArena_BeginScratch();
         auto help = [&](const SChar* file, int expected, auto... words) -> const char*
         {
             SChar output[c_path];
-            const SChar* cmd[] = { cli, words... };
-            int code = -1;
-            if (!dir.Join(file, output, c_path) || !LoopTest::RunChild(cmd, output, &code)) return nullptr;
-            Expect(code == expected, "help exit code");
+            if (!dir.Join(file, output, c_path) || !RunCli(output, expected, words...)) return nullptr;
             return ReadOutput(scratch.Arena, output);
         };
         const char* full = help(S("all"), 0, S("--session"), S("help-test"), S("--help"));
@@ -302,9 +300,9 @@ namespace
     void Window_Attach_DrivesAndLeavesRunning(const SChar* self)
     {
         LoopTest::TempDir dir(S("attach"));
-        SChar cli[c_path], output[c_path], image[c_path], finish[c_path], session[64], pid[32];
+        SChar output[c_path], image[c_path], finish[c_path], listing[c_path], session[64], pid[32];
         if (!Expect(dir.Ready && dir.Join(S("output.txt"), output, c_path) && dir.Join(S("capture.png"), image, c_path)
-                && dir.Join(S("finish"), finish, c_path) && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "test paths")) return;
+                && dir.Join(S("finish"), finish, c_path) && dir.Join(S("windows.json"), listing, c_path), "test paths")) return;
         Platform::Process child;
         const SChar* args[] = { self, S("--window"), dir.Path };
         if (!Expect(Platform::Launch(args, 3, output, &child), "launch window")) return;
@@ -312,20 +310,14 @@ namespace
         SStr_Format(session, S("attach-test-%s"), pid);
         auto run = [&](int expected, auto... words)
         {
-            const SChar* cmd[] = { cli, S("--session"), session, words... };
-            int code = -1;
-            return LoopTest::RunChild(cmd, output, &code) && Expect(code == expected, "CLI exit code");
+            return RunCli(output, expected, S("--session"), session, words...);
         };
         run(2, S("attach"), pid);
-        SChar listing[c_path];
-        dir.Join(S("windows.json"), listing, c_path);
-        const SChar* list[] = { cli, S("windows") };
-        int listExit = -1;
-        if (LoopTest::RunChild(list, listing, &listExit))
+        if (RunCli(listing, 0, S("windows")))
         {
             SArenaTemp scratch = SArena_BeginScratch();
             const char* text = ReadOutput(scratch.Arena, listing);
-            Expect(listExit == 0 && text && strstr(text, "LoopUIAttachTests") && !strstr(text, "grant"), "window discovery");
+            Expect(text && strstr(text, "LoopUIAttachTests") && !strstr(text, "grant"), "window discovery");
             SArena_EndScratch(scratch);
         }
         if (run(0, S("attach"), S("LoopUIAttachTests")))
@@ -414,10 +406,13 @@ int main(int argc, char** argv)
     {
         Ipc_AbandonedEndpoint_AllowsNewListener(args.Values[0]);
         Window_AutomationFailure_KeepsWindowRunning(args.Values[0]);
-        Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
-        Cli_IncompatibleWindow_ReportsProtocolMismatch();
-        Cli_CommandHelp_ShowsOnlyRelevantUsage();
-        Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
+        if (Expect(Platform::GetEnv(S("LOOPUI_TEST_CLI"), g_cli, c_path), "LOOPUI_TEST_CLI is set"))
+        {
+            Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
+            Cli_IncompatibleWindow_ReportsProtocolMismatch();
+            Cli_CommandHelp_ShowsOnlyRelevantUsage();
+            Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
+        }
         result = LoopTest::g_failures ? 1 : 0;
     }
     SArena_Release(arena);
