@@ -19,7 +19,6 @@ LOOPUI_ABI_CONST(LoopUIShadingTypeStrokedEllipse, 5);
 LOOPUI_ABI_CONST(LoopUIShadingTypeCompositeBackdrop, 6);
 LOOPUI_ABI_CONST(LoopUIShadingTypeShadow, 7);
 LOOPUI_ABI_CONST(LoopUIShadingTypeLinearGradient, 8);
-LOOPUI_ABI_CONST(LoopUIShadingTypeRingArc, 9);
 LOOPUI_ABI_CONST(LoopUIShadingTypeColorGlyph, 10);
 LOOPUI_ABI_CONST(LoopUIShadingTypeGlyphClearType, 11);
 LOOPUI_ABI_CONST(LoopUIShadingTypeAsymmetricBorder, 12);

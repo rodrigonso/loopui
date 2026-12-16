@@ -10001,9 +10001,9 @@ namespace
 
         const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
         CHECK(commands.Count == 3);
-        CHECK(commands.Data[0].Blend == Renderer::QuadBlend::Opaque);
-        CHECK(commands.Data[1].Blend == Renderer::QuadBlend::FlatAlpha && commands.Data[1].Count == 2);
-        CHECK(commands.Data[2].Blend == Renderer::QuadBlend::Blended && commands.Data[2].Count == 4);
+        CHECK(commands.Data[0].Mode == Renderer::QuadMode::Opaque);
+        CHECK(commands.Data[1].Mode == Renderer::QuadMode::FlatAlpha && commands.Data[1].Count == 2);
+        CHECK(commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Count == 4);
         Renderer::EndFrame();
 
         const SArenaTemp scratch = SArena_BeginScratch();

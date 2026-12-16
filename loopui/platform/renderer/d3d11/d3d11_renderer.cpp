@@ -23,6 +23,7 @@
 #include "quad_ps.h"
 #include "quad_alpha_ps.h"
 #include "quad_flat_ps.h"
+#include "quad_ring_ps.h"
 #include "path_vs.h"
 #include "path_ps.h"
 
@@ -217,6 +218,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.PS);
             S_RELEASE_AND_NULL(pl.AlphaPS);
             S_RELEASE_AND_NULL(pl.FlatPS);
+            S_RELEASE_AND_NULL(pl.RingPS);
             S_RELEASE_AND_NULL(pl.InputLayout);
             S_RELEASE_AND_NULL(pl.VertexBuffer);
             S_RELEASE_AND_NULL(pl.IndexBuffer);
@@ -275,6 +277,7 @@ namespace Renderer
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_ps, sizeof(g_quad_ps), nullptr, &g_rendererState->Pipeline.PS));
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_alpha_ps, sizeof(g_quad_alpha_ps), nullptr, &g_rendererState->Pipeline.AlphaPS));
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_flat_ps, sizeof(g_quad_flat_ps), nullptr, &g_rendererState->Pipeline.FlatPS));
+            S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_ring_ps, sizeof(g_quad_ring_ps), nullptr, &g_rendererState->Pipeline.RingPS));
 
             D3D11_BUFFER_DESC vbDesc = {};
             vbDesc.ByteWidth = sizeof(LoopUIQuadVertices);
@@ -1119,12 +1122,16 @@ namespace Renderer
                 ctx->VSSetShader(pl.VS, nullptr, 0);
                 boundVS = pl.VS;
             }
-            if (command.Blend != QuadBlend::Blended)
-                BindPixelShader(pl.FlatPS, command.Blend == QuadBlend::Opaque ? pl.OpaqueBlendState : pl.AlphaBlendState);
-            else if (command.GlyphTexture)
-                BindPixelShader(pl.PS, pl.BlendState);
-            else
-                BindPixelShader(pl.AlphaPS, pl.AlphaBlendState);
+            switch (command.Mode)
+            {
+            case QuadMode::Standard:
+                if (command.GlyphTexture) BindPixelShader(pl.PS, pl.BlendState);
+                else BindPixelShader(pl.AlphaPS, pl.AlphaBlendState);
+                break;
+            case QuadMode::Opaque: BindPixelShader(pl.FlatPS, pl.OpaqueBlendState); break;
+            case QuadMode::FlatAlpha: BindPixelShader(pl.FlatPS, pl.AlphaBlendState); break;
+            case QuadMode::Ring: BindPixelShader(pl.RingPS, pl.AlphaBlendState); break;
+            }
         };
 
         auto BindPathPipeline = [&]()

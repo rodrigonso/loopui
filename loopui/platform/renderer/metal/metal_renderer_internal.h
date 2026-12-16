@@ -60,6 +60,7 @@ namespace Renderer
 
 @property(nonatomic, strong) id<MTLRenderPipelineState> QuadPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> FlatAlphaPipeline;
+@property(nonatomic, strong) id<MTLRenderPipelineState> RingPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> PathPipeline;
 
 @property(nonatomic, strong) id<MTLBuffer> QuadVertexBuffer;

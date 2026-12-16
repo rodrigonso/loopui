@@ -27,6 +27,22 @@ fn loopui_quad_flat(p: QuadFragment) -> @location(0) vec4f {
     return p.color;
 }
 
+@fragment
+fn loopui_quad_ring(f: QuadFragment) -> @location(0) vec4f {
+    let p = (f.local - f.extent) * vec2f(1.0, f.extent.x / f.extent.y);
+    // Fold across the arc bisector so both round caps use the same endpoint.
+    let bisector = f.extra.xy;
+    let folded = vec2f(dot(p, bisector), abs(dot(p, vec2f(-bisector.y, bisector.x))));
+    let radius = f.extent.x - 0.5 * f.border;
+    let r = length(p);
+    let ring = abs(r - radius);
+    let arc = select(length(folded - radius * f.extra.zw), ring, folded.x >= r * f.extra.z);
+    let edge = 0.5 * f.border + 0.5;
+    let accent = saturate(edge - arc);
+    let color = f.color * accent + f.color2 * (saturate(edge - ring) - f.color.a * accent);
+    return color * clip_coverage(f.position.xy, f.mask);
+}
+
 fn ellipse_distance(p: vec2f, axes: vec2f) -> f32 {
     let k1 = length(p / axes);
     let k2 = length(p / (axes * axes));
@@ -96,17 +112,6 @@ fn shade(f: QuadFragment) -> vec4f {
         let outer = 1.0 - smoothstep(-1.0, 1.0, d);
         let inner = 1.0 - smoothstep(-1.0, 1.0, d + border);
         result = color * (outer - inner);
-    } else if kind == ShadingTypeRingArc {
-        let p = (local - extent) * vec2f(1.0, extent.x / extent.y);
-        let bisector = extra.xy;
-        let folded = vec2f(dot(p, bisector), abs(dot(p, vec2f(-bisector.y, bisector.x))));
-        let radius = extent.x - 0.5 * border;
-        let r = length(p);
-        let ring = abs(r - radius);
-        let arc = select(length(folded - radius * extra.zw), ring, folded.x >= r * extra.z);
-        let edge = 0.5 * border + 0.5;
-        let accent = saturate(edge - arc);
-        result = color * accent + f.color2 * (saturate(edge - ring) - color.a * accent);
     } else if kind == ShadingTypeCompositeBackdrop {
         let content = ceil(extra.xy + 2.0 * extent) * extra.zw;
         let texel = clamp((local + extra.xy) * extra.zw, vec2f(0.5), max(content - 0.5, vec2f(0.5)));

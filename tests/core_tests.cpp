@@ -11,6 +11,7 @@
 #include "loopui/platform/image/image_internal.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
+#include "loopui/platform/renderer/renderer.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -830,6 +831,24 @@ namespace
             "large draw counts do not wrap the shrink threshold");
     }
 
+    void RingBatches()
+    {
+        Renderer::Internal::InitializeFrameState(g_arena);
+        Renderer::Internal::BeginRecording({ 64, 32 });
+        const Color white(255, 255, 255);
+        Renderer::FillRect({ 0, 0, 64, 32 }, white);
+        Renderer::DrawRingArc(16, 16, 12, 2, 0, 1, white, {});
+        Renderer::DrawRingArc(48, 16, 12, 2, 0, -2, white, {});
+        Renderer::FillRect({ 0, 0, 8, 8 }, white);
+
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        Expect(commands.Count == 3 && commands.Data[0].Mode == Renderer::QuadMode::Standard
+                   && commands.Data[1].Mode == Renderer::QuadMode::Ring && commands.Data[1].Count == 2
+                   && commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Start == 3,
+            "adjacent rings batch together without absorbing the surrounding fills");
+        Renderer::Internal::ShutdownFrameState();
+    }
+
     void PathStrokeAA()
     {
         auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
@@ -1046,6 +1065,7 @@ void RunCoreTests()
     LayoutHardening();
     FlyoutPlacementClamping();
     DrawBufferSizing();
+    RingBatches();
     PathStrokeAA();
     PathOscillatingTessellation();
     Transform32FloatTranslation();

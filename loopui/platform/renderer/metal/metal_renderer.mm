@@ -62,15 +62,7 @@ namespace Renderer
             return function;
         }
 
-        enum class BoundPipeline : u8
-        {
-            None,
-            Quad,
-            FlatAlpha,
-            Path,
-        };
-
-        MTLVertexDescriptor* VertexLayout(BoundPipeline pipeline)
+        MTLVertexDescriptor* VertexLayout(DrawCommandKind kind)
         {
             MTLVertexDescriptor* layout = [MTLVertexDescriptor vertexDescriptor];
             auto SetAttributes = [&](const auto& attributes)
@@ -90,7 +82,7 @@ namespace Renderer
                     }
                 }
             };
-            if (pipeline == BoundPipeline::Path)
+            if (kind == DrawCommandKind::Paths)
             {
                 layout.layouts[LoopUIBufferIndexPathVertices].stride = sizeof(LoopUIPathVertex);
                 SetAttributes(LoopUIPathAttributes);
@@ -105,14 +97,14 @@ namespace Renderer
             return layout;
         }
 
-        id<MTLRenderPipelineState> CreateRenderPipeline(BoundPipeline pipelineKind, NSString* label, NSString* fragment)
+        id<MTLRenderPipelineState> CreateRenderPipeline(DrawCommandKind kind, NSString* label, NSString* fragment)
         {
             LoopUIMetalOwner* owner = MetalOwner();
             MTLRenderPipelineDescriptor* descriptor = [[MTLRenderPipelineDescriptor alloc] init];
             descriptor.label = label;
-            descriptor.vertexFunction = LoadFunction(pipelineKind == BoundPipeline::Path ? @"loopui_path_vertex" : @"loopui_quad_vertex");
+            descriptor.vertexFunction = LoadFunction(kind == DrawCommandKind::Paths ? @"loopui_path_vertex" : @"loopui_quad_vertex");
             descriptor.fragmentFunction = LoadFunction(fragment);
-            descriptor.vertexDescriptor = VertexLayout(pipelineKind);
+            descriptor.vertexDescriptor = VertexLayout(kind);
             descriptor.rasterSampleCount = 1;
             MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
             color.pixelFormat = MTLPixelFormatBGRA8Unorm;
@@ -360,8 +352,9 @@ namespace Renderer
 
     static void InitializeCorePipeline(LoopUIMetalOwner* owner)
     {
-        owner.QuadPipeline = CreateRenderPipeline(BoundPipeline::Quad, @"LoopUI quads", @"loopui_quad_fragment");
-        owner.FlatAlphaPipeline = CreateRenderPipeline(BoundPipeline::FlatAlpha, @"LoopUI flat alpha", @"loopui_quad_flat");
+        owner.QuadPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI quads", @"loopui_quad_fragment");
+        owner.FlatAlphaPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI flat alpha", @"loopui_quad_flat");
+        owner.RingPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI rings", @"loopui_quad_ring");
 
         owner.QuadVertexBuffer = [owner.Device newBufferWithBytes:LoopUIQuadVertices
                                                            length:sizeof(LoopUIQuadVertices)
@@ -490,6 +483,7 @@ namespace Renderer
             owner.PathPipeline = nil;
             owner.QuadPipeline = nil;
             owner.FlatAlphaPipeline = nil;
+            owner.RingPipeline = nil;
             owner.QuadVertexBuffer = nil;
             owner.QuadIndexBuffer = nil;
             owner.WhiteTexture = nil;
@@ -836,7 +830,7 @@ namespace Renderer
         {
             if (!owner.PathPipeline)
             {
-                owner.PathPipeline = CreateRenderPipeline(BoundPipeline::Path, @"LoopUI paths", @"loopui_path_fragment");
+                owner.PathPipeline = CreateRenderPipeline(DrawCommandKind::Paths, @"LoopUI paths", @"loopui_path_fragment");
             }
             UploadDrawBuffer(drawList.PathVertices, c_initialPathVertexCapacity, buffers.ShrinkPaths, buffers.PathVertices,
                 @"LoopUI path vertices");
@@ -848,7 +842,7 @@ namespace Renderer
         const LoopUIViewport viewport = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
 
         id<MTLRenderCommandEncoder> encoder = nil;
-        BoundPipeline bound = BoundPipeline::None;
+        id<MTLRenderPipelineState> bound = nil;
         void* boundTextures[4] = {};
 
         auto Encoder = [&]() -> id<MTLRenderCommandEncoder>
@@ -857,7 +851,7 @@ namespace Renderer
             if (current == encoder) return current;
 
             encoder = current;
-            bound = BoundPipeline::None;
+            bound = nil;
             [encoder setVertexBytes:&viewport length:sizeof(viewport) atIndex:LoopUIBufferIndexUniforms];
             [encoder setVertexBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
@@ -878,21 +872,15 @@ namespace Renderer
             return encoder;
         };
 
-        auto BindPipeline = [&](BoundPipeline pipeline) -> id<MTLRenderCommandEncoder>
+        auto BindPipeline = [&](id<MTLRenderPipelineState> pipeline) -> id<MTLRenderCommandEncoder>
         {
             id<MTLRenderCommandEncoder> current = Encoder();
             if (bound == pipeline) return current;
-            if (pipeline == BoundPipeline::Path)
-            {
-                [current setRenderPipelineState:owner.PathPipeline];
+            [current setRenderPipelineState:pipeline];
+            if (pipeline == owner.PathPipeline)
                 [current setVertexBuffer:buffers.PathVertices offset:0 atIndex:LoopUIBufferIndexPathVertices];
-            }
-            else
-            {
-                [current setRenderPipelineState:pipeline == BoundPipeline::FlatAlpha ? owner.FlatAlphaPipeline : owner.QuadPipeline];
-                if (bound == BoundPipeline::None || bound == BoundPipeline::Path)
-                    [current setVertexBuffer:owner.QuadVertexBuffer offset:0 atIndex:LoopUIBufferIndexQuadVertices];
-            }
+            else if (!bound || bound == owner.PathPipeline)
+                [current setVertexBuffer:owner.QuadVertexBuffer offset:0 atIndex:LoopUIBufferIndexQuadVertices];
             bound = pipeline;
             return current;
         };
@@ -922,7 +910,14 @@ namespace Renderer
             {
             case DrawCommandKind::Quads:
             {
-                const auto pipeline = command.Blend == QuadBlend::FlatAlpha ? BoundPipeline::FlatAlpha : BoundPipeline::Quad;
+                id<MTLRenderPipelineState> pipeline = nil;
+                switch (command.Mode)
+                {
+                case QuadMode::Standard:
+                case QuadMode::Opaque: pipeline = owner.QuadPipeline; break;
+                case QuadMode::FlatAlpha: pipeline = owner.FlatAlphaPipeline; break;
+                case QuadMode::Ring: pipeline = owner.RingPipeline; break;
+                }
                 id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
                 BindTexture(current, LoopUITextureIndexPrimary, command.Texture);
                 BindTexture(current, LoopUITextureIndexGlyph, command.GlyphTexture);
@@ -931,7 +926,7 @@ namespace Renderer
             }
 
             case DrawCommandKind::Paths:
-                [BindPipeline(BoundPipeline::Path) drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                [BindPipeline(owner.PathPipeline) drawIndexedPrimitives:MTLPrimitiveTypeTriangle
                                                               indexCount:command.Count
                                                                indexType:MTLIndexTypeUInt32
                                                              indexBuffer:buffers.PathIndices
@@ -943,7 +938,7 @@ namespace Renderer
                 const MaterialPassData& pass = drawList.MaterialPasses.Data[command.Start];
                 SubmitMaterialPass(pass);
                 EnsureNoiseTexture();
-                id<MTLRenderCommandEncoder> current = BindPipeline(BoundPipeline::Quad);
+                id<MTLRenderCommandEncoder> current = BindPipeline(owner.QuadPipeline);
                 BindTexture(current, LoopUITextureIndexNoise, (__bridge TextureHandle)owner.NoiseTexture);
                 DrawQuads(current, pass.InstanceIndex, 1);
                 break;

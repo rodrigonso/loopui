@@ -252,13 +252,13 @@ namespace Renderer
             last->Count += indexCount;
             return;
         }
-        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::Paths, QuadBlend::Blended, start, indexCount });
+        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Paths, .Start = start, .Count = indexCount });
     }
 
     DrawInstance* DrawListPushMaterial(const MaterialPassData& pass)
     {
         DrawList& dl = g_frameState->DrawList;
-        SArray_Push(&dl.Commands, DrawCommand{ DrawCommandKind::Material, QuadBlend::Blended, dl.MaterialPasses.Count, 1 });
+        SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Material, .Start = dl.MaterialPasses.Count, .Count = 1 });
         MaterialPassData* stored = SArray_Push(&dl.MaterialPasses, pass);
         stored->InstanceIndex = dl.Instances.Count;
 

@@ -93,15 +93,16 @@ Both backends use WGSL binding numbers directly. Graphics uniforms use slot 2
 after Metal's vertex streams, and clips use slot 4 after D3D11's four texture
 slots. Compute passes use buffer 0, input texture 0, output texture 1 and sampler 0
 (`b0`, `t0`, `u1`, `s0` on D3D11). Keep these slots and the vertex attributes in
-`shader_abi.h` in sync with WGSL. FXC compiles the HLSL into nine Shader Model 5
-entry points. Xcode compiles the MSL to AIR and links the eight entry points into
-`LoopUI.metallib`.
+`shader_abi.h` in sync with WGSL. FXC compiles the HLSL for Shader Model 5.
+Xcode compiles the MSL to AIR and links it into `LoopUI.metallib`.
 
 Windows uses separate quad fragment entry points for dual-source ClearType and
 ordinary alpha blending. Metal samples CoreText masks. Both backends use a
 color-only entry point for large, pixel-snapped translucent fills without a
 rounded clip mask. Windows also uses it for large opaque fills with blending
-disabled. Glyph rasterization and pipeline state remain native.
+disabled. Both backends batch adjacent rings under `loopui_quad_ring` because
+the [arc branch slowed ordinary quads on Metal](benchmarks/metal-491add1/README.md).
+Glyph rasterization and pipeline state remain native.
 
 For renderer comparisons use the handwritten shader baseline at `0708c33`.
 Compare identical Gallery and Controls captures at zero pixel tolerance, and alternate native and candidate
