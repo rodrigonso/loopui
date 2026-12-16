@@ -38,12 +38,12 @@ LOOPUI_ABI_CONST(LoopUIMaxClipDepth, 32);
 #undef LOOPUI_ABI_CONST
 #undef LOOPUI_ABI_CONSTF
 
-enum LoopUIBufferIndex
+enum LoopUIBufferIndex : unsigned int
 {
     LoopUIBufferIndexQuadVertices = 0,
     LoopUIBufferIndexInstances = 1,
     LoopUIBufferIndexUniforms = 2,
-    LoopUIBufferIndexClips = 3,
+    LoopUIBufferIndexClips = 4, // D3D11 shares the SRV slots with fragment textures 0-3.
     LoopUIBufferIndexPathVertices = 0,
     LoopUIBufferIndexComputeParams = 0,
 };
@@ -116,6 +116,36 @@ struct LoopUIPathVertex
     float Y;
     unsigned int Color;
     unsigned int ClipIndex;
+};
+
+enum class LoopUIVertexFormat { Float, Float2, Float4, UInt };
+
+struct LoopUIVertexAttribute
+{
+    LoopUIBufferIndex Buffer;
+    LoopUIVertexFormat Format;
+    unsigned int Offset;
+};
+
+// Array indices are WGSL @location numbers.
+inline constexpr LoopUIVertexAttribute LoopUIQuadAttributes[] = {
+    { LoopUIBufferIndexQuadVertices, LoopUIVertexFormat::Float2, offsetof(LoopUIQuadVertex, X) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float2, offsetof(LoopUIDrawInstance, PosX) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float2, offsetof(LoopUIDrawInstance, SizeW) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float2, offsetof(LoopUIDrawInstance, TexX) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float2, offsetof(LoopUIDrawInstance, TexW) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::UInt, offsetof(LoopUIDrawInstance, Color) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::UInt, offsetof(LoopUIDrawInstance, Color2) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float4, offsetof(LoopUIDrawInstance, CornerRadii) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float, offsetof(LoopUIDrawInstance, BorderThickness) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::UInt, offsetof(LoopUIDrawInstance, Flags) },
+    { LoopUIBufferIndexInstances, LoopUIVertexFormat::UInt, offsetof(LoopUIDrawInstance, ClipIndex) },
+};
+
+inline constexpr LoopUIVertexAttribute LoopUIPathAttributes[] = {
+    { LoopUIBufferIndexPathVertices, LoopUIVertexFormat::Float2, offsetof(LoopUIPathVertex, X) },
+    { LoopUIBufferIndexPathVertices, LoopUIVertexFormat::UInt, offsetof(LoopUIPathVertex, Color) },
+    { LoopUIBufferIndexPathVertices, LoopUIVertexFormat::UInt, offsetof(LoopUIPathVertex, ClipIndex) },
 };
 
 struct LoopUIViewport

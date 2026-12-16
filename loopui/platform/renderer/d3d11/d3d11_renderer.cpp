@@ -46,6 +46,30 @@ namespace Renderer
         }
     }
 
+    ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride)
+    {
+        D3D11_BUFFER_DESC desc = {};
+        desc.ByteWidth = bytes;
+        desc.Usage = D3D11_USAGE_DYNAMIC;
+        desc.BindFlags = bind;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        desc.MiscFlags = stride ? D3D11_RESOURCE_MISC_BUFFER_STRUCTURED : 0;
+        desc.StructureByteStride = stride;
+        ID3D11Buffer* buffer = nullptr;
+        S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreateBuffer(&desc, nullptr, &buffer));
+        return buffer;
+    }
+
+    void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size)
+    {
+        if (size == 0) return;
+        ID3D11DeviceContext* ctx = g_rendererState->DeviceResources.Context;
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        S_FAIL_IF_FAILED(ctx->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+        memcpy(mapped.pData, data, size);
+        ctx->Unmap(buffer, 0);
+    }
+
     namespace
     {
         void CalculateGammaRatios(f32 gamma, f32 out[4])
@@ -135,18 +159,6 @@ namespace Renderer
             return textureDesc;
         }
 
-        D3D11_VIEWPORT MakeViewport(u32 width, u32 height)
-        {
-            D3D11_VIEWPORT viewport = {};
-            viewport.Width = (f32)width;
-            viewport.Height = (f32)height;
-            viewport.MinDepth = 0.0f;
-            viewport.MaxDepth = 1.0f;
-            viewport.TopLeftX = 0;
-            viewport.TopLeftY = 0;
-            return viewport;
-        }
-
         u32 BucketDimension(u32 dim)
         {
             const u32 withHeadroom = dim + c_presentationBufferHeadroomPixels;
@@ -159,107 +171,43 @@ namespace Renderer
             return window ? Size32{ BucketDimension(size.Width), BucketDimension(size.Height) } : size;
         }
 
-        void EnsureQuadInstanceBufferCapacity(u32 requiredCount)
+        template <typename T>
+        void UploadDrawBuffer(const SArray<T>& data, u32 minimum, D3D11_BIND_FLAG bind, ID3D11Buffer*& buffer, u32& capacity,
+            ID3D11ShaderResourceView** view = nullptr)
         {
-            if (requiredCount == 0) requiredCount = 1;
-
-            QuadPipeline& pl = g_rendererState->Pipeline;
-
-            ResizeAction action =
-                ShouldResize1D(pl.InstanceBufferCapacity, requiredCount, pl.InstanceBuffer != nullptr, g_frameState->ShrinkTriggered);
-            if (action == ResizeAction::None) return;
-
-            if (action == ResizeAction::Shrink)
+            const u32 next = DrawBufferCapacity(capacity, data.Count, minimum, g_frameState->ShrinkTriggered);
+            if (next != capacity)
             {
-                pl.InstanceBufferCapacity = ShrinkCapacity(requiredCount, c_initialDrawInstanceCapacity);
+                S_FAIL_IF(next > UINT32_MAX / sizeof(T), S("Draw buffer exceeds D3D11 byte limit"));
+                if (view) S_RELEASE_AND_NULL((*view));
+                S_RELEASE_AND_NULL(buffer);
+                buffer = CreateDynamicBuffer(next * sizeof(T), bind, view ? sizeof(T) : 0);
+                if (view) S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreateShaderResourceView(buffer, nullptr, view));
+                capacity = next;
             }
-            else
-            {
-                pl.InstanceBufferCapacity = GrowBufferCapacity(pl.InstanceBufferCapacity, c_initialDrawInstanceCapacity, requiredCount);
-            }
-
-            S_RELEASE_AND_NULL(pl.InstanceBuffer);
-
-            D3D11_BUFFER_DESC instDesc = {};
-            instDesc.ByteWidth = pl.InstanceBufferCapacity * sizeof(DrawInstance);
-            instDesc.Usage = D3D11_USAGE_DYNAMIC;
-            instDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-            instDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreateBuffer(&instDesc, nullptr, &pl.InstanceBuffer));
+            UploadDynamicBuffer(buffer, data.Data, data.Count * sizeof(T));
         }
 
-        void EnsureClipBufferCapacity(u32 requiredCount)
+        template <size_t N>
+        void CreateVertexLayout(const LoopUIVertexAttribute (&attributes)[N], const void* shader, size_t size, ID3D11InputLayout** layout)
         {
-            if (requiredCount == 0) requiredCount = 1;
-
-            QuadPipeline& pl = g_rendererState->Pipeline;
-            ResizeAction action = ShouldResize1D(pl.ClipBufferCapacity, requiredCount, pl.ClipBuffer != nullptr, g_frameState->ShrinkTriggered);
-            if (action == ResizeAction::None) return;
-
-            pl.ClipBufferCapacity = action == ResizeAction::Shrink ? ShrinkCapacity(requiredCount, c_initialClipCapacity)
-                                                                   : GrowBufferCapacity(pl.ClipBufferCapacity, c_initialClipCapacity, requiredCount);
-            S_RELEASE_AND_NULL(pl.ClipBufferSRV);
-            S_RELEASE_AND_NULL(pl.ClipBuffer);
-
-            D3D11_BUFFER_DESC desc = {};
-            desc.ByteWidth = pl.ClipBufferCapacity * sizeof(ClipData);
-            desc.Usage = D3D11_USAGE_DYNAMIC;
-            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-            desc.StructureByteStride = sizeof(ClipData);
-            ID3D11Device* device = g_rendererState->DeviceResources.Device;
-            S_FAIL_IF_FAILED(device->CreateBuffer(&desc, nullptr, &pl.ClipBuffer));
-            S_FAIL_IF_FAILED(device->CreateShaderResourceView(pl.ClipBuffer, nullptr, &pl.ClipBufferSRV));
-        }
-
-        void EnsurePathBufferCapacity(u32 requiredVertexCount, u32 requiredIndexCount)
-        {
-            PathPipeline& pp = g_rendererState->PathPipeline;
-
-            ResizeAction vbAction =
-                ShouldResize1D(pp.VertexBufferCapacity, requiredVertexCount, pp.VertexBuffer != nullptr, g_frameState->ShrinkTriggered);
-            if (vbAction != ResizeAction::None)
+            D3D11_INPUT_ELEMENT_DESC elements[N] = {};
+            for (UINT i = 0; i < N; ++i)
             {
-                if (vbAction == ResizeAction::Shrink)
+                const auto& attribute = attributes[i];
+                const bool instance = attribute.Buffer == LoopUIBufferIndexInstances;
+                DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+                switch (attribute.Format)
                 {
-                    pp.VertexBufferCapacity = ShrinkCapacity(requiredVertexCount, c_initialPathVertexCapacity);
+                case LoopUIVertexFormat::Float: format = DXGI_FORMAT_R32_FLOAT; break;
+                case LoopUIVertexFormat::Float2: format = DXGI_FORMAT_R32G32_FLOAT; break;
+                case LoopUIVertexFormat::Float4: format = DXGI_FORMAT_R32G32B32A32_FLOAT; break;
+                case LoopUIVertexFormat::UInt: format = DXGI_FORMAT_R32_UINT; break;
                 }
-                else
-                {
-                    pp.VertexBufferCapacity = GrowBufferCapacity(pp.VertexBufferCapacity, c_initialPathVertexCapacity, requiredVertexCount);
-                }
-                S_RELEASE_AND_NULL(pp.VertexBuffer);
-
-                D3D11_BUFFER_DESC vbDesc = {};
-                vbDesc.ByteWidth = pp.VertexBufferCapacity * sizeof(PathInternal::MeshVertex);
-                vbDesc.Usage = D3D11_USAGE_DYNAMIC;
-                vbDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-                vbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-                S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreateBuffer(&vbDesc, nullptr, &pp.VertexBuffer));
+                elements[i] = { "LOC", i, format, attribute.Buffer, attribute.Offset,
+                    instance ? D3D11_INPUT_PER_INSTANCE_DATA : D3D11_INPUT_PER_VERTEX_DATA, instance ? 1u : 0u };
             }
-
-            ResizeAction ibAction =
-                ShouldResize1D(pp.IndexBufferCapacity, requiredIndexCount, pp.IndexBuffer != nullptr, g_frameState->ShrinkTriggered);
-            if (ibAction != ResizeAction::None)
-            {
-                if (ibAction == ResizeAction::Shrink)
-                {
-                    pp.IndexBufferCapacity = ShrinkCapacity(requiredIndexCount, c_initialPathIndexCapacity);
-                }
-                else
-                {
-                    pp.IndexBufferCapacity = GrowBufferCapacity(pp.IndexBufferCapacity, c_initialPathIndexCapacity, requiredIndexCount);
-                }
-                S_RELEASE_AND_NULL(pp.IndexBuffer);
-
-                D3D11_BUFFER_DESC ibDesc = {};
-                ibDesc.ByteWidth = pp.IndexBufferCapacity * sizeof(u32);
-                ibDesc.Usage = D3D11_USAGE_DYNAMIC;
-                ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-                ibDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-                S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreateBuffer(&ibDesc, nullptr, &pp.IndexBuffer));
-            }
+            S_FAIL_IF_FAILED(g_rendererState->DeviceResources.Device->CreateInputLayout(elements, N, shader, size, layout));
         }
 
         void ReleasePipeline()
@@ -289,7 +237,6 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.NoiseTexture);
             pl.InstanceBufferCapacity = 0;
             pl.ClipBufferCapacity = 0;
-            pl.Initialized = false;
         }
 
         void ReleasePathPipeline()
@@ -302,68 +249,28 @@ namespace Renderer
             S_RELEASE_AND_NULL(pipeline.IndexBuffer);
             pipeline.VertexBufferCapacity = 0;
             pipeline.IndexBufferCapacity = 0;
-            pipeline.Initialized = false;
         }
 
         void EnsurePathPipeline()
         {
-            if (g_rendererState->PathPipeline.Initialized) return;
+            PathPipeline& pipeline = g_rendererState->PathPipeline;
+            if (pipeline.VS) return;
 
             ID3D11Device* device = g_rendererState->DeviceResources.Device;
-            PathPipeline& pipeline = g_rendererState->PathPipeline;
-
             S_FAIL_IF_FAILED(device->CreateVertexShader(g_path_vs, sizeof(g_path_vs), nullptr, &pipeline.VS));
-
-            const D3D11_INPUT_ELEMENT_DESC layout[] = {
-                { "LOC", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(PathInternal::MeshVertex, X), D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "LOC", 1, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, Color), D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "LOC", 2, DXGI_FORMAT_R32_UINT, 0, offsetof(PathInternal::MeshVertex, ClipIndex), D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            };
-            S_FAIL_IF_FAILED(device->CreateInputLayout(layout, _countof(layout), g_path_vs, sizeof(g_path_vs), &pipeline.InputLayout));
+            CreateVertexLayout(LoopUIPathAttributes, g_path_vs, sizeof(g_path_vs), &pipeline.InputLayout);
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_path_ps, sizeof(g_path_ps), nullptr, &pipeline.PS));
-
-            pipeline.VertexBufferCapacity = c_initialPathVertexCapacity;
-            D3D11_BUFFER_DESC vertexDesc = {};
-            vertexDesc.ByteWidth = pipeline.VertexBufferCapacity * sizeof(PathInternal::MeshVertex);
-            vertexDesc.Usage = D3D11_USAGE_DYNAMIC;
-            vertexDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-            vertexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            S_FAIL_IF_FAILED(device->CreateBuffer(&vertexDesc, nullptr, &pipeline.VertexBuffer));
-
-            pipeline.IndexBufferCapacity = c_initialPathIndexCapacity;
-            D3D11_BUFFER_DESC indexDesc = {};
-            indexDesc.ByteWidth = pipeline.IndexBufferCapacity * sizeof(u32);
-            indexDesc.Usage = D3D11_USAGE_DYNAMIC;
-            indexDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-            indexDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            S_FAIL_IF_FAILED(device->CreateBuffer(&indexDesc, nullptr, &pipeline.IndexBuffer));
-
-            pipeline.Initialized = true;
         }
 
         void EnsurePipeline()
         {
-            if (g_rendererState->Pipeline.Initialized) return;
+            if (g_rendererState->Pipeline.VS) return;
 
             ID3D11Device* device = g_rendererState->DeviceResources.Device;
 
             S_FAIL_IF_FAILED(device->CreateVertexShader(g_quad_vs, sizeof(g_quad_vs), nullptr, &g_rendererState->Pipeline.VS));
 
-            const D3D11_INPUT_ELEMENT_DESC layout[] = {
-                { "LOC", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "LOC", 1, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, PosX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 2, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, SizeW), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 3, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexX), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 4, DXGI_FORMAT_R32G32_FLOAT, 1, offsetof(DrawInstance, TexW), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 5, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Color), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 6, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Color2), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 7, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(DrawInstance, CornerRadii), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 8, DXGI_FORMAT_R32_FLOAT, 1, offsetof(DrawInstance, BorderThickness), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 9, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, Flags), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-                { "LOC", 10, DXGI_FORMAT_R32_UINT, 1, offsetof(DrawInstance, ClipIndex), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
-            };
-            S_FAIL_IF_FAILED(
-                device->CreateInputLayout(layout, _countof(layout), g_quad_vs, sizeof(g_quad_vs), &g_rendererState->Pipeline.InputLayout));
+            CreateVertexLayout(LoopUIQuadAttributes, g_quad_vs, sizeof(g_quad_vs), &g_rendererState->Pipeline.InputLayout);
 
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_ps, sizeof(g_quad_ps), nullptr, &g_rendererState->Pipeline.PS));
             S_FAIL_IF_FAILED(device->CreatePixelShader(g_quad_alpha_ps, sizeof(g_quad_alpha_ps), nullptr, &g_rendererState->Pipeline.AlphaPS));
@@ -383,15 +290,7 @@ namespace Renderer
             D3D11_SUBRESOURCE_DATA ibData = { LoopUIQuadIndices, 0, 0 };
             S_FAIL_IF_FAILED(device->CreateBuffer(&ibDesc, &ibData, &g_rendererState->Pipeline.IndexBuffer));
 
-            EnsureQuadInstanceBufferCapacity(c_initialDrawInstanceCapacity);
-            EnsureClipBufferCapacity(c_initialClipCapacity);
-
-            D3D11_BUFFER_DESC cbDesc = {};
-            cbDesc.ByteWidth = sizeof(LoopUIQuadUniforms);
-            cbDesc.Usage = D3D11_USAGE_DYNAMIC;
-            cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            S_FAIL_IF_FAILED(device->CreateBuffer(&cbDesc, nullptr, &g_rendererState->Pipeline.ConstantBuffer));
+            g_rendererState->Pipeline.ConstantBuffer = CreateDynamicBuffer(sizeof(LoopUIQuadUniforms), D3D11_BIND_CONSTANT_BUFFER);
 
             D3D11_BLEND_DESC blendDesc = {};
             blendDesc.RenderTarget[0].BlendEnable = TRUE;
@@ -459,8 +358,6 @@ namespace Renderer
             noiseSampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
             noiseSampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
             S_FAIL_IF_FAILED(device->CreateSamplerState(&noiseSampDesc, &g_rendererState->Pipeline.PointRepeatSampler));
-
-            g_rendererState->Pipeline.Initialized = true;
         }
 
         void EnsureNoiseTexture()
@@ -930,8 +827,6 @@ namespace Renderer
             if (window) InitializeWindowPresentation(target, desired.Width, desired.Height);
             else InitializeColorBuffer(target, &target->Buffers[0], desired.Width, desired.Height);
         }
-        DeviceResources* deviceResources = &g_rendererState->DeviceResources;
-
         if (RefreshTextRenderingState(target))
         {
             OnGlyphAtlasRenderingParamsChange();
@@ -963,9 +858,6 @@ namespace Renderer
         {
             InitializeColorBuffer(target, current, target->AllocatedSize.Width, target->AllocatedSize.Height);
         }
-
-        D3D11_VIEWPORT viewport = MakeViewport(size.Width, size.Height);
-        deviceResources->Context->RSSetViewports(1, &viewport);
 
         ProcessPendingRasterizations();
         CollectReleasedImageResources();
@@ -1155,26 +1047,14 @@ namespace Renderer
         PathPipeline& pp = g_rendererState->PathPipeline;
         ID3D11DeviceContext* ctx = g_rendererState->DeviceResources.Context;
 
-        auto Upload = [&](ID3D11Buffer* buffer, const void* data, size_t size)
-        {
-            if (size == 0) return;
-            D3D11_MAPPED_SUBRESOURCE mapped;
-            S_FAIL_IF_FAILED(ctx->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-            memcpy(mapped.pData, data, size);
-            ctx->Unmap(buffer, 0);
-        };
-
-        EnsureQuadInstanceBufferCapacity(dl.Instances.Count);
-        EnsureClipBufferCapacity(dl.Clips.Count);
-        Upload(pl.InstanceBuffer, dl.Instances.Data, dl.Instances.Count * sizeof(DrawInstance));
-        Upload(pl.ClipBuffer, dl.Clips.Data, dl.Clips.Count * sizeof(ClipData));
+        UploadDrawBuffer(dl.Instances, c_initialDrawInstanceCapacity, D3D11_BIND_VERTEX_BUFFER, pl.InstanceBuffer, pl.InstanceBufferCapacity);
+        UploadDrawBuffer(dl.Clips, c_initialClipCapacity, D3D11_BIND_SHADER_RESOURCE, pl.ClipBuffer, pl.ClipBufferCapacity, &pl.ClipBufferSRV);
 
         if (dl.PathIndices.Count > 0)
         {
             EnsurePathPipeline();
-            EnsurePathBufferCapacity(dl.PathVertices.Count, dl.PathIndices.Count);
-            Upload(pp.VertexBuffer, dl.PathVertices.Data, dl.PathVertices.Count * sizeof(PathInternal::MeshVertex));
-            Upload(pp.IndexBuffer, dl.PathIndices.Data, dl.PathIndices.Count * sizeof(u32));
+            UploadDrawBuffer(dl.PathVertices, c_initialPathVertexCapacity, D3D11_BIND_VERTEX_BUFFER, pp.VertexBuffer, pp.VertexBufferCapacity);
+            UploadDrawBuffer(dl.PathIndices, c_initialPathIndexCapacity, D3D11_BIND_INDEX_BUFFER, pp.IndexBuffer, pp.IndexBufferCapacity);
         }
 
         const TextRenderingState& textRendering = target->TextRendering;
@@ -1191,7 +1071,7 @@ namespace Renderer
             textRendering.ClearTypeLevel,
             (u32)textRendering.PixelGeometry,
         };
-        Upload(pl.ConstantBuffer, &quadConstants, sizeof(quadConstants));
+        UploadDynamicBuffer(pl.ConstantBuffer, &quadConstants, sizeof(quadConstants));
 
         ID3D11RenderTargetView* rtv = target->Current->RTV;
         ctx->OMSetRenderTargets(1, &rtv, nullptr);
@@ -1200,14 +1080,14 @@ namespace Renderer
         ctx->RSSetState(pl.RasterizerState);
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         // Both vertex shaders read the viewport prefix. Only DirectWrite needs the rest.
-        ctx->VSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
-        ctx->PSSetConstantBuffers(0, 1, &pl.ConstantBuffer);
+        ctx->VSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
+        ctx->PSSetConstantBuffers(LoopUIBufferIndexUniforms, 1, &pl.ConstantBuffer);
         ID3D11SamplerState* samplers[] = { pl.PointClampSampler, pl.LinearClampSampler, pl.PointRepeatSampler };
-        ctx->PSSetSamplers(0, _countof(samplers), samplers);
-        ctx->VSSetShaderResources(4, 1, &pl.ClipBufferSRV);
-        ctx->PSSetShaderResources(4, 1, &pl.ClipBufferSRV);
+        ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, _countof(samplers), samplers);
+        ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
+        ctx->PSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
         ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, nullptr, nullptr, pl.WhiteTextureSRV };
-        ctx->PSSetShaderResources(0, _countof(boundTextures), boundTextures);
+        ctx->PSSetShaderResources(LoopUITextureIndexPrimary, _countof(boundTextures), boundTextures);
 
         ID3D11VertexShader* boundVS = nullptr;
         ID3D11PixelShader* boundPS = nullptr;
@@ -1235,7 +1115,7 @@ namespace Renderer
                 const UINT strides[2] = { sizeof(LoopUIQuadVertex), sizeof(DrawInstance) };
                 const UINT offsets[2] = { 0, 0 };
                 ID3D11Buffer* vbs[2] = { pl.VertexBuffer, pl.InstanceBuffer };
-                ctx->IASetVertexBuffers(0, 2, vbs, strides, offsets);
+                ctx->IASetVertexBuffers(LoopUIBufferIndexQuadVertices, 2, vbs, strides, offsets);
                 ctx->VSSetShader(pl.VS, nullptr, 0);
                 boundVS = pl.VS;
             }
@@ -1254,7 +1134,7 @@ namespace Renderer
             ctx->IASetIndexBuffer(pp.IndexBuffer, DXGI_FORMAT_R32_UINT, 0);
             const UINT stride = sizeof(PathInternal::MeshVertex);
             const UINT offset = 0;
-            ctx->IASetVertexBuffers(0, 1, &pp.VertexBuffer, &stride, &offset);
+            ctx->IASetVertexBuffers(LoopUIBufferIndexPathVertices, 1, &pp.VertexBuffer, &stride, &offset);
             ctx->VSSetShader(pp.VS, nullptr, 0);
             boundVS = pp.VS;
             BindPixelShader(pp.PS, pl.AlphaBlendState);
@@ -1303,9 +1183,9 @@ namespace Renderer
             }
         }
 
-        ID3D11ShaderResourceView* none[5] = {};
-        ctx->PSSetShaderResources(0, 5, none);
-        ctx->VSSetShaderResources(4, 1, none);
+        ID3D11ShaderResourceView* none[LoopUIBufferIndexClips + 1] = {};
+        ctx->PSSetShaderResources(0, _countof(none), none);
+        ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, none);
         ID3D11RenderTargetView* nullRTV = nullptr;
         ctx->OMSetRenderTargets(1, &nullRTV, nullptr);
     }

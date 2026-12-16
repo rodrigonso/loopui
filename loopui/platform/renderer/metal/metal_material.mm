@@ -102,13 +102,13 @@ namespace Renderer
         LoopUIMetalOwner* owner = MetalOwner();
         if (!owner.CommandBuffer || !owner.Target) return;
 
-        const BlurPlan plan = ComputeBlurPlan(pass.Source.Width, pass.Source.Height, pass.BlurSigma);
+        const BlurPlan& plan = pass.Blur;
         const u32 downWidth = plan.DownWidth;
         const u32 downHeight = plan.DownHeight;
         EnsureMaterialResources(downWidth, downHeight);
         if (!g_rendererState->RenderPassStarted)
         {
-            MetalEnsureRenderEncoder(false);
+            MetalEnsureRenderEncoder();
         }
         MetalEndRenderEncoder();
 
@@ -123,26 +123,21 @@ namespace Renderer
 
         [compute setComputePipelineState:owner.KawasePipeline];
         [compute setSamplerState:owner.LinearClampSampler atIndex:LoopUISamplerIndexComputeLinear];
-        for (u32 index = 0; index < plan.Iterations; ++index)
-        {
-            const bool even = (index & 1) == 0;
-            id<MTLTexture> input = even ? owner.MaterialDownTexture : owner.MaterialOutputTexture;
-            id<MTLTexture> output = even ? owner.MaterialOutputTexture : owner.MaterialDownTexture;
-            LoopUIKawaseParams params =
-                ComputeKawaseParams(plan, g_rendererState->Material.DownWidth, g_rendererState->Material.DownHeight, index);
-
-            [compute setTexture:input atIndex:LoopUITextureIndexComputeInput];
-            [compute setTexture:output atIndex:LoopUITextureIndexComputeOutput];
-            [compute setBytes:&params length:sizeof(params) atIndex:LoopUIBufferIndexComputeParams];
-            Dispatch(compute, owner.KawasePipeline, downWidth, downHeight);
-        }
-
-        LoopUIComposeParams compose = ComputeComposeConstants(pass, plan);
+        ForEachBlurPass(plan, g_rendererState->Material.DownWidth, g_rendererState->Material.DownHeight,
+            [&](const LoopUIKawaseParams& params, bool even)
+            {
+                id<MTLTexture> input = even ? owner.MaterialDownTexture : owner.MaterialOutputTexture;
+                id<MTLTexture> output = even ? owner.MaterialOutputTexture : owner.MaterialDownTexture;
+                [compute setTexture:input atIndex:LoopUITextureIndexComputeInput];
+                [compute setTexture:output atIndex:LoopUITextureIndexComputeOutput];
+                [compute setBytes:&params length:sizeof(params) atIndex:LoopUIBufferIndexComputeParams];
+                Dispatch(compute, owner.KawasePipeline, downWidth, downHeight);
+            });
 
         [compute setComputePipelineState:owner.ComposePipeline];
         [compute setTexture:owner.MaterialDownTexture atIndex:LoopUITextureIndexComputeInput];
         [compute setTexture:owner.MaterialOutputTexture atIndex:LoopUITextureIndexComputeOutput];
-        [compute setBytes:&compose length:sizeof(compose) atIndex:LoopUIBufferIndexComputeParams];
+        [compute setBytes:&pass.Compose length:sizeof(pass.Compose) atIndex:LoopUIBufferIndexComputeParams];
         Dispatch(compute, owner.ComposePipeline, downWidth, downHeight);
         [compute endEncoding];
     }

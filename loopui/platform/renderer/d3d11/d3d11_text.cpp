@@ -1541,9 +1541,6 @@ namespace Renderer
             *page = nullptr;
         }
 
-        bool BeginUploads() { return true; }
-        void EndUploads() {}
-
         bool UploadPage(void* page, u16 x, u16 y, u16 width, u16 height, const u8* pixels, u32 bytesPerRow)
         {
             ID3D11Texture2D* texture = FindPageTexture(page);

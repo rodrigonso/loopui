@@ -408,14 +408,7 @@ function(loopui_translate_shader name)
     set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
     set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${name}.${_shader_extension}")
     set(_shared)
-    set(_hlsl_args --target hlsl)
-    set(_metal_args --target msl)
-    if(name MATCHES "_cs$")
-        # Metal shares one texture slot space; D3D11 separates SRVs and UAVs.
-        list(APPEND _hlsl_args --bind 0:1=0 --bind 0:2=0 --bind 0:3=0)
-        list(APPEND _metal_args --bind 0:1=0 --bind 0:2=1 --bind 0:3=0)
-    else()
-        list(APPEND _metal_args --bind 1:0=2 --bind 1:4=3)
+    if(NOT name MATCHES "_cs$")
         list(APPEND _shared "${_shader_constants}" "${_dir}/clip.wgsl")
     endif()
     foreach(_module IN LISTS ARGN)
@@ -431,19 +424,19 @@ function(loopui_translate_shader name)
     endif()
     if(WIN32)
         set(_sources ${_hlsl_sources})
-        set(_args ${_hlsl_args})
+        set(_target hlsl)
         if(LOOPUI_BUILD_TESTS)
             add_test(NAME LoopUIShaderMetal_${name} COMMAND "${_translator}" ${_metal_sources}
-                ${_metal_args} -o "${_loopshader_build}/${name}.metal")
+                --target msl -o "${_loopshader_build}/${name}.metal")
         endif()
     else()
         set(_sources ${_metal_sources})
-        set(_args ${_metal_args})
+        set(_target msl)
     endif()
     add_custom_command(
         OUTPUT "${_translated}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${LOOPUI_SHADER_OUTPUT_DIR}"
-        COMMAND "${_translator}" ${_sources} ${_args} -o "${_translated}"
+        COMMAND "${_translator}" ${_sources} --target ${_target} -o "${_translated}"
         DEPENDS "${_translator}" ${_sources}
         VERBATIM)
     set(_translated_shaders ${_translated_shaders} "${_translated}" PARENT_SCOPE)

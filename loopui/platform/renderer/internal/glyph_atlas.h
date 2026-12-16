@@ -135,13 +135,7 @@ namespace Renderer::GlyphAtlas::Backend
     void* CreatePage(TexelFormat format, u16 dimension);
     void DestroyPage(void** page);
 
-    // Opens a native upload scope; a backend may take one blit encoder and one staging
-    // region for the whole batch. Returns false when uploads cannot land right now — on
-    // Metal, that means a render encoder is already open, which the frame protocol is
-    // supposed to make impossible.
-    bool BeginUploads();
     bool UploadPage(void* page, u16 x, u16 y, u16 width, u16 height, const u8* pixels, u32 bytesPerRow);
-    void EndUploads();
 
     // false: cannot be rasterized, and the atlas will negative-cache it so the backend is
     // not asked again. true with Width == 0: legitimately blank, cached as a resident entry

@@ -614,19 +614,9 @@ namespace Renderer::GlyphAtlas
             Plot& plot = g_atlas->Plots[plotIndex];
             Page& page = g_atlas->Pages[plot.PageIndex];
 
-            if (!Backend::BeginUploads())
+            if (!Backend::UploadPage(page.Handle, x, y, raster.Width, raster.Height, raster.Pixels, (u32)raster.Width * TexelSize(format)))
             {
-                Log::Error("GlyphAtlas: upload scope refused; glyph dropped this frame");
-                RetireSlot(slot);
-                return false;
-            }
-
-            bool uploaded =
-                Backend::UploadPage(page.Handle, x, y, raster.Width, raster.Height, raster.Pixels, (u32)raster.Width * TexelSize(format));
-            Backend::EndUploads();
-
-            if (!uploaded)
-            {
+                Log::Error("GlyphAtlas: page upload failed; glyph dropped this frame");
                 RetireSlot(slot);
                 return false;
             }
@@ -698,18 +688,10 @@ namespace Renderer::GlyphAtlas
 
             Plot& plot = g_atlas->Plots[plotIndex];
             Page& page = g_atlas->Pages[plot.PageIndex];
-            if (!Backend::BeginUploads())
+            if (!Backend::UploadPage(page.Handle, x, y, raster.Width, raster.Height, raster.Pixels,
+                    (u32)raster.Width * TexelSize(g_atlas->MonochromeFormat)))
             {
-                Log::Error("GlyphAtlas: upload scope refused; glyph dropped this frame");
-                phase->State = GlyphPhaseState::Empty;
-                return false;
-            }
-
-            bool uploaded = Backend::UploadPage(page.Handle, x, y, raster.Width, raster.Height, raster.Pixels,
-                (u32)raster.Width * TexelSize(g_atlas->MonochromeFormat));
-            Backend::EndUploads();
-            if (!uploaded)
-            {
+                Log::Error("GlyphAtlas: page upload failed; glyph dropped this frame");
                 phase->State = GlyphPhaseState::Empty;
                 return false;
             }

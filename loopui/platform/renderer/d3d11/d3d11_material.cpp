@@ -20,36 +20,16 @@ namespace Renderer
     {
         void MaterialEnsureResources(ID3D11Device* device, u32 downW, u32 downH)
         {
-            if (!g_rendererState->Material.KawaseBlurCS)
+            MaterialResources& material = g_rendererState->Material;
+            if (!material.KawaseBlurCS)
             {
-                S_FAIL_IF_FAILED(device->CreateComputeShader(g_kawase_blur_cs, sizeof(g_kawase_blur_cs), nullptr,
-                    &g_rendererState->Material.KawaseBlurCS));
+                S_FAIL_IF_FAILED(device->CreateComputeShader(g_kawase_blur_cs, sizeof(g_kawase_blur_cs), nullptr, &material.KawaseBlurCS));
+                S_FAIL_IF_FAILED(device->CreateComputeShader(g_compose_cs, sizeof(g_compose_cs), nullptr, &material.ComposeCS));
+                S_FAIL_IF_FAILED(device->CreateComputeShader(g_downscale_cs, sizeof(g_downscale_cs), nullptr, &material.DownscaleCS));
+                material.BlurConstBuffer = CreateDynamicBuffer(sizeof(LoopUIKawaseParams), D3D11_BIND_CONSTANT_BUFFER);
+                material.ComposeConstBuffer = CreateDynamicBuffer(sizeof(LoopUIComposeParams), D3D11_BIND_CONSTANT_BUFFER);
+                material.DownscaleConstBuffer = CreateDynamicBuffer(sizeof(LoopUIDownscaleParams), D3D11_BIND_CONSTANT_BUFFER);
             }
-
-            if (!g_rendererState->Material.ComposeCS)
-            {
-                S_FAIL_IF_FAILED(device->CreateComputeShader(g_compose_cs, sizeof(g_compose_cs), nullptr, &g_rendererState->Material.ComposeCS));
-            }
-
-            if (!g_rendererState->Material.DownscaleCS)
-            {
-                S_FAIL_IF_FAILED(
-                    device->CreateComputeShader(g_downscale_cs, sizeof(g_downscale_cs), nullptr, &g_rendererState->Material.DownscaleCS));
-            }
-
-            auto EnsureConstants = [&](ID3D11Buffer*& buffer, UINT size)
-            {
-                if (buffer) return;
-                D3D11_BUFFER_DESC cbDesc = {};
-                cbDesc.ByteWidth = size;
-                cbDesc.Usage = D3D11_USAGE_DYNAMIC;
-                cbDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-                cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-                S_FAIL_IF_FAILED(device->CreateBuffer(&cbDesc, nullptr, &buffer));
-            };
-            EnsureConstants(g_rendererState->Material.BlurConstBuffer, sizeof(LoopUIKawaseParams));
-            EnsureConstants(g_rendererState->Material.ComposeConstBuffer, sizeof(LoopUIComposeParams));
-            EnsureConstants(g_rendererState->Material.DownscaleConstBuffer, sizeof(LoopUIDownscaleParams));
 
             ResizeAction blurDownAction = ShouldResize2D(g_rendererState->Material.BlurDownWidth, g_rendererState->Material.BlurDownHeight,
                 downW, downH, g_rendererState->Material.BlurDownTexture != nullptr, g_frameState->ShrinkTriggered);
@@ -121,47 +101,42 @@ namespace Renderer
         const Target* target = g_rendererState->CurrentTarget;
         if (!target || !target->Current) return;
 
-        const BlurPlan plan = ComputeBlurPlan(pass.Source.Width, pass.Source.Height, pass.BlurSigma);
+        const BlurPlan& plan = pass.Blur;
         MaterialEnsureResources(dr->Device, plan.DownWidth, plan.DownHeight);
 
         MaterialResources& material = g_rendererState->Material;
         auto Dispatch = [&](ID3D11Buffer* buffer, const auto& params, ID3D11ShaderResourceView* input, ID3D11UnorderedAccessView* output)
         {
-            D3D11_MAPPED_SUBRESOURCE mapped;
-            S_FAIL_IF_FAILED(ctx->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-            memcpy(mapped.pData, &params, sizeof(params));
-            ctx->Unmap(buffer, 0);
-
-            ctx->CSSetShaderResources(0, 1, &input);
-            ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
+            UploadDynamicBuffer(buffer, &params, sizeof(params));
+            ctx->CSSetShaderResources(LoopUITextureIndexComputeInput, 1, &input);
+            ctx->CSSetUnorderedAccessViews(LoopUITextureIndexComputeOutput, 1, &output, nullptr);
             ctx->Dispatch((plan.DownWidth + 15) / 16, (plan.DownHeight + 15) / 16, 1);
             input = nullptr;
             output = nullptr;
-            ctx->CSSetShaderResources(0, 1, &input);
-            ctx->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
+            ctx->CSSetShaderResources(LoopUITextureIndexComputeInput, 1, &input);
+            ctx->CSSetUnorderedAccessViews(LoopUITextureIndexComputeOutput, 1, &output, nullptr);
         };
 
         ctx->CSSetShader(material.DownscaleCS, nullptr, 0);
-        ctx->CSSetConstantBuffers(0, 1, &material.DownscaleConstBuffer);
+        ctx->CSSetConstantBuffers(LoopUIBufferIndexComputeParams, 1, &material.DownscaleConstBuffer);
         ctx->OMSetRenderTargets(0, nullptr, nullptr);
         Dispatch(material.DownscaleConstBuffer, pass.Source, target->Current->SRV, material.BlurDownUAV);
         ctx->OMSetRenderTargets(1, &target->Current->RTV, nullptr);
 
         ctx->CSSetShader(material.KawaseBlurCS, nullptr, 0);
-        ctx->CSSetConstantBuffers(0, 1, &material.BlurConstBuffer);
-        ctx->CSSetSamplers(0, 1, &g_rendererState->Pipeline.LinearClampSampler);
+        ctx->CSSetConstantBuffers(LoopUIBufferIndexComputeParams, 1, &material.BlurConstBuffer);
+        ctx->CSSetSamplers(LoopUISamplerIndexComputeLinear, 1, &g_rendererState->Pipeline.LinearClampSampler);
 
-        for (u32 i = 0; i < plan.Iterations; i++)
-        {
-            const bool even = (i % 2 == 0);
-            const auto params = ComputeKawaseParams(plan, material.BlurDownWidth, material.BlurDownHeight, i);
-            Dispatch(material.BlurConstBuffer, params, even ? material.BlurDownSRV : material.BlurOutputSRV,
-                even ? material.BlurOutputUAV : material.BlurDownUAV);
-        }
+        ForEachBlurPass(plan, material.BlurDownWidth, material.BlurDownHeight,
+            [&](const LoopUIKawaseParams& params, bool even)
+            {
+                Dispatch(material.BlurConstBuffer, params, even ? material.BlurDownSRV : material.BlurOutputSRV,
+                    even ? material.BlurOutputUAV : material.BlurDownUAV);
+            });
 
         ctx->CSSetShader(material.ComposeCS, nullptr, 0);
-        ctx->CSSetConstantBuffers(0, 1, &material.ComposeConstBuffer);
-        Dispatch(material.ComposeConstBuffer, ComputeComposeConstants(pass, plan), material.BlurDownSRV, material.BlurOutputUAV);
+        ctx->CSSetConstantBuffers(LoopUIBufferIndexComputeParams, 1, &material.ComposeConstBuffer);
+        Dispatch(material.ComposeConstBuffer, pass.Compose, material.BlurDownSRV, material.BlurOutputUAV);
         ctx->CSSetShader(nullptr, nullptr, 0);
     }
 

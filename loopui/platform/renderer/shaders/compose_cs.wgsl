@@ -9,8 +9,8 @@ struct ComposeParams {
 }
 
 @group(0) @binding(0) var<uniform> params: ComposeParams;
-@group(0) @binding(1) var source: texture_2d<f32>;
-@group(0) @binding(2) var destination: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(0) var source: texture_2d<f32>;
+@group(2) @binding(1) var destination: texture_storage_2d<rgba16float, write>;
 
 fn lum(c: vec3f) -> f32 {
     return dot(c, vec3f(0.3, 0.59, 0.11));

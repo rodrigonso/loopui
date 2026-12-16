@@ -1393,16 +1393,6 @@ namespace Renderer
 
         void DestroyPage(void** page) { MetalReleaseObject(page); }
 
-        // Metal refuses a blit once the render encoder is live. The frame protocol closes the
-        // atlas before that happens, so this returning false means the protocol was violated.
-        bool BeginUploads()
-        {
-            LoopUIMetalOwner* owner = MetalOwner();
-            return owner && owner.CommandBuffer != nil && owner.RenderEncoder == nil;
-        }
-
-        void EndUploads() {}
-
         bool UploadPage(void* page, u16 x, u16 y, u16 width, u16 height, const u8* pixels, u32 bytesPerRow)
         {
             if (!page || !pixels || width == 0 || height == 0) return false;
@@ -1411,6 +1401,8 @@ namespace Renderer
             @autoreleasepool
             {
                 LoopUIMetalOwner* owner = MetalOwner();
+                // Glyph blits must finish before the frame opens its render encoder.
+                if (!owner.CommandBuffer || owner.RenderEncoder) return false;
                 const u32 stagingBytesPerRow = (bytesPerRow + c_blitRowAlignment - 1) & ~(c_blitRowAlignment - 1);
                 const u32 byteCount = stagingBytesPerRow * height;
 
@@ -1449,28 +1441,14 @@ namespace Renderer
                     memcpy(destination + (size_t)row * stagingBytesPerRow, pixels + (size_t)row * bytesPerRow, bytesPerRow);
                 }
 
-                id<MTLCommandBuffer> commandBuffer = owner.CommandBuffer;
-                const bool standalone = commandBuffer == nil;
-                if (standalone)
+                id<MTLBlitCommandEncoder> blit = owner.UploadEncoder;
+                if (!blit)
                 {
-                    MTLCommandBufferDescriptor* descriptor = [[MTLCommandBufferDescriptor alloc] init];
-                    descriptor.retainedReferences = YES;
-                    commandBuffer = [owner.CommandQueue commandBufferWithDescriptor:descriptor];
+                    blit = [owner.CommandBuffer blitCommandEncoder];
+                    if (!blit) return false;
+                    blit.label = @"LoopUI glyph atlas uploads";
+                    owner.UploadEncoder = blit;
                 }
-                if (!commandBuffer || owner.RenderEncoder) return false;
-
-                id<MTLBlitCommandEncoder> blit = standalone ? [commandBuffer blitCommandEncoder] : owner.UploadEncoder;
-                if (!blit && !standalone)
-                {
-                    blit = [commandBuffer blitCommandEncoder];
-                    if (blit)
-                    {
-                        blit.label = @"LoopUI glyph atlas uploads";
-                        owner.UploadEncoder = blit;
-                    }
-                }
-                if (!blit) return false;
-                if (standalone) blit.label = @"LoopUI glyph atlas upload";
                 [blit copyFromBuffer:staging
                            sourceOffset:offset
                       sourceBytesPerRow:stagingBytesPerRow
@@ -1480,11 +1458,6 @@ namespace Renderer
                        destinationSlice:0
                        destinationLevel:0
                       destinationOrigin:MTLOriginMake(x, y, 0)];
-                if (standalone)
-                {
-                    [blit endEncoding];
-                    [commandBuffer commit];
-                }
                 return true;
             }
         }

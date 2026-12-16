@@ -75,14 +75,19 @@ namespace Renderer
         TextureHandle GlyphTexture = nullptr;
     };
 
+    struct BlurPlan
+    {
+        u32 DownWidth;
+        u32 DownHeight;
+        u32 Iterations;
+        f32 OffsetScale; // Pass i taps at i * OffsetScale texels.
+    };
+
     struct MaterialPassData
     {
         LoopUIDownscaleParams Source;
-        Color TintColor;
-        f32 TintOpacity;
-        f32 LuminosityOpacity;
-        f32 BlurSigma;
-        f32 SaturationBoost;
+        BlurPlan Blur;
+        LoopUIComposeParams Compose;
         u32 InstanceIndex;
     };
 
@@ -405,20 +410,6 @@ namespace Renderer
         Shrink
     };
 
-    inline ResizeAction ShouldResize1D(u32 currentCapacity, u32 requiredCapacity, bool hasResource, bool shrinkPending)
-    {
-        if (!hasResource || currentCapacity < requiredCapacity)
-        {
-            return ResizeAction::Grow;
-        }
-
-        if (shrinkPending && currentCapacity > requiredCapacity * 3)
-        {
-            return ResizeAction::Shrink;
-        }
-        return ResizeAction::None;
-    }
-
     inline ResizeAction ShouldResize2D(u32 currentW, u32 currentH, u32 requiredW, u32 requiredH, bool hasResource, bool shrinkPending)
     {
         if (!hasResource || currentW < requiredW || currentH < requiredH)
@@ -433,9 +424,7 @@ namespace Renderer
         return ResizeAction::None;
     }
 
-    inline u32 ShrinkCapacity(u32 required, u32 minCapacity) { return LoopUI::Max(required * 2, minCapacity); }
-
-    u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity);
+    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending);
 
     void DrawListPushClip(Rect32f rect, const f32 radii[4]);
     void DrawListPopClip();

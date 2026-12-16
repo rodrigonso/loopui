@@ -8,7 +8,7 @@ struct TextParams {
     level: f32,
     geometry: u32,
 }
-@group(1) @binding(0) var<uniform> text: TextParams;
+@group(1) @binding(2) var<uniform> text: TextParams;
 
 struct DualSource {
     @location(0) @blend_src(0) color: vec4f,

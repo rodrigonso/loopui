@@ -23,7 +23,7 @@ namespace Renderer
         }
     }
 
-    BlurPlan ComputeBlurPlan(u32 sourceWidth, u32 sourceHeight, f32 blurSigma)
+    static BlurPlan ComputeBlurPlan(u32 sourceWidth, u32 sourceHeight, f32 blurSigma)
     {
         BlurPlan plan = {};
         plan.DownWidth = (sourceWidth + 3) / 4;
@@ -76,12 +76,12 @@ namespace Renderer
         return params;
     }
 
-    LoopUIComposeParams ComputeComposeConstants(const MaterialPassData& pass, const BlurPlan& plan)
+    static LoopUIComposeParams ComputeComposeConstants(const MaterialStyle& style, f32 luminosityOpacity, const BlurPlan& plan)
     {
-        f32 tintAlpha = (pass.TintColor.A / 255.0f) * pass.TintOpacity;
-        f32 r = pass.TintColor.R / 255.0f;
-        f32 g = pass.TintColor.G / 255.0f;
-        f32 b = pass.TintColor.B / 255.0f;
+        f32 tintAlpha = (style.TintColor.A / 255.0f) * style.TintOpacity;
+        f32 r = style.TintColor.R / 255.0f;
+        f32 g = style.TintColor.G / 255.0f;
+        f32 b = style.TintColor.B / 255.0f;
 
         // W3C luminosity, as the compose shaders' blend modes measure it.
         f32 tintLuminosity = 0.3f * r + 0.59f * g + 0.11f * b;
@@ -92,8 +92,8 @@ namespace Renderer
         params.TintB = b;
         params.EffectiveTintOpacity = tintAlpha;
         params.TintLuminosity = tintLuminosity;
-        params.LuminosityOpacity = pass.LuminosityOpacity;
-        params.SaturationBoost = pass.SaturationBoost;
+        params.LuminosityOpacity = luminosityOpacity;
+        params.SaturationBoost = style.SaturationBoost;
         params.TextureW = (i32)plan.DownWidth;
         params.TextureH = (i32)plan.DownHeight;
         return params;
@@ -163,13 +163,9 @@ namespace Renderer
 
         MaterialPassData pass = {};
         pass.Source = { (u32)srcLeft, (u32)srcTop, (u32)(srcRight - srcLeft), (u32)(srcBottom - srcTop) };
-        pass.TintColor = tintColor;
-        pass.TintOpacity = tintOpacity;
-        pass.LuminosityOpacity = luminosityOpacity;
-        pass.BlurSigma = desc.BlurSigma * dpi;
-        pass.SaturationBoost = desc.SaturationBoost;
+        pass.Blur = ComputeBlurPlan(pass.Source.Width, pass.Source.Height, desc.BlurSigma * dpi);
+        pass.Compose = ComputeComposeConstants(desc, luminosityOpacity, pass.Blur);
 
-        const BlurPlan plan = ComputeBlurPlan(pass.Source.Width, pass.Source.Height, pass.BlurSigma);
         DrawInstance* inst = DrawListPushMaterial(pass);
         inst->PosX = quadX;
         inst->PosY = quadY;
@@ -177,8 +173,8 @@ namespace Renderer
         inst->SizeH = quadH;
         inst->TexX = quadX - (f32)srcLeft;
         inst->TexY = quadY - (f32)srcTop;
-        inst->TexW = (f32)plan.DownWidth / (f32)pass.Source.Width;
-        inst->TexH = (f32)plan.DownHeight / (f32)pass.Source.Height;
+        inst->TexW = (f32)pass.Blur.DownWidth / (f32)pass.Source.Width;
+        inst->TexH = (f32)pass.Blur.DownHeight / (f32)pass.Source.Height;
         inst->Color = PackPremulColor(Color(255, 255, 255, 255), g_frameState->CurrentOpacity);
         inst->BorderThickness = desc.NoiseStrength;
         inst->ClipIndex = DrawListResolveClip(quadX, quadY, quadW, quadH);

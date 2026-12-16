@@ -11,8 +11,8 @@ namespace Renderer
 
         template <typename T> void ShrinkDrawArray(SArray<T>* array, u32 minimumCapacity)
         {
-            if (ShouldResize1D(array->Capacity, array->Count, true, true) != ResizeAction::Shrink) return;
-            SArray_ShrinkOwned(array, ShrinkCapacity(array->Count, minimumCapacity));
+            const u32 capacity = DrawBufferCapacity(array->Capacity, array->Count, minimumCapacity, true);
+            if (capacity < array->Capacity) SArray_ShrinkOwned(array, capacity);
         }
 
         void ShrinkDrawList()
@@ -268,12 +268,14 @@ namespace Renderer
         return inst;
     }
 
-    u32 GrowBufferCapacity(u32 currentCapacity, u32 initialCapacity, u32 requiredCapacity)
+    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending)
     {
-        u32 result = currentCapacity > 0 ? currentCapacity : initialCapacity;
-        while (result < requiredCapacity)
+        if (shrinkPending && current > (u64)required * 3) return LoopUI::Max(required * 2, minimum);
+        u32 result = LoopUI::Max(current, minimum);
+        if (!result) return required;
+        while (result < required)
         {
-            if (result > UINT32_MAX / 2) return requiredCapacity;
+            if (result > UINT32_MAX / 2) return required;
             result *= 2;
         }
         return result;

@@ -9,9 +9,9 @@ struct KawaseParams {
 }
 
 @group(0) @binding(0) var<uniform> params: KawaseParams;
-@group(0) @binding(1) var source: texture_2d<f32>;
-@group(0) @binding(2) var destination: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(3) var linear_clamp: sampler;
+@group(2) @binding(0) var source: texture_2d<f32>;
+@group(2) @binding(1) var destination: texture_storage_2d<rgba16float, write>;
+@group(3) @binding(0) var linear_clamp: sampler;
 
 @compute @workgroup_size(16, 16)
 fn loopui_kawase_blur(@builtin(global_invocation_id) id: vec3u) {

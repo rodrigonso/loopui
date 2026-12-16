@@ -154,7 +154,6 @@ namespace Renderer
         ID3D11ShaderResourceView* WhiteTextureSRV = nullptr;
         ID3D11Texture2D* NoiseTexture = nullptr;
         ID3D11ShaderResourceView* NoiseTextureSRV = nullptr;
-        u8 Initialized : 1 = false;
     };
 
     struct ColorGlyphResources
@@ -199,7 +198,6 @@ namespace Renderer
         ID3D11Buffer* IndexBuffer = nullptr;
         u32 VertexBufferCapacity = 0;
         u32 IndexBufferCapacity = 0;
-        u8 Initialized : 1 = false;
     };
 
     struct RendererState
@@ -231,6 +229,8 @@ namespace Renderer
     };
     inline RendererState* g_rendererState = nullptr;
 
+    ID3D11Buffer* CreateDynamicBuffer(UINT bytes, D3D11_BIND_FLAG bind, UINT stride = 0);
+    void UploadDynamicBuffer(ID3D11Buffer* buffer, const void* data, size_t size);
     void SubmitFramePasses(u32 viewportW, u32 viewportH);
     void SubmitMaterialPass(const MaterialPassData& pass);
 

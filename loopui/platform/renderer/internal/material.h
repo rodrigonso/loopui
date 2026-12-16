@@ -6,19 +6,16 @@
 
 namespace Renderer
 {
-    struct BlurPlan
-    {
-        u32 DownWidth;
-        u32 DownHeight;
-        u32 Iterations;
-        f32 OffsetScale; // pass i taps at i * OffsetScale texels, fitting the blur to the requested sigma
-    };
-
-    BlurPlan ComputeBlurPlan(u32 sourceWidth, u32 sourceHeight, f32 blurSigma);
-
     LoopUIKawaseParams ComputeKawaseParams(const BlurPlan& plan, u32 allocatedWidth, u32 allocatedHeight, u32 iteration);
 
-    LoopUIComposeParams ComputeComposeConstants(const MaterialPassData& pass, const BlurPlan& plan);
+    template <typename Dispatch>
+    void ForEachBlurPass(const BlurPlan& plan, u32 allocatedWidth, u32 allocatedHeight, Dispatch dispatch)
+    {
+        for (u32 i = 0; i < plan.Iterations; ++i)
+        {
+            dispatch(ComputeKawaseParams(plan, allocatedWidth, allocatedHeight, i), (i & 1) == 0);
+        }
+    }
 
     constexpr u32 c_noiseTextureDimension = 256;
     void FillNoiseTexture(u8* outPixels, u32 dimension);

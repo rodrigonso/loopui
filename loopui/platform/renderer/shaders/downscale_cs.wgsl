@@ -4,8 +4,8 @@ struct DownscaleParams {
 }
 
 @group(0) @binding(0) var<uniform> params: DownscaleParams;
-@group(0) @binding(1) var source: texture_2d<f32>;
-@group(0) @binding(2) var destination: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(0) var source: texture_2d<f32>;
+@group(2) @binding(1) var destination: texture_storage_2d<rgba16float, write>;
 
 // Keep the 4x4 taps independent for the texture unit, but sum in raster order.
 fn add_row(sum: vec4f, p: vec2u, hi: vec2u) -> vec4f {

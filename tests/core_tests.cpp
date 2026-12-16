@@ -9,6 +9,7 @@
 #include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/layout.h"
 #include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include <math.h>
 #include <stdio.h>
@@ -817,6 +818,18 @@ namespace
         }
     }
 
+    void DrawBufferSizing()
+    {
+        using Renderer::DrawBufferCapacity;
+        const u32 grown = DrawBufferCapacity(0, 513, 128, false);
+        Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false) == grown, "draw buffers keep spare capacity until shrink");
+        Expect(DrawBufferCapacity(grown, 20, 128, true) == 128, "shrink keeps the initial draw buffer allocation");
+        Expect(DrawBufferCapacity(900, 300, 128, true) == 900 && DrawBufferCapacity(901, 300, 128, true) == 600,
+            "shrink requires more than triple the demand and leaves headroom");
+        Expect(DrawBufferCapacity(UINT32_MAX, UINT32_MAX / 2, 128, true) == UINT32_MAX,
+            "large draw counts do not wrap the shrink threshold");
+    }
+
     void PathStrokeAA()
     {
         auto tessellate = [](Renderer::PathView view, const Renderer::PathStyle& style, SArray<Renderer::PathInternal::MeshVertex>* verts,
@@ -1032,6 +1045,7 @@ void RunCoreTests()
     ImageDiscardPixels();
     LayoutHardening();
     FlyoutPlacementClamping();
+    DrawBufferSizing();
     PathStrokeAA();
     PathOscillatingTessellation();
     Transform32FloatTranslation();
