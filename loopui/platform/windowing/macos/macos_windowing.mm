@@ -11,7 +11,7 @@
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
-#include "loopui/platform/windowing/windowing_state.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
 @class LoopUIContentView;

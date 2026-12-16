@@ -6,7 +6,7 @@
 #include "loopui/host/host_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
-#include "loopui/platform/windowing/windowing_state.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"

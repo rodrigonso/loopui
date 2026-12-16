@@ -2,7 +2,7 @@
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/windowing/windowing_state.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include <math.h>
 
 namespace UnitTests
