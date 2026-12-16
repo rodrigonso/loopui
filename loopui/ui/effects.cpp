@@ -6,6 +6,7 @@
 #include "loopui_shaders/LoopUIGrain.h"
 #include "loopui_shaders/LoopUILiquidGlass.h"
 #include "loopui_shaders/LoopUISolid.h"
+#include <iterator>
 
 namespace UI::Effects
 {
@@ -29,15 +30,17 @@ namespace UI::Effects
 
         BlurPlan PlanBlur(f32 physicalSigma, f32 scale)
         {
+            constexpr u32 passCounts[] = { 2, 3, 4, 6, 7, 8, 10, 12 };
             const f32 sigma = physicalSigma * scale;
             const f32 variance = fmaxf(1, sigma * sigma);
-            for (u32 n = 2;; n += n < 4 ? 1 : 2)
+            for (u32 i = 0;; ++i)
             {
+                const u32 n = passCounts[i];
                 const f32 maxSpacing = n < 4 ? 0.5f : (n < 8 ? 2.0f / 3.0f : 1.0f);
                 const f32 b = (f32)n * (n - 1) / 2;
                 const f32 a = b * (2 * n - 1) / 3;
                 const f32 c = 0.5f * n - variance;
-                if (n >= 12 || (a * maxSpacing + b) * maxSpacing + c >= 0)
+                if (i + 1 == std::size(passCounts) || (a * maxSpacing + b) * maxSpacing + c >= 0)
                     return { n, (sqrtf(b * b - 4 * a * c) - b) / (2 * a), scale };
             }
         }
