@@ -1,5 +1,6 @@
 #include "tests/test_common.h"
 #include "loopui/automation/app_internal.h"
+#include "loopui/core/json.h"
 #include "loopui/host/host.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -28,7 +29,11 @@ namespace
             return client.ProcessId && client.Executable && client.Executable[0] && ++g_authorizations > 1;
         };
         config.Driven = [](bool driven) { g_driven = driven; };
-        config.Initialize = [](SArena*, SArena*, const SChar*) { g_field = UI::TextInput::MakeState(100); };
+        config.Initialize = [](SArena*, SArena*, const SChar* directory)
+        {
+            if (!g_directory) g_directory = directory;
+            g_field = UI::TextInput::MakeState(100);
+        };
         config.Build = []
         {
             SArena* frame = UI::GetArena();
@@ -49,6 +54,36 @@ namespace
         };
         config.Shutdown = [] { UI::TextInput::ReleaseState(g_field); };
         return config;
+    }
+
+    void Session_BusyOffscreenApp_RetainsSessionForStop(const SChar* self)
+    {
+        LoopTest::TempDir dir(S("busy"));
+        SChar cli[c_path], output[c_path], session[32];
+        if (!Expect(dir.Ready && dir.Join(S("cli.txt"), output, c_path)
+                && Platform::GetEnv(S("LOOPUI_TEST_CLI"), cli, c_path), "offscreen test paths")) return;
+        SStr_Format(session, S("busy-%llu"), (unsigned long long)SCurrentProcessId());
+        const SChar* start[] = { cli, S("--session"), session, S("start"), self, S("--data-dir"), dir.Path };
+        const SChar* stop[] = { cli, S("--session"), session, S("stop") };
+        int code = -1;
+        if (!LoopTest::RunChild(start, output, &code) || !Expect(code == 0, "start offscreen app")) return;
+        const auto scratch = SArena_BeginScratch();
+        byte* bytes = nullptr;
+        u64 length = 0;
+        Json::Value reply;
+        Ipc::Connection busy;
+        if (Expect(FileSystem::ReadEntireFile(output, scratch.Arena, &bytes, &length, 1 << 20)
+                && Json::FromUtf8(scratch.Arena, (const char*)bytes, (u32)length, &reply)
+                && Ipc::Connect(Json::AsString(Json::Get(Json::Get(&reply, S("result")), S("endpoint"))), &busy, 2000)
+                    == Ipc::Result::Success, "keep the app's connection busy"))
+        {
+            Expect(LoopTest::RunChild(stop, output, &code) && code == 2, "stop must not claim the busy app exited");
+            Ipc::Close(&busy);
+            const SChar* check[] = { cli, S("--session"), session, S("assert"), S("field") };
+            Expect(LoopTest::RunChild(check, output, &code) && code == 0, "busy session still available");
+        }
+        Expect(LoopTest::RunChild(stop, output, &code) && code == 0, "retry stop");
+        SArena_EndScratch(scratch);
     }
 
     void CheckUnauthorized(u64 pid)
@@ -177,13 +212,16 @@ int main(int argc, char** argv)
     SArena* arena = SArena_Create();
     const auto args = Harness::Platform::ReadArguments(arena, argc, argv);
     int result = 0;
-    if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--window")))
+    if (args.Count > 1 && !SStr_Compare(args.Values[1], S("--harness")))
+        result = Automation::RunApp(WindowConfig, args.Count, args.Values);
+    else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--window")))
     {
         g_directory = args.Values[2];
         result = Automation::RunApp(WindowConfig, args.Count, args.Values);
     }
     else
     {
+        Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
         Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
         result = LoopTest::g_failures ? 1 : 0;
     }

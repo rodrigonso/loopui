@@ -46,7 +46,7 @@ namespace Harness::Cli
         bool InheritSessionLaunch(const SChar* executable, const StartOptions& options, const SChar** dataDirectory,
             LaunchOptions* launch)
         {
-            const bool same = g_session.Exists && Is(g_session.Executable, executable);
+            const bool same = g_session.Exists() && Is(g_session.Executable, executable);
             *dataDirectory = options.DataDirectory ? options.DataDirectory
                 : same && g_session.DataDirectory[0] ? g_session.DataDirectory : nullptr;
             // What the command line doesn't set, the same app keeps from its last start.
@@ -64,8 +64,7 @@ namespace Harness::Cli
         {
             *options = {};
             if (!ParseBuildOptions(&options->Build)) return false;
-            for (u32 i = 0; i < LaunchOptions::Count; ++i) options->Launch.Values[i] = g_values[i];
-            if (const SChar* error = options->Launch.Resolve()) return Invalid(error);
+            if (const SChar* error = options->Launch.Parse(g_values)) return Invalid(error);
             options->App = g_positionalCount ? g_positionals[0] : nullptr;
             options->Script = g_values[OScript];
             options->DataDirectory = g_values[ODataDir];
@@ -111,7 +110,7 @@ namespace Harness::Cli
 
             if (!app)
             {
-                if (g_session.Exists && g_session.App[0])
+                if (g_session.Exists() && g_session.App[0])
                 {
                     if (project.Found && project.App[0])
                     {
@@ -167,7 +166,7 @@ namespace Harness::Cli
                     }
                     if (!foundApp)
                     {
-                        StopApp();
+                        if (!StopApp()) return;
                         g_frame = 0;
                         const u64 buildStarted = Platform::FileTimeNow();
                         ok = BuildProject(project, build.Sdk, build.Config, build.Arch, !build.IsRelease, app, false,
@@ -212,7 +211,7 @@ namespace Harness::Cli
                     if (!ready)
                     {
                         ClearError();
-                        StopApp();
+                        if (!StopApp()) return;
                         g_frame = 0;
                         ready = StartApp(name, executable, dataDirectory, launch);
                     }
@@ -222,7 +221,7 @@ namespace Harness::Cli
             {
                 if (!prebuilt)
                 {
-                    StopApp();
+                    if (!StopApp()) return;
                     g_frame = 0;
                 }
                 const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);

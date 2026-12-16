@@ -358,13 +358,13 @@ namespace Harness::Platform
         return launched;
     }
 
-    bool FindProcess(u64 id, Process* process)
+    Result FindProcess(u64 id, Process* process)
     {
         HANDLE handle = ::OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)id);
-        if (!handle) return false;
+        if (!handle) return GetLastError() == ERROR_INVALID_PARAMETER ? Result::NotFound : Result::Error;
         process->Value = handle;
         process->Id = id;
-        return true;
+        return Result::Success;
     }
 
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode)

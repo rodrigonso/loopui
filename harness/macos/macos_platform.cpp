@@ -294,12 +294,13 @@ namespace Harness::Platform
         return launched;
     }
 
-    bool FindProcess(u64 id, Process* process)
+    Result FindProcess(u64 id, Process* process)
     {
-        if (!id || (kill((pid_t)id, 0) && errno != EPERM)) return false;
+        if (!id || id > INT32_MAX) return Result::Error;
+        if (kill((pid_t)id, 0) && errno != EPERM) return errno == ESRCH ? Result::NotFound : Result::Error;
         process->Value = nullptr;
         process->Id = id;
-        return true;
+        return Result::Success;
     }
 
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode)

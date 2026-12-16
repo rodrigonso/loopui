@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "harness/cli/cli.h"
 #include "loopui/core/time.h"
-#include "loopui/host/host_internal.h"
 
 namespace Harness::Cli
 {
@@ -135,10 +134,9 @@ namespace Harness::Cli
             return FailTransport(S("not_running"));
         }
 
-        Json::Value SessionInfo(bool withSession)
+        Json::Value SessionInfo()
         {
             auto info = Object();
-            if (withSession) Set(&info, S("session"), Text(g_session.Name));
             SessionScope scope;
             if (ResolveScope(&scope)) Set(&info, S("scope"), Text(scope.Home));
             Set(&info, S("app"), Text(g_session.App));
@@ -148,43 +146,49 @@ namespace Harness::Cli
             Set(&info, S("dataDir"), Text(g_session.DataDirectory));
             if (g_session.Attached())
             {
-                if (!withSession) Set(&info, S("grant"), Text(g_session.Grant));
                 Set(&info, S("attached"), Json::MakeBool(true));
                 Set(&info, S("instance"), Text(g_session.WindowInstance));
-                return info;
             }
+            return info;
+        }
+
+        Json::Value Running()
+        {
+            auto info = SessionInfo();
+            Set(&info, S("session"), Text(g_session.Name));
+            Set(&info, S("running"), Json::MakeBool(true));
+            if (g_session.Attached()) return info;
             using L = LaunchOptions;
             const auto& launch = g_session.Launch;
-            if (!withSession)
-            {
-                auto settings = Object();
-                for (u32 i = 0; i < L::Count; ++i)
-                    if (launch.Values[i]) Set(&settings, L::Fields[i].Name, Text(launch.Values[i]));
-                Set(&info, S("launch"), settings);
-                return info;
-            }
-            Host::OffscreenDesc desc;
-            launch.Resolve(&desc);
+            const auto& desc = launch.Settings();
             Set(&info, S("reducedMotion"), Json::MakeBool(desc.ReducedMotion));
-            if (launch.Values[L::Size])
+            if (launch.Argument(L::Size))
             {
                 auto size = Object();
                 Set(&size, S("width"), Json::MakeNumber(desc.Size.Width));
                 Set(&size, S("height"), Json::MakeNumber(desc.Size.Height));
                 Set(&info, S("size"), size);
             }
-            if (launch.Values[L::Scale]) Set(&info, S("scale"), Json::MakeNumber(desc.Scale));
-            if (launch.Values[L::Theme]) Set(&info, S("theme"), Text(launch.Values[L::Theme]));
-            if (launch.Values[L::Clock]) Set(&info, S("clock"), Text(launch.Values[L::Clock]));
+            if (launch.Argument(L::Scale)) Set(&info, S("scale"), Json::MakeNumber(desc.Scale));
+            if (launch.Argument(L::Theme)) Set(&info, S("theme"), Text(launch.Argument(L::Theme)));
+            if (launch.Argument(L::Clock)) Set(&info, S("clock"), Text(launch.Argument(L::Clock)));
             return info;
         }
 
         bool SaveSession()
         {
             if (!SessionFile(g_session.Name, S(".json"), g_session.File)) return FailTransport(S("session_failed"));
+            auto record = SessionInfo();
+            if (g_session.Attached()) Set(&record, S("grant"), Text(g_session.Grant));
+            else
+            {
+                auto settings = Object();
+                for (u32 i = 0; i < LaunchOptions::Count; ++i)
+                    if (const auto* value = g_session.Launch.Argument(i)) Set(&settings, LaunchOptions::Fields[i].Name, Text(value));
+                Set(&record, S("launch"), settings);
+            }
             u32 length = 0;
-            const char* bytes = Json::ToUtf8(g_arena, SessionInfo(false), &length, true);
-            g_session.Exists = true;
+            const char* bytes = Json::ToUtf8(g_arena, record, &length, true);
             return FileSystem::WriteEntireFileAtomic(g_session.File, bytes, length) || FailTransport(S("session_failed"));
         }
 
@@ -192,7 +196,7 @@ namespace Harness::Cli
         {
             Platform::Process process;
             int code = 0;
-            if (Platform::FindProcess(g_session.Pid, &process))
+            if (Platform::FindProcess(g_session.Pid, &process) == Result::Success)
             {
                 if (Platform::WaitForExit(process, 2000, &code) == Result::Success) Detail(S("exitCode"), Json::MakeNumber(code));
                 Platform::Release(&process);
@@ -267,7 +271,7 @@ namespace Harness::Cli
             const auto* instance = StringField(&hello, S("instance"));
             if (!instance[0] || !Json::AsBool(Field(&hello, S("authorization")))) return FailTransport(S("protocol_mismatch"));
             if (Ipc::PeerId(g_connection) != g_session.Pid || Json::AsNumber(Field(&hello, S("pid"))) != (f64)g_session.Pid
-                || (g_session.Attached() && !Is(instance, g_session.WindowInstance))) return FailTransport(S("window_changed"));
+                || (g_session.WindowInstance[0] && !Is(instance, g_session.WindowInstance))) return FailTransport(S("window_changed"));
             g_session.WindowInstance = Text(instance).StringValue.Chars;
             g_session.App = Text(StringField(&hello, S("app"))).StringValue.Chars;
             auto message = Object();
@@ -316,6 +320,8 @@ namespace Harness::Cli
                 Disconnect();
                 return false;
             }
+            if (Ipc::PeerId(g_connection) != g_session.Pid || Json::AsNumber(Field(&hello, S("pid"))) != (f64)g_session.Pid)
+                return FailTransport(S("session_changed"));
             const auto* frame = Field(&hello, S("frame"));
             if (!frame || !Json::IsNumber(frame) || Field(&hello, S("instance"))) return FailTransport(S("protocol_error"));
             g_frame = (u32)frame->NumberValue;
@@ -324,9 +330,9 @@ namespace Harness::Cli
 
         bool Attach()
         {
-            if (!LoadSession()) return false;
+            if (!g_session.Exists() && !LoadSession()) return false;
             if (g_connected) return true;
-            if (!g_session.Exists || !g_session.Pid) return FailNotRunning();
+            if (!g_session.Exists() || !g_session.Pid) return FailNotRunning();
             if (Connect(g_session.Endpoint, c_replyTimeoutMs)) return true;
             if (g_error) return false;
             return ProcessAlive(g_session.Pid) ? FailTransport(S("not_responding")) : Exited();
@@ -353,12 +359,6 @@ namespace Harness::Cli
             return Json::AsBool(Field(&reply, S("fatal"))) ? FailTransport(name) : Fail(name);
         }
 
-        Json::Value Running()
-        {
-            auto info = SessionInfo(true);
-            Set(&info, S("running"), Json::MakeBool(true));
-            return info;
-        }
     }
 
     Session g_session;
@@ -485,29 +485,38 @@ namespace Harness::Cli
     {
         if (!SessionFile(g_session.Name, S(".json"), g_session.File, false)) return FailTransport(S("session_failed"));
         Json::Value value;
-        if (!ReadSessionJson(g_arena, g_session.File, &value)) return true;
+        if (!ReadSessionJson(g_arena, g_session.File, &value))
+            return !FileSystem::Exists(g_session.File) || FailTransport(S("session_failed"));
         const auto* pid = Field(&value, S("pid"));
-        g_session.Exists = true;
+        g_session.Owner = Json::AsBool(Field(&value, S("attached"))) ? Ownership::Attached : Ownership::Launched;
         g_session.App = StringField(&value, S("app"));
         g_session.Executable = StringField(&value, S("executable"));
         g_session.Endpoint = StringField(&value, S("endpoint"));
         g_session.DataDirectory = StringField(&value, S("dataDir"));
-        g_session.Pid = (u64)Json::AsNumber(pid);
+        g_session.Pid = Json::AsUInt(pid);
         g_session.WindowInstance = StringField(&value, S("instance"));
         g_session.Grant = StringField(&value, S("grant"));
+        SChar endpoint[Ipc::MaxEndpointLength];
+        Automation::WindowEndpoint(endpoint, g_session.Pid);
+        if (g_session.Attached())
+            return (g_session.WindowInstance[0] && Is(endpoint, g_session.Endpoint) && SStr_Length(g_session.Grant) == 64)
+                || FailTransport(S("session_failed"));
+        if (g_session.WindowInstance[0] || g_session.Grant[0] || Is(endpoint, g_session.Endpoint)) return FailTransport(S("session_failed"));
         const auto* settings = Field(&value, S("launch"));
+        const SChar* values[LaunchOptions::Count] = {};
         for (u32 i = 0; i < LaunchOptions::Count; ++i)
         {
             const auto* setting = Field(settings, LaunchOptions::Fields[i].Name);
-            g_session.Launch.Values[i] = String(setting) ? Json::AsString(setting) : nullptr;
+            if (setting && !String(setting)) return FailTransport(S("session_failed"));
+            if (setting) values[i] = Json::AsString(setting);
         }
-        return !g_session.Launch.Resolve() || FailTransport(S("session_failed"));
+        return !g_session.Launch.Parse(values) || FailTransport(S("session_failed"));
     }
 
     bool ProcessAlive(u64 pid)
     {
         Platform::Process process;
-        if (!pid || !Platform::FindProcess(pid, &process)) return false;
+        if (!pid || Platform::FindProcess(pid, &process) != Result::Success) return false;
         int code = 0;
         const bool alive = Platform::WaitForExit(process, 0, &code) == Result::Timeout;
         Platform::Release(&process);
@@ -589,19 +598,22 @@ namespace Harness::Cli
         }
     }
 
-    Json::Value StopApp()
+    bool StopApp()
     {
-        auto result = Object();
-        Set(&result, S("running"), Json::MakeBool(false));
-        if (g_session.Attached() || !g_session.Exists || !g_session.Pid) return result;
+        g_result = Object();
+        Set(&g_result, S("running"), Json::MakeBool(false));
+        if (g_session.Owner != Ownership::Launched || !g_session.Pid) return true;
         Disconnect();
         Platform::Process process;
-        if (Platform::FindProcess(g_session.Pid, &process))
+        const auto found = Platform::FindProcess(g_session.Pid, &process);
+        if (found != Result::Success && found != Result::NotFound) return FailTransport(S("session_failed"));
+        if (found == Result::Success)
         {
             const SChar* error = g_error;
             const bool transport = g_transport;
             const Json::Value details = g_details;
-            if (Connect(g_session.Endpoint, 2000, 5000))
+            const bool verified = Connect(g_session.Endpoint, 2000, 5000);
+            if (verified)
             {
                 auto quit = Object();
                 Set(&quit, S("quit"), Json::MakeBool(true));
@@ -609,31 +621,35 @@ namespace Harness::Cli
                 Exchange(quit, &reply);
             }
             Disconnect();
-            g_error = error;
-            g_transport = transport;
-            g_details = details;
             int code = 0;
-            auto exited = Platform::WaitForExit(process, 10000, &code);
-            if (exited != Result::Success)
+            auto exited = Platform::WaitForExit(process, verified ? 10000 : 0, &code);
+            if (verified && exited == Result::Timeout)
             {
                 Platform::Terminate(process);
                 exited = Platform::WaitForExit(process, 5000, &code);
-                Set(&result, S("forced"), Json::MakeBool(true));
+                Set(&g_result, S("forced"), Json::MakeBool(true));
             }
-            if (exited == Result::Success) Set(&result, S("exitCode"), Json::MakeNumber(code));
             Platform::Release(&process);
+            if (exited != Result::Success)
+            {
+                Detail(S("pid"), Json::MakeNumber((f64)g_session.Pid));
+                return FailTransport(exited == Result::Timeout ? S("not_responding") : S("session_failed"));
+            }
+            g_error = error;
+            g_transport = transport;
+            g_details = details;
+            Set(&g_result, S("exitCode"), Json::MakeNumber(code));
         }
         SChar scopeDir[c_maxPath] = {};
         if (g_session.Name && g_session.Name[0] && SessionScopeDirectory(scopeDir, false))
             CleanupLiveFiles(scopeDir, g_session.Name, false);
         g_session.Pid = 0;
-        SaveSession();
-        return result;
+        return SaveSession();
     }
 
     bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, const LaunchOptions& launch)
     {
-        StopApp();
+        if (!StopApp()) return false;
         SChar directory[c_maxPath], endpoint[32], output[c_maxPath], livePrefix[c_maxPath];
         if (dataDirectory)
         {
@@ -659,9 +675,9 @@ namespace Harness::Cli
         }
         for (u32 i = 0; i < LaunchOptions::Count; ++i)
         {
-            if (!launch.Values[i]) continue;
+            if (!launch.Argument(i)) continue;
             arguments[count++] = LaunchOptions::Fields[i].Name;
-            if (LaunchOptions::Fields[i].TakesValue) arguments[count++] = launch.Values[i];
+            if (LaunchOptions::Fields[i].TakesValue) arguments[count++] = launch.Argument(i);
         }
         if (launch.Offline) arguments[count++] = S("--offline");
         if (launch.Preflight) arguments[count++] = S("--preflight");
@@ -676,7 +692,8 @@ namespace Harness::Cli
         g_session.Endpoint = Text(endpoint).StringValue.Chars;
         g_session.DataDirectory = Text(directory).StringValue.Chars;
         g_session.Pid = process.Id;
-        g_session.WindowInstance = S("");
+        g_session.Owner = Ownership::Launched;
+        g_session.WindowInstance = g_session.Grant = S("");
         g_session.Launch = launch;
         bool ok = SaveSession();
         const u64 deadline = Time::GetTickCountUs() + (u64)c_replyTimeoutMs * 1000;
@@ -714,8 +731,8 @@ namespace Harness::Cli
             Disconnect();
             int code = 0;
             Platform::Terminate(process);
-            Platform::WaitForExit(process, 5000, &code);
-            g_session.Pid = 0;
+            if (Platform::WaitForExit(process, 5000, &code) == Result::Success) g_session.Pid = 0;
+            else Detail(S("pid"), Json::MakeNumber((f64)g_session.Pid));
             SaveSession();
         }
         Platform::Release(&process);
@@ -742,9 +759,9 @@ namespace Harness::Cli
     {
         if (!LoadSession()) return;
         if (g_session.Attached()) return Detach();
-        g_result = StopApp();
+        if (!StopApp()) return;
         CleanupSession(g_session.Name);
-        g_session.Exists = false;
+        g_session.Owner = Ownership::None;
     }
 
     int Windows(const Platform::Arguments& arguments)
@@ -768,7 +785,8 @@ namespace Harness::Cli
             FailTransport(S("session_busy"));
             return;
         }
-        g_session.WindowInstance = S("");
+        g_session.Owner = Ownership::Attached;
+        g_session.WindowInstance = g_session.Grant = S("");
         if (!Automation::ParseInteger(target, 1, INT32_MAX, &id) && !IsPath(target))
         {
             const auto matches = Discover(target);
@@ -823,15 +841,14 @@ namespace Harness::Cli
 
     void Detach()
     {
-        if (!LoadSession()) return;
+        if (!g_session.Exists() && !LoadSession()) return;
         Disconnect();
-        const bool attached = g_session.Exists && g_session.Attached();
-        if (!attached && g_session.Exists && g_session.Pid)
+        if (g_session.Owner == Ownership::Launched && g_session.Pid)
         {
             Invalid(S("This session launched its app: stop it instead."));
             return;
         }
-        if (attached && ProcessAlive(g_session.Pid))
+        if (g_session.Attached() && ProcessAlive(g_session.Pid))
         {
             const bool ended = Connect(g_session.Endpoint, 500, 2000, WindowRequest::Detach);
             Disconnect();
@@ -845,7 +862,7 @@ namespace Harness::Cli
             g_transport = false;
         }
         CleanupSession(g_session.Name);
-        g_session.Exists = false;
+        g_session.Owner = Ownership::None;
         g_result = Object();
         Set(&g_result, S("attached"), Json::MakeBool(false));
     }
@@ -858,7 +875,7 @@ namespace Harness::Cli
     void Status()
     {
         if (!LoadSession()) return;
-        if (!g_session.Exists || !g_session.Pid)
+        if (!g_session.Exists() || !g_session.Pid)
         {
             g_result = Object();
             Set(&g_result, S("session"), Text(g_session.Name));
@@ -872,7 +889,7 @@ namespace Harness::Cli
     {
         i64 lines = 0;
         if (!OptionInteger(OTail, 1, 10000, 50, &lines, S("--tail takes a line count from 1 to 10000.")) || !LoadSession()) return;
-        if (!g_session.Exists) { FailNotRunning(); return; }
+        if (!g_session.Exists()) { FailNotRunning(); return; }
         if (g_session.Attached()) { FailTransport(S("attach_unsupported")); return; }
         g_result = Object();
         SChar log[c_maxPath], output[c_maxPath];
@@ -911,27 +928,62 @@ namespace Harness::Cli
         return true;
     }
 
-    static bool SendCommand(const Platform::Arguments* arguments, const SChar* key)
+    static Json::Value CommandArguments(const Platform::Arguments& arguments)
+    {
+        auto args = Json::MakeArray(g_arena, arguments.Count - 1);
+        for (u32 i = 1; i < arguments.Count; ++i) Json::ArrayPush(g_arena, &args, Text(arguments.Values[i]));
+        return args;
+    }
+
+    bool Preflight(const TestCommand* commands, u32 count)
+    {
+        for (u32 first = 0; first < count;)
+        {
+            const SArenaTemp temp = SArena_BeginTemp(g_arena);
+            auto batch = Json::MakeArray(g_arena, 64);
+            // Bound JSON escaping at six bytes per code unit. A single command fits if its normal args message fits.
+            u64 bytes = 3;
+            for (u32 i = first; i < count; ++i)
+            {
+                const auto& args = commands[i].Arguments;
+                bytes += 3;
+                for (u32 j = 1; j < args.Count; ++j) bytes += 3 + 6ull * SStr_Length(args.Values[j]);
+                if (i != first && bytes > Automation::MaxRequestBytes) break;
+                Json::ArrayPush(g_arena, &batch, CommandArguments(args));
+            }
+            Json::Value reply;
+            if (!Exchange(batch, &reply)) return false;
+            if (!Absorb(reply))
+            {
+                const u32 index = Json::AsUInt(Field(&reply, S("index")), UINT32_MAX);
+                if (Is(g_error, S("invalid_arguments")) && index < batch.ArrayValue.Count)
+                {
+                    g_error = S("invalid_test");
+                    Detail(S("file"), Text(commands[first + index].File));
+                    Detail(S("line"), Json::MakeNumber(commands[first + index].Line));
+                }
+                return false;
+            }
+            first += batch.ArrayValue.Count;
+            SArena_EndTemp(temp);
+        }
+        return true;
+    }
+
+    bool BeginTest()
     {
         auto message = Object();
-        Json::Value payload = Json::MakeBool(true);
-        if (arguments)
-        {
-            payload = Json::MakeArray(g_arena, arguments->Count - 1);
-            for (u32 i = 1; i < arguments->Count; ++i) Json::ArrayPush(g_arena, &payload, Text(arguments->Values[i]));
-        }
-        Set(&message, key, payload);
+        Set(&message, S("begin"), Json::MakeBool(true));
         Json::Value reply;
         return Exchange(message, &reply) && Absorb(reply);
     }
 
-    bool CheckCommand(const Platform::Arguments* arguments)
-    {
-        return SendCommand(arguments, arguments ? S("check") : S("begin"));
-    }
-
     void Forward(const Platform::Arguments& arguments, bool prepared)
     {
-        if ((prepared || PreparePaths(g_arena, arguments, nullptr)) && Attach()) SendCommand(&arguments, S("args"));
+        if ((!prepared && !PreparePaths(g_arena, arguments, nullptr)) || !Attach()) return;
+        auto message = Object();
+        Set(&message, S("args"), CommandArguments(arguments));
+        Json::Value reply;
+        if (Exchange(message, &reply)) Absorb(reply);
     }
 }

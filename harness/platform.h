@@ -33,7 +33,7 @@ namespace Harness::Platform
     bool Launch(const SChar* const* arguments, u32 count, const SChar* outputPath, Process* process,
         const EnvVar* env = nullptr, u32 envCount = 0);
     bool LaunchDetached(const SChar* const* arguments, u32 count);
-    bool FindProcess(u64 id, Process* process);
+    Result FindProcess(u64 id, Process* process);
     Result WaitForExit(Process process, u32 timeoutMs, int* exitCode);
     void Terminate(Process process);
     void Release(Process* process);

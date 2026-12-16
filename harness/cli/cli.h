@@ -94,11 +94,13 @@ namespace Harness::Cli
     };
     bool ParseBuildOptions(BuildOptions* options);
 
+    enum class Ownership : u8 { None, Launched, Attached };
+
     struct Session
     {
         const SChar* Name = S("default");
         SChar File[c_maxPath] = {};
-        bool Exists = false;
+        Ownership Owner = Ownership::None;
         const SChar* App = S("");
         const SChar* Executable = S("");
         const SChar* Endpoint = S("");
@@ -106,7 +108,8 @@ namespace Harness::Cli
         u64 Pid = 0;
         const SChar* WindowInstance = S("");
         const SChar* Grant = S("");
-        bool Attached() const { return WindowInstance[0] != 0; }
+        bool Exists() const { return Owner != Ownership::None; }
+        bool Attached() const { return Owner == Ownership::Attached; }
         LaunchOptions Launch = {};
     };
     extern Session g_session;
@@ -132,7 +135,7 @@ namespace Harness::Cli
     void Diagnose(u32 lines);
     void Disconnect();
     void DetailError(const Json::Value* error);
-    Json::Value StopApp();
+    bool StopApp();
     bool StartApp(const SChar* app, const SChar* executable, const SChar* dataDirectory, const LaunchOptions& launch);
     bool ReloadApp(const SChar* libraryPath);
     void StartInScript();
@@ -144,7 +147,14 @@ namespace Harness::Cli
     void Status();
     void Logs();
     bool PreparePaths(SArena* arena, const Platform::Arguments& arguments, const SChar* directory);
-    bool CheckCommand(const Platform::Arguments* arguments);
+    struct TestCommand
+    {
+        const SChar* File;
+        u32 Line;
+        Platform::Arguments Arguments;
+    };
+    bool Preflight(const TestCommand* commands, u32 count);
+    bool BeginTest();
     void Forward(const Platform::Arguments& arguments, bool prepared);
 
     struct Manifest

@@ -49,6 +49,41 @@ namespace Automation
 
         using MakeConfigFn = Host::Config (*)();
 
+        struct WindowGrant
+        {
+            SChar Key[65] = {};
+            SChar Executable[FileSystem::MaxPathLength] = {};
+            u64 Generation = 0;
+            u64 ExpiresUs = 0;
+
+            bool Active(Host::Instance* host) const
+            {
+                return Key[0] && Generation == Host::AutomationGeneration(host) && Time::GetTickCountUs() < ExpiresUs;
+            }
+            void Renew() { ExpiresUs = Time::GetTickCountUs() + 600000000; }
+            bool Matches(const SChar* path, const Json::Value& key) const
+            {
+                if (key.StringValue.Length != 64 || !Is(Executable, path)) return false;
+                u32 difference = 0;
+                for (u32 i = 0; i < 64; ++i) difference |= Key[i] ^ key.StringValue.Chars[i];
+                return difference == 0;
+            }
+            bool Issue(const SChar* path, u64 generation)
+            {
+                u8 random[32];
+                if (!Ipc::RandomBytes(random, sizeof(random))) return false;
+                constexpr const SChar* digits = S("0123456789abcdef");
+                for (u32 i = 0; i < sizeof(random); ++i)
+                {
+                    Key[i * 2] = digits[random[i] >> 4];
+                    Key[i * 2 + 1] = digits[random[i] & 15];
+                }
+                SStr_Copy(Executable, path);
+                Generation = generation;
+                return true;
+            }
+        };
+
         struct Server
         {
             MakeConfigFn MakeConfig = nullptr;
@@ -65,10 +100,7 @@ namespace Automation
             SChar Registration[FileSystem::MaxPathLength] = {};
             u64 PeerId = 0;
             SChar ClientPath[FileSystem::MaxPathLength] = {};
-            SChar ApprovedPath[FileSystem::MaxPathLength] = {};
-            SChar Grant[65] = {};
-            u64 Generation = 0;
-            u64 ExpiresUs = 0;
+            WindowGrant Grant = {};
             Desktop::RequestId Prompt = {};
             bool Allowed = false;
             int ExitCode = 0;
@@ -90,7 +122,7 @@ namespace Automation
             u32 RequestLength = 0;
             const char* Reply = nullptr;
             u32 ReplyLength = 0;
-            char Line[65536] = {};
+            char Line[MaxRequestBytes] = {};
         };
 
         void Report(const char* message)
@@ -259,15 +291,9 @@ namespace Automation
 
         void SetDriven(Server* server, bool driven);
 
-        bool Approved(Server* server)
-        {
-            return server->Grant[0] && server->Generation == Host::AutomationGeneration(server->Host)
-                && Time::GetTickCountUs() < server->ExpiresUs;
-        }
-
         void EndGrant(Server* server)
         {
-            memset(server->Grant, 0, sizeof(server->Grant));
+            server->Grant = {};
             SetDriven(server, false);
             if (server->Engine) Automation::Destroy(server->Engine);
             server->Engine = nullptr;
@@ -304,14 +330,6 @@ namespace Automation
             return server->Allowed;
         }
 
-        bool MatchesGrant(const Server* server, const Json::Value& key)
-        {
-            if (key.StringValue.Length != 64 || !Is(server->ApprovedPath, server->ClientPath)) return false;
-            u32 difference = 0;
-            for (u32 i = 0; i < 64; ++i) difference |= server->Grant[i] ^ key.StringValue.Chars[i];
-            return difference == 0;
-        }
-
         Json::Value Authenticate(Server* server, const Json::Value* message)
         {
             SArena* arena = server->ReplyArena;
@@ -326,34 +344,65 @@ namespace Automation
                 const u64 generation = Host::AutomationGeneration(server->Host);
                 if (!Ask(server, generation) || Closing(server) || generation != Host::AutomationGeneration(server->Host))
                     return Failure(arena, S("authorization_denied"));
-                u8 random[32];
-                if (!Ipc::RandomBytes(random, sizeof(random))) return Failure(arena, S("authorization_denied"));
                 EndGrant(server);
-                server->Generation = generation;
-                constexpr const SChar* digits = S("0123456789abcdef");
-                for (u32 i = 0; i < sizeof(random); ++i)
-                {
-                    server->Grant[i * 2] = digits[random[i] >> 4];
-                    server->Grant[i * 2 + 1] = digits[random[i] & 15];
-                }
-                SStr_Copy(server->ApprovedPath, server->ClientPath);
-                Json::ObjectSet(arena, &reply, S("grant"), Json::MakeString(arena, server->Grant));
+                if (!server->Grant.Issue(server->ClientPath, generation)) return Failure(arena, S("authorization_denied"));
+                Json::ObjectSet(arena, &reply, S("grant"), Json::MakeString(arena, server->Grant.Key));
             }
             else
             {
                 const auto* key = detach ? detach : resume;
                 if (!String(key)) return Failure(arena, S("authorization_required"));
-                if (!Approved(server) || !MatchesGrant(server, *key))
+                if (!server->Grant.Active(server->Host) || !server->Grant.Matches(server->ClientPath, *key))
                     return Failure(arena, S("authorization_expired"));
             }
             if (detach) EndGrant(server);
             else
             {
-                server->ExpiresUs = Time::GetTickCountUs() + 600000000;
+                server->Grant.Renew();
                 SetDriven(server, true);
             }
             Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
             Json::ObjectSet(arena, &reply, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
+            return reply;
+        }
+
+        const SChar** ReadWords(SArena* arena, const Json::Value* args)
+        {
+            if (!Json::IsArray(args)) return nullptr;
+            const u32 count = args->ArrayValue.Count;
+            auto** words = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 1);
+            for (u32 i = 0; i < count; ++i)
+            {
+                const auto* word = &args->ArrayValue.Items[i];
+                if (!Json::IsString(word)) return nullptr;
+                words[i] = Json::AsString(word);
+            }
+            return words;
+        }
+
+        Json::Value CheckCommands(SArena* arena, const Json::Value& batch)
+        {
+            for (u32 i = 0; i < batch.ArrayValue.Count; ++i)
+            {
+                const SArenaTemp temp = SArena_BeginTemp(arena);
+                const auto* args = &batch.ArrayValue.Items[i];
+                const auto* words = ReadWords(arena, args);
+                if (!words) return Failure(arena, S("unknown_message"));
+                Command command;
+                Json::Value error;
+                if (!Parse(arena, words, args->ArrayValue.Count, &command, &error))
+                {
+                    auto reply = Json::MakeObject(arena, 4);
+                    Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(false));
+                    Json::ObjectSet(arena, &reply, S("error"), error);
+                    Json::ObjectSet(arena, &reply, S("index"), Json::MakeNumber(i));
+                    Json::ObjectSet(arena, &reply, S("fatal"), Json::MakeBool(true));
+                    return reply;
+                }
+                SArena_EndTemp(temp);
+            }
+            auto reply = Json::MakeObject(arena, 1);
+            Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(true));
             return reply;
         }
 
@@ -363,9 +412,10 @@ namespace Automation
             if (server->Attached)
             {
                 if (!server->Driven) return Authenticate(server, message);
-                if (!Approved(server)) return Failure(arena, S("authorization_expired"));
-                server->ExpiresUs = Time::GetTickCountUs() + 600000000;
+                if (!server->Grant.Active(server->Host)) return Failure(arena, S("authorization_expired"));
+                server->Grant.Renew();
             }
+            if (server->Preflight && Json::IsArray(message)) return CheckCommands(arena, *message);
             if (server->Preflight && Json::AsBool(Field(message, S("begin"))) && message->ObjectValue.Count == 1)
             {
                 server->Preflight = false;
@@ -376,7 +426,6 @@ namespace Automation
                 Json::ObjectSet(arena, &ready, S("frame"), Json::MakeNumber(Host::GetLastOutput(server->Host).Frame));
                 return ready;
             }
-            const auto* args = Field(message, server->Preflight ? S("check") : S("args"));
             const auto* quit = Json::IsObject(message) ? Json::Get(message, S("quit")) : nullptr;
             if (quit && Json::IsBool(quit) && quit->BoolValue && message->ObjectValue.Count == 1)
             {
@@ -394,29 +443,11 @@ namespace Automation
                 if (server->Preflight || !server->Engine) return Failure(arena, S("unknown_message"));
                 return Reload(server, Json::IsString(reload) ? Json::AsString(reload) : S(""));
             }
-            if (!args || !Json::IsArray(args) || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
+            const auto* args = Field(message, S("args"));
+            if (server->Preflight || !args || message->ObjectValue.Count != 1) return Failure(arena, S("unknown_message"));
+            const auto* words = ReadWords(arena, args);
+            if (!words) return Failure(arena, S("unknown_message"));
             const u32 count = args->ArrayValue.Count;
-            auto** words = SArena_PushArrayRaw<const SChar*>(arena, (size_t)count + 1);
-            for (u32 i = 0; i < count; ++i)
-            {
-                const auto* word = &args->ArrayValue.Items[i];
-                if (!Json::IsString(word)) return Failure(arena, S("unknown_message"));
-                words[i] = Json::AsString(word);
-            }
-            if (server->Preflight)
-            {
-                Command command;
-                Json::Value error;
-                const bool parsed = Parse(arena, words, count, &command, &error);
-                auto reply = Json::MakeObject(arena, 2);
-                Json::ObjectSet(arena, &reply, S("ok"), Json::MakeBool(parsed));
-                if (!parsed)
-                {
-                    Json::ObjectSet(arena, &reply, S("error"), error);
-                    Json::ObjectSet(arena, &reply, S("fatal"), Json::MakeBool(true));
-                }
-                return reply;
-            }
             if (!server->Engine) return Failure(arena, S("app_closed"));
             if (!server->Attached) Crash::NoteCommand(words, count);
             const Json::Value& reply = Automation::Execute(server->Engine, words, count);
@@ -678,7 +709,7 @@ namespace Automation
         void AttachBetween(void* user)
         {
             auto* server = static_cast<Server*>(user);
-            if (server->Grant[0] && !Approved(server)) EndGrant(server);
+            if (server->Grant.Key[0] && !server->Grant.Active(server->Host)) EndGrant(server);
             else if (!SAtomicLoad(&server->Connected)) SetDriven(server, false);
             ProcessRequest(server);
         }
@@ -763,10 +794,8 @@ namespace Automation
         if (argumentCount > 2 && ReadArguments(arguments + 3, argumentCount - 3, options, Count, UINT64_MAX, 0, 0, &slots) && values[Data])
         {
             LaunchOptions launch;
-            for (u32 i = 0; i < L::Count; ++i) launch.Values[i] = values[i];
-            Host::OffscreenDesc offscreen;
-            if (!launch.Resolve(&offscreen))
-                return RunHarness(makeConfig, arguments[2], values[Data], values[Live], offscreen, values[Offline], values[Preflight]);
+            if (!launch.Parse(values))
+                return RunHarness(makeConfig, arguments[2], values[Data], values[Live], launch.Settings(), values[Offline], values[Preflight]);
         }
         Report("usage: App --harness ENDPOINT --data-dir DIRECTORY [--live-frame PREFIX] [--size WxH] [--scale N] "
                "[--theme light|dark] [--clock YYYY-MM-DDTHH:MM] [--reduced-motion] [--offline]\n");

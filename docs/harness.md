@@ -65,7 +65,7 @@ loopui [--session NAME] <command> [arguments]
 | `attach APP` | Ask to drive the one running window named APP. If none is registered, open the built app. |
 | `attach PATH` | Open the specified executable in a new window and request access. Does not build. |
 | `detach` | Revoke the session's access and forget the window without quitting it. |
-| `stop` | For attached windows, the same as `detach`. Otherwise quits the app through normal shutdown, waits for it to exit (ending it after 10 s with `forced: true`), and removes the session's files. |
+| `stop` | For attached windows, the same as `detach`. Otherwise asks the launched app to quit, waits for exit (forcing termination after 10 s only for a verified app), then removes the session's files. If the CLI cannot confirm exit, it reports an error and keeps the session for retry. |
 | `reload` | Reloads the running app in place (`App::Shutdown` → `App::Initialize`), keeping the same process and data directory. In a [hot-reload](#hot-reload) build it also unloads and reloads `<App>_module` (`"moduleReloaded":true`) and runs reload-safety checks; in a static build it cycles the app context in place (`"moduleReloaded":false`). Usable in `run` scripts and `.test` files to test reload hygiene and persistence. |
 | `build [app] [--config Debug\|Release] [--arch x64\|arm64] [--no-hot-reload] [--keep-going] [--sdk VER\|PATH]` | Ensures the pinned SDK from `loopui.json` is installed under `LOOPUI_HOME` and builds the project (or builds a named app target from the manifest). Debug builds enable [hot reload](#hot-reload) by default unless `--no-hot-reload` is passed; Release builds stay static with full LTO. |
 | `test [app] [file\|dir ...] [--only TEXT] [--no-build] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH]` | Builds the app and runs its `.test` files, each test in a fresh app with fresh data, in the session `test`. In a project with `loopui.json`, `app` defaults to the project's app. See [Tests](#tests). |
@@ -281,8 +281,8 @@ A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildM
 automatically falls back to a full stop, rebuild and restart when:
 
 - `--restart` is passed (for example after changing `.rc` resources, manifests or CMake files),
-- any launch option changed (`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`,
-  `--data-dir`),
+- a launch setting changed (`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`,
+  `--data-dir`); equivalent values such as `--scale 1.5` and `--scale 1.50` reuse the process,
 - a framework source file changed (in a framework checkout),
 - the previous process is no longer running, or
 - the in-process reload fails.
@@ -339,9 +339,10 @@ ones `run` takes, except `start` and `stop`, since the runner starts and stops e
 & $loopui test --config Release                  # build and test the Release binary
 ```
 
-`test` reads every file first, and checks every line as `run` would parse it, so a mistake fails
-with `invalid_test`, naming the `file` and `line`, before any app starts. It then builds the app,
-unless `--no-build`, and runs each test in its own app, with a new temporary data directory and
+`test` reads every file first and builds the app unless given `--no-build`. The first app process
+checks automation commands in batches before `App::Initialize`, including commands in tests
+excluded by `--only`. A syntax error returns `invalid_test` with the `file` and `line` before
+any test runs. Each test runs in its own app, with a new temporary data directory and
 [HTTP offline](#http-and-files): the
 setup lines, then the test's lines, stopping at the first failure. Then it stops the app, which
 must quit cleanly: a test whose app crashed, or had to be ended, fails with `unclean_exit` and

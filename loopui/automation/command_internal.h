@@ -1,12 +1,11 @@
 #pragma once
 #include "loopui/core/json.h"
+#include "loopui/host/host_internal.h"
 #include "loopui/platform/desktop/desktop.h"
 #include "loopui/core/time.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/platform/http/http.h"
 #include "loopui/platform/input/input.h"
-
-namespace Host { struct OffscreenDesc; }
 
 namespace Automation
 {
@@ -196,13 +195,19 @@ namespace Automation
             { LOOPUI_S("--size"), true }, { LOOPUI_S("--scale"), true }, { LOOPUI_S("--theme"), true },
             { LOOPUI_S("--clock"), true }, { LOOPUI_S("--reduced-motion"), false },
         };
-        const SChar* Values[Count] = {};
         bool Offline = false;
         bool Preflight = false;
 
-        const SChar* Resolve(Host::OffscreenDesc* out = nullptr) const;
+        const SChar* Parse(const SChar* const* values);
+        const Host::OffscreenDesc& Settings() const { return Resolved; }
+        const SChar* Argument(u32 field) const { return Arguments[field]; }
         void Inherit(const LaunchOptions& other);
         bool operator==(const LaunchOptions& other) const;
+
+    private:
+        Host::OffscreenDesc Resolved = {};
+        // Preserve omitted options and the original spelling for session storage and argv.
+        const SChar* Arguments[Count] = {};
     };
 
     struct ArgumentSlots

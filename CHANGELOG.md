@@ -164,6 +164,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `loopui stop` keeps the session if it cannot confirm the launched app exited. A new `start`
+  or `test` no longer replaces a session whose app could not be stopped.
+- Hot reload recognizes equivalent launch settings such as `--scale 1.5` and `--scale 1.50`.
+- `loopui test` validates commands in batches before app initialization instead of making a
+  round trip per command.
 - `loopui view` now respects display scaling at 1:1 and in Fit mode, and smooths fractional zooms.
 - Windows SDK installs now retry the final directory rename when a file is briefly locked.
   If the rename fails, `sdk_install_failed` includes the OS error code. (#3)

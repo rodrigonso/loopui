@@ -42,11 +42,11 @@ endfunction()
 
 _stop_session()
 
-_expect_cli(_out1 "initial start" start LoopUITemplateApp)
+_expect_cli(_out1 "initial start" start LoopUITemplateApp --scale 1.5 --clock 2026-01-15)
 _extract_pid("${_out1}" "initial" _pid1)
 
 file(TOUCH "${LOOPUI_APP_SOURCE}")
-_expect_cli(_out2 "hot reload start" start LoopUITemplateApp)
+_expect_cli(_out2 "hot reload start" start LoopUITemplateApp --scale 1.50 --clock 2026-01-15T00:00:00)
 _extract_pid("${_out2}" "reloaded" _pid2)
 if(NOT _pid1 STREQUAL _pid2)
     _stop_session()
@@ -60,15 +60,35 @@ endif()
 
 _expect_cli(_unused "post-reload assert" assert count.text == 0)
 
+_expect_cli(_changed "changed scale" start LoopUITemplateApp --scale 1.25)
+_extract_pid("${_changed}" "changed scale" _changed_pid)
+if(_changed_pid STREQUAL _pid2)
+    _stop_session()
+    message(FATAL_ERROR "test_hot_reload: changed scale should restart the app:\n${_changed}")
+endif()
+
 _expect_cli(_out4 "--restart start" start LoopUITemplateApp --restart)
 _stop_session()
 _extract_pid("${_out4}" "restarted" _pid3)
-if(_pid1 STREQUAL _pid3)
+if(_changed_pid STREQUAL _pid3)
     message(FATAL_ERROR "test_hot_reload: expected --restart to launch a new pid, still ${_pid3}:\n${_out4}")
 endif()
 string(FIND "${_out4}" "\"reloaded\":true" _rel_pos2)
 if(NOT _rel_pos2 EQUAL -1)
     message(FATAL_ERROR "test_hot_reload: expected --restart not to report reloaded:true:\n${_out4}")
+endif()
+
+set(_invalid "${CMAKE_CURRENT_BINARY_DIR}/template-preflight.test")
+string(REPEAT "assert count.text == 0\n" 3000 _commands)
+file(WRITE "${_invalid}" "test \"late syntax error\"\n${_commands}click --unknown-option\n")
+execute_process(
+    COMMAND "${LOOPUI_CLI}" test LoopUITemplateApp "${_invalid}" --session "${_session}" --no-build
+    RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+file(REMOVE "${_invalid}")
+if(NOT _rc EQUAL 2 OR NOT _out MATCHES "\"code\":\"invalid_test\"" OR NOT _out MATCHES "\"line\":3002[,}]" OR
+        NOT _out MATCHES "template-preflight.test")
+    _stop_session()
+    message(FATAL_ERROR "test_hot_reload: expected the invalid command's file and line:\n${_out}${_err}")
 endif()
 
 _expect_cli(_out5 "HotReloadApp initial start" start HotReloadApp)
