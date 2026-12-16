@@ -35,6 +35,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- App shaders now interpolate `ctx.uv` across the quad instead of dividing by its size per pixel.
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
   Replace `config.Themes` with `UI::Theme::Set` in `App::Initialize`. Use `UI::Settings::SetTheme`
   with `UI::Theme::System`, `Dark`, `Light` or `IdOf(name)` instead of `SetThemeMode` or `SetThemeId`.

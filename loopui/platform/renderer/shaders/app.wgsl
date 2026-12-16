@@ -13,8 +13,7 @@ struct ShaderContext {
 }
 
 fn loopui_shader_context(f: QuadFragment, geometry: vec4f, frame: vec4f) -> ShaderContext {
-    let uv = f.local / (2.0 * f.extent);
-    return ShaderContext(uv, uv * geometry.xy, geometry.xy, geometry.zw,
+    return ShaderContext(f.uv, f.uv * geometry.xy, geometry.xy, geometry.zw,
                          frame.x, frame.y, frame.z, frame.w, f.extra.xy, f.extra.zw, f.radii);
 }
 

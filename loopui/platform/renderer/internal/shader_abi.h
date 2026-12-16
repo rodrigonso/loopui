@@ -30,6 +30,7 @@ LOOPUI_ABI_CONST(LoopUIDrawFlagImageRepeat, 0x800);
 LOOPUI_ABI_CONST(LoopUIDrawFlagExpandAA, 0x1000);
 LOOPUI_ABI_CONST(LoopUIDrawFlagShadowCutout, 0x2000);
 LOOPUI_ABI_CONST(LoopUIDrawFlagDownsample, 0x4000);
+LOOPUI_ABI_CONST(LoopUIDrawFlagUnitUV, 0x8000);
 
 LOOPUI_ABI_CONSTF(LoopUIShadowSigmaWindow, 2.0);
 

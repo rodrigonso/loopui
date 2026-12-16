@@ -45,11 +45,9 @@ from 1.049 to 0.9865 ms (5/6). The [captured pixels](probes/changes.csv)
 matched `3dd6795` for both shaders and differed from `f661758` by at most
 one 8-bit channel level.
 
-The patch is **not applied**. For a Windows comparison, save the patch
-outside the checkout, switch to `f661758` and run `git apply --check <path-to-uv.patch>`.
-Use a named shared ABI flag instead of the experimental `0x8000` bit before
-shipping. Check ordinary quads, cropped images, scaled intermediate passes
-and clipped backdrops as well as the two measured shaders.
+The patch records the experiment against `f661758`. The renderer now uses
+the shared `LoopUIDrawFlagUnitUV` flag for app passes. Image and backdrop
+captures and final blits keep their original texture coordinates.
 
 **Build cost.** In-memory translation of the 11 outputs rose from 1.51 to
 1.96 ms. Most of that difference was in the five effects whose inputs

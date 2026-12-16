@@ -324,7 +324,8 @@ namespace Renderer
         if (!last) return;
 
         DrawInstance output = quad;
-        // App fragments derive UV from local coordinates, leaving the quad's extra slot for the unscaled host.
+        // App passes interpolate unit UVs and use the texture rectangle for the unscaled host bounds.
+        output.Flags |= LoopUIDrawFlagUnitUV;
         output.TexX = quad.PosX;
         output.TexY = quad.PosY;
         output.TexW = quad.SizeW;
