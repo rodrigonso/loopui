@@ -33,10 +33,14 @@ endif()
 
 if(LOOPUI_BUILD_CLI)
     set(_generated "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    add_library(LoopUIStudioShaders INTERFACE)
+    loopui_add_shader(LoopUIStudioShaders StudioDots "cli/studio_dots.wgsl")
     loopui_embed_binary(cli/gallery/gallery.png "${_generated}/loopui_gallery_icon.h" g_loopui_gallery_icon_png)
+    loopui_embed_binary(cli/gallery/ribbon.png "${_generated}/loopui_ribbon.h" g_loopui_ribbon_png)
     loopui_embed_binary(cli/gallery/st_mary_lake.jpg "${_generated}/st_mary_lake.h" g_st_mary_lake)
     add_library(LoopUIGallery STATIC
         "${_generated}/loopui_gallery_icon.h"
+        "${_generated}/loopui_ribbon.h"
         "${_generated}/st_mary_lake.h"
         cli/gallery/agent.cpp
         cli/gallery/app.cpp
@@ -50,7 +54,7 @@ if(LOOPUI_BUILD_CLI)
         cli/gallery/overview.cpp
         cli/gallery/pickers.cpp
         cli/gallery/shaders.cpp)
-    target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders)
+    target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders LoopUIStudioShaders)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
     # Compile the custom component example without the framework's private precompiled headers.

@@ -16,7 +16,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `FieldFrame` and `Panel` for the same geometry as built-in components, and `UI::MakeResult` for typed
   results. Gallery's Theme Studio uses this API for its roundness presets.
 - `UI::Settings::SetRoundnessPercent` saves one proportional corner setting for controls
-  and panels across themes. Adjust **Roundness (%)** in Gallery's **Quick Appearance**
+  and panels across themes. Adjust **Roundness (%)** in Gallery's **Settings**
   or **Theme Studio**.
 - `.ClipChildren()` clips child painting and pointer hits without changing flex sizing or scrolling.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
@@ -30,7 +30,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   runs fully over known opaque fills and uses grayscale for runs that cross onto the material.
   `UI::Effects::SetWindowBackdropPreset` sets a per-material tint, opacity and opaque
   fallback color without changing the saved preference. Edit each preset in Gallery's
-  **Theme Studio → Window Backdrop** or switch materials from **Quick Appearance**.
+  **Theme Studio → Window Backdrop** or switch materials from **Settings → Window backdrop**.
 - [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
   shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
   document. `WhitespaceColor` overrides the theme color.
@@ -66,6 +66,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
   collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
   and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
+- Gallery now frames a rounded, inset workspace with the window backdrop. Overview
+  offers grid or list previews, and the sidebar search field shows its shortcut
+  (Ctrl+K or Cmd+K) when empty. The docked sidebar slides in and out as the workspace
+  resizes, or switches instantly with reduced motion. The active page uses the theme's
+  neutral selection color. The sidebar gear now opens a single-page **Settings** dialog
+  instead of the Quick Appearance flyout. Choose theme, component size, backdrop and surface
+  from dropdowns or pick a preset or custom accent color. Changes apply immediately.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
   retain the color of the underlying surface or window backdrop.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace

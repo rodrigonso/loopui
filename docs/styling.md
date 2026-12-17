@@ -286,7 +286,8 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 In Gallery, choose **Theme Studio → Window Backdrop** to adjust tint color, tint opacity
 and fallback color for each non-solid material. **Reset backdrop** clears only that
-material's edits. Switch materials on any page from **Quick Appearance** in the sidebar.
+material's edits. Switch materials on any page from **Settings → Window backdrop** using the gear
+at the bottom of the Gallery sidebar.
 The selection persists across launches; preset edits last only for the session.
 
 ```cpp

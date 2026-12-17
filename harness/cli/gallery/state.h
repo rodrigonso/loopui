@@ -75,7 +75,7 @@ namespace Harness::Cli::GalleryApp
                 .FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent))
                 .FontWeight(Renderer::FontWeight::Medium));
         UI::Text(S("title"), Label(title),
-            UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Title)).FontWeight(Renderer::FontWeight::SemiBold));
+            UI::TextOptions{}.FontSize(UI::Em(2)).FontWeight(Renderer::FontWeight::SemiBold));
         UI::Text(S("subtitle"), Label(subtitle), SecondaryText());
         UI::EndContainer();
     }
@@ -85,12 +85,7 @@ namespace Harness::Cli::GalleryApp
         return UI::Chrome::Panel().Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M));
     }
 
-    inline void BeginStage(const SChar* id, u16 minHeight = 240, bool centered = true)
-    {
-        auto opts = PanelOptions().MinHeight(UI::SizePixels(UI::Sp(minHeight))).Padding(UI::Padding(UI::Sp(32)));
-        if (centered) opts = opts.AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
-        UI::BeginContainer(id, opts);
-    }
+    void BeginStage(const SChar* id, u16 minHeight = 240, bool centered = true);
 
     inline void EndStage() { UI::EndContainer(); }
 
@@ -180,7 +175,6 @@ namespace Harness::Cli::GalleryApp
     struct GalleryHost
     {
         UI::Toast::State* Toasts = nullptr;
-        ::Image::Handle Logo = {};
         void (*Navigate)(PageId page) = nullptr;
     };
 
@@ -204,7 +198,8 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule OverlaysModule;
     extern const DomainModule ShadersModule;
 
-    void BuildQuickAppearance();
+    void BuildSettingsForm(bool narrow);
+    const SChar* PageName(PageId id);
     void BuildBackdropControls(UI::WindowBackdrop backdrop);
     void BuildSurfacePlayground();
     void OnAutomationAction(const Host::AutomationAction& action);
