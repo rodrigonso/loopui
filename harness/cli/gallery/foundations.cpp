@@ -425,8 +425,7 @@ namespace Harness::Cli::GalleryApp
             UI::GridView::Begin(S("icons_grid"), g->IconGrid,
                 { .Items = g->Matches, .ItemCount = g->MatchCount, .ItemsRevision = g->ItemsRevision,
                   .Columns = 5, .MinItemWidth = UI::Sp(140), .ItemHeight = tileHeight, .Gap = UI::Sp(UI::Theme::Spacing::S) },
-                UI::GridView::Options{}.MinHeight(UI::SizePixels(tileHeight))
-                    .Padding(UI::Padding(0)).Border(UI::Border(0)).BorderRadius(UI::BorderRadius(0)).BackgroundColor(Color{}));
+                UI::GridView::Options{}.Bare().MinHeight(UI::SizePixels(tileHeight)));
             for (i64 i = UI::GridView::FirstVisibleItem(g->IconGrid); i < UI::GridView::LastVisibleItem(g->IconGrid); ++i)
             {
                 const auto id = (Icons::Id)g->Matches[i].Key;

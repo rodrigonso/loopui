@@ -45,7 +45,7 @@ or its parent closes its popup. Read-only fields remain focusable for selection 
 invokes it. `.KeyboardActivatable()` makes it `Active` as soon as it receives focus, so a text
 field accepts typing immediately. The target determines the state regardless of how focus arrived.
 Use `SetKeyboardFocus(id)` to focus an eligible target or `ClearKeyboardFocus()` to clear it.
-`ListView`, `TreeView` and `TableView` apply focus, Tab order and capture options to the
+`ListView`, `GridView`, `TreeView` and `TableView` apply focus, Tab order and capture options to the
 scrollable body. The surrounding frame is not a second Tab stop.
 
 Tab normally moves focus. `.CaptureTab()` opts into receiving Tab and Shift+Tab as `KeyboardOpKind::Tab`

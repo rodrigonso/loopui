@@ -209,13 +209,13 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/overlays/dropdown_menu.cpp
     loopui/ui/components/composites/overlays/menu_bar.cpp
     loopui/ui/components/composites/overlays/overlay.cpp
-    loopui/ui/components/primitives/grid.cpp
     loopui/ui/components/primitives/icon.cpp
     loopui/ui/components/primitives/image.cpp
     loopui/ui/components/primitives/shader.cpp
     loopui/ui/components/composites/internal/filter_core.cpp
     loopui/ui/components/composites/internal/grid_core.cpp
     loopui/ui/components/composites/internal/list_core.cpp
+    loopui/ui/components/composites/collections/grid_view.cpp
     loopui/ui/components/composites/collections/list_view.cpp
     loopui/ui/components/composites/overlays/modal.cpp
     loopui/ui/components/component.cpp

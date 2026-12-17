@@ -6,6 +6,7 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -106,6 +107,14 @@ namespace
         UI::Alert::Begin(S("alert"));
         UI::BeginContainer(S("other"));
         UI::Alert::EndBody();
+    }
+
+    S_NOINLINE void BuildUnclosedGridItem()
+    {
+        auto* grid = UI::GridView::MakeState();
+        UI::GridView::Begin(S("grid"), grid, { .ItemCount = 1, .ItemHeight = 64 });
+        UI::GridView::BeginItem(grid, 0);
+        UI::GridView::End(grid);
     }
 
     S_NOINLINE void BuildSkippedTag()
@@ -312,6 +321,8 @@ namespace
             .Kind = S("fail"), .MessageHas = S("FormField: open the message after the control, once"), .Thread = S("ui") },
         { .Name = "Alert_MisplacedEndBody_NamesBody", .How = "misplaced_alert_body", .Trigger = DieBuilding<BuildMisplacedAlertBody>,
             .Kind = S("fail"), .MessageHas = S("__body"), .Thread = S("ui") },
+        { .Name = "GridView_UnclosedItem_ReportsMissingEndItem", .How = "unclosed_grid_item", .Trigger = DieBuilding<BuildUnclosedGridItem>,
+            .Kind = S("fail"), .MessageHas = S("missing EndItem"), .Thread = S("ui") },
         { .Name = "TagInput_SkippedItem_ReportsRequiredOrder", .How = "skipped_tag", .Trigger = DieBuilding<BuildSkippedTag>,
             .Kind = S("fail"), .MessageHas = S("emit each tag once in order"), .Thread = S("ui") },
         { .Name = "TagInput_ItemWithoutState_ReportsMissingBegin", .How = "tag_without_state", .Trigger = DieBuilding<BuildTagWithoutState>,

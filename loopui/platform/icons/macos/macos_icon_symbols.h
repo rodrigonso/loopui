@@ -203,6 +203,7 @@ namespace Icons
         S("target"), // Bullseye
         S("eject"), // Eject
         S("checklist"), // Trackers
+        S("paintpalette"), // Color
     };
     static_assert(sizeof(c_sfSymbolNames) / sizeof(c_sfSymbolNames[0]) == (u32)Id::Count);
 }

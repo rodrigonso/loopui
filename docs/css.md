@@ -110,7 +110,7 @@ The harness reports the same names: `query --fields layout` shows `flexDirection
   element is placed against its own parent, never a further ancestor.
 - **Margins are never negative.** To overlap, place an element absolutely; insets can be negative.
 - **A component's own text does not inherit**: a container's colour or font reaches your
-  `UI::Text` and text built in a card or a grid, but not a button's label or a
+  `UI::Text` and text built in a card, but not a button's label or a
   field's text, which keep their styling as a browser's form controls do. Style a component
   with its own options. Underline and strikethrough, like `text-decoration`, are not inherited.
 - **An element with a size in pixels keeps it** when its line is too short, as if its

@@ -152,7 +152,7 @@ Shield              fluent=Shield               sf=shield
 Wifi                fluent=Wifi                 sf=wifi
 Bluetooth           fluent=Bluetooth            sf=dot.radiowaves.left.and.right
 Devices             fluent=Devices              sf=laptopcomputer.and.iphone
-Keyboard            fluent=KeyboardFull         sf=keyboard
+Keyboard            fluent=KeyboardStandard     sf=keyboard
 Mouse               fluent=Mouse                sf=computermouse
 Cloud               fluent=Cloud                sf=cloud
 Connect             fluent=Connect              sf=antenna.radiowaves.left.and.right
@@ -231,3 +231,4 @@ NetworkDrive        fluent=MapDrive             sf=externaldrive.connected.to.li
 Bullseye            fluent=Bullseye             sf=target
 Eject               fluent=Eject                sf=eject
 Trackers            fluent=Trackers             sf=checklist
+Color               fluent=Color                sf=paintpalette

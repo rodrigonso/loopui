@@ -22,7 +22,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [`.ScrollChaining(false)`](docs/ui.md#scrolling-from-code) keeps wheel input and new
   gestures inside a nested scroller at either edge. View uses it for expanded timeline
   results. Short results still let the timeline scroll.
+- [`UI::GridView`](docs/ui.md#virtualized-grids) virtualizes fixed-height tiles with
+  responsive columns, stable keys, keyboard navigation, multi-selection and custom
+  item content. Gallery's Icons page now builds only the visible range.
 - `Icons::Id::Trackers` displays a checklist using the platform's native icon set.
+- `Icons::Id::Color` displays the native color palette icon used for Gallery's Theme Studio.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
@@ -70,6 +74,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
   collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
   and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
+- **Breaking:** Removed the nonvirtualized grid primitive. Use `UI::GridView` for
+  collections and `UI::BeginContainer` with `Row().FlexWrap()` for static layouts.
+- On Windows, `Icons::Id::Keyboard` now uses the Fluent `KeyboardStandard` glyph instead
+  of `KeyboardFull`.
 - `Hardware` now shows a CPU on Windows. On macOS, `Restart`, `OpenFile` and `Revert`
   now show a restart symbol, a folder and a counterclockwise arrow, respectively.
 - Gallery now frames a rounded, inset workspace with the window backdrop. Overview

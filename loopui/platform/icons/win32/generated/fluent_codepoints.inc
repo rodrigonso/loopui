@@ -128,7 +128,7 @@
         0xE701, // Wifi
         0xE702, // Bluetooth
         0xE772, // Devices
-        0xEC31, // Keyboard -> KeyboardFull
+        0xE92E, // Keyboard -> KeyboardStandard
         0xE962, // Mouse
         0xE753, // Cloud
         0xE703, // Connect
@@ -195,3 +195,4 @@
         0xF272, // Bullseye
         0xF847, // Eject
         0xEADF, // Trackers
+        0xE790, // Color

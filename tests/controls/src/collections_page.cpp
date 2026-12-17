@@ -16,6 +16,7 @@ namespace Controls
         struct State
         {
             UI::ListView::State* Notes = nullptr;
+            UI::GridView::State* Tiles = nullptr;
             UI::TreeView::State* Tree = nullptr;
             UI::TableView::State* Files = nullptr;
             UI::FilterableListView::State* Countries = nullptr;
@@ -302,10 +303,35 @@ namespace Controls
             EndSection();
         }
 
+        void Tiles()
+        {
+            BeginSection(S("tile_section"), S("GridView"));
+            UI::GridView::Begin(S("tiles"), g->Tiles,
+                { .ItemCount = 1000, .Columns = 4, .MinItemWidth = UI::Sp(100), .ItemHeight = UI::Sp(56), .Gap = UI::Sp(6), .MultiSelect = true },
+                UI::GridView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(210))));
+            for (i64 i = UI::GridView::FirstVisibleItem(g->Tiles); i < UI::GridView::LastVisibleItem(g->Tiles); ++i)
+            {
+                SChar label[32];
+                SStr_Format(label, S("Item %u"), (u32)i + 1);
+                if (i % 4 == 0)
+                {
+                    UI::GridView::BeginItem(g->Tiles, i);
+                    UI::Icon(S("folder"), UI::IconId::Folder);
+                    UI::Text(S("label"), Label(label));
+                    UI::GridView::EndItem(g->Tiles);
+                }
+                else UI::GridView::BuildItem(g->Tiles, i, Label(label));
+            }
+            const auto grid = UI::GridView::End(g->Tiles);
+            if (grid.ActivatedIndex >= 0) SStr_Format(g->Event, S("Item %u"), (u32)grid.ActivatedIndex + 1);
+            EndSection();
+        }
+
         void Initialize(SArena* permanentArena)
         {
             g = SArena_Push<State>(permanentArena);
             g->Notes = UI::ListView::MakeState();
+            g->Tiles = UI::GridView::MakeState();
             g->Tree = UI::TreeView::MakeState();
             g->Files = UI::TableView::MakeState();
             g->Countries = UI::FilterableListView::MakeState();
@@ -329,6 +355,7 @@ namespace Controls
         {
             ListAndTree();
             TableAndPalette();
+            Tiles();
         }
 
         void BuildLayers()
@@ -384,6 +411,7 @@ namespace Controls
         void Shutdown()
         {
             UI::ListView::ReleaseState(g->Notes);
+            UI::GridView::ReleaseState(g->Tiles);
             UI::TreeView::ReleaseState(g->Tree);
             UI::TableView::ReleaseState(g->Files);
             UI::FilterableListView::ReleaseState(g->Countries);

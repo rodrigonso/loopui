@@ -134,22 +134,6 @@ namespace Controls
             EndSection();
         }
 
-        void GridMatrix()
-        {
-            BeginSection(S("grid_section"), S("Grid"));
-            UI::BeginGrid(S("matrix_grid"), UI::GridOptions{}.Columns(3).Gap(UI::Sp(UI::Theme::Spacing::S)).Width(UI::SizeFill()));
-            {
-                for (u32 i = 0; i < 6; i++)
-                {
-                    UI::Card::Begin(UI::KeyedID(S("grid_cell"), i), UI::Card::Options{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S))));
-                    UI::Text(S("label"), FormatCount(S("Cell %u"), i + 1));
-                    UI::Card::End();
-                }
-            }
-            UI::EndGrid();
-            EndSection();
-        }
-
         void Initialize(SArena* permanentArena)
         {
             g = SArena_Push<State>(permanentArena);
@@ -174,7 +158,6 @@ namespace Controls
             Fields();
             Selection();
             BadgesAndMedia();
-            GridMatrix();
         }
 
         void BuildLayers()

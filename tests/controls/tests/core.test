@@ -122,16 +122,13 @@ assert disabled_checkbox.behavior.disabled == true
 click checkbox_button --wait
 assert checkbox_button.checked == true
 
-test "the core page shows capped badges, images and grid cells" --reduced-motion
+test "the core page shows capped badges and images" --reduced-motion
 assert badge_count.label == "99+"
 assert hotkey
 assert logo.data.ready == true
 assert logo_cover.data.fit == cover
 assert logo_cover.data.source.height == 512
 assert image_fallback
-assert matrix_grid
-assert grid_cell:0
-assert grid_cell:5
 
 test "double and triple clicks select a word and a line before a click clears selection" --reduced-motion
 type field "hello world"

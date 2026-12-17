@@ -1,5 +1,24 @@
 click --in page_nav --text Collections --wait
 
+test "a grid can reach offscreen tiles by keyboard" --reduced-motion --size 1280x1000
+scroll --into-view tiles --wait
+assert --in tiles --id __item:1000 missing
+click --in tiles __item:1 --wait
+key Shift+arrow-right --wait
+assert tiles.selectionCount == 2
+key end --wait
+assert --in tiles --id __item:1 missing
+assert --in tiles --id __item:1000 .current == true
+assert tiles.selectionCount == 1
+key enter --wait
+assert collections_event.text == "Item 1000"
+
+test "drag selection spans grid rows after scrolling the page" --reduced-motion --size 1100x680
+scroll --into-view tiles --wait
+drag --in tiles __item:1 --to __item:7 --wait
+assert tiles.selectionCount == 7
+assert --in tiles --id __item:7 .current == true
+
 test "dragging a note moves it without needing a prior click" --reduced-motion --size 1280x1000
 assert --in notes --id __row:1 .index == 0
 drag --in notes --id __row:1 --by 0,36 --wait

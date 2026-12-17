@@ -76,6 +76,51 @@ run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated
 - **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
   `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
   applies changes reported by `SortChanged` / `BarResult`.
+- **Virtualized tiles** (`GridView`) build only the items in the visible rows and a small
+  overscan region. For a static group of controls, use a row container with `FlexWrap()`.
+
+### Virtualized grids
+
+Create the state once with `UI::GridView::MakeState()` and release it with
+`UI::GridView::ReleaseState(grid)`. Give the grid a bounded viewport and a fixed `ItemHeight`.
+Use `Columns` for a fixed count, `MinItemWidth` for responsive columns that fill the width,
+or `ItemWidth` for fixed-width tiles. With either width, `Columns` is an optional upper limit.
+The final row keeps the same tile widths even when incomplete.
+
+For changing data, supply `ItemInfo` entries with unique nonzero `Key` values. Set
+`Selectable = false` to skip an item during selection and keyboard navigation. Keep the
+array stable and change `ItemsRevision` when keys, selectability or order change; zero
+rechecks the model every build. For a positional model, omit `Items` and the grid uses
+`index + 1` keys without allocating metadata for the collection.
+
+```cpp
+UI::GridView::Begin(S("files"), grid,
+    { .Items = fileItems, .ItemCount = count, .ItemsRevision = revision,
+      .Columns = 4, .MinItemWidth = UI::Sp(120), .ItemHeight = UI::Sp(80), .Gap = UI::Sp(6) },
+    UI::GridView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(320))));
+for (i64 i = UI::GridView::FirstVisibleItem(grid); i < UI::GridView::LastVisibleItem(grid); ++i)
+{
+    const auto& file = files[i];
+    if (!file.IsFolder) UI::GridView::BuildItem(grid, i, file.Name);
+    else
+    {
+        UI::GridView::BeginItem(grid, i);
+        UI::Icon(S("icon"), UI::IconId::Folder);
+        UI::Text(S("name"), file.Name);
+        UI::GridView::EndItem(grid);
+    }
+}
+const auto result = UI::GridView::End(grid);
+if (result.ActivatedIndex >= 0) Open(files[result.ActivatedIndex]);
+```
+
+Build each requested index once, in order. The grid identifies each tile as `__item:<key>`.
+Arrow keys, Home, End and Page Up/Down move the cursor. A click, Enter or Space activates
+an item. `CursorIndex` and `ActivatedIndex` are zero-based positions, not IDs; `-1` means
+none. `RevealKey(grid, key)` selects and scrolls to an item; pass `false` as the third
+argument to move the cursor without changing selection. `RequestFocus(grid)` brings
+keyboard focus to the grid. Enable `MultiSelect` for range, toggle and drag selection.
+Use `IsSelected(grid, key)` inside custom tiles and `SelectionCount(grid)` for the total.
 
 ### Building a custom component
 
@@ -369,6 +414,7 @@ results from `End*`. The following patterns replace conditional and iterator-sty
 | Accordion | `BeginItem(state, key)`, then `BuildHeader(state, title)` or `BeginHeader(state, options)` / `EndHeader(state)`. Guard only the body with `AcceptsContent(state)` and always call `EndItem`. |
 | Toast | Loop from zero to `VisibleItemCount(state)` (exclusive), calling `BeginItem(state, i, &item)` / `EndItem(state)`. Unlike `Count`, this includes exiting notifications. |
 | ListView, TreeView, TableView | Pass the explicit row to `BeginRow(state, row)` or `TableView::BeginRow(state, row, rowID)`. Pass the column to `BeginCell(state, col)`. `EndRow` and `EndCell` no longer advance a cursor. |
+| GridView | Loop over `[FirstVisibleItem, LastVisibleItem)` using `BuildItem` or `BeginItem` / `EndItem`. |
 | ComboBox | Pass the filtered **row** to `BeginItem` or `BuildItem`. Use `ItemIndex(state, row)` to look up the source data. |
 
 ## Namespace migration
@@ -545,7 +591,7 @@ draws the accent and track together in one quad, without tessellating a path.
 
 ## Scrollbars
 
-Scrolling containers, `ListView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:
+Scrolling containers, `ListView`, `GridView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:
 an overlay that floats over the content and takes no layout space. It is emitted as an absolutely
 positioned child of the element that scrolls, exempted from that element's scroll transform, so it
 pins to the viewport while the content moves underneath and needs no gutter, no sibling and no
@@ -604,7 +650,7 @@ a container has not been laid out yet, so call it again on a later frame.
 
 Moving keyboard focus with Tab, Shift+Tab or the arrow keys calls `ScrollIntoView` on the newly
 focused element, so focus never lands out of sight. Clicking does not scroll. Containers built
-with `BeginContainer` follow it; `ListView`, `TreeView`, `TableView`, `TextInput` and `TextEditor`
+with `BeginContainer` follow it; `ListView`, `GridView`, `TreeView`, `TableView`, `TextInput` and `TextEditor`
 own their scroll position and reveal their own rows and caret, so it leaves them alone.
 
 Keys that nothing else used scroll too: Page Up and Page Down by most of a view, Space down by one,

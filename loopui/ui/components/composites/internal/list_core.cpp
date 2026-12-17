@@ -223,7 +223,7 @@ namespace UI::ListCore
         f32 LastBuiltContentHeight = -1.0f;
         f32 MeasuredContentHeight = -1.0f;
         f32 RowHeight = 0.0f;
-        f32 DividerHeight = 0.0f;
+        f32 RowGap = 0.0f;
         f32 Stride = 0.0f;
         i64 ItemCount = 0;
         u8 Indexed : 1 = false;
@@ -263,17 +263,17 @@ namespace UI::ListCore
 
     namespace
     {
-        f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 dividerHeight)
+        f32 TotalContentHeight(i64 itemCount, f32 rowHeight, f32 rowGap)
         {
             if (itemCount <= 0 || rowHeight <= 0.0f) return 0.0f;
-            return (f32)itemCount * rowHeight + (f32)(itemCount - 1) * dividerHeight;
+            return (f32)itemCount * rowHeight + (f32)(itemCount - 1) * rowGap;
         }
     }
 
     f32 ContentHeight(const State* state)
     {
         if (!state) return 0.0f;
-        if (!state->Indexed) return TotalContentHeight(state->ItemCount, state->RowHeight, state->DividerHeight);
+        if (!state->Indexed) return TotalContentHeight(state->ItemCount, state->RowHeight, state->RowGap);
         return ExtentTotal(&state->Extents);
     }
 
@@ -335,8 +335,8 @@ namespace UI::ListCore
 
             row.BodyOffset = 0.0f;
             row.Height = state->RowHeight;
-            row.SpacingBefore = rowIndex > 0 ? state->DividerHeight : 0.0f;
-            row.DividerBefore = rowIndex > 0 && state->DividerHeight > 0.0f;
+            row.SpacingBefore = rowIndex > 0 ? state->RowGap : 0.0f;
+            row.DividerBefore = row.SpacingBefore > 0.0f;
             return row;
         }
 
@@ -362,7 +362,7 @@ namespace UI::ListCore
             else
             {
                 metrics.Stride = state->Stride;
-                metrics.LastRowTrim = state->DividerHeight;
+                metrics.LastRowTrim = state->RowGap;
             }
             return metrics;
         }
@@ -681,6 +681,7 @@ namespace UI::ListCore
         state->_HorizontalSettled = false;
         state->Indexed = params.ResolveRowMetrics != nullptr;
         state->RowSnap = params.RowSnap;
+        bool needsDividers = style.DividerThickness > 0.0f;
         if (state->Indexed)
         {
             const i64 itemCount = max(0LL, params.ItemCount);
@@ -693,7 +694,7 @@ namespace UI::ListCore
             state->RowDividerThickness = style.DividerThickness;
             state->RowMetricsRevision = params.RowMetricsRevision;
             state->RowHeight = 0.0f;
-            state->DividerHeight = 0.0f;
+            state->RowGap = 0.0f;
             state->Stride = 0.0f;
 
             if (!unchanged)
@@ -706,8 +707,10 @@ namespace UI::ListCore
             state->RowMetricsRevision = 0;
             state->ItemCount = max(0LL, params.ItemCount);
             state->RowHeight = params.RowHeight;
-            state->DividerHeight = (f32)(u16)(2.0f * style.DividerSpacing + style.DividerThickness);
-            state->Stride = state->RowHeight + state->DividerHeight;
+            const u16 dividerHeight = (u16)(2.0f * style.DividerSpacing + style.DividerThickness);
+            needsDividers = dividerHeight > 0;
+            state->RowGap = (f32)params.RowGap + dividerHeight;
+            state->Stride = state->RowHeight + state->RowGap;
         }
 
         const f32 contentHeight = ContentHeight(state);
@@ -792,7 +795,6 @@ namespace UI::ListCore
         const f32 maxX = MaxScrollX(state);
         ReportScrollEnds(&scroll, targetY <= 0.0f, targetY >= maxY - 0.5f, state->ScrollXState.Target <= 0.0f, state->ScrollXState.Target >= maxX - 0.5f);
 
-        const bool needsDividers = state->Indexed ? style.DividerThickness > 0.0f : state->DividerHeight > 0.0f;
         if (style.AlternatingRows || needsDividers || options.Project)
         {
             GridData frameData = {};
@@ -818,7 +820,7 @@ namespace UI::ListCore
             renderData->DividerColor = style.DividerColor;
             renderData->AlternatingRowColor = style.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceSubtle) : Color{};
 
-            ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column().Gap((u16)state->DividerHeight);
+            ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column().Gap((u16)state->RowGap);
             if (options.Project)
             {
                 const f32 sliceEnd = resolvedRange.Last == state->ItemCount ? ContentHeight(state) : ScrollCore::ToPixels(metrics, { resolvedRange.Last, 0 });

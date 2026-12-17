@@ -110,14 +110,27 @@ namespace UI::SelectionCore
 
         u8* marks = SArena_PushArray<u8>(scratch, table.Capacity);
         u32 found = 0;
-        for (i64 i = 0; ids && i < count && found < table.Count; ++i)
+        if (ids)
         {
-            const u64 id = ids[i];
-            if (!id || (keep && !keep[i])) continue;
-            const u32 slot = Internal::IdTableProbe(&table, id);
-            if (!table.Values[slot] || marks[slot]) continue;
-            marks[slot] = 1;
-            found++;
+            for (i64 i = 0; i < count && found < table.Count; ++i)
+            {
+                const u64 id = ids[i];
+                if (!id || (keep && !keep[i])) continue;
+                const u32 slot = Internal::IdTableProbe(&table, id);
+                if (!table.Values[slot] || marks[slot]) continue;
+                marks[slot] = 1;
+                found++;
+            }
+        }
+        else
+        {
+            // Positional keys need only a scan of the selection, not the virtual model.
+            for (u32 slot = 0; slot < table.Capacity; ++slot)
+            {
+                if (!table.Values[slot] || table.IDs[slot] > (u64)count) continue;
+                marks[slot] = 1;
+                found++;
+            }
         }
         if (found == table.Count) return;
 
@@ -125,7 +138,7 @@ namespace UI::SelectionCore
         u32 keptCount = 0;
         for (u32 slot = 0; slot < table.Capacity; ++slot)
         {
-            if (table.Values[slot] && marks[slot]) kept[keptCount++] = table.IDs[slot];
+            if (marks[slot]) kept[keptCount++] = table.IDs[slot];
         }
         SetClear(state);
         for (u32 i = 0; i < keptCount; ++i) SetAdd(state, kept[i]);
@@ -182,7 +195,7 @@ namespace UI::SelectionCore
         }
     }
 
-    void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect)
+    void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect, i64 column)
     {
         if (!state->DragSelecting || !multiSelect) return;
         if (!scroll.State.IsKeyboardActive() || !IsMouseButtonDown(::Input::PointerButton::Left))
@@ -193,8 +206,9 @@ namespace UI::SelectionCore
         if (rows.Count <= 0) return;
 
         const f32 viewportHeight = ListCore::ViewportExtent(core, FlexDirection::Column);
-        const f32 mouseY = (f32)(GetMousePosition().Y - scroll.Geometry.ContentRect.Top);
-        const i64 hover = max(0LL, min(ListCore::RowIndexAtViewportY(core, mouseY), rows.Count - 1));
+        const f32 mouseY = (f32)(GetMousePositionInScrollSpace(&scroll).Y - scroll.Geometry.ContentRect.Top);
+        const i64 row = ListCore::RowIndexAtViewportY(core, mouseY);
+        const i64 hover = clamp(row * rows.Columns + column, 0LL, rows.Count - 1);
 
         const i64 anchor = IndexOf(rows, state->DragAnchor);
         const u64 hoverID = IDAt(rows, hover);
@@ -231,10 +245,10 @@ namespace UI::SelectionCore
     void RevealPending(State* state, const Rows& rows, ListCore::State* core)
     {
         if (!state->Reveal) return;
-        const i64 row = IndexOf(rows, state->Reveal);
-        if (row >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
+        const i64 index = IndexOf(rows, state->Reveal);
+        if (index >= 0 && ListCore::ViewportExtent(core, FlexDirection::Column) > 0.0f)
         {
-            ListCore::EnsureRowVisible(core, row);
+            ListCore::EnsureRowVisible(core, index / rows.Columns);
             state->Reveal = 0;
             return;
         }
