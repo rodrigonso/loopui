@@ -1,5 +1,6 @@
 #include "tests/ui/interaction_app.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
@@ -163,6 +164,94 @@ namespace UiTests
         if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d,%d"), at.X, at.Y);
         else SStr_Format(line, S("pointer %s %d,%d --button %s"), action, at.X, at.Y, button);
         Do(engine, line, __LINE__);
+    }
+
+    struct TextEditorContextMenuApp
+    {
+        static inline UI::TextEditor::State* Editors[2] = {};
+        static inline Point32 Probe[2] = {};
+        static inline UI::DropdownMenu::State* Menu = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Menu = UI::DropdownMenu::MakeState();
+            for (u32 i = 0; i < 2; ++i)
+            {
+                Editors[i] = UI::TextEditor::MakeState();
+                UI::TextEditor::SetText(Editors[i], S("selected text"), 13);
+                UI::TextEditor::SelectRange(Editors[i], 0, 13, i == 0);
+            }
+        }
+
+        static void Shutdown()
+        {
+            UI::DropdownMenu::ReleaseState(Menu);
+            for (auto* editor : Editors) UI::TextEditor::ReleaseState(editor);
+        }
+
+        static void Build()
+        {
+            using namespace UI::DropdownMenu;
+            UI::BeginContainer(S("panes"), UI::ElementOptions{}.Row().Width(UI::SizeFill()));
+            for (u32 i = 0; i < 2; ++i)
+            {
+                const auto result = UI::TextEditor::Build(i ? S("right") : S("left"), Editors[i],
+                    UI::TextEditor::Options{}.Bare().ReadOnly(i != 0).Width(UI::SizePixels(260)).Height(UI::SizePixels(120)));
+                if (i == 0 ? result.MouseClicked(Input::PointerButton::Right) : result.MousePressed(Input::PointerButton::Right))
+                    OpenAtMouse(Menu);
+                // Sample the space between words, away from glyphs and the caret.
+                if (const auto rect = UI::TextEditor::CaretRect(Editors[i], 8))
+                    Probe[i] = { rect->Left + 2, (rect->Top + rect->Bottom) / 2 };
+            }
+            UI::EndContainer();
+            Begin(S("context"), Menu, {});
+            BeginSubmenu(S("more"), Menu, SString_Literal(UI::GetArena(), S("More")));
+            BuildItem(S("copy"), Menu, SString_Literal(UI::GetArena(), S("Copy")));
+            EndSubmenu(Menu);
+            End(Menu);
+        }
+    };
+
+    void TextEditor_ContextMenu_PaintsOnlyTheOriginatingSelection()
+    {
+        using App = TextEditorContextMenuApp;
+        Session* app = OpenFor<App>({ 800, 420 });
+        auto* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+        auto color = [engine](u32 pane)
+        {
+            const auto point = App::Probe[pane];
+            SChar cmd[64];
+            SStr_Format(cmd, S("ink --at %d,%d"), point.X, point.Y);
+            return Json::AsString(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
+        };
+        SChar selected[16], background[16];
+        SStr_Copy(selected, color(0));
+        SStr_Copy(background, color(1));
+        CHECK(SStr_Compare(selected, background) != 0);
+        DO(engine, "click left --button right --wait");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert context.cursorIndex == 0");
+        DO(engine, "assert __dm_content.state.keyboardFocus == active");
+        DO(engine, "assert left.selectionStart == 0");
+        DO(engine, "assert left.selectionEnd == 13");
+        CHECK(!SStr_Compare(selected, color(0)));
+        DO(engine, "key arrow-right --wait");
+        DO(engine, "assert copy");
+        CHECK(!SStr_Compare(selected, color(0)));
+        DO(engine, "key arrow-left --wait");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert --in left --id __te_content .state.keyboardFocus == active");
+        CHECK(!SStr_Compare(selected, color(0)));
+        DO(engine, "click right --button right --wait");
+        DO(engine, "key arrow-down --wait");
+        DO(engine, "assert context.cursorIndex == 0");
+        CHECK(!SStr_Compare(background, color(0)));
+        CHECK(!SStr_Compare(selected, color(1)));
+        DO(engine, "key escape --wait");
+        CHECK(!SStr_Compare(selected, color(0)));
+        CHECK(!SStr_Compare(background, color(1)));
+        Close(app);
     }
 
     static Session* OpenMenuBarApp()

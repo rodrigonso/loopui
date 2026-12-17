@@ -401,6 +401,8 @@ namespace UI
     {
         ElementID TargetID = {};
         KeyboardFocusState State = KeyboardFocusState::None;
+
+        bool IsActive(ElementID id) const { return TargetID == id && State == KeyboardFocusState::Active; }
     };
 
     enum class FocusScopeMode : u8 { Independent, Transient };
@@ -408,6 +410,7 @@ namespace UI
     struct FocusScopeOptions
     {
         FocusScopeMode Mode = FocusScopeMode::Independent;
+        ElementID Origin = {};
         bool HoldsCancel = false;
         bool TrapFocus = true;
     };
@@ -919,6 +922,7 @@ namespace UI
     bool SetKeyboardFocus(ElementID ID, KeyboardFocusState state);
     void ClearKeyboardFocus();
     KeyboardFocusInfo GetKeyboardFocus();
+    KeyboardFocusInfo GetLogicalFocus();
 
     void PushFocusScope(ElementID scopeID, FocusScopeOptions options = {});
     void PopFocusScope(ElementID scopeID);

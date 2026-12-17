@@ -270,7 +270,12 @@ namespace UI::Internal
             bool InMomentum = false;
             void Reset() { Active = {}; Handoff = {}; InMomentum = false; }
         };
-        struct MouseEdges { u8 Pressed : 1 = false; u8 Down : 1 = false; };
+        struct MouseEdges
+        {
+            ElementID ClickedID = {};
+            u8 Pressed : 1 = false;
+            u8 Down : 1 = false;
+        };
 
         Element* HoverTarget = nullptr;
         ElementID PressTargetID = {};
@@ -396,6 +401,8 @@ namespace UI::Internal
     void FinishBuildInput();
     void UpdatePostLayoutDrop();
     void SetInputModality(InputModality modality);
+    ElementID PointerOrigin(::Input::PointerButton button);
+    KeyboardFocusInfo PointerFocusTarget(const Element* element);
     void ProcessKeyboardNavFocus();
     void RetireElementFocus(ElementID id);
     Element* ResolveKeyboardFocusOverlayTarget();

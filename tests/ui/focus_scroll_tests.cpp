@@ -119,21 +119,24 @@ namespace UiTests
     struct FocusNestedScopesApp
     {
         static inline bool ShowTarget, ShowParent, ShowChild;
+        static inline UI::ElementID ParentTarget, LogicalTarget;
 
         static void Build()
         {
             using namespace UI;
             if (ShowTarget) Button::Build(S("origin"), SString_Literal(GetArena(), S("Origin")));
-            auto panel = [](const SChar* id, const SChar* item)
+            auto panel = [](const SChar* id, const SChar* item, FocusScopeMode mode)
             {
                 Element& scope = BeginContainer(id, ElementOptions{}.FocusScope());
-                if (!WasFocusScopeCancelled(scope.ID)) PushFocusScope(scope.ID);
-                Button::Build(item, SString_Literal(GetArena(), S("Item")));
+                if (!WasFocusScopeCancelled(scope.ID)) PushFocusScope(scope.ID, { .Mode = mode });
+                const auto button = Button::Build(item, SString_Literal(GetArena(), S("Item")));
+                if (mode == FocusScopeMode::Independent) ParentTarget = button.Box->ID;
                 EndContainer();
                 return WasFocusScopeCancelled(scope.ID);
             };
-            if (ShowParent && panel(S("parent"), S("first"))) ShowParent = false;
-            if (ShowChild && panel(S("child"), S("second"))) ShowChild = false;
+            if (ShowParent && panel(S("parent"), S("first"), FocusScopeMode::Independent)) ShowParent = false;
+            if (ShowChild && panel(S("child"), S("second"), FocusScopeMode::Transient)) ShowChild = false;
+            LogicalTarget = GetLogicalFocus().TargetID;
         }
     };
 
@@ -150,6 +153,8 @@ namespace UiTests
         DO(engine, "assert first.state.keyboardFocus == hot");
         App::ShowChild = true;
         DO(engine, "wait --frames 3");
+        DO(engine, "assert second.state.keyboardFocus == hot");
+        CHECK(App::LogicalTarget == App::ParentTarget);
         App::ShowParent = false;
         DO(engine, "wait --frames 3");
         DO(engine, "assert second.state.keyboardFocus == hot");

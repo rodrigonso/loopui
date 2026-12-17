@@ -2,6 +2,7 @@
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
@@ -72,6 +73,7 @@ namespace UI::DropdownMenu
         ::Input::PointerButton DragButton = ::Input::PointerButton::Left;
         Point32 DragStart = {};
         Point32 MouseAnchor = {};
+        ElementID MouseOrigin = {};
         Point32 LastMousePosition = {};
 
         i32 CursorIndex = -1;
@@ -327,6 +329,7 @@ namespace UI::DropdownMenu
 
         state->OpenedAtMouse = true;
         state->MouseAnchor = GetMousePosition();
+        state->MouseOrigin = UI::Internal::PointerOrigin(::Input::PointerButton::Right);
         ArmDrag(state);
     }
 
@@ -434,7 +437,9 @@ namespace UI::DropdownMenu
             coreParams.ViewportInset = Sp(Theme::Spacing::S);
             coreParams.ScrollWhenConstrained = true;
             coreParams.Backdrop = menu->Parent == nullptr;
-            if (menu->OpenedAtMouse || menu->Parent) coreParams.Focus.Mode = FocusScopeMode::Transient;
+            if (menu->Parent) coreParams.Focus.Mode = FocusScopeMode::Transient;
+            else if (menu->OpenedAtMouse && menu->MouseOrigin.IsValid())
+                coreParams.Focus = { .Mode = FocusScopeMode::Transient, .Origin = menu->MouseOrigin };
 
             Element& flyout = Overlay::BeginFlyout(id, &menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };

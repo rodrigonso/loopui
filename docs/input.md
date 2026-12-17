@@ -89,6 +89,14 @@ if its target is still valid. Pass `{ .HoldsCancel = true }` to handle Escape yo
 letting it pop the scope. Focus is trapped by default. A keyboard-activated menu bar uses
 `{ .TrapFocus = false }` so Tab and clicks can leave it without restoring the old target.
 
+Use `GetKeyboardFocus()` for input and caret visibility. `GetLogicalFocus()` is for presentation,
+such as painting a selection while the keyboard navigates a context menu. Independent scopes
+(the default) start their own context. A `FocusScopeMode::Transient` scope inherits the logical
+focus underneath it, or uses its `Origin` element's nearest focusable ancestor (including itself).
+`DropdownMenu::OpenAtMouse` captures the pointer target when opened, so only the clicked pane
+shows its selection, even if another pane will regain keyboard focus on dismissal. Submenus
+inherit that origin. Ordinary dropdowns, dialogs and unrelated focus changes do not preserve it.
+
 The generic focus ring renders after normal content for both hot and active focus. Use
 `.SuppressKeyboardFocusRing()` only when a component deliberately supplies its own visual.
 

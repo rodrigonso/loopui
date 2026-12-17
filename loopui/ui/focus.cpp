@@ -248,6 +248,17 @@ namespace UI
 
     namespace Internal
     {
+        KeyboardFocusInfo PointerFocusTarget(const Element* element)
+        {
+            for (const Element* el = element; el; el = VisualParentOf(el))
+            {
+                if (!el->Behavior.KeyboardFocusable) continue;
+                const auto state = el->Behavior.KeyboardActivatable ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
+                if (IsValidFocusTarget(el, state, false)) return { el->ID, state };
+            }
+            return {};
+        }
+
         void ProcessKeyboardNavFocus()
         {
             auto* ctx = g_Context;
@@ -263,8 +274,8 @@ namespace UI
             {
                 current.Initialized = true;
                 Element* root = nav.Depth ? GetElement(current.ScopeID) : scope;
-                if (root)
-                    if (Element* first = FindFirstKeyboardFocusCandidate(root)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
+                if (Element* first = root ? FindFirstKeyboardFocusCandidate(root) : nullptr)
+                    ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
             }
 
             Element* focusBox = GetElement(focus.TargetID);
@@ -373,6 +384,20 @@ namespace UI
     KeyboardFocusInfo GetKeyboardFocus()
     {
         return g_Context ? g_Context->Nav.Current().Focus : KeyboardFocusInfo{};
+    }
+
+    KeyboardFocusInfo GetLogicalFocus()
+    {
+        if (!g_Context) return {};
+        const auto& nav = g_Context->Nav;
+        for (u32 i = nav.Depth; i > 0; --i)
+        {
+            const auto& scope = nav.Scopes[i];
+            if (scope.Options.Mode == FocusScopeMode::Independent) return scope.Focus;
+            // A context click need not have moved keyboard focus to its source.
+            if (scope.Options.Origin.IsValid()) return Internal::PointerFocusTarget(GetElement(scope.Options.Origin));
+        }
+        return nav.Scopes[0].Focus;
     }
 
     void PushFocusScope(ElementID scopeID, FocusScopeOptions options)
