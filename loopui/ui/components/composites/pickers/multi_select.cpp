@@ -29,13 +29,11 @@ namespace UI::MultiSelect
         Params Items = {};
         Result Outcome = {};
         PickerCore::ListRows Rows = {};
+        ElementID SearchID = {};
         SString SearchText = {};
-        PickerCore::SearchResult Search = {};
         const SChar* SearchPlaceholder = nullptr;
         i64 RemovedIndex = -1;
-        i64 ClickedIndex = -1;
         i64 ChipIndex = -1;
-        i64 Row = -1;
         Opt<u16> ChipFontSize = {};
         Opt<Color> ChipFontColor = {};
         u16 ItemFontSize = 0;
@@ -402,11 +400,13 @@ namespace UI::MultiSelect
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
+        PickerCore::SearchResult search = {};
         if (searchable)
         {
-            frame.Search = state->Search.Build(S("__ms_search"), state->Core, size, frame.SearchPlaceholder);
-            frame.SearchText = frame.Search.Query;
-            frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, frame.Search.Query);
+            search = state->Search.Build(S("__ms_search"), state->Core, size, frame.SearchPlaceholder);
+            frame.SearchID = search.FieldID;
+            frame.SearchText = search.Query;
+            frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, search.Query);
         }
 
         if (showActions)
@@ -452,12 +452,11 @@ namespace UI::MultiSelect
             PickerCore::NoMatches(S("__ms_empty"), true);
             return flyout;
         }
-        PickerCore::BeginList(S("__ms_list"), state->List, state->Core, frame.Search,
-            { frame.Rows.Count, frame.RowHeight, size, params.LabelAt, params.LabelContext, searchable });
+        PickerCore::BeginList(S("__ms_list"), state->List, state->Core, search,
+            { frame.Rows.Count, frame.RowHeight, size, params.LabelAt, params.LabelContext });
         frame.ListStarted = true;
         frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
         frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
-        frame.ClickedIndex = -1;
         return flyout;
     }
 
@@ -470,7 +469,6 @@ namespace UI::MultiSelect
     {
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.BeginItem();
-        frame.Row = row;
         const i64 index = frame.Rows.ItemIndex(row);
         Element& element = ListView::BeginRow(state->List, row, ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center));
         EmitCheckIndicator(IsSelected(state, index), frame.Size, frame.ItemFontSize);
@@ -482,7 +480,7 @@ namespace UI::MultiSelect
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.EndItem();
         const ElementResult result = ListView::EndRow(state->List);
-        if (result.Activated() && frame.ClickedIndex < 0) frame.ClickedIndex = frame.Rows.ItemIndex(frame.Row);
+        if (result.Activated()) frame.ItemClicked = true;
         return result;
     }
 
@@ -503,18 +501,8 @@ namespace UI::MultiSelect
         if (frame.ListStarted)
         {
             frame.ListStarted = false;
-            const ListView::Result listResult = ListView::End(state->List);
-            i64 toggled = frame.ClickedIndex;
-            if (toggled < 0 && listResult.ActivatedIndex >= 0 && listResult.ActivatedIndex < frame.Rows.Count)
-            {
-                toggled = frame.Rows.ItemIndex(listResult.ActivatedIndex);
-            }
-            else if (toggled < 0 && frame.Search.Submitted)
-            {
-                i64 cursor = ListView::CursorIndex(state->List);
-                if (cursor < 0 || cursor >= frame.Rows.Count) cursor = 0;
-                toggled = frame.Rows.ItemIndex(cursor);
-            }
+            const i64 toggled = PickerCore::EndList(state->List, frame.Rows, frame.ItemClicked);
+            if (frame.ItemClicked && frame.SearchID.IsValid()) SetKeyboardFocus(frame.SearchID);
             if (toggled >= 0) Toggle(state, result, toggled, !IsSelected(state, toggled));
         }
         const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);

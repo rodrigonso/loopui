@@ -94,6 +94,8 @@ namespace UI::TreeView
         u8 RowSnap : 1 = false;
         u8 ForceExpanded : 1 = false;
         u8 AllowColumnReorder : 1 = false;
+        u8 RevealCursor : 1 = false;
+        u8 Submit : 1 = false;
     };
 
     struct Options : OptionsBase<Options, OptionCap::Control>
@@ -105,6 +107,9 @@ namespace UI::TreeView
         static constexpr const SChar* TypeName = LOOPUI_S("treeView");
         using Data = Collections::ViewData;
         static Json::Value CaptureData(const Data& data, SArena* arena);
+
+        // A clicked row or the visible cursor row on submission.
+        RowInfo ActivatedRow = {};
 
         // The user opened or closed ToggledNodeID (the last one, when several changed) since the
         // previous End; Alt+click toggles its subtree too. ExpansionRevision counts every change.

@@ -139,7 +139,7 @@ namespace UI::PickerCore
             .SuppressKeyboardFocusRing = suppressFocusRing,
         });
         // Close can clear the input before the trigger's snapshot is published.
-        return { CopyFrameString(Text()), bar.Input.Keyboard, bar.Input.Changed != 0, bar.Input.Submitted != 0 };
+        return { bar.Input.Box->ID, CopyFrameString(Text()), bar.Input.Keyboard, bar.Input.Changed != 0, bar.Input.Submitted != 0 };
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
@@ -180,24 +180,31 @@ namespace UI::PickerCore
     {
         const bool opening = Overlay::IsFreshOpen(&core);
         if (search.Changed) ListView::SetCursorKey(list, 1);
-        // The search field owns typing even when the query is empty. Otherwise use list type-ahead.
+        const bool searchable = search.FieldID.IsValid();
+        ListView::Options options = ListView::Options{}
+            .Width(SizeFill())
+            .Height(SizeFill())
+            .FlexGrow(1)
+            .Border(Border(0))
+            .BackgroundColor(Color{})
+            .BorderRadius(BorderRadius(0))
+            .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
+            .Size(setup.Size);
+        if (searchable) options.KeyboardFocusable(false);
         ListView::Begin(id, list,
             ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
-                .LabelAt = setup.Searchable ? nullptr : setup.LabelAt,
-                .LabelContext = setup.Searchable ? nullptr : setup.LabelContext,
+                .LabelAt = searchable ? nullptr : setup.LabelAt,
+                .LabelContext = searchable ? nullptr : setup.LabelContext,
                 .RevealCursor = opening || search.Changed,
-                .FilterKeyboard = search.Keyboard },
-            ListView::Options{}
-                .Width(SizeFill())
-                .Height(SizeFill())
-                .FlexGrow(1)
-                .Border(Border(0))
-                .BackgroundColor(Color{})
-                .BorderRadius(BorderRadius(0))
-                .SkipTabOrder(setup.Searchable)
-                .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
-                .Size(setup.Size));
-        if (!setup.Searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
+                .Submit = search.Submitted,
+                .FilterKeyboard = search.Keyboard }, options);
+        if (!searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
+    }
+
+    i64 EndList(ListView::State* list, const ListRows& rows, bool itemClicked)
+    {
+        const ListView::Result result = ListView::End(list);
+        return rows.ItemIndex(itemClicked ? ListView::CursorIndex(list) : result.ActivatedIndex);
     }
 
     void NoMatches(const SChar* id, bool grow)

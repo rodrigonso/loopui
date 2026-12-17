@@ -124,6 +124,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `NumberField` and `TagInput` respect focus and Tab-order options on their inner controls.
   Disabled tab groups ignore shortcuts. Tab capture no longer prevents keyboard activation
   of buttons, and Escape returns to the current menu trigger after a hover switch.
+- `TreeSelect` commits the highlighted row on Enter, highlights the first search match, and
+  supports Left and Right in an empty search field. `MultiSelect` keeps search focused after row clicks.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
   recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after

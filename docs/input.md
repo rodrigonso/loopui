@@ -97,8 +97,11 @@ defaults to `FocusScopeNavigation::Trap` for dialogs. Menus and simple list pick
 A keyboard-activated menu bar uses `PassThrough` so clicks and navigation can leave it.
 
 Up or Down opens a focused `ComboBox`, `MultiSelect` or `TreeSelect`. A searchable list takes
-arrow input from its search field instead of adding a second Tab stop. With `ShowSelectAll()`,
-`MultiSelect` also lets Tab reach **Select all** and **Clear** before leaving the popup.
+arrow input from its search field instead of adding a second Tab stop. In `TreeSelect`, Left and
+Right navigate branches when the field is empty and move the caret otherwise. Filtering highlights
+the first direct match, not its ancestors. Enter takes the highlighted row. Clicking a `MultiSelect`
+row returns focus to search. With `ShowSelectAll()`, Tab visits **Select all** and **Clear** before
+leaving the popup.
 
 Use `GetKeyboardFocus()` for input and caret visibility. `GetLogicalFocus()` is for presentation,
 such as painting a selection while the keyboard navigates a context menu. Independent scopes

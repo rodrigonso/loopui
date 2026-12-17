@@ -40,8 +40,6 @@ namespace UI::ComboBox
         PickerCore::ListRows Rows = {};
         ValidationState Status = ValidationState::None;
         i64 CursorIndex = -1;
-        u8 ItemClicked : 1 = false;
-        u8 SearchSubmitted : 1 = false;
         u8 Clearable : 1 = false;
         u8 ShowChevron : 1 = false;
     };
@@ -66,24 +64,6 @@ namespace UI::ComboBox
     }
 
     void ReleaseState(State* state) { g_statePool.Free(state); }
-
-    namespace
-    {
-        void CommitSelection(State* state, BuildFrame& frame)
-        {
-            Result& result = frame.Outcome;
-            i64 cursor = ListView::CursorIndex(state->List);
-            if (cursor < 0 && frame.SearchSubmitted) cursor = 0;
-            const i64 realIndex = frame.Rows.ItemIndex(cursor);
-            if (realIndex >= 0)
-            {
-                state->SelectedIndex = realIndex;
-                result.SelectedIndex = realIndex;
-                result.SelectionChanged = true;
-                Close(state);
-            }
-        }
-    }
 
     i64 SelectedIndex(const State* state) { return state ? state->SelectedIndex : -1; }
 
@@ -225,11 +205,10 @@ namespace UI::ComboBox
                 PickerCore::NoMatches(S("__cb_empty"), false);
                 return flyout;
             }
-            frame.SearchSubmitted = search.Submitted;
         }
 
         PickerCore::BeginList(S("__cb_list"), state->List, state->Core, search,
-            { frame.Rows.Count, frame.RowHeight, frame.Size, params.LabelAt, params.LabelContext, searchable, suppressFocusRing });
+            { frame.Rows.Count, frame.RowHeight, frame.Size, params.LabelAt, params.LabelContext, suppressFocusRing });
         frame.ListStarted = true;
         frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
         frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
@@ -246,8 +225,13 @@ namespace UI::ComboBox
         if (frame.ListStarted)
         {
             frame.ListStarted = false;
-            const ListView::Result listResult = ListView::End(state->List);
-            if (frame.ItemClicked || frame.SearchSubmitted || listResult.ActivatedIndex >= 0) CommitSelection(state, frame);
+            const i64 index = PickerCore::EndList(state->List, frame.Rows, frame.ItemClicked);
+            if (index >= 0)
+            {
+                state->SelectedIndex = result.SelectedIndex = index;
+                result.SelectionChanged = true;
+                Close(state);
+            }
         }
 
         Overlay::FlyoutResult coreResult = PickerCore::EndListFlyout(&state->Core, state->Search);

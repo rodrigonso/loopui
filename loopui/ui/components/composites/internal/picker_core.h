@@ -49,6 +49,7 @@ namespace UI::PickerCore
 
     struct SearchResult
     {
+        ElementID FieldID = {};
         SString Query = {};
         KeyboardOps Keyboard = {};
         bool Changed = false;
@@ -86,12 +87,12 @@ namespace UI::PickerCore
         ComponentSize Size;
         ListView::LabelFn LabelAt;
         void* LabelContext;
-        bool Searchable;
         bool SuppressFocusRing = true;
     };
     void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
     void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected = -1);
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
+    i64 EndList(ListView::State* list, const ListRows& rows, bool itemClicked);
     void NoMatches(const SChar* id, bool grow);
 
     enum class Toggle : u8
@@ -140,6 +141,7 @@ namespace UI::PickerCore
         u8 PopupOpen : 1 = false;
         u8 ListStarted : 1 = false;
         u8 ItemOpen : 1 = false;
+        u8 ItemClicked : 1 = false;
     };
 
     template <typename TFrame>

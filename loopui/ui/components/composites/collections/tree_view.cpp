@@ -308,6 +308,7 @@ namespace UI::TreeView
             Element* Outer = nullptr;
             Params Tree = {};
             i64 CurrentRow = -1;
+            i64 ActivatedRow = -1;
             Padding TreePadding = {};
             ComponentSize Size = ComponentSize::Medium;
             f32 IndentWidth = 0.0f;
@@ -636,6 +637,7 @@ namespace UI::TreeView
             .KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true),
         };
         if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = DefaultRowHeight(treeSize);
+        if (params.RevealCursor) SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
 
         if (state->PendingRevealNodeID != 0)
         {
@@ -778,6 +780,7 @@ namespace UI::TreeView
         }
 
         SelectionCore::HandleRowResult(&state->Sel, RowsOf(state), visibleIndex, result, state->Frame.Tree.MultiSelect);
+        if (result.Activated()) state->Frame.ActivatedRow = visibleIndex;
         if (result.MouseDoubleClicked(::Input::PointerButton::Left) && visibleRow->HasChildren) Toggle(state, visibleRow->NodeID, !visibleRow->IsExpanded);
         return result;
     }
@@ -841,6 +844,10 @@ namespace UI::TreeView
         state->Frame.Outer->DataAs<Result>() = { (i64)state->Rows.Count, FirstVisibleRow(state), LastVisibleRow(state),
             state->Sel.Cursor, SelectionCount(state) };
         Result result = MakeResult<Result>(coreResult, state->Frame.Outer);
+        i64 activated = state->Frame.ActivatedRow;
+        if (activated < 0 && (state->Frame.Tree.Submit || coreResult.Keyboard.Has(KeyboardOpKind::Submit)))
+            activated = FindVisibleIndexForNodeID(state, state->Sel.Cursor);
+        result.ActivatedRow = Row(state, activated);
         GridCore::ApplyHeaderEvent(state->GridState, &result);
         state->Frame = {};
         if (state->ToggledNodeID != 0)
