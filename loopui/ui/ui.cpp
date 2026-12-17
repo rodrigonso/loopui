@@ -622,8 +622,8 @@ namespace UI
             const ElementBehaviorOptions& bo = options.Behavior;
             const u32 dropKinds = bo.DropKinds.Or(0u) & ::Input::DropKind::All;
             const bool disabled = bo.Disabled.Or(false) || (ctx->CurrentParent && ctx->CurrentParent->Behavior.Disabled);
-            const bool captureTab = !disabled && bo.CaptureTab.Or(false);
-            const bool activatable = !disabled && (bo.KeyboardActivatable.Or(false) || captureTab);
+            const bool activatable = !disabled && bo.KeyboardActivatable.Or(false);
+            const bool focusable = !disabled && (activatable || bo.KeyboardFocusable.Or(bo.CaptureTab.Or(false)));
             ElementBehavior& flags = element->Behavior;
             flags = {
                 .Hoverable = bo.Hoverable.Or(false),
@@ -633,7 +633,7 @@ namespace UI
                 .MouseClickable = bo.MouseClickable.Or(false),
                 .Droppable = dropKinds != 0,
                 .DropKinds = dropKinds,
-                .KeyboardFocusable = !disabled && (bo.KeyboardFocusable.Or(false) || activatable),
+                .KeyboardFocusable = focusable,
                 .KeyboardActivatable = activatable,
                 .ArrowNav = (u32)bo.ArrowNav.Or(ArrowNav::None),
                 .FocusScope = bo.FocusScope.Or(false),
@@ -643,7 +643,7 @@ namespace UI
                 .SuppressPressedOverlay = bo.SuppressPressedOverlay.Or(false),
                 .SuppressKeyboardFocusRing = bo.SuppressKeyboardFocusRing.Or(false),
                 .SkipTabOrder = bo.SkipTabOrder.Or(false),
-                .CaptureTab = captureTab,
+                .CaptureTab = focusable && bo.CaptureTab.Or(false),
                 .TouchActionNone = bo.TouchAction.Or(TouchAction::Auto) == TouchAction::None,
             };
 

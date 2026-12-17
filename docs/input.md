@@ -47,7 +47,8 @@ field accepts typing immediately. The target determines the state regardless of 
 Use `SetKeyboardFocus(id)` to focus an eligible target or `ClearKeyboardFocus()` to clear it.
 
 Tab normally moves focus. `.CaptureTab()` opts into receiving Tab and Shift+Tab as `KeyboardOpKind::Tab`
-with `TabDirection` of `1` or `-1`. Escape or F6 releases capture without deactivating the control;
+with `TabDirection` of `1` or `-1`. It doesn't turn a button into a text target: Enter and Space
+still invoke it. Escape or F6 releases capture without deactivating the control;
 `GetKeyboardFocus().TabCaptured` reports this separately from focus. Escape has one owner: first
 Tab capture, then a local edit, then the innermost scope. Set `element.Behavior.HandlesCancel`
 on a field or its container while a local edit needs `KeyboardOpKind::Cancel`. Otherwise the

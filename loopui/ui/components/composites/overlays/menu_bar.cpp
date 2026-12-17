@@ -138,13 +138,13 @@ namespace UI::MenuBar
             return entry;
         }
 
-        void SwitchTo(State* state, Entry* entry, bool focusTrigger = false)
+        void SwitchTo(State* state, Entry* entry)
         {
             for (Entry* other = state->First; other; other = other->Next)
             {
                 if (other != entry && DropdownMenu::IsOpen(other->Menu)) DropdownMenu::Reset(other->Menu);
             }
-            if (focusTrigger) SetKeyboardFocus(entry->TriggerID);
+            SetKeyboardFocus(entry->TriggerID);
             DropdownMenu::Open(entry->Menu);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
@@ -203,12 +203,17 @@ namespace UI::MenuBar
         const bool mouseMoved = mouse.X != state->LastMouse.X || mouse.Y != state->LastMouse.Y;
         state->LastMouse = mouse;
 
-        ResolveHoverSwitch(state, OpenEntry(state), mouseMoved);
-
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XXS));
         ElementOptions bar = MergeElementOptions(options, defaults);
         bar.Behavior.ArrowNav = ArrowNav::Horizontal;
         Element& root = BeginContainer<Result>(id, bar);
+        if (root.Behavior.Disabled)
+        {
+            state->AltArmed = false;
+            Close(state);
+            return root;
+        }
+        ResolveHoverSwitch(state, OpenEntry(state), mouseMoved);
         const bool altTap = TakeAltTap(state);
         if (Input::Use(Input::Builtins::FocusMenuBar) || altTap) ToggleBarFocus(state, root);
         return root;
@@ -291,7 +296,7 @@ namespace UI::MenuBar
             }
             if (from && to)
             {
-                SwitchTo(state, to, true);
+                SwitchTo(state, to);
             }
         }
 

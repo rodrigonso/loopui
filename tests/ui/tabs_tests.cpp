@@ -138,11 +138,14 @@ namespace UiTests
     {
         static inline UI::Tabs::State* Strip = nullptr;
         static inline UI::Tabs::HitTestResult NewTabHit = {};
+        static inline bool Disabled = false;
+        static inline bool Handled = false;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Strip = UI::Tabs::MakeState();
             NewTabHit = {};
+            Disabled = Handled = false;
         }
 
         static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
@@ -156,9 +159,10 @@ namespace UiTests
                 items[i].Label = SString_Literal(frame, S("Tab"));
                 items[i].StableID = i + 1;
             }
-            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Disabled(Disabled));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
             UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, items, Count, (i32)Active);
+            if (bar.ClickedIndex >= 0 || bar.ClosedIndex >= 0 || bar.NewTabClicked) Handled = true;
             if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
                 NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::Tabs::TabHeight() / 2 });
             UI::Tabs::BeginContent(Strip, S("content"));
@@ -167,6 +171,22 @@ namespace UiTests
             UI::EndContainer();
         }
     };
+
+    void Tabs_DisabledParent_RejectsShortcuts()
+    {
+        using App = TabsNewButtonApp<2, false, 0>;
+        Session* app = OpenFor<App>();
+        App::Disabled = true;
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "key --action tabs.next");
+        DO(app->Engine, "key --action tabs.close");
+        DO(app->Engine, "key --action tabs.new");
+        CHECK(!App::Handled);
+        App::Disabled = false;
+        DO(app->Engine, "key --action tabs.next");
+        CHECK(App::Handled);
+        Close(app);
+    }
 
     template <u32 Count, bool Divider = false, u32 Active = 0>
     static u64 CheckNewTabFollowsTabs(bool overflows)

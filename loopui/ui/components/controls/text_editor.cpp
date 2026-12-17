@@ -763,16 +763,8 @@ namespace UI::TextEditor
                                       .Padding(metrics.Insets)
                                       .KeyboardActivatable();
         ElementOptions outerOpts = MergeElementOptions(options, defaults);
-        // The viewport owns keyboard input; the frame must not add a second Tab stop.
         ElementOptions contentOpts = {};
-        contentOpts.Behavior.KeyboardFocusable = outerOpts.Behavior.KeyboardFocusable;
-        contentOpts.Behavior.KeyboardActivatable = outerOpts.Behavior.KeyboardActivatable;
-        contentOpts.Behavior.CaptureTab = outerOpts.Behavior.CaptureTab;
-        contentOpts.Behavior.SkipTabOrder = outerOpts.Behavior.SkipTabOrder;
-        contentOpts.Behavior.SuppressKeyboardFocusRing = outerOpts.Behavior.SuppressKeyboardFocusRing;
-        outerOpts.Behavior.KeyboardFocusable = false;
-        outerOpts.Behavior.KeyboardActivatable = false;
-        outerOpts.Behavior.CaptureTab = false;
+        contentOpts.Behavior = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
         outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
         outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
 

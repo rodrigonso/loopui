@@ -1,6 +1,8 @@
 #include "tests/ui/support.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/composites/fields/number_field.h"
+#include "loopui/ui/components/composites/fields/tag_input.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
@@ -135,6 +137,72 @@ namespace UiTests
         DO(engine, "key b --wait");
         DO(engine, "assert capture.value == a");
         DO(engine, "assert capture.state.keyboardFocus == none");
+        Close(app);
+    }
+
+    struct FocusCompositeFieldsApp
+    {
+        static inline UI::NumberField::State* Number;
+        static inline UI::TagInput::State* Tags;
+        static inline int Activations;
+        static inline bool Focusable;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Number = UI::NumberField::MakeState();
+            Tags = UI::TagInput::MakeState();
+            UI::TagInput::Add(Tags, S("one"), 3);
+            Activations = 0;
+            Focusable = true;
+        }
+
+        static void Shutdown()
+        {
+            UI::NumberField::ReleaseState(Number);
+            UI::TagInput::ReleaseState(Tags);
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("fields"), ElementOptions{}.Column().Width(SizeFill()));
+            Button::Build(S("before"), SString_Literal(GetArena(), S("Before")));
+            NumberField::Build(S("number"), Number, 3, NumberField::Options{}.SkipTabOrder(Focusable).KeyboardFocusable(Focusable));
+            TagInput::Build(S("tags"), Tags, TagInput::Options{}.SkipTabOrder(Focusable).KeyboardFocusable(Focusable));
+            if (Button::Build(S("capture"), SString_Literal(GetArena(), S("Capture")), Button::Options{}.CaptureTab()).Activated())
+                ++Activations;
+            EndContainer();
+        }
+    };
+
+    void Focus_CompositeFields_ForwardFocusOptionsToChildren()
+    {
+        using App = FocusCompositeFieldsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "click before");
+        DO(engine, "key tab");
+        DO(engine, "assert capture.state.keyboardFocus == hot");
+        DO(engine, "key tab");
+        DO(engine, "key enter");
+        DO(engine, "key escape");
+        DO(engine, "key space");
+        CHECK(App::Activations == 2);
+        DO(engine, "key shift+tab");
+        DO(engine, "assert before.state.keyboardFocus == hot");
+        DO(engine, "click __field --wait");
+        DO(engine, "assert __field.state.keyboardFocus == active");
+        DO(engine, "click __tag_input_field --wait");
+        DO(engine, "assert __tag_input_field.state.keyboardFocus == active");
+        App::Focusable = false;
+        DO(engine, "wait --frames 2");
+        DO(engine, "click before");
+        DO(engine, "key tab");
+        DO(engine, "assert capture.state.keyboardFocus == hot");
+        DO(engine, "click __field --wait");
+        DO(engine, "assert __field.state.keyboardFocus == none");
+        DO(engine, "click __tag_input_field --wait");
+        DO(engine, "assert __tag_input_field.state.keyboardFocus == none");
         Close(app);
     }
 

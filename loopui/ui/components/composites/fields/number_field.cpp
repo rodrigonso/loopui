@@ -228,19 +228,20 @@ namespace UI::NumberField
         frame.Status = options._Status;
         frame.HasMin = options._Min.Set;
         frame.HasMax = options._Max.Set;
-        frame.Disabled = disabled;
         frame.WasFocused = TextInput::IsFocused(state->Field);
 
         ElementOptions defaults = ElementOptions{}.Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit());
         ElementOptions rootOpts = MergeElementOptions(options, defaults);
+        const auto focus = UI::Internal::TakeFocusOptions(rootOpts.Behavior);
         if (!disabled && frame.WasFocused)
         {
             rootOpts.Overflow(Overflow::Scroll).HideScrollbar();
         }
         frame.Root = &MakeElement<Result>(id, rootOpts);
+        frame.Disabled = frame.Root->Behavior.Disabled;
         BeginParent(frame.Root);
 
-        if (!disabled && frame.WasFocused)
+        if (!frame.Disabled && frame.WasFocused)
         {
             ReportScrollEnds(frame.Root, false, false, false, false);
             ConsumeScrollEvents(frame.Root->ID, ScrollAxes::Vertical, [&](const Event& evt, WheelDelta wheel)
@@ -261,6 +262,7 @@ namespace UI::NumberField
                                               .MinWidth(SizePixels(0))
                                               .Padding(fieldPadding);
         fieldOptions.Text = options.Text;
+        fieldOptions.Behavior = focus;
         fieldOptions.Behavior.Disabled = disabled;
         if (disabled) fieldOptions.Style.Opacity = 1.0f;
         return TextInput::Begin(S("__field"), state->Field, fieldOptions);

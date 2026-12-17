@@ -294,6 +294,12 @@ namespace UiTests
         DO(engine, "key escape --wait");
         DO(engine, "assert view_menu.open == false");
         DO(engine, "assert view.state.keyboardFocus == hot");
+        DO(engine, "key arrow-down --wait");
+        Pointer(engine, S("move"), CenterOf(engine, S("edit")));
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert edit_menu.open == true");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert edit.state.keyboardFocus == hot");
         DO(engine, "key escape --wait");
         DO(engine, "assert before.state.keyboardFocus != none");
         DO(engine, "key --action nav.focusMenuBar --wait");

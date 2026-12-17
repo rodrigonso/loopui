@@ -121,6 +121,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   menu or submenu (#109).
 - Disabled controls and their descendants no longer receive keyboard focus or edits.
   Disabling a parent also closes any open picker inside it.
+- `NumberField` and `TagInput` respect focus and Tab-order options on their inner controls.
+  Disabled tab groups ignore shortcuts. Tab capture no longer prevents keyboard activation
+  of buttons, and Escape returns to the current menu trigger after a hover switch.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
   recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
