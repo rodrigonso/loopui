@@ -59,7 +59,7 @@ loopui [--session NAME] <command> [arguments]
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `view [--tail N] [--foreground]` | Opens a detached live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. Pass `--foreground` to keep the process attached to the calling terminal. |
-| `gallery [--foreground]` | Opens the interactive LoopUI Gallery. Use the dock button beside the logo to toggle the sidebar, or collapse individual categories. Related examples share a page with tabs. Press Ctrl+K (Cmd+K on macOS) to search by example, page or category and Enter to open the first match. Switch between grid and list previews on Overview. Pass `--foreground` to keep the process attached to the calling terminal. |
+| `gallery [--foreground]` | Opens Gallery. Use the dock button beside the logo to toggle the sidebar. Press Ctrl+K (Cmd+K on macOS) to search by example, page or category and Enter to open the first match. Pass `--foreground` to stay attached to the terminal. |
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `desktop files PATH[,PATH...]`, `desktop button INDEX`, `desktop cancel`, `desktop fail`, `desktop accept` | Script the next desktop request. Button indices are zero-based; `accept` is for opening or revealing external targets. A later command replaces an unused response. Without a script the result is `Unsupported`. No native windows or external apps open. |
@@ -211,29 +211,17 @@ stdout and stderr are redirected to `output.txt`, Windows apps spawning ConPTY c
 must set `STARTF_USESTDHANDLES` with null standard handles so children bind to the pseudoconsole
 rather than inheriting the log file.
 
-**Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
-and the error or result payload) to the session's activity log, `LoopUI/sessions/KEY/NAME.log`
-next to the session file. `loopui view` opens a live LoopUI window that discovers active sessions
-across all scopes (auto-attaching when only one is active, or letting you pick and switch sessions
-from the title bar dropdown or picker list; pass `--session NAME` to pre-attach to a specific session
-in the current scope). The right-pane button at the end of the footer shows or hides the
-**Timeline**. The docked timeline slides in and out as the canvas resizes, or switches
-instantly with reduced motion. Expand a run to see each action above its details. The timestamp
-appears above the frame number on the right. Select a command to inspect its result.
-Long results scroll independently: reaching either edge keeps the timeline in place.
-Scroll over the command header or a result that fits to move the timeline.
-Use **Filter timeline** next to the title to choose **All**, **Actions** (hide probes),
-or **Errors** (only failures). **Clear timeline** removes the displayed history. Each command has a
-verb-specific icon, such as a checklist for `assert` or a clock for `wait`. Only the icon
-changes color: green for starts, amber for stops and a red error symbol for failures.
-Titles and results keep their usual text colors.
+**Watching an agent.** `loopui view` discovers sessions across scopes and attaches automatically
+if only one is active. Switch sessions in the title bar or pass `--session NAME` for the current
+scope. Each command appends a JSON line (time, command, exit code, frame and result or error)
+to `LoopUI/sessions/KEY/NAME.log`.
 
-Hover over the timeline's left edge or focus it with the keyboard to reveal the divider.
-Drag to resize the timeline, or double-click to reset the split. The footer
-toggle preserves the timeline's width and filter when you hide and reopen it.
-In narrow windows, the timeline and Gallery's sidebar open over the workspace instead of
-shrinking it. Press Escape to dismiss them. Frame details and zoom controls stay in the footer
-even when the timeline is closed.
+The footer toggles the **Timeline** without losing its width or filter. Drag its left edge to
+resize or double-click to reset. In narrow windows it floats over the canvas; Escape dismisses it.
+Filter by **All**, **Actions** (hide probes) or **Errors**. **Clear** removes the displayed history.
+Expand a run, then a command to inspect its result. Long results scroll independently, even at the
+edges. Scroll over a command header or a result that fits to move the timeline.
+
 **1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
 pixel. **Fit** (Ctrl+0 or Cmd+0) adjusts zoom to the available space. Fractional zooms use
 linear filtering. Zooming never changes the app's scale or `screenshot` output.

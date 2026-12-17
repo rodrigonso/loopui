@@ -76,22 +76,15 @@ run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated
 - **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
   `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
   applies changes reported by `SortChanged` / `BarResult`.
-- **Virtualized tiles** (`GridView`) build only the items in the visible rows and a small
-  overscan region. For a static group of controls, use a row container with `FlexWrap()`.
+  For tiles, use [GridView](#virtualized-grids).
 
 ### Virtualized grids
 
-Create the state once with `UI::GridView::MakeState()` and release it with
-`UI::GridView::ReleaseState(grid)`. Give the grid a bounded viewport and a fixed `ItemHeight`.
-Use `Columns` for a fixed count, `MinItemWidth` for responsive columns that fill the width,
-or `ItemWidth` for fixed-width tiles. With either width, `Columns` is an optional upper limit.
-The final row keeps the same tile widths even when incomplete.
-
-For changing data, supply `ItemInfo` entries with unique nonzero `Key` values. Set
-`Selectable = false` to skip an item during selection and keyboard navigation. Keep the
-array stable and change `ItemsRevision` when keys, selectability or order change; zero
-rechecks the model every build. For a positional model, omit `Items` and the grid uses
-`index + 1` keys without allocating metadata for the collection.
+To migrate from `BeginGrid` / `EndGrid` and `UI::GridOptions`, use a `Row().FlexWrap()` container
+for static layouts. For collections, create `grid` once with
+`UI::GridView::MakeState()` and release it with `UI::GridView::ReleaseState(grid)`.
+Give it a bounded viewport and fixed `ItemHeight`. Build each index in the requested range
+once, in order, including the small overscan beyond the viewport.
 
 ```cpp
 UI::GridView::Begin(S("files"), grid,
@@ -99,28 +92,24 @@ UI::GridView::Begin(S("files"), grid,
       .Columns = 4, .MinItemWidth = UI::Sp(120), .ItemHeight = UI::Sp(80), .Gap = UI::Sp(6) },
     UI::GridView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(320))));
 for (i64 i = UI::GridView::FirstVisibleItem(grid); i < UI::GridView::LastVisibleItem(grid); ++i)
-{
-    const auto& file = files[i];
-    if (!file.IsFolder) UI::GridView::BuildItem(grid, i, file.Name);
-    else
-    {
-        UI::GridView::BeginItem(grid, i);
-        UI::Icon(S("icon"), UI::IconId::Folder);
-        UI::Text(S("name"), file.Name);
-        UI::GridView::EndItem(grid);
-    }
-}
+    UI::GridView::BuildItem(grid, i, files[i].Name);
 const auto result = UI::GridView::End(grid);
 if (result.ActivatedIndex >= 0) Open(files[result.ActivatedIndex]);
 ```
 
-Build each requested index once, in order. The grid identifies each tile as `__item:<key>`.
-Arrow keys, Home, End and Page Up/Down move the cursor. A click, Enter or Space activates
-an item. `CursorIndex` and `ActivatedIndex` are zero-based positions, not IDs; `-1` means
-none. `RevealKey(grid, key)` selects and scrolls to an item; pass `false` as the third
-argument to move the cursor without changing selection. `RequestFocus(grid)` brings
-keyboard focus to the grid. Enable `MultiSelect` for range, toggle and drag selection.
-Use `IsSelected(grid, key)` inside custom tiles and `SelectionCount(grid)` for the total.
+- **Sizing:** `Columns` fixes the count or caps it when using `MinItemWidth` (fill available
+  width) or `ItemWidth` (fixed tiles). A partial last row keeps the same widths. Use `.Bare()`
+  to omit the enclosing panel and its automatic inset without changing the tiles.
+- **Identity:** Omit `Items` for `index + 1` keys or supply `ItemInfo` with unique nonzero keys.
+  Keep the array stable and bump `ItemsRevision` when keys, order or selectability change;
+  zero rechecks every build. `Selectable = false` skips an item. Automation IDs are `__item:<key>`.
+- **Navigation:** `RequestFocus(grid)` focuses the grid. Arrows, Home/End and Page Up/Down move
+  the cursor; click, Enter or Space activates. `CursorIndex` and `ActivatedIndex` are zero-based
+  (`-1` for none). `RevealKey(grid, key)` scrolls to and selects a key; pass `false` as the
+  third argument to move the cursor without changing selection.
+- **Selection:** `MultiSelect` enables range, toggle and drag selection. For custom tiles use
+  `BeginItem` / `EndItem` instead of `BuildItem`, `IsSelected(grid, key)` for the tile and
+  `SelectionCount(grid)` for the total. See the [Controls example](../tests/controls/src/collections_page.cpp).
 
 ### Building a custom component
 
@@ -178,20 +167,20 @@ width and height and, if known, the unpadded content height. See `RoundnessPrese
 
 ### Collection styling
 
-Lists, trees, tables, menus and picker flyouts share the [panel radius](styling.md) at
+Lists, trees, tables, tile grids, menus and picker flyouts share the [panel radius](styling.md) at
 the same component size. Inset highlights follow the enclosing corners minus the border
 and padding, up to half the row height. Lists use the shortest row to keep a consistent inset
 while scrolling. Explicit `.Padding(...)` replaces the inset, even at zero.
-On grids, `.Padding(...)` moves headers and rows together. `.Bare()` omits the default
+On tables and multi-column trees, `.Padding(...)` moves headers and rows together. `.Bare()` omits the default
 collection surface and inset.
-Row content gets extra horizontal padding as the highlight rounds. In grids, the first
+Row content gets extra horizontal padding as the highlight rounds. In multi-column rows, the first
 and last visible columns share corner clearance between header and body cells. Horizontal
 header and row padding overrides the corresponding edge cell's inset without moving the
 columns. Explicit cell padding takes precedence.
 
-Keep data in `Params`. Use `.Divider(thickness, color)`, `.AlternatingRows()` and
+Keep data in `Params`. For row-based views, use `.Divider(thickness, color)`, `.AlternatingRows()` and
 `.Row({ .BorderRadius = UI::BorderRadius(4) })` on `Options`; `BeginRow` overrides win.
-Grids also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
+`TableView` and `TreeView` also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
 Pass the same options to `FilterableListView::ComputeHeight(options, rows)` and `Begin`.
 Set the size of a `CommandPalette` with `.Width(...)` and `.MaxHeight(...)`.
 
@@ -658,19 +647,10 @@ Home and End to the ends, and the arrow keys by a wheel line. They move the near
 around the focused element, or, with nothing focused, the container under the pointer. A list or
 editor that has focus takes these keys for itself first.
 
-By default the wheel goes to the deepest container under the pointer that can still move that
-way. At either end, the next wheel event scrolls the surrounding container. To keep a long
-result from moving the page when it reaches an edge, disable chaining on the result:
-
-```cpp
-UI::BeginContainer(S("result"), UI::ElementOptions{}.Column()
-    .MaxHeight(UI::SizePixels(UI::Sp(340))).Overflow(UI::Overflow::Auto).ScrollChaining(false));
-// ... content ...
-UI::EndContainer();
-```
-
-If the content fits, scrolling still reaches the parent. This also applies to an axis the
-result cannot scroll. The option does not affect keyboard navigation or `ScrollIntoView`.
+Wheel input and new gestures go to the deepest container under the pointer that can move
+in that direction, then to an ancestor at either edge. Use `.Overflow(UI::Overflow::Auto).ScrollChaining(false)`
+to keep scrolling inside a nested container on axes that overflow. Axes that fit still pass
+input to the parent. Keyboard navigation and `ScrollIntoView` are unaffected.
 
 A component that keeps its own scroll position (as lists and text fields do) reports its edges with
 `UI::ReportScrollEnds(element, atTop, atBottom, atLeft, atRight)` each frame; one that does not is

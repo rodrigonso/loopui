@@ -1,6 +1,7 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/primitives/text.h"
 
 namespace UiTests
@@ -126,6 +127,27 @@ namespace UiTests
         SChar cmd[128];
         SStr_Format(cmd, S("query %s --fields geometry.border"), selector);
         return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
+    }
+
+    Rect32 QueryBorderBox(Automation::Engine* engine, const SChar* selector)
+    {
+        const auto box = QueryBox(engine, selector);
+        return { box.X, box.Y, box.X + box.Width, box.Y + box.Height };
+    }
+
+    Color JsonColor(const Json::Value* value)
+    {
+        const auto* hex = Json::AsString(value);
+        Color color = {};
+        CHECK(UI::ColorPicker::ParseColorHex(hex, SStr_Length(hex), &color));
+        return color;
+    }
+
+    Color InkAt(Automation::Engine* engine, i32 x, i32 y)
+    {
+        SChar cmd[64];
+        SStr_Format(cmd, S("ink --at %d,%d"), x, y);
+        return JsonColor(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
     }
 
     BoxGeometry QueryBox(Automation::Engine* engine, const SChar* selector)

@@ -3,7 +3,9 @@ click --in page_nav --text Collections --wait
 test "a grid can reach offscreen tiles by keyboard" --reduced-motion --size 1280x1000
 scroll --into-view tiles --wait
 assert --in tiles --id __item:1000 missing
+assert --in __item:1 --id folder .icon == Folder
 click --in tiles __item:1 --wait
+assert collections_event.text == "Item 1"
 key Shift+arrow-right --wait
 assert tiles.selectionCount == 2
 key end --wait

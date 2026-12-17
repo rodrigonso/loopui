@@ -282,9 +282,8 @@ the gesture through momentum until `Ended`/`Cancelled`, so hitting a nested scro
 does not bleed into an ancestor container. Positive deltas increase the corresponding content scroll
 offset.
 
-By default, wheel events and new gestures at a scroll boundary can scroll an ancestor.
-Set [`.ScrollChaining(false)`](ui.md#scrolling-from-code) on the inner container to keep
-them there on axes with overflow. This does not change the target of an active gesture.
+[`.ScrollChaining(false)`](ui.md#scrolling-from-code) affects wheel events and new gestures,
+not the target of an active gesture.
 
 Two-finger pinch-to-zoom gestures arrive as `UI::EventKind::Magnify` events carrying `MagnifyDelta`
 (fractional scale change matching macOS `NSEvent.magnification`, e.g. `+0.1` for +10%),

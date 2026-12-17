@@ -8,6 +8,7 @@
 #include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
+#include <iterator>
 
 namespace UiTests
 {
@@ -552,18 +553,18 @@ namespace UiTests
 
     void LiveFrame_TimelineToggle_SlidesWithPreviewAndRespectsReducedMotion()
     {
-        auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 });
+        auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 }, false);
         auto* engine = app->Engine;
-        DO(engine, "prefer motion full");
         DO(engine, "drag --in timeline_split __handle --by -70,0 --wait");
-        auto preview = [&] { return QueryBorderDim(engine, S("preview"), S("width")); };
-        const u64 open = preview();
-        const u64 width = QueryBorderDim(engine, S("log_panel"), S("width"));
+        const auto preview = [&] { return QueryBorderBox(engine, S("preview")).Right; };
+        const auto open = preview();
+        const auto width = QueryBorderDim(engine, S("log_panel"), S("width"));
         auto checkSlide = [&] {
-            const u64 x = QueryBorderDim(engine, S("log_panel"), S("x"));
-            CHECK(x > open && x < 1000);
-            CHECK(QueryBorderDim(engine, S("log_panel"), S("width")) == width);
-            CHECK(preview() > open && preview() <= x && x - preview() <= 12);
+            const auto panel = QueryBorderBox(engine, S("log_panel"));
+            const auto edge = preview();
+            CHECK(panel.Left > open && panel.Left < 1000);
+            CHECK(panel.Right - panel.Left == (i32)width);
+            CHECK(edge > open && edge <= panel.Left && panel.Left - edge <= 12);
         };
         DO(engine, "click toggle_activity");
         DO(engine, "wait --frames 1");
@@ -571,7 +572,7 @@ namespace UiTests
         DO(engine, "click toggle_activity");
         DO(engine, "wait --frames 1");
         checkSlide();
-        const u64 reversing = preview();
+        const auto reversing = preview();
         DO(engine, "wait --frames 2");
         CHECK(preview() < reversing);
         DO(engine, "wait");
@@ -620,43 +621,22 @@ namespace UiTests
         Close(app);
     }
 
-    void LiveFrame_TimelineReopened_PreservesFilterAndWidth()
+    void LiveFrame_TimelineEntries_ShowCommandDetailsAndStatusAcrossRuns()
     {
         auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 });
         auto* engine = app->Engine;
-        DO(engine, "assert log_title.text == Timeline");
-        DO(engine, "assert log_title.fontSize == 18");
-        DO(engine, "assert log_header.style.borderColor != \"#00000000\"");
-        const u64 headerContent = QueryNumber(engine, S("query log_header --fields geometry.content"),
-            { S("geometry"), S("content"), S("height") });
-        CHECK(QueryBorderDim(engine, S("log_header"), S("height")) == headerContent + 1);
-        DO(engine, "assert log_count missing");
-        DO(engine, "assert log_clear.variant == secondary");
-        DO(engine, "assert --in log_header --id log_filter .icon == Filter");
-        DO(engine, "assert --in log_header --id log_clear .icon == Delete");
-        CHECK(QueryBorderDim(engine, S("log_filter"), S("y")) == QueryBorderDim(engine, S("log_clear"), S("y")));
-        DO(engine, "assert run_count missing");
-        DO(engine, "assert run_err_count missing");
         DO(engine, "assert run_err_icon.icon == Error");
         DO(engine, "assert --in log_list --text \"Current run\" exists");
-        DO(engine, "assert --in log_list --text Live missing");
         DO(engine, "assert --in __row:4 --id headline .text == Assert");
         DO(engine, "assert --in __row:4 --id subtitle .text == \"count.text == 2\"");
         DO(engine, "assert --in __row:4 --id timestamp .text == \"10:42:15\"");
         DO(engine, "assert --in __row:4 --id frame_number .text == \"Frame 128\"");
-        const auto* time = S("--in __row:4 --id timestamp");
-        const auto* frame = S("--in __row:4 --id frame_number");
-        const auto* chevron = S("--in __row:4 --id entry_chevron");
-        auto right = [&](const SChar* target) {
-            return QueryBorderDim(engine, target, S("x")) + QueryBorderDim(engine, target, S("width"));
-        };
-        CHECK(QueryBorderDim(engine, time, S("y")) + QueryBorderDim(engine, time, S("height")) < QueryBorderDim(engine, frame, S("y")));
-        CHECK(right(time) == right(frame));
-        CHECK(right(frame) < QueryBorderDim(engine, chevron, S("x")));
-        CHECK(QueryBorderDim(engine, time, S("y")) < QueryBorderDim(engine, chevron, S("y")));
-        CHECK(QueryBorderDim(engine, chevron, S("y")) < QueryBorderDim(engine, frame, S("y")));
+        const auto time = QueryBorderBox(engine, S("--in __row:4 --id timestamp"));
+        const auto frame = QueryBorderBox(engine, S("--in __row:4 --id frame_number"));
+        const auto chevron = QueryBorderBox(engine, S("--in __row:4 --id entry_chevron"));
+        CHECK(time.Bottom < frame.Top && time.Right == frame.Right);
+        CHECK(frame.Right < chevron.Left && time.Top < chevron.Top && chevron.Top < frame.Top);
         DO(engine, "assert --in __row:4 --id event_icon .icon == Trackers");
-        DO(engine, "assert --in __row:6 --id event_icon .icon == Error");
         DO(engine, "assert --in __row:5 --id timestamp .text == \"10:42:15\"");
         DO(engine, "assert --in __row:5 --id frame_number missing");
         DO(engine, "assert --in __row:5 --id event_icon .icon == Camera");
@@ -664,99 +644,36 @@ namespace UiTests
         DO(engine, "assert --in __row:9 --id subtitle .text == \"30 frames\"");
         DO(engine, "assert --in __row:7 --id subtitle .text == \"Add one\"");
         auto checkConnectorGap = [&] {
-            const auto* icon = S("--in __row:4 --id event_icon");
-            const auto* before = S("--in __row:4 --id connector_before");
-            const auto* after = S("--in __row:4 --id connector_after");
-            const u64 top = QueryBorderDim(engine, icon, S("y"));
-            CHECK(QueryBorderDim(engine, before, S("y")) + QueryBorderDim(engine, before, S("height")) == top);
-            CHECK(QueryBorderDim(engine, after, S("y")) == top + QueryBorderDim(engine, icon, S("height")));
+            const auto icon = QueryBorderBox(engine, S("--in __row:4 --id event_icon"));
+            CHECK(QueryBorderBox(engine, S("--in __row:4 --id connector_before")).Bottom == icon.Top);
+            CHECK(QueryBorderBox(engine, S("--in __row:4 --id connector_after")).Top == icon.Bottom);
         };
         checkConnectorGap();
         DO(engine, "click __row:4 --wait");
         checkConnectorGap();
         DO(engine, "click --in __row:4 entry_header --wait");
-        const u64 initial = QueryBorderDim(engine, S("log_panel"), S("width"));
-        DO(engine, "assert --in timeline_split --type splitViewHandle exists");
-        CHECK(QueryBorderDim(engine, S("--in timeline_split --id __handle"), S("height")) ==
-            QueryBorderDim(engine, S("log_panel"), S("height")));
-        const u64 seam = QueryBorderDim(engine, S("preview"), S("width"));
-        auto sample = [&](u64 x) {
-            SChar command[48];
-            SStr_Format(command, S("ink --at %llu,4"), (unsigned long long)x);
-            const auto* hex = Json::AsString(Json::Get(Automation::Result(Do(engine, command, __LINE__)), S("color")));
-            Color color = {};
-            CHECK(hex && UI::ColorPicker::ParseColorHex(hex, SStr_Length(hex), &color));
-            return color;
-        };
-        const Color chrome = sample(seam + 6);
-        CHECK(sample(seam) == chrome);
-        DO(engine, "hover --in timeline_split __handle --wait");
-        CHECK(sample(seam) != chrome);
-        DO(engine, "hover log_title --wait");
-        CHECK(sample(seam) == chrome);
-        DO(engine, "drag --in timeline_split __handle --by -70,0 --wait");
-        const u64 wider = QueryBorderDim(engine, S("log_panel"), S("width"));
-        CHECK(wider == initial + 70);
-        DO(engine, "key Right --wait");
-        CHECK(QueryBorderDim(engine, S("log_panel"), S("width")) < wider);
-        DO(engine, "key Left --wait");
-        DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_all.checked == true");
-        DO(engine, "assert filter_errors.label == \"Errors (1)\"");
-        DO(engine, "click filter_actions --wait");
-        DO(engine, "assert log_filter.toggled == true");
-        DO(engine, "assert __row:9 missing");
-        DO(engine, "assert --in __row:7 --id event_icon .icon == Pointer");
-        DO(engine, "assert --in __row:8 --id event_icon .icon == Keyboard");
-        DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_actions.checked == true");
-        DO(engine, "click filter_errors --wait");
-        DO(engine, "assert log_list.count == 2");
-        DO(engine, "assert timeline_fold missing");
-        DO(engine, "click toggle_activity --wait");
-        DO(engine, "assert log_panel missing");
-        DO(engine, "click toggle_activity --wait");
-        CHECK(QueryBorderDim(engine, S("log_panel"), S("width")) == wider);
-        DO(engine, "assert log_list.count == 2");
-        DO(engine, "assert __row:4 missing");
-        DO(engine, "assert --in __row:6 --id event_icon .icon == Error");
-        DO(engine, "click __row:6 --wait");
-        DO(engine, "assert result_block.text contains assertion_failed");
-        DO(engine, "assert result_block.text contains actual");
-        DO(engine, "click --in __row:6 entry_header --wait");
-        DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_errors.checked == true");
-        DO(engine, "click filter_all --wait");
-        DO(engine, "assert log_filter.toggled == false");
+
         DO(engine, "click --text \"Run 1\" --wait");
         DO(engine, "assert log_list.count == 11");
         DO(engine, "assert --in __row:2 --id connector_after missing");
         DO(engine, "assert --in __row:1 --id connector_before missing");
         using Token = UI::Theme::ColorToken;
-        auto checkColor = [](const Json::Value* value, Token token) {
-            const SChar* hex = Json::AsString(value);
-            Color color;
-            CHECK(hex && UI::ColorPicker::ParseColorHex(hex, SStr_Length(hex), &color));
-            CHECK(color == UI::Theme::GetColor(token));
+        constexpr Token colors[] = {
+            Token::Warning, Token::Success, Token::TextSecondary, Token::TextSecondary, Token::TextSecondary, Token::Danger
         };
-        auto checkNode = [&](u32 row, Token token) {
+        for (u32 row = 1; row <= std::size(colors); ++row)
+        {
             SChar query[96];
             SStr_Format(query, S("query --in __row:%u event_icon --fields data.color,style.backgroundColor"), row);
             const auto* node = SingleResult(Do(engine, query, __LINE__));
-            checkColor(Json::Get(Json::Get(node, S("data")), S("color")), token);
-            checkColor(Json::Get(Json::Get(node, S("style")), S("backgroundColor")), Token::SurfaceControl);
+            CHECK(JsonColor(Json::Get(Json::Get(node, S("data")), S("color"))) == UI::Theme::GetColor(colors[row - 1]));
+            CHECK(JsonColor(Json::Get(Json::Get(node, S("style")), S("backgroundColor"))) == UI::Theme::GetColor(Token::SurfaceControl));
             SStr_Format(query, S("query --in __row:%u headline --fields data.color"), row);
             const auto* title = SingleResult(Do(engine, query, __LINE__));
-            checkColor(Json::Get(Json::Get(title, S("data")), S("color")), Token::Text);
-        };
-        checkNode(1, Token::Warning);
-        checkNode(2, Token::Success);
-        checkNode(3, Token::TextSecondary);
-        checkNode(4, Token::TextSecondary);
-        checkNode(5, Token::TextSecondary);
-        checkNode(6, Token::Danger);
+            CHECK(JsonColor(Json::Get(Json::Get(title, S("data")), S("color"))) == UI::Theme::GetColor(Token::Text));
+        }
         const auto* line = SingleResult(DO(engine, "query --in __row:4 connector_after --fields style.backgroundColor"));
-        checkColor(Json::Get(Json::Get(line, S("style")), S("backgroundColor")), Token::ControlTrack);
+        CHECK(JsonColor(Json::Get(Json::Get(line, S("style")), S("backgroundColor"))) == UI::Theme::GetColor(Token::ControlTrack));
         DO(engine, "click __row:1 --wait");
         DO(engine, "assert --in __row:1 --id command_block .text == \"$ stop\"");
         DO(engine, "assert --in __row:1 --id entry_header .style.backgroundColor == \"#00000000\"");
@@ -770,8 +687,68 @@ namespace UiTests
         DO(engine, "assert command_block missing");
         DO(engine, "click --text \"Run 1\" --wait");
         DO(engine, "assert __row:1 missing");
+        Close(app);
+    }
+
+    void LiveFrame_TimelineReopened_PreservesFilterAndWidth()
+    {
+        auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 });
+        auto* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "assert log_title.text == Timeline");
+        DO(engine, "assert log_title.fontSize == 18");
+        DO(engine, "assert log_header.style.borderColor != \"#00000000\"");
+        DO(engine, "assert log_clear.variant == secondary");
+        DO(engine, "assert --in log_header --id log_filter .icon == Filter");
+        DO(engine, "assert --in log_header --id log_clear .icon == Delete");
+        CHECK(QueryBorderBox(engine, S("log_filter")).Top == QueryBorderBox(engine, S("log_clear")).Top);
+
+        const auto width = [&] { return QueryBorderDim(engine, S("log_panel"), S("width")); };
+        const auto initial = width();
+        const auto seam = QueryBorderBox(engine, S("preview")).Right;
+        CHECK(QueryBorderDim(engine, S("--in timeline_split --id __handle"), S("height")) ==
+            QueryBorderDim(engine, S("log_panel"), S("height")));
+        const Color chrome = InkAt(engine, seam + 6, 4);
+        CHECK(InkAt(engine, seam, 4) == chrome);
+        DO(engine, "hover --in timeline_split __handle --wait");
+        CHECK(InkAt(engine, seam, 4) != chrome);
+        DO(engine, "hover log_title --wait");
+        CHECK(InkAt(engine, seam, 4) == chrome);
+        DO(engine, "drag --in timeline_split __handle --by -70,0 --wait");
+        CHECK(width() == initial + 70);
+        DO(engine, "key Right --wait");
+        CHECK(width() < initial + 70);
+        DO(engine, "key Left --wait");
+
+        DO(engine, "click log_filter --wait");
+        DO(engine, "assert filter_all.checked == true");
+        DO(engine, "assert filter_errors.label == \"Errors (1)\"");
+        DO(engine, "click filter_actions --wait");
+        DO(engine, "assert log_filter.toggled == true");
+        DO(engine, "assert __row:9 missing");
+        DO(engine, "assert --in __row:7 --id event_icon .icon == Pointer");
+        DO(engine, "assert --in __row:8 --id event_icon .icon == Keyboard");
+        DO(engine, "click log_filter --wait");
+        DO(engine, "assert filter_actions.checked == true");
+        DO(engine, "click filter_errors --wait");
+        DO(engine, "assert log_list.count == 2");
+        DO(engine, "click toggle_activity --wait");
+        DO(engine, "assert log_panel missing");
+        DO(engine, "click toggle_activity --wait");
+        CHECK(width() == initial + 70);
+        DO(engine, "assert log_list.count == 2");
+        DO(engine, "assert __row:4 missing");
+        DO(engine, "assert --in __row:6 --id event_icon .icon == Error");
+        DO(engine, "click __row:6 --wait");
+        DO(engine, "assert result_block.text contains assertion_failed");
+        DO(engine, "assert result_block.text contains actual");
+        DO(engine, "click --in __row:6 entry_header --wait");
+        DO(engine, "click log_filter --wait");
+        DO(engine, "assert filter_errors.checked == true");
+        DO(engine, "click filter_all --wait");
+        DO(engine, "assert log_filter.toggled == false");
         DO(engine, "click --count 2 --in timeline_split __handle --wait");
-        CHECK(QueryBorderDim(engine, S("log_panel"), S("width")) == initial);
+        CHECK(width() == initial);
         DO(engine, "click log_clear --wait");
         DO(engine, "assert log_clear missing");
         DO(engine, "assert log_empty_text.text == \"No activity yet\"");

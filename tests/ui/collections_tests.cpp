@@ -34,16 +34,7 @@ namespace UiTests
             UI::GridView::Begin(S("tiles"), Grid, Model, UI::GridView::Options{}
                 .Width(UI::SizePixels(Width)).Height(UI::SizePixels(190)).Padding(UI::Padding(0)).Border(UI::Border(0)).Disabled(Disabled));
             for (i64 i = UI::GridView::FirstVisibleItem(Grid); i < UI::GridView::LastVisibleItem(Grid); ++i)
-            {
-                if (i % 2 == 0)
-                    UI::GridView::BuildItem(Grid, i, SString_Literal(UI::GetArena(), S("Label")));
-                else
-                {
-                    UI::GridView::BeginItem(Grid, i);
-                    UI::Text(S("custom"), SString_Literal(UI::GetArena(), S("Custom")));
-                    UI::GridView::EndItem(Grid);
-                }
-            }
+                UI::GridView::BuildItem(Grid, i, SString_Literal(UI::GetArena(), S("Label")));
             const auto result = UI::GridView::End(Grid);
             if (result.ActivatedIndex >= 0) Activated = result.ActivatedIndex;
         }

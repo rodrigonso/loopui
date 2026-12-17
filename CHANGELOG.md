@@ -20,13 +20,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   or **Theme Studio**.
 - `.ClipChildren()` clips child painting and pointer hits without changing flex sizing or scrolling.
 - [`.ScrollChaining(false)`](docs/ui.md#scrolling-from-code) keeps wheel input and new
-  gestures inside a nested scroller at either edge. View uses it for expanded timeline
-  results. Short results still let the timeline scroll.
-- [`UI::GridView`](docs/ui.md#virtualized-grids) virtualizes fixed-height tiles with
-  responsive columns, stable keys, keyboard navigation, multi-selection and custom
-  item content. Gallery's Icons page now builds only the visible range.
-- `Icons::Id::Trackers` displays a checklist using the platform's native icon set.
-- `Icons::Id::Color` displays the native color palette icon used for Gallery's Theme Studio.
+  gestures inside a nested scroller on axes that overflow.
+- `SplitView::Options::DividerColor` customizes the idle divider without hiding interaction feedback.
+- Native `Icons::Id::Trackers` (checklist) and `Icons::Id::Color` (palette) icons.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
@@ -74,35 +70,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
   collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
   and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
-- **Breaking:** Removed the nonvirtualized grid primitive. Use `UI::GridView` for
-  collections and `UI::BeginContainer` with `Row().FlexWrap()` for static layouts.
-- On Windows, `Icons::Id::Keyboard` now uses the Fluent `KeyboardStandard` glyph instead
-  of `KeyboardFull`.
-- `Hardware` now shows a CPU on Windows. On macOS, `Restart`, `OpenFile` and `Revert`
-  now show a restart symbol, a folder and a counterclockwise arrow, respectively.
-- Gallery now frames a rounded, inset workspace with the window backdrop. Overview
-  offers grid or list previews, and the sidebar search field shows its shortcut
-  (Ctrl+K or Cmd+K) when empty. The docked sidebar slides in and out as the workspace
-  resizes, or switches instantly with reduced motion. The active page uses the theme's
-  neutral selection color. The sidebar gear now opens a single-page **Settings** dialog
-  instead of the Quick Appearance flyout. Choose theme, component size, backdrop and surface
-  from dropdowns or pick a preset or custom accent color. Changes apply immediately.
-- Gallery groups related examples into tabs on 34 pages. Sidebar icons now mark
-  Overview, Theme Studio and categories, with a vertical guide beneath each expanded
-  category. All rows share the same height, typography and text color.
-  Collapse categories independently or search for an example to open its tab directly.
-  Configurable components show properties beside
-  the preview, or below it in narrow windows.
-- View separates the `SurfaceSubtle` frame from the dotted `Background` canvas
-  with a fixed 1px outline in the theme's `ControlTrack` color.
-  It keeps session selection next to the logo in a compact title bar, with frame
-  details, zoom controls and the timeline toggle in the footer. The docked timeline
-  slides in and out unless reduced motion is enabled. Its `SplitView` divider appears
-  on hover, keyboard focus or drag. The timeline header puts **Filter** and **Clear** icon buttons beside
-  the title. Events show the action above its details on the left and the timestamp
-  above the frame number on the right. Each supported
-  verb has its own icon, including a checklist for `assert`.
-  Only the icons use status colors for starts, stops and errors. Titles and results stay neutral.
+- **Breaking:** Removed `BeginGrid` / `EndGrid` and `UI::GridOptions`. [Migrate to `UI::GridView`
+  for virtualized tiles or a wrapping row for static layouts](docs/ui.md#virtualized-grids).
+- Gallery and View share an inset workspace and responsive sidebars that respect reduced motion.
+  Gallery adds searchable example tabs, collapsible categories, grid/list previews and a Settings dialog.
+  View moves zoom controls to the footer and groups commands in a resizable, filterable timeline.
+- Updated `Keyboard` and `Hardware` glyphs on Windows and `Restart`, `OpenFile` and `Revert` on macOS.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
   retain the color of the underlying surface or window backdrop.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace

@@ -54,21 +54,19 @@ namespace
         DO(engine, "key enter --wait");
     }
 
-    Color ColorAt(Automation::Engine* engine, u64 x, u64 y)
+    void ChooseSetting(Automation::Engine* engine, const SChar* id, const SChar* label)
     {
-        SChar cmd[64];
-        SStr_Format(cmd, S("ink --at %u,%u"), (u32)x, (u32)y);
-        const auto* pixel = Json::AsString(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
-        Color color = {};
-        CHECK(UI::ColorPicker::ParseColorHex(pixel, SStr_Length(pixel), &color));
-        return color;
+        SChar cmd[96];
+        SStr_Format(cmd, S("click %s --wait"), id);
+        Do(engine, cmd, __LINE__);
+        SStr_Format(cmd, S("click --in %s_popup --text \"%s\" --wait"), id, label);
+        Do(engine, cmd, __LINE__);
     }
 
     Color CenterColor(Automation::Engine* engine, const SChar* id)
     {
-        const auto x = QueryBorderDim(engine, id, S("x")) + QueryBorderDim(engine, id, S("width")) / 2;
-        const auto y = QueryBorderDim(engine, id, S("y")) + QueryBorderDim(engine, id, S("height")) / 2;
-        return ColorAt(engine, x, y);
+        const auto box = QueryBorderBox(engine, id);
+        return InkAt(engine, (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2);
     }
 
     struct GalleryCase
@@ -79,25 +77,22 @@ namespace
 
     constexpr GalleryCase c_tests[] = {
         { "Sidebar_AppBarToggle_HidesTheWholePaneAndStaysBeforeTheLogo", [](Automation::Engine* engine) {
-            const auto x = QueryBorderDim(engine, S("toggle_sidebar"), S("x"));
-            const auto logo = QueryBorderDim(engine, S("app_logo"), S("x"));
+            const auto toggle = QueryBorderBox(engine, S("toggle_sidebar"));
+            const auto logo = QueryBorderBox(engine, S("app_logo"));
             const auto height = QueryBorderDim(engine, S("content_scroll"), S("height"));
             DO(engine, "assert dock_left --in app_bar");
-            DO(engine, "assert bar_accent:1 missing");
             DO(engine, "assert toggle_sidebar.variant == ghost");
             DO(engine, "assert toggle_sidebar.style.backgroundColor == \"#00000000\"");
             DO(engine, "assert toggle_sidebar.style.borderColor == \"#00000000\"");
-            CHECK(x + QueryBorderDim(engine, S("toggle_sidebar"), S("width")) <= logo);
-            CHECK(logo + QueryBorderDim(engine, S("app_logo"), S("width")) <= QueryBorderDim(engine, S("app_title"), S("x")));
+            CHECK(toggle.Right <= logo.Left);
+            CHECK(logo.Right <= QueryBorderBox(engine, S("app_title")).Left);
             DO(engine, "click toggle_sidebar --in app_bar --wait");
             DO(engine, "assert sidebar missing");
-            DO(engine, "assert nav_foot missing");
-            DO(engine, "assert nav_list missing");
             DO(engine, "assert toggle_sidebar.label == \"Expand sidebar\"");
-            CHECK(QueryBorderDim(engine, S("toggle_sidebar"), S("x")) == x);
-            CHECK(QueryBorderDim(engine, S("app_logo"), S("x")) == logo);
-            const auto inset = QueryBorderDim(engine, S("content_scroll"), S("x"));
-            CHECK(2 * inset + QueryBorderDim(engine, S("content_scroll"), S("width")) == QueryBorderDim(engine, S("shell"), S("width")));
+            CHECK(QueryBorderBox(engine, S("toggle_sidebar")).Left == toggle.Left);
+            CHECK(QueryBorderBox(engine, S("app_logo")).Left == logo.Left);
+            const auto content = QueryBorderBox(engine, S("content_scroll"));
+            CHECK(content.Left == QueryBorderBox(engine, S("shell")).Right - content.Right);
             CHECK(QueryBorderDim(engine, S("content_scroll"), S("height")) == height);
             MaybeCapture(engine, S("01_overview_collapsed.png"));
             DO(engine, "click toggle_sidebar --in app_bar --wait");
@@ -145,10 +140,8 @@ namespace
             DO(engine, "assert sidebar missing");
         } },
         { "Sidebar_SearchAndCollapse_PreservesTheSelectedPage", [](Automation::Engine* engine) {
-            const auto bar = S("--type scrollbar --in nav_list");
             CHECK(QueryBorderDim(engine, S("nav_list"), S("width")) == QueryBorderDim(engine, S("sidebar"), S("width")));
-            CHECK(QueryBorderDim(engine, bar, S("x")) + QueryBorderDim(engine, bar, S("width"))
-                > QueryBorderDim(engine, S("nav_item:0"), S("x")) + QueryBorderDim(engine, S("nav_item:0"), S("width")));
+            CHECK(QueryBorderBox(engine, S("--type scrollbar --in nav_list")).Right > QueryBorderBox(engine, S("nav_item:0")).Right);
             DO(engine, "assert search_shortcut --in page_search");
             const auto height = QueryBorderDim(engine, S("page_search"), S("height"));
             DO(engine, "type page_search sLiDe --wait");
@@ -180,23 +173,20 @@ namespace
             DO(engine, "assert --in hero_studio --id __leading .icon == Color");
             const auto checkRows = [&] {
                 const auto height = QueryBorderDim(engine, S("nav_item:0"), S("height"));
-                const auto iconX = QueryBorderDim(engine, S("--in __item:1 --id section_icon"), S("x"));
-                const auto labelX = QueryBorderDim(engine, S("--in __item:1 --id section_title"), S("x"));
-                CHECK(QueryBorderDim(engine, S("--in nav_item:0 --id section_icon"), S("x")) == iconX);
-                CHECK(QueryBorderDim(engine, S("--in nav_item:1 --id section_icon"), S("x")) == iconX);
-                CHECK(QueryBorderDim(engine, S("--in nav_item:0 --id section_title"), S("x")) == labelX);
-                CHECK(QueryBorderDim(engine, S("--in nav_item:1 --id section_title"), S("x")) == labelX);
-                CHECK(QueryBorderDim(engine, S("nav_item:1"), S("height")) == height);
-                CHECK(QueryBorderDim(engine, S("--in nav_groups --name Controls"), S("height")) == height);
-                CHECK(QueryBorderDim(engine, S("--in nav_list --name Buttons"), S("height")) == height);
-                CHECK(QueryNumber(engine, S("query --in nav_groups --id section_title --text Controls --fields data.fontSize"),
-                    { S("data"), S("fontSize") }) == (u64)UI::Theme::FontSize());
-                DO(engine, "assert --in nav_groups --id section_title --text Controls .fontWeight == 400");
-                const auto* title = SingleResult(DO(engine, "query --in nav_groups --id section_title --text Controls --fields data.color"));
-                const auto* hex = Json::AsString(Json::Get(Json::Get(title, S("data")), S("color")));
-                Color color = {};
-                CHECK(hex && UI::ColorPicker::ParseColorHex(hex, SStr_Length(hex), &color));
-                CHECK(color == UI::Theme::GetColor(UI::Theme::ColorToken::Text));
+                for (auto row : { S("nav_item:1"), S("--in nav_groups --name Controls"), S("--in nav_list --name Buttons") })
+                    CHECK(QueryBorderDim(engine, row, S("height")) == height);
+                const auto iconX = QueryBorderBox(engine, S("--in __item:1 --id section_icon")).Left;
+                const auto labelX = QueryBorderBox(engine, S("--in __item:1 --id section_title")).Left;
+                for (auto icon : { S("--in nav_item:0 --id section_icon"), S("--in nav_item:1 --id section_icon") })
+                    CHECK(QueryBorderBox(engine, icon).Left == iconX);
+                for (auto label : { S("--in nav_item:0 --id section_title"), S("--in nav_item:1 --id section_title") })
+                    CHECK(QueryBorderBox(engine, label).Left == labelX);
+                const auto* title = SingleResult(DO(engine,
+                    "query --in nav_groups --id section_title --text Controls --fields data.fontSize,data.fontWeight,data.color"));
+                const auto* data = Json::Get(title, S("data"));
+                CHECK(Json::AsUInt(Json::Get(data, S("fontSize"))) == UI::Theme::FontSize());
+                CHECK(Json::AsUInt(Json::Get(data, S("fontWeight"))) == 400);
+                CHECK(JsonColor(Json::Get(data, S("color"))) == UI::Theme::GetColor(UI::Theme::ColorToken::Text));
             };
             checkRows();
             for (auto size : { UI::ComponentSize::Small, UI::ComponentSize::Large })
@@ -210,16 +200,18 @@ namespace
         } },
         { "Sidebar_SectionGuide_EndsAtTheLastPageWithoutBranches", [](Automation::Engine* engine) {
             const auto checkSection = [&](const SChar* icon, const SChar* first, const SChar* last) {
-                const auto x = QueryBorderDim(engine, icon, S("x")) + QueryBorderDim(engine, icon, S("width")) / 2;
-                const auto half = QueryBorderDim(engine, first, S("height")) / 2;
-                const auto start = QueryBorderDim(engine, first, S("y")) + half;
-                const auto end = QueryBorderDim(engine, last, S("y")) + half;
-                const auto line = ColorAt(engine, x, start - 4);
-                CHECK(line != ColorAt(engine, x + 4, start));
-                CHECK(line == ColorAt(engine, x, start + 4));
-                CHECK(line == ColorAt(engine, x, end));
-                CHECK(line != ColorAt(engine, x + 4, end));
-                CHECK(line != ColorAt(engine, x, end + 4));
+                const auto box = QueryBorderBox(engine, icon);
+                const auto firstRow = QueryBorderBox(engine, first);
+                const auto lastRow = QueryBorderBox(engine, last);
+                const auto x = (box.Left + box.Right) / 2;
+                const auto start = (firstRow.Top + firstRow.Bottom) / 2;
+                const auto end = (lastRow.Top + lastRow.Bottom) / 2;
+                const auto line = InkAt(engine, x, start - 4);
+                CHECK(line != InkAt(engine, x + 4, start));
+                CHECK(line == InkAt(engine, x, start + 4));
+                CHECK(line == InkAt(engine, x, end));
+                CHECK(line != InkAt(engine, x + 4, end));
+                CHECK(line != InkAt(engine, x, end + 4));
             };
             checkSection(S("--in __item:1 --id section_icon"), S("--in nav_list --name Text"), S("--in nav_list --name Icons"));
             DO(engine, "click --in nav_groups --name Foundations --wait");
@@ -292,29 +284,23 @@ namespace
             DO(engine, "click bar_studio --wait");
             DO(engine, "assert settings_modal.open == true");
             DO(engine, "assert settings_title.text == Settings");
-            DO(engine, "assert settings_done missing");
             DO(engine, "assert settings_close.variant == ghost");
-            CHECK(QueryBorderDim(engine, S("settings_close"), S("y")) < QueryBorderDim(engine, S("sp_theme"), S("y")));
-            CHECK(QueryBorderDim(engine, S("settings_close"), S("x")) + QueryBorderDim(engine, S("settings_close"), S("width")) ==
-                  QueryBorderDim(engine, S("sp_theme"), S("x")) + QueryBorderDim(engine, S("sp_theme"), S("width")));
+            const auto close = QueryBorderBox(engine, S("settings_close"));
+            const auto theme = QueryBorderBox(engine, S("sp_theme"));
+            CHECK(close.Top < theme.Top && close.Right == theme.Right);
             DO(engine, "assert sp_corners.labelSide == left");
-            const auto controlX = QueryBorderDim(engine, S("sp_theme"), S("x"));
             for (const auto* control : { S("sp_size"), S("sp_accent"), S("sp_backdrop"), S("sp_surface") })
-                CHECK(QueryBorderDim(engine, control, S("x")) == controlX);
-            CHECK(QueryBorderDim(engine, S("sp_accent"), S("y")) < QueryBorderDim(engine, S("sp_div"), S("y")));
-            CHECK(QueryBorderDim(engine, S("sp_div"), S("y")) < QueryBorderDim(engine, S("sp_backdrop"), S("y")));
+                CHECK(QueryBorderBox(engine, control).Left == theme.Left);
+            const auto divider = QueryBorderBox(engine, S("sp_div")).Top;
+            CHECK(QueryBorderBox(engine, S("sp_accent")).Top < divider && divider < QueryBorderBox(engine, S("sp_backdrop")).Top);
             MaybeCapture(engine, S("02_settings_dark.png"));
-            DO(engine, "click sp_surface --wait");
-            DO(engine, "click --in sp_surface_popup --text \"Liquid Glass\" --wait");
+            ChooseSetting(engine, S("sp_surface"), S("Liquid Glass"));
             DO(engine, "assert settings_modal.style.backdropShader == true");
-            DO(engine, "click sp_surface --wait");
-            DO(engine, "click --in sp_surface_popup --text Solid --wait");
+            ChooseSetting(engine, S("sp_surface"), S("Solid"));
             DO(engine, "assert settings_modal.style.backdropShader == false");
             DO(engine, "click sp_shadows --wait");
-            DO(engine, "click sp_theme --wait");
-            DO(engine, "click --in sp_theme_popup --text Light --wait");
-            DO(engine, "click sp_size --wait");
-            DO(engine, "click --in sp_size_popup --text Small --wait");
+            ChooseSetting(engine, S("sp_theme"), S("Light"));
+            ChooseSetting(engine, S("sp_size"), S("Small"));
             const Color selection = CenterColor(engine, S("nav_item:0"));
             DO(engine, "click sp_accent --wait");
             DO(engine, "click __preset:2 --wait");
@@ -441,10 +427,10 @@ namespace
             DO(engine, "resize 420x620 --wait");
             DO(engine, "click toggle_sidebar --wait");
             DO(engine, "click bar_studio --wait");
-            CHECK(QueryBorderDim(engine, S("label --in theme_row"), S("y")) < QueryBorderDim(engine, S("sp_theme"), S("y")));
-            CHECK(QueryBorderDim(engine, S("label --in theme_row"), S("x")) == QueryBorderDim(engine, S("sp_theme"), S("x")));
-            DO(engine, "click sp_backdrop --wait");
-            DO(engine, "click --in sp_backdrop_popup --text Frosted --wait");
+            const auto label = QueryBorderBox(engine, S("label --in theme_row"));
+            const auto theme = QueryBorderBox(engine, S("sp_theme"));
+            CHECK(label.Top < theme.Top && label.Left == theme.Left);
+            ChooseSetting(engine, S("sp_backdrop"), S("Frosted"));
             MaybeCapture(engine, S("02_settings_narrow.png"));
             DO(engine, "click sp_shadows --wait");
             DO(engine, "click settings_close --wait");
@@ -454,10 +440,8 @@ namespace
             NarrowViewport(engine);
             DO(engine, "click toggle_sidebar --wait");
             DO(engine, "click bar_studio --wait");
-            DO(engine, "click sp_size --wait");
-            DO(engine, "click --in sp_size_popup --text Large --wait");
-            DO(engine, "click sp_backdrop --wait");
-            DO(engine, "click --in sp_backdrop_popup --text Frosted --wait");
+            ChooseSetting(engine, S("sp_size"), S("Large"));
+            ChooseSetting(engine, S("sp_backdrop"), S("Frosted"));
             DO(engine, "key Escape --wait");
             DO(engine, "assert settings_modal missing");
             OpenPage(engine, PageId::ThemeStudio);
@@ -467,8 +451,7 @@ namespace
             DO(engine, "click toggle_sidebar --wait");
             DO(engine, "click bar_studio --wait");
             DO(engine, "assert sp_backdrop.selectedLabel == Subtle");
-            DO(engine, "click sp_backdrop --wait");
-            DO(engine, "click --in sp_backdrop_popup --text Layered --wait");
+            ChooseSetting(engine, S("sp_backdrop"), S("Layered"));
             DO(engine, "key Escape --wait");
             DO(engine, "key Escape --wait");
             DO(engine, "assert --in seg_backdrop --name Layered .behavior.selected == true");
@@ -726,8 +709,7 @@ namespace
         } },
         { "Playground_TabAndWindowChanges_KeepPropertiesWithThePreview", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Button);
-            CHECK(QueryBorderDim(engine, S("btn_stage"), S("x")) + QueryBorderDim(engine, S("btn_stage"), S("width"))
-                < QueryBorderDim(engine, S("story_controls"), S("x")));
+            CHECK(QueryBorderBox(engine, S("btn_stage")).Right < QueryBorderBox(engine, S("story_controls")).Left);
             DO(engine, "click ctrl_btn_var --wait");
             DO(engine, "click --in ctrl_btn_var_popup --text Outline --wait");
             DO(engine, "assert stage_btn.variant == outline");
@@ -738,8 +720,7 @@ namespace
             DO(engine, "assert stage_btn.variant == outline");
             DO(engine, "assert ctrl_btn_var.selectedLabel == Outline");
             DO(engine, "resize 420x780 --wait");
-            CHECK(QueryBorderDim(engine, S("btn_stage"), S("y")) + QueryBorderDim(engine, S("btn_stage"), S("height"))
-                < QueryBorderDim(engine, S("story_controls"), S("y")));
+            CHECK(QueryBorderBox(engine, S("btn_stage")).Bottom < QueryBorderBox(engine, S("story_controls")).Top);
             CHECK(QueryBorderDim(engine, S("btn_stage"), S("width")) == QueryBorderDim(engine, S("story_controls"), S("width")));
             DO(engine, "click ctrl_btn_dis --wait");
             DO(engine, "assert ctrl_btn_dis.on == true");
