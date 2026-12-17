@@ -182,7 +182,7 @@ namespace Renderer
                 constexpr u32 contextSlots = sizeof(uniforms) / sizeof(LoopUIShaderSlot);
                 Pass.UniformSlots = contextSlots + Node->ParamBytes / sizeof(LoopUIShaderSlot);
                 S_FAIL_IF(Pass.UniformSlots > UINT32_MAX - slots.Count);
-                if (!slots.OwnedArena) slots = SArray_MakeOwned<LoopUIShaderSlot>(c_initialShaderSlotCapacity, "shader slots");
+                if (!slots.OwnedArena) slots = DrawArray<LoopUIShaderSlot>(256, "shader slots");
                 SArray_Reserve(&slots, slots.Count + Pass.UniformSlots);
                 quad.ShaderOffset = slots.Count;
                 auto* values = slots.Data + slots.Count;

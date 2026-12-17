@@ -102,6 +102,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Switching between light and heavy graph views no longer repeatedly shrinks and
+  recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`
