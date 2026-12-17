@@ -11,6 +11,7 @@ namespace UI::SplitView
         u16 _MinFirst = 0;
         u16 _MinSecond = 0;
         u16 _Step = 0;
+        Opt<Color> _DividerColor = {};
         bool _Proportional = false;
         bool _Collapsible = false;
 
@@ -27,6 +28,11 @@ namespace UI::SplitView
         Options& Step(u16 px)
         {
             _Step = px;
+            return *this;
+        }
+        Options& DividerColor(Color color)
+        {
+            _DividerColor = color;
             return *this;
         }
         Options& Proportional(bool v = true)
@@ -59,6 +65,7 @@ namespace UI::SplitView
         {
             f32 Position = 0.0f;
             f32 Available = 0.0f;
+            Color DividerColor = {};
             i8 CollapsedPane = -1;
             bool Vertical = false;
             bool Dragging = false;

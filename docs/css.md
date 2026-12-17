@@ -75,6 +75,7 @@ These follow CSS flexbox:
 | `top: 4px; right: 4px` | `.Inset(UI::Inset(4, 4, UI::InsetAuto, UI::InsetAuto))` |
 | `overflow: hidden / auto / scroll` | `.Overflow(UI::Overflow::Hidden)`, `Auto`, `Scroll` |
 | `overflow: clip` | `.ClipChildren()` |
+| `overscroll-behavior: contain` | [`.ScrollChaining(false)`](ui.md#scrolling-from-code) on a scrolling container; content that fits still lets the parent scroll. |
 | `background-color`, `opacity`, `box-shadow` | `.BackgroundColor(c)`, `.Opacity(0.5f)`, `.BoxShadow()` |
 | `linear-gradient(90deg, a, b)` | `Renderer::FillGradient(rect, { a, b, 0.0f })` from a `.RenderBackground(...)` callback |
 | `#336699`, `#33669980` | `Color(0x336699)` or `Color::Rgb(0x336699)`, `Color::Rgba(0x33669980)`: alpha last |

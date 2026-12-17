@@ -151,6 +151,8 @@ For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --r
 
 - For eased looks shared across hover and press (e.g. a revealed row icon), read
   `element->State.EngagedT()` rather than `max(HotT, ActiveT)`.
+- `UI::SplitView::Options{}.DividerColor(Color{})` hides the idle divider when a pane
+  already has an outline. Hover, keyboard focus and dragging still reveal the accent line.
 - Built-in themes use the reserved `system-ui` family token; `UI::Settings::SetTypography` overrides
   the UI family and base size across all themes and persists the choice.
 - Semantic icons use `UI::IconId` (Segoe Fluent Icons on Windows, SF Symbols on macOS); custom icon

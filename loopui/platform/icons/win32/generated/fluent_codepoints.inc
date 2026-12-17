@@ -194,3 +194,4 @@
         0xE8CE, // NetworkDrive -> MapDrive
         0xF272, // Bullseye
         0xF847, // Eject
+        0xEADF, // Trackers

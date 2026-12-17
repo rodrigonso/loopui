@@ -202,6 +202,7 @@ namespace Icons
         S("externaldrive.connected.to.line.below"), // NetworkDrive
         S("target"), // Bullseye
         S("eject"), // Eject
+        S("checklist"), // Trackers
     };
     static_assert(sizeof(c_sfSymbolNames) / sizeof(c_sfSymbolNames[0]) == (u32)Id::Count);
 }

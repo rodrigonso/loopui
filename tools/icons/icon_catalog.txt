@@ -230,3 +230,4 @@ OpticalDrive        fluent=StorageOptical       sf=opticaldiscdrive
 NetworkDrive        fluent=MapDrive             sf=externaldrive.connected.to.line.below
 Bullseye            fluent=Bullseye             sf=target
 Eject               fluent=Eject                sf=eject
+Trackers            fluent=Trackers             sf=checklist

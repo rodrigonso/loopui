@@ -70,7 +70,6 @@ namespace UI::Sheet
             }
 
             ElementOptions resolved = options.WithDefaults(defaults);
-            resolved.Behavior.HideScrollbar = {};
             resolved.Layout.Inset = defaults.Layout.Inset;
             Overlay::Internal::ApplyPanelShell(&resolved);
             resolved.Behavior.SuppressHoverOverlay = true;
@@ -157,13 +156,7 @@ namespace UI::Sheet
 
         const u16 pad = Sp(c_sheetPadding[(u32)size]);
         const u16 gap = Sp(c_sheetGap[(u32)size]);
-        ElementOptions body = ElementOptions{}
-                                  .Width(SizeFill())
-                                  .Height(SizeFill())
-                                  .Column()
-                                  .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
-                                  .Padding(Padding(pad));
-        body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
+        const auto body = Overlay::Internal::BodyViewport(options).Height(SizeFill()).Padding(Padding(pad));
         ElementOptions content = Overlay::Internal::BodyContent(options, gap);
         content.MinHeight(SizePercent(100));
         Overlay::Internal::BeginBody(frame, body, content);

@@ -88,7 +88,7 @@ namespace UI::SplitView
                 line.Left = lead;
                 line.Right = trail;
             }
-            Renderer::FillRect(line, Color::Lerp(Chrome::DividerColor(), Theme::GetColor(Theme::ColorToken::Accent), t));
+            Renderer::FillRect(line, Color::Lerp(root->DataAs<Result>().DividerColor, Theme::GetColor(Theme::ColorToken::Accent), t));
         }
 
         ElementOptions HandleOptions(const State* state)
@@ -240,6 +240,7 @@ namespace UI::SplitView
         root.Layout.Overflow = Overflow::Hidden;
 
         Element& element = BeginContainer<Result>(id, root);
+        element.DataAs<Result>().DividerColor = options._DividerColor.Or(Chrome::DividerColor());
         state->Root = &element;
         state->First = nullptr;
         state->Second = nullptr;

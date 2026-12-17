@@ -178,25 +178,30 @@ namespace UI
             return targets;
         }
 
-        bool CanElementScrollAxis(const Element* el, f32 dx, f32 dy, bool* outCanX = nullptr, bool* outCanY = nullptr)
+        enum ScrollEnd : u8 { ScrollAtTop = 1, ScrollAtBottom = 2, ScrollAtLeft = 4, ScrollAtRight = 8 };
+
+        ScrollAxes ScrollAxesForDelta(const Element& el, f32 dx, f32 dy, bool containEdges = false)
         {
-            bool canX = false, canY = false;
-            if (el && el->Internal.Scrollable)
+            const auto accepts = [containEdges](f32 delta, bool atStart, bool atEnd)
             {
-                if (el->OwnsScroll)
-                {
-                    canX = (dx < 0.0f && el->Scroll.TargetX > 0.0f) || (dx > 0.0f && el->Scroll.TargetX < (f32)el->Geometry.OverflowSize.Width);
-                    canY = (dy < 0.0f && el->Scroll.TargetY > 0.0f) || (dy > 0.0f && el->Scroll.TargetY < (f32)el->Geometry.OverflowSize.Height);
-                }
-                else
-                {
-                    canY = dy != 0.0f && !(el->ScrollEnds & (dy < 0.0f ? 1 : 2));
-                    canX = dx != 0.0f && !(el->ScrollEnds & (dx < 0.0f ? 4 : 8));
-                }
+                if (delta == 0.0f) return false;
+                if (containEdges) return !(atStart && atEnd);
+                return delta < 0.0f ? !atStart : !atEnd;
+            };
+
+            ScrollAxes axes = ScrollAxes::None;
+            if (el.OwnsScroll)
+            {
+                const auto overflow = el.Geometry.OverflowSize;
+                if (accepts(dx, el.Scroll.TargetX <= 0.0f, el.Scroll.TargetX >= (f32)overflow.Width)) axes = axes | ScrollAxes::Horizontal;
+                if (accepts(dy, el.Scroll.TargetY <= 0.0f, el.Scroll.TargetY >= (f32)overflow.Height)) axes = axes | ScrollAxes::Vertical;
             }
-            if (outCanX) *outCanX = canX;
-            if (outCanY) *outCanY = canY;
-            return canX || canY;
+            else
+            {
+                if (accepts(dx, el.ScrollEnds & ScrollAtLeft, el.ScrollEnds & ScrollAtRight)) axes = axes | ScrollAxes::Horizontal;
+                if (accepts(dy, el.ScrollEnds & ScrollAtTop, el.ScrollEnds & ScrollAtBottom)) axes = axes | ScrollAxes::Vertical;
+            }
+            return axes;
         }
 
         void InsertLogicalEventBefore(Event* before, const Event& evt)
@@ -217,14 +222,9 @@ namespace UI
             {
                 if (!el->Internal.Scrollable) continue;
                 if (el->State.FloatingRootID != floating) break;
-                f32 dx = evt.ScrollDeltaX, dy = evt.ScrollDeltaY;
-                if (el->OwnsScroll)
-                {
-                    const WheelDelta d = ResolveWheelDelta(evt, ScrollableAxes(el));
-                    dx = d.X;
-                    dy = d.Y;
-                }
-                if (CanElementScrollAxis(el, dx, dy)) return el;
+                const WheelDelta delta = el->OwnsScroll ? ResolveWheelDelta(evt, ScrollableAxes(el))
+                                                       : WheelDelta{ evt.ScrollDeltaX, evt.ScrollDeltaY };
+                if (ScrollAxesForDelta(*el, delta.X, delta.Y, !el->Behavior.ScrollChaining) != ScrollAxes::None) return el;
             }
             return targets.Scroll;
         }
@@ -997,10 +997,9 @@ namespace UI
                 Element* target = GetElement(targetID);
                 if (Settings::IsMotionReduced() || !target || !target->Internal.Scrollable) { StopMomentum(nullptr, nowUs); return; }
 
-                bool canX = false, canY = false;
-                CanElementScrollAxis(target, Vel.X, Vel.Y, &canX, &canY);
-                if (!canX) Vel.X = 0.0f;
-                if (!canY) Vel.Y = 0.0f;
+                const ScrollAxes axes = ScrollAxesForDelta(*target, Vel.X, Vel.Y);
+                if (!HasAxis(axes, ScrollAxes::Horizontal)) Vel.X = 0.0f;
+                if (!HasAxis(axes, ScrollAxes::Vertical)) Vel.Y = 0.0f;
                 if (hypotf(Vel.X, Vel.Y) < c_momentumStopSpeed) { StopMomentum(nullptr, nowUs); return; }
 
                 const f32 dt = nowUs > MomentumLastUs ? min((f32)(nowUs - MomentumLastUs) * 1e-6f, 0.05f) : 0.0f;
@@ -1522,6 +1521,13 @@ namespace UI
     {
         constexpr u16 c_wheelLinePixelsDesign = 60;
         return unit == ::Input::ScrollUnit::Line ? delta * (f32)Sp(c_wheelLinePixelsDesign) : delta;
+    }
+
+    void ReportScrollEnds(Element* el, bool atTop, bool atBottom, bool atLeft, bool atRight)
+    {
+        if (!el) return;
+        el->ScrollEnds = (u8)((atTop ? ScrollAtTop : 0) | (atBottom ? ScrollAtBottom : 0)
+                           | (atLeft ? ScrollAtLeft : 0) | (atRight ? ScrollAtRight : 0));
     }
 
     ScrollAxes ScrollableAxes(const Element* el)

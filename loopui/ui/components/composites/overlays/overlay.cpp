@@ -267,6 +267,8 @@ namespace UI::Overlay
             panel->Layout.Overflow = {};
             panel->Layout.Wrap = {};
             panel->Layout.Reverse = {};
+            panel->Behavior.HideScrollbar = {};
+            panel->Behavior.ScrollChaining = {};
             panel->Behavior.ArrowNav = ArrowNav::Both;
             panel->Behavior.FocusScope = true;
             panel->Behavior.MouseClickable = true;
@@ -353,6 +355,14 @@ namespace UI::Overlay
             if (ResultFromElement(frame->Scrim).Activated() && frame->Dismissable && frame->LightDismiss) Close(state);
             EndFloatingLayer();
             return true;
+        }
+
+        ElementOptions BodyViewport(const ElementOptionsData& options)
+        {
+            ElementOptions body = ElementOptions{}.Width(SizeFill()).Column().Overflow(options.Layout.Overflow.Or(Overflow::Auto));
+            body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
+            body.Behavior.ScrollChaining = options.Behavior.ScrollChaining;
+            return body;
         }
 
         ElementOptions BodyContent(const ElementOptionsData& options, u16 gap)

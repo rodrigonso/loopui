@@ -19,6 +19,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   and panels across themes. Adjust **Roundness (%)** in Gallery's **Settings**
   or **Theme Studio**.
 - `.ClipChildren()` clips child painting and pointer hits without changing flex sizing or scrolling.
+- [`.ScrollChaining(false)`](docs/ui.md#scrolling-from-code) keeps wheel input and new
+  gestures inside a nested scroller at either edge.
+- `Icons::Id::Trackers` displays a checklist using the platform's native icon set.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
