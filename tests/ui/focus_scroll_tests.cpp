@@ -125,17 +125,21 @@ namespace UiTests
         {
             using namespace UI;
             if (ShowTarget) Button::Build(S("origin"), SString_Literal(GetArena(), S("Origin")));
-            auto panel = [](const SChar* id, const SChar* item, FocusScopeMode mode)
+            auto panel = [](const SChar* id, const SChar* item, FocusScopeMode mode, bool& shown)
             {
+                if (!shown) return;
                 Element& scope = BeginContainer(id, ElementOptions{}.FocusScope());
-                if (!WasFocusScopeCancelled(scope.ID)) PushFocusScope(scope.ID, { .Mode = mode });
-                const auto button = Button::Build(item, SString_Literal(GetArena(), S("Item")));
-                if (mode == FocusScopeMode::Independent) ParentTarget = button.Box->ID;
+                shown = !WasFocusScopeCancelled(scope.ID);
+                if (shown)
+                {
+                    PushFocusScope(scope.ID, { .Mode = mode });
+                    const auto button = Button::Build(item, SString_Literal(GetArena(), S("Item")));
+                    if (mode == FocusScopeMode::Independent) ParentTarget = button.Box->ID;
+                }
                 EndContainer();
-                return WasFocusScopeCancelled(scope.ID);
             };
-            if (ShowParent && panel(S("parent"), S("first"), FocusScopeMode::Independent)) ShowParent = false;
-            if (ShowChild && panel(S("child"), S("second"), FocusScopeMode::Transient)) ShowChild = false;
+            panel(S("parent"), S("first"), FocusScopeMode::Independent, ShowParent);
+            panel(S("child"), S("second"), FocusScopeMode::Transient, ShowChild);
             LogicalTarget = GetLogicalFocus().TargetID;
         }
     };

@@ -32,9 +32,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
-- `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
+- **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
   `PushFocusScope(id, true)` with `PushFocusScope(id, { .HoldsCancel = true })`.
-  [Focus scopes](docs/input.md#keyboard-focus) own their focus and can allow Tab to leave.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
   match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
 - `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.
@@ -107,8 +106,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
-- `TextEditor` and `TextInput` keep the originating selection visible during context-menu
-  and submenu navigation without showing a caret or redirecting keyboard input (#109).
+- `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
+  menu or submenu (#109).
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`

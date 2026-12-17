@@ -410,9 +410,9 @@ namespace UI
     struct FocusScopeOptions
     {
         FocusScopeMode Mode = FocusScopeMode::Independent;
-        ElementID Origin = {};
         bool HoldsCancel = false;
         bool TrapFocus = true;
+        ElementID Origin = {};
     };
 
     struct ElementBehaviorOptions

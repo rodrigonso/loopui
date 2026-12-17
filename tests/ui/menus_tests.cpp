@@ -266,8 +266,7 @@ namespace UiTests
         Session* app = OpenMenuBarApp();
         Automation::Engine* engine = app->Engine;
         DO(engine, "click before --wait");
-        if (S_PLATFORM_WINDOWS) DO(engine, "key f10 --wait");
-        else DO(engine, "key Control+f2 --wait");
+        DO(engine, "key --action nav.focusMenuBar --wait");
         DO(engine, "assert file.state.keyboardFocus == hot");
         DO(engine, "key arrow-right --wait");
         DO(engine, "assert edit.state.keyboardFocus == hot");
@@ -292,8 +291,7 @@ namespace UiTests
         DO(engine, "assert view.state.keyboardFocus == hot");
         DO(engine, "key escape --wait");
         DO(engine, "assert before.state.keyboardFocus != none");
-        if (S_PLATFORM_WINDOWS) DO(engine, "key f10 --wait");
-        else DO(engine, "key Control+f2 --wait");
+        DO(engine, "key --action nav.focusMenuBar --wait");
         DO(engine, "assert file.state.keyboardFocus == hot");
         DO(engine, "key tab --wait");
         DO(engine, "assert before.state.keyboardFocus == hot");

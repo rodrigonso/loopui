@@ -272,8 +272,8 @@ namespace UI::Internal
         };
         struct MouseEdges
         {
-            ElementID ClickedID = {};
             u8 Pressed : 1 = false;
+            u8 Clicked : 1 = false;
             u8 Down : 1 = false;
         };
 

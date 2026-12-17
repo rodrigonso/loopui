@@ -537,7 +537,7 @@ namespace UI
                             else if (inBounds)
                             {
                                 result.Flags |= (LeftClicked << btnIdx);
-                                input.Mouse[btnIdx].ClickedID = element->ID;
+                                input.Mouse[btnIdx].Clicked = true;
                                 if (MultiPress(input, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
                                 if (MultiPress(input, btnIdx, element->ID, 3)) result.Flags |= (LeftTripleClicked << btnIdx);
                             }
@@ -1103,7 +1103,7 @@ namespace UI
             for (PointerState::MouseEdges& edges : input.Mouse)
             {
                 edges.Pressed = false;
-                edges.ClickedID = {};
+                edges.Clicked = false;
             }
 
             input.Drag.BeginFrame();
@@ -1241,7 +1241,7 @@ namespace UI
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};
         auto& nav = g_Context->Nav;
-        const auto focus = GetKeyboardFocus();
+        const auto& focus = nav.Current().Focus;
         if (focus.TargetID != element->ID) return {};
         if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
@@ -1296,7 +1296,7 @@ namespace UI
             return hoverAllowedCache != 0;
         };
 
-        const auto focus = GetKeyboardFocus();
+        const auto& focus = ctx->Nav.Current().Focus;
         KeyboardFocusState keyboardFocus =
             (elFlags.KeyboardFocusable && focus.TargetID == element->ID) ? focus.State : KeyboardFocusState::None;
 
@@ -1351,10 +1351,8 @@ namespace UI
         if (result.Flags & LeftPressed)
         {
             const auto target = Internal::PointerFocusTarget(element);
-            if (target.TargetID.IsValid() && SetKeyboardFocus(target.TargetID, target.State))
-            {
-                if (target.TargetID == element->ID) keyboardFocus = target.State;
-            }
+            const bool applied = target.TargetID.IsValid() && SetKeyboardFocus(target.TargetID, target.State);
+            if (applied && target.TargetID == element->ID) keyboardFocus = target.State;
         }
 
         auto& st = element->State;
@@ -1469,15 +1467,17 @@ namespace UI
     Point32 GetMousePosition() { return g_Context->Input.Position; }
     Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->Input.Position, el->Geometry.CumulativeScrollTransform); }
     ElementID GetHotID() { return g_Context->Input.HotID; }
+
     ElementID Internal::PointerOrigin(::Input::PointerButton button)
     {
         S_FAIL_IF(!IsMouseButton(button));
         const auto& input = g_Context->Input;
-        const auto active = GetActiveID(button);
-        if (active.IsValid()) return active;
-        const auto clicked = input.Mouse[MouseButtonIndex(button)].ClickedID;
-        return clicked.IsValid() ? clicked : input.PressTargetID;
+        const u8 index = MouseButtonIndex(button);
+        if (input.ActiveID[index].IsValid()) return input.ActiveID[index];
+        // A click has already released capture, and the pointer may have moved since.
+        return input.Mouse[index].Clicked ? input.PressIDHistory[index][0] : input.PressTargetID;
     }
+
     ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? g_Context->Input.ActiveID[MouseButtonIndex(button)] : ElementID{}; }
     bool IsMouseButtonDown(::Input::PointerButton button) { return IsMouseButton(button) && g_Context->Input.Mouse[MouseButtonIndex(button)].Down; }
 
