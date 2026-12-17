@@ -131,7 +131,23 @@ namespace
             DO(engine, "click backdrop_fallback --wait");
             EnterPickerColor(engine, S("#112233"));
             DO(engine, "click --in seg_backdrop --text Subtle --wait");
+#if S_PLATFORM_MACOS
+            DO(engine, "assert backdrop_opacity.value == 0.5");
+            DO(engine, "prefer theme light --wait");
+            DO(engine, "assert backdrop_opacity.value > 0.59");
+            DO(engine, "click --in seg_backdrop --text Layered --wait");
+            DO(engine, "assert backdrop_opacity.value > 0.29");
+            DO(engine, "assert backdrop_opacity.value < 0.31");
+            DO(engine, "click backdrop_opacity --wait");
+            DO(engine, "key home --wait");
+            DO(engine, "prefer theme dark --wait");
             DO(engine, "assert backdrop_opacity.value == 0");
+            DO(engine, "click reset_backdrop --wait");
+            DO(engine, "assert backdrop_opacity.value == 0.25");
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+#else
+            DO(engine, "assert backdrop_opacity.value == 0");
+#endif
             DO(engine, "assert theme_backdrop_tint.behavior.disabled == true");
             DO(engine, "assert theme_backdrop_fallback.behavior.disabled == true");
             DO(engine, "click backdrop_opacity --wait");
@@ -150,7 +166,11 @@ namespace
             DO(engine, "click btn_reset_theme --wait");
             DO(engine, "assert backdrop_adjustments missing");
             DO(engine, "click --in seg_backdrop --text Subtle --wait");
+#if S_PLATFORM_MACOS
+            DO(engine, "assert backdrop_opacity.value == 0.5");
+#else
             DO(engine, "assert backdrop_opacity.value == 0");
+#endif
         } },
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);

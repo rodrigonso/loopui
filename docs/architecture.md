@@ -236,15 +236,16 @@ completes the handoff in the layer transaction that installs the finished Metal 
 A native fallback never overwrites the preference.
 
 After theme preparation, the host passes the clear color and alpha mode together in
-`Renderer::FrameBackground`. An active material uses `Premultiplied` with the app's tint
-(transparent by default). Solid frames use `Opaque`, which ignores clear alpha. When the
+`Renderer::FrameBackground`. An active material uses `Premultiplied` with the resolved tint.
+Solid frames use `Opaque`, which ignores clear alpha. When the
 requested material is unavailable, including offscreen, its fallback color replaces the
 theme background. A frame covering activation still uses the theme background. These
 presets need no extra draw or render target. Readback and in-app shaders see the tint,
 not the compositor's material.
 
-Windows uses DWM's system backdrop attribute. AppKit places an `NSVisualEffectView` behind
-the Metal content view. The window thread reevaluates the request when system preferences
+Windows uses DWM's system backdrop attribute. AppKit reuses one popover `NSVisualEffectView`
+behind the Metal content view; only the frame tint changes between non-solid presets.
+The window thread reevaluates the request when system preferences
 change and publishes the result with size, scale and app bar metrics.
 
 `UI::RequestNextFrame(reason)` continues rendering after the current frame, and

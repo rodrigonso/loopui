@@ -255,6 +255,14 @@ namespace
                     Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
                 else if (requested == WindowBackdrop::Frosted)
                     Expect(body == Color(0x274869), "opaque fallback color");
+#if S_PLATFORM_MACOS
+                else if (expectedMode == WindowBackdrop::Subtle || expectedMode == WindowBackdrop::Layered)
+                {
+                    const bool dark = UI::Settings::IsEffectiveThemeDark();
+                    const f32 opacity = expectedMode == WindowBackdrop::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
+                    Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
+                }
+#endif
                 else Expect(body.A == (expectedMode == WindowBackdrop::Solid ? 255 : 0), "window clear matches native material");
 
                 if (requested == WindowBackdrop::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");

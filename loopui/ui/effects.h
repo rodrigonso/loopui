@@ -8,9 +8,10 @@ namespace UI
     struct WindowBackdropStyle
     {
         Opt<Color> TintColor = {};
-        f32 TintOpacity = 0;
+        Opt<f32> TintOpacity = {};
         Opt<Color> FallbackColor = {};
 
+        f32 ResolvedTintOpacity(WindowBackdrop backdrop) const;
         constexpr bool operator==(const WindowBackdropStyle&) const = default;
     };
 
@@ -42,7 +43,7 @@ namespace UI
 
     namespace Effects
     {
-        // Per-context overrides for native materials. Colors use RGB; zero opacity leaves the material untinted.
+        // Colors use RGB. Omit opacity for the platform default, or set zero for no tint.
         WindowBackdropStyle GetWindowBackdropPreset(WindowBackdrop backdrop);
         bool SetWindowBackdropPreset(WindowBackdrop backdrop, const WindowBackdropStyle& style);
 

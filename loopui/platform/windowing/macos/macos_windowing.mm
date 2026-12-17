@@ -726,22 +726,21 @@ namespace
             g_state->BackdropView = nullptr;
             return true;
         }
+        if (effect) return true;
+
+        LoopUIContentView* content = ContentView();
+        effect = [[NSVisualEffectView alloc] initWithFrame:content.frame];
         if (!effect)
         {
-            LoopUIContentView* content = ContentView();
-            effect = [[NSVisualEffectView alloc] initWithFrame:content.frame];
-            if (!effect)
-            {
-                Log::Warn(S("Windowing: could not create the system backdrop; using solid"));
-                return false;
-            }
-            effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-            effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-            effect.state = NSVisualEffectStateFollowsWindowActiveState;
-            [content.superview addSubview:effect positioned:NSWindowBelow relativeTo:content];
-            g_state->BackdropView = (__bridge void*)effect;
+            Log::Warn(S("Windowing: could not create the system backdrop; using solid"));
+            return false;
         }
-        effect.material = backdrop == Windowing::Backdrop::Frosted ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialWindowBackground;
+        effect.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        effect.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+        effect.state = NSVisualEffectStateActive;
+        effect.material = NSVisualEffectMaterialPopover;
+        [content.superview addSubview:effect positioned:NSWindowBelow relativeTo:content];
+        g_state->BackdropView = (__bridge void*)effect;
         return true;
     }
 

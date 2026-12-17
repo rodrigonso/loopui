@@ -397,7 +397,7 @@ namespace Harness::Cli::GalleryApp
         const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
         BeginSliders(S("backdrop_adjustments"));
         g->BackdropTint.Build(S("Tint color"), S("backdrop_tint"), S("theme_backdrop_tint"), style.TintColor, background);
-        Slider(S("backdrop_opacity"), S("Tint opacity"), style.TintOpacity, 0, 1);
+        OpacitySlider(S("backdrop_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity(backdrop));
         g->BackdropFallback.Build(S("Fallback color"), S("backdrop_fallback"), S("theme_backdrop_fallback"), style.FallbackColor, background);
         UI::EndGrid();
         UI::Text(S("backdrop_hint"), Label(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid

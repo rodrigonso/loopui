@@ -13,6 +13,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 ### Added
 
 - [Native window backdrops](docs/styling.md#window-backdrops) on Windows and macOS.
+  On macOS, `Subtle` and `Layered` use the same blur as `Frosted` with theme-dependent tint.
   `UI::Settings::SetWindowBackdrop` saves the preference, and the app bar shows the
   material automatically unless you set its background. Windows keeps ClearType for text
   runs fully over known opaque fills and uses grayscale for runs that cross onto the material.

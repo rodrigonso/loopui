@@ -259,10 +259,11 @@ without changing the preference. `UI::Settings::ResetToDefaults()` restores `Sol
 | `UI::WindowBackdrop` | Windows 11 (build 22621+) | macOS |
 |---|---|---|
 | `Solid` (default) | Theme `Background` | Theme `Background` |
-| `Subtle` | Mica | Window background material |
-| `Layered` | Mica Alt | Window background material |
-| `Frosted` | Desktop Acrylic | Popover material |
+| `Subtle` | Mica | Popover with 60% tint in light themes, 50% in dark |
+| `Layered` | Mica Alt | Popover with 30% tint in light themes, 25% in dark |
+| `Frosted` | Desktop Acrylic | Popover without tint |
 
+On macOS, all three presets share the same native blur and stay translucent when the window loses focus.
 The material shows through unpainted areas. `UI::AppBar` omits its default `Surface` fill
 while a material is active. An explicit `.BackgroundColor(...)` still wins. The OS composites
 the material behind the app, so readbacks and in-app effects see only the app's pixels.
@@ -277,8 +278,9 @@ UI::Effects::SetWindowBackdropPreset(UI::WindowBackdrop::Frosted, {
 });
 ```
 
-`TintOpacity` ranges from 0 (native appearance, the default) to 1 (fully covered). The tint
-cannot increase transparency or change the native blur. `FallbackColor` fills the window
+Omit `TintOpacity` to follow the theme defaults above (0 on Windows). Set it explicitly
+from 0 (untinted) to 1 (fully covered) to override them. `style.ResolvedTintOpacity(material)`
+returns the current value. Tint does not change the native blur. `FallbackColor` fills the window
 when the material is unavailable, including offscreen. Both colors use RGB only and default
 to the theme's `Background`. Selecting `Solid` always uses the theme background.
 

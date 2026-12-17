@@ -79,7 +79,7 @@ namespace UI::Effects
 
     bool Internal::ValidatePreset(const WindowBackdropStyle& style)
     {
-        if (ValidAmount(style.TintOpacity, 1)) return true;
+        if (ValidOpacity(style.TintOpacity)) return true;
         Log::Error(S("Window backdrop: expected tint opacity in [0, 1]"));
         return false;
     }
@@ -140,6 +140,14 @@ namespace UI::Effects
 
 namespace UI
 {
+    f32 WindowBackdropStyle::ResolvedTintOpacity(WindowBackdrop backdrop) const
+    {
+        if (TintOpacity) return *TintOpacity;
+        if (S_PLATFORM_MACOS && backdrop == WindowBackdrop::Subtle) return Settings::IsEffectiveThemeDark() ? 0.50f : 0.60f;
+        if (S_PLATFORM_MACOS && backdrop == WindowBackdrop::Layered) return Settings::IsEffectiveThemeDark() ? 0.25f : 0.30f;
+        return 0;
+    }
+
     f32 FrostStyle::ResolvedTintOpacity() const
     {
         if (TintOpacity) return *TintOpacity;

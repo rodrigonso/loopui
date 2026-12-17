@@ -415,7 +415,7 @@ namespace Host
 
             const auto style = UI::Effects::GetWindowBackdropPreset(preset);
             if (input.Environment.Backdrop == UI::WindowBackdrop::Solid) return { style.FallbackColor.Or(background) };
-            return { style.TintColor.Or(background).WithOpacity(style.TintOpacity), Renderer::AlphaMode::Premultiplied };
+            return { style.TintColor.Or(background).WithOpacity(style.ResolvedTintOpacity(preset)), Renderer::AlphaMode::Premultiplied };
         }
 
         FrameOutput FinishOutput(Context* context, FrameOutput output)
