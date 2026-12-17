@@ -90,7 +90,8 @@ namespace
             return LoopShader::CompileAppShader({{"app.wgsl", body}, {"helpers.wgsl", helpers}, {"shared.wgsl", R"(
                 struct ShaderContext { uv: vec2f, position: vec2f, time: f32, delta: f32, cornerRadii: vec4f }
                 struct QuadFragment { @builtin(position) position: vec4f, @location(0) uv: vec2f,
-                                      @location(1) color: vec4f, @location(2) @interpolate(flat) mask: u32 }
+                                      @location(1) color: vec4f, @location(2) @interpolate(flat) mask: u32,
+                                      @location(3) @interpolate(flat) shader_offset: u32 }
                 fn loopui_shader_context(f: QuadFragment, g: vec4f, t: vec4f) -> ShaderContext {
                     return ShaderContext(f.uv, f.uv * g.xy, t.x, t.y, vec4f());
                 }
@@ -107,6 +108,11 @@ namespace
                 }
             )", metal);
             Check(result.error.empty() && !result.code.empty(), "app translation: " + result.error);
+            Check(result.code.find(metal ? "as_type<float4>" : "asfloat(") != std::string::npos &&
+                  result.code.find(metal ? "as_type<int4>" : "asint(") != std::string::npos &&
+                  result.code.find("m_shader_offset") != std::string::npos, "typed per-instance parameter loads");
+            const auto cast = compile("fn shade(c: ShaderContext) -> vec4f { return bitcast<vec4<f32>>(vec4u(8u >> 1u)); }", metal);
+            Check(cast.error.empty() && cast.code.find("8u >> 1u") != std::string::npos, "nested bitcast and shift: " + cast.error);
             Check(InOrder(result.header, {"f32 time", "f32 tint[3]", "i32 offset[2]", "u32 mode", "Renderer::ShaderInput image",
                 "uniforms + 16, &p.tint", "uniforms + 32, &p.offset", "uniforms + 48, &p.mode", "false }, uniforms, 64, inputs, 1"}),
                 "app numeric slots, separate texture argument and static clock");
@@ -137,7 +143,8 @@ namespace
         CheckRejected(LoopShader::CompileAppShader({{"app.wgsl", shade}}, "class", false), "C++");
         CheckRejected(compile(withParams, false, "struct Params { template: f32 }"), "C++", "helpers.wgsl:1:17:");
         CheckRejected(compile("fn shade(c: ShaderContext, new: texture_2d<f32>) -> vec4f { return vec4f(); }"), "C++");
-        CheckRejected(compile("struct Params { weights: array<mat4x4f, 64> } " + withParams), "inline buffer limit");
+        CheckRejected(compile("struct Params { weights: array<mat4x4f, 64> } " + withParams), "per-instance limit");
+        CheckRejected(compile("fn shade(c: ShaderContext) -> vec4f { return bitcast<vec4f>(1u); }"), "equal width");
         CheckRejected(compile("fn shade(ctx: ShaderContext, n: f32) -> vec4f { return vec4f(n); }"), "parameter structure");
         CheckRejected(compile("fn shade(ctx: ShaderContext, a: texture_2d<f32>, b: texture_2d<f32>, c: texture_2d<f32>,"
                               "d: texture_2d<f32>, e: texture_2d<f32>) -> vec4f { return vec4f(1); }"), "four input");

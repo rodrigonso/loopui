@@ -35,8 +35,8 @@ namespace Renderer
         auto* frame = g_frameState;
         S_FAIL_IF(!frame || !frame->Recording, S("Create shaders during the frame that draws them"));
         S_FAIL_IF(!program.Data || !program.Size || (bytes && !params) || (count && !inputs));
-        S_FAIL_IF(bytes >= ShaderPass::c_uniformCapacity - sizeof(LoopUIShaderUniforms),
-            S("Shader uniforms exceed the Metal inline buffer limit"));
+        S_FAIL_IF(bytes % sizeof(LoopUIShaderSlot) || bytes > ShaderPass::c_maxParamSlots * sizeof(LoopUIShaderSlot),
+            S("Invalid per-instance shader uniform size"));
         S_FAIL_IF(count > ShaderPass::c_maxInputs, S("Too many shader texture inputs"));
         bool animated = program.Animated;
         for (u32 i = 0; i < count; ++i)
@@ -167,7 +167,7 @@ namespace Renderer
                 }
             }
 
-            void SetUniforms(const DrawInstance& quad, const ShaderContext& context)
+            void SetUniforms(DrawInstance& quad, const ShaderContext& context)
             {
                 const f32 width = Pass.Output ? (f32)Pass.Output->Size.Width : quad.SizeW;
                 const f32 height = Pass.Output ? (f32)Pass.Output->Size.Height : quad.SizeH;
@@ -178,17 +178,25 @@ namespace Renderer
                     (context.PointerY * dpi - quad.PosY) * (height / quad.SizeH),
                     context.Time, context.Delta, dpi * Output.Scale, context.Hover
                 };
-                Pass.UniformBytes = sizeof(uniforms) + Node->ParamBytes;
-                auto* values = SArena_PushArrayRaw<u8>(g_frameState->FrameArena, Pass.UniformBytes);
+                auto& slots = g_frameState->DrawList.ShaderSlots;
+                constexpr u32 contextSlots = sizeof(uniforms) / sizeof(LoopUIShaderSlot);
+                Pass.UniformSlots = contextSlots + Node->ParamBytes / sizeof(LoopUIShaderSlot);
+                S_FAIL_IF(Pass.UniformSlots > UINT32_MAX - slots.Count);
+                if (!slots.OwnedArena) slots = SArray_MakeOwned<LoopUIShaderSlot>(c_initialShaderSlotCapacity, "shader slots");
+                SArray_Reserve(&slots, slots.Count + Pass.UniformSlots);
+                quad.ShaderOffset = slots.Count;
+                auto* values = slots.Data + slots.Count;
                 memcpy(values, &uniforms, sizeof(uniforms));
-                if (Node->ParamBytes) memcpy(values + sizeof(uniforms), Node->Params, Node->ParamBytes);
-                Pass.Uniforms = values;
+                if (Node->ParamBytes) memcpy(values + contextSlots, Node->Params, Node->ParamBytes);
+                slots.Count += Pass.UniformSlots;
             }
         };
 
         struct Plan
         {
-            SArray<Step*> Steps = SArray_Make<Step*>(g_frameState->FrameArena, 4);
+            static constexpr u32 c_inlineSteps = 4;
+            Step* InlineSteps[c_inlineSteps];
+            SArray<Step*> Steps = { InlineSteps, 0, c_inlineSteps, g_frameState->FrameArena, nullptr };
             TextureHandle Image;
             bool Backdrop;
             bool DirectImage;
@@ -320,6 +328,7 @@ namespace Renderer
         Plan plan(quad, image, backdrop);
         Step* last = plan.Visit(shader, 0);
         if (!last) return;
+        last->Pass.Batchable = !backdrop && plan.Steps.Count == 1 && last->Output.Scale == 1;
 
         DrawInstance output = quad;
         output.Flags |= LoopUIDrawFlagUnitUV;
@@ -338,10 +347,12 @@ namespace Renderer
                 const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
                 step->Pass.Output = AcquireSurface(size, step->Output.Format);
             }
-            step->BindInputs();
             auto instance = step->Node ? output : quad;
-            if (step->Node) step->SetUniforms(quad, context);
+            if (step->Node) step->SetUniforms(instance, context);
             else if (step->Pass.Backdrop) PrepareBackdropQuad(instance, extent, *step);
+            // A direct batch already retains its input textures for the frame.
+            if (step->Pass.Batchable && DrawListTryBatchShader(step->Pass, instance)) continue;
+            step->BindInputs();
             Emit(step->Pass, instance);
         }
         if (last->Pass.Output)

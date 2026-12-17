@@ -204,6 +204,16 @@ namespace LoopShader
             {
                 const auto& name = module.ResolveAlias(e.token.text);
                 auto& args = e.args;
+                if (name == "bitcast" && !e.type.empty())
+                {
+                    RequireArity(e, 1);
+                    const auto& target = module.ResolveAlias(e.type);
+                    Materialize(args[0], "i32");
+                    if (!Numeric(target) || !Numeric(args[0].type) || Width(target) != Width(args[0].type))
+                        Fail(e.token, "bitcast requires numeric types of equal width");
+                    e.symbol = Expr::Symbol::Builtin;
+                    return target;
+                }
                 if (auto it = module.structs.find(name); it != module.structs.end())
                 {
                     e.symbol = Expr::Symbol::Structure;

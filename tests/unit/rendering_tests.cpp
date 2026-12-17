@@ -2,6 +2,7 @@
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/shader.h"
 #include <math.h>
 
 namespace UnitTests
@@ -33,6 +34,27 @@ namespace UnitTests
                    && commands.Data[1].Mode == Renderer::QuadMode::Ring && commands.Data[1].Count == 2
                    && commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Start == 3,
             "adjacent rings batch together without absorbing the surrounding fills");
+        Renderer::Internal::ShutdownFrameState();
+    }
+
+    void Renderer_ShaderSlots_AllocateOnFirstRecordedPassAndReuseAcrossFrames()
+    {
+        Renderer::Internal::InitializeFrameState(g_arena);
+        const auto& slots = Renderer::Internal::CurrentDrawList().ShaderSlots;
+        Renderer::Internal::BeginRecording({ 16, 16 });
+        Renderer::FillRect({ 0, 0, 16, 16 }, Color(255, 255, 255));
+        const u8 code[] = { 1 };
+        const auto shader = Renderer::Internal::MakeShader({ code, sizeof(code), 1, false }, nullptr, 0, nullptr, 0);
+        Renderer::DrawShader(shader, { 16, 0, 32, 16 });
+        Expect(!slots.OwnedArena, "ordinary draws and culled shaders do not allocate shader storage");
+
+        Renderer::DrawShader(shader, { 0, 0, 16, 16 });
+        const auto* storage = slots.Data;
+        Expect(storage && slots.Count, "the first visible pass allocates shader storage");
+        Renderer::Internal::EndRecording();
+        Renderer::Internal::BeginRecording({ 16, 16 });
+        Expect(slots.Data == storage && !slots.Count, "a new frame clears shader data without releasing its storage");
+        Renderer::Internal::EndRecording();
         Renderer::Internal::ShutdownFrameState();
     }
 

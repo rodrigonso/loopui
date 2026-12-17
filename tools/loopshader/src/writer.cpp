@@ -131,6 +131,11 @@ namespace LoopShader
                     args.push_back("g_" + r);
             return "fn_" + name + "(" + Arguments(args) + ")";
         }
+        if (name == "bitcast")
+        {
+            if (metal) return "as_type<" + Type(e.type) + ">(" + args[0] + ")";
+            return "as" + Type(Base(e.type)) + "(" + args[0] + ")";
+        }
         if (name == "select" && (!metal || e.args[2].type == "bool"))
             return "(" + args[2] + " ? " + args[1] + " : " + args[0] + ")";
         if (name == "textureDimensions")
