@@ -35,6 +35,7 @@ namespace Harness::Cli::GalleryApp
             UI::TextEditor::FindBarState* FindBar = nullptr;
             bool EditorLineNums = true;
             bool EditorReadOnly = false;
+            UI::TextEditor::WhitespaceMode EditorWhitespace = UI::TextEditor::WhitespaceMode::None;
 
             UI::TagInput::State* Tags = nullptr;
             bool TagsDisabled = false;
@@ -72,8 +73,8 @@ namespace Harness::Cli::GalleryApp
                 S("void BuildToolbar(bool& saving) {\n"
                   "    UI::Toolbar::Begin(S(\"bar\"));\n"
                   "    if (UI::Button::Build(S(\"save\"), S(\"Save\"), UI::Button::Options{}.Primary()).Activated())\n"
-                  "        saving = true;\n"
-                  "    UI::Toolbar::End();\n"
+                  "        saving = true;  \n"
+                  "    UI::Toolbar::End();\t\n"
                   "}\n");
             UI::TextEditor::SetText(g->Editor, sampleCode, SStr_Length(sampleCode));
             AddTag(g->Tags, S("design-system"));
@@ -285,6 +286,8 @@ namespace Harness::Cli::GalleryApp
                                                    .Width(UI::SizeFill())
                                                    .Height(UI::SizePixels(UI::Sp(220)))
                                                    .FontFamily(UI::Theme::MonoFontFamily())
+                                                   .TabWidth(4)
+                                                   .RenderWhitespace(g->EditorWhitespace)
                                                    .LineNumbers(g->EditorLineNums)
                                                    .ReadOnly(g->EditorReadOnly);
                 const auto editor = UI::TextEditor::Build(S("stage_editor"), g->Editor, opts);
@@ -311,6 +314,10 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
+                    const SChar* modes[] = { S("None"), S("Selection"), S("Boundary"), S("Trailing"), S("All") };
+                    UI::Text(S("whitespace_label"), Label(S("Whitespace")), MutedText());
+                    const i32 picked = Segmented(S("ctrl_ed_whitespace"), modes, (i32)g->EditorWhitespace);
+                    if (picked >= 0) g->EditorWhitespace = (UI::TextEditor::WhitespaceMode)picked;
                     if (UI::Toggle::Build(S("ctrl_ed_ln"), g->EditorLineNums, Label(S("Line numbers"))).Toggled) g->EditorLineNums = !g->EditorLineNums;
                     if (UI::Toggle::Build(S("ctrl_ed_ro"), g->EditorReadOnly, Label(S("Read-only"))).Toggled) g->EditorReadOnly = !g->EditorReadOnly;
                     if (UI::Button::Build(S("ctrl_ed_find"), Label(S("Find & Replace")), UI::Button::Options{}.Outline().Small()).Activated())

@@ -2,6 +2,9 @@
 #include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
+#if S_PLATFORM_WINDOWS
+#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
+#endif
 #include "loopui/platform/image/image.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/effects.h"
@@ -205,6 +208,47 @@ namespace UiTests
             const auto* c = row.Data + x * 4;
             return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
         };
+    }
+
+    void Renderer_AlternatingPathLoads_KeepBuffersUntilDemandStaysLow()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        PathBuilder line(app.Scratch.Arena, 2);
+        line.MoveTo(1, 4).LineTo(8, 4);
+        const auto stroke = PathStyle{}.Stroke(Color(0xffffff), 1);
+        auto render = [&](u32 lines)
+        {
+            app.Begin({ 672, 16 });
+            for (u32 i = 0; i < lines; ++i) DrawPath(line.View(), stroke);
+            EndFrame();
+        };
+
+        render(1024);
+        const auto& list = Internal::CurrentDrawList();
+        const u32 vertices = list.PathVertices.Capacity;
+        const u32 indices = list.PathIndices.Capacity;
+        CHECK(vertices > list.PathVertices.Minimum && indices > list.PathIndices.Minimum);
+#if S_PLATFORM_WINDOWS
+        const auto& pipeline = g_rendererState->PathPipeline;
+        const u32 gpuVertices = pipeline.VertexBufferCapacity;
+        const u32 gpuIndices = pipeline.IndexBufferCapacity;
+#endif
+        for (u32 cycle = 0; cycle < 3; ++cycle)
+        {
+            for (u32 i = 0; i < FrameState::c_shrinkCooldownFrames; ++i)
+                render(i == 1 ? 1024 : 1 + cycle);
+            CHECK(list.PathVertices.Capacity == vertices && list.PathIndices.Capacity == indices);
+#if S_PLATFORM_WINDOWS
+            CHECK(pipeline.VertexBufferCapacity == gpuVertices && pipeline.IndexBufferCapacity == gpuIndices);
+#endif
+        }
+
+        for (u32 i = 0; i < FrameState::c_shrinkCooldownFrames; ++i) render(1);
+        CHECK(list.PathVertices.Capacity == list.PathVertices.Minimum && list.PathIndices.Capacity == list.PathIndices.Minimum);
+#if S_PLATFORM_WINDOWS
+        CHECK(pipeline.VertexBufferCapacity == list.PathVertices.Minimum && pipeline.IndexBufferCapacity == list.PathIndices.Minimum);
+#endif
     }
 
     void Renderer_CutoutShadow_SkipsInteriorAndPreservesClippedEdges()

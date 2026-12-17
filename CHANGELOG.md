@@ -16,6 +16,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
   the rebindable `nav.contextMenu` action.
+- [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
+  shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
+  document. `WhitespaceColor` overrides the theme color.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,
@@ -116,6 +119,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
   menu or submenu (#109).
 - Disabled controls and their descendants no longer receive keyboard focus or edits.
+- Switching between light and heavy graph views no longer repeatedly shrinks and
+  recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`

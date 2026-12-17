@@ -1059,6 +1059,15 @@ namespace UI
         Opt<u32> LinkId = {};
     };
 
+    enum class TextWhitespaceMode : u8
+    {
+        None,
+        Selection,
+        Boundary,
+        Trailing,
+        All,
+    };
+
     struct TextLineGap
     {
         u32 BeforeLine = 0;

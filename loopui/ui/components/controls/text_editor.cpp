@@ -984,6 +984,12 @@ namespace UI::TextEditor
             TextCore::CollectEditHighlights(&renderData->Edit, state->Edit, state->View.Height,
                 options._Highlights, options._HighlightsUserData);
         }
+        if (options._WhitespaceMode != WhitespaceMode::None)
+        {
+            auto& layers = renderData->Edit.Highlights;
+            layers.Whitespace = options._WhitespaceMode;
+            layers.WhitespaceColor = options._WhitespaceColor.Or(Theme::GetColor(Theme::ColorToken::TextMuted));
+        }
 
         state->_FrameOuter = &outer;
         state->_FrameChanged = outcome.Changed;

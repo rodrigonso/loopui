@@ -12,6 +12,7 @@
 #include "loopui/platform/clipboard/clipboard.h"
 
 #include <float.h>
+#include <iterator>
 
 namespace UI::TextCore
 {
@@ -93,6 +94,7 @@ namespace UI::TextCore
         u8 HasWrapMetrics : 1 = false;
         u8 HasBreakOpportunity : 1 = false;
         u8 HasTrailingSpace : 1 = false;
+        u32 TrailingStart = UINT32_MAX;
     };
 
     struct CachedLayout
@@ -346,6 +348,8 @@ namespace UI::TextCore
                 g_storagePool[g_storagePoolCount] = nullptr;
             }
         }
+
+        bool IsSpaceOrTab(u32 ch) { return ch == u' ' || ch == u'\t'; }
 
         Bounds Unite(Bounds a, Bounds b)
         {
@@ -766,7 +770,7 @@ namespace UI::TextCore
             u32 end = range.Length ? Fit(*run, range.Start, range.Length, max(0.0f, available - (f32)markerWidth)) : range.Start;
             if (forceEllipsis)
             {
-                while (end > range.Start && (run->Request.Text[end - 1] == u' ' || run->Request.Text[end - 1] == u'\t'))
+                while (end > range.Start && IsSpaceOrTab(run->Request.Text[end - 1]))
                     end--;
             }
             const ShapedRange prefix = PrepareGeometry(run, range.Start, end - range.Start);
@@ -1021,7 +1025,7 @@ namespace UI::TextCore
             for (u32 i = 0; i < run->Request.Length; ++i)
             {
                 const SChar ch = run->Request.Text[i];
-                if (ch == u' ' || ch == u'\t' || ch == u'-' || ch == u'/' || ch >= 0x2000)
+                if (IsSpaceOrTab(ch) || ch == u'-' || ch == u'/' || ch >= 0x2000)
                 {
                     hasBreak = true;
                     break;
@@ -1029,7 +1033,7 @@ namespace UI::TextCore
             }
             run->HasBreakOpportunity = hasBreak;
             const SChar last = run->Request.Length ? run->Request.Text[run->Request.Length - 1] : 0;
-            run->HasTrailingSpace = last == u' ' || last == u'\t';
+            run->HasTrailingSpace = IsSpaceOrTab(last);
             run->HasWholeMetrics = true;
         }
         if (outEpoch) *outEpoch = labels->Cache.ClearEpoch;
@@ -1269,14 +1273,6 @@ namespace UI::TextCore
             pair->Index = 0;
         }
 
-        struct Candidate
-        {
-            u32 VisibleEnd;
-            f32 VisibleX;
-            u32 Next;
-            u32 NextUnit;
-        };
-
         const SChar* NormalizeText(const SChar* text, u32* length)
         {
             if (text) return text;
@@ -1286,8 +1282,7 @@ namespace UI::TextCore
 
         bool IsBreakingSpace(u32 codepoint)
         {
-            return codepoint == u' '
-                || codepoint == u'\t'
+            return IsSpaceOrTab(codepoint)
                 || codepoint == 0x1680
                 || (codepoint >= 0x2000 && codepoint <= 0x2006)
                 || codepoint == 0x2008
@@ -1365,7 +1360,7 @@ namespace UI::TextCore
         {
             if (codepoint <= 0x7F)
             {
-                if (codepoint == u' ' || codepoint == u'\t') return WrapUnit_BreakingSpace;
+                if (IsSpaceOrTab(codepoint)) return WrapUnit_BreakingSpace;
                 else if (atEnd || codepoint == u'-' || codepoint == u'/') return WrapUnit_BreakAfter;
                 return WrapUnit_None;
             }
@@ -1520,145 +1515,50 @@ namespace UI::TextCore
 
         bool BreaksWords(const State* cache) { return cache && cache->Configuration.Editable; }
 
-        void PushLine(SArray<Line>* lines, u32 start, u32 visibleEnd, f32 startX, f32 visibleEndX, bool hardBreak)
+        struct LineBreak
         {
-            Line line = {};
-            line.Start = start;
-            line.Length = visibleEnd - start;
-            line.Left = min(startX, visibleEndX);
-            line.Width = fabsf(visibleEndX - startX);
-            line.HardBreak = hardBreak;
-            SArray_Push(lines, line);
-        }
+            u32 VisibleEnd;
+            f32 VisibleX;
+            u32 Next;
+            u32 NextUnit;
+        };
 
-        void LayoutParagraph(SArray<Line>* lines, u32 length, f32 wrapWidth, f32 initialCaret, const WrapUnit* units, const u8* packedFlags,
-            u32 unitCount, bool breakWords)
+        LineBreak FindLineBreak(const ParagraphShape& shape, u32 firstUnit, f32 startX, f32 wrapWidth, bool breakWords)
         {
-            if (length == 0)
+            const WrapUnit* units = shape.WrapUnits;
+            const u32 count = shape.WrapUnitCount;
+            LineBreak fitting = {};
+            LineBreak previous = {};
+            for (u32 i = firstUnit; i < count;)
             {
-                PushLine(lines, 0, 0, initialCaret, initialCaret, true);
-                return;
-            }
-            const f32 paragraphEndX = units && unitCount ? units[unitCount - 1].BoundaryX : initialCaret;
-            if (wrapWidth <= 0.0f || !units || unitCount == 0)
-            {
-                PushLine(lines, 0, length, initialCaret, paragraphEndX, true);
-                return;
-            }
-
-            u32 lineStart = 0;
-            u32 firstUnit = 0;
-
-            while (lineStart < length)
-            {
-                Candidate fitting = {};
-                bool hasFitting = false;
-                bool committed = false;
-                u32 overlongEnd = lineStart;
-                u32 overlongNextUnit = firstUnit;
-                f32 overlongEndX = firstUnit ? units[firstUnit - 1].BoundaryX : initialCaret;
-                const f32 lineStartX = overlongEndX;
-
-                for (u32 i = firstUnit; i < unitCount;)
+                const WrapUnitFlags flags = WrapUnitFlagAt(shape.WrapFlags, i);
+                LineBreak end;
+                if (flags & WrapUnit_BreakingSpace)
                 {
-                    const WrapUnit& unit = units[i];
-                    const WrapUnitFlags unitFlags = WrapUnitFlagAt(packedFlags, i);
-                    const u32 unitStart = i ? units[i - 1].End : 0;
-                    const f32 unitStartX = i ? units[i - 1].BoundaryX : initialCaret;
-
-                    Candidate candidate = {};
-                    bool hasCandidate = false;
-                    if ((unitFlags & WrapUnit_BreakingSpace) != 0)
-                    {
-                        const u32 visibleEnd = unitStart;
-                        const f32 visibleX = unitStartX;
-                        u32 next = unit.End;
-                        i++;
-                        while (i < unitCount && (WrapUnitFlagAt(packedFlags, i) & WrapUnit_BreakingSpace) != 0)
-                        {
-                            next = units[i].End;
-                            i++;
-                        }
-                        candidate = { visibleEnd, visibleX, next, i };
-                        hasCandidate = true;
-                    }
-                    else
-                    {
-                        i++;
-                        if ((unitFlags & WrapUnit_BreakAfter) != 0)
-                        {
-                            candidate = { unit.End, unit.BoundaryX, unit.End, i };
-                            hasCandidate = true;
-                        }
-                    }
-
-                    const u32 reached = hasCandidate ? candidate.VisibleEnd : unit.End;
-                    const f32 reachedX = hasCandidate ? candidate.VisibleX : unit.BoundaryX;
-                    const f32 reachedWidth = fabsf(reachedX - lineStartX);
-                    if (reached > lineStart && reachedWidth <= wrapWidth)
-                    {
-                        overlongEnd = reached;
-                        overlongEndX = reachedX;
-                        overlongNextUnit = hasCandidate ? candidate.NextUnit : i;
-                    }
-                    if (hasCandidate && reachedWidth <= wrapWidth)
-                    {
-                        fitting = candidate;
-                        hasFitting = true;
-                    }
-
-                    if (hasCandidate && candidate.Next >= length && candidate.VisibleEnd < length)
-                    {
-                        const f32 fullWidth = fabsf(paragraphEndX - lineStartX);
-                        if (fullWidth <= wrapWidth)
-                        {
-                            fitting = { length, paragraphEndX, length, unitCount };
-                            hasFitting = true;
-                        }
-                        else if (hasFitting)
-                        {
-                            PushLine(lines, lineStart, fitting.VisibleEnd, lineStartX, fitting.VisibleX, true);
-                            lineStart = fitting.Next;
-                            firstUnit = fitting.NextUnit;
-                            committed = true;
-                            break;
-                        }
-                    }
-
-                    if (reachedWidth > wrapWidth && (hasFitting || hasCandidate))
-                    {
-                        const Candidate& end = hasFitting ? fitting : candidate;
-                        PushLine(lines, lineStart, end.VisibleEnd, lineStartX, end.VisibleX, end.Next >= length);
-                        lineStart = end.Next;
-                        firstUnit = end.NextUnit;
-                        committed = true;
-                        break;
-                    }
-                    if (reachedWidth > wrapWidth && breakWords)
-                    {
-                        const bool usedFittingEnd = overlongEnd > lineStart;
-                        const u32 end = usedFittingEnd ? overlongEnd : unit.End;
-                        const f32 endX = usedFittingEnd ? overlongEndX : unit.BoundaryX;
-                        PushLine(lines, lineStart, end, lineStartX, endX, end >= length);
-                        firstUnit = usedFittingEnd ? overlongNextUnit : i;
-                        lineStart = end;
-                        committed = true;
-                        break;
-                    }
+                    // A break consumes the whole space run but only displays it if it fits at paragraph end.
+                    const WrapUnit before = i ? units[i - 1] : WrapUnit{ 0, shape.InitialCaret };
+                    do { i++; } while (i < count && (WrapUnitFlagAt(shape.WrapFlags, i) & WrapUnit_BreakingSpace));
+                    const WrapUnit& last = units[i - 1];
+                    if (i == count && fabsf(last.BoundaryX - startX) <= wrapWidth)
+                        return { last.End, last.BoundaryX, last.End, i };
+                    end = { before.End, before.BoundaryX, last.End, i };
+                }
+                else
+                {
+                    const WrapUnit& unit = units[i++];
+                    end = { unit.End, unit.BoundaryX, unit.End, i };
                 }
 
-                if (committed) continue;
-                if (hasFitting)
+                if (fabsf(end.VisibleX - startX) > wrapWidth)
                 {
-                    PushLine(lines, lineStart, fitting.VisibleEnd, lineStartX, fitting.VisibleX, true);
-                    lineStart = fitting.Next;
-                    firstUnit = fitting.NextUnit;
-                    continue;
+                    if (fitting.NextUnit) return fitting;
+                    if (flags != WrapUnit_None) return end;
+                    if (breakWords) return previous.NextUnit ? previous : end;
                 }
-
-                PushLine(lines, lineStart, length, lineStartX, paragraphEndX, true);
-                lineStart = length;
+                else if (flags != WrapUnit_None) fitting = end;
+                previous = end;
             }
+            return fitting.NextUnit ? fitting : previous;
         }
 
         // Wraps into the arena given: CreateLayout copies the lines into the layout and points the paragraph there.
@@ -1666,9 +1566,27 @@ namespace UI::TextCore
         {
             const SArenaTemp scratchTemp = SArena_BeginTemp(scratch);
             Line inlineLines[8] = {};
-            SArray<Line> lines = { inlineLines, 0, (u32)(sizeof(inlineLines) / sizeof(inlineLines[0])), scratch, nullptr };
-            LayoutParagraph(&lines, paragraph->Length, wrapWidth, shape.InitialCaret, shape.WrapUnits, shape.WrapFlags,
-                shape.WrapUnitCount, breakWords);
+            SArray<Line> lines = { inlineLines, 0, std::size(inlineLines), scratch, nullptr };
+            const u32 length = paragraph->Length;
+            const f32 endX = shape.WrapUnitCount ? shape.WrapUnits[shape.WrapUnitCount - 1].BoundaryX : shape.InitialCaret;
+            u32 start = 0;
+            u32 firstUnit = 0;
+            do
+            {
+                const f32 startX = firstUnit ? shape.WrapUnits[firstUnit - 1].BoundaryX : shape.InitialCaret;
+                const LineBreak end = wrapWidth > 0.0f && shape.WrapUnitCount
+                    ? FindLineBreak(shape, firstUnit, startX, wrapWidth, breakWords)
+                    : LineBreak{ length, endX, length, shape.WrapUnitCount };
+                Line line = {};
+                line.Start = start;
+                line.Length = end.VisibleEnd - start;
+                line.Left = min(startX, end.VisibleX);
+                line.Width = fabsf(end.VisibleX - startX);
+                line.HardBreak = end.Next >= length;
+                SArray_Push(&lines, line);
+                start = end.Next;
+                firstUnit = end.NextUnit;
+            } while (start < length);
 
             paragraph->LineCount = lines.Count;
             paragraph->LinesOrigin = 0;
@@ -1969,7 +1887,7 @@ namespace UI::TextCore
             u32 lineIndex = LineIndexFromIndex(layout, index);
             if (!forward && lineIndex > 0 && layout->Lines[lineIndex].Start == index) lineIndex--;
             const Line& line = layout->Lines[lineIndex];
-            const u32 lineEnd = line.Start + line.Length;
+            const u32 lineEnd = line.VisibleEnd();
             if (forward ? (index < line.Start || index >= lineEnd) : (index <= line.Start || index > lineEnd)) return fallback;
 
             const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
@@ -2228,8 +2146,16 @@ namespace UI::TextCore
         u32 LineEnd(const Layout* layout, u32 lineIndex)
         {
             if (!layout || lineIndex >= layout->LineCount) return 0;
-            return layout->Lines[lineIndex].Start + layout->Lines[lineIndex].Length;
+            return layout->Lines[lineIndex].VisibleEnd();
         }
+    }
+
+    u32 Layout::ConsumedEnd(u32 lineIndex) const
+    {
+        const Line& line = Lines[lineIndex];
+        if (!line.HardBreak) return Lines[lineIndex + 1].Start;
+        const Paragraph& paragraph = Paragraphs[line.ParagraphIndex];
+        return paragraph.Start + paragraph.Length;
     }
 
     void PrepareLines(const Layout* layout, u32 firstLine, u32 lastLine, PreparedLines* outPrepared, SArena* arena,
@@ -2405,7 +2331,7 @@ namespace UI::TextCore
         ShapedRangeLease lease = {};
         if (AcquireShapedRange(layout, caret.LineIndex, prepared, scratch.Arena, &lease))
         {
-            const u32 offset = min(index, line.Start + line.Length) - line.Start;
+            const u32 offset = min(index, line.VisibleEnd()) - line.Start;
             caret.X = XFromIndex(lease.Range, offset);
         }
         ReleaseShapedRange(&lease);
@@ -2680,7 +2606,7 @@ namespace UI::TextCore
         if (hit.InGap)
         {
             const Line& prevLine = layout->Lines[hit.WrappedLine];
-            return prevLine.Start + prevLine.Length;
+            return prevLine.VisibleEnd();
         }
         const u32 line = hit.WrappedLine;
 
@@ -2732,10 +2658,93 @@ namespace UI::TextCore
             if (pastEnd) rect.Right = max(rect.Right, rect.Left + (i32)(block.LineHeight * 0.35f));
             if (rect.Right > rect.Left) Renderer::FillRect(rect, color, cornerRadius, cornerRadius, cornerRadius, cornerRadius);
         }
-    }
 
-    namespace
-    {
+        void DrawTabArrow(f32 left, f32 right, f32 y, f32 size, Color color)
+        {
+            const f32 width = right - left;
+            const f32 inset = min(size * 0.15f, width * 0.2f);
+            const f32 tip = right - inset;
+            const f32 head = min(size * 0.18f, width * 0.3f);
+            using Kind = Renderer::PathCommandKind;
+            const Renderer::PathCommand arrow[] = {
+                { Kind::MoveTo, left + inset, y }, { Kind::LineTo, tip, y },
+                { Kind::MoveTo, tip - head, y - head }, { Kind::LineTo, tip, y }, { Kind::LineTo, tip - head, y + head },
+            };
+            Renderer::DrawPath({ arrow, std::size(arrow) }, Renderer::PathStyle{}.Stroke(color, max(1.0f, size / 14.0f)));
+        }
+
+        Range WhitespaceRange(const Layout& layout, u32 lineIndex, Run& run, const PaintLayers& layers)
+        {
+            const Line& line = layout.Lines[lineIndex];
+            const u32 origin = layout.Paragraphs[line.ParagraphIndex].Start;
+            u32 start = line.Start;
+            u32 end = layout.ConsumedEnd(lineIndex);
+            if (layers.Whitespace == TextWhitespaceMode::Selection)
+            {
+                start = max(start, layers.SelectionStart);
+                end = min(end, layers.SelectionEnd);
+                if (start >= end) return {};
+            }
+            else if (layers.Whitespace == TextWhitespaceMode::Trailing)
+            {
+                if (!line.HardBreak) return {};
+                if (run.TrailingStart == UINT32_MAX)
+                {
+                    run.TrailingStart = run.Request.Length;
+                    while (run.TrailingStart && IsSpaceOrTab(run.Request.Text[run.TrailingStart - 1])) run.TrailingStart--;
+                }
+                start = max(start, origin + run.TrailingStart);
+            }
+            return { start - origin, end - origin };
+        }
+
+        void DrawWhitespaceMarkers(const Block& block, u32 lineIndex, const VisibleLine& visible, const PaintLayers& layers)
+        {
+            Run& run = *visible.Range.Text;
+            const Range range = WhitespaceRange(*block.Layout, lineIndex, run, layers);
+            if (range.First >= range.Last) return;
+
+            // Some spaces have no glyph cluster. Use paragraph carets, including those beyond the visible range.
+            const f32* carets = run.Shaped.CaretOffsets;
+            if (!carets) return;
+            const SChar* text = run.Request.Text;
+            const f32 origin = visible.Left - visible.Range.Left;
+            const f32 left = (f32)block.Viewport.Left + block.ScrollX - origin;
+            const f32 right = (f32)block.Viewport.Right + block.ScrollX - origin;
+            u32 start = range.First;
+            if (!run.Shaped.HasRtl && carets[start] < left)
+            {
+                u32 hi = range.Last;
+                while (start < hi)
+                {
+                    const u32 mid = start + (hi - start) / 2;
+                    if (carets[mid + 1] <= left) start = mid + 1;
+                    else hi = mid;
+                }
+            }
+
+            const Rect32 row = LineRect(block, lineIndex);
+            const f32 y = ((f32)row.Top + (f32)row.Bottom) * 0.5f;
+            const f32 size = min((f32)block.Layout->Font.Size, block.LineHeight);
+            for (u32 pos = start; pos < range.Last; pos++)
+            {
+                if (!run.Shaped.HasRtl && carets[pos] >= right) break;
+                if (!IsSpaceOrTab(text[pos])) continue;
+                if (layers.Whitespace == TextWhitespaceMode::Boundary && pos > 0 && pos + 1 < run.Request.Length
+                    && !IsSpaceOrTab(text[pos - 1]) && !IsSpaceOrTab(text[pos + 1])) continue;
+
+                const f32 x0 = min(carets[pos], carets[pos + 1]);
+                const f32 x1 = max(carets[pos], carets[pos + 1]);
+                if (x1 <= left || x0 >= right || x1 <= x0) continue;
+                if (text[pos] == u'\t') DrawTabArrow(origin + x0, origin + x1, y, size, layers.WhitespaceColor);
+                else
+                {
+                    const f32 radius = min((x1 - x0) * 0.3f, max(0.8f, size * 0.065f));
+                    Renderer::FillEllipse(origin + (x0 + x1) * 0.5f, y, radius, radius, layers.WhitespaceColor);
+                }
+            }
+        }
+
         void FillLineBands(const Block& block, u32 firstLine, u32 lastLine, i32 left, i32 right, const LineBand* bands, u32 bandCount)
         {
             const Layout* layout = block.Layout;
@@ -2805,6 +2814,8 @@ namespace UI::TextCore
         }
 
         const bool hasSelection = layers.SelectionEnd > layers.SelectionStart;
+        const bool drawWhitespace = layers.Whitespace != TextWhitespaceMode::None && layers.WhitespaceColor.A != 0
+            && (layers.Whitespace != TextWhitespaceMode::Selection || hasSelection);
         u32 bgCursor = 0;
         for (u32 i = prepared.FirstLine; i < endLine; i++)
         {
@@ -2813,7 +2824,7 @@ namespace UI::TextCore
             const bool drawText = line.Length > 0 || forceEllipsis;
             const bool maybeSelection = hasSelection && layers.SelectionEnd > line.Start
                 && (line.Length > 0 || forceEllipsis || (layers.MarkSelectionNewline && layers.SelectionStart <= line.Start));
-            if (!drawText && !maybeSelection) continue;
+            if (!drawText && !maybeSelection && !drawWhitespace) continue;
 
             ShapedRange range = {};
             if (!GetShapedRange(layout, i, &prepared, &range)) continue;
@@ -2851,6 +2862,7 @@ namespace UI::TextCore
                     forceEllipsis ? Renderer::TextOverflow::Ellipsis : overflow, layers.Paints, layers.PaintCount,
                     decorations, forceEllipsis, layers.DecorationColor, layers.DecorationThickness);
             }
+            if (drawWhitespace && visible.Range.Text) DrawWhitespaceMarkers(block, i, visible, layers);
         }
     }
 
@@ -4169,7 +4181,7 @@ namespace UI::TextCore
         if (firstVis < lastVis)
         {
             rangeStart = layout->Lines[firstVis].Start;
-            rangeEnd = layout->Lines[lastVis - 1].Start + layout->Lines[lastVis - 1].Length;
+            rangeEnd = layout->Lines[lastVis - 1].VisibleEnd();
             firstLogical = layout->Lines[firstVis].ParagraphIndex;
             lastLogical = layout->Lines[lastVis - 1].ParagraphIndex + 1;
         }

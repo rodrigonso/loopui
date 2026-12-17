@@ -717,6 +717,24 @@ submission order (last color wins, decorations combine) and paint underneath the
 caret without re-shaping glyphs. Masked password `TextInput` fields skip the callback.
 `UI::RichText::Span` shares the same flattener and supports `DecorationColor` as well.
 
+### Text editor whitespace
+
+```cpp
+UI::TextEditor::Build(S("code"), editor, UI::TextEditor::Options{}
+    .TabWidth(4)
+    .RenderWhitespace(UI::TextEditor::WhitespaceMode::Boundary));
+```
+
+`RenderWhitespace` draws dots for spaces and right arrows for tabs. `None` (default) hides
+markers, `All` shows every space and tab, and `Selection` shows only the focused selection.
+`Boundary` marks leading and trailing whitespace and runs of two or more spaces or tabs.
+`Trailing` marks only whitespace before a newline or the end of the document.
+Use `.WhitespaceColor(color)` to override the theme's `TextMuted` color.
+
+Soft wraps are not logical line endings. Markers for whitespace consumed by a wrap appear
+at the end of the preceding row, clipped to the editor. They don't change wrapping, caret
+positions, hit testing or copied text.
+
 ### Text editor edits and geometry
 
 `TextEditor::EditsSince(editor, revision, edits, capacity)` returns an `Opt<u32>` containing

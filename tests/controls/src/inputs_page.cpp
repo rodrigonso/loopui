@@ -41,6 +41,7 @@ namespace Controls
             UI::TextInput::State* Comment = nullptr;
             UI::TextEditor::State* Document = nullptr;
             UI::DropdownMenu::State* DocumentMenu = nullptr;
+            UI::TextEditor::WhitespaceMode Whitespace = UI::TextEditor::WhitespaceMode::None;
             UI::TextEditor::FindBarState* FindBar = nullptr;
             UI::TextEditor::State* Log = nullptr;
             UI::TextEditor::State* BareEditor = nullptr;
@@ -232,9 +233,13 @@ namespace Controls
         void Editors()
         {
             BeginSection(S("editors"), S("Multiline and text editor"));
-            UI::BeginContainer(S("editor_actions"), RowOptions());
+            UI::BeginContainer(S("editor_actions"), RowOptions().FlexWrap());
             if (UI::Button::Build(S("open_find"), Label(S("Find & Replace")), UI::Button::Options{}.Small()).Activated())
                 UI::TextEditor::OpenFindBar(g->FindBar, true);
+            UI::Text(S("whitespace_label"), Label(S("Whitespace")), SecondaryText());
+            const SChar* modes[] = { S("None"), S("Selection"), S("Boundary"), S("Trailing"), S("All") };
+            const i32 picked = Segmented(S("whitespace"), modes, (i32)g->Whitespace);
+            if (picked >= 0) g->Whitespace = (UI::TextEditor::WhitespaceMode)picked;
             UI::EndContainer();
 
             UI::TextEditor::BuildFindBar(S("doc_find_bar"), g->Document, g->FindBar);
@@ -244,7 +249,8 @@ namespace Controls
                 UI::TextInput::Build(S("comment"), g->Comment,
                     UI::TextInput::Options{}.Multiline().Placeholder(S("Write a comment")).Width(UI::SizePixels(UI::Sp(240))).Height(UI::SizePixels(UI::Sp(110))));
                 const auto document = UI::TextEditor::Build(S("document"), g->Document,
-                    UI::TextEditor::Options{}.LineNumbers().Width(UI::SizePixels(UI::Sp(300))).Height(UI::SizePixels(UI::Sp(140))));
+                    UI::TextEditor::Options{}.LineNumbers().TabWidth(4).RenderWhitespace(g->Whitespace)
+                        .Width(UI::SizePixels(UI::Sp(300))).Height(UI::SizePixels(UI::Sp(140))));
                 UI::DropdownMenu::HandleContextMenu(g->DocumentMenu, document);
                 UI::TextEditor::Build(S("log"), g->Log,
                     UI::TextEditor::Options{}.ReadOnly().FontFamily(UI::Theme::MonoFontFamily()).Width(UI::SizePixels(UI::Sp(220))).Height(UI::SizePixels(UI::Sp(110))));
@@ -418,7 +424,7 @@ namespace Controls
             g->FindBar = UI::TextEditor::MakeFindBarState();
             g->Log = UI::TextEditor::MakeState(1024);
             g->BareEditor = UI::TextEditor::MakeState(512);
-            SetEditorText(g->Document, S("alpha line one\nbeta line two\nalpha line three"));
+            SetEditorText(g->Document, S("alpha line one  \nbeta line two\t\nalpha  line three"));
             SetEditorText(g->Log, S("[info] ready\n[warn] cache miss"));
 
             g->Tags = UI::TagInput::MakeState();
