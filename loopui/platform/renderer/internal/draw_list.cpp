@@ -180,6 +180,21 @@ namespace Renderer
         return false;
     }
 
+    void DrawListEnableClearType()
+    {
+        g_frameState->DrawList.Antialiasing = g_frameState->ClearColor[3] == 1.0f ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
+    }
+
+    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor)
+    {
+        const auto& dl = g_frameState->DrawList;
+        if (!translationOnly) return TextAntialiasing::Grayscale;
+        if (dl.Antialiasing != TextAntialiasing::Adaptive) return dl.Antialiasing;
+        if (!dl.OpaqueFill.Count && !dl.OpaqueFill.Parent) return TextAntialiasing::Grayscale;
+        // A covered scissor guarantees the whole draw, including glyph overhangs.
+        return DrawListIsOpaque(PhysicalBounds(scissor)) ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
+    }
+
     void DrawListResolveRunAntialiasing(u32 start)
     {
         auto& instances = g_frameState->DrawList.Instances;

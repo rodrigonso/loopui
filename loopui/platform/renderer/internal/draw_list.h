@@ -444,22 +444,9 @@ namespace Renderer
     }
 
     bool DrawListIsOpaque(Rect32f rect);
+    void DrawListEnableClearType();
+    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor);
     void DrawListResolveRunAntialiasing(u32 start);
-
-    inline void DrawListEnableClearType()
-    {
-        g_frameState->DrawList.Antialiasing = g_frameState->ClearColor[3] == 1.0f ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
-    }
-
-    inline TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor)
-    {
-        const auto& dl = g_frameState->DrawList;
-        if (!translationOnly) return TextAntialiasing::Grayscale;
-        if (dl.Antialiasing != TextAntialiasing::Adaptive) return dl.Antialiasing;
-        if (!dl.OpaqueFill.Count && !dl.OpaqueFill.Parent) return TextAntialiasing::Grayscale;
-        // A covered scissor guarantees the whole draw, including glyph overhangs.
-        return DrawListIsOpaque(PhysicalBounds(scissor)) ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
-    }
 
     inline void DrawListPushGlyph(const GlyphAtlas::Entry& glyph, f32 x, f32 y, u32 color, TextAntialiasing antialiasing, bool cull)
     {
