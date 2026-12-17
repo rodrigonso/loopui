@@ -283,10 +283,15 @@ the UI context directly, and the renderer doesn't need to know the preference.
 
 ## Text rendering
 
-LoopUI uses ClearType for text and font icons in windows, switching to grayscale antialiasing
-for offscreen targets, non-unit transforms, or monitors reporting flat pixel geometry. Rendering follows the active monitor's DirectWrite gamma, contrast, ClearType
-level and RGB/BGR geometry. There is intentionally no application compatibility switch or
-text-antialiasing configuration API.
+On Windows, text and font icons follow the monitor's DirectWrite gamma, contrast, ClearType
+level and RGB/BGR geometry. Offscreen targets, non-translation transforms, flat pixel geometry
+and macOS use grayscale antialiasing.
+
+Only transparent windows on ClearType-capable monitors track opaque fills. The draw list
+keeps the latest opaque rectangle fill for each element and inherits ancestor fills.
+It checks the physical text clip once, then individual glyph bounds if needed, accounting
+for rounded edges, clipping and inherited opacity. Where it can't prove coverage, it uses
+grayscale from the same glyph atlas without another draw pass or a GPU readback.
 
 ## Architecture graph (`loopui_arch`)
 

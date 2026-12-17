@@ -113,6 +113,8 @@ namespace Renderer
         TextureHandle GlyphTexture = nullptr;
     };
 
+    enum class TextAntialiasing : u8 { Grayscale, ClearType, Adaptive };
+
     struct DrawList
     {
         SArray<DrawInstance> Instances;
@@ -125,6 +127,9 @@ namespace Renderer
         ClipEntry ClipStack[c_maxClipDepth];
         u8 ClipDepth = 0;
         u32 ClipOverflow = 0;
+
+        TextAntialiasing Antialiasing = TextAntialiasing::Grayscale;
+        Internal::OpaqueFillRange OpaqueFill = {};
     };
 
     struct FrameState
@@ -331,6 +336,21 @@ namespace Renderer
         return dl.ClipStack[dl.ClipDepth - 1];
     }
 
+    inline Rect32f PhysicalBounds(Rect32 rect)
+    {
+        return { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
+    }
+
+    inline void DrawListRecordFill(u32 start)
+    {
+        auto& dl = g_frameState->DrawList;
+        if (dl.Antialiasing != TextAntialiasing::Adaptive || start == dl.Instances.Count) return;
+        // Split quads share the packed fill alpha, including inherited opacity.
+        if ((dl.Instances.Data[start].Color & 0xffu) != 255) return;
+        dl.OpaqueFill.Start = start;
+        dl.OpaqueFill.Count = dl.Instances.Count - start;
+    }
+
     u32 DrawListResolveRoundedClip(f32 x, f32 y, f32 w, f32 h);
 
     inline u32 DrawListResolveClip(f32 x, f32 y, f32 w, f32 h)
@@ -391,30 +411,52 @@ namespace Renderer
         SArray_Reserve(&dl.Instances, (u32)required);
     }
 
-    inline void DrawListPushGlyph(TextureHandle page, f32 x, f32 y, u16 atlasX, u16 atlasY, u16 width, u16 height, u32 color, u32 flags,
-        bool cull)
-    {
-        if (width == 0 || height == 0) return;
-        if (cull && !PhysicalRectIntersectsCurrentClip(x, y, (f32)width, (f32)height)) return;
+    bool DrawListIsOpaque(Rect32f rect);
 
+    inline void DrawListEnableClearType()
+    {
+        g_frameState->DrawList.Antialiasing = g_frameState->ClearColor[3] == 1.0f ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
+    }
+
+    inline TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor)
+    {
+        const auto& dl = g_frameState->DrawList;
+        if (!translationOnly) return TextAntialiasing::Grayscale;
+        if (dl.Antialiasing != TextAntialiasing::Adaptive) return dl.Antialiasing;
+        if (!dl.OpaqueFill.Count && !dl.OpaqueFill.Parent) return TextAntialiasing::Grayscale;
+        // A covered scissor guarantees the whole draw, including glyph overhangs.
+        return DrawListIsOpaque(PhysicalBounds(scissor)) ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
+    }
+
+    inline void DrawListPushGlyph(const GlyphAtlas::Entry& glyph, f32 x, f32 y, u32 color, TextAntialiasing antialiasing, bool cull)
+    {
+        const f32 width = (f32)glyph.Width, height = (f32)glyph.Height;
+        if (width == 0 || height == 0) return;
+        if (cull && !PhysicalRectIntersectsCurrentClip(x, y, width, height)) return;
+
+        ShadingType shading = ShadingType::GlyphGrayscale;
+        if (glyph.IsColor) shading = ShadingType::ColorGlyph;
+        else if (antialiasing == TextAntialiasing::ClearType
+            || (antialiasing == TextAntialiasing::Adaptive && DrawListIsOpaque({ x, y, x + width, y + height })))
+            shading = ShadingType::GlyphClearType;
         DrawList* dl = &g_frameState->DrawList;
-        const u32 clipIndex = DrawListResolveClip(x, y, (f32)width, (f32)height);
-        DrawListBatchQuad(dl, nullptr, page, QuadMode::Standard);
+        const u32 clipIndex = DrawListResolveClip(x, y, width, height);
+        DrawListBatchQuad(dl, nullptr, glyph.PageHandle, QuadMode::Standard);
         constexpr f32 c_atlasScale = 1.0f / (f32)GlyphAtlas::c_pageDimension;
         SArray_Push(&dl->Instances, DrawInstance{
                                         .PosX = x,
                                         .PosY = y,
-                                        .SizeW = (f32)width,
-                                        .SizeH = (f32)height,
-                                        .TexX = (f32)atlasX * c_atlasScale,
-                                        .TexY = (f32)atlasY * c_atlasScale,
-                                        .TexW = (f32)width * c_atlasScale,
-                                        .TexH = (f32)height * c_atlasScale,
+                                        .SizeW = width,
+                                        .SizeH = height,
+                                        .TexX = (f32)glyph.X * c_atlasScale,
+                                        .TexY = (f32)glyph.Y * c_atlasScale,
+                                        .TexW = width * c_atlasScale,
+                                        .TexH = height * c_atlasScale,
                                         .Color = color,
                                         .Color2 = 0,
                                         .CornerRadii = {},
                                         .BorderThickness = 0.0f,
-                                        .Flags = flags,
+                                        .Flags = (u32)shading,
                                         .ClipIndex = clipIndex,
                                     });
     }
@@ -468,7 +510,7 @@ namespace Renderer
 
     void DrawListPushClip(Rect32f rect, Corners radii);
     void DrawListPopClip();
-    u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
+    u32 DrawListNarrowClip(Rect32f rect);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
     void ReleaseRetainedTextures();
 

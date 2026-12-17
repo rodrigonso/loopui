@@ -207,12 +207,7 @@ namespace Renderer
             return (i64)width * (i64)height >= c_minSplitArea;
         }
 
-        struct CornerClip
-        {
-            f32 Left, Top, Right, Bottom;
-        };
-
-        bool ClipCornerToScissor(CornerClip* clip)
+        bool ClipCornerToScissor(Rect32f* clip)
         {
             const DrawList& dl = g_frameState->DrawList;
             const ClipEntry& curClip = dl.ClipStack[dl.ClipDepth - 1];
@@ -223,7 +218,7 @@ namespace Renderer
             return clip->Left < clip->Right && clip->Top < clip->Bottom;
         }
 
-        bool ComputeCornerClip(Rect32 cornerLogical, CornerClip* out)
+        bool ComputeCornerClip(Rect32 cornerLogical, Rect32f* out)
         {
             f32 cx, cy, cw, ch;
             TransformRect((f32)cornerLogical.Left, (f32)cornerLogical.Top, (f32)(cornerLogical.Right - cornerLogical.Left),
@@ -233,19 +228,14 @@ namespace Renderer
             return ClipCornerToScissor(out);
         }
 
-        void ApplyCornerClip(DrawInstance* inst, const CornerClip& clip)
-        {
-            inst->ClipIndex = DrawListNarrowClip(clip.Left, clip.Top, clip.Right, clip.Bottom);
-        }
-
         void EmitFillRectWithCornerClip(Rect32 position, Color color, Rect32 cornerLogical, Corners radii)
         {
-            CornerClip clip;
+            Rect32f clip;
             if (!ComputeCornerClip(cornerLogical, &clip)) return;
 
             DrawInstance* inst = EmitRect(position, color, ShadingType::SolidRect, radii);
             if (!inst) return;
-            ApplyCornerClip(inst, clip);
+            inst->ClipIndex = DrawListNarrowClip(clip);
         }
 
         bool TryFillRoundedRectSplit(Rect32 position, Color color, Corners radii)
@@ -283,16 +273,13 @@ namespace Renderer
             return true;
         }
 
-        void EmitBorderCorner(Rect32 borderRect, const CornerClip& clip, Color color, Widths widths, Corners radii, bool present)
+        void EmitBorderCorner(Rect32 borderRect, Rect32f clip, Color color, Widths widths, Corners radii, bool present)
         {
-            if (!present) return;
-
-            CornerClip clipped = clip;
-            if (!ClipCornerToScissor(&clipped)) return;
+            if (!present || !ClipCornerToScissor(&clip)) return;
 
             DrawInstance* inst = EmitBorderRect(borderRect, color, widths, radii);
             if (!inst) return;
-            ApplyCornerClip(inst, clipped);
+            inst->ClipIndex = DrawListNarrowClip(clip);
         }
 
         bool TryDrawRoundedBorderSplit(Rect32 position, Color color, Widths widths, Corners radii)
@@ -356,8 +343,9 @@ namespace Renderer
     {
         if (color.A == 0) return;
         Corners radii{ crTL, crTR, crBR, crBL };
-        if (TryFillRoundedRectSplit(position, color, radii)) return;
-        EmitFillRect(position, color, radii);
+        const u32 start = g_frameState->DrawList.Instances.Count;
+        if (!TryFillRoundedRectSplit(position, color, radii)) EmitFillRect(position, color, radii);
+        DrawListRecordFill(start);
     }
 
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color)

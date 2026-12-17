@@ -13,6 +13,20 @@ namespace Renderer
         AlphaMode Alpha = AlphaMode::Opaque;
     };
 
+    namespace Internal
+    {
+        struct OpaqueFillRange
+        {
+            const OpaqueFillRange* Parent;
+            u32 Start;
+            u32 Count;
+        };
+
+        bool TracksOpaqueFills();
+        void PushOpaqueFillScope(OpaqueFillRange& previous);
+        void PopOpaqueFillScope(const OpaqueFillRange& previous);
+    }
+
     void Initialize(SArena* permanentArena);
     void Shutdown();
 

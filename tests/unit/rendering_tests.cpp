@@ -48,6 +48,44 @@ namespace UnitTests
             "a failed material switch clears the previous material");
     }
 
+    void Renderer_TransparentFrame_InheritsOnlyClippedOpaqueInteriors()
+    {
+        using namespace Renderer;
+        Internal::InitializeFrameState(g_arena);
+        Internal::BeginRecording({ 800, 600 }, 1.5f, { .Alpha = AlphaMode::Premultiplied });
+        DrawListEnableClearType();
+        const Color white(0xffffff);
+        Internal::OpaqueFillRange panel, child;
+        Internal::PushOpaqueFillScope(panel);
+        PushClipRect({ 10, 10, 120, 100 }, 12, 12, 12, 12);
+        FillRect({ 0, 0, 100, 100 }, white, 16, 16, 16, 16);
+        PopClipRect();
+
+        Internal::PushOpaqueFillScope(child);
+        FillRect({ 0, 0, 200, 200 }, Color(0, 0, 0, 128));
+        const Rect32 interior = { 30, 30, 120, 60 };
+        Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::ClearType, "a covered clip resolves the whole text draw");
+        Expect(DrawListTextAntialiasing(false, interior) == TextAntialiasing::Grayscale, "scaled text still uses grayscale");
+        Expect(DrawListTextAntialiasing(true, { 0, 0, 120, 60 }) == TextAntialiasing::Adaptive, "partial coverage needs glyph bounds");
+        Expect(!DrawListIsOpaque({ 12, 45, 24, 55 }), "the fill's original scissor still applies");
+        Expect(!DrawListIsOpaque({ 15, 15, 22, 24 }), "rounded clip edges are not opaque");
+        Expect(!DrawListIsOpaque({ 144, 144, 150, 150 }), "rounded fill edges are not opaque");
+        FillRect({ 120, 0, 160, 40 }, white);
+        const Rect32f childBounds = { 200, 10, 225, 45 };
+        Expect(DrawListIsOpaque(childBounds) && DrawListIsOpaque(PhysicalBounds(interior)), "a child fill keeps its parent's coverage");
+        Internal::PopOpaqueFillScope(child);
+        Expect(!DrawListIsOpaque(childBounds), "child coverage does not escape the paint scope");
+        Internal::PopOpaqueFillScope(panel);
+
+        PushOpacity(0.5f);
+        FillRect({ 0, 0, 400, 360 }, white);
+        PopOpacity();
+        Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::Grayscale, "inherited opacity prevents a guarantee");
+        FillRect({ 0, 0, 400, 360 }, white, 16, 16, 16, 16);
+        Expect(DrawListIsOpaque({ 30, 30, 520, 440 }), "split fills retain opaque interiors");
+        Internal::ShutdownFrameState();
+    }
+
     void Renderer_AdjacentRings_BatchSeparatelyFromFills()
     {
         Renderer::Internal::InitializeFrameState(g_arena);

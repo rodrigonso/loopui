@@ -444,20 +444,6 @@ namespace Renderer
             u32 RunCapacity;
         };
 
-        ShadingType ResolveMonochromeGlyphShading(bool translationOnly)
-        {
-            const Target* target = g_rendererState->CurrentTarget;
-            if (!target) return ShadingType::GlyphGrayscale;
-
-            const TextRenderingState& textRendering = target->TextRendering;
-            if (!target->NativeWindow || textRendering.PixelGeometry == DWRITE_PIXEL_GEOMETRY_FLAT || textRendering.ClearTypeLevel <= 0.0f)
-            {
-                return ShadingType::GlyphGrayscale;
-            }
-
-            return translationOnly ? ShadingType::GlyphClearType : ShadingType::GlyphGrayscale;
-        }
-
         // The atlas key and DirectWrite face must use the same ceiled physical em size.
         u16 PhysicalSize64ForDraw(f32 logicalSize)
         {
@@ -1054,7 +1040,6 @@ namespace Renderer
         void RetainOwner(void* owner) { RetainShapedTextOwner((ShapedTextOwner*)owner); }
         void ReleaseOwner(void* owner) { ReleaseShapedTextOwner((ShapedTextOwner*)owner); }
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForDraw(run.FontSize); }
-        u32 MonochromeShading(bool translationOnly) { return (u32)ResolveMonochromeGlyphShading(translationOnly); }
 
         bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom)
         {

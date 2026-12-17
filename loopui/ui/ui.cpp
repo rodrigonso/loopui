@@ -359,7 +359,7 @@ namespace UI
             return !Renderer::LogicalRectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
         }
 
-        S_FORCEINLINE void RenderElement(Element* element)
+        S_FORCEINLINE void RenderElement(Element* element, bool trackOpaqueFills)
         {
             if (!element) return;
             const bool visible = element->Internal.Visible;
@@ -379,6 +379,8 @@ namespace UI
                 return;
             }
 
+            Renderer::Internal::OpaqueFillRange previousFill;
+            if (trackOpaqueFills) Renderer::Internal::PushOpaqueFillScope(previousFill);
             if (hasOpacity) Renderer::PushOpacity(opacity);
             Element* const prevRendering = g_Context->RenderingElement;
             if (paintsSelf && element->Style.RenderBackground)
@@ -396,7 +398,7 @@ namespace UI
                 Renderer::PushClipRect(element->Geometry.PaddingRect, clip.TopLeft, clip.TopRight, clip.BottomRight, clip.BottomLeft);
             }
 
-            VisitPaintChildren(element, [](Element* child) { RenderElement(child); return true; });
+            VisitPaintChildren(element, [trackOpaqueFills](Element* child) { RenderElement(child, trackOpaqueFills); return true; });
 
             if (clipChildren) Renderer::PopClipRect();
             if (paintsSelf && element->Style.RenderForeground)
@@ -407,6 +409,7 @@ namespace UI
                 g_Context->RenderingElement = prevRendering;
             }
             if (hasOpacity) Renderer::PopOpacity();
+            if (trackOpaqueFills) Renderer::Internal::PopOpaqueFillScope(previousFill);
             if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
             if (hasTransform) Renderer::PopMatrix();
         }
@@ -971,7 +974,7 @@ namespace UI
         const u64 renderStart = Time::GetHighResTicks();
         if (ctx->RootElement)
         {
-            RenderElement(ctx->RootElement);
+            RenderElement(ctx->RootElement, Renderer::Internal::TracksOpaqueFills());
             if (Element* focusTarget = Internal::ResolveKeyboardFocusOverlayTarget())
                 RenderKeyboardFocusOverlay(focusTarget);
         }

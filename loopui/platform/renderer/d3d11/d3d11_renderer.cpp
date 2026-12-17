@@ -800,6 +800,8 @@ namespace Renderer
         {
             OnGlyphAtlasRenderingParamsChange();
         }
+        const auto& text = target->TextRendering;
+        if (window && text.PixelGeometry != DWRITE_PIXEL_GEOMETRY_FLAT && text.ClearTypeLevel > 0.0f) DrawListEnableClearType();
 
         if (target->AllocatedSize.Width < size.Width || target->AllocatedSize.Height < size.Height)
         {

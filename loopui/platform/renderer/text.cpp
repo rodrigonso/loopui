@@ -331,6 +331,7 @@ namespace Renderer
         {
             bool TranslationOnly = false;
             bool CachedYValid = false;
+            TextAntialiasing Antialiasing = TextAntialiasing::Grayscale;
             f32 Dpi = 1.0f;
             f32 CachedLogicalY = 0.0f;
             GlyphAtlas::Placement CachedY = {};
@@ -356,14 +357,14 @@ namespace Renderer
                 GlyphAtlas::ResolvePlacementX((logicalX + transform.M31) * Dpi, &placement);
                 return placement;
             }
-        };
 
-        void PushGlyph(const GlyphAtlas::Entry* entry, GlyphAtlas::Placement placement, u32 packedColor, u32 monochromeShading, bool cpuCull)
-        {
-            const u32 shading = entry->IsColor ? (u32)ShadingType::ColorGlyph : monochromeShading;
-            DrawListPushGlyph(entry->PageHandle, (f32)(placement.BaselineX + entry->OffsetX), (f32)(placement.BaselineY + entry->OffsetY),
-                entry->X, entry->Y, entry->Width, entry->Height, packedColor, shading, cpuCull);
-        }
+            void Push(const GlyphAtlas::Entry* entry, GlyphAtlas::Placement placement, u32 packedColor, bool cpuCull) const
+            {
+                const f32 x = (f32)(placement.BaselineX + entry->OffsetX);
+                const f32 y = (f32)(placement.BaselineY + entry->OffsetY);
+                DrawListPushGlyph(*entry, x, y, packedColor, Antialiasing, cpuCull);
+            }
+        };
 
         struct ClusterFilter
         {
@@ -969,8 +970,8 @@ namespace Renderer
                 rangeStart + min(rangeLength, shaped->TextLength - rangeStart),
             };
 
-            const u32 monochromeShading = Backend::MonochromeShading(translationOnly);
-            GlyphPlacer placer = { translationOnly, false, g_frameState->DpiScale };
+            GlyphPlacer placer = { .TranslationOnly = translationOnly,
+                .Antialiasing = DrawListTextAntialiasing(translationOnly, clip.ScissorRect), .Dpi = g_frameState->DpiScale };
             DrawListReserveGlyphs(shaped->GlyphCount);
 
             const ShapedRun* runs = shaped->Runs;
@@ -1019,7 +1020,7 @@ namespace Renderer
                     const GlyphAtlas::Placement placement = placer.Resolve(originX + cluster->X, baselineY);
                     const GlyphAtlas::Entry* entry = GlyphAtlas::AcquireCluster(run.FontId, run.FontHandle, characters + cluster->TextStart,
                         cluster->TextLength, physicalSize64, placement);
-                    if (entry) PushGlyph(entry, placement, packedColor, monochromeShading, cpuCull);
+                    if (entry) placer.Push(entry, placement, packedColor, cpuCull);
                     continue;
                 }
 
@@ -1034,7 +1035,7 @@ namespace Renderer
                         ? GlyphAtlas::AcquireGlyph(glyph.RecordId, glyphRun.FontHandle, placement)
                         : GlyphAtlas::AcquireGlyph(glyphRun.FontId, glyphRun.FontHandle, glyph.GlyphIndex,
                             ownRun ? physicalSize64 : Backend::PhysicalSize64(glyphRun), placement);
-                    if (entry) PushGlyph(entry, placement, packedColor, monochromeShading, cpuCull || !ownRun);
+                    if (entry) placer.Push(entry, placement, packedColor, cpuCull || !ownRun);
                 }
             }
 
