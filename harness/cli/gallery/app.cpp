@@ -275,7 +275,7 @@ namespace Harness::Cli::GalleryApp
         void BuildNavigation()
         {
             const auto metrics = UI::GetControlMetrics();
-            const auto rowHeight = UI::SizePixels((u16)roundf(metrics.Height));
+            const auto rowHeight = UI::SizePixels(metrics.Height);
             const u16 inset = UI::Sp(c_sectionInset);
             const u16 left = inset - metrics.BorderWidth;
             for (const Page& page : c_pages)
