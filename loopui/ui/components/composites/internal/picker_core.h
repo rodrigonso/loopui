@@ -16,7 +16,9 @@ namespace UI::PickerCore
     Element& BeginTrigger(const SChar* id, const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
         ValidationState status)
     {
-        return Button::Begin<TResult>(id, FieldTriggerOptions(options, size, style, defaultWidth, status));
+        Element& trigger = Button::Begin<TResult>(id, FieldTriggerOptions(options, size, style, defaultWidth, status));
+        trigger.Behavior.HandlesVerticalArrows = true;
+        return trigger;
     }
     void ValueLabel(SString value, SString placeholder);
     bool EndTriggerAffixes(bool clearable, IconId icon);
@@ -51,7 +53,6 @@ namespace UI::PickerCore
         KeyboardOps Keyboard = {};
         bool Changed = false;
         bool Submitted = false;
-        bool Cancelled = false;
     };
 
     struct SearchField
@@ -111,7 +112,7 @@ namespace UI::PickerCore
         Dismiss,
     };
 
-    Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel);
+    Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel = false);
 
     template <typename TResult, typename TValue>
     TResult FinishResult(Element& trigger, const ElementResult& triggerResult, TValue value, bool changed, bool committed, bool open,

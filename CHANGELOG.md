@@ -42,8 +42,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** Use `UI::SetKeyboardFocus(id)` without a state. The control determines whether
   it accepts typing. Windows start unfocused unless focus is requested; dialogs start at the
   first Tab stop. Escape and F6 release explicit Tab capture without blurring the control.
-- Tab and Shift+Tab dismiss menus and list pickers and continue past the trigger. Escape
-  dismisses one scope at a time, after any pending local edit handles it.
+- Tab and Shift+Tab dismiss menus and list pickers and continue past the trigger, visiting
+  `MultiSelect` bulk actions first. Up and Down open focused list pickers. Escape dismisses
+  one scope at a time, after any pending local edit handles it.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
   match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
 - `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.

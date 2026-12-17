@@ -222,7 +222,6 @@ namespace UI::ComboBox
             search = state->Search.Build(S("__cb_search"), state->Core, frame.Size, options._SearchPlaceholder, suppressFocusRing);
             frame.SearchText = search.Query;
             frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, search.Query);
-            if (search.Cancelled) Close(state);
             if (frame.Rows.Count == 0)
             {
                 PickerCore::NoMatches(S("__cb_empty"), false);
@@ -251,7 +250,6 @@ namespace UI::ComboBox
             frame.ListStarted = false;
             const ListView::Result listResult = ListView::End(state->List);
             if (frame.ItemClicked || frame.SearchSubmitted || listResult.ActivatedIndex >= 0) CommitSelection(state, frame);
-            if (listResult.Cancelled) Close(state);
         }
 
         Overlay::FlyoutResult coreResult = PickerCore::EndListFlyout(&state->Core, state->Search);

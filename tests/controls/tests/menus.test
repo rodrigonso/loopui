@@ -19,6 +19,23 @@ key tab --wait
 assert file_menu.open == false
 assert long_trigger.state.keyboardFocus == hot
 
+test "Escape dismisses only the innermost menu and lets it reopen" --reduced-motion
+key --action nav.focusMenuBar --wait
+key arrow-down --wait
+key arrow-down
+key arrow-down
+key arrow-right --wait
+assert m_r1
+key escape --wait
+assert m_r1 missing
+assert file_menu.open == true
+key arrow-right --wait
+assert m_r1
+key escape --wait
+key escape --wait
+assert file_menu.open == false
+assert --in menu_bar --id file .state.keyboardFocus == hot
+
 test "Shift+Tab leaves the entire menu chain and moves before the menu bar" --reduced-motion
 key --action nav.focusMenuBar --wait
 key arrow-down --wait

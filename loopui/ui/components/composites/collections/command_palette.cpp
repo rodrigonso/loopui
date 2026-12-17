@@ -38,7 +38,6 @@ namespace UI::CommandPalette
         u8 _FrameBackspaceOnEmpty : 1 = false;
         u8 _FrameCompletionRequested : 1 = false;
         u8 _FrameCloseClicked : 1 = false;
-        u8 _FrameEscaped : 1 = false;
 
         Result _FrameResult = {};
     };
@@ -161,7 +160,6 @@ namespace UI::CommandPalette
         state->_FrameBackspaceOnEmpty = false;
         state->_FrameCompletionRequested = false;
         state->_FrameCloseClicked = false;
-        state->_FrameEscaped = false;
         state->_FrameResult = {};
 
         u16 widthSp = params.WidthSp ? params.WidthSp : c_defaultWidthDesign;
@@ -223,11 +221,10 @@ namespace UI::CommandPalette
             });
         state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.TabDirection > 0;
         state->_FrameBackspaceOnEmpty = bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter));
-        state->_FrameBackRequested = bar.Input.LeadingButtonClicked;
+        state->_FrameBackRequested = bar.Input.LeadingButtonClicked || bar.Input.Cancelled;
         state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
-        state->_FrameEscaped = bar.Input.Cancelled;
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
 
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
@@ -289,19 +286,7 @@ namespace UI::CommandPalette
             Close(state);
             result.Cancelled = true;
         }
-        else if (state->_FrameBackRequested)
-        {
-            DrillOut(state);
-        }
-        else if (state->_FrameEscaped || listResult.Cancelled)
-        {
-            if (!DrillOut(state))
-            {
-                Close(state);
-                result.Cancelled = true;
-            }
-        }
-        else if (state->_FrameBackspaceOnEmpty)
+        else if (state->_FrameBackRequested || state->_FrameBackspaceOnEmpty || listResult.Cancelled)
         {
             DrillOut(state);
         }

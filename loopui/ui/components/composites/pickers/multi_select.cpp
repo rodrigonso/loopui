@@ -398,8 +398,9 @@ namespace UI::MultiSelect
 
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
         const i32 actionHeight = showActions ? (i32)ControlMinHeight(ComponentSize::Small).Value + 2 * (i32)Sp(Theme::Spacing::XS) + 1 : 0;
-        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, frame.Anchor, flyoutOptions, size,
+        auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, frame.Anchor, flyoutOptions, size,
             { params.ItemCount, params.PopupMaxRows, frame.RowHeight, searchable, actionHeight });
+        if (showActions) coreParams.Focus.Navigation = FocusScopeNavigation::DismissAtBoundary;
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
@@ -408,7 +409,6 @@ namespace UI::MultiSelect
             frame.Search = state->Search.Build(S("__ms_search"), state->Core, size, frame.SearchPlaceholder);
             frame.SearchText = frame.Search.Query;
             frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, frame.Search.Query);
-            if (frame.Search.Cancelled) Close(state);
         }
 
         if (showActions)
@@ -425,18 +425,21 @@ namespace UI::MultiSelect
                     .BorderColor(Chrome::DividerColor()));
 
             const bool allSelected = SelectionCount(state) >= params.ItemCount;
-            if (Button::Build(S("__select_all"), SString_Literal(GetArena(), S("Select all")),
-                    Button::Options{}.Ghost().Size(ComponentSize::Small).Disabled(allSelected))
-                    .Activated())
+            const auto selectAll = Button::Build(S("__select_all"), SString_Literal(GetArena(), S("Select all")),
+                Button::Options{}.Ghost().Size(ComponentSize::Small).Disabled(allSelected));
+            const auto clear = Button::Build(S("__clear_all"), SString_Literal(GetArena(), S("Clear")),
+                Button::Options{}.Ghost().Size(ComponentSize::Small).Disabled(SelectionCount(state) == 0));
+            const ElementID focus = GetKeyboardFocus().TargetID;
+            if (focus == selectAll.Box->ID && selectAll.Box->Behavior.Disabled) SetKeyboardFocus(clear.Box->ID);
+            if (focus == clear.Box->ID && clear.Box->Behavior.Disabled) SetKeyboardFocus(selectAll.Box->ID);
+
+            if (selectAll.Activated())
             {
                 SelectAll(state, params.ItemCount);
                 result.SelectionChanged = true;
                 UI::RequestNextFrame(UI::FrameReason::Input);
             }
-
-            if (Button::Build(S("__clear_all"), SString_Literal(GetArena(), S("Clear")),
-                    Button::Options{}.Ghost().Size(ComponentSize::Small).Disabled(SelectionCount(state) == 0))
-                    .Activated())
+            else if (clear.Activated())
             {
                 ClearSelection(state);
                 result.SelectionChanged = true;
@@ -515,7 +518,6 @@ namespace UI::MultiSelect
                 toggled = frame.Rows.ItemIndex(cursor);
             }
             if (toggled >= 0) Toggle(state, result, toggled, !IsSelected(state, toggled));
-            if (listResult.Cancelled) Close(state);
         }
         const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);
 

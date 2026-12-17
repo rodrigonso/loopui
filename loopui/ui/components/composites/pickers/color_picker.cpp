@@ -397,7 +397,7 @@ namespace UI::ColorPicker
             return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
         }
 
-        Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done, bool* cancelled)
+        Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done)
         {
             Element& strip = BeginContainer<SliderResult>(id, options);
             const ElementResult result = EndContainer();
@@ -408,7 +408,6 @@ namespace UI::ColorPicker
                 *value = fx * maximum;
                 *edited = true;
             }
-            *cancelled |= result.Keyboard.Has(KeyboardOpKind::Cancel);
             return strip;
         }
 
@@ -491,7 +490,7 @@ namespace UI::ColorPicker
             return picked;
         }
 
-        Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done, bool* cancelled)
+        Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done)
         {
             const bool showAlpha = options._ShowAlpha;
             const u16 editorWidth = (u16)(Sp(DesignControlHeight(size)) * c_editorWidthControls);
@@ -527,13 +526,12 @@ namespace UI::ColorPicker
                 hsv.V = 1.0f - fy;
                 edited = true;
             }
-            *cancelled |= areaResult.Keyboard.Has(KeyboardOpKind::Cancel);
 
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =
                 ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).BorderRadius(BorderRadius(stripRadius)).RenderBackground(RenderSlider);
-            Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done, cancelled);
-            Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done, cancelled) : nullptr;
+            Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done);
+            Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done) : nullptr;
 
             if (edited)
             {
@@ -610,11 +608,10 @@ namespace UI::ColorPicker
             PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::L);
             Color picked = value;
             bool done = false;
-            bool cancelled = false;
-            if (Overlay::AcceptsContent(&state->Core)) picked = BuildEditor(state, value, options, size, &done, &cancelled);
+            if (Overlay::AcceptsContent(&state->Core)) picked = BuildEditor(state, value, options, size, &done);
 
             bool committed = false;
-            switch (PickerCore::ResolveEnding(&state->Core, toggle, done && !cancelled, cancelled))
+            switch (PickerCore::ResolveEnding(&state->Core, toggle, done))
             {
             case PickerCore::Ending::Cancel:
                 picked = state->Original;

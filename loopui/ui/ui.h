@@ -140,6 +140,7 @@ namespace UI
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
         u32 CaptureTab : 1 = false;
+        u32 HandlesVerticalArrows : 1 = false;
         u32 HandlesCancel : 1 = false;
         u32 TouchActionNone : 1 = false;
 
@@ -408,7 +409,7 @@ namespace UI
     };
 
     enum class FocusScopeMode : u8 { Independent, Transient };
-    enum class FocusScopeNavigation : u8 { Trap, DismissOnTab, PassThrough };
+    enum class FocusScopeNavigation : u8 { Trap, DismissOnTab, DismissAtBoundary, PassThrough };
 
     struct FocusScopeOptions
     {

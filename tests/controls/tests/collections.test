@@ -11,6 +11,8 @@ click open_palette --wait
 type "the"
 key enter --wait
 assert __cp_content.page == 1
+key tab
+assert --in __cp_list --id __lv_scroll_content .state.keyboardFocus == active
 key escape --wait
 assert __cp_content.page == 0
 key escape --wait

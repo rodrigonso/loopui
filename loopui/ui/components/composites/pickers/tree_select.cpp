@@ -369,7 +369,6 @@ namespace UI::TreeSelect
             frame.Filtered = FilterNodes(params, frame.Search.Query);
             frame.FilteredCtx = { params.LabelAt, params.LabelContext, frame.Filtered.OriginalIndices };
         }
-        if (frame.Search.Cancelled) Close(state);
 
         const Node* activeNodes = frame.SearchActive ? frame.Filtered.Nodes : params.Nodes;
         const i64 activeCount = frame.SearchActive ? frame.Filtered.Count : params.NodeCount;

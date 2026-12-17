@@ -137,6 +137,30 @@ assert color_alpha
 assert color_swatch
 assert color_disabled.behavior.disabled == true
 
+test "Tab reaches the multi-select bulk actions and leaves at the boundary" --reduced-motion --size 1280x1200
+click multi_select --wait
+key tab
+assert __select_all.state.keyboardFocus == hot
+key tab
+assert __clear_all.state.keyboardFocus == hot
+key shift+tab
+key enter --wait
+assert multi_select.selectedCount == 8
+assert __clear_all.state.keyboardFocus == hot
+key space --wait
+assert multi_select.selectedCount == 0
+assert __select_all.state.keyboardFocus == hot
+key tab --wait
+assert multi_select.expanded == false
+assert multi_select_count.state.keyboardFocus == hot
+key shift+tab
+key arrow-down --wait
+key tab
+key shift+tab
+assert __ms_search.state.keyboardFocus == active
+key shift+tab --wait
+assert multi_select.expanded == false
+
 test "multi-select and tree-select expose disabled states and leaf-only mode" --reduced-motion --size 1280x1200
 assert multi_select
 assert multi_select_disabled.behavior.disabled == true

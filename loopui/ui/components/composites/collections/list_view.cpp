@@ -439,6 +439,7 @@ namespace UI::ListView
                                            .Overflow(Overflow::Scroll)
                                            .Padding(listPadding)
                                            .KeyboardActivatable(options.Behavior.KeyboardFocusable.Or(true))
+                                           .SkipTabOrder(options.Behavior.SkipTabOrder.Or(false))
                                            .SuppressKeyboardFocusRing(options.Behavior.SuppressKeyboardFocusRing.Or(false))
                                            .Clickable();
 

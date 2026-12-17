@@ -352,7 +352,7 @@ namespace UI::TimePicker
             }
 
             element.DataAs<ColumnResult>() = { pickedLabel, (bool)state->Keyed };
-            outcome.Cancel = EndContainer().Keyboard.Has(KeyboardOpKind::Cancel);
+            EndContainer();
             return outcome;
         }
 
@@ -368,7 +368,6 @@ namespace UI::TimePicker
                 {
                     const Outcome built = BuildColumn(state, (Column)column, clock, size);
                     outcome.Commit |= built.Commit;
-                    outcome.Cancel |= built.Cancel;
                     if (built.FocusNeighbour) focusTarget = (i32)column + built.FocusNeighbour;
                 }
                 if (focusTarget >= 0 && focusTarget < (i32)columns)

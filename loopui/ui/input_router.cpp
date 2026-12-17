@@ -567,7 +567,7 @@ namespace UI
             }
         }
 
-        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(const KeyboardFocusInfo& focus)
+        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(const KeyboardFocusInfo& focus, const ElementBehavior& behavior)
         {
             const bool keyboardActive = focus.State == KeyboardFocusState::Active;
             u32 capacity = 0;
@@ -599,7 +599,9 @@ namespace UI
                 const bool text = keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint;
                 if (!text && !action) continue;
                 const auto command = Input::Internal::GetCommand(action);
-                const bool navigate = keyboardActive && command.Navigate.Valid;
+                const bool verticalArrow = behavior.HandlesVerticalArrows
+                    && (action == Input::Builtins::MoveDown || action == Input::Builtins::MoveUp);
+                const bool navigate = (keyboardActive || verticalArrow) && command.Navigate.Valid;
                 const bool edit = command.Edit.Valid && (keyboardActive || command.Edit.Op == Input::EditOp::Delete);
                 const bool submit = keyboardActive && action == Input::Builtins::Accept;
                 const bool cancel = action == Input::Builtins::Cancel;
@@ -638,6 +640,7 @@ namespace UI
                     op.Modifiers = evt->Modifiers;
                     if (navigate)
                     {
+                        if (verticalArrow) SetInputModality(InputModality::Keyboard);
                         op.Kind = KeyboardOpKind::Navigate;
                         op.Navigate = command.Navigate;
                         op.Navigate.KeepMark = (evt->Modifiers & ::Input::Modifier::Shift) != 0;
@@ -1246,7 +1249,7 @@ namespace UI
         KeyboardOps out = {};
         const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
-            out = ProcessKeyboardResultEvents(focus);
+            out = ProcessKeyboardResultEvents(focus, element->Behavior);
 
         nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;

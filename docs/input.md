@@ -48,9 +48,10 @@ Use `SetKeyboardFocus(id)` to focus an eligible target or `ClearKeyboardFocus()`
 
 Tab normally moves focus. `.CaptureTab()` opts into receiving Tab and Shift+Tab as `KeyboardOpKind::Tab`
 with `TabDirection` of `1` or `-1`. Escape or F6 releases capture without deactivating the control;
-`GetKeyboardFocus().TabCaptured` reports this separately from focus. Escape otherwise dismisses
-the innermost dismissible scope, not the focused field. Set `element.Behavior.HandlesCancel` while
-a local edit needs Escape first: the focused control receives `KeyboardOpKind::Cancel` instead.
+`GetKeyboardFocus().TabCaptured` reports this separately from focus. Escape has one owner: first
+Tab capture, then a local edit, then the innermost scope. Set `element.Behavior.HandlesCancel`
+on a field or its container while a local edit needs `KeyboardOpKind::Cancel`. Otherwise the
+scope handles dismissal; child controls need not close their popup on Escape.
 
 Focused controls expose ordered keyboard operations for the current frame on
 `ElementResult::Keyboard` (`KeyboardOps`, a frame-owned `SpanView<KeyboardOp>`). Containers that
@@ -89,9 +90,14 @@ list or tab strip is walked to its end before focus leaves it. Modal overlays an
 container `.FocusScope()` and push it with `PushFocusScope(id, options)` / `PopFocusScope(id)`.
 Each scope owns its focus and capture. Popping resumes the previous scope if its target is still
 valid. Pass `{ .HoldsCancel = true }` to handle Escape yourself. `FocusScopeOptions::Navigation`
-defaults to `FocusScopeNavigation::Trap` for dialogs. Menus and list pickers use `DismissOnTab`:
-one Tab or Shift+Tab closes the popup chain and continues from the trigger in the original direction.
+defaults to `FocusScopeNavigation::Trap` for dialogs. Menus and simple list pickers use
+`DismissOnTab`: Tab or Shift+Tab closes the popup chain and continues from the trigger.
+`DismissAtBoundary` visits the popup's own stops first, then continues outside without wrapping.
 A keyboard-activated menu bar uses `PassThrough` so clicks and navigation can leave it.
+
+Up or Down opens a focused `ComboBox`, `MultiSelect` or `TreeSelect`. A searchable list takes
+arrow input from its search field instead of adding a second Tab stop. With `ShowSelectAll()`,
+`MultiSelect` also lets Tab reach **Select all** and **Clear** before leaving the popup.
 
 Use `GetKeyboardFocus()` for input and caret visibility. `GetLogicalFocus()` is for presentation,
 such as painting a selection while the keyboard navigates a context menu. Independent scopes

@@ -25,13 +25,6 @@ namespace UI
             return false;
         }
 
-        S_FORCEINLINE bool HasRootNavAction(Input::ActionHandle action)
-        {
-            for (Event* evt = nullptr; NextEvent(&evt);)
-                if (evt->Action == action) return true;
-            return false;
-        }
-
         bool IsValidFocusTarget(const Element* target, bool requireCurrentFrame = false)
         {
             if (!target || !target->Behavior.KeyboardFocusable) return false;
@@ -140,7 +133,7 @@ namespace UI
             return bestInScope ? bestInScope : best;
         }
 
-        Element* FindInTabOrder(Element* tabScope, Element* searchStart, bool forward)
+        Element* FindInTabOrder(Element* tabScope, Element* searchStart, bool forward, bool wrap = true)
         {
             auto deepestLast = [tabScope](Element* box)
             {
@@ -154,7 +147,7 @@ namespace UI
                 if (!start || start == tabScope) return nullptr;
                 if (IsKeyboardNavCandidate(start, tabScope) && !start->Behavior.SkipTabOrder) return start;
             }
-            bool wrapped = false;
+            bool canWrap = wrap && searchStart != tabScope;
             for (Element* box = start;;)
             {
                 Element* prev = box;
@@ -169,8 +162,8 @@ namespace UI
                             Element* vp = VisualParentOf(p);
                             if (vp == tabScope || !vp)
                             {
-                                if (wrapped) return nullptr;
-                                wrapped = true;
+                                if (!canWrap) return nullptr;
+                                canWrap = false;
                                 box = FirstChildOf(tabScope);
                                 break;
                             }
@@ -186,8 +179,8 @@ namespace UI
                         if (vp && vp != tabScope) box = vp;
                         else
                         {
-                            if (wrapped) return nullptr;
-                            wrapped = true;
+                            if (!canWrap) return nullptr;
+                            canWrap = false;
                             box = deepestLast(tabScope);
                         }
                     }
@@ -202,21 +195,54 @@ namespace UI
         {
             auto& nav = g_Context->Nav;
             ElementID origin = {};
-            while (nav.Depth && nav.Current().Options.Navigation == FocusScopeNavigation::DismissOnTab)
+            for (;;)
             {
-                origin = nav.Current().Options.Origin;
-                PopFocusScope(nav.Current().ScopeID);
+                const auto& current = nav.Current();
+                const auto mode = current.Options.Navigation;
+                if (mode != FocusScopeNavigation::DismissOnTab)
+                {
+                    Element* scope = NavigationRoot();
+                    if (!scope) return;
+                    Element* start = GetElement(current.Focus.TargetID);
+                    if (origin.IsValid())
+                    {
+                        const auto source = Internal::PointerFocusTarget(GetElement(origin));
+                        if (source.TargetID.IsValid()) start = GetElement(source.TargetID);
+                    }
+                    if (!IsDescendantOf(start, scope)) start = scope;
+                    const bool wrap = mode != FocusScopeNavigation::DismissAtBoundary;
+                    Element* next = FindInTabOrder(scope, start, forward, wrap);
+                    if (next || wrap)
+                    {
+                        FocusAndReveal(next);
+                        return;
+                    }
+                }
+                origin = current.Options.Origin;
+                PopFocusScope(current.ScopeID);
             }
-            Element* scope = NavigationRoot();
-            if (!scope) return;
-            Element* start = GetElement(nav.Current().Focus.TargetID);
-            if (origin.IsValid())
+        }
+
+        void RouteCancel(Event* event)
+        {
+            auto& nav = g_Context->Nav;
+            auto& current = nav.Current();
+            if (current.Focus.TabCaptured)
             {
-                const auto source = Internal::PointerFocusTarget(GetElement(origin));
-                if (source.TargetID.IsValid()) start = GetElement(source.TargetID);
+                current.Focus.TabCaptured = false;
             }
-            if (!IsDescendantOf(start, scope)) start = scope;
-            FocusAndReveal(FindInTabOrder(scope, start, forward));
+            else
+            {
+                // Leave the event for the focused control only when it owns the local edit.
+                if (!nav.Depth || current.Options.HoldsCancel) return;
+                const Element* panel = GetElement(current.ScopeID);
+                for (const Element* p = GetElement(current.Focus.TargetID); p && p != panel; p = VisualParentOf(p))
+                    if (p->Behavior.HandlesCancel) return;
+                nav.CancelledScopeID = current.ScopeID;
+                PopFocusScope(current.ScopeID);
+            }
+            SetInputModality(InputModality::Keyboard);
+            ConsumeEvent(event);
         }
 
         void MoveArrowFocus(Element* scope, Element* focusBox)
@@ -231,7 +257,7 @@ namespace UI
                 if (TakeRootNavAction(Input::Builtins::MoveCharacterNext)) dirX = 1;
                 else if (TakeRootNavAction(Input::Builtins::MoveCharacterPrevious)) dirX = -1;
             }
-            if (arrowRoot->Behavior.HasArrowNav(ArrowNav::Vertical))
+            if (!focusBox->Behavior.HandlesVerticalArrows && arrowRoot->Behavior.HasArrowNav(ArrowNav::Vertical))
             {
                 if (TakeRootNavAction(Input::Builtins::MoveDown)) dirY = 1;
                 else if (TakeRootNavAction(Input::Builtins::MoveUp)) dirY = -1;
@@ -256,7 +282,7 @@ namespace UI
         void ProcessKeyboardNavFocus()
         {
             auto& nav = g_Context->Nav;
-            nav.CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
+            nav.CancelPressed = false;
             nav.CancelledScopeID = {};
             Element* scope = NavigationRoot();
             if (!scope) return;
@@ -270,21 +296,16 @@ namespace UI
                     FocusAndReveal(FindInTabOrder(root, root, true));
             }
 
-            if (focus.TabCaptured)
+            for (Event* evt = nullptr; NextEvent(&evt);)
             {
-                if (TakeRootNavAction(Input::Builtins::ReleaseKeyboardCapture, false) || TakeRootNavAction(Input::Builtins::Cancel))
-                    focus.TabCaptured = false;
+                if (evt->Action != Input::Builtins::Cancel) continue;
+                nav.CancelPressed = true;
+                RouteCancel(evt);
                 return;
             }
-            if (nav.CancelPressed)
+            if (focus.TabCaptured)
             {
-                if (!nav.Depth || current.Options.HoldsCancel) return;
-                // Local editors can cancel a pending edit before dismissing the surrounding popup.
-                for (const Element* p = GetElement(focus.TargetID); p && p != scope; p = VisualParentOf(p))
-                    if (p->Behavior.HandlesCancel) return;
-                if (!TakeRootNavAction(Input::Builtins::Cancel)) return;
-                nav.CancelledScopeID = current.ScopeID;
-                PopFocusScope(current.ScopeID);
+                if (TakeRootNavAction(Input::Builtins::ReleaseKeyboardCapture, false)) focus.TabCaptured = false;
                 return;
             }
             if (TakeRootNavAction(Input::Builtins::FocusPrevious)) MoveTabFocus(false);

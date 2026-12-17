@@ -465,7 +465,8 @@ namespace UI::DropdownMenu
             menu->_FrameFlyout = &flyout;
             menu->_FrameAnchorRect = anchorRect;
 
-            if (menu->OpenChild && Overlay::IsClosing(&menu->Core)) CloseOpenChild(menu);
+            if (Overlay::WasDismissed(&menu->Core)) CloseSelf(menu);
+            else if (menu->OpenChild && Overlay::IsClosing(&menu->Core)) CloseOpenChild(menu);
 
             if (!Overlay::AcceptsContent(&menu->Core)) return flyout;
 
@@ -483,7 +484,6 @@ namespace UI::DropdownMenu
             }
 
             Element& content = MakeElement(S("__dm_content"), contentOptions);
-            content.Behavior.HandlesCancel = focusContent;
             BeginParent(&content);
 
             menu->_FrameContent = &content;
@@ -679,8 +679,7 @@ namespace UI::DropdownMenu
                 bool typedText = false;
                 for (const KeyboardOp& op : contentResult.Keyboard)
                 {
-                    if (op.Kind == KeyboardOpKind::Cancel) menu->_FrameCloseSelf = true;
-                    else if (op.Kind == KeyboardOpKind::Text) typedText |= TypeAhead::Feed(&menu->TypeAhead, op.Text);
+                    if (op.Kind == KeyboardOpKind::Text) typedText |= TypeAhead::Feed(&menu->TypeAhead, op.Text);
                 }
                 ResolveCursor(menu, typedText);
 
