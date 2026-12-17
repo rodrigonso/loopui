@@ -102,22 +102,37 @@ namespace UI::PickerCore
         Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), core, params, options);
     }
 
-    Overlay::FlyoutParams ListFlyoutParams(const Element* trigger, Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface,
-        ComponentSize size, const ListLayout& layout)
+    Overlay::FlyoutParams ScopeFrame::ListFlyoutParams(Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface, const ListLayout& layout)
     {
-        Overlay::FlyoutParams params = FlyoutParams(trigger, anchor);
+        Overlay::FlyoutParams params = FlyoutParams(Trigger, anchor);
         params.Focus.Navigation = FocusScopeNavigation::DismissOnTab;
+        params.Width = (u16)max(1, params.AnchorRect.Right - params.AnchorRect.Left);
+        params.MinWidth = Overlay::DefaultMinWidth();
         const Edges border = surface.Layout.Border.Or(Border(0));
         const Edges padding = surface.Layout.Padding.Or(Padding(0));
-        const i32 frame = border.Top + border.Bottom + padding.Top + padding.Bottom + 2 * CollectionSurfaceInset(size);
-        const i32 search = layout.Searchable ? (i32)ControlMinHeight(size).Value + 1 : 0;
+        const i32 left = border.Left + padding.Left, right = border.Right + padding.Right;
+        const i32 top = border.Top + padding.Top, bottom = border.Bottom + padding.Bottom;
+
         // Size for the unfiltered list so typing doesn't move the popup.
         i64 rows = min(layout.Count, (i64)layout.MaxRows);
         if ((layout.Searchable || layout.ReserveEmptyRow) && rows < 1) rows = 1;
-        const i32 height = (i32)(rows * layout.RowHeight) + frame + search + layout.ExtraHeight;
-        params.Width = (u16)max(1, params.AnchorRect.Right - params.AnchorRect.Left);
-        params.MinWidth = Overlay::DefaultMinWidth();
-        params.Height = (u16)min(max(1, height), (i32)UINT16_MAX);
+        const i32 search = layout.Searchable ? (i32)ControlMinHeight(Size).Value + 1 : 0;
+        const i32 height = (i32)(rows * RowHeight) + top + bottom + search + layout.ExtraHeight;
+        const i32 viewport = max(1, (i32)GetWindowSize().Width - 2 * params.ViewportInset);
+        const i32 width = min(viewport, (i32)max(*params.Width, params.MinWidth));
+
+        // The corner arc meets the diagonal at r * (1 - 1/sqrt(2)) from each edge.
+        // At that inset a diameter spans sqrt(2) * r of the unpadded height.
+        constexpr f32 diagonal = 0.70710678f;
+        const i32 limit = min(width / 2, (i32)(height * diagonal));
+        const Corners radii = surface.Style.BorderRadius.Or(BorderRadius(0));
+        auto inner = [limit](u16 radius, i32 x, i32 y) { return min((i32)radius, limit) - min(x, y); };
+        const i32 radius = max(max(inner(radii.TopLeft, left, top), inner(radii.TopRight, right, top)),
+            max(inner(radii.BottomLeft, left, bottom), inner(radii.BottomRight, right, bottom)));
+        ListInset = (u16)max((i32)CollectionSurfaceInset(Size), (i32)(radius * (1.0f - diagonal)));
+        const u16 rowRadius = (u16)max((i32)CornerRadiusForHeight(RowHeight), radius - ListInset);
+        ItemRadius = ClampCornerRadius(rowRadius, (f32)(width - left - right - 2 * ListInset), RowHeight);
+        params.Height = (u16)min(max(1, height + 2 * ListInset), (i32)UINT16_MAX);
         return params;
     }
 
@@ -178,7 +193,7 @@ namespace UI::PickerCore
         OpenList(core, list, selected);
     }
 
-    void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
+    void ScopeFrame::BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
     {
         const bool opening = Overlay::IsFreshOpen(&core);
         const bool searchable = search.FieldID.IsValid();
@@ -187,18 +202,22 @@ namespace UI::PickerCore
             .Height(SizeFill())
             .FlexGrow(1)
             .Border(Border(0))
+            .Padding(Padding(ListInset))
             .BackgroundColor(Color{})
             .BorderRadius(BorderRadius(0))
             .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
-            .Size(setup.Size);
+            .Size(Size);
         if (searchable) options.KeyboardFocusable(false);
-        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
+        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = RowHeight },
             .LabelAt = searchable ? nullptr : setup.LabelAt,
             .LabelContext = searchable ? nullptr : setup.LabelContext,
             .RevealCursor = opening };
         search.Nav.ApplyToList(list, params);
         ListView::Begin(id, list, params, options);
         if (!searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
+        ListStarted = true;
+        FirstVisibleRow = ListView::FirstVisibleRow(list);
+        LastVisibleRow = ListView::LastVisibleRow(list);
     }
 
     void NoMatches(const SChar* id, bool grow)

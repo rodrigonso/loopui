@@ -37,13 +37,10 @@ namespace UI::PickerCore
     {
         i64 Count;
         f32 MaxRows;
-        f32 RowHeight;
         bool Searchable;
         i32 ExtraHeight = 0;
         bool ReserveEmptyRow = false;
     };
-    Overlay::FlyoutParams ListFlyoutParams(const Element* trigger, Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface,
-        ComponentSize size, const ListLayout& layout);
 
     struct SearchResult
     {
@@ -83,15 +80,12 @@ namespace UI::PickerCore
     struct ListSetup
     {
         i64 Count;
-        f32 RowHeight;
-        ComponentSize Size;
         ListView::LabelFn LabelAt;
         void* LabelContext;
         bool SuppressFocusRing = true;
     };
     void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
     void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected = -1);
-    void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
     void NoMatches(const SChar* id, bool grow);
 
     enum class Toggle : u8
@@ -134,12 +128,17 @@ namespace UI::PickerCore
         Element* Trigger = nullptr;
         ComponentSize Size = ComponentSize::Medium;
         f32 RowHeight = 0.0f;
+        u16 ListInset = 0;
+        u16 ItemRadius = 0;
         i64 FirstVisibleRow = 0;
         i64 LastVisibleRow = 0;
         u8 TriggerOpen : 1 = false;
         u8 PopupOpen : 1 = false;
         u8 ListStarted : 1 = false;
         u8 ItemOpen : 1 = false;
+
+        Overlay::FlyoutParams ListFlyoutParams(Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface, const ListLayout& layout);
+        void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
     };
 
     template <typename TFrame>

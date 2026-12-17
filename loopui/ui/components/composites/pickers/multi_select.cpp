@@ -394,8 +394,7 @@ namespace UI::MultiSelect
 
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
         const i32 actionHeight = showActions ? (i32)ControlMinHeight(ComponentSize::Small).Value + 2 * (i32)Sp(Theme::Spacing::XS) + 1 : 0;
-        auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, frame.Anchor, flyoutOptions, size,
-            { params.ItemCount, params.PopupMaxRows, frame.RowHeight, searchable, actionHeight });
+        auto coreParams = frame.ListFlyoutParams(frame.Anchor, flyoutOptions, { params.ItemCount, params.PopupMaxRows, searchable, actionHeight });
         if (showActions) coreParams.Focus.Navigation = FocusScopeNavigation::DismissAtBoundary;
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
@@ -452,11 +451,7 @@ namespace UI::MultiSelect
             PickerCore::NoMatches(S("__ms_empty"), true);
             return flyout;
         }
-        PickerCore::BeginList(S("__ms_list"), state->List, state->Core, search,
-            { frame.Rows.Count, frame.RowHeight, size, params.LabelAt, params.LabelContext });
-        frame.ListStarted = true;
-        frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
-        frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
+        frame.BeginList(S("__ms_list"), state->List, state->Core, search, { frame.Rows.Count, params.LabelAt, params.LabelContext });
         return flyout;
     }
 
@@ -470,7 +465,8 @@ namespace UI::MultiSelect
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.BeginItem();
         const i64 index = frame.Rows.ItemIndex(row);
-        Element& element = ListView::BeginRow(state->List, row, ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center));
+        Element& element = ListView::BeginRow(state->List, row,
+            ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center).BorderRadius(BorderRadius(frame.ItemRadius)));
         EmitCheckIndicator(IsSelected(state, index), frame.Size, frame.ItemFontSize);
         return element;
     }

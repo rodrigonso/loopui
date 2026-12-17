@@ -184,8 +184,7 @@ namespace UI::ComboBox
 
         const ElementOptions defaults = Overlay::SurfaceDefaults(frame.Size).Column().Padding(Padding(0));
         const Overlay::FlyoutOptions flyoutOptions = MergeElementOptions(options, defaults);
-        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, options._Anchor, flyoutOptions, frame.Size,
-            { params.ItemCount, params.PopupMaxRows, frame.RowHeight, searchable });
+        const auto coreParams = frame.ListFlyoutParams(options._Anchor, flyoutOptions, { params.ItemCount, params.PopupMaxRows, searchable });
 
         // Flyouts reparent to the tree root, so this id must be unique across every combo box on
         // screen. The nested list inherits the distinction.
@@ -207,11 +206,8 @@ namespace UI::ComboBox
             }
         }
 
-        PickerCore::BeginList(S("__cb_list"), state->List, state->Core, search,
-            { frame.Rows.Count, frame.RowHeight, frame.Size, params.LabelAt, params.LabelContext, suppressFocusRing });
-        frame.ListStarted = true;
-        frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
-        frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
+        frame.BeginList(S("__cb_list"), state->List, state->Core, search,
+            { frame.Rows.Count, params.LabelAt, params.LabelContext, suppressFocusRing });
         frame.CursorIndex = ListView::CursorIndex(state->List);
         return flyout;
     }
@@ -253,8 +249,9 @@ namespace UI::ComboBox
     Element& BeginItem(State* state, i64 row, const ElementOptions& options)
     {
         S_FAIL_IF(!state);
-        state->Scope.BeginItem();
-        return ListView::BeginRow(state->List, row, MergeElementOptions(options, ElementOptions{}.Gap(CollectionItemGap())));
+        const BuildFrame& frame = state->Scope.BeginItem();
+        const auto defaults = ElementOptions{}.Gap(CollectionItemGap()).BorderRadius(BorderRadius(frame.ItemRadius));
+        return ListView::BeginRow(state->List, row, MergeElementOptions(options, defaults));
     }
 
     ElementResult EndItem(State* state)

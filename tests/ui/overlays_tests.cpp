@@ -15,6 +15,7 @@
 #include "loopui/ui/components/composites/overlays/sheet.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/composites/overlays/toast.h"
+#include "loopui/ui/settings.h"
 
 namespace UiTests
 {
@@ -457,6 +458,52 @@ namespace UiTests
             FocusedSuppressed = target && target->Behavior.SuppressKeyboardFocusRing;
         }
     };
+
+    void PickerFlyouts_LargerPanelRadius_KeepEndRowsInsideCorners()
+    {
+        Session* app = OpenFor<PopupFocusRingApp>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "prefer theme dark --wait");
+        DO(engine, "click combo --wait");
+        auto rowRadius = [&]() {
+            return QueryNumber(engine, S("query __row:1 --fields style.borderRadius"), { S("style"), S("borderRadius") });
+        };
+        const u64 initialRadius = rowRadius();
+        const u64 initialInset = QueryBorderDim(engine, S("__row:1"), S("x")) - QueryBorderDim(engine, S("combo_flyout"), S("x"));
+        const u64 rowHeight = QueryBorderDim(engine, S("__row:1"), S("height"));
+
+        auto theme = UI::Theme::GetBuiltInDark();
+        theme.Radii.Panel = 18;
+        CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
+        DO(engine, "wait --frames 2");
+        auto checkRows = [&](const SChar* popup) {
+            const u64 inset = QueryBorderDim(engine, S("__row:1"), S("x")) - QueryBorderDim(engine, popup, S("x"));
+            const u64 radius = rowRadius();
+            CHECK(inset > initialInset && radius > initialRadius);
+            CHECK(inset + radius == UI::Theme::PanelRadius());
+            CHECK(QueryBorderDim(engine, S("__row:1"), S("y")) == QueryBorderDim(engine, popup, S("y")) + inset);
+            CHECK(QueryBorderDim(engine, S("__row:2"), S("y")) + rowHeight + inset ==
+                QueryBorderDim(engine, popup, S("y")) + QueryBorderDim(engine, popup, S("height")));
+            CHECK(QueryNumber(engine, S("query __row:2 --fields style.borderRadius"), { S("style"), S("borderRadius") }) == radius);
+            DO(engine, "key escape --wait");
+        };
+        checkRows(S("combo_flyout"));
+        DO(engine, "click multi --wait");
+        checkRows(S("multi_flyout"));
+        UI::TreeSelect::ExpandAll(PopupFocusRingApp::Tree);
+        DO(engine, "click tree --wait");
+        checkRows(S("tree_flyout"));
+
+        theme.Radii.Panel = 32;
+        CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
+        DO(engine, "click combo --wait");
+        CHECK(rowRadius() == rowHeight / 2);
+        UI::Settings::SetRoundedCornersEnabled(false);
+        DO(engine, "wait --frames 2");
+        CHECK(rowRadius() == 0);
+        CHECK(QueryBorderDim(engine, S("__row:1"), S("x")) == QueryBorderDim(engine, S("combo_flyout"), S("x")) + initialInset);
+        Close(app);
+    }
 
     void Popup_DefaultFocus_SuppressesRingUnlessEnabled()
     {

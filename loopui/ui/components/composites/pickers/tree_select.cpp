@@ -326,8 +326,8 @@ namespace UI::TreeSelect
         const ComponentSize size = frame.Size;
         const bool searchable = frame.Searchable && params.LabelAt != nullptr;
         const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
-        const auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, frame.Anchor, flyoutOptions, size,
-            { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .RowHeight = frame.RowHeight, .Searchable = searchable, .ReserveEmptyRow = true });
+        const auto coreParams = frame.ListFlyoutParams(frame.Anchor, flyoutOptions,
+            { .Count = params.NodeCount, .MaxRows = params.PopupMaxRows, .Searchable = searchable, .ReserveEmptyRow = true });
         Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
@@ -369,6 +369,7 @@ namespace UI::TreeSelect
             .Height(SizeFill())
             .FlexGrow(1)
             .Border(Border(0))
+            .Padding(Padding(frame.ListInset))
             .BackgroundColor(Color{})
             .BorderRadius(BorderRadius(0))
             .SuppressKeyboardFocusRing()
@@ -406,8 +407,8 @@ namespace UI::TreeSelect
     Element& BeginItem(State* state, i64 row)
     {
         S_FAIL_IF(!state);
-        state->Scope.BeginItem();
-        return TreeView::BeginRow(state->Tree, row);
+        const BuildFrame& frame = state->Scope.BeginItem();
+        return TreeView::BeginRow(state->Tree, row, ElementOptions{}.BorderRadius(BorderRadius(frame.ItemRadius)));
     }
 
     ElementResult EndItem(State* state)

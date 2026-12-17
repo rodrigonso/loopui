@@ -129,6 +129,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `ComboBox`, `MultiSelect` and `TreeSelect` flyouts adjust list padding and selection
+  corners to keep highlighted rows clear of rounded panel edges.
 - `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
   menu or submenu (#109).
 - Disabled controls and their descendants no longer receive keyboard focus or edits.
