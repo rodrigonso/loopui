@@ -356,18 +356,23 @@ toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 ### Custom surface presets
 
 Presets apply to the current UI context. Setting one redraws surfaces but doesn't
-select or save the effect. Pass `{}` to reset. Preview in **Gallery → Theme Studio → Surface Playground**.
+select or save the effect. Pass `{}` to reset. Preview on **Bloom** or **Pacific**
+in **Gallery → Theme Studio → Surface Playground**.
 
 ```cpp
 UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
-UI::Effects::SetLiquidGlassPreset({ .Refraction = 16, .BlurRadius = 0 });
+UI::Effects::SetLiquidGlassPreset({ .Refraction = 0.5f, .BlurSigma = 0 });
 ```
 
 In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
-`TintColor` (RGB only), `TintOpacity` and Frost's `LuminosityOpacity` follow the theme.
-Opaque tint skips capture. Glass refraction and blur use logical pixels. Values must be
-finite and nonnegative; opacities and noise cannot exceed 1. On invalid input,
-setters return `false` without changing the preset.
+`TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
+Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
+
+Liquid Glass defaults to 35% tint and a blur sigma of 2. `Refraction` (0–1, default 0.60)
+scales the edge bend linearly; `Highlight` (0–2, default 0.40) controls sheen and reflections.
+Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for a clear lens.
+Values must be finite and nonnegative; opacities and noise cannot exceed 1.
+Invalid presets return `false` without changing the current settings.
 
 ## New-component checklist
 

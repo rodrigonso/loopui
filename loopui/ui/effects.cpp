@@ -24,11 +24,10 @@ namespace UI::Effects
             Renderer::Shader Solid() const { return Shaders::LoopUISolid({ .color = { R, G, B } }); }
         };
 
-        template <typename Style>
-        SurfaceTint ResolveTint(const Style& style)
+        SurfaceTint ResolveTint(Opt<Color> tint, f32 opacity)
         {
-            const Color color = style.TintColor ? *style.TintColor : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
-            return { color.R / 255.0f, color.G / 255.0f, color.B / 255.0f, style.ResolvedTintOpacity() };
+            const Color color = tint ? *tint : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+            return { color.R / 255.0f, color.G / 255.0f, color.B / 255.0f, opacity };
         }
 
         struct BlurPlan
@@ -37,11 +36,15 @@ namespace UI::Effects
             f32 Spacing;
             f32 Scale;
 
-            Renderer::ShaderInput Apply(u32 count) const
+            Renderer::ShaderInput Capture() const
+            {
+                return Renderer::ShaderSource().AtScale(Scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
+            }
+
+            Renderer::ShaderInput Apply(Renderer::ShaderInput input, u32 first, u32 end) const
             {
                 constexpr auto format = Renderer::ShaderFormat::RGBA16Float;
-                auto input = Renderer::ShaderSource().AtScale(Scale).WithFormat(format);
-                for (u32 i = 0; i < count; ++i)
+                for (u32 i = first; i < end; ++i)
                     input = Shaders::LoopUIBlur({ .offset = i * Spacing, .source = input }).AtScale(Scale).WithFormat(format);
                 return input;
             }
@@ -66,14 +69,33 @@ namespace UI::Effects
             }
         }
 
-        Renderer::ShaderInput GlassSource(f32 radius)
+        struct GlassInputs
         {
-            if (!(radius > 0)) return Renderer::ShaderSource();
-            constexpr f32 radiusInSigmas = 2.5f;
-            const f32 sigma = radius * Renderer::GetFrameScale() / radiusInSigmas;
+            Renderer::ShaderInput Sharp, Soft, Diffuse;
+        };
+
+        GlassInputs BuildGlassInputs(const LiquidGlassStyle& style)
+        {
+            const auto sharp = Renderer::ShaderSource();
+            if (style.BlurSigma == 0) return { sharp, sharp, sharp };
+
+            const f32 sigma = style.BlurSigma * Renderer::GetFrameScale();
             const f32 scale = sigma >= 8 ? 0.25f : sigma >= 4 ? 0.5f : 1.0f;
             const auto plan = PlanBlur(sigma, scale);
-            return plan.Apply(plan.Passes);
+            if (style.Refraction == 0)
+            {
+                const auto diffuse = plan.Apply(plan.Capture(), 0, plan.Passes);
+                return { diffuse, diffuse, diffuse };
+            }
+
+            auto source = sharp;
+            if (scale == 0.25f)
+                source = Shaders::LoopUIBlur({ .offset = -0.25f, .source = sharp })
+                    .AtScale(scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
+
+            const u32 halfway = plan.Passes / 2;
+            const auto soft = plan.Apply(source, 0, halfway);
+            return { sharp, soft, plan.Apply(soft, halfway, plan.Passes) };
         }
     }
 
@@ -97,10 +119,10 @@ namespace UI::Effects
 
     bool Internal::ValidatePreset(const LiquidGlassStyle& style)
     {
-        if (!ValidOpacity(style.TintOpacity) || !ValidAmount(style.Refraction)
-            || !ValidAmount(style.BlurRadius) || !ValidAmount(style.Highlight))
+        if (!ValidAmount(style.TintOpacity, 1) || !ValidAmount(style.Refraction, 1)
+            || !ValidAmount(style.BlurSigma) || !ValidAmount(style.Highlight, 2))
         {
-            Log::Error(S("Liquid Glass: expected nonnegative refraction, blur and highlight, and tint opacity in [0, 1]"));
+            Log::Error(S("Liquid Glass: expected tint opacity and refraction in [0, 1], highlight in [0, 2] and nonnegative blur sigma"));
             return false;
         }
         return true;
@@ -108,7 +130,7 @@ namespace UI::Effects
 
     Renderer::Shader Frost(const FrostStyle& style)
     {
-        const auto tint = ResolveTint(style);
+        const auto tint = ResolveTint(style.TintColor, style.ResolvedTintOpacity());
         if (tint.A >= 1) return tint.Solid();
 
         const auto plan = PlanBlur(style.BlurSigma * Renderer::GetFrameScale(), 0.25f);
@@ -118,7 +140,7 @@ namespace UI::Effects
             .opacity = fminf(1, fmaxf(0, style.ResolvedLuminosityOpacity())),
             .saturation = style.SaturationBoost,
             .offset = finalPass * plan.Spacing,
-            .source = plan.Apply(finalPass),
+            .source = plan.Apply(plan.Capture(), 0, finalPass),
         }).AtScale(plan.Scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
         if (style.NoiseStrength == 0) return composed;
         return Shaders::LoopUIGrain({ .strength = style.NoiseStrength, .source = composed });
@@ -126,14 +148,22 @@ namespace UI::Effects
 
     Renderer::Shader LiquidGlass(const LiquidGlassStyle& style)
     {
-        const auto tint = ResolveTint(style);
+        if (!Internal::ValidatePreset(style)) return {};
+        const auto tint = ResolveTint(style.TintColor, style.TintOpacity);
         if (tint.A >= 1) return tint.Solid();
 
+        constexpr f32 maxTravel = 1.607214f;
+        const auto inputs = BuildGlassInputs(style);
         return Shaders::LoopUILiquidGlass({
-            .refraction = style.Refraction,
+            .travel = maxTravel * style.Refraction,
             .highlight = style.Highlight,
+            .reflection = 0.55f * fminf(style.Highlight, 1.0f),
+            .diffusion = tint.A * fminf(style.BlurSigma / 8.0f, 1.0f),
+            .blendFocus = style.BlurSigma > 0 && style.Refraction > 0,
             .tint = { tint.R, tint.G, tint.B, tint.A },
-            .source = GlassSource(style.BlurRadius),
+            .sharp = inputs.Sharp,
+            .soft = inputs.Soft,
+            .diffuse = inputs.Diffuse,
         });
     }
 }
@@ -158,11 +188,5 @@ namespace UI
     {
         if (LuminosityOpacity) return *LuminosityOpacity;
         return Settings::IsEffectiveThemeDark() ? 0.80f : 0.85f;
-    }
-
-    f32 LiquidGlassStyle::ResolvedTintOpacity() const
-    {
-        if (TintOpacity) return *TintOpacity;
-        return Settings::IsEffectiveThemeDark() ? 0.45f : 0.40f;
     }
 }

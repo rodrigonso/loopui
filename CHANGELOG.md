@@ -56,6 +56,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Gallery's Surface Playground now has Bloom and Pacific wallpapers.
+- **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces
+  `BlurRadius` with `BlurSigma` and `ResolvedTintOpacity()` with plain `TintOpacity`.
+  `Refraction` is linear (0 to 1) and `Highlight` ranges from 0 to 2.
 - **Breaking:** If you include `loopui/ui/ui.h` directly, include `loopui/ui/components/component.h`
   for `FieldStyle`, `ValidationState`, `ControlMetrics`, `EffectiveComponentSize` and
   `GetControlMetrics`. `ControlMetrics::Height` is now a `u16` in logical pixels, like the other

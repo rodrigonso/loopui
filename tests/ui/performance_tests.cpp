@@ -4,8 +4,8 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/shader.h"
 #include "loopui/ui/settings.h"
+#include "loopui_shaders/Pacific.h"
 #include "loopui_shaders/Photo.h"
-#include "loopui_shaders/Spectrum.h"
 
 namespace UiTests
 {
@@ -59,7 +59,7 @@ namespace UiTests
     {
         static void Render(UI::Element*)
         {
-            const auto shader = Shaders::Spectrum();
+            const auto shader = Shaders::Pacific();
             for (i32 x = 0; x < 600; x += 4)
             {
                 Renderer::DrawShader(shader, { x, 0, x + 4, 8 });
@@ -93,7 +93,7 @@ namespace UiTests
         {
             if (UI::Settings::IsMotionReduced()) return;
             const auto source = HalfFloat ? Renderer::ShaderSource().AtScale(0.5f).WithFormat(Renderer::ShaderFormat::RGBA16Float) : Renderer::ShaderSource();
-            UI::Shader(S("panel"), Shaders::Spectrum(), UI::ElementOptions{}
+            UI::Shader(S("panel"), Shaders::Pacific(), UI::ElementOptions{}
                 .Width(UI::SizePixels(15)).Height(UI::SizePixels(9)).BackdropShader(Shaders::Photo({ .source = source }).AtScale(0.5f)));
         }
     };
