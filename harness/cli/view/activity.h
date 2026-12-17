@@ -44,7 +44,8 @@ namespace Harness::Cli::ViewApp
         LogAction Action;
         u32 Frame = 0;
         u32 RunIndex = 0;
-        u16 ExpandedHeight = 0;
+        UI::Animation::Float Reveal = {};
+        u16 DetailHeight = 0;
         bool Failed = false;
         bool Expanded = false;
     };
@@ -54,6 +55,7 @@ namespace Harness::Cli::ViewApp
         u32 RunIndex = 0;
         bool Expanded = false;
         bool UserToggled = false;
+        UI::Animation::Float Reveal = {};
     };
 
     struct ActivityLog

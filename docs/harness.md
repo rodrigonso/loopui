@@ -219,8 +219,9 @@ to `LoopUI/sessions/KEY/NAME.log`.
 The footer toggles the **Timeline** without losing its width or filter. Drag its left edge to
 resize or double-click to reset. In narrow windows it floats over the canvas; Escape dismisses it.
 Filter by **All**, **Actions** (hide probes) or **Errors**. **Clear** removes the displayed history.
-Expand a run, then a command to inspect its result. Long results scroll independently, even at the
-edges. Scroll over a command header or a result that fits to move the timeline.
+Expand a run, then a command to inspect its result. Reduced motion makes both toggles instant.
+Long results scroll independently, even at the edges. Scroll over a command header or a result
+that fits to move the timeline.
 
 **1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
 pixel. **Fit** (Ctrl+0 or Cmd+0) adjusts zoom to the available space. Fractional zooms use

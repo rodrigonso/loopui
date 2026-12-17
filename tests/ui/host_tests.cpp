@@ -601,6 +601,50 @@ namespace UiTests
         Close(app);
     }
 
+    void LiveFrame_TimelineExpansion_RevealsDetailsAndRunsWithoutResizingContent()
+    {
+        auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 }, false);
+        auto* engine = app->Engine;
+        const auto entryHeight = [&] { return QueryBox(engine, S("__row:6")).Height; };
+        const auto nextY = [&] { return QueryBox(engine, S("__row:5")).Y; };
+        const i32 closed = entryHeight();
+        const i32 start = nextY();
+        DO(engine, "click __row:6");
+        DO(engine, "wait --frames 3");
+        const i32 opening = entryHeight();
+        const i32 detail = QueryBox(engine, S("detail")).Height;
+        CHECK(closed < opening && opening < closed + detail);
+        CHECK(nextY() - start == opening - closed);
+        DO(engine, "wait");
+        CHECK(entryHeight() == closed + detail);
+        DO(engine, "click --in __row:6 entry_header");
+        DO(engine, "wait --frames 3");
+        const i32 closing = entryHeight();
+        CHECK(closed < closing && closing < closed + detail);
+        CHECK(QueryBox(engine, S("detail")).Height == detail);
+        DO(engine, "wait");
+        DO(engine, "assert detail missing");
+        CHECK(nextY() == start);
+
+        const auto previousRunY = [&] { return QueryBox(engine, S("--text \"Run 1\"")).Y; };
+        const i32 expanded = previousRunY();
+        DO(engine, "click --text \"Current run\"");
+        DO(engine, "wait --frames 3");
+        const i32 midway = previousRunY();
+        CHECK(QueryBox(engine, S("__row:9")).Height == closed);
+        DO(engine, "wait");
+        DO(engine, "assert __row:9 missing");
+        CHECK(previousRunY() < midway && midway < expanded);
+        DO(engine, "prefer motion reduced");
+        DO(engine, "click --text \"Current run\"");
+        DO(engine, "wait --frames 1");
+        CHECK(previousRunY() == expanded);
+        DO(engine, "click __row:6");
+        DO(engine, "wait --frames 1");
+        CHECK(entryHeight() == closed + detail);
+        Close(app);
+    }
+
     void LiveFrame_TimelineCodeBlock_KeepsScrollingInsideLongResults()
     {
         auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 540 });

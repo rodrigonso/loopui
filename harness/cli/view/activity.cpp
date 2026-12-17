@@ -14,6 +14,7 @@ namespace Harness::Cli::ViewApp
     {
         constexpr u16 c_nodeSize = 28;
         constexpr u16 c_rowInset = 8;
+        constexpr f32 c_itemRevealMs = 100.0f;
 
         struct ActivityRow
         {
@@ -78,35 +79,56 @@ namespace Harness::Cli::ViewApp
             return filter;
         }
 
-        u16 EntryHeight(const LogEntry& e, u16 rowHeight)
+        f32 AnimateReveal(UI::Animation::Float& animation, bool expanded, f32 durationMs = c_itemRevealMs)
         {
-            if (!e.Expanded) return rowHeight;
-            if (e.ExpandedHeight) return e.ExpandedHeight;
-            return (u16)(rowHeight + UI::Sp(60) + (e.ResultSummary[0] ? UI::Sp(20) : 0) + (e.RawDetail ? UI::Sp(96) : 0));
+            return UI::Animation::To(&animation, expanded ? 1.0f : 0.0f, durationMs, UI::Animation::Easing::SmoothStep);
+        }
+
+        // Reveal a run as one block, clipping only the last visible command.
+        i64 ClipRun(UI::ListView::RowInfo* infos, i64 first, i64 end, f32 reveal)
+        {
+            f32 height = 0.0f;
+            for (i64 i = first; i < end; ++i) height += infos[i].Height;
+            f32 remaining = roundf(height * reveal);
+            i64 i = first;
+            for (; i < end && remaining > 0.0f; ++i)
+            {
+                infos[i].Height = min(infos[i].Height, remaining);
+                remaining -= infos[i].Height;
+            }
+            return i;
         }
 
         i64 FlattenRows(ActivityLog& log, u16 rowHeight, ActivityRow* rows, UI::ListView::RowInfo* infos, u32& errors)
         {
             i64 count = 0;
-            ActivityRow* header = nullptr;
-            for (u32 n = 0; n < log.EntryCount; ++n)
+            u32 n = log.EntryCount;
+            while (n)
             {
-                LogEntry& e = log.EntryAt(log.EntryCount - 1 - n);
-                if (e.Failed) ++errors;
-                if (!MatchesFilter(e, log.Filter)) continue;
-                RunMeta& run = log.Runs[e.RunIndex % c_maxLogEntries];
-                if (!header || header->Run != &run)
+                const u32 runIndex = log.EntryAt(n - 1).RunIndex;
+                RunMeta& run = log.Runs[runIndex % c_maxLogEntries];
+                const f32 reveal = AnimateReveal(run.Reveal, run.Expanded, run.UserToggled ? c_itemRevealMs : 0.0f);
+                const i64 header = count;
+                while (n && log.EntryAt(n - 1).RunIndex == runIndex)
                 {
-                    const bool divider = count > 0;
-                    header = &rows[count];
-                    *header = { .Run = &run };
-                    infos[count++] = { .Key = (1ULL << 62) | e.RunIndex, .Height = (f32)UI::Sp(30),
-                        .SpacingBefore = divider ? (f32)UI::Sp(12) : 0.0f, .DividerBefore = divider };
+                    LogEntry& e = log.EntryAt(--n);
+                    if (e.Failed) ++errors;
+                    if (!MatchesFilter(e, log.Filter)) continue;
+                    if (count == header)
+                    {
+                        const bool divider = count > 0;
+                        rows[count] = { .Run = &run };
+                        infos[count++] = { .Key = (1ULL << 62) | runIndex, .Height = (f32)UI::Sp(30),
+                            .SpacingBefore = divider ? (f32)UI::Sp(12) : 0.0f, .DividerBefore = divider };
+                    }
+                    if (e.Failed) rows[header].HasErrors = true;
+                    if (reveal == 0.0f) continue;
+                    const f32 detail = AnimateReveal(e.Reveal, e.Expanded) * e.DetailHeight;
+                    rows[count] = { .Entry = &e };
+                    infos[count++] = { .Key = e.Id, .Height = rowHeight + roundf(detail) };
                 }
-                if (e.Failed) header->HasErrors = true;
-                if (!run.Expanded) continue;
-                rows[count] = { .Entry = &e };
-                infos[count++] = { .Key = e.Id, .Height = (f32)EntryHeight(e, rowHeight) };
+                if (count > header && reveal > 0.0f && reveal < 1.0f)
+                    count = ClipRun(infos, header + 1, count, reveal);
             }
             return count;
         }
@@ -181,7 +203,7 @@ namespace Harness::Cli::ViewApp
             UI::EndContainer();
         }
 
-        void BuildDetail(LogEntry& e, const ViewerPalette& p, u16 rowHeight)
+        void BuildDetail(LogEntry& e, const ViewerPalette& p)
         {
             auto& detail = UI::BeginContainer(S("detail"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit())
                 .FlexShrink(0).Column().Padding(UI::Padding(UI::Sp(4), UI::Sp(6), UI::Sp(8), UI::Sp(44)))
@@ -204,9 +226,9 @@ namespace Harness::Cli::ViewApp
             UI::EndContainer();
             const auto rect = detail.Geometry.BorderRect;
             const i32 height = rect.Bottom - rect.Top;
-            if (height <= 0 || height + rowHeight != e.ExpandedHeight)
+            if (height <= 0 || height != e.DetailHeight)
             {
-                if (height > 0) e.ExpandedHeight = (u16)(height + rowHeight);
+                if (height > 0) e.DetailHeight = (u16)height;
                 UI::RequestNextFrame(UI::FrameReason::Layout);
             }
         }
@@ -245,11 +267,11 @@ namespace Harness::Cli::ViewApp
                         .AlignItems(UI::AlignItems::Stretch).Overflow(UI::Overflow::Hidden));
                     // SurfaceControl can be translucent, so keep the line outside the icon.
                     if (i > 0 && rows[i - 1].Entry) UI::MakeElement(S("connector_before"), connector.Inset(
-                        UI::Inset(0, UI::InsetAuto, (i32)infos[i].Height - nodeTop, centerX)));
+                        UI::Inset(0, UI::InsetAuto, max(0, (i32)infos[i].Height - nodeTop), centerX)));
                     if (i + 1 < count && rows[i + 1].Entry) UI::MakeElement(S("connector_after"), connector.Inset(
                         UI::Inset(nodeTop + nodeSize, UI::InsetAuto, 0, centerX)));
                     BuildSummary(e, p, rowHeight);
-                    if (e.Expanded) BuildDetail(e, p, rowHeight);
+                    if (e.Expanded || e.Reveal.Value > 0.0f) BuildDetail(e, p);
                 }
                 UI::ListView::EndRow(log.List);
             }
@@ -306,8 +328,7 @@ namespace Harness::Cli::ViewApp
     void ActivityLog::BuildWorkspace(const ViewerPalette& p, bool pinned, bool compact, UI::Padding frame,
         void (*buildCanvas)(const ViewerPalette&, UI::Padding))
     {
-        const f32 reveal = UI::Animation::To(&DockReveal, pinned ? 1.0f : 0.0f,
-            compact ? 0.0f : UI::Motion::Expand, UI::Animation::Easing::SmoothStep);
+        const f32 reveal = AnimateReveal(DockReveal, pinned, compact ? 0.0f : UI::Motion::Expand);
         const u32 window = UI::GetWindowSize().Width;
         const u16 maxWidth = (u16)min((u32)UI::Sp(540), window / 2);
         const u16 width = min(UI::Sp(PreferredWidth), maxWidth);

@@ -75,6 +75,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Gallery and View share an inset workspace and responsive sidebars that respect reduced motion.
   Gallery adds searchable example tabs, collapsible categories, grid/list previews and a Settings dialog.
   View moves zoom controls to the footer and groups commands in a resizable, filterable timeline.
+  Runs and command details animate on expand and collapse unless reduced motion is enabled.
 - Updated `Keyboard` and `Hardware` glyphs on Windows and `Restart`, `OpenFile` and `Revert` on macOS.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
   retain the color of the underlying surface or window backdrop.
