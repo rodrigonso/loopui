@@ -71,11 +71,16 @@ namespace UI
 
     void Internal::SaveSettings()
     {
-        if (g_frame && g_frame->Host.SaveSettings) g_frame->Host.SaveSettings(g_frame->Host.User);
+        if (g_frame && g_frame->Host.SaveSettings) g_frame->Host.SaveSettings(false);
+    }
+
+    void Internal::SaveSettingsDeferred()
+    {
+        if (g_frame && g_frame->Host.SaveSettings) g_frame->Host.SaveSettings(true);
     }
 
     void Internal::RequestSaveSettings()
     {
-        if (g_frame && g_frame->Host.RequestSaveSettings) g_frame->Host.RequestSaveSettings(g_frame->Host.User);
+        if (g_frame && g_frame->Host.RequestSaveSettings) g_frame->Host.RequestSaveSettings();
     }
 }

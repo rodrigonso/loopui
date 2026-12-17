@@ -580,8 +580,8 @@ namespace Host
                     const Services& services = ((Context*)user)->HostServices;
                     if (services.WindowCommand) services.WindowCommand(services.UserData, cmd);
                 },
-            .SaveSettings = [](void*) { Settings::Save(); },
-            .RequestSaveSettings = [](void*) { Settings::RequestSaveAfterInitialization(); },
+            .SaveSettings = Settings::Internal::SaveSections,
+            .RequestSaveSettings = Settings::RequestSaveAfterInitialization,
         };
         if (context->Headless)
         {
@@ -609,6 +609,7 @@ namespace Host
     {
         BindContext(context);
         CloseFrame(context);
+        Settings::Internal::Shutdown();
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
         Desktop::Internal::Shutdown();
@@ -1161,6 +1162,26 @@ namespace Host
         {
             constexpr u32 c_maxRegisteredSections = 16;
             constexpr u64 c_maxSettingsBytes = 16ull * 1024 * 1024;
+
+            struct Snapshot
+            {
+                SArena* Storage = nullptr;
+                const char* Data = nullptr;
+                u32 Length = 0;
+                bool Written = false;
+
+                void Write(const SChar* path)
+                {
+                    Written = FileSystem::WriteEntireFileAtomic(path, Data, Length);
+                    if (!Written) Log::Warn(S("Settings: failed to save '%s'"), path);
+                }
+
+                void Release()
+                {
+                    SArena_Release(Storage);
+                    *this = {};
+                }
+            };
         }
 
         struct Internal::State
@@ -1169,6 +1190,10 @@ namespace Host
             Json::Value LoadedRoot = {};
             bool HasLoadedRoot = false;
             bool SaveAfterInitialization = false;
+            bool ShuttingDown = false;
+            Tasks::Handle Writer = Tasks::InvalidHandle;
+            Snapshot Active;
+            Snapshot Pending;
             u32 SaveSuppressionDepth = 0;
             Section Sections[c_maxRegisteredSections] = {};
             u32 SectionCount = 0;
@@ -1242,20 +1267,64 @@ namespace Host
                 return state;
             }
 
-            bool WriteJsonFile(SArena* arena, const SChar* path, const Json::Value& root)
+            void WriteActive(void* user)
             {
-                if (!path) return false;
+                auto* settings = (Internal::State*)user;
+                settings->Active.Write(settings->Path);
+            }
 
+            // Called on the frame thread, both to start the first write and on each completion.
+            void AdvanceWriter(void* user)
+            {
+                auto* settings = (Internal::State*)user;
+                settings->Writer = Tasks::InvalidHandle;
+                settings->Active.Release();
+                if (!settings->Pending.Storage) return;
+
+                settings->Active = settings->Pending;
+                settings->Pending = {};
+                settings->Writer = Tasks::Submit(WriteActive, AdvanceWriter, settings);
+                if (Tasks::IsValid(settings->Writer)) return;
+
+                Log::Warn(S("Settings: could not schedule a write; saving '%s' synchronously"), settings->Path);
+                WriteActive(settings);
+                settings->Active.Release();
+            }
+
+            void StopWriter(bool flush)
+            {
+                if (!Tasks::IsValid(g_settings->Writer)) return;
+                // Cancel joins a running write but can also prevent it from starting.
+                Tasks::Cancel(g_settings->Writer);
+                g_settings->Writer = Tasks::InvalidHandle;
+                auto& latest = g_settings->Pending.Storage ? g_settings->Pending : g_settings->Active;
+                if (flush && !latest.Written) latest.Write(g_settings->Path);
+                g_settings->Active.Release();
+                g_settings->Pending.Release();
+            }
+
+            bool WriteJsonFile(SArena* arena, const Json::Value& root, bool deferred)
+            {
                 const SChar* json = Json::Serialize(arena, root, true);
                 if (!json) return false;
 
-                u32 jsonLength = (u32)SStr_Length(json);
-                u32 utf8Length = SStr_ToUtf8(json, jsonLength, nullptr, 0);
+                const u32 jsonLength = SStr_Length(json);
+                const u32 utf8Length = SStr_ToUtf8(json, jsonLength, nullptr, 0);
                 if (utf8Length == 0) return false;
 
-                char* utf8 = SArena_PushArrayRaw<char>(arena, utf8Length);
+                // Section callbacks and JSON belong to the frame thread. Only the bytes cross threads.
+                if (deferred) g_settings->Pending.Release();
+                SArena* storage = deferred ? SArena_Create({ .Name = "settings write", .Reserve = utf8Length }) : arena;
+                char* utf8 = SArena_PushArrayRaw<char>(storage, utf8Length);
                 SStr_ToUtf8(json, jsonLength, utf8, utf8Length);
-                return FileSystem::WriteEntireFileAtomic(path, utf8, utf8Length);
+                if (!deferred)
+                {
+                    StopWriter(false);
+                    return FileSystem::WriteEntireFileAtomic(g_settings->Path, utf8, utf8Length);
+                }
+                g_settings->Pending = { storage, utf8, utf8Length };
+                if (!Tasks::IsValid(g_settings->Writer)) AdvanceWriter(g_settings);
+                return true;
             }
 
             const Json::Value* GetLoadedSection(const SChar* name)
@@ -1368,7 +1437,7 @@ namespace Host
             LoadSection(section);
         }
 
-        void Save()
+        void Internal::SaveSections(bool deferred)
         {
             if (SavesSuppressed() || g_settings->Path[0] == u'\0') return;
 
@@ -1390,11 +1459,19 @@ namespace Host
                 Json::ObjectSet(scratch.Arena, &root, member.Key, member.Value);
             }
 
-            if (!WriteJsonFile(scratch.Arena, g_settings->Path, root))
+            if (!WriteJsonFile(scratch.Arena, root, deferred && !g_settings->ShuttingDown))
             {
                 Log::Warn(S("Settings: failed to save '%s'"), g_settings->Path);
             }
             SArena_EndScratch(scratch);
+        }
+
+        void Save() { Internal::SaveSections(false); }
+
+        void Internal::Shutdown()
+        {
+            g_settings->ShuttingDown = true;
+            StopWriter(true);
         }
     }
 }

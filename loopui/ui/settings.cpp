@@ -52,7 +52,7 @@ namespace UI::Settings
             if (setting == value) return;
             setting = value;
             UI::RequestNextFrame(UI::FrameReason::Window);
-            UI::Internal::SaveSettings();
+            UI::Internal::SaveSettingsDeferred();
         }
 
         constexpr u32 c_minFontSize = 8;

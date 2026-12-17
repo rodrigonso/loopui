@@ -99,8 +99,6 @@ namespace Renderer
         u32 NextSurfaceIndex = 0;
         u32 ActiveSurfaceIndex = UINT32_MAX;
         u32 CompletedSurfaceIndex = UINT32_MAX;
-        u32 Width = 0;
-        u32 Height = 0;
         bool HasCompletedFrame = false;
     };
 
@@ -112,7 +110,6 @@ namespace Renderer
 
         u64 SubmittedFrameCount = 0;
         Color LayerBackground = {};
-        bool FrameActive = false;
         bool FrameSemaphoreAcquired = false;
         bool RenderPassStarted = false;
         u32 FrameResourceIndex = 0;

@@ -37,6 +37,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Window backdrop and floating surface preferences now write to disk in the background
+  instead of blocking the frame when you switch appearances.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
   match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
 - `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.
