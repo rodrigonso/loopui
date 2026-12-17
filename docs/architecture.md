@@ -283,6 +283,15 @@ Each draw shares passes by node, scale and format. Full, linearly sampled images
 bind directly; other images and backdrops need a snapshot. The renderer reuses
 intermediate textures after their last consumer and caches pipelines by compiled shader content.
 
+App shaders read context and parameters from a buffer of 16-byte slots. The renderer
+allocates it on the first recorded shader pass and reuses it across frames. Each quad
+uses the secondary color field as its slot offset. Both backends submit the same instanced
+draws. Only direct, single-step graphs without a backdrop can batch. Each batch retains
+its input textures once, regardless of instance count. The recorder looks
+back through a bounded number of instances and path indices for the same program, parameter
+layout and ordered textures. It appends in paint order and only crosses draws whose physical
+bounds are disjoint from the new instance. Captures and intermediate passes stop the search.
+
 `ui/ui.cpp` owns per-context presets for [window backdrops](styling.md#window-backdrops)
 and [floating surfaces](styling.md#custom-surface-presets). It resolves `.SurfaceBackground()`
 at build time. `ui/effects.cpp` validates styles and builds Frost and Liquid Glass with the

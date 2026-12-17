@@ -46,7 +46,8 @@ scalar, vector or matrix column, repeated per array element. Textures are separa
   expression. For example, `x * 2` works with an `f32` parameter, but `x * 2i`
   requires an explicit conversion. Untyped integer locals default to `i32`.
   The compiler checks numeric literal ranges and statically known integer indices
-  into vectors, matrices and fixed arrays.
+  into vectors, matrices and fixed arrays. `bitcast<T>` reinterprets numeric
+  scalars and vectors of equal width.
 - Math: `abs`, `acos`, `asin`, `atan2`, `ceil`, `clamp`, `cos`, `exp`, `exp2`,
   `floor`, `fract`, `inverseSqrt`, `log`, `max`, `min`, `pow`, `round`, `saturate`,
   `sign`, `sin`, `sqrt`, `tan`, `trunc`.

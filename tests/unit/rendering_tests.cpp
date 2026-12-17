@@ -2,6 +2,7 @@
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include <math.h>
 
@@ -146,6 +147,30 @@ namespace UnitTests
         Internal::ShutdownFrameState();
     }
 
+    void Renderer_ShaderBatching_PreservesOpaqueFillCoverage()
+    {
+        using namespace Renderer;
+        Internal::InitializeFrameState(g_arena);
+        Internal::BeginRecording({ 64, 16 }, 1, { .Alpha = AlphaMode::Premultiplied });
+        DrawListEnableClearType();
+        const u8 code[] = { 1 };
+        const auto shader = Internal::MakeShader({ code, sizeof(code), 1, false }, nullptr, 0, nullptr, 0);
+        DrawShader(shader, { 0, 0, 16, 16 });
+        FillRect({ 16, 0, 32, 16 }, Color(0xffffff));
+        Internal::OpaqueFillRange parent;
+        Internal::PushOpaqueFillScope(parent);
+        FillRect({ 32, 0, 48, 16 }, Color(0xffffff));
+        DrawShader(shader, { 48, 0, 64, 16 });
+
+        const auto& commands = Internal::CurrentDrawList().Commands;
+        Expect(commands.Count == 2 && commands.Data[0].Count == 2, "the second shader batches across both fills");
+        Expect(DrawListIsOpaque({ 32, 0, 48, 16 }), "the child fill still covers its original bounds");
+        Internal::PopOpaqueFillScope(parent);
+        Expect(DrawListIsOpaque({ 16, 0, 32, 16 }), "the parent fill survives reordering");
+        Expect(!DrawListIsOpaque({ 48, 0, 64, 16 }), "the moved shader is not an opaque fill");
+        Internal::ShutdownFrameState();
+    }
+
     void Renderer_AdjacentRings_BatchSeparatelyFromFills()
     {
         Renderer::Internal::InitializeFrameState(g_arena);
@@ -161,6 +186,27 @@ namespace UnitTests
                    && commands.Data[1].Mode == Renderer::QuadMode::Ring && commands.Data[1].Count == 2
                    && commands.Data[2].Mode == Renderer::QuadMode::Standard && commands.Data[2].Start == 3,
             "adjacent rings batch together without absorbing the surrounding fills");
+        Renderer::Internal::ShutdownFrameState();
+    }
+
+    void Renderer_ShaderSlots_AllocateOnFirstRecordedPassAndReuseAcrossFrames()
+    {
+        Renderer::Internal::InitializeFrameState(g_arena);
+        const auto& slots = Renderer::Internal::CurrentDrawList().ShaderSlots;
+        Renderer::Internal::BeginRecording({ 16, 16 }, 1, {});
+        Renderer::FillRect({ 0, 0, 16, 16 }, Color(255, 255, 255));
+        const u8 code[] = { 1 };
+        const auto shader = Renderer::Internal::MakeShader({ code, sizeof(code), 1, false }, nullptr, 0, nullptr, 0);
+        Renderer::DrawShader(shader, { 16, 0, 32, 16 });
+        Expect(!slots.OwnedArena, "ordinary draws and culled shaders do not allocate shader storage");
+
+        Renderer::DrawShader(shader, { 0, 0, 16, 16 });
+        const auto* storage = slots.Data;
+        Expect(storage && slots.Count, "the first visible pass allocates shader storage");
+        Renderer::Internal::EndRecording();
+        Renderer::Internal::BeginRecording({ 16, 16 }, 1, {});
+        Expect(slots.Data == storage && !slots.Count, "a new frame clears shader data without releasing its storage");
+        Renderer::Internal::EndRecording();
         Renderer::Internal::ShutdownFrameState();
     }
 

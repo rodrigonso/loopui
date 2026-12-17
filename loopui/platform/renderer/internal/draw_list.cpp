@@ -19,6 +19,7 @@ namespace Renderer
             DrawList& dl = g_frameState->DrawList;
             ShrinkDrawArray(&dl.Instances, c_initialDrawInstanceCapacity);
             ShrinkDrawArray(&dl.Clips, c_initialClipCapacity);
+            ShrinkDrawArray(&dl.ShaderSlots, c_initialShaderSlotCapacity);
             ShrinkDrawArray(&dl.PathVertices, c_initialPathVertexCapacity);
             ShrinkDrawArray(&dl.PathIndices, c_initialPathIndexCapacity);
             ShrinkDrawArray(&dl.Commands, c_initialCommandCapacity);
@@ -44,6 +45,7 @@ namespace Renderer
 
             SArray_Clear(&dl.Instances);
             SArray_Clear(&dl.Clips);
+            SArray_Clear(&dl.ShaderSlots);
             SArray_Clear(&dl.PathVertices);
             SArray_Clear(&dl.PathIndices);
             SArray_Clear(&dl.Commands);
@@ -99,6 +101,59 @@ namespace Renderer
                 const Rect32f bounds = { c.CenterX - c.HalfW, c.CenterY - c.HalfH, c.CenterX + c.HalfW, c.CenterY + c.HalfH };
                 if (!RoundedRectContains(bounds, c.Radii, rect)) return false;
                 m = c.ParentMask;
+            }
+            return true;
+        }
+
+        Rect32f PathBounds(const PathInternal::MeshVertex* vertices, u32 count, const u32* indices = nullptr)
+        {
+            const auto& first = vertices[indices ? indices[0] : 0];
+            Rect32f bounds = { first.X, first.Y, first.X, first.Y };
+            for (u32 i = 1; i < count; ++i)
+            {
+                const auto& v = vertices[indices ? indices[i] : i];
+                bounds.Left = min(bounds.Left, v.X);
+                bounds.Top = min(bounds.Top, v.Y);
+                bounds.Right = max(bounds.Right, v.X);
+                bounds.Bottom = max(bounds.Bottom, v.Y);
+            }
+            return bounds;
+        }
+
+        Rect32f QuadBounds(const DrawList& dl, const DrawInstance& quad)
+        {
+            const auto& clip = dl.Clips.Data[quad.ClipIndex];
+            const f32 pad = (quad.Flags & LoopUIDrawFlagExpandAA) ? 1.0f : 0.0f;
+            const f32 right = quad.PosX + quad.SizeW;
+            const f32 bottom = quad.PosY + quad.SizeH;
+            return {
+                max(clip.Left, min(quad.PosX, right) - pad),
+                max(clip.Top, min(quad.PosY, bottom) - pad),
+                min(clip.Right, max(quad.PosX, right) + pad),
+                min(clip.Bottom, max(quad.PosY, bottom) + pad),
+            };
+        }
+
+        bool CanCross(const DrawList& dl, const DrawInstance& quad, u32 first)
+        {
+            if (first == dl.Commands.Count) return true;
+            // Rounding the moving quad out to pixel edges also covers fractional edges of the other draws.
+            const auto b = QuadBounds(dl, quad);
+            const Rect32f pixels = { floorf(b.Left), floorf(b.Top), ceilf(b.Right), ceilf(b.Bottom) };
+            const auto overlaps = [&](Rect32f other)
+            {
+                return pixels.Left < other.Right && pixels.Right > other.Left && pixels.Top < other.Bottom && pixels.Bottom > other.Top;
+            };
+            for (u32 i = first; i < dl.Commands.Count; ++i)
+            {
+                const auto& cmd = dl.Commands.Data[i];
+                if (cmd.Kind == DrawCommandKind::Paths)
+                {
+                    if (overlaps(PathBounds(dl.PathVertices.Data, cmd.Count, dl.PathIndices.Data + cmd.Start))) return false;
+                    continue;
+                }
+                for (u32 j = 0; j < cmd.Count; ++j)
+                    if (overlaps(QuadBounds(dl, dl.Instances.Data[cmd.Start + j]))) return false;
             }
             return true;
         }
@@ -278,6 +333,44 @@ namespace Renderer
         return PushRectClip(dl, rect, mask);
     }
 
+    bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad)
+    {
+        auto& dl = g_frameState->DrawList;
+        // Bound both the search and the amount of instance data moved per draw.
+        u32 budget = 256;
+        for (u32 i = dl.Commands.Count; i-- > 0;)
+        {
+            auto& cmd = dl.Commands.Data[i];
+            const auto* previous = cmd.Kind == DrawCommandKind::Shader ? cmd.Pass : nullptr;
+            if (previous && !previous->Batchable) break;
+            if (previous && previous->Matches(pass))
+            {
+                if (!CanCross(dl, quad, i + 1)) return false;
+                for (u32 j = i + 1; j < dl.Commands.Count; ++j)
+                    if (dl.Commands.Data[j].Kind != DrawCommandKind::Paths) ++dl.Commands.Data[j].Start;
+
+                const u32 insert = cmd.Start + cmd.Count;
+                if (insert < dl.Instances.Count)
+                {
+                    // Active ClearType scopes reference the same instances as the shifted commands.
+                    for (auto* fill = &dl.OpaqueFill; fill; fill = fill->Parent)
+                    {
+                        if (!fill->Count) continue;
+                        if (fill->Start < insert) break;
+                        ++fill->Start;
+                    }
+                }
+                SArray_Push(&dl.Instances, quad);
+                SArray_Shift(&dl.Instances, dl.Instances.Count - 1, insert);
+                ++cmd.Count;
+                return true;
+            }
+            if (cmd.Count > budget) break;
+            budget -= cmd.Count;
+        }
+        return false;
+    }
+
     void DrawListAppendPath(u32 firstVertex, u32 indexCount)
     {
         if (indexCount == 0) return;
@@ -286,19 +379,8 @@ namespace Renderer
         u32 clipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
         if (dl.Clips.Data[clipIndex].Mask != 0 && firstVertex < dl.PathVertices.Count)
         {
-            f32 minX = dl.PathVertices.Data[firstVertex].X;
-            f32 minY = dl.PathVertices.Data[firstVertex].Y;
-            f32 maxX = minX;
-            f32 maxY = minY;
-            for (u32 i = firstVertex + 1; i < dl.PathVertices.Count; i++)
-            {
-                const PathInternal::MeshVertex& v = dl.PathVertices.Data[i];
-                if (v.X < minX) minX = v.X;
-                if (v.Y < minY) minY = v.Y;
-                if (v.X > maxX) maxX = v.X;
-                if (v.Y > maxY) maxY = v.Y;
-            }
-            clipIndex = DrawListResolveClip(minX, minY, maxX - minX, maxY - minY);
+            const auto bounds = PathBounds(dl.PathVertices.Data + firstVertex, dl.PathVertices.Count - firstVertex);
+            clipIndex = DrawListResolveClip(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
         }
         for (u32 i = firstVertex; i < dl.PathVertices.Count; i++)
         {
@@ -360,6 +442,7 @@ namespace Renderer
             DrawList& dl = g_frameState->DrawList;
             SArray_ReleaseOwned(&dl.Instances);
             SArray_ReleaseOwned(&dl.Clips);
+            SArray_ReleaseOwned(&dl.ShaderSlots);
             SArray_ReleaseOwned(&dl.PathVertices);
             SArray_ReleaseOwned(&dl.PathIndices);
             SArray_ReleaseOwned(&dl.Commands);

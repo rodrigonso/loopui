@@ -41,9 +41,9 @@ namespace LoopShader
             }
             void Expect(std::string_view text)
             {
-                if (text == ">" && Current().text == ">=")
+                if (text == ">" && (Current().text == ">=" || Current().text == ">>"))
                 {
-                    tokens[pos].text = "=";
+                    tokens[pos].text.erase(0, 1);
                     ++tokens[pos].column;
                     return;
                 }
@@ -96,7 +96,7 @@ namespace LoopShader
             {
                 auto name = Identifier();
                 if ((VectorName(name.text) || MatrixName(name.text)) && Current().text == "<" && pos + 2 < tokens.size() &&
-                    (tokens[pos + 2].text == ">" || tokens[pos + 2].text == ">="))
+                    tokens[pos + 2].text.starts_with('>'))
                 {
                     ++pos;
                     const auto scalar = Identifier();
@@ -172,6 +172,12 @@ namespace LoopShader
                 else
                 {
                     e.token = TypedIdentifier();
+                    if (e.token.text == "bitcast" && Take("<"))
+                    {
+                        e.type = TypedIdentifier().text;
+                        Expect(">");
+                        if (Current().text != "(") Fail(Current(), "expected bitcast argument");
+                    }
                     if (Take("("))
                     {
                         e.kind = Expr::Call;

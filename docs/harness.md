@@ -617,7 +617,7 @@ background tasks is not.
 | `text.cacheResets` | Times the shaping cache filled up and was emptied. |
 | `glyphs.rasterized` | Glyphs drawn into the glyph atlas. |
 | `draw.calls`, `draw.instances`, `draw.pathTriangles` | Draw commands, instances and path triangles recorded. |
-| `shader.passes`, `shader.snapshots` | Shader passes (excluding copies) and input captures (fitted images or backdrops), respectively. |
+| `shader.passes`, `shader.snapshots` | Logical shader passes (one per instance, excluding copies) and input captures (fitted images or backdrops), respectively. Batching reduces `draw.calls`, not `shader.passes`. |
 | `shader.pixels` | Scaled pass area in physical pixels before clipping or `discard`. |
 | `shader.pipelineCreates` | Shader pipeline cache misses. |
 | `shader.surfaceCreates`, `shader.surfaceReuses`, `shader.surfaceReleases` | Intermediate textures allocated, reused and released. |

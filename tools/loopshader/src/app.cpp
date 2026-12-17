@@ -26,10 +26,17 @@ namespace LoopShader
         struct AppUniforms
         {
             static constexpr unsigned slotBytes = 16;
-            static constexpr unsigned contextBytes = 2 * slotBytes;
-            static constexpr unsigned metalInlineLimit = 4096;
+            static constexpr unsigned contextSlots = 2;
+            static constexpr unsigned maxParamSlots = 253;
             unsigned bytes = 0;
-            std::string declarations, copies;
+            std::string copies;
+
+            static std::string Slot(unsigned index, const std::string& scalar = "f32")
+            {
+                const auto bits = "loop_slots[f.shader_offset + " + std::to_string(index) + "u].bits";
+                if (scalar == "u32") return bits;
+                return std::string("bitcast<vec4") + scalar.front() + ">(" + bits + ")";
+            }
 
             static std::string FieldDeclaration(const Token& name, std::string type)
             {
@@ -58,12 +65,11 @@ namespace LoopShader
                     }
                     return value + ")";
                 }
-                if (contextBytes + bytes + slotBytes >= metalInlineLimit) Fail(at, "shader uniforms exceed the Metal inline buffer limit");
-                const auto slot = "p" + std::to_string(bytes / slotBytes);
-                declarations += "    " + slot + ": vec4" + Base(type).front() + ",\n";
+                if (bytes >= maxParamSlots * slotBytes) Fail(at, "shader uniforms exceed the per-instance limit");
+                const auto slot = Slot(contextSlots + bytes / slotBytes, Base(type));
                 copies += "    std::memcpy(uniforms + " + std::to_string(bytes) + ", &" + field + ", sizeof(" + field + "));\n";
                 bytes += slotBytes;
-                return "loop_uniforms." + slot + "." + std::string("xyzw", Width(type));
+                return slot + "." + std::string("xyzw", Width(type));
             }
         };
     }
@@ -130,10 +136,10 @@ namespace LoopShader
             }
 
             sources.push_back({"<loopui>", textures +
-                "struct LoopUniforms {\n    geometry: vec4f,\n    frame: vec4f,\n" + uniforms.declarations +
-                "}\n@group(1) @binding(3) var<uniform> loop_uniforms: LoopUniforms;\n"
+                "struct LoopSlot { bits: vec4u }\n"
+                "@group(1) @binding(3) var<storage, read> loop_slots: array<LoopSlot>;\n"
                 "@fragment\nfn loopui_app_fragment(f: QuadFragment) -> @location(0) vec4f {\n"
-                "    let ctx = loopui_shader_context(f, loop_uniforms.geometry, loop_uniforms.frame);\n"
+                "    let ctx = loopui_shader_context(f, " + AppUniforms::Slot(0) + ", " + AppUniforms::Slot(1) + ");\n"
                 "    let color = saturate(shade(" + args + "));\n"
                 "    return vec4f(color.rgb * color.a, color.a) * f.color * clip_coverage(f.position.xy, f.mask);\n"
                 "}\n"});

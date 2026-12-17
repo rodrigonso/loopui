@@ -17,7 +17,7 @@ namespace Renderer
     {
         struct OpaqueFillRange
         {
-            const OpaqueFillRange* Parent;
+            OpaqueFillRange* Parent;
             u32 Start;
             u32 Count;
         };

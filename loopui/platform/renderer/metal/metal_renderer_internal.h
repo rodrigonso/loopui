@@ -35,6 +35,7 @@ namespace Renderer
     {
         __strong id<MTLBuffer> Instances = nil;
         __strong id<MTLBuffer> Clips = nil;
+        __strong id<MTLBuffer> ShaderSlots = nil;
         __strong id<MTLBuffer> PathVertices = nil;
         __strong id<MTLBuffer> PathIndices = nil;
         bool ShrinkQuads = false;

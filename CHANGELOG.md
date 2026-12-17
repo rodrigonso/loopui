@@ -21,6 +21,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   **Theme Studio → Window Backdrop** or switch materials from **Quick Appearance**.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
+- Compatible single-pass shaders batch automatically, even across unrelated UI draws,
+  while retaining per-element settings, clipping and blend order.
 - [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
   the Gallery's **Theme Studio → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
@@ -87,6 +89,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)` and clip rounded corners explicitly.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
+- Shadows on large translucent surfaces, including Frost and Liquid Glass dialogs,
+  skip shading the transparent interior.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
   short, rounded accent that rotates once per second. A dedicated shader draws
   both in one quad instead of rebuilding a path each frame.

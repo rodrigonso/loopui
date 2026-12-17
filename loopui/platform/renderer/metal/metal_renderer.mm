@@ -792,6 +792,9 @@ namespace Renderer
         auto& buffers = owner->DrawBuffers[g_rendererState->FrameResourceIndex];
         UploadDrawBuffer(drawList.Instances, c_initialDrawInstanceCapacity, buffers.ShrinkQuads, buffers.Instances, @"LoopUI quad instances");
         UploadDrawBuffer(drawList.Clips, c_initialClipCapacity, buffers.ShrinkQuads, buffers.Clips, @"LoopUI clips");
+        if (drawList.ShaderSlots.Count || (buffers.ShrinkQuads && buffers.ShaderSlots))
+            UploadDrawBuffer(drawList.ShaderSlots, c_initialShaderSlotCapacity, buffers.ShrinkQuads, buffers.ShaderSlots,
+                @"LoopUI shader parameters");
         buffers.ShrinkQuads = false;
 
         if (drawList.PathIndices.Count > 0)
@@ -823,6 +826,7 @@ namespace Renderer
             [encoder setVertexBytes:&viewport length:sizeof(viewport) atIndex:LoopUIBufferIndexUniforms];
             [encoder setVertexBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
             [encoder setFragmentBuffer:buffers.Clips offset:0 atIndex:LoopUIBufferIndexClips];
+            if (drawList.ShaderSlots.Count) [encoder setFragmentBuffer:buffers.ShaderSlots offset:0 atIndex:LoopUIBufferIndexShader];
             for (u32 slot = 0; slot < LoopUISamplerCount; ++slot)
                 [encoder setFragmentSamplerState:owner->Samplers[slot] atIndex:slot];
             for (u32 slot = 0; slot <= LoopUITextureIndexGlyph; ++slot)
@@ -897,7 +901,7 @@ namespace Renderer
             case DrawCommandKind::Shader:
             {
                 const auto& pass = *command.Pass;
-                CountShaderPass(pass, drawList.Instances.Data[command.Start]);
+                CountShaderPasses(command);
                 if (pass.Output)
                 {
                     if (pass.Backdrop && !g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
@@ -910,7 +914,6 @@ namespace Renderer
                 id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
                 if (pass.Program)
                 {
-                    [current setFragmentBytes:pass.Uniforms length:pass.UniformBytes atIndex:LoopUIBufferIndexShader];
                     for (u32 i = 0; i < pass.InputCount; ++i)
                         [current setFragmentTexture:MetalObject(pass.Inputs[i]) atIndex:LoopUITextureIndexShader + i];
                 }
@@ -918,7 +921,7 @@ namespace Renderer
                 {
                     BindTexture(current, LoopUITextureIndexPrimary, pass.Backdrop ? (__bridge TextureHandle)owner.Target : pass.Inputs[0]);
                 }
-                DrawQuads(current, command.Start, 1);
+                DrawQuads(current, command.Start, command.Count);
                 if (pass.Output) MetalEndRenderEncoder();
                 break;
             }

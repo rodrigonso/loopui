@@ -301,6 +301,32 @@ namespace UiTests
         CHECK(EndFrame());
     }
 
+    void Renderer_CutoutShadow_SkipsInteriorAndPreservesClippedEdges()
+    {
+        RendererTargetApp app;
+        app.Begin({ 480, 240 }, 1.25f);
+        Renderer::PushClipRect({ 24, 24, 360, 168 }, 24);
+        Renderer::DrawShadow({ 32, 32, 352, 160 }, { Color(255, 255, 255), 16, 0, 4, -2 }, 16, 0, 32, 8);
+        Renderer::PopClipRect();
+
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        CHECK(list.Commands.Count == 1);
+        for (u32 i = 0; i < list.Instances.Count; ++i)
+        {
+            const auto& clip = list.Clips.Data[list.Instances.Data[i].ClipIndex];
+            CHECK(clip.Right <= 80 || clip.Left >= 400 || clip.Bottom <= 48 || clip.Top >= 192);
+        }
+        Renderer::EndFrame();
+
+        const auto frame = Renderer::ReadTarget(app.Target, { 0, 0, 480, 240 }, app.Scratch.Arena);
+        if (!CHECK(frame.Data && frame.Width == 480 && frame.Height == 240)) return;
+        auto value = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4]; };
+        CHECK(value(240, 120) == 0 && value(31, 31) == 0 && value(451, 120) == 0);
+        CHECK(value(240, 35) > 0 && value(240, 205) > 0);
+        CHECK(value(35, 120) > 0 && value(445, 120) > 0);
+        CHECK(value(40, 40) > 0 && value(40, 41) > 0);
+    }
+
     void Renderer_Frost_FiltersAndClampsSamplingToRegion()
     {
         RendererTargetApp app;
@@ -685,8 +711,10 @@ namespace UiTests
             CHECK(list.Commands.Count == before + 3);
             Renderer::DrawShader(first, { (i32)width - 12, 0, (i32)width - 6, 12 });
             const u32 beforeImage = list.Commands.Count;
+            const u32 retained = list.RetainedTextures.Count;
             Renderer::DrawImage(image, { (f32)width - 6, 0, (f32)width, 12 }, { .Shader = effect });
-            CHECK(list.Commands.Count == beforeImage + 1);
+            CHECK(list.Commands.Count == beforeImage && list.Commands.Data[beforeImage - 1].Count == 2);
+            CHECK(list.RetainedTextures.Count == retained);
             Image::Release(&image);
             Renderer::ClearImageTextures();
             Renderer::FillRect({ 8, 0, 10, 12 }, Color(0, 255, 0));
@@ -699,6 +727,71 @@ namespace UiTests
             CHECK(pixel(21, 128, 0, 0) && pixel(width - 13, 8, 128, 0));
             CHECK(pixel(width - 11, 32, 0, 0) && pixel(width - 5, 32, 0, 0));
         }
+    }
+
+    void Renderer_ShaderBatches_PreserveClippingAndPainterOrder()
+    {
+        RendererTargetApp app;
+        const u8 pixels[] = { 0, 0, 255, 255 };
+        auto image = Image::LoadFromPixels({ 1, 1, 4, pixels, Image::PixelFormat::BGRA8Premultiplied }).Image;
+        app.Begin({ 32, 12 });
+        const auto shader = Shaders::ShaderProbe({ .mode = 12, .a = image, .b = image });
+        Renderer::DrawShader(shader, { 0, 0, 12, 12 }, { .Hover = 1 });
+        Renderer::FillRect({ 0, 0, 2, 12 }, Color(0, 255, 0));
+        Renderer::PathBuilder line(app.Scratch.Arena);
+        line.MoveTo(4, 0).LineTo(4, 12);
+        Renderer::DrawPath(line.View(), Renderer::PathStyle{}.Stroke(Color(255, 255, 255), 2));
+
+        Renderer::PushClipRect({ 12, 0, 24, 12 }, 6, 6, 6, 6);
+        Renderer::DrawShader(shader, { 0, 0, 24, 12 }, { .PointerX = 255 });
+        Renderer::PopClipRect();
+        Renderer::PushOpacity(0.5f);
+        Renderer::DrawShader(shader, { 8, 0, 20, 12 }, { .Time = 1 });
+        Renderer::PopOpacity();
+
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        CHECK(commands.Count == 3 && commands.Data[0].Count == 3);
+        Renderer::DrawShader(shader, { 3, 8, 5, 12 }, { .Time = 1 });
+        CHECK(commands.Count == 4);
+        Renderer::FillRect({ 26, 0, 32, 12 }, Color(255, 0, 0));
+        Renderer::DrawShader(shader, { 24, 0, 32, 12 }, { .Time = 1 });
+        CHECK(commands.Count == 6 && commands.Data[5].Count == 1);
+        Renderer::EndFrame();
+        Image::Release(&image);
+
+        const auto pixel = MatchRow(app.ReadRow(6, 32));
+        CHECK(pixel(0, 0, 255, 0) && pixel(4, 255, 255, 255));
+        CHECK(pixel(10, 128, 0, 127) && pixel(16, 0, 128, 127));
+        CHECK(pixel(22, 0, 255, 0) && pixel(28, 0, 0, 255));
+        CHECK(MatchRow(app.ReadRow(10, 32))(4, 0, 0, 255));
+        CHECK(MatchRow(app.ReadRow(0, 32))(23, 0, 0, 0));
+    }
+
+    void Renderer_ShaderBatches_RespectTextureBindingsAndCaptureBarriers()
+    {
+        RendererTargetApp app;
+        const u8 pixels[] = { 0, 0, 255, 255, 0, 255, 0, 255 };
+        auto red = Image::LoadFromPixels({ 1, 1, 4, pixels, Image::PixelFormat::BGRA8Premultiplied }).Image;
+        auto green = Image::LoadFromPixels({ 1, 1, 4, pixels + 4, Image::PixelFormat::BGRA8Premultiplied }).Image;
+        app.Begin({ 20, 4 });
+        Shaders::ShaderProbeParams p = { .transform = { { 1, 0, 0 }, { 0, 1, 0 } }, .a = red, .b = green };
+        const auto first = Shaders::ShaderProbe(p);
+        Renderer::DrawShader(first, { 0, 0, 4, 4 });
+        p.a = green;
+        p.b = red;
+        Renderer::DrawShader(Shaders::ShaderProbe(p), { 4, 0, 8, 4 });
+        Renderer::DrawShader(first, { 8, 0, 12, 4 });
+        const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+        CHECK(commands.Count == 2 && commands.Data[0].Count == 2);
+        Renderer::DrawBackdropShader(Shaders::Photo({ .contrast = 1, .saturation = 1 }), { 12, 0, 16, 4 });
+        Renderer::DrawShader(first, { 16, 0, 20, 4 });
+        CHECK(commands.Count == 5);
+        Renderer::EndFrame();
+        Image::Release(&red);
+        Image::Release(&green);
+        const auto pixel = MatchRow(app.ReadRow(2, 20));
+        CHECK(pixel(2, 255, 0, 0) && pixel(6, 0, 255, 0) && pixel(10, 255, 0, 0));
+        CHECK(pixel(14, 0, 0, 0) && pixel(18, 255, 0, 0));
     }
 
     void Renderer_Shaders_ScaleSampleAndTransform()
@@ -716,13 +809,14 @@ namespace UiTests
             p.mode = (u32)i;
             Renderer::DrawShader(Shaders::ShaderProbe(p), { i * 4, 0, i * 4 + 4, 7 });
         }
+        const auto& list = Renderer::Internal::CurrentDrawList();
+        CHECK(list.Commands.Count == 1 && list.Commands.Data[0].Count == 6);
         p.mode = 6;
         const auto probe = Shaders::ShaderProbe(p);
         Renderer::DrawShader(probe.AtScale(0.5f), { 24, 0, 31, 7 });
         p.mode = 7;
         p.a = probe.AtScale(0.5f);
         p.b = probe.AtScale(1.5f);
-        const auto& list = Renderer::Internal::CurrentDrawList();
         const auto before = list.Commands.Count;
         Renderer::DrawShader(Shaders::ShaderProbe(p), { 31, 0, 38, 7 });
         CHECK(list.Commands.Count == before + 3);
