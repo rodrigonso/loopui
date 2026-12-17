@@ -45,6 +45,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
+  retain the color of the underlying surface or window backdrop.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
   `PushFocusScope(id, true)` with `PushFocusScope(id, { .HoldsCancel = true })`.
 - **Breaking:** Use `UI::SetKeyboardFocus(id)` without a state. The control determines whether

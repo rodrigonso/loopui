@@ -40,11 +40,13 @@ headers. `loopui gallery` (`harness/cli/gallery`) and the `tests/controls` test 
 ## Colour roles & accents
 
 Translucent roles are white (dark) or black (light) at the alpha shown unless noted otherwise.
+Use `SurfaceSunken` to recess a region relative to its parent. Its translucent black fill
+darkens the surface beneath it without hiding the window material.
 
 | Role | Dark | Light | Use |
 |---|---|---|---|
 | `Background` | `#0e0e11` | `#f6f6f8` | Window clear colour |
-| `SurfaceSunken` | `#131318` | black α11 | Recessed wells, segmented tracks, drop zones |
+| `SurfaceSunken` | black α36 | black α11 | Recessed wells, segmented tracks, drop zones |
 | `Surface` | `#15151a` | `#ffffff` | Panels, cards, lists, app bar |
 | `SurfaceSubtle` | white α14 | black α9 | Quiet fills: filled cards, neutral badges, alternating rows |
 | `SurfaceControl` | white α20 | `#ffffff` | Resting interactive controls: buttons, fields, pickers, active segments |

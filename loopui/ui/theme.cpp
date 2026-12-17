@@ -145,7 +145,7 @@ namespace UI::Theme
             t.Appearance = Appearance::Dark;
 
             t.Colors[(u8)ColorToken::Background] = Color(0x0e0e11);
-            t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0x131318);
+            t.Colors[(u8)ColorToken::SurfaceSunken] = Color(0, 0, 0, 36);
             t.Colors[(u8)ColorToken::Surface] = Color(0x15151a);
             t.Colors[(u8)ColorToken::SurfaceSubtle] = Color(255, 255, 255, 14);
             t.Colors[(u8)ColorToken::SurfaceControl] = Color(255, 255, 255, 20);
