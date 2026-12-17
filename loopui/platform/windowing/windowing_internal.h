@@ -60,6 +60,10 @@ namespace Windowing
 
         // An opaque frame covers the handoff in either direction.
         Backdrop ForFrame() const { return Transition == BackdropTransition::None ? Native : Backdrop::Solid; }
+
+        // Only a reveal needs the plain theme background instead of the requested tint or fallback.
+        Backdrop PresetForFrame() const { return Transition == BackdropTransition::Reveal ? Backdrop::Solid : Requested; }
+
         bool operator==(const BackdropState&) const = default;
     };
 

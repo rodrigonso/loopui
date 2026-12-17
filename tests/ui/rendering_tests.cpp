@@ -231,6 +231,42 @@ namespace UiTests
         CHECK(MatchRow(app.ReadRow(0, 1))(0, 0, 0, 0));
     }
 
+    void Renderer_OffscreenBackdrop_UsesRequestedFallback()
+    {
+        using UI::WindowBackdrop;
+        using UI::Effects::SetWindowBackdropPreset;
+        Session* app = OpenFor<RendererTargetApp>();
+        const auto checkBackground = [&](Color expected)
+        {
+            DO(app->Engine, "wait --frames 1");
+            const auto scratch = SArena_BeginScratch();
+            const auto row = Host::ReadFrame(app->Host, { 0, 0, 1, 1 }, scratch.Arena);
+            CHECK(MatchRow(row)(0, expected.R, expected.G, expected.B));
+            SArena_EndScratch(scratch);
+        };
+        const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
+        const UI::WindowBackdropStyle style = {
+            .TintColor = Color(0xff0000), .TintOpacity = 1, .FallbackColor = Color(12, 34, 56, 0)
+        };
+        CHECK(SetWindowBackdropPreset(WindowBackdrop::Frosted, style));
+        CHECK(!SetWindowBackdropPreset(WindowBackdrop::Frosted, { .TintOpacity = 1.1f }));
+        CHECK(!SetWindowBackdropPreset(WindowBackdrop::Solid, style));
+        CHECK(!SetWindowBackdropPreset(WindowBackdrop::Count, style));
+        CHECK(UI::Effects::GetWindowBackdropPreset(WindowBackdrop::Frosted) == style);
+        CHECK(UI::Settings::GetWindowBackdrop() == WindowBackdrop::Solid);
+        checkBackground(background);
+
+        UI::Settings::SetWindowBackdrop(WindowBackdrop::Frosted);
+        checkBackground(*style.FallbackColor);
+        UI::Settings::SetWindowBackdrop(WindowBackdrop::Subtle);
+        checkBackground(background);
+        UI::Settings::SetWindowBackdrop(WindowBackdrop::Frosted);
+        checkBackground(*style.FallbackColor);
+        CHECK(SetWindowBackdropPreset(WindowBackdrop::Frosted, {}));
+        checkBackground(background);
+        Close(app);
+    }
+
     void Renderer_PartiallyCoveredText_ResolvesEachVisibleRunAsAUnit()
     {
         using namespace Renderer;

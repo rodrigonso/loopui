@@ -82,6 +82,7 @@ namespace Host
         UI::Environment Environment = {};
         Renderer::Target* Target = nullptr;
         Windowing::FrameToken Token = {};
+        UI::WindowBackdrop BackdropPreset = UI::WindowBackdrop::Solid;
     };
 
     struct FrameRequester

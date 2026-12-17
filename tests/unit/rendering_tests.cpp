@@ -38,6 +38,7 @@ namespace UnitTests
         window.UpdateBackdrop(Backdrop::Subtle, true, apply);
         const u32 activation = window.Metrics.Token.Backdrop;
         Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "keep painting solid while activating");
+        Expect(backdrop.PresetForFrame() == Backdrop::Solid, "a reveal never flashes the custom fallback color");
         window.UpdateBackdrop(Backdrop::Subtle, true, apply);
         window.CompleteBackdrop(activation, apply);
         Expect(calls == 1 && backdrop.ForFrame() == native, "unchanged preferences do not restart activation");
@@ -47,6 +48,7 @@ namespace UnitTests
         present();
         window.UpdateBackdrop(Backdrop::Subtle, false, apply);
         Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "policy fallback waits for an opaque frame");
+        Expect(backdrop.PresetForFrame() == Backdrop::Subtle, "the first opaque frame uses the disabled material's fallback");
         present();
         Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Subtle, "fallback retains the request");
 
@@ -55,6 +57,7 @@ namespace UnitTests
         Expect(native == Backdrop::Subtle && backdrop.ForFrame() == native, "restoring transparency reapplies the request");
         window.UpdateBackdrop(Backdrop::Frosted, true, apply);
         Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "failed switch keeps the old material covered");
+        Expect(backdrop.PresetForFrame() == Backdrop::Frosted, "a failed switch uses the new material's fallback");
         present();
         Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Frosted, "a failed switch clears the previous material");
     }

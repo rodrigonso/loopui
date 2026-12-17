@@ -17,6 +17,7 @@
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/effects.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
@@ -406,6 +407,17 @@ namespace Host
             }
         }
 
+        Renderer::FrameBackground WindowBackground(const FrameInput& input, bool windowed)
+        {
+            const auto preset = windowed ? input.BackdropPreset : UI::Settings::GetWindowBackdrop();
+            const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
+            if (preset == UI::WindowBackdrop::Solid) return { background };
+
+            const auto style = UI::Effects::GetWindowBackdropPreset(preset);
+            if (input.Environment.Backdrop == UI::WindowBackdrop::Solid) return { style.FallbackColor.Or(background) };
+            return { style.TintColor.Or(background).WithOpacity(style.TintOpacity), Renderer::AlphaMode::Premultiplied };
+        }
+
         FrameOutput FinishOutput(Context* context, FrameOutput output)
         {
             output.Reasons = context->FrameReasons;
@@ -650,9 +662,7 @@ namespace Host
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
         UI::Internal::PrepareFrame(systemAppearanceChanged);
-        const Renderer::FrameBackground background = context->Env.Backdrop == UI::WindowBackdrop::Solid
-            ? Renderer::FrameBackground{ UI::Theme::GetColor(UI::Theme::ColorToken::Background) }
-            : Renderer::FrameBackground{ .Alpha = Renderer::AlphaMode::Premultiplied };
+        const auto background = WindowBackground(input, context->HostServices.Window.IsValid());
         Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, background);
         UI::Internal::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
 
@@ -958,6 +968,7 @@ namespace Host
             instance->TimeUs = now;
             const auto metrics = Windowing::GetFrameMetrics();
             input.Token = metrics.Token;
+            input.BackdropPreset = metrics.Backdrop.PresetForFrame();
             instance->Environment = ReadWindowEnvironment(instance, metrics);
         }
         else

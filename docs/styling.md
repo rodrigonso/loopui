@@ -242,8 +242,10 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 ### Window backdrops
 
-In Gallery, change **Window Backdrop** in **Theme Studio** or open **Quick Appearance**
-from the sidebar gear to try it on any page.
+In Gallery, choose **Theme Studio → Window Backdrop** to adjust tint color, tint opacity
+and fallback color for each non-solid material. **Reset backdrop** clears only that
+material's edits. Switch materials on any page from **Quick Appearance** in the sidebar.
+The selection persists across launches; preset edits last only for the session.
 
 ```cpp
 UI::Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
@@ -264,6 +266,25 @@ without changing the preference. `UI::Settings::ResetToDefaults()` restores `Sol
 The material shows through unpainted areas. `UI::AppBar` omits its default `Surface` fill
 while a material is active. An explicit `.BackgroundColor(...)` still wins. The OS composites
 the material behind the app, so readbacks and in-app effects see only the app's pixels.
+
+Give `Subtle`, `Layered` or `Frosted` its own `UI::WindowBackdropStyle` in `App::Initialize` or at runtime:
+
+```cpp
+UI::Effects::SetWindowBackdropPreset(UI::WindowBackdrop::Frosted, {
+    .TintColor = Color(0x18243a),
+    .TintOpacity = 0.35f,
+    .FallbackColor = Color(0x15151a),
+});
+```
+
+`TintOpacity` ranges from 0 (native appearance, the default) to 1 (fully covered). The tint
+cannot increase transparency or change the native blur. `FallbackColor` fills the window
+when the material is unavailable, including offscreen. Both colors use RGB only and default
+to the theme's `Background`. Selecting `Solid` always uses the theme background.
+
+`UI::Effects::GetWindowBackdropPreset(material)` reads the current app's preset. Changes
+request a redraw without selecting or saving the material. Pass `{}` to reset a preset.
+Invalid materials or opacities return `false` and leave the preset unchanged.
 
 On Windows, a text run that extends onto the material uses grayscale antialiasing for the
 whole run. To keep ClearType where the monitor supports it, give the text's container an

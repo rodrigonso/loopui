@@ -19,10 +19,32 @@ namespace Harness::Cli::GalleryApp
         constexpr Shaders::HologramParams c_opal{ .iridescence = 0.85f, .shine = 1, .density = 44 };
         const Shaders::RetroCrtParams c_arcade{ .curvature = 0.1f, .scanlines = 0.62f, .fringing = 1.5f };
 
+        struct PresetColor
+        {
+            UI::ColorPicker::State* Picker = UI::ColorPicker::MakeState();
+            bool RestoreTheme = false;
+
+            void Build(const SChar* name, const SChar* id, const SChar* themeId, Opt<Color>& color, Color inherited)
+            {
+                UI::BeginContainer(name, UI::ElementOptions{}.Column().Width(UI::SizeFill()).Gap(UI::Sp(4)));
+                UI::Text(S("label"), Label(name), SecondaryText());
+                UI::BeginContainer(S("color_row"), WrapRowOptions());
+                const bool wasOpen = UI::ColorPicker::IsOpen(Picker);
+                const auto picked = UI::ColorPicker::Build(id, Picker, color.Or(inherited).WithOpacity(1));
+                // Escape must restore theme inheritance, not just the RGB value at open.
+                if (!wasOpen && picked.Open) RestoreTheme = !color;
+                if (picked.Changed) color = picked.Value;
+                if (picked.Committed) RestoreTheme = false;
+                if (wasOpen && !picked.Open && RestoreTheme) color = {};
+                if (UI::Button::Build(themeId, Label(S("Use theme")), UI::Button::Options{}.Small().Ghost().Disabled(!color)).Activated())
+                    color = {};
+                UI::EndContainer();
+                UI::EndContainer();
+            }
+        };
+
         struct Playground
         {
-            UI::ColorPicker::State* TintPicker = nullptr;
-            bool RestoreThemeTint = false;
             Point32 Offset = {};
             Point32 DragStart = {};
             i32 Background = 0;
@@ -33,6 +55,9 @@ namespace Harness::Cli::GalleryApp
 
         struct State
         {
+            PresetColor SurfaceTint;
+            PresetColor BackdropTint;
+            PresetColor BackdropFallback;
             Playground Preview = {};
             Image::Handle Sample = {};
             Image::Handle Custom = {};
@@ -48,12 +73,13 @@ namespace Harness::Cli::GalleryApp
         void Initialize(SArena* arena, GalleryHost*)
         {
             g = SArena_Push<State>(arena);
-            g->Preview.TintPicker = UI::ColorPicker::MakeState();
         }
 
         void Shutdown()
         {
-            UI::ColorPicker::ReleaseState(g->Preview.TintPicker);
+            UI::ColorPicker::ReleaseState(g->SurfaceTint.Picker);
+            UI::ColorPicker::ReleaseState(g->BackdropTint.Picker);
+            UI::ColorPicker::ReleaseState(g->BackdropFallback.Picker);
             Image::Release(&g->Custom);
             Image::Release(&g->Sample);
         }
@@ -94,9 +120,9 @@ namespace Harness::Cli::GalleryApp
             return UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(UI::Inset(offset.Y, -offset.X, -offset.Y, offset.X));
         }
 
-        void BeginSliders()
+        void BeginSliders(const SChar* id = S("adjustments"))
         {
-            UI::BeginGrid(S("adjustments"), UI::GridOptions{}.Width(UI::SizeFill()).MinColWidth(UI::Sp(244))
+            UI::BeginGrid(id, UI::GridOptions{}.Width(UI::SizeFill()).MinColWidth(UI::Sp(244))
                 .ColumnGap(UI::Sp(24)).RowGap(UI::Sp(12)));
         }
 
@@ -259,23 +285,8 @@ namespace Harness::Cli::GalleryApp
         template <typename Style>
         void PresetTint(Style& style)
         {
-            auto& color = style.TintColor;
-            UI::BeginContainer(S("preset_tint"), UI::ElementOptions{}.Column().Gap(UI::Sp(4)));
-            UI::Text(S("label"), Label(S("Tint color")), SecondaryText());
-            UI::BeginContainer(S("color_row"), RowOptions());
-            auto& preview = g->Preview;
-            const bool wasOpen = UI::ColorPicker::IsOpen(preview.TintPicker);
-            const Color tint = color.Or(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised));
-            const auto picked = UI::ColorPicker::Build(S("tint_color"), preview.TintPicker, tint.WithOpacity(1));
-            // Escape restores the original RGB, but an inherited tint must keep following the theme.
-            if (!wasOpen && picked.Open) preview.RestoreThemeTint = !color;
-            if (picked.Changed) color = picked.Value;
-            if (picked.Committed) preview.RestoreThemeTint = false;
-            if (wasOpen && !picked.Open && preview.RestoreThemeTint) color = {};
-            if (UI::Button::Build(S("theme_tint"), Label(S("Use theme")), UI::Button::Options{}.Small().Ghost().Disabled(!color)).Activated())
-                color = {};
-            UI::EndContainer();
-            UI::EndContainer();
+            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), style.TintColor,
+                UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised));
             OpacitySlider(S("tint_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity());
         }
 
@@ -378,6 +389,21 @@ namespace Harness::Cli::GalleryApp
             UI::Divider(S("crt_divider"));
             Example(S("retro_crt"), S("Retro CRT"), S("Choose Original to compare the sunset without the CRT filter."), RetroCrt);
         }
+    }
+
+    void BuildBackdropControls(UI::WindowBackdrop backdrop)
+    {
+        auto style = UI::Effects::GetWindowBackdropPreset(backdrop);
+        const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
+        BeginSliders(S("backdrop_adjustments"));
+        g->BackdropTint.Build(S("Tint color"), S("backdrop_tint"), S("theme_backdrop_tint"), style.TintColor, background);
+        Slider(S("backdrop_opacity"), S("Tint opacity"), style.TintOpacity, 0, 1);
+        g->BackdropFallback.Build(S("Fallback color"), S("backdrop_fallback"), S("theme_backdrop_fallback"), style.FallbackColor, background);
+        UI::EndGrid();
+        UI::Text(S("backdrop_hint"), Label(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid
+            ? S("Showing the fallback color while the native backdrop is unavailable.")
+            : S("Set tint opacity above zero to color the backdrop. The fallback replaces it when transparency is unavailable.")), SecondaryText());
+        UI::Effects::SetWindowBackdropPreset(backdrop, style);
     }
 
     void BuildSurfacePlayground()

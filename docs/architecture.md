@@ -236,10 +236,12 @@ completes the handoff in the layer transaction that installs the finished Metal 
 A native fallback never overwrites the preference.
 
 After theme preparation, the host passes the clear color and alpha mode together in
-`Renderer::FrameBackground`. Offscreen hosts and solid windows use the theme background
-with `Opaque`, which ignores clear alpha. An effective native material uses transparent
-black with `Premultiplied`. Neither switch reallocates the target. Readback and in-app
-shaders see the app pixels, not the compositor's material.
+`Renderer::FrameBackground`. An active material uses `Premultiplied` with the app's tint
+(transparent by default). Solid frames use `Opaque`, which ignores clear alpha. When the
+requested material is unavailable, including offscreen, its fallback color replaces the
+theme background. A frame covering activation still uses the theme background. These
+presets need no extra draw or render target. Readback and in-app shaders see the tint,
+not the compositor's material.
 
 Windows uses DWM's system backdrop attribute. AppKit places an `NSVisualEffectView` behind
 the Metal content view. The window thread reevaluates the request when system preferences
@@ -281,10 +283,11 @@ Each draw shares passes by node, scale and format. Full, linearly sampled images
 bind directly; other images and backdrops need a snapshot. The renderer reuses
 intermediate textures after their last consumer and caches pipelines by compiled shader content.
 
-`ui/ui.cpp` owns per-context [surface presets](styling.md#custom-surface-presets) and
-resolves `.SurfaceBackground()` at build time. `ui/effects.cpp` validates styles and
-builds Frost and Liquid Glass with the same bindings as app shaders. It doesn't access
-the UI context directly, and the renderer doesn't need to know the preference.
+`ui/ui.cpp` owns per-context presets for [window backdrops](styling.md#window-backdrops)
+and [floating surfaces](styling.md#custom-surface-presets). It resolves `.SurfaceBackground()`
+at build time. `ui/effects.cpp` validates styles and builds Frost and Liquid Glass with the
+same bindings as app shaders. It doesn't access the UI context directly, and the renderer
+doesn't need to know the preference.
 
 ## Text rendering
 

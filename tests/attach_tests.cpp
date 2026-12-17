@@ -12,6 +12,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/effects.h"
 #include <iterator>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
@@ -177,6 +178,13 @@ namespace
         Host::Config config = {};
         config.AppName = S("WindowBackdrops");
         config.AppDataDirectory = dir.Path;
+        config.Initialize = [](SArena*, SArena*, const SChar*)
+        {
+            const UI::WindowBackdropStyle style = {
+                .TintColor = Color(255, 0, 80, 12), .TintOpacity = 0.4f, .FallbackColor = Color(0x274869)
+            };
+            Expect(UI::Effects::SetWindowBackdropPreset(WindowBackdrop::Frosted, style), "set the Frosted preset");
+        };
         config.Build = []
         {
             auto& test = *Host::GetAppData<Run>();
@@ -236,13 +244,22 @@ namespace
             const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
             if (Expect(pixels.Data && pixels.Height, "read window and app bar"))
             {
-                const u8 alpha = expectedMode == WindowBackdrop::Solid ? 255 : 0;
-                const auto* bar = pixels.Data;
-                const auto* body = bar + (pixels.Height - 1) * pixels.Stride;
-                Expect(body[3] == alpha, "window clear matches native material");
-                if (requested == WindowBackdrop::Layered)
-                    Expect(bar[0] == 0x56 && bar[1] == 0x34 && bar[2] == 0x12 && bar[3] == 255, "explicit app bar fill wins");
-                else Expect(bar[3] == alpha, "default app bar reveals the effective material");
+                const auto pixel = [&](u32 y)
+                {
+                    const auto* bgra = pixels.Data + y * pixels.Stride;
+                    return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
+                };
+                const Color bar = pixel(0);
+                const Color body = pixel(pixels.Height - 1);
+                if (expectedMode == WindowBackdrop::Frosted)
+                    Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
+                else if (requested == WindowBackdrop::Frosted)
+                    Expect(body == Color(0x274869), "opaque fallback color");
+                else Expect(body.A == (expectedMode == WindowBackdrop::Solid ? 255 : 0), "window clear matches native material");
+
+                if (requested == WindowBackdrop::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
+                else if (expectedMode != WindowBackdrop::Solid) Expect(bar == body, "default app bar reveals the tinted material");
+                else Expect(bar.A == 255, "solid app bar stays opaque");
             }
             SArena_EndScratch(scratch);
             if (++test.Index == std::size(modes)) Host::RequestShutdown();

@@ -302,8 +302,9 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
-    struct SurfacePresets
+    struct EffectPresets
     {
+        WindowBackdropStyle WindowBackdrops[(u8)WindowBackdrop::Count];
         FrostStyle Frost;
         LiquidGlassStyle LiquidGlass;
     };
@@ -314,7 +315,7 @@ namespace UI::Internal
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
         Input::Internal::State* Actions = nullptr;
-        SurfacePresets Surfaces = {};
+        EffectPresets Presets = {};
 
         SArena* Arena = nullptr;
         FrameContext* FrameContext = nullptr;

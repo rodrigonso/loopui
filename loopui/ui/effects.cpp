@@ -77,6 +77,13 @@ namespace UI::Effects
         }
     }
 
+    bool Internal::ValidatePreset(const WindowBackdropStyle& style)
+    {
+        if (ValidAmount(style.TintOpacity, 1)) return true;
+        Log::Error(S("Window backdrop: expected tint opacity in [0, 1]"));
+        return false;
+    }
+
     bool Internal::ValidatePreset(const FrostStyle& style)
     {
         if (!ValidOpacity(style.TintOpacity) || !ValidOpacity(style.LuminosityOpacity)

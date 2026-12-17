@@ -1290,27 +1290,48 @@ namespace UI
         return explicitSize.Or(GetInheritedStyle().Size).Or(Settings::GetDefaultComponentSize());
     }
 
-    static Internal::SurfacePresets& CurrentSurfacePresets()
+    static Internal::EffectPresets& CurrentPresets()
     {
-        S_FAIL_IF(!g_Context, S("Surface presets require a UI context"));
-        return g_Context->Surfaces;
+        S_FAIL_IF(!g_Context, S("Effect presets require a UI context"));
+        return g_Context->Presets;
     }
 
     template <typename Style>
-    static bool SetSurfacePreset(Style Internal::SurfacePresets::*preset, const Style& style)
+    static bool SetPreset(Style& current, const Style& style)
     {
         if (!Effects::Internal::ValidatePreset(style)) return false;
-        auto& current = CurrentSurfacePresets().*preset;
         if (current == style) return true;
         current = style;
         RequestNextFrame(FrameReason::Window);
         return true;
     }
 
-    FrostStyle Effects::GetFrostPreset() { return CurrentSurfacePresets().Frost; }
-    LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentSurfacePresets().LiquidGlass; }
-    bool Effects::SetFrostPreset(const FrostStyle& style) { return SetSurfacePreset(&UI::Internal::SurfacePresets::Frost, style); }
-    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style) { return SetSurfacePreset(&UI::Internal::SurfacePresets::LiquidGlass, style); }
+    static WindowBackdropStyle* FindWindowBackdropPreset(WindowBackdrop backdrop)
+    {
+        if (backdrop == WindowBackdrop::Solid || backdrop >= WindowBackdrop::Count)
+        {
+            Log::Error(S("Window backdrop presets require Subtle, Layered or Frosted"));
+            return nullptr;
+        }
+        return &CurrentPresets().WindowBackdrops[(u8)backdrop];
+    }
+
+    WindowBackdropStyle Effects::GetWindowBackdropPreset(WindowBackdrop backdrop)
+    {
+        const auto* preset = FindWindowBackdropPreset(backdrop);
+        return preset ? *preset : WindowBackdropStyle{};
+    }
+
+    bool Effects::SetWindowBackdropPreset(WindowBackdrop backdrop, const WindowBackdropStyle& style)
+    {
+        auto* preset = FindWindowBackdropPreset(backdrop);
+        return preset && SetPreset(*preset, style);
+    }
+
+    FrostStyle Effects::GetFrostPreset() { return CurrentPresets().Frost; }
+    LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentPresets().LiquidGlass; }
+    bool Effects::SetFrostPreset(const FrostStyle& style) { return SetPreset(CurrentPresets().Frost, style); }
+    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style) { return SetPreset(CurrentPresets().LiquidGlass, style); }
 
     void ElementOptionsData::ApplySurfaceBackground()
     {
@@ -1322,7 +1343,7 @@ namespace UI
             return;
         }
 
-        const auto& presets = CurrentSurfacePresets();
+        const auto& presets = CurrentPresets();
         Style.BackgroundColor = Color{};
         Style.Backdrop = appearance == SurfaceAppearance::Frost
             ? Effects::Frost(presets.Frost)

@@ -185,7 +185,12 @@ namespace Harness::Cli::GalleryApp
                 UI::BeginContainer(S("backdrop_row"), WrapRowOptions());
                 SectionLabel(S("backdrop_lbl"), S("WINDOW BACKDROP"));
                 BackdropPicker(S("seg_backdrop"));
+                const auto backdrop = UI::Settings::GetWindowBackdrop();
+                if (backdrop != UI::WindowBackdrop::Solid && UI::Button::Build(S("reset_backdrop"), Label(S("Reset backdrop")),
+                        UI::Button::Options{}.Small().Ghost()).Activated())
+                    UI::Effects::SetWindowBackdropPreset(backdrop, {});
                 UI::EndContainer();
+                if (backdrop != UI::WindowBackdrop::Solid) BuildBackdropControls(backdrop);
             }
             UI::EndContainer();
 
@@ -198,6 +203,11 @@ namespace Harness::Cli::GalleryApp
                     SurfaceControls(S("seg_surface"), S("tog_corners"), S("tog_shadows"));
                     if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset all")), UI::Button::Options{}.Small().Ghost()).Activated())
                     {
+                        constexpr UI::WindowBackdrop materials[] = {
+                            UI::WindowBackdrop::Subtle, UI::WindowBackdrop::Layered, UI::WindowBackdrop::Frosted
+                        };
+                        for (auto material : materials)
+                            UI::Effects::SetWindowBackdropPreset(material, {});
                         UI::Effects::SetFrostPreset({});
                         UI::Effects::SetLiquidGlassPreset({});
                         UI::Settings::ResetToDefaults();
