@@ -37,6 +37,7 @@ if(LOOPUI_BUILD_CLI)
     loopui_add_shader(LoopUIStudioShaders StudioDots "cli/studio_dots.wgsl")
     loopui_embed_binary(cli/gallery/gallery.png "${_generated}/loopui_gallery_icon.h" g_loopui_gallery_icon_png)
     loopui_embed_binary(cli/gallery/ribbon.png "${_generated}/loopui_ribbon.h" g_loopui_ribbon_png)
+    loopui_embed_binary(cli/view/view.png "${_generated}/loopui_view_icon.h" g_loopui_view_icon_png)
     loopui_embed_binary(cli/gallery/st_mary_lake.jpg "${_generated}/st_mary_lake.h" g_st_mary_lake)
     add_library(LoopUIGallery STATIC
         "${_generated}/loopui_gallery_icon.h"
@@ -63,6 +64,7 @@ if(LOOPUI_BUILD_CLI)
     target_include_directories(LoopUIGallery PRIVATE "${_generated}")
 
     add_executable(LoopUICli
+        "${_generated}/loopui_view_icon.h"
         cli/cli.cpp
         cli/activity.cpp
         cli/build.cpp
@@ -80,7 +82,8 @@ if(LOOPUI_BUILD_CLI)
         cli/view/canvas.cpp
         cli/view/preview.cpp
         cli/view/log.cpp)
-    target_link_libraries(LoopUICli PRIVATE LoopUI::Harness LoopUIGallery)
+    target_include_directories(LoopUICli PRIVATE "${_generated}")
+    target_link_libraries(LoopUICli PRIVATE LoopUI::Harness LoopUIGallery LoopUIStudioShaders)
     target_compile_definitions(LoopUICli PRIVATE "LOOPUI_VERSION=\"${LoopUI_VERSION}\""
         "LOOPUI_AUTOMATION_PROTOCOL=$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
     target_precompile_headers(LoopUICli PRIVATE "${_loopui_root}/loopui/pch.h")
@@ -103,10 +106,6 @@ if(LOOPUI_BUILD_CLI)
         set_source_files_properties("${_cli_rc}" PROPERTIES OBJECT_DEPENDS "${_cli_manifest};${_cli_view_icon};${_cli_gallery_icon}")
         target_sources(LoopUICli PRIVATE "${_cli_rc}")
         target_link_options(LoopUICli PRIVATE /MANIFEST:NO /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>" "$<$<CONFIG:Release>:/OPT:REF;/OPT:ICF>")
-    elseif(APPLE)
-        loopui_embed_binary(cli/view/view.png "${_generated}/loopui_view_icon.h" g_loopui_view_icon_png)
-        target_sources(LoopUICli PRIVATE "${_generated}/loopui_view_icon.h")
-        target_include_directories(LoopUICli PRIVATE "${_generated}")
     endif()
     if(LOOPUI_HOT_RELOAD)
         if(APPLE)

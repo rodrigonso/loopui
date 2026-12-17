@@ -216,9 +216,25 @@ and the error or result payload) to the session's activity log, `LoopUI/sessions
 next to the session file. `loopui view` opens a live LoopUI window that discovers active sessions
 across all scopes (auto-attaching when only one is active, or letting you pick and switch sessions
 from the title bar dropdown or picker list; pass `--session NAME` to pre-attach to a specific session
-in the current scope). It shows the actual rendered frames from the offscreen app alongside an
-activity sidebar (with collapsible runs, filters, and expandable JSON payloads) and a footer bar
-with live frame metadata. **1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
+in the current scope). The right-pane button at the end of the footer shows or hides the
+**Timeline**. The docked timeline slides in and out as the canvas resizes, or switches
+instantly with reduced motion. Expand a run to see each action above its details. The timestamp
+appears above the frame number on the right. Select a command to inspect its result.
+Long results scroll independently: reaching either edge keeps the timeline in place.
+Scroll over the command header or a result that fits to move the timeline.
+Use **Filter timeline** next to the title to choose **All**, **Actions** (hide probes),
+or **Errors** (only failures). **Clear timeline** removes the displayed history. Each command has a
+verb-specific icon, such as a checklist for `assert` or a clock for `wait`. Only the icon
+changes color: green for starts, amber for stops and a red error symbol for failures.
+Titles and results keep their usual text colors.
+
+Hover over the timeline's left edge or focus it with the keyboard to reveal the divider.
+Drag to resize the timeline, or double-click to reset the split. The footer
+toggle preserves the timeline's width and filter when you hide and reopen it.
+In narrow windows, the timeline opens over the workspace instead of
+shrinking it. Press Escape to dismiss it. Frame details and zoom controls stay in the footer
+even when the timeline is closed.
+**1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
 pixel. **Fit** (Ctrl+0 or Cmd+0) adjusts zoom to the available space. Fractional zooms use
 linear filtering. Zooming never changes the app's scale or `screenshot` output.
 

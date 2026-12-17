@@ -1,10 +1,10 @@
 #include "loopui/pch.h"
-#include "harness/cli/view/state.h"
-#include "loopui/ui/components/controls/badge.h"
+#include "harness/cli/view/activity.h"
+#include "loopui/ui/components/composites/overlays/tooltip.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/rich_text.h"
-#include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 
@@ -12,502 +12,365 @@ namespace Harness::Cli::ViewApp
 {
     namespace
     {
-        enum class ActivityRowKind : u8
-        {
-            RunHeader,
-            Entry,
-        };
+        constexpr u16 c_nodeSize = 28;
+        constexpr u16 c_rowInset = 8;
 
         struct ActivityRow
         {
-            ActivityRowKind Kind = ActivityRowKind::Entry;
-            u32 RunIndex = 0;
-            u32 RunErrors = 0;
-            u32 EntryIndex = 0;
-            bool RunExpanded = false;
+            RunMeta* Run = nullptr;
+            LogEntry* Entry = nullptr;
+            bool HasErrors = false;
         };
 
-        Color Tint(Color c) { return Color(c.R, c.G, c.B, 28); }
-
-        u16 EstimateDetailHeight(const LogEntry& e)
+        bool MatchesFilter(const LogEntry& e, LogFilter filter)
         {
-            u16 h = UI::Sp(72);
-            if (e.Subtitle[0]) h += UI::Sp(20);
-            if (e.RawDetail && e.RawDetail[0]) h += UI::Sp(110);
-            return h;
+            return e.Failed || filter == LogFilter::All
+                || (filter == LogFilter::Actions && e.Action.Category != LogCategory::Probe);
         }
 
-        void BuildCodeBlock(const SChar* id, const SChar* heading, const SChar* code, const ViewerPalette& p, u16 maxHeight)
+        void BuildFilterMenu(ActivityLog& log, const UI::ElementResult& button, u32 errors)
         {
-            UI::BeginContainer(id, UI::ElementOptions{}
-                                       .Width(UI::SizeFill())
-                                       .Height(UI::SizeFit())
-                                       .Column()
-                                       .Gap(UI::Sp(UI::Theme::Spacing::XXS)));
+            if (button.Activated()) UI::DropdownMenu::Open(log.FilterMenu);
+            UI::DropdownMenu::Begin(S("log_filter_menu"), log.FilterMenu, UI::DropdownMenu::Params::FromResult(button));
+            if (UI::DropdownMenu::AcceptsContent(log.FilterMenu))
             {
-                UI::Text(S("label"), Label(heading),
-                    UI::TextOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Caption)));
+                auto item = [&](const SChar* id, const SChar* label, LogFilter filter) {
+                    if (UI::DropdownMenu::BuildItem(id, log.FilterMenu, Label(label),
+                        UI::DropdownMenu::ItemOptions{}.Checked(log.Filter == filter)).Activated())
+                    {
+                        log.Filter = filter;
+                        UI::RequestNextFrame(UI::FrameReason::Input);
+                    }
+                };
+                item(S("filter_all"), S("All"), LogFilter::All);
+                item(S("filter_actions"), S("Actions"), LogFilter::Actions);
+                SChar errLabel[32];
+                if (errors) SStr_Format(errLabel, S("Errors (%u)"), errors);
+                item(S("filter_errors"), errors ? errLabel : S("Errors"), LogFilter::Errors);
+            }
+            UI::DropdownMenu::End(log.FilterMenu);
+        }
 
-                UI::ElementOptions boxOpts = UI::ElementOptions{}
-                                                 .Width(UI::SizeFill())
-                                                 .Height(UI::SizeFit())
-                                                 .Border(UI::Border(1))
-                                                 .BorderColor(p.Border)
-                                                 .BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(4)))
-                                                 .BackgroundColor(p.Background);
-                if (maxHeight) boxOpts.MaxHeight(UI::SizePixels(maxHeight)).Overflow(UI::Overflow::Scroll);
-
-                UI::BeginContainer(S("box"), boxOpts);
+        UI::ElementResult BuildHeader(ActivityLog& log, const ViewerPalette& p)
+        {
+            UI::BeginContainer(S("log_header"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(36)))
+                .Row().FlexShrink(0).AlignItems(UI::AlignItems::Center)
+                .Border(UI::Border(0, 0, 1, 0)).BorderColor(p.Border)
+                .Gap(UI::Sp(6)).Padding(UI::Padding(0, UI::Sp(10), 0, UI::Sp(16))));
+            UI::Text(S("log_title"), Label(S("Timeline")), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Title))
+                .FontWeight(Renderer::FontWeight::SemiBold).Width(UI::SizeFill()));
+            const auto filter = UI::Button::BuildIcon(S("log_filter"), Icons::Id::Filter,
+                UI::Button::Options{}.Small().Toggled(log.Filter != LogFilter::All));
+            const SChar* tip = log.Filter == LogFilter::Actions ? S("Filter timeline: Actions")
+                : log.Filter == LogFilter::Errors ? S("Filter timeline: Errors") : S("Filter timeline: All");
+            UI::Tooltip::Build(S("log_filter_tip"), filter, Label(tip));
+            if (log.EntryCount)
+            {
+                const auto clear = UI::Button::BuildIcon(S("log_clear"), Icons::Id::Delete, UI::Button::Options{}.Small());
+                UI::Tooltip::Build(S("log_clear_tip"), clear, Label(S("Clear timeline")));
+                if (clear.Activated())
                 {
-                    UI::RichText::Build(S("code"), Label(code), nullptr, 0,
-                        UI::RichText::Options{}
-                            .Selectable()
-                            .Width(UI::SizeFill())
-                            .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::S)))
-                            .TextWrap(UI::TextWrap::Wrap)
-                            .FontFamily(UI::Theme::MonoFontFamily())
-                            .FontColor(p.TextSecondary)
-                            .FontSize(UI::Em(UI::Theme::Type::Caption)));
+                    log.Clear();
+                    UI::RequestNextFrame(UI::FrameReason::Input);
                 }
-                UI::EndContainer();
+            }
+            UI::EndContainer();
+            return filter;
+        }
+
+        u16 EntryHeight(const LogEntry& e, u16 rowHeight)
+        {
+            if (!e.Expanded) return rowHeight;
+            if (e.ExpandedHeight) return e.ExpandedHeight;
+            return (u16)(rowHeight + UI::Sp(60) + (e.ResultSummary[0] ? UI::Sp(20) : 0) + (e.RawDetail ? UI::Sp(96) : 0));
+        }
+
+        i64 FlattenRows(ActivityLog& log, u16 rowHeight, ActivityRow* rows, UI::ListView::RowInfo* infos, u32& errors)
+        {
+            i64 count = 0;
+            ActivityRow* header = nullptr;
+            for (u32 n = 0; n < log.EntryCount; ++n)
+            {
+                LogEntry& e = log.EntryAt(log.EntryCount - 1 - n);
+                if (e.Failed) ++errors;
+                if (!MatchesFilter(e, log.Filter)) continue;
+                RunMeta& run = log.Runs[e.RunIndex % c_maxLogEntries];
+                if (!header || header->Run != &run)
+                {
+                    const bool divider = count > 0;
+                    header = &rows[count];
+                    *header = { .Run = &run };
+                    infos[count++] = { .Key = (1ULL << 62) | e.RunIndex, .Height = (f32)UI::Sp(30),
+                        .SpacingBefore = divider ? (f32)UI::Sp(12) : 0.0f, .DividerBefore = divider };
+                }
+                if (e.Failed) header->HasErrors = true;
+                if (!run.Expanded) continue;
+                rows[count] = { .Entry = &e };
+                infos[count++] = { .Key = e.Id, .Height = (f32)EntryHeight(e, rowHeight) };
+            }
+            return count;
+        }
+
+        void BuildRunHeader(const ActivityRow& row, const ViewerPalette& p, bool current)
+        {
+            SChar title[48];
+            if (current) SStr_Copy(title, S("Current run"));
+            else SStr_Format(title, S("Run %u"), row.Run->RunIndex);
+            const auto small = UI::Em(UI::Theme::Type::Small);
+            UI::Text(S("run_title"), Label(title), UI::TextOptions{}.FontSize(small).FontWeight(Renderer::FontWeight::SemiBold));
+            UI::MakeElement(S("run_spacer"), UI::ElementOptions{}.Width(UI::SizeFill()));
+            if (row.HasErrors)
+                UI::Icon(S("run_err_icon"), Icons::Id::Error, UI::IconOptions{}.FontColor(p.Danger).FontSize(small));
+            UI::Icon(S("run_chev"), row.Run->Expanded ? Icons::Id::ChevronDownSmall : Icons::Id::ChevronRightSmall,
+                UI::IconOptions{}.FontColor(p.TextMuted).FontSize(small));
+        }
+
+        void BuildNode(const LogEntry& e, const ViewerPalette& p)
+        {
+            using Token = UI::Theme::ColorToken;
+            const auto icon = e.Failed ? Icons::Id::Error : e.Action.Icon;
+            Color color = p.TextSecondary;
+            if (e.Failed) color = p.Danger;
+            else if (e.Action.Category == LogCategory::Start) color = UI::Theme::GetColor(Token::Success);
+            else if (e.Action.Category == LogCategory::Stop) color = UI::Theme::GetColor(Token::Warning);
+            const auto size = UI::SizePixels(UI::Sp(c_nodeSize));
+            UI::Icon(S("event_icon"), icon, UI::IconOptions{}.FontColor(color).FontSize(UI::Sp(15))
+                .Width(size).Height(size).FlexShrink(0).Border(UI::Border(1)).BorderColor(p.Border)
+                .BorderRadius(UI::BorderRadius(UI::Sp(c_nodeSize / 2)))
+                .BackgroundColor(UI::Theme::GetColor(Token::SurfaceControl)));
+        }
+
+        void BuildMetadata(const LogEntry& e, const ViewerPalette& p)
+        {
+            if (!e.Time[0] && !e.Frame) return;
+            UI::BeginContainer(S("metadata"), UI::ElementOptions{}.Column().AlignItems(UI::AlignItems::End)
+                .FlexShrink(0).Gap(UI::Sp(2)));
+            auto caption = UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Caption)).TabularNums().TextWrap(UI::TextWrap::NoWrap);
+            if (e.Time[0]) UI::Text(S("timestamp"), Label(e.Time), caption.FontColor(p.TextSecondary));
+            if (e.Frame)
+            {
+                SChar frame[24];
+                SStr_Format(frame, S("Frame %u"), e.Frame);
+                UI::Text(S("frame_number"), Label(frame), caption.FontColor(p.TextMuted));
             }
             UI::EndContainer();
         }
 
-        void BuildLogEntryRowContent(const LogEntry& e, const ViewerPalette& p)
+        void BuildSummary(const LogEntry& e, const ViewerPalette& p, u16 rowHeight)
         {
-            Color pillBg = p.SurfaceRaised;
-            Color pillFg = p.TextSecondary;
-            if (e.Exit != 0) { pillBg = Tint(p.Danger); pillFg = p.Danger; }
-            else if (e.Category == LogCategory::Lifecycle) { pillBg = p.AccentSubtle; pillFg = p.Accent; }
-            else if (e.Category == LogCategory::Input) { pillBg = Tint(p.Info); pillFg = p.Info; }
-            else if (e.Category == LogCategory::State) { pillBg = Tint(p.Warning); pillFg = p.Warning; }
-            else if (e.Category == LogCategory::Assert) { pillBg = Tint(p.Success); pillFg = p.Success; }
-
-            UI::Badge::Build(S("verb"), Label(e.Verb),
-                UI::Badge::Options{}.Small().FlexShrink(0).BackgroundColor(pillBg).FontColor(pillFg));
-
-            UI::Text(S("headline"), Label(e.Headline),
-                UI::TextOptions{}
-                    .Width(UI::SizeFill())
-                    .TextWrap(UI::TextWrap::NoWrap)
-                    .TextOverflow(Renderer::TextOverflow::Ellipsis)
-                    .FontFamily(UI::Theme::MonoFontFamily())
-                    .FontSize(UI::Em(UI::Theme::Type::Small)));
-
-            if (e.Frame)
+            auto header = UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(rowHeight))
+                .FlexShrink(0).Row().AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center)
+                .Gap(UI::Sp(9)).Padding(UI::Padding(0, UI::Sp(c_rowInset)));
+            if (e.Expanded)
+                header.Hoverable().SetCursor(UI::Cursor::Hand).BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()));
+            UI::BeginContainer(S("entry_header"), header);
             {
-                SChar fr[24];
-                SStr_Format(fr, S("Frame %u"), e.Frame);
-                UI::Text(S("frame"), Label(fr),
-                    UI::TextOptions{}
-                        .FlexShrink(0)
-                        .FontFamily(UI::Theme::MonoFontFamily())
-                        .FontColor(p.TextMuted)
-                        .FontSize(UI::Em(UI::Theme::Type::Caption)));
-            }
-            SChar tm[24];
-            SStr_Format(tm, S("T: %s"), e.Time);
-            UI::Text(S("time"), Label(tm),
-                UI::TextOptions{}
-                    .FlexShrink(0)
-                    .FontFamily(UI::Theme::MonoFontFamily())
-                    .FontColor(p.TextMuted)
-                    .FontSize(UI::Em(UI::Theme::Type::Caption)));
-        }
-
-        void BuildLogDetailContent(const LogEntry& e, const ViewerPalette& p)
-        {
-            SChar inputText[204];
-            SStr_Format(inputText, S("$ %s"), e.RawCommand);
-
-            if (e.Subtitle[0])
-            {
-                UI::Text(S("subtitle"), Label(e.Subtitle),
-                    UI::TextOptions{}
-                        .Selectable()
-                        .Width(UI::SizeFill())
-                        .TextWrap(UI::TextWrap::Wrap)
-                        .FontColor(p.TextSecondary)
-                        .FontSize(UI::Em(UI::Theme::Type::Caption)));
-            }
-            BuildCodeBlock(S("command_block"), S("Command"), inputText, p, 0);
-            if (e.RawDetail && e.RawDetail[0])
-                BuildCodeBlock(S("result_block"), e.Exit != 0 ? S("Error") : S("Result"), e.RawDetail, p, UI::Sp(300));
-        }
-
-        i64 FlattenActivityRows(u16 headerH, u16 rowH, ActivityRow* rows, UI::ListView::RowInfo* rowInfos)
-        {
-            const f32 rowGap = (f32)UI::Sp(UI::Theme::Spacing::XS);
-            const f32 sectionGap = (f32)UI::Sp(UI::Theme::Spacing::L);
-            i64 rowCount = 0;
-
-            for (u32 n = 0; n < g_view->EntryCount;)
-            {
-                const u32 firstIdx = (g_view->EntryHead + g_view->EntryCount - 1 - n) % c_maxLogEntries;
-                const u32 runIdx = g_view->Entries[firstIdx].RunIndex;
-                u32 end = n;
-                u32 runVisible = 0;
-                u32 runErrors = 0;
-                while (end < g_view->EntryCount)
-                {
-                    const u32 candIdx = (g_view->EntryHead + g_view->EntryCount - 1 - end) % c_maxLogEntries;
-                    const LogEntry& candidate = g_view->Entries[candIdx];
-                    if (candidate.RunIndex != runIdx) break;
-                    if (MatchesFilter(candidate, g_view->Filter))
-                    {
-                        ++runVisible;
-                        if (candidate.Exit != 0) ++runErrors;
-                    }
-                    ++end;
-                }
-                if (runVisible == 0) { n = end; continue; }
-
-                const RunMeta& meta = g_view->Runs[runIdx % c_maxLogEntries];
-                const bool runExpanded = (meta.RunIndex == runIdx) ? meta.Expanded : (runIdx == g_view->CurrentRun);
-
-                rows[rowCount] = {
-                    .Kind = ActivityRowKind::RunHeader,
-                    .RunIndex = runIdx,
-                    .RunErrors = runErrors,
-                    .RunExpanded = runExpanded,
-                };
-                rowInfos[rowCount] = {
-                    .Key = (1ULL << 62) | (u64)runIdx,
-                    .Height = (f32)headerH,
-                    .SpacingBefore = rowCount == 0 ? 0.0f : sectionGap,
-                    .Selectable = true,
-                    .DividerBefore = rowCount > 0,
-                };
-                ++rowCount;
-
-                if (runExpanded)
-                {
-                    for (u32 k = n; k < end; ++k)
-                    {
-                        const u32 idx = (g_view->EntryHead + g_view->EntryCount - 1 - k) % c_maxLogEntries;
-                        const LogEntry& e = g_view->Entries[idx];
-                        if (!MatchesFilter(e, g_view->Filter)) continue;
-
-                        const u16 entryH = e.Expanded
-                            ? (e.ExpandedHeight ? e.ExpandedHeight : (u16)(rowH + EstimateDetailHeight(e)))
-                            : rowH;
-                        rows[rowCount] = {
-                            .Kind = ActivityRowKind::Entry,
-                            .RunIndex = runIdx,
-                            .EntryIndex = idx,
-                        };
-                        rowInfos[rowCount] = {
-                            .Key = e.Id,
-                            .Height = (f32)entryH,
-                            .SpacingBefore = rowGap,
-                            .Selectable = true,
-                        };
-                        ++rowCount;
-                    }
-                }
-                n = end;
-            }
-            return rowCount;
-        }
-
-        void BuildRunHeaderRow(i64 rowIdx, const ActivityRow& item, UI::Padding rowPad, const ViewerPalette& p)
-        {
-            UI::ListView::BeginRow(g_view->ActivityList, rowIdx,
-                UI::ElementOptions{}
-                    .Padding(rowPad)
-                    .Gap(UI::Sp(UI::Theme::Spacing::S))
-                    .BackgroundColor(Color(0, 0, 0, 0))
-                    .SetCursor(UI::Cursor::Hand));
-            {
-                SChar runTitle[48];
-                if (item.RunIndex == g_view->CurrentRun) SStr_Copy(runTitle, S("Current run"));
-                else SStr_Format(runTitle, S("Run %u"), item.RunIndex);
-                UI::Text(S("run_title"), Label(runTitle),
-                    UI::TextOptions{}.FontColor(p.TextSecondary).FontSize(UI::Em(UI::Theme::Type::Small)).FlexShrink(0));
-
-                UI::BeginContainer(S("run_spacer"), UI::ElementOptions{}.Width(UI::SizeFill()));
+                BuildNode(e, p);
+                UI::BeginContainer(S("summary"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).MinWidth(UI::SizePixels(0)).Gap(UI::Sp(2)));
+                const auto line = UI::TextOptions{}.Width(UI::SizeFill()).MinWidth(UI::SizePixels(0))
+                    .TextWrap(UI::TextWrap::NoWrap).TextOverflow(Renderer::TextOverflow::Ellipsis);
+                auto headline = line;
+                UI::Text(S("headline"), Label(e.Verb), headline.FontWeight(Renderer::FontWeight::Medium));
+                auto subtitle = line;
+                UI::Text(S("subtitle"), Label(e.Details), subtitle.FontSize(UI::Em(UI::Theme::Type::Caption)).FontColor(p.TextSecondary));
                 UI::EndContainer();
-
-                if (item.RunErrors > 0)
-                {
-                    SChar errText[16];
-                    SStr_Format(errText, S("%u"), item.RunErrors);
-                    UI::BeginContainer(S("run_err"), UI::ElementOptions{}
-                                                         .Width(UI::SizeFit())
-                                                         .Height(UI::SizeFit())
-                                                         .FlexShrink(0)
-                                                         .Row()
-                                                         .AlignItems(UI::AlignItems::Center)
-                                                         .Gap(UI::Sp(UI::Theme::Spacing::XS)));
-                    {
-                        UI::Icon(S("run_err_icon"), Icons::Id::Error,
-                            UI::IconOptions{}.FontColor(p.Danger).FontSize(UI::Em(UI::Theme::Type::Small)).FlexShrink(0));
-                        UI::Text(S("run_err_count"), Label(errText),
-                            UI::TextOptions{}.FontColor(p.Danger).FontSize(UI::Em(UI::Theme::Type::Small)).TabularNums().FlexShrink(0));
-                    }
-                    UI::EndContainer();
-                }
-                UI::Icon(S("run_chev"),
-                    item.RunExpanded ? Icons::Id::ChevronDownSmall : Icons::Id::ChevronRightSmall,
-                    UI::IconOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)).FlexShrink(0));
+                BuildMetadata(e, p);
+                UI::Icon(S("entry_chevron"), e.Expanded ? Icons::Id::ChevronDownSmall : Icons::Id::ChevronRightSmall,
+                    UI::IconOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Caption)).FlexShrink(0));
             }
-            UI::ListView::EndRow(g_view->ActivityList);
+            UI::EndContainer();
         }
 
-        bool BuildLogEntryRow(i64 rowIdx, LogEntry& e, u16 rowH, UI::Padding rowPad, const ViewerPalette& p)
+        void BuildDetail(LogEntry& e, const ViewerPalette& p, u16 rowHeight)
         {
-            if (!e.Expanded)
+            auto& detail = UI::BeginContainer(S("detail"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFit())
+                .FlexShrink(0).Column().Padding(UI::Padding(UI::Sp(4), UI::Sp(6), UI::Sp(8), UI::Sp(44)))
+                .Clickable().SuppressInteractionOverlays().SetCursor(UI::Cursor::Arrow));
+            UI::BeginContainer(S("code_block"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).Height(UI::SizeFit())
+                .MaxHeight(UI::SizePixels(UI::Sp(340))).Overflow(UI::Overflow::Scroll).ScrollChaining(false).Gap(UI::Sp(6))
+                .Padding(UI::Padding(UI::Sp(8))).Border(UI::Border(1)).BorderColor(p.Border)
+                .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())).BackgroundColor(p.Background));
+            auto code = UI::RichText::Options{}.Selectable().Width(UI::SizeFill()).TextWrap(UI::TextWrap::Wrap)
+                .FontFamily(UI::Theme::MonoFontFamily()).FontSize(UI::Em(UI::Theme::Type::Caption));
+            SChar command[208];
+            SStr_Format(command, S("$ %s"), e.RawCommand);
+            UI::RichText::Build(S("command_block"), Label(command), nullptr, 0, code);
+            if (e.ResultSummary[0])
+                UI::Text(S("result_summary"), Label(e.ResultSummary), UI::TextOptions{}.Selectable().Width(UI::SizeFill())
+                    .TextWrap(UI::TextWrap::Wrap).FontColor(p.TextSecondary).FontSize(UI::Em(UI::Theme::Type::Caption)));
+            if (e.RawDetail)
+                UI::RichText::Build(S("result_block"), Label(e.RawDetail), nullptr, 0, code.FontColor(p.TextSecondary));
+            UI::EndContainer();
+            UI::EndContainer();
+            const auto rect = detail.Geometry.BorderRect;
+            const i32 height = rect.Bottom - rect.Top;
+            if (height <= 0 || height + rowHeight != e.ExpandedHeight)
             {
-                UI::ListView::BeginRow(g_view->ActivityList, rowIdx,
-                    UI::ElementOptions{}
-                        .Padding(rowPad)
-                        .Gap(UI::Sp(UI::Theme::Spacing::S))
-                        .Border(UI::Border(1))
-                        .BorderColor(p.Border)
-                        .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()))
-                        .BackgroundColor(Color(0, 0, 0, 0))
-                        .SetCursor(UI::Cursor::Hand));
-                {
-                    BuildLogEntryRowContent(e, p);
-                }
-                UI::ListView::EndRow(g_view->ActivityList);
-                return false;
+                if (height > 0) e.ExpandedHeight = (u16)(height + rowHeight);
+                UI::RequestNextFrame(UI::FrameReason::Layout);
             }
+        }
 
-            bool toggled = false;
-            UI::ListView::BeginRow(g_view->ActivityList, rowIdx,
-                UI::ElementOptions{}
-                    .Column()
-                    .AlignItems(UI::AlignItems::Stretch)
-                    .Padding(UI::Padding(0))
-                    .Border(UI::Border(1))
-                    .BorderColor(p.Border)
-                    .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()))
-                    .BackgroundColor(Color(0, 0, 0, 0))
-                    .Overflow(UI::Overflow::Hidden)
-                    .SuppressInteractionOverlays());
+        void BuildRows(ActivityLog& log, const ViewerPalette& p, const ActivityRow* rows,
+            const UI::ListView::RowInfo* infos, i64 count, u16 rowHeight)
+        {
+            UI::ListView::Params params = {};
+            params.Rows = { infos, count, 0.0f };
+            params.AnchorScroll = true;
+            UI::ListView::Begin(S("log_list"), log.List, params, UI::ListView::Options{}.Bare().Divider(1.0f, p.Border)
+                .Width(UI::SizeFill()).Height(UI::SizeFill())
+                .Padding(UI::Padding(UI::Sp(6), UI::Sp(8))));
+            const i64 buildCount = UI::ListView::VisibleRowCount(log.List);
+            const i32 nodeSize = UI::Sp(c_nodeSize);
+            const i32 nodeTop = (rowHeight - nodeSize) / 2;
+            const i32 centerX = UI::Sp(c_rowInset) + nodeSize / 2;
+            auto connector = UI::ElementOptions{}.Position(UI::Position::Absolute).Width(UI::SizePixels(1))
+                .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack));
+            for (i64 b = 0; b < buildCount; ++b)
             {
-                UI::Element& card = UI::BeginContainer(S("entry_card"), UI::ElementOptions{}
-                                                                            .Width(UI::SizeFill())
-                                                                            .Height(UI::SizeFit())
-                                                                            .FlexShrink(0)
-                                                                            .Column());
+                const i64 i = UI::ListView::VisibleRowIndex(log.List, b);
+                const auto& item = rows[i];
+                auto options = UI::ElementOptions{}.BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())).SetCursor(UI::Cursor::Hand);
+                if (!UI::IsKeyboardModality()) options.BackgroundColor(Color{});
+                if (!item.Entry)
                 {
-                    UI::BeginContainer(S("entry_header"), UI::ElementOptions{}
-                                                              .Width(UI::SizeFill())
-                                                              .Height(UI::SizePixels((u16)(rowH - 1)))
-                                                              .FlexShrink(0)
-                                                              .Row()
-                                                              .AlignItems(UI::AlignItems::Center)
-                                                              .Padding(rowPad)
-                                                              .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                              .Border(UI::Border(0, 0, 1, 0))
-                                                              .BorderColor(p.Border)
-                                                              .Clickable()
-                                                              .Hoverable()
-                                                              .SetCursor(UI::Cursor::Hand));
-                    {
-                        BuildLogEntryRowContent(e, p);
-                    }
-                    toggled = UI::EndContainer().Activated();
-
-                    UI::BeginContainer(S("detail"), UI::ElementOptions{}
-                                                        .Width(UI::SizeFill())
-                                                        .Height(UI::SizeFit())
-                                                        .FlexShrink(0)
-                                                        .Column()
-                                                        .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                        .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S)))
-                                                        .Clickable()
-                                                        .SuppressInteractionOverlays());
-                    {
-                        BuildLogDetailContent(e, p);
-                    }
-                    UI::EndContainer();
+                    UI::ListView::BeginRow(log.List, i, options.Padding(UI::Padding(0, UI::Sp(c_rowInset))).Gap(UI::Sp(6)));
+                    BuildRunHeader(item, p, item.Run->RunIndex == log.CurrentRun);
                 }
-                UI::EndContainer();
-
-                const Rect32 br = card.Geometry.BorderRect;
-                const i32 measured = br.Bottom - br.Top;
-                if (measured > 0)
+                else
                 {
-                    const u16 total = (u16)(measured + 2 > 4096 ? 4096 : measured + 2);
-                    if (total != e.ExpandedHeight)
-                    {
-                        e.ExpandedHeight = total;
-                        UI::RequestNextFrame(UI::FrameReason::Layout);
-                    }
+                    LogEntry& e = *item.Entry;
+                    if (e.Expanded) options.SuppressHoverOverlay().SuppressPressedOverlay().SetCursor(UI::Cursor::Arrow);
+                    UI::ListView::BeginRow(log.List, i, options.Column().Padding(UI::Padding(0))
+                        .AlignItems(UI::AlignItems::Stretch).Overflow(UI::Overflow::Hidden));
+                    // SurfaceControl can be translucent, so keep the line outside the icon.
+                    if (i > 0 && rows[i - 1].Entry) UI::MakeElement(S("connector_before"), connector.Inset(
+                        UI::Inset(0, UI::InsetAuto, (i32)infos[i].Height - nodeTop, centerX)));
+                    if (i + 1 < count && rows[i + 1].Entry) UI::MakeElement(S("connector_after"), connector.Inset(
+                        UI::Inset(nodeTop + nodeSize, UI::InsetAuto, 0, centerX)));
+                    BuildSummary(e, p, rowHeight);
+                    if (e.Expanded) BuildDetail(e, p, rowHeight);
                 }
-                else if (e.ExpandedHeight == 0)
-                {
-                    UI::RequestNextFrame(UI::FrameReason::Layout);
-                }
+                UI::ListView::EndRow(log.List);
             }
-            UI::ListView::EndRow(g_view->ActivityList);
-            return toggled;
+            const auto activated = UI::ListView::End(log.List).ActivatedIndex;
+            if (activated < 0) return;
+            const auto& item = rows[activated];
+            if (item.Entry) item.Entry->Expanded = !item.Entry->Expanded;
+            else
+            {
+                item.Run->Expanded = !item.Run->Expanded;
+                item.Run->UserToggled = true;
+            }
+            UI::RequestNextFrame(UI::FrameReason::Layout);
         }
     }
 
-    void BuildActivitySidebar(const ViewerPalette& p)
+    void ActivityLog::Initialize()
     {
-        u32 errorCount = 0;
-        u32 visibleCount = 0;
-        for (u32 n = 0; n < g_view->EntryCount; ++n)
+        List = UI::ListView::MakeState();
+        FilterMenu = UI::DropdownMenu::MakeState();
+    }
+
+    void ActivityLog::ReleaseEntries()
+    {
+        UI::ListView::ReleaseState(List);
+        List = nullptr;
+        for (u32 i = 0; i < EntryCount; ++i)
         {
-            const LogEntry& e = g_view->Entries[(g_view->EntryHead + n) % c_maxLogEntries];
-            if (e.Exit != 0) ++errorCount;
-            if (MatchesFilter(e, g_view->Filter)) ++visibleCount;
+            auto& entry = EntryAt(i);
+            free(entry.RawDetail);
+            entry.RawDetail = nullptr;
         }
+    }
 
-        UI::BeginContainer(S("log_panel"), UI::ElementOptions{}
-                                               .Width(UI::SizePixels((u16)c_sidebarWidth))
-                                               .Height(UI::SizeFill())
-                                               .Column()
-                                               .BackgroundColor(p.Surface));
+    void ActivityLog::Release()
+    {
+        ReleaseEntries();
+        if (Split) UI::SplitView::ReleaseState(Split);
+        Split = nullptr;
+        UI::DropdownMenu::ReleaseState(FilterMenu);
+        FilterMenu = nullptr;
+    }
+
+    void ActivityLog::Clear()
+    {
+        if (!EntryCount) return;
+        ReleaseEntries();
+        List = UI::ListView::MakeState();
+        EntryHead = EntryCount = LastLoggedFrame = 0;
+        CurrentRun = 1;
+        for (auto& run : Runs) run = {};
+    }
+
+    void ActivityLog::BuildWorkspace(const ViewerPalette& p, bool pinned, bool compact, UI::Padding frame,
+        void (*buildCanvas)(const ViewerPalette&, UI::Padding))
+    {
+        const f32 reveal = UI::Animation::To(&DockReveal, pinned ? 1.0f : 0.0f,
+            compact ? 0.0f : UI::Motion::Expand, UI::Animation::Easing::SmoothStep);
+        const u32 window = UI::GetWindowSize().Width;
+        const u16 maxWidth = (u16)min((u32)UI::Sp(540), window / 2);
+        const u16 width = min(UI::Sp(PreferredWidth), maxWidth);
+        const u16 gap = UI::DividerThickness();
+        const bool docked = !compact && reveal == 1.0f;
+        if (!compact) frame.Right = (u16)roundf(frame.Right + (width + gap - frame.Right) * reveal);
+        UI::Padding padding = frame;
+        if (docked) padding.Right = 0;
+        UI::BeginContainer(S("root"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).Height(UI::SizeFill())
+            .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceSubtle)).Padding(padding));
+        if (docked)
         {
-            const u16 headerPadV = UI::Sp(UI::Theme::Spacing::S);
-            UI::BeginContainer(S("log_header"), UI::ElementOptions{}
-                                                    .Width(UI::SizeFill())
-                                                    .Height(UI::SizeFit())
-                                                    .MinHeight(UI::SizePixels((u16)(SmallButtonHeight() + 2u * headerPadV + 1u)))
-                                                    .Row()
-                                                    .AlignItems(UI::AlignItems::Center)
-                                                    .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                    .Padding(UI::Padding(headerPadV, UI::Sp(UI::Theme::Spacing::M)))
-                                                    .Border(UI::Border(0, 0, 1, 0))
-                                                    .BorderColor(p.Border));
+            // SplitView positions the first pane; View preserves the trailing pane's width.
+            const u32 available = window - frame.Left - gap;
+            if (!Split) Split = UI::SplitView::MakeState(1.0f - (f32)UI::Sp(DefaultWidth) / available);
+            UI::SplitView::SetPosition(Split, (f32)(available - width));
+            UI::SplitView::Begin(S("timeline_split"), Split, UI::SplitView::Options{}
+                .MinFirst((u16)(available - maxWidth)).MinSecond(UI::Sp(260)).DividerColor(Color{}));
+            UI::SplitView::BeginItem(Split, 0);
+            buildCanvas(p, frame);
+            UI::SplitView::EndItem(Split);
+            UI::SplitView::BeginItem(Split, 1);
+            Build(p);
+            UI::SplitView::EndItem(Split);
+            const auto split = UI::SplitView::End(Split);
+            if (split.Changed)
             {
-                SChar hdr[64];
-                if (visibleCount != g_view->EntryCount)
-                    SStr_Format(hdr, S("Activity (%u / %u)"), visibleCount, g_view->EntryCount);
-                else
-                    SStr_Format(hdr, S("Activity (%u)"), g_view->EntryCount);
-                UI::Text(S("log_title"), Label(hdr));
-
-                UI::BeginContainer(S("log_hdr_spacer"), UI::ElementOptions{}.Width(UI::SizeFill()));
-                UI::EndContainer();
-
-                if (g_view->EntryCount > 0
-                    && UI::Button::Build(S("log_clear"), Label(S("Clear")), UI::Button::Options{}.Ghost().Small()).Activated())
-                {
-                    ClearLog(g_view, false);
-                    UI::RequestNextFrame(UI::FrameReason::Input);
-                }
+                PreferredWidth = (u16)roundf((available - split.Position) * UI::DesignFontSize / UI::Theme::FontSize());
+                UI::RequestNextFrame(UI::FrameReason::Layout);
             }
-            UI::EndContainer();
-
-            UI::BeginContainer(S("log_filters"), UI::ElementOptions{}
-                                                     .Width(UI::SizeFill())
-                                                     .Height(UI::SizeFit())
-                                                     .Row()
-                                                     .AlignItems(UI::AlignItems::Center)
-                                                     .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::M)))
-                                                     .Border(UI::Border(0, 0, 1, 0))
-                                                     .BorderColor(p.Border));
+        }
+        else
+        {
+            buildCanvas(p, frame);
+            if (!compact && reveal > 0.0f)
             {
-                SChar errLabel[32];
-                if (errorCount) SStr_Format(errLabel, S("Errors (%u)"), errorCount);
-                else SStr_Copy(errLabel, S("Errors"));
-                UI::SegmentedButton::Item filterItems[3] = {
-                    { Label(S("All")), {} },
-                    { Label(S("Actions")), {} },
-                    { Label(errLabel), {} },
-                };
-                const i32 picked = UI::SegmentedButton::Build(S("log_filter"), filterItems, 3, (i32)g_view->Filter,
-                    UI::SegmentedButton::Options{}.Small()).ClickedIndex;
-                if (picked >= 0)
-                {
-                    g_view->Filter = (LogFilter)picked;
-                    UI::RequestNextFrame(UI::FrameReason::Input);
-                }
+                // Slide the full-width timeline without reflowing expanded details.
+                const i32 offset = (i32)roundf((reveal - 1.0f) * width);
+                Build(p, UI::ElementOptions{}.Position(UI::Position::Absolute)
+                    .Inset(UI::Inset(frame.Top, offset, frame.Bottom, UI::InsetAuto)).Width(UI::SizePixels(width)));
             }
-            UI::EndContainer();
+        }
+        UI::EndContainer();
+    }
 
-            if (visibleCount == 0)
-            {
-                const SChar* emptyMsg = g_view->Filter == LogFilter::Errors ? S("No errors")
-                    : g_view->Filter == LogFilter::Actions ? S("No actions yet")
-                    : S("No activity yet");
-                UI::BeginContainer(S("log_list"), UI::ElementOptions{}
-                                                      .Width(UI::SizeFill())
-                                                      .Height(UI::SizeFill())
-                                                      .Column()
-                                                      .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::L)))
-                                                      .AlignItems(UI::AlignItems::Center));
-                {
-                    UI::Text(S("log_empty_text"), Label(emptyMsg),
-                        UI::TextOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)));
-                }
-                UI::EndContainer();
-            }
-            else
-            {
-                const u16 headerH = UI::Sp(30);
-                const u16 rowH = UI::Sp(34);
-                const u32 maxRows = g_view->EntryCount * 2;
-                ActivityRow* rows = SArena_PushArray<ActivityRow>(UI::GetArena(), maxRows);
-                UI::ListView::RowInfo* rowInfos = SArena_PushArray<UI::ListView::RowInfo>(UI::GetArena(), maxRows);
-                const i64 rowCount = FlattenActivityRows(headerH, rowH, rows, rowInfos);
-
-                UI::ListView::Params listParams = {};
-                listParams.Rows = { rowInfos, rowCount, 0.0f };
-                listParams.AnchorScroll = true;
-
-                const UI::Padding rowPad = UI::Padding(0, UI::Sp(UI::Theme::Spacing::S));
-                UI::ListView::Begin(S("log_list"), g_view->ActivityList, listParams,
-                    UI::ListView::Options{}
-                        .Bare()
-                        .Divider(1.0f, p.Border)
-                        .Width(UI::SizeFill())
-                        .Height(UI::SizeFill())
-                        .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::L),
-                            UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::M))));
-                {
-                    i64 toggleRow = -1;
-                    const i64 buildCount = UI::ListView::VisibleRowCount(g_view->ActivityList);
-                    for (i64 b = 0; b < buildCount; ++b)
-                    {
-                        const i64 rowIdx = UI::ListView::VisibleRowIndex(g_view->ActivityList, b);
-                        const ActivityRow& item = rows[rowIdx];
-                        if (item.Kind == ActivityRowKind::RunHeader)
-                        {
-                            BuildRunHeaderRow(rowIdx, item, rowPad, p);
-                        }
-                        else if (BuildLogEntryRow(rowIdx, g_view->Entries[item.EntryIndex], rowH, rowPad, p))
-                        {
-                            toggleRow = rowIdx;
-                        }
-                    }
-
-                    const UI::ListView::Result listRes = UI::ListView::End(g_view->ActivityList);
-                    if (toggleRow < 0 && listRes.ActivatedIndex >= 0 && listRes.ActivatedIndex < rowCount)
-                        toggleRow = listRes.ActivatedIndex;
-
-                    if (toggleRow >= 0)
-                    {
-                        const ActivityRow& item = rows[toggleRow];
-                        if (item.Kind == ActivityRowKind::RunHeader)
-                        {
-                            RunMeta& meta = g_view->Runs[item.RunIndex % c_maxLogEntries];
-                            if (meta.RunIndex != item.RunIndex)
-                            {
-                                meta = {};
-                                meta.RunIndex = item.RunIndex;
-                                meta.Expanded = (item.RunIndex == g_view->CurrentRun);
-                            }
-                            meta.Expanded = !meta.Expanded;
-                            meta.UserToggled = true;
-                        }
-                        else
-                        {
-                            LogEntry& e = g_view->Entries[item.EntryIndex];
-                            e.Expanded = !e.Expanded;
-                        }
-                        UI::RequestNextFrame(UI::FrameReason::Input);
-                    }
-                }
-            }
+    void ActivityLog::Build(const ViewerPalette& p, UI::ElementOptions panel)
+    {
+        UI::BeginContainer(S("log_panel"), panel.Column().FlexShrink(0));
+        const auto filter = BuildHeader(*this, p);
+        const u16 rowHeight = UI::Sp(54);
+        const u32 capacity = EntryCount * 2;
+        auto* rows = SArena_PushArrayRaw<ActivityRow>(UI::GetArena(), capacity);
+        auto* infos = SArena_PushArrayRaw<UI::ListView::RowInfo>(UI::GetArena(), capacity);
+        u32 errors = 0;
+        const i64 count = FlattenRows(*this, rowHeight, rows, infos, errors);
+        BuildFilterMenu(*this, filter, errors);
+        if (count) BuildRows(*this, p, rows, infos, count, rowHeight);
+        else
+        {
+            const SChar* empty = Filter == LogFilter::Errors ? S("No errors")
+                : Filter == LogFilter::Actions ? S("No actions yet") : S("No activity yet");
+            UI::Text(S("log_empty_text"), Label(empty), UI::TextOptions{}.FontColor(p.TextMuted)
+                .FontSize(UI::Em(UI::Theme::Type::Small)).Margin(UI::Margin(UI::Sp(16))));
         }
         UI::EndContainer();
     }

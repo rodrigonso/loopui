@@ -20,7 +20,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   or **Theme Studio**.
 - `.ClipChildren()` clips child painting and pointer hits without changing flex sizing or scrolling.
 - [`.ScrollChaining(false)`](docs/ui.md#scrolling-from-code) keeps wheel input and new
-  gestures inside a nested scroller at either edge.
+  gestures inside a nested scroller at either edge. View uses it for expanded timeline
+  results. Short results still let the timeline scroll.
 - `Icons::Id::Trackers` displays a checklist using the platform's native icon set.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
@@ -76,6 +77,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   neutral selection color. The sidebar gear now opens a single-page **Settings** dialog
   instead of the Quick Appearance flyout. Choose theme, component size, backdrop and surface
   from dropdowns or pick a preset or custom accent color. Changes apply immediately.
+- View separates the `SurfaceSubtle` frame from the dotted `Background` canvas
+  with a fixed 1px outline in the theme's `ControlTrack` color.
+  It keeps session selection next to the logo in a compact title bar, with frame
+  details, zoom controls and the timeline toggle in the footer. The docked timeline
+  slides in and out unless reduced motion is enabled. Its `SplitView` divider appears
+  on hover, keyboard focus or drag. The timeline header puts **Filter** and **Clear** icon buttons beside
+  the title. Events show the action above its details on the left and the timestamp
+  above the frame number on the right. Each supported
+  verb has its own icon, including a checklist for `assert`.
+  Only the icons use status colors for starts, stops and errors. Titles and results stay neutral.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
   retain the color of the underlying surface or window backdrop.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
