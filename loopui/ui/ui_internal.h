@@ -396,6 +396,9 @@ namespace UI::Internal
     void SyncElementInput(Element* element);
     void FinishBuildInput();
     void UpdatePostLayoutDrop();
+    void SetInputModality(InputModality modality);
+    void ProcessKeyboardNavFocus();
+    void RetireElementFocus(ElementID id);
     Element* ResolveKeyboardFocusOverlayTarget();
     void PruneKeyboardNavFocus();
     void RetireElementInput(ElementID id);

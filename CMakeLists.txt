@@ -189,6 +189,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
     loopui/ui/ui.cpp
     loopui/ui/effects.cpp
+    loopui/ui/focus.cpp
     loopui/ui/input_router.cpp
     loopui/ui/snapshot.cpp
     loopui/ui/input/actions.cpp
