@@ -59,7 +59,7 @@ loopui [--session NAME] <command> [arguments]
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `view [--tail N] [--foreground]` | Opens a detached live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. Pass `--foreground` to keep the process attached to the calling terminal. |
-| `gallery [--foreground]` | Opens the interactive LoopUI Gallery. Use the dock button to the left of the Gallery logo to hide or show the sidebar. Press Ctrl+K (Cmd+K on macOS) to search pages by name or group and Enter to open the first match. Switch between grid and list previews on Overview. Pass `--foreground` to keep the process attached to the calling terminal. |
+| `gallery [--foreground]` | Opens the interactive LoopUI Gallery. Use the dock button beside the logo to toggle the sidebar, or collapse individual categories. Related examples share a page with tabs. Press Ctrl+K (Cmd+K on macOS) to search by example, page or category and Enter to open the first match. Switch between grid and list previews on Overview. Pass `--foreground` to keep the process attached to the calling terminal. |
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `desktop files PATH[,PATH...]`, `desktop button INDEX`, `desktop cancel`, `desktop fail`, `desktop accept` | Script the next desktop request. Button indices are zero-based; `accept` is for opening or revealing external targets. A later command replaces an unused response. Without a script the result is `Unsupported`. No native windows or external apps open. |
@@ -231,8 +231,8 @@ Titles and results keep their usual text colors.
 Hover over the timeline's left edge or focus it with the keyboard to reveal the divider.
 Drag to resize the timeline, or double-click to reset the split. The footer
 toggle preserves the timeline's width and filter when you hide and reopen it.
-In narrow windows, the timeline opens over the workspace instead of
-shrinking it. Press Escape to dismiss it. Frame details and zoom controls stay in the footer
+In narrow windows, the timeline and Gallery's sidebar open over the workspace instead of
+shrinking it. Press Escape to dismiss them. Frame details and zoom controls stay in the footer
 even when the timeline is closed.
 **1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
 pixel. **Fit** (Ctrl+0 or Cmd+0) adjusts zoom to the available space. Fractional zooms use
@@ -277,7 +277,7 @@ If registration fails, the app logs a warning with the `loopui attach PID` comma
 instead. If the listener fails, the app logs the error, withdraws the window from discovery
 and ends any grant. The window stays open; restart the app to enable live automation again.
 
-**Gallery example.** In **Start → Automation**, copy the agent prompt or run
+**Gallery example.** In **Tools → Automation**, copy the agent prompt or run
 `loopui attach "LoopUI Gallery"`. Expand **Request details** to review the executable,
 PID and timeout. **New requests** controls future access; **Stop sharing** in the top bar
 ends the current grant. **Action delay** spaces inputs by 0–1,000 ms independently of

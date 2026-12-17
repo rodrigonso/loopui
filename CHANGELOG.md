@@ -77,6 +77,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   neutral selection color. The sidebar gear now opens a single-page **Settings** dialog
   instead of the Quick Appearance flyout. Choose theme, component size, backdrop and surface
   from dropdowns or pick a preset or custom accent color. Changes apply immediately.
+- Gallery groups related examples into tabs on 34 pages. Sidebar icons now mark
+  Overview, Theme Studio and categories, with a vertical guide beneath each expanded
+  category. All rows share the same height, typography and text color.
+  Collapse categories independently or search for an example to open its tab directly.
+  Configurable components show properties beside
+  the preview, or below it in narrow windows.
 - View separates the `SurfaceSubtle` frame from the dotted `Background` canvas
   with a fixed 1px outline in the theme's `ControlTrack` color.
   It keeps session selection next to the logo in a compact title bar, with frame

@@ -780,7 +780,7 @@ In render callbacks, use `Renderer::DrawShader`, `Renderer::DrawBackdropShader` 
 `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` (logical pointer
 and radii), clipping and frame scheduling yourself.
 
-See [Gallery → Graphics → Custom shaders](../harness/cli/gallery/shaders.cpp) and
+See [Gallery → Tools → Custom shaders](../harness/cli/gallery/shaders.cpp) and
 the [WGSL examples](../harness/cli/gallery/shaders). Photo Studio uses Ken Thomas's
 public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 

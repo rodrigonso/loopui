@@ -1,6 +1,7 @@
 #include "harness/cli/gallery/state.h"
 #include "harness/cli/studio.h"
 #include "loopui_ribbon.h"
+#include <iterator>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -160,8 +161,8 @@ namespace Harness::Cli::GalleryApp
             UI::Text(S("hero_title"), Label(S("Component gallery")), UI::TextOptions{}
                 .MaxWidth(UI::SizePercent(55)).FontSize(UI::Em(window.Width < UI::Sp(900) ? 1.7f : 2.4f)).FontWeight(Renderer::FontWeight::Bold));
             UI::Text(S("hero_sub"), Label(S("Explore native controls and tune their appearance.")), SecondaryText().MaxWidth(UI::SizePercent(50)));
-            if (UI::Button::Build(S("hero_studio"), Label(S("Theme Studio")), UI::Button::Options{}.Large()
-                    .Leading(UI::Button::Affix{}.Icon(UI::IconId::FontColor)).Trailing(UI::Button::Affix{}.Icon(UI::IconId::ArrowRight))
+            if (UI::Button::Build(S("hero_studio"), Label(PageName(PageId::ThemeStudio)), UI::Button::Options{}.Large()
+                    .Leading(UI::Button::Affix{}.Icon(UI::IconId::Color)).Trailing(UI::Button::Affix{}.Icon(UI::IconId::ArrowRight))
                     .Margin(UI::Margin(UI::Sp(10), 0, 0, 0))).Activated())
                 g->Host->Navigate(PageId::ThemeStudio);
             UI::EndContainer();
@@ -184,7 +185,7 @@ namespace Harness::Cli::GalleryApp
             constexpr PageId items[] = {
                 PageId::Button, PageId::Switch, PageId::Slider, PageId::TextInput, PageId::SegmentedButton, PageId::DateCalendar
             };
-            constexpr u32 count = sizeof(items) / sizeof(items[0]);
+            constexpr u32 count = std::size(items);
             for (u32 row = 0; row < count; row += columns)
             {
                 UI::BeginContainer(UI::KeyedID(S("featured_row"), row), RowOptions().Gap(gap).AlignItems(UI::AlignItems::Stretch));
@@ -207,22 +208,8 @@ namespace Harness::Cli::GalleryApp
         i32 SettingChoice(const SChar* id, const SChar* (&labels)[N], i32 selected, UI::ComboBox::State* combo)
         {
             if (!combo) return Segmented(id, labels, selected);
-
-            const auto labelAt = [](i64 index, void* context) { return Label(static_cast<const SChar* const*>(context)[index]); };
             UI::ComboBox::SetSelectedIndex(combo, selected);
-            UI::ComboBox::BuildTrigger(id, combo, { .ItemCount = N, .LabelAt = labelAt, .LabelContext = labels },
-                UI::ComboBox::TriggerOptions{}.Width(UI::SizeFill()).SelectedLabel(Label(labels[selected])));
-            SChar popupId[64];
-            SStr_Format(popupId, S("%s_popup"), id);
-            UI::ComboBox::Begin(popupId, combo);
-            if (UI::ComboBox::AcceptsContent(combo))
-            {
-                const i64 last = UI::ComboBox::LastVisibleRow(combo);
-                for (i64 i = UI::ComboBox::FirstVisibleRow(combo); i < last && i < N; ++i)
-                    UI::ComboBox::BuildItem(combo, i, Label(labels[i]));
-            }
-            const auto result = UI::ComboBox::End(combo);
-            return result.SelectionChanged ? (i32)result.SelectedIndex : -1;
+            return DropdownChoice(id, labels, combo);
         }
 
         void ThemePicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
@@ -344,31 +331,31 @@ namespace Harness::Cli::GalleryApp
 
         void BuildThemeStudio()
         {
-            StoryHeader(S("START"), S("Theme Studio"),
-                S("Adjust appearance, accent, density, motion, and surfaces live across the entire gallery."));
+            StoryHeader(S("Adjust appearance, accent, density, motion, and surfaces live across the entire gallery."));
 
             UI::BeginContainer(S("studio_settings"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::L)).Padding(UI::Padding(UI::Sp(24))));
             {
-                UI::BeginGrid(S("studio_top"), UI::GridOptions{}.MinColWidth(UI::Sp(220)).Gap(UI::Sp(UI::Theme::Spacing::L)).Width(UI::SizeFill()));
+                UI::BeginContainer(S("studio_top"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
                 {
-                    UI::BeginContainer(S("col_theme"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    const auto column = UI::ElementOptions{}.Column().Width(UI::SizePixels(UI::Sp(220))).FlexGrow(1).Gap(UI::Sp(UI::Theme::Spacing::S));
+                    UI::BeginContainer(S("col_theme"), column);
                     SectionLabel(S("lbl"), S("APPEARANCE"));
                     ThemePicker(S("seg_theme"));
                     UI::EndContainer();
 
-                    UI::BeginContainer(S("col_size"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    UI::BeginContainer(S("col_size"), column);
                     SectionLabel(S("lbl"), S("DENSITY"));
                     SizePicker(S("seg_size"));
                     UI::EndContainer();
 
-                    UI::BeginContainer(S("col_motion"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    UI::BeginContainer(S("col_motion"), column);
                     SectionLabel(S("lbl"), S("MOTION"));
                     const SChar* motions[] = { S("System"), S("Full"), S("Reduced") };
                     const i32 pickedMotion = Segmented(S("seg_motion"), motions, (i32)UI::Settings::GetMotionPreference());
                     if (pickedMotion >= 0) UI::Settings::SetMotionPreference((UI::Settings::MotionPreference)pickedMotion);
                     UI::EndContainer();
                 }
-                UI::EndGrid();
+                UI::EndContainer();
 
                 UI::Divider(S("studio_div_1"));
 
@@ -444,24 +431,30 @@ namespace Harness::Cli::GalleryApp
                 { S("Warning"),    UI::Theme::ColorToken::Warning },
                 { S("Danger"),     UI::Theme::ColorToken::Danger },
             };
-            UI::BeginGrid(S("tok_grid"), UI::GridOptions{}.Columns(4).Gap(UI::Sp(UI::Theme::Spacing::S)).Width(UI::SizeFill()));
-            for (u32 i = 0; i < 8; i++)
+            constexpr u32 columns = 4;
+            constexpr u32 count = std::size(roles);
+            for (u32 start = 0; start < count; start += columns)
             {
-                UI::BeginContainer(UI::KeyedID(S("tok"), i), PanelOptions().Row().AlignItems(UI::AlignItems::Center)
-                    .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(10)))
-                    .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
-                ColorChip(S("sw"), UI::Theme::GetColor(roles[i].Token), 18, 4);
-                UI::Text(S("n"), Label(roles[i].Name), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)));
+                UI::BeginContainer(UI::KeyedID(S("tokens"), start / columns), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                for (u32 i = start; i < min(start + columns, count); ++i)
+                {
+                    UI::BeginContainer(UI::KeyedID(S("tok"), i), PanelOptions().Row().AlignItems(UI::AlignItems::Center)
+                        .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(10)))
+                        .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
+                    ColorChip(S("sw"), UI::Theme::GetColor(roles[i].Token), 18, 4);
+                    UI::Text(S("n"), Label(roles[i].Name), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)));
+                    UI::EndContainer();
+                }
                 UI::EndContainer();
             }
-            UI::EndGrid();
             UI::EndContainer();
         }
 
         void BuildPage(PageId page)
         {
-            if (page == PageId::ThemeStudio) BuildThemeStudio();
-            else BuildOverview();
+            if (page == PageId::Overview) BuildOverview();
+            else if (page == PageId::ThemeStudio) BuildThemeStudio();
+            else S_FAIL(S("Unknown Overview example"));
         }
 
         void Shutdown()
