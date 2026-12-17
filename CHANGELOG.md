@@ -14,6 +14,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
+- Compatible single-pass shaders batch automatically, even across unrelated UI draws,
+  while retaining per-element settings, clipping and blend order.
 - [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
   the Gallery's **Theme Studio → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,

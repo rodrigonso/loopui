@@ -55,6 +55,36 @@ namespace UiTests
         Close(app);
     }
 
+    struct PerfShaderBatchApp
+    {
+        static void Render(UI::Element*)
+        {
+            const auto shader = Shaders::Spectrum();
+            for (i32 x = 0; x < 600; x += 4)
+            {
+                Renderer::DrawShader(shader, { x, 0, x + 4, 8 });
+                Renderer::FillRect({ x, 8, x + 4, 10 }, Color(255, 255, 255));
+            }
+        }
+
+        static void Build()
+        {
+            UI::MakeElement(S("strip"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).RenderForeground(Render));
+        }
+    };
+
+    void Perf_ShaderBatches_ReduceDrawsWithoutLosingPassesOrPixels()
+    {
+        Session* app = OpenFor<PerfShaderBatchApp>();
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf draw.calls == 2");
+        DO(app->Engine, "perf draw.instances == 300");
+        DO(app->Engine, "perf shader.passes == 150");
+        DO(app->Engine, "perf shader.pixels == 4800");
+        Close(app);
+    }
+
     struct PerfShaderApp
     {
         static inline bool HalfFloat = false;

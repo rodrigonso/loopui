@@ -26,6 +26,7 @@ fn shade(ctx: ShaderContext, p: Probe, a: texture_2d<f32>, b: texture_2d<f32>) -
             let y = textureSampleLevel(b, point_clamp, ctx.uv, 0).r;
             return vec4f(x * 1024.0, y * 1024.0, 0, 1);
         }
+        case 12: { return vec4f(ctx.hover, ctx.pointer.x / 255.0, ctx.time, 1.0); }
         default: { discard; }
     }
     return vec4f(p.transform * pixel.rg, 1.0);

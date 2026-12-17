@@ -662,6 +662,11 @@ order. Use distinct C++ names. Settings accept numeric scalars, vectors, float
 matrices (column first) and fixed arrays of these. Inputs accept images or shaders:
 `Shaders::Adjust({ .gain = 1.2f, .source = dim })` chains two passes.
 
+LoopUI automatically batches direct, single-pass draws of the same program with the
+same textures in the same order. Each instance keeps its own settings, context, opacity
+and clip. Draws can join across unrelated UI elements when doing so preserves paint order.
+Backdrop effects, captures and intermediate passes stay separate.
+
 - **Coordinates:** `ctx.uv` runs from top left `(0, 0)` to bottom right `(1, 1)`.
   `position`, `pointer` and `resolution` use pass pixels; `scale` includes display
   and pass scaling. `hostOrigin`, `hostSize` and `cornerRadii` (clockwise from top

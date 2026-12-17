@@ -87,7 +87,11 @@ struct LoopUIDrawInstance
     float TexW;
     float TexH;
     unsigned int Color;
-    unsigned int Color2;
+    union
+    {
+        unsigned int Color2;
+        unsigned int ShaderOffset;
+    };
     float CornerRadii[4];
     float BorderThickness;
     unsigned int Flags;
@@ -167,6 +171,11 @@ struct LoopUIQuadUniforms
     unsigned int PixelGeometry;
 };
 
+struct LoopUIShaderSlot
+{
+    unsigned int Bits[4];
+};
+
 struct LoopUIShaderUniforms
 {
     float Width, Height;
@@ -184,6 +193,7 @@ static_assert(sizeof(LoopUIDrawInstance) == 68);
 static_assert(sizeof(LoopUIClip) == 64);
 static_assert(sizeof(LoopUIPathVertex) == 16);
 static_assert(sizeof(LoopUIQuadUniforms) == 48);
+static_assert(sizeof(LoopUIShaderSlot) == 16);
 static_assert(sizeof(LoopUIShaderUniforms) == 32);
 static_assert(sizeof(LoopUIViewport) == 16);
 static_assert(offsetof(LoopUIDrawInstance, TexX) == 16);

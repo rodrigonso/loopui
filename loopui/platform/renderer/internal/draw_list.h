@@ -16,6 +16,7 @@ namespace Renderer
 {
     inline constexpr u32 c_initialDrawInstanceCapacity = 1024;
     inline constexpr u32 c_initialClipCapacity = 256;
+    inline constexpr u32 c_initialShaderSlotCapacity = 256;
     inline constexpr u32 c_initialPathVertexCapacity = 2048;
     inline constexpr u32 c_initialPathIndexCapacity = 4096;
     inline constexpr u8 c_maxClipDepth = LoopUIMaxClipDepth;
@@ -87,15 +88,23 @@ namespace Renderer
     struct ShaderPass
     {
         static constexpr u32 c_maxInputs = 4;
-        static constexpr u32 c_uniformCapacity = 4096;
+        static constexpr u32 c_maxParamSlots = 253;
 
         const Internal::ShaderProgram* Program = nullptr;
         ShaderSurface* Output = nullptr;
         TextureHandle Inputs[c_maxInputs] = {};
-        const void* Uniforms = nullptr;
         u32 InputCount = 0;
-        u32 UniformBytes = 0;
+        u32 UniformSlots = 0;
         bool Backdrop = false;
+        bool Batchable = false;
+
+        bool Matches(const ShaderPass& other) const
+        {
+            if (Program->Key != other.Program->Key || UniformSlots != other.UniformSlots || InputCount != other.InputCount) return false;
+            for (u32 i = 0; i < InputCount; ++i)
+                if (Inputs[i] != other.Inputs[i]) return false;
+            return true;
+        }
     };
 
     struct DrawCommand
@@ -116,6 +125,7 @@ namespace Renderer
     {
         SArray<DrawInstance> Instances;
         SArray<ClipData> Clips;
+        SArray<LoopUIShaderSlot> ShaderSlots;
         SArray<PathInternal::MeshVertex> PathVertices;
         SArray<u32> PathIndices;
         SArray<DrawCommand> Commands;
@@ -187,17 +197,21 @@ namespace Renderer
         Perf::Count(Perf::Counter::DrawPathTriangles, list.PathIndices.Count / 3);
     }
 
-    inline void CountShaderPass(const ShaderPass& pass, const DrawInstance& quad)
+    inline void CountShaderPasses(const DrawCommand& command)
     {
         if (!Perf::IsEnabled()) return;
-        if (pass.Program)
+        const auto& pass = *command.Pass;
+        if (!pass.Program)
         {
-            const u64 pixels = pass.Output ? pass.Output->PixelCount() : (u64)ceilf(quad.SizeW) * (u64)ceilf(quad.SizeH);
-            Perf::Count(Perf::Counter::ShaderPasses);
-            Perf::Count(Perf::Counter::ShaderPixels, pixels);
+            if (pass.Output) Perf::Count(Perf::Counter::ShaderSnapshots);
+            return;
         }
-        else if (pass.Output)
-            Perf::Count(Perf::Counter::ShaderSnapshots);
+        u64 pixels = 0;
+        const auto* quads = g_frameState->DrawList.Instances.Data + command.Start;
+        for (u32 i = 0; i < command.Count; ++i)
+            pixels += pass.Output ? pass.Output->PixelCount() : (u64)ceilf(quads[i].SizeW) * (u64)ceilf(quads[i].SizeH);
+        Perf::Count(Perf::Counter::ShaderPasses, command.Count);
+        Perf::Count(Perf::Counter::ShaderPixels, pixels);
     }
 
     namespace Backend
@@ -467,6 +481,7 @@ namespace Renderer
     void DrawListPushClip(Rect32f rect, Corners radii);
     void DrawListPopClip();
     u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
+    bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
     void ReleaseRetainedTextures();
 

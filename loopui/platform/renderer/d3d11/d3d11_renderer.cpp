@@ -232,7 +232,8 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.ClipBufferSRV);
             S_RELEASE_AND_NULL(pl.ClipBuffer);
             S_RELEASE_AND_NULL(pl.ConstantBuffer);
-            S_RELEASE_AND_NULL(pl.ShaderUniforms);
+            S_RELEASE_AND_NULL(pl.ShaderSlotsSRV);
+            S_RELEASE_AND_NULL(pl.ShaderSlots);
             S_RELEASE_AND_NULL(pl.BlendState);
             S_RELEASE_AND_NULL(pl.AlphaBlendState);
             S_RELEASE_AND_NULL(pl.OpaqueBlendState);
@@ -242,6 +243,7 @@ namespace Renderer
             S_RELEASE_AND_NULL(pl.WhiteTexture);
             pl.InstanceBufferCapacity = 0;
             pl.ClipBufferCapacity = 0;
+            pl.ShaderSlotCapacity = 0;
         }
 
         void ReleasePathPipeline()
@@ -1013,6 +1015,9 @@ namespace Renderer
 
         UploadDrawBuffer(dl.Instances, c_initialDrawInstanceCapacity, D3D11_BIND_VERTEX_BUFFER, pl.InstanceBuffer, pl.InstanceBufferCapacity);
         UploadDrawBuffer(dl.Clips, c_initialClipCapacity, D3D11_BIND_SHADER_RESOURCE, pl.ClipBuffer, pl.ClipBufferCapacity, &pl.ClipBufferSRV);
+        if (dl.ShaderSlots.Count || (g_frameState->ShrinkTriggered && pl.ShaderSlots))
+            UploadDrawBuffer(dl.ShaderSlots, c_initialShaderSlotCapacity, D3D11_BIND_SHADER_RESOURCE, pl.ShaderSlots,
+                pl.ShaderSlotCapacity, &pl.ShaderSlotsSRV);
 
         if (dl.PathIndices.Count > 0)
         {
@@ -1049,6 +1054,7 @@ namespace Renderer
         ctx->PSSetSamplers(LoopUISamplerIndexPointClamp, LoopUISamplerCount, pl.Samplers);
         ctx->VSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
         ctx->PSSetShaderResources(LoopUIBufferIndexClips, 1, &pl.ClipBufferSRV);
+        if (dl.ShaderSlots.Count) ctx->PSSetShaderResources(LoopUIBufferIndexShader, 1, &pl.ShaderSlotsSRV);
         ID3D11ShaderResourceView* boundTextures[] = { pl.WhiteTextureSRV, pl.WhiteTextureSRV };
         ctx->PSSetShaderResources(LoopUITextureIndexPrimary, _countof(boundTextures), boundTextures);
 
@@ -1139,7 +1145,7 @@ namespace Renderer
             case DrawCommandKind::Shader:
             {
                 const auto& pass = *command.Pass;
-                CountShaderPass(pass, dl.Instances.Data[command.Start]);
+                CountShaderPasses(command);
                 if (pass.Output)
                 {
                     auto* output = static_cast<ID3D11RenderTargetView*>(pass.Output->Attachment);
@@ -1154,9 +1160,6 @@ namespace Renderer
                 {
                     BindQuadGeometry();
                     BindPixelShader(static_cast<ID3D11PixelShader*>(GetShaderPipeline(*pass.Program)), pl.AlphaBlendState);
-                    if (!pl.ShaderUniforms) pl.ShaderUniforms = CreateDynamicBuffer(ShaderPass::c_uniformCapacity, D3D11_BIND_CONSTANT_BUFFER);
-                    UploadDynamicBuffer(pl.ShaderUniforms, pass.Uniforms, pass.UniformBytes);
-                    ctx->PSSetConstantBuffers(LoopUIBufferIndexShader, 1, &pl.ShaderUniforms);
                     ID3D11ShaderResourceView* inputs[ShaderPass::c_maxInputs] = {};
                     for (u32 i = 0; i < pass.InputCount; ++i) inputs[i] = static_cast<ID3D11ShaderResourceView*>(pass.Inputs[i]);
                     if (pass.InputCount) ctx->PSSetShaderResources(LoopUITextureIndexShader, pass.InputCount, inputs);
@@ -1166,7 +1169,7 @@ namespace Renderer
                     BindQuadPipeline(command);
                     BindTexture(LoopUITextureIndexPrimary, pass.Backdrop ? target->Current->SRV : static_cast<ID3D11ShaderResourceView*>(pass.Inputs[0]));
                 }
-                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), 1, 0, 0, command.Start);
+                ctx->DrawIndexedInstanced(_countof(LoopUIQuadIndices), command.Count, 0, 0, command.Start);
                 if (!pass.Program) BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
                 else if (pass.InputCount)
                 {

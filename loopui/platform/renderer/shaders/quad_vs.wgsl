@@ -27,6 +27,7 @@ struct QuadOutput {
     @location(7) @interpolate(flat) flags: u32,
     @location(8) @interpolate(flat) extra: vec4f,
     @location(9) @interpolate(flat) mask: u32,
+    @location(10) @interpolate(flat) shader_offset: u32,
 }
 
 @vertex
@@ -38,5 +39,5 @@ fn loopui_quad_vertex(v: QuadInput) -> QuadOutput {
     let clip = clips[v.clip];
     return QuadOutput(project(screen), distances(screen, clip.rect), uv, local,
                       unpack_color(v.color), unpack_color(v.color2), v.radii, v.size * 0.5,
-                      v.border, v.flags, vec4f(v.uv_origin, v.uv_size), clip.links.x);
+                      v.border, v.flags, vec4f(v.uv_origin, v.uv_size), clip.links.x, v.color2);
 }
