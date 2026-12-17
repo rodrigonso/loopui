@@ -116,6 +116,57 @@ namespace UiTests
         Close(app);
     }
 
+    struct FocusNestedScopesApp
+    {
+        static inline bool ShowTarget, ShowParent, ShowChild;
+
+        static void Build()
+        {
+            using namespace UI;
+            if (ShowTarget) Button::Build(S("origin"), SString_Literal(GetArena(), S("Origin")));
+            auto panel = [](const SChar* id, const SChar* item)
+            {
+                Element& scope = BeginContainer(id, ElementOptions{}.FocusScope());
+                if (!WasFocusScopeCancelled(scope.ID)) PushFocusScope(scope.ID);
+                Button::Build(item, SString_Literal(GetArena(), S("Item")));
+                EndContainer();
+                return WasFocusScopeCancelled(scope.ID);
+            };
+            if (ShowParent && panel(S("parent"), S("first"))) ShowParent = false;
+            if (ShowChild && panel(S("child"), S("second"))) ShowChild = false;
+        }
+    };
+
+    void Focus_NestedScopes_RestoreOnlySurvivingTargets()
+    {
+        using App = FocusNestedScopesApp;
+        App::ShowTarget = true;
+        App::ShowParent = App::ShowChild = false;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "click origin --wait");
+        App::ShowParent = true;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert first.state.keyboardFocus == hot");
+        App::ShowChild = true;
+        DO(engine, "wait --frames 3");
+        App::ShowParent = false;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert second.state.keyboardFocus == hot");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert origin.state.keyboardFocus == hot");
+
+        App::ShowParent = true;
+        DO(engine, "wait --frames 3");
+        App::ShowTarget = false;
+        DO(engine, "wait --frames 3");
+        DO(engine, "key escape --wait");
+        App::ShowTarget = true;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert origin.state.keyboardFocus == none");
+        Close(app);
+    }
+
     struct ScrollRoutingApp
     {
         static void Lines(const SChar* id, u32 count)
