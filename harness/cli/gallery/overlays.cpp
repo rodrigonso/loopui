@@ -111,7 +111,7 @@ namespace Harness::Cli::GalleryApp
             g->InfoModal = UI::Modal::MakeState();
             g->ConfirmModal = UI::Modal::MakeState();
             g->ModalInput = UI::TextInput::MakeState(64);
-            SetInputText(g->ModalInput, S("v" LOOPUI_GALLERY_VERSION "-rc1"));
+            SetInputText(g->ModalInput, S("v" LOOPUI_GALLERY_VERSION));
 
             g->SheetState = UI::Sheet::MakeState();
             g->PopState = UI::Popover::MakeState();

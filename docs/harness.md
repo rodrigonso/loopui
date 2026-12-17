@@ -477,11 +477,18 @@ LoopUI is released as `vX.Y.Z` tags, listed with their changes in
 only fixes bugs. An app moves to a release with:
 
 ```sh
-loopui sdk upgrade            # the newest release
+loopui sdk upgrade            # the newest stable release
 loopui sdk upgrade 0.2.0      # or a named one, newer or older
 loopui test                   # rebuild with the new SDK and run the tests
 git commit -am "Upgrade LoopUI to v0.2.0"
 ```
+
+**Prereleases are opt-in.** Use the versioned installer command on the GitHub release page
+to install the matching CLI and SDK. From a checkout, use `.\tools\install.ps1 -Version 0.8.0-beta.2`
+on Windows or `./tools/install.sh --version 0.8.0-beta.2` on macOS. To pin an existing app, run
+`loopui sdk upgrade 0.8.0-beta.2` in its directory. `loopui sdk install 0.8.0-beta.2` installs
+only the SDK without changing the app or CLI. Omitting the version selects the latest stable
+release, even when the app currently pins a prerelease.
 
 `sdk upgrade` fetches the release's `SHA256SUMS.txt` and `LoopUI-<ver>-src.tar.gz`, verifies the
 SHA-256 checksum, installs the SDK under `LOOPUI_HOME/sdk/v<ver>/`, and rewrites `loopui.json`.

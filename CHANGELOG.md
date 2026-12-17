@@ -119,6 +119,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   flash when switching between Solid and a native material.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
   recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
+- The CLI and Gallery show the full prerelease version. Upgrade warnings and new apps'
+  CI workflows use the CLI matching the pinned SDK, including prereleases.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`
