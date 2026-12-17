@@ -228,7 +228,12 @@ The host reads the window metrics before each frame. `UI::Environment::Backdrop`
 the effective [window backdrop](styling.md#window-backdrops) for that frame. After rendering,
 the host applies the cursor, app bar drag areas and `Host::FrameOutput::Appearance`.
 `Windowing::SetAppearance` posts the chrome theme and requested backdrop together before
-the window is shown and when either changes. A native fallback never overwrites the preference.
+the window is shown and when either changes. The host keeps painting opaque frames until the
+native material is ready and presents an opaque frame before removing it. Each handoff has
+a token independent of resize, so a late frame cannot complete a newer request. On Windows
+the render thread synchronizes with DWM after submitting the opaque frame. On macOS AppKit
+completes the handoff in the layer transaction that installs the finished Metal surface.
+A native fallback never overwrites the preference.
 
 After theme preparation, the host passes the clear color and alpha mode together in
 `Renderer::FrameBackground`. Offscreen hosts and solid windows use the theme background

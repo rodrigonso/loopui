@@ -681,7 +681,7 @@ namespace Host
         BuildDebugOverlay(&context->Overlay);
         const u64 buildEndTick = Time::GetHighResTicks();
         UI::Internal::EndFrame();
-        if (!Renderer::EndFrame()) context->FrameReasons |= UI::FrameReason::Window;
+        if (!Renderer::EndFrame(input.Token)) context->FrameReasons |= UI::FrameReason::Window;
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
@@ -791,7 +791,7 @@ namespace Host
             environment.Viewport = metrics.ClientSize;
             environment.Scale = metrics.Scale;
             environment.AppBar = metrics.AppBar;
-            environment.Backdrop = metrics.Backdrop.Effective;
+            environment.Backdrop = metrics.Backdrop.ForFrame();
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
             environment.DragThreshold = Input::GetDragThreshold();
             environment.SystemDark = Windowing::IsSystemThemeDark();
@@ -800,11 +800,9 @@ namespace Host
             return environment;
         }
 
-        void PresentWindow(Instance* instance, u32 metricsGeneration, Windowing::Appearance previous)
+        void PresentWindow(Instance* instance, Windowing::Appearance previous)
         {
             FrameOutput& last = instance->Last;
-            Windowing::NotifyFramePresented(metricsGeneration);
-
             Windowing::SetCursor(last.Cursor);
             Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
             Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
@@ -950,7 +948,6 @@ namespace Host
     {
         if (instance->Last.ShutdownRequested) return instance->Last;
         FrameInput input = {};
-        u32 metricsGeneration = 0;
         if (instance->Windowed)
         {
             const bool waited = WaitForFrame(&instance->Wake, instance->Last, deltaUs);
@@ -960,7 +957,7 @@ namespace Host
             input.DeltaUs = waited && elapsedUs > c_wakeFrameDeltaUs ? c_wakeFrameDeltaUs : elapsedUs;
             instance->TimeUs = now;
             const auto metrics = Windowing::GetFrameMetrics();
-            metricsGeneration = metrics.Generation;
+            input.Token = metrics.Token;
             instance->Environment = ReadWindowEnvironment(instance, metrics);
         }
         else
@@ -974,7 +971,7 @@ namespace Host
         input.Target = instance->Target;
         const auto previousAppearance = instance->Last.Appearance;
         instance->Last = RunFrame(instance->Context, input);
-        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration, previousAppearance);
+        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, previousAppearance);
         return instance->Last;
     }
 

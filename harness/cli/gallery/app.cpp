@@ -214,7 +214,7 @@ namespace Harness::Cli::GalleryApp
         void BuildStudioPopover()
         {
             UI::Popover::Begin(S("studio_popover"), g->StudioPopover, g->StudioAnchor,
-                    UI::Popover::Options{}.Side(UI::Overlay::Anchor::Top).Width(UI::SizePixels(UI::Sp(280))));
+                    UI::Popover::Options{}.Side(UI::Overlay::Anchor::Top).Width(UI::SizePixels(UI::Sp(336))));
             if (UI::Popover::AcceptsContent(g->StudioPopover)) BuildQuickAppearance();
             UI::Popover::End(g->StudioPopover);
         }

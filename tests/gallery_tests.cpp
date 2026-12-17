@@ -36,11 +36,11 @@ namespace
         if (section) ScrollTo(engine, section);
     }
 
-    void NarrowViewport(Automation::Engine* engine, const SChar* section)
+    void NarrowViewport(Automation::Engine* engine, const SChar* section = nullptr)
     {
         DO(engine, "resize 720x740");
         DO(engine, "prefer scale 1.5");
-        ScrollTo(engine, section);
+        if (section) ScrollTo(engine, section);
     }
 
     Color CenterColor(Automation::Engine* engine, const SChar* id)
@@ -89,6 +89,25 @@ namespace
             DO(engine, "assert --in seg_size --name Small .behavior.selected == true");
             DO(engine, "assert swatch:2.toggled == true");
             DO(engine, "assert tog_shadows.on == false");
+        } },
+        { "ThemeStudio_WindowBackdrop_SyncsWithQuickAppearanceAndResets", [](Automation::Engine* engine) {
+            NarrowViewport(engine);
+            DO(engine, "click bar_studio --wait");
+            DO(engine, "click --in sp_size --text Large --wait");
+            DO(engine, "click --in sp_backdrop --text Frosted --wait");
+            DO(engine, "key Escape --wait");
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "assert --in seg_backdrop --name Frosted .behavior.selected == true");
+            DO(engine, "assert --in seg_surface --name Solid .behavior.selected == true");
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+            DO(engine, "click bar_studio --wait");
+            DO(engine, "assert --in sp_backdrop --name Subtle .behavior.selected == true");
+            DO(engine, "click --in sp_backdrop --text Layered --wait");
+            DO(engine, "key Escape --wait");
+            DO(engine, "assert --in seg_backdrop --name Layered .behavior.selected == true");
+            ScrollTo(engine, S("btn_reset_theme"));
+            DO(engine, "click btn_reset_theme --wait");
+            DO(engine, "assert --in seg_backdrop --name Solid .behavior.selected == true");
         } },
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);

@@ -16,6 +16,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `UI::Settings::SetWindowBackdrop` saves the preference, and the app bar shows the
   material automatically unless you set its background. Windows keeps ClearType for text
   runs fully over known opaque fills and uses grayscale for runs that cross onto the material.
+  Try each backdrop in Gallery's **Theme Studio** or **Quick Appearance**.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
@@ -102,6 +103,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Fixed duplicate Windows caption buttons over native backdrops and a transparent
+  flash when switching between Solid and a native material.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`

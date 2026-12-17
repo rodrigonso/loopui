@@ -242,6 +242,9 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 ### Window backdrops
 
+In Gallery, change **Window Backdrop** in **Theme Studio** or open **Quick Appearance**
+from the sidebar gear to try it on any page.
+
 ```cpp
 UI::Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
 ```

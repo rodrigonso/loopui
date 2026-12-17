@@ -839,7 +839,7 @@ namespace Renderer
         TrimShaderResources();
     }
 
-    bool EndFrame()
+    bool EndFrame(Windowing::FrameToken token)
     {
         if (!g_rendererState || !g_rendererState->CurrentTarget)
         {
@@ -922,6 +922,7 @@ namespace Renderer
             S_FAIL_IF_FAILED(hrSubmit);
             target->Completed = target->Current;
             target->CompletedSize = sz;
+            if (target->NativeWindow) Windowing::NotifyFrameSubmitted(token);
         }
 
         target->Current = nullptr;

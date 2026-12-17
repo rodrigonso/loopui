@@ -23,29 +23,86 @@ namespace UnitTests
     {
         using Windowing::Backdrop;
         Windowing::Internal::WindowState window;
+        const auto& backdrop = window.Metrics.Backdrop;
         Backdrop native = Backdrop::Solid;
+        u32 calls = 0;
         auto apply = [&](Backdrop mode)
         {
+            ++calls;
             if (mode == Backdrop::Frosted) return false;
             native = mode;
             return true;
         };
+        auto present = [&] { window.CompleteBackdrop(window.Metrics.Token.Backdrop, apply); };
 
         window.UpdateBackdrop(Backdrop::Subtle, true, apply);
-        Expect(native == Backdrop::Subtle && window.ReadMetrics().Backdrop.Effective == native, "material activated");
-        native = Backdrop::Solid;
+        const u32 activation = window.Metrics.Token.Backdrop;
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "keep painting solid while activating");
         window.UpdateBackdrop(Backdrop::Subtle, true, apply);
-        Expect(native == Backdrop::Solid, "unchanged preferences do not reapply the material");
+        window.CompleteBackdrop(activation, apply);
+        Expect(calls == 1 && backdrop.ForFrame() == native, "unchanged preferences do not restart activation");
+
         window.UpdateBackdrop(Backdrop::Subtle, true, apply, true);
-        Expect(native == Backdrop::Subtle, "composition restart reapplies an unchanged material");
+        Expect(calls == 2, "composition restart reapplies an unchanged material");
+        present();
         window.UpdateBackdrop(Backdrop::Subtle, false, apply);
-        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Subtle, Backdrop::Solid },
-            "disabling transparency removes the native material but retains the request");
-        window.UpdateBackdrop(window.ReadMetrics().Backdrop.Requested, true, apply);
-        Expect(native == Backdrop::Subtle && window.ReadMetrics().Backdrop.Effective == native, "restoring transparency reapplies the request");
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "policy fallback waits for an opaque frame");
+        present();
+        Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Subtle, "fallback retains the request");
+
+        window.UpdateBackdrop(backdrop.Requested, true, apply);
+        present();
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == native, "restoring transparency reapplies the request");
         window.UpdateBackdrop(Backdrop::Frosted, true, apply);
-        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Frosted, Backdrop::Solid },
-            "a failed material switch clears the previous material");
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "failed switch keeps the old material covered");
+        present();
+        Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Frosted, "a failed switch clears the previous material");
+    }
+
+    void Window_BackdropReversal_IgnoresStalePresentations()
+    {
+        using Windowing::Backdrop;
+        Windowing::Internal::WindowState window;
+        const auto& frame = window.Metrics;
+        Backdrop native = Backdrop::Solid;
+        auto apply = [&](Backdrop mode) { native = mode; return true; };
+
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        const u32 first = frame.Token.Backdrop;
+        window.RequestBackdrop(Backdrop::Solid, apply);
+        const u32 removal = frame.Token.Backdrop;
+        window.CompleteBackdrop(first, apply);
+        Expect(native == Backdrop::Subtle && frame.Token.Backdrop == removal, "an older frame cannot remove the material");
+
+        window.UpdateBackdrop(Backdrop::Layered, true, apply);
+        const auto replacement = frame.Token;
+        window.CompleteBackdrop(removal, apply);
+        Expect(native == Backdrop::Layered && frame.Backdrop.ForFrame() == Backdrop::Solid, "stale removal cannot reveal a new material");
+        Expect(replacement.Resize == 0, "backdrop changes do not advance resize synchronization");
+        ++window.Metrics.Token.Resize;
+        window.CompleteBackdrop(replacement.Backdrop, apply);
+        Expect(frame.Backdrop.ForFrame() == Backdrop::Layered, "resize does not invalidate the matching presentation");
+    }
+
+    void Window_BackdropRemovalFailure_RetriesWithoutSpinning()
+    {
+        using Windowing::Backdrop;
+        Windowing::Internal::WindowState window;
+        u32 wakes = 0;
+        window.Launch.Events = EventQueue::Create(g_arena, [](void* user) { ++*static_cast<u32*>(user); }, &wakes);
+        auto apply = [](Backdrop) { return true; };
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        window.CompleteBackdrop(window.Metrics.Token.Backdrop, apply);
+        window.RequestBackdrop(Backdrop::Solid, apply);
+        const u32 removal = window.Metrics.Token.Backdrop;
+        wakes = 0;
+        auto fail = [](Backdrop) { return false; };
+        window.CompleteBackdrop(removal, fail);
+        window.CompleteBackdrop(removal, fail);
+        Expect(wakes == 1 && window.Metrics.Token.Backdrop == removal, "request one retry and keep removal pending");
+        window.CompleteBackdrop(removal, apply);
+        Expect(window.Metrics.Backdrop.Native == Backdrop::Solid, "a later successful presentation completes removal");
+        EventQueue::Destroy(window.Launch.Events);
     }
 
     void Renderer_TransparentFrame_InheritsOnlyClippedOpaqueInteriors()

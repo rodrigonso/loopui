@@ -36,7 +36,7 @@ namespace Renderer
 
     void WaitForTarget(Target* target);
     void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background);
-    bool EndFrame();
+    bool EndFrame(Windowing::FrameToken token = {});
     void CancelFrame();
 
     Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena);

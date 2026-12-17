@@ -160,7 +160,8 @@ namespace
     {
         using UI::WindowBackdrop;
         static constexpr WindowBackdrop modes[] = {
-            WindowBackdrop::Solid, WindowBackdrop::Subtle, WindowBackdrop::Layered, WindowBackdrop::Frosted, WindowBackdrop::Solid
+            WindowBackdrop::Solid, WindowBackdrop::Subtle, WindowBackdrop::Solid, WindowBackdrop::Layered, WindowBackdrop::Solid,
+            WindowBackdrop::Frosted, WindowBackdrop::Subtle, WindowBackdrop::Layered, WindowBackdrop::Solid
         };
         struct Run
         {
@@ -168,6 +169,7 @@ namespace
             u32 Index = 0;
             bool Native = Windowing::Internal::BackdropsAllowed();
             bool ClearType = false;
+            bool SawHandoff = false;
         } run;
 
         LoopTest::TempDir dir(S("backdrops"));
@@ -177,6 +179,14 @@ namespace
         config.AppDataDirectory = dir.Path;
         config.Build = []
         {
+            auto& test = *Host::GetAppData<Run>();
+            const auto applied = Windowing::GetFrameMetrics().Backdrop;
+            if (applied.Requested == modes[test.Index] && applied.Transition != Windowing::BackdropTransition::None
+                && UI::GetEnvironment().Backdrop == WindowBackdrop::Solid)
+            {
+                test.SawHandoff = true;
+                Expect(applied.Native != WindowBackdrop::Solid, "the native material stays behind the opaque handoff frame");
+            }
             UI::AppBar::Options bar;
             if (UI::Settings::GetWindowBackdrop() == WindowBackdrop::Layered) bar.BackgroundColor(Color(0x123456));
             UI::AppBar::Begin(S("bar"), bar);
@@ -195,7 +205,7 @@ namespace
             const WindowBackdrop requested = modes[test.Index];
             const auto applied = Windowing::GetFrameMetrics().Backdrop;
             const auto& frame = UI::GetEnvironment();
-            if (applied.Requested != requested || frame.Backdrop != applied.Effective) return;
+            if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.Backdrop != applied.Native) return;
 #if S_PLATFORM_WINDOWS
             DWM_SYSTEMBACKDROP_TYPE material = {};
             const HWND hwnd = (HWND)Host::GetNativeWindowHandle();
@@ -207,6 +217,12 @@ namespace
                 Expect(SUCCEEDED(hr) && material == expected[(u8)requested], "DWM applied the requested material");
             }
 #endif
+            if (test.Native && test.Index)
+            {
+                const bool needsHandoff = requested == WindowBackdrop::Solid || modes[test.Index - 1] == WindowBackdrop::Solid;
+                Expect(test.SawHandoff == needsHandoff, "only switches to or from Solid need an opaque frame");
+            }
+            test.SawHandoff = false;
             const WindowBackdrop expectedMode = test.Native ? requested : WindowBackdrop::Solid;
             Expect(UI::Settings::GetWindowBackdrop() == requested, "preference survives native fallback");
             Expect(frame.Backdrop == expectedMode, "frame uses the material allowed by the system");

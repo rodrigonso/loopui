@@ -105,7 +105,7 @@ namespace
     void WaitForResizeFrame(u32 targetGeneration);
     void AppearanceChanged();
     void ReducedMotionChanged();
-    void UpdateBackdrop(Windowing::Backdrop requested);
+    bool SetSystemBackdrop(Windowing::Backdrop backdrop);
     void DestroyWindowOnMain();
     NSWindow* MainWindow();
     LoopUIContentView* ContentView();
@@ -561,7 +561,7 @@ namespace
 {
     (void)notification;
     ReducedMotionChanged();
-    UpdateBackdrop(g_state->Metrics.Backdrop.Requested);
+    g_state->RequestBackdrop(g_state->Metrics.Backdrop.Requested, SetSystemBackdrop);
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)sender
@@ -719,8 +719,13 @@ namespace
 
     bool SetSystemBackdrop(Windowing::Backdrop backdrop)
     {
-        if (backdrop == Windowing::Backdrop::Solid) return true; // Removed with the next opaque frame.
         NSVisualEffectView* effect = (__bridge NSVisualEffectView*)g_state->BackdropView;
+        if (backdrop == Windowing::Backdrop::Solid)
+        {
+            [effect removeFromSuperview];
+            g_state->BackdropView = nullptr;
+            return true;
+        }
         if (!effect)
         {
             LoopUIContentView* content = ContentView();
@@ -738,12 +743,6 @@ namespace
         }
         effect.material = backdrop == Windowing::Backdrop::Frosted ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialWindowBackground;
         return true;
-    }
-
-    void UpdateBackdrop(Windowing::Backdrop requested)
-    {
-        const bool allowed = requested != Windowing::Backdrop::Solid && Windowing::Internal::BackdropsAllowed();
-        g_state->UpdateBackdrop(requested, allowed, SetSystemBackdrop);
     }
 
     void StartObserving(NSApplication* application, LoopUIApplicationDelegate* delegate)
@@ -866,6 +865,10 @@ namespace
     void PresentOnMain(CALayer* layer, Windowing::Internal::SurfaceFrame frame)
     {
         const Color background = frame.Background;
+        // A queued surface can arrive after a live resize has already presented a newer frame.
+        const bool opaque = background.A == 255;
+        if (opaque != (g_state->Metrics.Backdrop.ForFrame() == Windowing::Backdrop::Solid)) return;
+        if (frame.BackdropToken && !frame.Surface) return g_state->RetryBackdrop(frame.BackdropToken);
         const bool changed = g_state->LayerBackground != background;
         if (!frame.Surface && !changed) return;
 
@@ -874,7 +877,6 @@ namespace
         if (changed)
         {
             NSWindow* window = MainWindow();
-            const BOOL opaque = background.A == 255;
             if (window.opaque != opaque)
             {
                 window.opaque = opaque;
@@ -889,12 +891,7 @@ namespace
             g_state->LayerBackground = background;
         }
         if (frame.Surface) layer.contents = (__bridge id)frame.Surface;
-        // Don't expose the desktop between disabling the material and presenting the opaque frame.
-        if (g_state->BackdropView && frame.Surface && background.A == 255 && g_state->Metrics.Backdrop.Effective == Windowing::Backdrop::Solid)
-        {
-            [(__bridge NSVisualEffectView*)g_state->BackdropView removeFromSuperview];
-            g_state->BackdropView = nullptr;
-        }
+        if (frame.BackdropToken) g_state->CompleteBackdrop(frame.BackdropToken, SetSystemBackdrop);
         [CATransaction commit];
     }
 
@@ -970,7 +967,7 @@ namespace
         metrics.ClientSize = size;
         metrics.Scale = scale;
         metrics.AppBar = appBar;
-        if (sizeChanged || scaleChanged) generation = ++metrics.Generation;
+        if (sizeChanged || scaleChanged) generation = ++metrics.Token.Resize;
         SLockRelease(&g_state->MetricsLock);
 
         if (!liveResize) UpdateMaximizedState(window);
@@ -1478,9 +1475,9 @@ Windowing::Handle Windowing::GetMainWindow() { return { g_state ? g_state->MainW
 
 Windowing::FrameMetrics Windowing::GetFrameMetrics() { return g_state->ReadMetrics(); }
 
-void Windowing::NotifyFramePresented(u32 generation)
+void Windowing::NotifyFrameSubmitted(FrameToken token)
 {
-    if (g_state->MarkPresented(generation)) dispatch_semaphore_signal((__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore);
+    if (g_state->MarkResizePresented(token.Resize)) dispatch_semaphore_signal((__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore);
 }
 
 void Windowing::ShowAndFocus(Handle window)
@@ -1544,7 +1541,7 @@ void Windowing::SetAppearance(Appearance appearance)
     S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window backdrop"));
     OnMainThreadAsync(^{
         MainWindow().appearance = [NSAppearance appearanceNamed:appearance.Dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-        UpdateBackdrop(appearance.Backdrop);
+        g_state->RequestBackdrop(appearance.Backdrop, SetSystemBackdrop);
     });
 }
 
@@ -1577,6 +1574,11 @@ void Windowing::SetCursor(Cursor cursor)
 Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
 
 void Windowing::SetDropAccepted(u32 acceptedKinds, u32 eventsRead) { g_state->DropFeedback.Answer(acceptedKinds, eventsRead); }
+
+void Windowing::Internal::RetryBackdrop(u32 token)
+{
+    if (g_state && !SAtomicLoad(&g_state->DestroyScheduled)) g_state->RetryBackdrop(token);
+}
 
 Windowing::Internal::ResizeSync Windowing::Internal::CheckResizeSync(Handle window, Size32 renderedSize)
 {

@@ -593,13 +593,14 @@ namespace Renderer
         }
     }
 
-    bool EndFrame()
+    bool EndFrame(Windowing::FrameToken token)
     {
         @autoreleasepool
         {
             if (!g_rendererState || !g_rendererState->FrameActive)
             {
                 Internal::EndRecording();
+                if (token.Backdrop) Windowing::Internal::RetryBackdrop(token.Backdrop);
                 return true;
             }
             LoopUIMetalOwner* owner = MetalOwner();
@@ -649,7 +650,7 @@ namespace Renderer
             MetalEndRenderEncoder();
 
             const Windowing::Internal::SurfaceFrame frame = {
-                activeSlot ? activeSlot->Surface : nullptr, size, g_rendererState->LayerBackground
+                activeSlot ? activeSlot->Surface : nullptr, size, g_rendererState->LayerBackground, token.Backdrop
             };
             __weak LoopUIMetalOwner* weakOwner = owner;
             [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
@@ -664,12 +665,18 @@ namespace Renderer
                 if (activeSlot)
                 {
                     if (completed.status == MTLCommandBufferStatusCompleted) Windowing::Internal::PresentSurface(window, frame, resizeSync);
+                    else if (frame.BackdropToken)
+                    {
+                        Log::Warn("Metal renderer: backdrop frame failed (error %lld)", (long long)completed.error.code);
+                        Windowing::Internal::RetryBackdrop(frame.BackdropToken);
+                    }
                     SAtomicStore(&activeSlot->GpuBusy, 0);
                 }
                 dispatch_semaphore_signal(semaphore);
             }];
             [commandBuffer commit];
             if (resizeSync == Windowing::Internal::ResizeSync::Matching) [commandBuffer waitUntilCompleted];
+            if (isWindowTarget) Windowing::NotifyFrameSubmitted(token);
             if (target->NativeWindow && g_rendererState->FrameWorkStartTick != 0)
             {
                 const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();

@@ -30,6 +30,7 @@ namespace
     constexpr UINT c_msgPostShowInit = WM_APP + 3;
     constexpr UINT c_msgUpdateDirectManipulation = WM_APP + 4;
     constexpr UINT c_msgWork = WM_APP + 5;
+    constexpr UINT c_msgBackdropPresented = WM_APP + 6;
     constexpr uintptr_t c_directManipulationTimerId = 1;
 
     struct RegionRegistry
@@ -360,12 +361,12 @@ namespace
         g_Cursors[(u8)Windowing::Cursor::NotAllowed] = ::LoadCursor(NULL, IDC_NO);
     }
 
-    bool ExtendFrame(HWND hwnd, bool full)
+    void ExtendFrame(HWND hwnd)
     {
-        const MARGINS margins = full ? MARGINS{ -1, -1, -1, -1 } : MARGINS{ 0, 0, 1, 0 };
+        // A full frame extension makes DWM draw a second set of caption buttons.
+        const MARGINS margins = { 0, 0, 1, 0 };
         const HRESULT hr = DwmExtendFrameIntoClientArea(hwnd, &margins);
         if (FAILED(hr)) Log::Warn(S("Windowing: could not extend the custom frame (0x%08X)"), (u32)hr);
-        return SUCCEEDED(hr);
     }
 
     DWM_SYSTEMBACKDROP_TYPE SystemBackdrop(Windowing::Backdrop backdrop)
@@ -382,30 +383,12 @@ namespace
         S_FAIL(S("Invalid window backdrop"));
     }
 
-    bool SetSystemBackdrop(HWND hwnd, Windowing::Backdrop backdrop)
+    bool SetSystemBackdrop(Windowing::Backdrop backdrop)
     {
         const auto material = SystemBackdrop(backdrop);
-        const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &material, sizeof(material));
+        const HRESULT hr = DwmSetWindowAttribute((HWND)g_state->MainWindow.Value, DWMWA_SYSTEMBACKDROP_TYPE, &material, sizeof(material));
         if (FAILED(hr)) Log::Warn(S("Windowing: could not set system backdrop (0x%08X); using solid"), (u32)hr);
         return SUCCEEDED(hr);
-    }
-
-    void UpdateBackdrop(HWND hwnd, Windowing::Backdrop requested, bool restore = false)
-    {
-        using Windowing::Backdrop;
-        const bool allowed = requested != Backdrop::Solid && Windowing::Internal::BackdropsAllowed();
-        const bool wasNative = g_state->Metrics.Backdrop.Effective != Backdrop::Solid;
-        auto apply = [=](Backdrop material)
-        {
-            if (material == Backdrop::Solid)
-            {
-                if (wasNative) SetSystemBackdrop(hwnd, material);
-                return ExtendFrame(hwnd, false);
-            }
-            if ((!wasNative || restore) && !ExtendFrame(hwnd, true)) return false;
-            return SetSystemBackdrop(hwnd, material);
-        };
-        g_state->UpdateBackdrop(requested, allowed, apply, restore);
     }
 
     DWORD WINAPI RenderThreadProc(LPVOID)
@@ -474,10 +457,24 @@ Windowing::FrameMetrics Windowing::GetFrameMetrics() { return g_state->ReadMetri
 
 f32 Windowing::Internal::GetScaleFactor() { return (f32)SAtomicLoad(&g_state->DPI) / 96.0f; }
 
-void Windowing::NotifyFramePresented(u32 generation)
+void Windowing::NotifyFrameSubmitted(FrameToken token)
 {
-    if (g_state->MarkPresented(generation) && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+    if (g_state->MarkResizePresented(token.Resize) && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
     Windowing::Internal::NotifyDirectManipulationFramePresented(g_state->MainWindow.Value);
+    if (!token.Backdrop) return;
+
+    // Wait for the opaque present on the frame thread, never in the window procedure.
+    const HRESULT hr = DwmFlush();
+    if (FAILED(hr))
+    {
+        Log::Warn(S("Windowing: could not synchronize the window backdrop (0x%08X); keeping solid"), (u32)hr);
+        return g_state->RetryBackdrop(token.Backdrop);
+    }
+    if (!::PostMessageW((HWND)g_state->MainWindow.Value, c_msgBackdropPresented, token.Backdrop, 0))
+    {
+        Log::Warn(S("Windowing: could not post backdrop presentation (error %u)"), (u32)::GetLastError());
+        g_state->RetryBackdrop(token.Backdrop);
+    }
 }
 
 bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemThemeDark) != 0; }
@@ -713,7 +710,7 @@ namespace
         {
         case WM_CREATE:
         {
-            ExtendFrame(hwnd, false);
+            ExtendFrame(hwnd);
             SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
             break;
@@ -865,13 +862,16 @@ namespace
             FinishDestroy(hwnd);
             return 0;
         }
+        case c_msgBackdropPresented:
+            g_state->CompleteBackdrop((u32)wParam, SetSystemBackdrop);
+            return 0;
         case c_msgSetAppearance:
         {
             if (wParam >= (WPARAM)Windowing::Backdrop::Count) return 0;
             const BOOL dark = lParam != 0;
             const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
             if (FAILED(hr)) Log::Warn(S("Windowing: could not set dark mode (0x%08X)"), (u32)hr);
-            UpdateBackdrop(hwnd, (Windowing::Backdrop)wParam);
+            g_state->RequestBackdrop((Windowing::Backdrop)wParam, SetSystemBackdrop);
             return 0;
         }
         case c_msgShowAndFocus:
@@ -961,7 +961,7 @@ namespace
             if (!restoredFromMinimized && metrics.ClientSize.Width == size.Width && metrics.ClientSize.Height == size.Height) return 0;
             SLockAcquire(&g_state->MetricsLock);
             metrics.ClientSize = size;
-            const u32 generation = ++metrics.Generation;
+            const u32 generation = ++metrics.Token.Resize;
             SLockRelease(&g_state->MetricsLock);
 
             RequestFrame();
@@ -1145,7 +1145,9 @@ namespace
         case WM_THEMECHANGED:
         case WM_SETTINGCHANGE:
         {
-            UpdateBackdrop(hwnd, g_state->Metrics.Backdrop.Requested, uMsg == WM_DWMCOMPOSITIONCHANGED);
+            const bool restore = uMsg == WM_DWMCOMPOSITIONCHANGED;
+            if (restore) ExtendFrame(hwnd);
+            g_state->RequestBackdrop(g_state->Metrics.Backdrop.Requested, SetSystemBackdrop, restore);
             if (uMsg != WM_SETTINGCHANGE) break;
             if (lParam && SStr_Compare((const SChar*)lParam, S("ImmersiveColorSet")) == 0)
             {

@@ -81,6 +81,7 @@ namespace Host
         u64 DeltaUs = 0;
         UI::Environment Environment = {};
         Renderer::Target* Target = nullptr;
+        Windowing::FrameToken Token = {};
     };
 
     struct FrameRequester
