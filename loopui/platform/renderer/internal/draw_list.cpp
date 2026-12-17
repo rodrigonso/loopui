@@ -5,50 +5,29 @@ namespace Renderer
 {
     namespace
     {
-        constexpr u32 c_initialRetainedTextureCapacity = 128;
-        constexpr u32 c_initialCommandCapacity = 128;
-
-        template <typename T> void ShrinkDrawArray(SArray<T>* array, u32 minimumCapacity)
+        template <typename T> void ResetDrawArray(DrawArray<T>& array)
         {
-            const u32 capacity = DrawBufferCapacity(array->Capacity, array->Count, minimumCapacity, true);
-            if (capacity < array->Capacity) SArray_ShrinkOwned(array, capacity);
-        }
-
-        void ShrinkDrawList()
-        {
-            DrawList& dl = g_frameState->DrawList;
-            ShrinkDrawArray(&dl.Instances, c_initialDrawInstanceCapacity);
-            ShrinkDrawArray(&dl.Clips, c_initialClipCapacity);
-            ShrinkDrawArray(&dl.ShaderSlots, c_initialShaderSlotCapacity);
-            ShrinkDrawArray(&dl.PathVertices, c_initialPathVertexCapacity);
-            ShrinkDrawArray(&dl.PathIndices, c_initialPathIndexCapacity);
-            ShrinkDrawArray(&dl.Commands, c_initialCommandCapacity);
-            ShrinkDrawArray(&dl.RetainedTextures, c_initialRetainedTextureCapacity);
-        }
-
-        void DrawListInit()
-        {
-            DrawList& dl = g_frameState->DrawList;
-            dl.Instances = SArray_MakeOwned<DrawInstance>(c_initialDrawInstanceCapacity, "draw list");
-            dl.Clips = SArray_MakeOwned<ClipData>(c_initialClipCapacity, "draw list");
-            dl.PathVertices = SArray_MakeOwned<PathInternal::MeshVertex>(c_initialPathVertexCapacity, "draw list");
-            dl.PathIndices = SArray_MakeOwned<u32>(c_initialPathIndexCapacity, "draw list");
-            dl.Commands = SArray_MakeOwned<DrawCommand>(c_initialCommandCapacity, "draw list");
-            dl.RetainedTextures = SArray_MakeOwned<TextureHandle>(c_initialRetainedTextureCapacity, "draw list");
+            array.Clear();
+            if (g_frameState->ShrinkTriggered)
+            {
+                // Metal's in-flight buffers consume the completed window on different frames.
+                array.ShrinkPeak = array.Peak;
+                SArray_ShrinkOwned(&array, array.NextCapacity(array.Capacity, true));
+            }
+            if (g_frameState->ShrinkTriggered || g_frameState->ShrinkReset) array.Peak = 0;
         }
 
         void DrawListReset(Size32 viewportSize)
         {
             DrawList& dl = g_frameState->DrawList;
             ReleaseRetainedTextures();
-            if (g_frameState->ShrinkTriggered) ShrinkDrawList();
-
-            SArray_Clear(&dl.Instances);
-            SArray_Clear(&dl.Clips);
-            SArray_Clear(&dl.ShaderSlots);
-            SArray_Clear(&dl.PathVertices);
-            SArray_Clear(&dl.PathIndices);
-            SArray_Clear(&dl.Commands);
+            ResetDrawArray(dl.Instances);
+            ResetDrawArray(dl.Clips);
+            ResetDrawArray(dl.ShaderSlots);
+            ResetDrawArray(dl.PathVertices);
+            ResetDrawArray(dl.PathIndices);
+            ResetDrawArray(dl.Commands);
+            ResetDrawArray(dl.RetainedTextures);
 
             const Rect32 viewport = { 0, 0, (i32)viewportSize.Width, (i32)viewportSize.Height };
             ClipData* root = SArray_PushEmpty(&dl.Clips);
@@ -176,7 +155,7 @@ namespace Renderer
         {
             Backend::ReleaseTexture(&dl.RetainedTextures.Data[i]);
         }
-        SArray_Clear(&dl.RetainedTextures);
+        dl.RetainedTextures.Clear();
     }
 
     void DrawListPushClip(Rect32f rect, Corners radii)
@@ -317,9 +296,10 @@ namespace Renderer
         SArray_Push(&dl.Commands, DrawCommand{ .Kind = DrawCommandKind::Paths, .Start = start, .Count = indexCount, .Texture = nullptr });
     }
 
-    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending)
+    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending, u32 peak)
     {
-        if (shrinkPending && current > (u64)required * 3) return LoopUI::Max(required * 2, minimum);
+        const u32 demand = LoopUI::Max(required, peak);
+        if (shrinkPending && current > (u64)demand * 3) return LoopUI::Max(demand * 2, minimum);
         u32 result = LoopUI::Max(current, minimum);
         if (!result) return required;
         while (result < required)
@@ -344,7 +324,6 @@ namespace Renderer
             g_frameState->CurrentTransform = Matrix3x2{};
             g_frameState->CurrentOpacity = 1.0f;
             g_frameState->CurrentPixelSnapping = true;
-            DrawListInit();
         }
 
         void EndRecording()

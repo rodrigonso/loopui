@@ -10,12 +10,14 @@ namespace UnitTests
     void DrawBuffer_Resize_PreservesHeadroomAndAvoidsOverflow()
     {
         using Renderer::DrawBufferCapacity;
-        const u32 grown = DrawBufferCapacity(0, 513, 128, false);
-        Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false) == grown, "draw buffers keep spare capacity until shrink");
-        Expect(DrawBufferCapacity(grown, 20, 128, true) == 128, "shrink keeps the initial draw buffer allocation");
-        Expect(DrawBufferCapacity(900, 300, 128, true) == 900 && DrawBufferCapacity(901, 300, 128, true) == 600,
+        const u32 grown = DrawBufferCapacity(0, 513, 128, false, 0);
+        Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false, 20) == grown, "draw buffers keep spare capacity until shrink");
+        Expect(DrawBufferCapacity(grown, 20, 128, true, 20) == 128, "shrink keeps the initial draw buffer allocation");
+        Expect(DrawBufferCapacity(900, 20, 128, true, 300) == 900 && DrawBufferCapacity(901, 20, 128, true, 300) == 600,
             "shrink requires more than triple the demand and leaves headroom");
-        Expect(DrawBufferCapacity(UINT32_MAX, UINT32_MAX / 2, 128, true) == UINT32_MAX,
+        Expect(DrawBufferCapacity(12796, 3241, 2048, true, 6663) == 12796, "a light graph keeps capacity for the recent peak");
+        Expect(DrawBufferCapacity(4096, 6663, 2048, true, 20) >= 6663, "the current frame can grow beyond a quiet window");
+        Expect(DrawBufferCapacity(UINT32_MAX, UINT32_MAX / 2, 128, true, 20) == UINT32_MAX,
             "large draw counts do not wrap the shrink threshold");
     }
 
