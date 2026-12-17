@@ -1,7 +1,7 @@
 #include "tests/unit/support.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include <math.h>

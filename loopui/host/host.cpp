@@ -738,6 +738,7 @@ namespace Host
         Renderer::Target* Target = nullptr;
         Host::Context* Context = nullptr;
         UI::Environment Environment = {};
+        Windowing::BackdropState FrameBackdrop = {};
         FrameOutput Last = {};
         u64 TimeUs = 0;
 
@@ -969,7 +970,8 @@ namespace Host
             instance->TimeUs = now;
             const auto metrics = Windowing::GetFrameMetrics();
             input.Token = metrics.Token;
-            input.BackdropPreset = metrics.Backdrop.PresetForFrame();
+            instance->FrameBackdrop = metrics.Backdrop;
+            input.BackdropPreset = instance->FrameBackdrop.PresetForFrame();
             instance->Environment = ReadWindowEnvironment(instance, metrics);
         }
         else
@@ -990,6 +992,8 @@ namespace Host
     const FrameOutput& GetLastOutput(Instance* instance) { return instance->Last; }
 
     const UI::Environment& GetEnvironment(Instance* instance) { return instance->Environment; }
+
+    Windowing::BackdropState GetFrameBackdrop(Instance* instance) { return instance->FrameBackdrop; }
 
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
     {

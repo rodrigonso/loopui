@@ -5,6 +5,23 @@
 
 namespace Renderer
 {
+    bool Internal::TracksOpaqueFills()
+    {
+        return g_frameState->DrawList.Antialiasing == TextAntialiasing::Adaptive;
+    }
+
+    void Internal::PushOpaqueFillScope(OpaqueFillRange& previous)
+    {
+        auto& fill = g_frameState->DrawList.OpaqueFill;
+        previous = fill;
+        fill = { previous.Count ? &previous : previous.Parent, 0, 0 };
+    }
+
+    void Internal::PopOpaqueFillScope(const OpaqueFillRange& previous)
+    {
+        g_frameState->DrawList.OpaqueFill = previous;
+    }
+
     namespace
     {
         struct Widths

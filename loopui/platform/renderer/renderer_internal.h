@@ -1,27 +1,14 @@
 #pragma once
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/types_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 
 namespace Renderer
 {
     struct Target;
-    enum class AlphaMode : u8 { Opaque, Premultiplied };
-
-    struct FrameBackground
-    {
-        Color Clear = {};
-        AlphaMode Alpha = AlphaMode::Opaque;
-    };
 
     namespace Internal
     {
-        struct OpaqueFillRange
-        {
-            OpaqueFillRange* Parent;
-            u32 Start;
-            u32 Count;
-        };
-
         bool TracksOpaqueFills();
         void PushOpaqueFillScope(OpaqueFillRange& previous);
         void PopOpaqueFillScope(const OpaqueFillRange& previous);

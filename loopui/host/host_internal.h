@@ -184,6 +184,8 @@ namespace Host
     const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);
+    // The window thread can publish a newer request while this frame is being rendered.
+    Windowing::BackdropState GetFrameBackdrop(Instance* instance);
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 
     void Resize(Instance* instance, Size32 size, f32 scale);

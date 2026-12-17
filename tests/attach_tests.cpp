@@ -188,7 +188,7 @@ namespace
         config.Build = []
         {
             auto& test = *Host::GetAppData<Run>();
-            const auto applied = Windowing::GetFrameMetrics().Backdrop;
+            const auto applied = Host::GetFrameBackdrop(test.Host);
             if (applied.Requested == modes[test.Index] && applied.Transition != Windowing::BackdropTransition::None
                 && UI::GetEnvironment().Backdrop == WindowBackdrop::Solid)
             {
@@ -211,7 +211,7 @@ namespace
         {
             auto& test = *Host::GetAppData<Run>();
             const WindowBackdrop requested = modes[test.Index];
-            const auto applied = Windowing::GetFrameMetrics().Backdrop;
+            const auto applied = Host::GetFrameBackdrop(test.Host);
             const auto& frame = UI::GetEnvironment();
             if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.Backdrop != applied.Native) return;
 #if S_PLATFORM_WINDOWS
