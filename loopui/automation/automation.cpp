@@ -3159,7 +3159,7 @@ namespace Automation
             const UI::Environment& environment = Host::GetEnvironment(host);
             const bool followsSystem = UI::Settings::IsFollowingSystemTheme();
             Set(&g->Result, S("systemTheme"), Text(environment.SystemDark ? S("dark") : S("light")));
-            Set(&g->Result, S("effectiveTheme"), Text(Host::GetLastOutput(host).Dark ? S("dark") : S("light")));
+            Set(&g->Result, S("effectiveTheme"), Text(Host::GetLastOutput(host).Appearance.Dark ? S("dark") : S("light")));
             Set(&g->Result, S("themeOverridden"), Json::MakeBool(!followsSystem));
             if (!followsSystem) Set(&g->Result, S("appTheme"), Text(UI::Theme::GetName(UI::Settings::GetTheme())));
             Set(&g->Result, S("scale"), Json::MakeNumber(environment.Scale));

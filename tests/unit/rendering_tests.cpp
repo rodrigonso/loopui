@@ -1,8 +1,9 @@
 #include "tests/unit/support.h"
 #include "loopui/platform/renderer/internal/draw_list.h"
 #include "loopui/platform/renderer/path_internal.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/shader.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include <math.h>
 
 namespace UnitTests
@@ -21,10 +22,161 @@ namespace UnitTests
             "large draw counts do not wrap the shrink threshold");
     }
 
+    void Window_BackdropFallback_PreservesRequestAndRestoresMaterial()
+    {
+        using Windowing::Backdrop;
+        Windowing::Internal::WindowState window;
+        const auto& backdrop = window.Metrics.Backdrop;
+        Backdrop native = Backdrop::Solid;
+        u32 calls = 0;
+        auto apply = [&](Backdrop mode)
+        {
+            ++calls;
+            if (mode == Backdrop::Frosted) return false;
+            native = mode;
+            return true;
+        };
+        auto present = [&] { window.CompleteBackdrop(window.Metrics.Token.Backdrop, apply); };
+
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        const u32 activation = window.Metrics.Token.Backdrop;
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "keep painting solid while activating");
+        Expect(backdrop.PresetForFrame() == Backdrop::Solid, "a reveal never flashes the custom fallback color");
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        window.CompleteBackdrop(activation, apply);
+        Expect(calls == 1 && backdrop.ForFrame() == native, "unchanged preferences do not restart activation");
+
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply, true);
+        Expect(calls == 2, "composition restart reapplies an unchanged material");
+        present();
+        window.UpdateBackdrop(Backdrop::Subtle, false, apply);
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "policy fallback waits for an opaque frame");
+        Expect(backdrop.PresetForFrame() == Backdrop::Subtle, "the first opaque frame uses the disabled material's fallback");
+        present();
+        Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Subtle, "fallback retains the request");
+
+        window.UpdateBackdrop(backdrop.Requested, true, apply);
+        present();
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == native, "restoring transparency reapplies the request");
+        window.UpdateBackdrop(Backdrop::Frosted, true, apply);
+        Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "failed switch keeps the old material covered");
+        Expect(backdrop.PresetForFrame() == Backdrop::Frosted, "a failed switch uses the new material's fallback");
+        present();
+        Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Frosted, "a failed switch clears the previous material");
+    }
+
+    void Window_BackdropReversal_IgnoresStalePresentations()
+    {
+        using Windowing::Backdrop;
+        Windowing::Internal::WindowState window;
+        const auto& frame = window.Metrics;
+        Backdrop native = Backdrop::Solid;
+        auto apply = [&](Backdrop mode) { native = mode; return true; };
+
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        const u32 first = frame.Token.Backdrop;
+        window.RequestBackdrop(Backdrop::Solid, apply);
+        const u32 removal = frame.Token.Backdrop;
+        window.CompleteBackdrop(first, apply);
+        Expect(native == Backdrop::Subtle && frame.Token.Backdrop == removal, "an older frame cannot remove the material");
+
+        window.UpdateBackdrop(Backdrop::Layered, true, apply);
+        const auto replacement = frame.Token;
+        window.CompleteBackdrop(removal, apply);
+        Expect(native == Backdrop::Layered && frame.Backdrop.ForFrame() == Backdrop::Solid, "stale removal cannot reveal a new material");
+        Expect(replacement.Resize == 0, "backdrop changes do not advance resize synchronization");
+        ++window.Metrics.Token.Resize;
+        window.CompleteBackdrop(replacement.Backdrop, apply);
+        Expect(frame.Backdrop.ForFrame() == Backdrop::Layered, "resize does not invalidate the matching presentation");
+    }
+
+    void Window_BackdropRemovalFailure_RetriesWithoutSpinning()
+    {
+        using Windowing::Backdrop;
+        Windowing::Internal::WindowState window;
+        u32 wakes = 0;
+        window.Launch.Events = EventQueue::Create(g_arena, [](void* user) { ++*static_cast<u32*>(user); }, &wakes);
+        auto apply = [](Backdrop) { return true; };
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        window.CompleteBackdrop(window.Metrics.Token.Backdrop, apply);
+        window.RequestBackdrop(Backdrop::Solid, apply);
+        const u32 removal = window.Metrics.Token.Backdrop;
+        wakes = 0;
+        auto fail = [](Backdrop) { return false; };
+        window.CompleteBackdrop(removal, fail);
+        window.CompleteBackdrop(removal, fail);
+        Expect(wakes == 1 && window.Metrics.Token.Backdrop == removal, "request one retry and keep removal pending");
+        window.CompleteBackdrop(removal, apply);
+        Expect(window.Metrics.Backdrop.Native == Backdrop::Solid, "a later successful presentation completes removal");
+        EventQueue::Destroy(window.Launch.Events);
+    }
+
+    void Renderer_TransparentFrame_InheritsOnlyClippedOpaqueInteriors()
+    {
+        using namespace Renderer;
+        Internal::InitializeFrameState(g_arena);
+        Internal::BeginRecording({ 800, 600 }, 1.5f, { .Alpha = AlphaMode::Premultiplied });
+        DrawListEnableClearType();
+        const Color white(0xffffff);
+        Internal::OpaqueFillRange panel, child;
+        Internal::PushOpaqueFillScope(panel);
+        PushClipRect({ 10, 10, 120, 100 }, 12, 12, 12, 12);
+        FillRect({ 0, 0, 100, 100 }, white, 16, 16, 16, 16);
+        PopClipRect();
+
+        Internal::PushOpaqueFillScope(child);
+        FillRect({ 0, 0, 200, 200 }, Color(0, 0, 0, 128));
+        const Rect32 interior = { 30, 30, 120, 60 };
+        Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::ClearType, "a covered clip resolves the whole text draw");
+        Expect(DrawListTextAntialiasing(false, interior) == TextAntialiasing::Grayscale, "scaled text still uses grayscale");
+        Expect(DrawListTextAntialiasing(true, { 0, 0, 120, 60 }) == TextAntialiasing::Adaptive, "partial coverage needs run bounds");
+        Expect(!DrawListIsOpaque({ 12, 45, 24, 55 }), "the fill's original scissor still applies");
+        Expect(!DrawListIsOpaque({ 15, 15, 22, 24 }), "rounded clip edges are not opaque");
+        Expect(!DrawListIsOpaque({ 144, 144, 150, 150 }), "rounded fill edges are not opaque");
+        FillRect({ 120, 0, 160, 40 }, white);
+        const Rect32f childBounds = { 200, 10, 225, 45 };
+        Expect(DrawListIsOpaque(childBounds) && DrawListIsOpaque(PhysicalBounds(interior)), "a child fill keeps its parent's coverage");
+        Internal::PopOpaqueFillScope(child);
+        Expect(!DrawListIsOpaque(childBounds), "child coverage does not escape the paint scope");
+        Internal::PopOpaqueFillScope(panel);
+
+        PushOpacity(0.5f);
+        FillRect({ 0, 0, 400, 360 }, white);
+        PopOpacity();
+        Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::Grayscale, "inherited opacity prevents a guarantee");
+        FillRect({ 0, 0, 400, 360 }, white, 16, 16, 16, 16);
+        Expect(DrawListIsOpaque({ 30, 30, 520, 440 }), "split fills retain opaque interiors");
+        Internal::ShutdownFrameState();
+    }
+
+    void Renderer_ShaderBatching_PreservesOpaqueFillCoverage()
+    {
+        using namespace Renderer;
+        Internal::InitializeFrameState(g_arena);
+        Internal::BeginRecording({ 64, 16 }, 1, { .Alpha = AlphaMode::Premultiplied });
+        DrawListEnableClearType();
+        const u8 code[] = { 1 };
+        const auto shader = Internal::MakeShader({ code, sizeof(code), 1, false }, nullptr, 0, nullptr, 0);
+        DrawShader(shader, { 0, 0, 16, 16 });
+        FillRect({ 16, 0, 32, 16 }, Color(0xffffff));
+        Internal::OpaqueFillRange parent;
+        Internal::PushOpaqueFillScope(parent);
+        FillRect({ 32, 0, 48, 16 }, Color(0xffffff));
+        DrawShader(shader, { 48, 0, 64, 16 });
+
+        const auto& commands = Internal::CurrentDrawList().Commands;
+        Expect(commands.Count == 2 && commands.Data[0].Count == 2, "the second shader batches across both fills");
+        Expect(DrawListIsOpaque({ 32, 0, 48, 16 }), "the child fill still covers its original bounds");
+        Internal::PopOpaqueFillScope(parent);
+        Expect(DrawListIsOpaque({ 16, 0, 32, 16 }), "the parent fill survives reordering");
+        Expect(!DrawListIsOpaque({ 48, 0, 64, 16 }), "the moved shader is not an opaque fill");
+        Internal::ShutdownFrameState();
+    }
+
     void Renderer_AdjacentRings_BatchSeparatelyFromFills()
     {
         Renderer::Internal::InitializeFrameState(g_arena);
-        Renderer::Internal::BeginRecording({ 64, 32 });
+        Renderer::Internal::BeginRecording({ 64, 32 }, 1, {});
         const Color white(255, 255, 255);
         Renderer::FillRect({ 0, 0, 64, 32 }, white);
         Renderer::DrawRingArc(16, 16, 12, 2, 0, 1, white, {});
@@ -43,7 +195,7 @@ namespace UnitTests
     {
         Renderer::Internal::InitializeFrameState(g_arena);
         const auto& slots = Renderer::Internal::CurrentDrawList().ShaderSlots;
-        Renderer::Internal::BeginRecording({ 16, 16 });
+        Renderer::Internal::BeginRecording({ 16, 16 }, 1, {});
         Renderer::FillRect({ 0, 0, 16, 16 }, Color(255, 255, 255));
         const u8 code[] = { 1 };
         const auto shader = Renderer::Internal::MakeShader({ code, sizeof(code), 1, false }, nullptr, 0, nullptr, 0);
@@ -54,7 +206,7 @@ namespace UnitTests
         const auto* storage = slots.Data;
         Expect(storage && slots.Count, "the first visible pass allocates shader storage");
         Renderer::Internal::EndRecording();
-        Renderer::Internal::BeginRecording({ 16, 16 });
+        Renderer::Internal::BeginRecording({ 16, 16 }, 1, {});
         Expect(slots.Data == storage && !slots.Count, "a new frame clears shader data without releasing its storage");
         Renderer::Internal::EndRecording();
         Renderer::Internal::ShutdownFrameState();

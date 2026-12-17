@@ -240,7 +240,61 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   reduced motion transitions, hover fades and smooth scrolling land immediately, `Progress`
   returns 1 and `Phase` returns `heldPhase` (default 0).
 
-`UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
+### Window backdrops
+
+In Gallery, choose **Theme Studio → Window Backdrop** to adjust tint color, tint opacity
+and fallback color for each non-solid material. **Reset backdrop** clears only that
+material's edits. Switch materials on any page from **Quick Appearance** in the sidebar.
+The selection persists across launches; preset edits last only for the session.
+
+```cpp
+UI::Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
+```
+
+`UI::Settings::GetWindowBackdrop()` returns the saved preference. `UI::GetEnvironment().Backdrop`
+reports the material active for the current frame. Native changes are asynchronous. Offscreen
+windows, unsupported systems and accessibility settings that disable transparency use `Solid`
+without changing the preference. `UI::Settings::ResetToDefaults()` restores `Solid`.
+
+| `UI::WindowBackdrop` | Windows 11 (build 22621+) | macOS |
+|---|---|---|
+| `Solid` (default) | Theme `Background` | Theme `Background` |
+| `Subtle` | Mica | Popover with 60% tint in light themes, 50% in dark |
+| `Layered` | Mica Alt | Popover with 30% tint in light themes, 25% in dark |
+| `Frosted` | Desktop Acrylic | Popover without tint |
+
+On macOS, all three presets share the same native blur and stay translucent when the window loses focus.
+The material shows through unpainted areas. `UI::AppBar` omits its default `Surface` fill
+while a material is active. An explicit `.BackgroundColor(...)` still wins. The OS composites
+the material behind the app, so readbacks and in-app effects see only the app's pixels.
+
+Give `Subtle`, `Layered` or `Frosted` its own `UI::WindowBackdropStyle` in `App::Initialize` or at runtime:
+
+```cpp
+UI::Effects::SetWindowBackdropPreset(UI::WindowBackdrop::Frosted, {
+    .TintColor = Color(0x18243a),
+    .TintOpacity = 0.35f,
+    .FallbackColor = Color(0x15151a),
+});
+```
+
+Omit `TintOpacity` to follow the theme defaults above (0 on Windows). Set it explicitly
+from 0 (untinted) to 1 (fully covered) to override them. `style.ResolvedTintOpacity(material)`
+returns the current value. Tint does not change the native blur. `FallbackColor` fills the window
+when the material is unavailable, including offscreen. Both colors use RGB only and default
+to the theme's `Background`. Selecting `Solid` always uses the theme background.
+
+`UI::Effects::GetWindowBackdropPreset(material)` reads the current app's preset. Changes
+request a redraw without selecting or saving the material. Pass `{}` to reset a preset.
+Invalid materials or opacities return `false` and leave the preset unchanged.
+
+On Windows, a text run that extends onto the material uses grayscale antialiasing for the
+whole run. To keep ClearType where the monitor supports it, give the text's container an
+opaque background and enough padding to keep the glyphs clear of rounded edges.
+
+### Floating surfaces
+
+Independently of the window backdrop, `UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
 `Frost` or `LiquidGlass` and redraws dialogs, sheets, popovers, menus, tooltips and
 toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 

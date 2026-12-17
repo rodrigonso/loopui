@@ -1,21 +1,29 @@
 #pragma once
 #include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/types_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 
 namespace Renderer
 {
     struct Target;
 
+    namespace Internal
+    {
+        bool TracksOpaqueFills();
+        void PushOpaqueFillScope(OpaqueFillRange& previous);
+        void PopOpaqueFillScope(const OpaqueFillRange& previous);
+    }
+
     void Initialize(SArena* permanentArena);
     void Shutdown();
 
-    Target* CreateWindowTarget(Windowing::Handle window);
-    Target* CreateTextureTarget();
+    // Without a window, the target renders to an offscreen texture.
+    Target* CreateTarget(Windowing::Handle window = {});
     void DestroyTarget(Target* target);
 
     void WaitForTarget(Target* target);
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor);
-    bool EndFrame();
+    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background);
+    bool EndFrame(Windowing::FrameToken token = {});
     void CancelFrame();
 
     Image::Pixels ReadTarget(Target* target, Rect32 region, SArena* arena);

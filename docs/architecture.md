@@ -79,7 +79,7 @@ automation server, and `automation/` cannot call back into the entry point by in
 A capability exists to be called by the layers above
 it, so one that reads higher-layer state back could not be reimplemented for another platform
 without dragging those layers along. Values a backend needs are pushed in through its own contract
-— `Windowing::RefreshAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
+— `Windowing::SetAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
 or passed per frame, as the clear colour is.
 
 `loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
@@ -224,8 +224,29 @@ gets zero delta, so idle time does not advance delta-driven animation; logical `
 advances, which lets timers and debounce deadlines expire. Deltas are clamped to 100 ms. The
 completed frame's UI data stays readable until the next frame begins.
 
-The window host reads the environment before each frame and applies the frame's output after it:
-the cursor, the app bar's drag areas and whether the window's chrome is dark.
+The host reads the window metrics before each frame. `UI::Environment::Backdrop` records
+the effective [window backdrop](styling.md#window-backdrops) for that frame. After rendering,
+the host applies the cursor, app bar drag areas and `Host::FrameOutput::Appearance`.
+`Windowing::SetAppearance` posts the chrome theme and requested backdrop together before
+the window is shown and when either changes. The host keeps painting opaque frames until the
+native material is ready and presents an opaque frame before removing it. Each handoff has
+a token independent of resize, so a late frame cannot complete a newer request. On Windows
+the render thread synchronizes with DWM after submitting the opaque frame. On macOS AppKit
+completes the handoff in the layer transaction that installs the finished Metal surface.
+A native fallback never overwrites the preference.
+
+After theme preparation, the host passes the clear color and alpha mode together in
+`Renderer::FrameBackground`. An active material uses `Premultiplied` with the resolved tint.
+Solid frames use `Opaque`, which ignores clear alpha. When the
+requested material is unavailable, including offscreen, its fallback color replaces the
+theme background. A frame covering activation still uses the theme background. These
+presets need no extra draw or render target. Readback and in-app shaders see the tint,
+not the compositor's material.
+
+Windows uses DWM's system backdrop attribute. AppKit reuses one popover `NSVisualEffectView`
+behind the Metal content view; only the frame tint changes between non-solid presets.
+The window thread reevaluates the request when system preferences
+change and publishes the result with size, scale and app bar metrics.
 
 `UI::RequestNextFrame(reason)` continues rendering after the current frame, and
 `UI::RequestFrameAfter()` schedules against the current logical frame time.
@@ -272,17 +293,24 @@ back through a bounded number of instances and path indices for the same program
 layout and ordered textures. It appends in paint order and only crosses draws whose physical
 bounds are disjoint from the new instance. Captures and intermediate passes stop the search.
 
-`ui/ui.cpp` owns per-context [surface presets](styling.md#custom-surface-presets) and
-resolves `.SurfaceBackground()` at build time. `ui/effects.cpp` validates styles and
-builds Frost and Liquid Glass with the same bindings as app shaders. It doesn't access
-the UI context directly, and the renderer doesn't need to know the preference.
+`ui/ui.cpp` owns per-context presets for [window backdrops](styling.md#window-backdrops)
+and [floating surfaces](styling.md#custom-surface-presets). It resolves `.SurfaceBackground()`
+at build time. `ui/effects.cpp` validates styles and builds Frost and Liquid Glass with the
+same bindings as app shaders. It doesn't access the UI context directly, and the renderer
+doesn't need to know the preference.
 
 ## Text rendering
 
-LoopUI uses ClearType for text and font icons in windows, switching to grayscale antialiasing
-for offscreen targets, non-unit transforms, or monitors reporting flat pixel geometry. Rendering follows the active monitor's DirectWrite gamma, contrast, ClearType
-level and RGB/BGR geometry. There is intentionally no application compatibility switch or
-text-antialiasing configuration API.
+On Windows, text and font icons follow the monitor's DirectWrite gamma, contrast, ClearType
+level and RGB/BGR geometry. Offscreen targets, non-translation transforms, flat pixel geometry
+and macOS use grayscale antialiasing.
+
+Only transparent windows on ClearType-capable monitors track opaque fills. The draw list
+keeps the latest opaque rectangle fill for each element and inherits ancestor fills.
+If a fill covers the text clip, the entire draw can use ClearType. Otherwise the renderer
+checks the visible bounds of each monochrome run, including glyph overhangs. If it can't
+prove the whole run is opaque, it uses grayscale for that run. Color glyphs are unaffected.
+Both modes use the same atlas without an extra draw pass or GPU readback.
 
 ## Architecture graph (`loopui_arch`)
 

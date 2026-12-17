@@ -1,4 +1,5 @@
 #include "tests/ui/interaction_app.h"
+#include "loopui/platform/tasks/tasks_internal.h"
 #include "loopui/ui/settings.h"
 
 namespace UiTests
@@ -6,22 +7,52 @@ namespace UiTests
     namespace Theme = UI::Theme;
     namespace Settings = UI::Settings;
 
-    void Settings_SurfaceAppearance_PersistsAndResets()
+    void Settings_Offscreen_WindowAndSurfacePreferencesPersistAndReset()
     {
-        LoopTest::TempDir directory(S("surface"));
+        LoopTest::TempDir directory(S("appearance"));
         if (!CHECK(directory.Ready)) return;
         Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
         Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
+        Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::LiquidGlass);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Layered);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid);
+        CHECK(Host::GetLastOutput(app->Host).Appearance.Backdrop == UI::WindowBackdrop::Layered);
+        Settings::SetWindowBackdrop(UI::WindowBackdrop::Frosted);
         Settings::ResetToDefaults();
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
+        Close(app);
+    }
+
+    void Settings_RapidAppearanceChanges_CoalesceWritesAndKeepLatestSelection()
+    {
+        LoopTest::TempDir directory(S("appearance-changes"));
+        if (!CHECK(directory.Ready)) return;
+        Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
+        DO(app->Engine, "files changes --reset");
+        Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
+        Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
+        Settings::SetSurfaceAppearance(UI::SurfaceAppearance::Frost);
+        Settings::SetWindowBackdrop(UI::WindowBackdrop::Frosted);
+        CHECK(Tasks::InFlight(Host::GetEvents(app->Host)) == 1);
+        DO(app->Engine, "wait");
+        const auto* writes = Automation::Result(DO(app->Engine, "files changes"));
+        CHECK(Json::IsArray(writes) && writes->ArrayValue.Count == 2);
+        Close(app);
+
+        app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Frosted);
+        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Frost);
         Close(app);
     }
 

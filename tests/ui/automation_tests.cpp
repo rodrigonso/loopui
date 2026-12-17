@@ -286,7 +286,7 @@ namespace UiTests
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("light"))
             && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
-        CHECK(!Host::GetLastOutput(app->Host).Dark);
+        CHECK(!Host::GetLastOutput(app->Host).Appearance.Dark);
 
         CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
@@ -636,8 +636,8 @@ namespace UiTests
         CHECK(UI::TreeView::IsExpanded(HarnessBoundaryInputsApp::Tree, 1) && UI::TreeView::IsExpanded(HarnessBoundaryInputsApp::Tree, 2));
         DO(engine, "click reveal_cycle --wait");
 
-        Renderer::Target* target = Renderer::CreateTextureTarget();
-        Renderer::BeginFrame(target, { 0, 0 }, 1.0f, Color{ 0, 0, 0, 255 });
+        Renderer::Target* target = Renderer::CreateTarget();
+        Renderer::BeginFrame(target, { 0, 0 }, 1.0f, {});
         Renderer::EndFrame();
         Renderer::DestroyTarget(target);
 

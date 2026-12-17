@@ -24,12 +24,13 @@ namespace
     constexpr u32 c_maxPressedNativeKeys = 64;
     constexpr u32 c_maxTouchContacts = 8;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
-    constexpr UINT c_msgWork = WM_APP + 5;
     constexpr UINT c_msgDestroyWindow = WM_APP;
-    constexpr UINT c_msgRefreshAppearance = WM_APP + 1;
+    constexpr UINT c_msgSetAppearance = WM_APP + 1;
     constexpr UINT c_msgShowAndFocus = WM_APP + 2;
     constexpr UINT c_msgPostShowInit = WM_APP + 3;
     constexpr UINT c_msgUpdateDirectManipulation = WM_APP + 4;
+    constexpr UINT c_msgWork = WM_APP + 5;
+    constexpr UINT c_msgBackdropPresented = WM_APP + 6;
     constexpr uintptr_t c_directManipulationTimerId = 1;
 
     struct RegionRegistry
@@ -46,17 +47,10 @@ namespace
         bool Occupied = false;
     };
 
-    struct State
+    struct State : Windowing::Internal::WindowState
     {
         Windowing::Handle MainWindow = {};
-        SLock MetricsLock = {};
-        Size32 ClientSize = {};
-        u32 MetricsGeneration = 0;
-        u32 PresentedGeneration = 0;
-        u32 WaitingGeneration = 0;
-        bool WaitingForResize = false;
         bool WasMinimized = false;
-        bool RenderThreadActive = false;
         SLock WorkLock = {};
         Windowing::NativeWork* First = nullptr;
         Windowing::NativeWork* Last = nullptr;
@@ -69,7 +63,6 @@ namespace
         u32 DPI = 96;
         u32 CurrentCursor = 0;
         RegionRegistry AppBarDragAreas = {};
-        u32 IsDarkTheme = 1;
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
@@ -82,7 +75,6 @@ namespace
         u32 ActiveTouchIds[c_maxTouchContacts] = {};
         u32 ActiveTouchCount = 0;
         Windowing::Internal::PointerTracker Pointer = {};
-        Windowing::LaunchConfig Launch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
     };
@@ -150,14 +142,17 @@ namespace
         if (g_state->Launch.OnTextRenderingChanged) g_state->Launch.OnTextRenderingChanged(g_state->Launch.User);
     }
 
+    LSTATUS ReadPersonalization(const SChar* name, DWORD* value)
+    {
+        DWORD size = sizeof(*value);
+        return RegGetValueW(HKEY_CURRENT_USER, ToWide(S("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")),
+            ToWide(name), RRF_RT_REG_DWORD, nullptr, value, &size);
+    }
+
     bool ReadSystemThemeDark()
     {
         DWORD value = 0;
-        DWORD size = sizeof(value);
-        LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, ToWide(S("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")),
-            ToWide(S("AppsUseLightTheme")), RRF_RT_REG_DWORD, nullptr, &value, &size);
-        if (status != ERROR_SUCCESS) return true;
-        return value == 0;
+        return ReadPersonalization(S("AppsUseLightTheme"), &value) != ERROR_SUCCESS || value == 0;
     }
 
     bool ReadReducedMotion()
@@ -366,18 +361,34 @@ namespace
         g_Cursors[(u8)Windowing::Cursor::NotAllowed] = ::LoadCursor(NULL, IDC_NO);
     }
 
-    void EnableCustomFrame(HWND hwnd)
+    void ExtendFrame(HWND hwnd)
     {
-        MARGINS margins = { 0, 0, 1, 0 };
-        DwmExtendFrameIntoClientArea(hwnd, &margins);
-        SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // A full frame extension makes DWM draw a second set of caption buttons.
+        const MARGINS margins = { 0, 0, 1, 0 };
+        const HRESULT hr = DwmExtendFrameIntoClientArea(hwnd, &margins);
+        if (FAILED(hr)) Log::Warn(S("Windowing: could not extend the custom frame (0x%08X)"), (u32)hr);
     }
 
-    void ApplyDarkMode(HWND hwnd, bool isDarkTheme)
+    DWM_SYSTEMBACKDROP_TYPE SystemBackdrop(Windowing::Backdrop backdrop)
     {
-        constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-        BOOL useDarkMode = isDarkTheme ? TRUE : FALSE;
-        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &useDarkMode, sizeof(useDarkMode));
+        using Windowing::Backdrop;
+        switch (backdrop)
+        {
+        case Backdrop::Solid: return DWMSBT_NONE;
+        case Backdrop::Subtle: return DWMSBT_MAINWINDOW;
+        case Backdrop::Layered: return DWMSBT_TABBEDWINDOW;
+        case Backdrop::Frosted: return DWMSBT_TRANSIENTWINDOW;
+        case Backdrop::Count: break;
+        }
+        S_FAIL(S("Invalid window backdrop"));
+    }
+
+    bool SetSystemBackdrop(Windowing::Backdrop backdrop)
+    {
+        const auto material = SystemBackdrop(backdrop);
+        const HRESULT hr = DwmSetWindowAttribute((HWND)g_state->MainWindow.Value, DWMWA_SYSTEMBACKDROP_TYPE, &material, sizeof(material));
+        if (FAILED(hr)) Log::Warn(S("Windowing: could not set system backdrop (0x%08X); using solid"), (u32)hr);
+        return SUCCEEDED(hr);
     }
 
     DWORD WINAPI RenderThreadProc(LPVOID)
@@ -388,7 +399,14 @@ namespace
         return 0;
     }
 
-    f32 DpiToScale(u32 dpi) { return (dpi > 0) ? (f32)dpi / 96.0f : 1.0f; }
+    void UpdateDpi(u32 dpi)
+    {
+        if (!dpi) dpi = 96;
+        SLockAcquire(&g_state->MetricsLock);
+        SAtomicStore(&g_state->DPI, dpi);
+        g_state->Metrics.Scale = Windowing::Internal::GetScaleFactor();
+        SLockRelease(&g_state->MetricsLock);
+    }
 
     Point32 PhysicalToLogical(Point32 physical, f32 scale)
     {
@@ -429,51 +447,68 @@ void Windowing::Initialize(SArena* permanentArena)
 {
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
     g_state = SArena_Push<State>(permanentArena);
-    SAtomicStore(&g_state->DPI, 96);
-    SAtomicStore(&g_state->IsDarkTheme, 1);
     g_state->SystemThemeDark = ReadSystemThemeDark() ? 1 : 0;
     g_state->ReducedMotion = ReadReducedMotion() ? 1 : 0;
 }
 
 Windowing::Handle Windowing::GetMainWindow() { return g_state ? g_state->MainWindow : Windowing::Handle{}; }
 
-Size32 Windowing::GetClientSize(u32* outGeneration)
+Windowing::FrameMetrics Windowing::GetFrameMetrics() { return g_state->ReadMetrics(); }
+
+f32 Windowing::Internal::GetScaleFactor() { return (f32)SAtomicLoad(&g_state->DPI) / 96.0f; }
+
+void Windowing::NotifyFrameSubmitted(FrameToken token)
 {
-    SLockAcquire(&g_state->MetricsLock);
-    const Size32 size = g_state->ClientSize;
-    if (outGeneration) *outGeneration = g_state->MetricsGeneration;
-    SLockRelease(&g_state->MetricsLock);
-    return size;
-}
-
-f32 Windowing::GetScaleFactor() { return DpiToScale(SAtomicLoad(&g_state->DPI)); }
-
-void Windowing::NotifyFramePresented(u32 generation)
-{
-    SLockAcquire(&g_state->MetricsLock);
-    if ((i32)(generation - g_state->PresentedGeneration) > 0)
-    {
-        g_state->PresentedGeneration = generation;
-    }
-    const bool shouldSignal = g_state->WaitingForResize && (i32)(g_state->PresentedGeneration - g_state->WaitingGeneration) >= 0;
-    SLockRelease(&g_state->MetricsLock);
-
-    if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+    if (g_state->MarkResizePresented(token.Resize) && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
     Windowing::Internal::NotifyDirectManipulationFramePresented(g_state->MainWindow.Value);
+    if (!token.Backdrop) return;
+
+    // Wait for the opaque present on the frame thread, never in the window procedure.
+    const HRESULT hr = DwmFlush();
+    if (FAILED(hr))
+    {
+        Log::Warn(S("Windowing: could not synchronize the window backdrop (0x%08X); keeping solid"), (u32)hr);
+        return g_state->RetryBackdrop(token.Backdrop);
+    }
+    if (!::PostMessageW((HWND)g_state->MainWindow.Value, c_msgBackdropPresented, token.Backdrop, 0))
+    {
+        Log::Warn(S("Windowing: could not post backdrop presentation (error %u)"), (u32)::GetLastError());
+        g_state->RetryBackdrop(token.Backdrop);
+    }
 }
 
 bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemThemeDark) != 0; }
 
 bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) != 0; }
 
-Windowing::AppBarMetrics Windowing::GetAppBarMetrics() { return {}; }
-
-void Windowing::RefreshAppearance(bool isDarkTheme)
+bool Windowing::Internal::BackdropsAllowed()
 {
-    SAtomicStore(&g_state->IsDarkTheme, isDarkTheme ? 1u : 0u);
+    HIGHCONTRASTW contrast = {};
+    contrast.cbSize = sizeof(contrast);
+    if (!SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0))
+    {
+        Log::Warn(S("Windowing: could not read high contrast (error %u)"), (u32)GetLastError());
+        return false;
+    }
+    if (contrast.dwFlags & HCF_HIGHCONTRASTON) return false;
 
+    DWORD enabled = 0;
+    const LSTATUS status = ReadPersonalization(S("EnableTransparency"), &enabled);
+    if (status == ERROR_FILE_NOT_FOUND) return true;
+    if (status != ERROR_SUCCESS)
+    {
+        Log::Warn(S("Windowing: could not read transparency preference (error %u)"), (u32)status);
+        return false;
+    }
+    return enabled != 0;
+}
+
+void Windowing::SetAppearance(Appearance appearance)
+{
+    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window backdrop"));
     HWND hwnd = (HWND)g_state->MainWindow.Value;
-    if (hwnd) ::PostMessageW(hwnd, c_msgRefreshAppearance, 0, 0);
+    if (hwnd && !::PostMessageW(hwnd, c_msgSetAppearance, (WPARAM)appearance.Backdrop, appearance.Dark))
+        Log::Warn(S("Windowing: could not post appearance change (error %u)"), (u32)::GetLastError());
 }
 
 void Windowing::Minimize(Handle window)
@@ -637,8 +672,8 @@ namespace
         ::GetClientRect(hwnd, &clientRect);
         g_state->MainWindow = { hwnd };
         g_state->LastMonitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        g_state->ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
-        SAtomicStore(&g_state->DPI, ::GetDpiForWindow(hwnd));
+        g_state->Metrics.ClientSize = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
+        UpdateDpi(::GetDpiForWindow(hwnd));
 
         return hwnd;
     }
@@ -675,8 +710,8 @@ namespace
         {
         case WM_CREATE:
         {
-            EnableCustomFrame(hwnd);
-            ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
+            ExtendFrame(hwnd);
+            SetWindowPos(hwnd, NULL, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             Input::Internal::SetActiveKeyboardLayout((void*)::GetKeyboardLayout(0));
             break;
         }
@@ -761,7 +796,7 @@ namespace
                 if (pt.x >= clientRect.right - borderSize) return HTRIGHT;
             }
 
-            Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::GetScaleFactor());
+            Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::Internal::GetScaleFactor());
             if (RegistryContains(&g_state->AppBarDragAreas, logicalPoint))
             {
                 return HTCAPTION;
@@ -827,9 +862,16 @@ namespace
             FinishDestroy(hwnd);
             return 0;
         }
-        case c_msgRefreshAppearance:
+        case c_msgBackdropPresented:
+            g_state->CompleteBackdrop((u32)wParam, SetSystemBackdrop);
+            return 0;
+        case c_msgSetAppearance:
         {
-            ApplyDarkMode(hwnd, SAtomicLoad(&g_state->IsDarkTheme) != 0);
+            if (wParam >= (WPARAM)Windowing::Backdrop::Count) return 0;
+            const BOOL dark = lParam != 0;
+            const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+            if (FAILED(hr)) Log::Warn(S("Windowing: could not set dark mode (0x%08X)"), (u32)hr);
+            g_state->RequestBackdrop((Windowing::Backdrop)wParam, SetSystemBackdrop);
             return 0;
         }
         case c_msgShowAndFocus:
@@ -912,27 +954,18 @@ namespace
 
             RECT clientRect = {};
             ::GetClientRect(hwnd, &clientRect);
-            const u32 w = (u32)(clientRect.right - clientRect.left);
-            const u32 h = (u32)(clientRect.bottom - clientRect.top);
-            Windowing::Internal::ResizeDirectManipulation(w, h);
-            const Size32 newSize = { w, h };
+            const Size32 size = { (u32)(clientRect.right - clientRect.left), (u32)(clientRect.bottom - clientRect.top) };
+            Windowing::Internal::ResizeDirectManipulation(size.Width, size.Height);
 
-            u32 generation = 0;
-            bool shouldPresent = false;
+            auto& metrics = g_state->Metrics;
+            if (!restoredFromMinimized && metrics.ClientSize.Width == size.Width && metrics.ClientSize.Height == size.Height) return 0;
             SLockAcquire(&g_state->MetricsLock);
-            const bool sizeChanged = g_state->ClientSize.Width != newSize.Width || g_state->ClientSize.Height != newSize.Height;
-            g_state->ClientSize = newSize;
-            if (sizeChanged || restoredFromMinimized)
-            {
-                generation = ++g_state->MetricsGeneration;
-                shouldPresent = true;
-            }
+            metrics.ClientSize = size;
+            const u32 generation = ++metrics.Token.Resize;
             SLockRelease(&g_state->MetricsLock);
 
-            if (!shouldPresent) return 0;
-
             RequestFrame();
-            if (w > 0 && h > 0 && ::IsWindowVisible(hwnd)) WaitForPresentedGeneration(generation);
+            if (size.Width && size.Height && ::IsWindowVisible(hwnd)) WaitForPresentedGeneration(generation);
             return 0;
         }
         case WM_MOVE:
@@ -1093,8 +1126,7 @@ namespace
         }
         case WM_DPICHANGED:
         {
-            u32 dpi = HIWORD(wParam);
-            SAtomicStore(&g_state->DPI, dpi > 0 ? dpi : 96);
+            UpdateDpi(HIWORD(wParam));
             g_state->Pointer.Invalidate();
             if (const RECT* suggested = (const RECT*)lParam)
             {
@@ -1109,8 +1141,14 @@ namespace
             EventQueue::Call(Events(), TextRenderingChanged, nullptr);
             break;
         }
+        case WM_DWMCOMPOSITIONCHANGED:
+        case WM_THEMECHANGED:
         case WM_SETTINGCHANGE:
         {
+            const bool restore = uMsg == WM_DWMCOMPOSITIONCHANGED;
+            if (restore) ExtendFrame(hwnd);
+            g_state->RequestBackdrop(g_state->Metrics.Backdrop.Requested, SetSystemBackdrop, restore);
+            if (uMsg != WM_SETTINGCHANGE) break;
             if (lParam && SStr_Compare((const SChar*)lParam, S("ImmersiveColorSet")) == 0)
             {
                 SAtomicStore(&g_state->SystemThemeDark, ReadSystemThemeDark() ? 1 : 0);

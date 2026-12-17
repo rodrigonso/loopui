@@ -567,13 +567,6 @@ namespace Renderer
             return (u16)min(65535u, (u32)lroundf(physical * 64.0f));
         }
 
-        void PushAtlasEntry(const GlyphAtlas::Entry* entry, f32 positionX, f32 positionY, u32 packedColor, bool cpuCull)
-        {
-            if (!entry) return;
-            const u32 flags = entry->IsColor ? (u32)LoopUIShadingTypeColorGlyph : (u32)LoopUIShadingTypeGlyphGrayscale;
-            DrawListPushGlyph(entry->PageHandle, positionX, positionY, entry->X, entry->Y, entry->Width, entry->Height, packedColor, flags, cpuCull);
-        }
-
         // Transparent pixels around each symbol in the atlas, so sampling never reaches a neighbour.
         // They are not part of the symbol's size.
         constexpr u32 c_symbolPadding = 2;
@@ -586,9 +579,8 @@ namespace Renderer
             f32 transformedY;
             TransformPoint(logicalX, logicalY, g_frameState->CurrentTransform, transformedX, transformedY);
             const f32 dpi = g_frameState->DpiScale;
-            const f32 positionX = transformedX * dpi;
-            const f32 positionY = transformedY * dpi;
-            PushAtlasEntry(entry, positionX, positionY, PackGlyphColor(color, g_frameState->CurrentOpacity), true);
+            DrawListPushGlyph(*entry, transformedX * dpi, transformedY * dpi, PackGlyphColor(color, g_frameState->CurrentOpacity),
+                TextAntialiasing::Grayscale, true);
         }
 
         struct CoreTextShapedOwner
@@ -1153,7 +1145,6 @@ namespace Renderer
         void RetainOwner(void* owner) { RetainCoreTextOwner((CoreTextShapedOwner*)owner); }
         void ReleaseOwner(void* owner) { ReleaseCoreTextOwner((CoreTextShapedOwner*)owner); }
         u16 PhysicalSize64(const ShapedRun& run) { return PhysicalSize64ForLogicalSize(run.FontSize); }
-        u32 MonochromeShading(bool) { return LoopUIShadingTypeGlyphGrayscale; }
 
         bool ShapeInkBounds(const ShapedText& shaped, f32* outLeft, f32* outTop, f32* outRight, f32* outBottom)
         {

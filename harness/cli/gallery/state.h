@@ -208,6 +208,7 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule ShadersModule;
 
     void BuildQuickAppearance();
+    void BuildBackdropControls(UI::WindowBackdrop backdrop);
     void BuildSurfacePlayground();
     void OnAutomationAction(const Host::AutomationAction& action);
     Host::Config CreateConfig();

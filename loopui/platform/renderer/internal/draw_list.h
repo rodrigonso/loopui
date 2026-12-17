@@ -11,6 +11,7 @@
 #include "loopui/platform/renderer/internal/glyph_atlas.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
 #include "loopui/platform/renderer/types.h"
+#include "loopui/platform/renderer/types_internal.h"
 
 namespace Renderer
 {
@@ -116,6 +117,8 @@ namespace Renderer
         TextureHandle GlyphTexture = nullptr;
     };
 
+    enum class TextAntialiasing : u8 { Grayscale, ClearType, Adaptive };
+
     u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending, u32 peak);
 
     template <typename T> struct DrawArray : SArray<T>
@@ -152,6 +155,9 @@ namespace Renderer
         ClipEntry ClipStack[c_maxClipDepth];
         u8 ClipDepth = 0;
         u32 ClipOverflow = 0;
+
+        TextAntialiasing Antialiasing = TextAntialiasing::Grayscale;
+        Internal::OpaqueFillRange OpaqueFill = {};
     };
 
     struct FrameState
@@ -164,6 +170,7 @@ namespace Renderer
         u32 FrameCounter = 0;
         bool Recording = false;
         Size32 CurrentFrameSize = {};
+        f32 ClearColor[4] = {};
 
         Font::Family DefaultFontFamily = Font::SystemUI;
         u16 DefaultFontSize = 0;
@@ -361,6 +368,21 @@ namespace Renderer
         return dl.ClipStack[dl.ClipDepth - 1];
     }
 
+    inline Rect32f PhysicalBounds(Rect32 rect)
+    {
+        return { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
+    }
+
+    inline void DrawListRecordFill(u32 start)
+    {
+        auto& dl = g_frameState->DrawList;
+        if (dl.Antialiasing != TextAntialiasing::Adaptive || start == dl.Instances.Count) return;
+        // Split quads share the packed fill alpha, including inherited opacity.
+        if ((dl.Instances.Data[start].Color & 0xffu) != 255) return;
+        dl.OpaqueFill.Start = start;
+        dl.OpaqueFill.Count = dl.Instances.Count - start;
+    }
+
     u32 DrawListResolveRoundedClip(f32 x, f32 y, f32 w, f32 h);
 
     inline u32 DrawListResolveClip(f32 x, f32 y, f32 w, f32 h)
@@ -421,30 +443,37 @@ namespace Renderer
         SArray_Reserve(&dl.Instances, (u32)required);
     }
 
-    inline void DrawListPushGlyph(TextureHandle page, f32 x, f32 y, u16 atlasX, u16 atlasY, u16 width, u16 height, u32 color, u32 flags,
-        bool cull)
-    {
-        if (width == 0 || height == 0) return;
-        if (cull && !PhysicalRectIntersectsCurrentClip(x, y, (f32)width, (f32)height)) return;
+    bool DrawListIsOpaque(Rect32f rect);
+    void DrawListEnableClearType();
+    TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor);
+    void DrawListResolveRunAntialiasing(u32 start);
 
+    inline void DrawListPushGlyph(const GlyphAtlas::Entry& glyph, f32 x, f32 y, u32 color, TextAntialiasing antialiasing, bool cull)
+    {
+        const f32 width = (f32)glyph.Width, height = (f32)glyph.Height;
+        if (width == 0 || height == 0) return;
+        if (cull && !PhysicalRectIntersectsCurrentClip(x, y, width, height)) return;
+
+        // Adaptive runs start with ClearType and fall back as a unit.
+        const ShadingType monochrome = antialiasing == TextAntialiasing::Grayscale ? ShadingType::GlyphGrayscale : ShadingType::GlyphClearType;
         DrawList* dl = &g_frameState->DrawList;
-        const u32 clipIndex = DrawListResolveClip(x, y, (f32)width, (f32)height);
-        DrawListBatchQuad(dl, nullptr, page, QuadMode::Standard);
+        const u32 clipIndex = DrawListResolveClip(x, y, width, height);
+        DrawListBatchQuad(dl, nullptr, glyph.PageHandle, QuadMode::Standard);
         constexpr f32 c_atlasScale = 1.0f / (f32)GlyphAtlas::c_pageDimension;
         SArray_Push(&dl->Instances, DrawInstance{
                                         .PosX = x,
                                         .PosY = y,
-                                        .SizeW = (f32)width,
-                                        .SizeH = (f32)height,
-                                        .TexX = (f32)atlasX * c_atlasScale,
-                                        .TexY = (f32)atlasY * c_atlasScale,
-                                        .TexW = (f32)width * c_atlasScale,
-                                        .TexH = (f32)height * c_atlasScale,
+                                        .SizeW = width,
+                                        .SizeH = height,
+                                        .TexX = (f32)glyph.X * c_atlasScale,
+                                        .TexY = (f32)glyph.Y * c_atlasScale,
+                                        .TexW = width * c_atlasScale,
+                                        .TexH = height * c_atlasScale,
                                         .Color = color,
                                         .Color2 = 0,
                                         .CornerRadii = {},
                                         .BorderThickness = 0.0f,
-                                        .Flags = flags,
+                                        .Flags = (u32)(glyph.IsColor ? ShadingType::ColorGlyph : monochrome),
                                         .ClipIndex = clipIndex,
                                     });
     }
@@ -496,7 +525,7 @@ namespace Renderer
 
     void DrawListPushClip(Rect32f rect, Corners radii);
     void DrawListPopClip();
-    u32 DrawListNarrowClip(f32 left, f32 top, f32 right, f32 bottom);
+    u32 DrawListNarrowClip(Rect32f rect);
     bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
     void ReleaseRetainedTextures();
@@ -506,7 +535,7 @@ namespace Renderer
         void InitializeFrameState(SArena* permanentArena);
         void ShutdownFrameState();
         const DrawList& CurrentDrawList();
-        void BeginRecording(Size32 viewportSize);
+        void BeginRecording(Size32 viewportSize, f32 scale, FrameBackground background);
         void EndRecording();
     }
 }

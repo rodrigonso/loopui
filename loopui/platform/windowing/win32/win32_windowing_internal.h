@@ -20,6 +20,7 @@ namespace Windowing::Internal
     };
 
     bool PostPointerMove(EventQueue::Queue* events, i32 x, i32 y);
+    f32 GetScaleFactor();
 
     bool RegisterDropTarget(void* window, EventQueue::Queue* events);
     void RevokeDropTarget(void* window);

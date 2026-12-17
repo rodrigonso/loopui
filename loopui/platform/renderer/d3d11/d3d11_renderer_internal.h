@@ -119,6 +119,7 @@ namespace Renderer
         ColorBuffer* Current = nullptr;
         ColorBuffer* Completed = nullptr;
         IPresentationSurface* PresentationSurface = nullptr;
+        DXGI_ALPHA_MODE SurfaceAlpha = DXGI_ALPHA_MODE_UNSPECIFIED;
         IDCompositionTarget* DCompTarget = nullptr;
         HANDLE DCompSurfaceHandle = nullptr;
 
@@ -205,8 +206,6 @@ namespace Renderer
         u32 GpuTimingWriteIndex = 0;
         bool GpuTimingEnabled = false;
         FrameTimings Timings = {};
-
-        f32 ClearColor[4] = {};
     };
     inline RendererState* g_rendererState = nullptr;
 

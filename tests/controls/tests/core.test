@@ -33,6 +33,20 @@ key escape --wait
 click --in size --text Large --wait
 screenshot
 
+test "window backdrops and floating surfaces stay independent with offscreen fallback" --size 900x600 --theme dark --reduced-motion
+click --in backdrop --name Subtle --wait
+assert --in surface --name Solid .behavior.selected == true
+key Right --wait
+assert --in backdrop --name Layered .state.keyboardFocus != none
+key Space --wait
+click --in surface --name Frost --wait
+assert --in backdrop --name Layered .behavior.selected == true
+assert app_bar.style.backgroundColor == "#15151aff"
+click --in backdrop --name Frosted --wait
+assert --in surface --name Frost .behavior.selected == true
+prefer theme light --wait
+assert app_bar.style.backgroundColor == "#ffffffff"
+
 test "buttons toggle on click and ignore drags past the click threshold" --reduced-motion
 assert btn_disabled.behavior.disabled == true
 assert spinner

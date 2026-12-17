@@ -189,7 +189,7 @@ namespace Automation::LiveFrame
         meta.Stride = frame.Stride;
         meta.Scale = scale > 0.0f ? scale : 1.0f;
         meta.Frame = output.Frame;
-        meta.Dark = output.Dark ? 1u : 0u;
+        meta.Dark = output.Appearance.Dark ? 1u : 0u;
         meta.Pid = Pid;
         meta.SlotCapacity = CurrentSlotCapacity;
 

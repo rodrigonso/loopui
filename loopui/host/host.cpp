@@ -17,6 +17,7 @@
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/effects.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
@@ -406,6 +407,17 @@ namespace Host
             }
         }
 
+        Renderer::FrameBackground WindowBackground(const FrameInput& input, bool windowed)
+        {
+            const auto preset = windowed ? input.BackdropPreset : UI::Settings::GetWindowBackdrop();
+            const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
+            if (preset == UI::WindowBackdrop::Solid) return { background };
+
+            const auto style = UI::Effects::GetWindowBackdropPreset(preset);
+            if (input.Environment.Backdrop == UI::WindowBackdrop::Solid) return { style.FallbackColor.Or(background) };
+            return { style.TintColor.Or(background).WithOpacity(style.ResolvedTintOpacity(preset)), Renderer::AlphaMode::Premultiplied };
+        }
+
         FrameOutput FinishOutput(Context* context, FrameOutput output)
         {
             output.Reasons = context->FrameReasons;
@@ -568,8 +580,8 @@ namespace Host
                     const Services& services = ((Context*)user)->HostServices;
                     if (services.WindowCommand) services.WindowCommand(services.UserData, cmd);
                 },
-            .SaveSettings = [](void*) { Settings::Save(); },
-            .RequestSaveSettings = [](void*) { Settings::RequestSaveAfterInitialization(); },
+            .SaveSettings = Settings::Internal::SaveSections,
+            .RequestSaveSettings = Settings::RequestSaveAfterInitialization,
         };
         if (context->Headless)
         {
@@ -597,6 +609,7 @@ namespace Host
     {
         BindContext(context);
         CloseFrame(context);
+        Settings::Internal::Shutdown();
         Tasks::Internal::ReleaseQueue(context->Events);
         Http::Internal::ReleaseQueue(context->Events);
         Desktop::Internal::Shutdown();
@@ -649,8 +662,9 @@ namespace Host
         }
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
-        const Color clearColor = UI::Internal::PrepareFrame(systemAppearanceChanged);
-        Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, clearColor);
+        UI::Internal::PrepareFrame(systemAppearanceChanged);
+        const auto background = WindowBackground(input, context->HostServices.Window.IsValid());
+        Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, background);
         UI::Internal::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
 
         Crash::NoteFrame(SCurrentThreadId(), UI::GetCurrentFrame());
@@ -678,11 +692,11 @@ namespace Host
         BuildDebugOverlay(&context->Overlay);
         const u64 buildEndTick = Time::GetHighResTicks();
         UI::Internal::EndFrame();
-        if (!Renderer::EndFrame()) context->FrameReasons |= UI::FrameReason::Window;
+        if (!Renderer::EndFrame(input.Token)) context->FrameReasons |= UI::FrameReason::Window;
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
-        output.Dark = UI::Settings::IsEffectiveThemeDark();
+        output.Appearance = { UI::Settings::IsEffectiveThemeDark(), UI::Settings::GetWindowBackdrop() };
         UI::Theme::Internal::EndFrame();
         if (Icons::Internal::EndFrame()) UI::RequestNextFrame(UI::FrameReason::Layout);
         Crash::NotePhase(Crash::Phase::None);
@@ -724,6 +738,7 @@ namespace Host
         Renderer::Target* Target = nullptr;
         Host::Context* Context = nullptr;
         UI::Environment Environment = {};
+        Windowing::BackdropState FrameBackdrop = {};
         FrameOutput Last = {};
         u64 TimeUs = 0;
 
@@ -734,7 +749,6 @@ namespace Host
         const SChar* AppDataDirectory = nullptr;
         SEvent Wake = {};
         bool Shown = false;
-        bool Dark = true;
         WindowHooks Hooks = {};
 
         Size32 Size = {};
@@ -783,12 +797,13 @@ namespace Host
             }
         }
 
-        UI::Environment ReadWindowEnvironment(const Instance* instance, u32* outMetricsGeneration = nullptr)
+        UI::Environment ReadWindowEnvironment(const Instance* instance, const Windowing::FrameMetrics& metrics)
         {
             UI::Environment environment = {};
-            environment.Viewport = Windowing::GetClientSize(outMetricsGeneration);
-            environment.Scale = Windowing::GetScaleFactor();
-            environment.AppBar = Windowing::GetAppBarMetrics();
+            environment.Viewport = metrics.ClientSize;
+            environment.Scale = metrics.Scale;
+            environment.AppBar = metrics.AppBar;
+            environment.Backdrop = metrics.Backdrop.ForFrame();
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
             environment.DragThreshold = Input::GetDragThreshold();
             environment.SystemDark = Windowing::IsSystemThemeDark();
@@ -797,20 +812,14 @@ namespace Host
             return environment;
         }
 
-        void PresentWindow(Instance* instance, u32 metricsGeneration)
+        void PresentWindow(Instance* instance, Windowing::Appearance previous)
         {
             FrameOutput& last = instance->Last;
-            Windowing::NotifyFramePresented(metricsGeneration);
-
             Windowing::SetCursor(last.Cursor);
             Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
             Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
-            if (last.Dark != instance->Dark)
-            {
-                instance->Dark = last.Dark;
-                Windowing::RefreshAppearance(instance->Dark);
-                last.Reasons |= UI::FrameReason::Window;
-            }
+            if (!instance->Shown || last.Appearance != previous) Windowing::SetAppearance(last.Appearance);
+            if (last.Appearance.Dark != previous.Dark) last.Reasons |= UI::FrameReason::Window;
             if (!instance->Shown)
             {
                 instance->Shown = true;
@@ -837,8 +846,9 @@ namespace Host
             Instance* instance = (Instance*)user;
             Crash::PrepareThread();
             instance->Window = Windowing::GetMainWindow();
-            instance->Target = Renderer::CreateWindowTarget(instance->Window);
-            instance->Environment = ReadWindowEnvironment(instance);
+            S_FAIL_IF(!instance->Window.IsValid(), S("The window host needs a native window"));
+            instance->Target = Renderer::CreateTarget(instance->Window);
+            instance->Environment = ReadWindowEnvironment(instance, Windowing::GetFrameMetrics());
             instance->Context = CreateInstanceContext(instance, instance->App, instance->AppDataDirectory);
             const WindowHooks& hooks = instance->Hooks;
             if (hooks.Started) hooks.Started(hooks.User, instance);
@@ -865,7 +875,7 @@ namespace Host
         instance->TimeUs = c_startTimeUs;
         instance->Events = EventQueue::Create(
             arena, { .User = instance, .Clock = OffscreenClock, .Wake = OffscreenWake, .VirtualTime = true });
-        instance->Target = Renderer::CreateTextureTarget();
+        instance->Target = Renderer::CreateTarget();
         instance->Size = desc.Size;
         instance->Environment.Viewport = Physical(desc.Size, desc.Scale);
         instance->Environment.Scale = desc.Scale;
@@ -950,7 +960,6 @@ namespace Host
     {
         if (instance->Last.ShutdownRequested) return instance->Last;
         FrameInput input = {};
-        u32 metricsGeneration = 0;
         if (instance->Windowed)
         {
             const bool waited = WaitForFrame(&instance->Wake, instance->Last, deltaUs);
@@ -959,7 +968,11 @@ namespace Host
             const u64 elapsedUs = instance->TimeUs && now > instance->TimeUs ? now - instance->TimeUs : 0;
             input.DeltaUs = waited && elapsedUs > c_wakeFrameDeltaUs ? c_wakeFrameDeltaUs : elapsedUs;
             instance->TimeUs = now;
-            instance->Environment = ReadWindowEnvironment(instance, &metricsGeneration);
+            const auto metrics = Windowing::GetFrameMetrics();
+            input.Token = metrics.Token;
+            instance->FrameBackdrop = metrics.Backdrop;
+            input.BackdropPreset = instance->FrameBackdrop.PresetForFrame();
+            instance->Environment = ReadWindowEnvironment(instance, metrics);
         }
         else
         {
@@ -970,14 +983,17 @@ namespace Host
         input.TimeUs = instance->TimeUs;
         input.Environment = instance->Environment;
         input.Target = instance->Target;
+        const auto previousAppearance = instance->Last.Appearance;
         instance->Last = RunFrame(instance->Context, input);
-        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration);
+        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, previousAppearance);
         return instance->Last;
     }
 
     const FrameOutput& GetLastOutput(Instance* instance) { return instance->Last; }
 
     const UI::Environment& GetEnvironment(Instance* instance) { return instance->Environment; }
+
+    Windowing::BackdropState GetFrameBackdrop(Instance* instance) { return instance->FrameBackdrop; }
 
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena)
     {
@@ -1150,6 +1166,26 @@ namespace Host
         {
             constexpr u32 c_maxRegisteredSections = 16;
             constexpr u64 c_maxSettingsBytes = 16ull * 1024 * 1024;
+
+            struct Snapshot
+            {
+                SArena* Storage = nullptr;
+                const char* Data = nullptr;
+                u32 Length = 0;
+                bool Written = false;
+
+                void Write(const SChar* path)
+                {
+                    Written = FileSystem::WriteEntireFileAtomic(path, Data, Length);
+                    if (!Written) Log::Warn(S("Settings: failed to save '%s'"), path);
+                }
+
+                void Release()
+                {
+                    SArena_Release(Storage);
+                    *this = {};
+                }
+            };
         }
 
         struct Internal::State
@@ -1158,6 +1194,10 @@ namespace Host
             Json::Value LoadedRoot = {};
             bool HasLoadedRoot = false;
             bool SaveAfterInitialization = false;
+            bool ShuttingDown = false;
+            Tasks::Handle Writer = Tasks::InvalidHandle;
+            Snapshot Active;
+            Snapshot Pending;
             u32 SaveSuppressionDepth = 0;
             Section Sections[c_maxRegisteredSections] = {};
             u32 SectionCount = 0;
@@ -1231,20 +1271,64 @@ namespace Host
                 return state;
             }
 
-            bool WriteJsonFile(SArena* arena, const SChar* path, const Json::Value& root)
+            void WriteActive(void* user)
             {
-                if (!path) return false;
+                auto* settings = (Internal::State*)user;
+                settings->Active.Write(settings->Path);
+            }
 
+            // Called on the frame thread, both to start the first write and on each completion.
+            void AdvanceWriter(void* user)
+            {
+                auto* settings = (Internal::State*)user;
+                settings->Writer = Tasks::InvalidHandle;
+                settings->Active.Release();
+                if (!settings->Pending.Storage) return;
+
+                settings->Active = settings->Pending;
+                settings->Pending = {};
+                settings->Writer = Tasks::Submit(WriteActive, AdvanceWriter, settings);
+                if (Tasks::IsValid(settings->Writer)) return;
+
+                Log::Warn(S("Settings: could not schedule a write; saving '%s' synchronously"), settings->Path);
+                WriteActive(settings);
+                settings->Active.Release();
+            }
+
+            void StopWriter(bool flush)
+            {
+                if (!Tasks::IsValid(g_settings->Writer)) return;
+                // Cancel joins a running write but can also prevent it from starting.
+                Tasks::Cancel(g_settings->Writer);
+                g_settings->Writer = Tasks::InvalidHandle;
+                auto& latest = g_settings->Pending.Storage ? g_settings->Pending : g_settings->Active;
+                if (flush && !latest.Written) latest.Write(g_settings->Path);
+                g_settings->Active.Release();
+                g_settings->Pending.Release();
+            }
+
+            bool WriteJsonFile(SArena* arena, const Json::Value& root, bool deferred)
+            {
                 const SChar* json = Json::Serialize(arena, root, true);
                 if (!json) return false;
 
-                u32 jsonLength = (u32)SStr_Length(json);
-                u32 utf8Length = SStr_ToUtf8(json, jsonLength, nullptr, 0);
+                const u32 jsonLength = SStr_Length(json);
+                const u32 utf8Length = SStr_ToUtf8(json, jsonLength, nullptr, 0);
                 if (utf8Length == 0) return false;
 
-                char* utf8 = SArena_PushArrayRaw<char>(arena, utf8Length);
+                // Section callbacks and JSON belong to the frame thread. Only the bytes cross threads.
+                if (deferred) g_settings->Pending.Release();
+                SArena* storage = deferred ? SArena_Create({ .Name = "settings write", .Reserve = utf8Length }) : arena;
+                char* utf8 = SArena_PushArrayRaw<char>(storage, utf8Length);
                 SStr_ToUtf8(json, jsonLength, utf8, utf8Length);
-                return FileSystem::WriteEntireFileAtomic(path, utf8, utf8Length);
+                if (!deferred)
+                {
+                    StopWriter(false);
+                    return FileSystem::WriteEntireFileAtomic(g_settings->Path, utf8, utf8Length);
+                }
+                g_settings->Pending = { storage, utf8, utf8Length };
+                if (!Tasks::IsValid(g_settings->Writer)) AdvanceWriter(g_settings);
+                return true;
             }
 
             const Json::Value* GetLoadedSection(const SChar* name)
@@ -1357,7 +1441,7 @@ namespace Host
             LoadSection(section);
         }
 
-        void Save()
+        void Internal::SaveSections(bool deferred)
         {
             if (SavesSuppressed() || g_settings->Path[0] == u'\0') return;
 
@@ -1379,11 +1463,19 @@ namespace Host
                 Json::ObjectSet(scratch.Arena, &root, member.Key, member.Value);
             }
 
-            if (!WriteJsonFile(scratch.Arena, g_settings->Path, root))
+            if (!WriteJsonFile(scratch.Arena, root, deferred && !g_settings->ShuttingDown))
             {
                 Log::Warn(S("Settings: failed to save '%s'"), g_settings->Path);
             }
             SArena_EndScratch(scratch);
+        }
+
+        void Save() { Internal::SaveSections(false); }
+
+        void Internal::Shutdown()
+        {
+            g_settings->ShuttingDown = true;
+            StopWriter(true);
         }
     }
 }

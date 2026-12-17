@@ -3,12 +3,22 @@
 #include "loopui/entry_internal.h"
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
+#include "loopui/host/host_internal.h"
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
+#include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
+#include "loopui/ui/effects.h"
+#include <iterator>
+#if S_PLATFORM_WINDOWS
+#include "loopui/win32.h"
+#include <dwmapi.h>
+#include <dwrite.h>
+#endif
 
 namespace
 {
@@ -111,6 +121,168 @@ namespace
         const SChar* args[] = { g_cli, words... };
         int code = -1;
         return LoopTest::RunChild(args, output, &code) && Expect(code == expected, "CLI exit code");
+    }
+
+    bool MonitorSupportsClearType()
+    {
+#if S_PLATFORM_WINDOWS
+        const auto monitor = MonitorFromWindow((HWND)Host::GetNativeWindowHandle(), MONITOR_DEFAULTTONEAREST);
+        IDWriteFactory* factory = nullptr;
+        S_FAIL_IF_FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&factory)));
+        IDWriteRenderingParams* params = nullptr;
+        S_FAIL_IF_FAILED(factory->CreateMonitorRenderingParams(monitor, &params));
+        const bool enabled = params->GetPixelGeometry() != DWRITE_PIXEL_GEOMETRY_FLAT && params->GetClearTypeLevel() > 0;
+        params->Release();
+        factory->Release();
+        return enabled;
+#else
+        return false;
+#endif
+    }
+
+    void CheckBackdropText(bool clearType, UI::WindowBackdrop backdrop)
+    {
+        using Renderer::ShadingType;
+        const ShadingType normal = clearType ? ShadingType::GlyphClearType : ShadingType::GlyphGrayscale;
+        const ShadingType bare = backdrop == UI::WindowBackdrop::Solid ? normal : ShadingType::GlyphGrayscale;
+        const auto& instances = Renderer::Internal::CurrentDrawList().Instances;
+        u32 glyphs = 0;
+        for (u32 i = 0; i < instances.Count; ++i)
+        {
+            const auto kind = (ShadingType)(instances.Data[i].Flags & LoopUIShadingTypeMask);
+            if (kind != ShadingType::GlyphClearType && kind != ShadingType::GlyphGrayscale) continue;
+            Expect(kind == (glyphs == 0 ? normal : bare), "only text over the native material falls back to grayscale");
+            ++glyphs;
+        }
+        Expect(glyphs == 2, "the card and backdrop each rendered one glyph");
+    }
+
+    int Window_BackdropChanges_ClearOnlyWhenNativeMaterialIsActive()
+    {
+        using UI::WindowBackdrop;
+        static constexpr WindowBackdrop modes[] = {
+            WindowBackdrop::Solid, WindowBackdrop::Subtle, WindowBackdrop::Solid, WindowBackdrop::Layered, WindowBackdrop::Solid,
+            WindowBackdrop::Frosted, WindowBackdrop::Subtle, WindowBackdrop::Layered, WindowBackdrop::Solid
+        };
+        struct Run
+        {
+            Host::Instance* Host = nullptr;
+            u32 Index = 0;
+            bool Native = Windowing::Internal::BackdropsAllowed();
+            bool ClearType = false;
+            bool SawHandoff = false;
+        } run;
+
+        LoopTest::TempDir dir(S("backdrops"));
+        if (!Expect(dir.Ready, "backdrop test directory")) return 1;
+        Host::Config config = {};
+        config.AppName = S("WindowBackdrops");
+        config.AppDataDirectory = dir.Path;
+        config.Initialize = [](SArena*, SArena*, const SChar*)
+        {
+            const UI::WindowBackdropStyle style = {
+                .TintColor = Color(255, 0, 80, 12), .TintOpacity = 0.4f, .FallbackColor = Color(0x274869)
+            };
+            Expect(UI::Effects::SetWindowBackdropPreset(WindowBackdrop::Frosted, style), "set the Frosted preset");
+        };
+        config.Build = []
+        {
+            auto& test = *Host::GetAppData<Run>();
+            const auto applied = Host::GetFrameBackdrop(test.Host);
+            if (applied.Requested == modes[test.Index] && applied.Transition != Windowing::BackdropTransition::None
+                && UI::GetEnvironment().Backdrop == WindowBackdrop::Solid)
+            {
+                test.SawHandoff = true;
+                Expect(applied.Native != WindowBackdrop::Solid, "the native material stays behind the opaque handoff frame");
+            }
+            UI::AppBar::Options bar;
+            if (UI::Settings::GetWindowBackdrop() == WindowBackdrop::Layered) bar.BackgroundColor(Color(0x123456));
+            UI::AppBar::Begin(S("bar"), bar);
+            UI::AppBar::End();
+            const auto label = SString_Literal(UI::GetArena(), S("A"));
+            UI::BeginContainer(S("content"), UI::ElementOptions{}.Column().Padding(48));
+            UI::BeginContainer(S("card"), UI::ElementOptions{}.BackgroundColor(Color(0x333333)).Padding(12));
+            UI::Text(S("covered"), label);
+            UI::EndContainer();
+            UI::Text(S("bare"), label);
+            UI::EndContainer();
+        };
+        config.End = []
+        {
+            auto& test = *Host::GetAppData<Run>();
+            const WindowBackdrop requested = modes[test.Index];
+            const auto applied = Host::GetFrameBackdrop(test.Host);
+            const auto& frame = UI::GetEnvironment();
+            if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.Backdrop != applied.Native) return;
+#if S_PLATFORM_WINDOWS
+            DWM_SYSTEMBACKDROP_TYPE material = {};
+            const HWND hwnd = (HWND)Host::GetNativeWindowHandle();
+            const HRESULT hr = DwmGetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &material, sizeof(material));
+            if (test.Index == 0 && hr == E_INVALIDARG) test.Native = false;
+            if (test.Native && test.Index != 0)
+            {
+                constexpr DWM_SYSTEMBACKDROP_TYPE expected[] = { DWMSBT_NONE, DWMSBT_MAINWINDOW, DWMSBT_TABBEDWINDOW, DWMSBT_TRANSIENTWINDOW };
+                Expect(SUCCEEDED(hr) && material == expected[(u8)requested], "DWM applied the requested material");
+            }
+#endif
+            if (test.Native && test.Index)
+            {
+                const bool needsHandoff = requested == WindowBackdrop::Solid || modes[test.Index - 1] == WindowBackdrop::Solid;
+                Expect(test.SawHandoff == needsHandoff, "only switches to or from Solid need an opaque frame");
+            }
+            test.SawHandoff = false;
+            const WindowBackdrop expectedMode = test.Native ? requested : WindowBackdrop::Solid;
+            Expect(UI::Settings::GetWindowBackdrop() == requested, "preference survives native fallback");
+            Expect(frame.Backdrop == expectedMode, "frame uses the material allowed by the system");
+            if (test.Index == 0)
+            {
+                test.ClearType = MonitorSupportsClearType();
+                printf("Window backdrops: %s, %s\n", test.Native ? "native materials" : "solid fallback", test.ClearType ? "ClearType" : "grayscale");
+            }
+            CheckBackdropText(test.ClearType, expectedMode);
+            const auto scratch = SArena_BeginScratch();
+            const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
+            if (Expect(pixels.Data && pixels.Height, "read window and app bar"))
+            {
+                const auto pixel = [&](u32 y)
+                {
+                    const auto* bgra = pixels.Data + y * pixels.Stride;
+                    return Color(bgra[2], bgra[1], bgra[0], bgra[3]);
+                };
+                const Color bar = pixel(0);
+                const Color body = pixel(pixels.Height - 1);
+                if (expectedMode == WindowBackdrop::Frosted)
+                    Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
+                else if (requested == WindowBackdrop::Frosted)
+                    Expect(body == Color(0x274869), "opaque fallback color");
+#if S_PLATFORM_MACOS
+                else if (expectedMode == WindowBackdrop::Subtle || expectedMode == WindowBackdrop::Layered)
+                {
+                    const bool dark = UI::Settings::IsEffectiveThemeDark();
+                    const f32 opacity = expectedMode == WindowBackdrop::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
+                    Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
+                }
+#endif
+                else Expect(body.A == (expectedMode == WindowBackdrop::Solid ? 255 : 0), "window clear matches native material");
+
+                if (requested == WindowBackdrop::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
+                else if (expectedMode != WindowBackdrop::Solid) Expect(bar == body, "default app bar reveals the tinted material");
+                else Expect(bar.A == 255, "solid app bar stays opaque");
+            }
+            SArena_EndScratch(scratch);
+            if (++test.Index == std::size(modes)) Host::RequestShutdown();
+            else UI::Settings::SetWindowBackdrop(modes[test.Index]);
+        };
+        Host::WindowHooks hooks = {};
+        hooks.User = &run;
+        hooks.Started = [](void* user, Host::Instance* instance)
+        {
+            static_cast<Run*>(user)->Host = instance;
+            Host::SetAppData(user);
+        };
+        const int result = Host::RunWindow(config, hooks);
+        Expect(run.Index == std::size(modes), "all backdrop changes presented");
+        return LoopTest::g_failures ? 1 : result;
     }
 
     enum class Failure { Listener, Registration };
@@ -395,6 +567,8 @@ int main(int argc, char** argv)
         const auto listening = Ipc::Listen(args.Values[2]);
         result = listening == Ipc::Result::Success ? 0 : listening == Ipc::Result::AlreadyExists ? 1 : 2;
     }
+    else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--backdrops")))
+        result = Window_BackdropChanges_ClearOnlyWhenNativeMaterialIsActive();
     else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--fail-listener"))) result = RunFailureWindow<Failure::Listener>();
     else if (args.Count == 2 && !SStr_Compare(args.Values[1], S("--fail-registration"))) result = RunFailureWindow<Failure::Registration>();
     else if (args.Count == 3 && !SStr_Compare(args.Values[1], S("--window")))

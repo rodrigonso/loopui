@@ -3,6 +3,15 @@
 
 namespace Windowing
 {
+    enum class Backdrop : u8
+    {
+        Solid,
+        Subtle,
+        Layered,
+        Frosted,
+        Count,
+    };
+
     enum class Cursor : u8
     {
         Arrow = 0,

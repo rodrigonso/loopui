@@ -427,7 +427,6 @@ namespace Renderer
             S_FAIL_IF_FAILED(DCompositionCreateSurfaceHandle(COMPOSITIONOBJECT_ALL_ACCESS, nullptr, &target->DCompSurfaceHandle));
 
             S_FAIL_IF_FAILED(deviceResources->PresentationManager->CreatePresentationSurface(target->DCompSurfaceHandle, &target->PresentationSurface));
-            S_FAIL_IF_FAILED(target->PresentationSurface->SetAlphaMode(DXGI_ALPHA_MODE_IGNORE));
 
             IUnknown* dcompSurface = nullptr;
             S_FAIL_IF_FAILED(deviceResources->DCompDevice->CreateSurfaceFromHandle(target->DCompSurfaceHandle, &dcompSurface));
@@ -450,23 +449,10 @@ namespace Renderer
             target->Completed = nullptr;
             ReleaseTextRenderingState(&target->TextRendering);
             S_RELEASE_AND_NULL(target->PresentationSurface);
+            target->SurfaceAlpha = DXGI_ALPHA_MODE_UNSPECIFIED;
             S_CLOSEHANDLE_AND_NULL(target->DCompSurfaceHandle);
             S_RELEASE_AND_NULL(target->DCompTarget);
             target->AllocatedSize = {};
-        }
-
-        Target* AllocateTarget(HWND window)
-        {
-            S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
-            for (Target& target : g_rendererState->Targets)
-            {
-                if (target.InUse) continue;
-                target = {};
-                target.InUse = true;
-                target.NativeWindow = window;
-                return &target;
-            }
-            S_FAIL(S("Renderer: ran out of render targets"));
         }
 
         void AddWaitSince(u64 startTick)
@@ -768,9 +754,17 @@ namespace Renderer
         g_rendererState = nullptr;
     }
 
-    Target* CreateWindowTarget(Windowing::Handle window) { return AllocateTarget((HWND)window.Value); }
-
-    Target* CreateTextureTarget() { return AllocateTarget(nullptr); }
+    Target* CreateTarget(Windowing::Handle window)
+    {
+        S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
+        for (Target& target : g_rendererState->Targets)
+        {
+            if (target.InUse) continue;
+            target = { .InUse = true, .NativeWindow = (HWND)window.Value };
+            return &target;
+        }
+        S_FAIL(S("Renderer: ran out of render targets"));
+    }
 
     void DestroyTarget(Target* target)
     {
@@ -785,14 +779,14 @@ namespace Renderer
         AcquirePresentationBuffer(target, false);
     }
 
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
+    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background)
     {
+        S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
         S_FAIL_IF(g_rendererState->CurrentTarget, S("A frame is already being recorded"));
-        g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
         g_rendererState->Timings.WaitMs = 0.0f;
 
-        Internal::BeginRecording(size);
-        if (target) target->Completed = nullptr;
+        Internal::BeginRecording(size, scale, background);
+        target->Completed = nullptr;
         if (size.Width == 0 || size.Height == 0) return;
 
         g_rendererState->CurrentTarget = target;
@@ -808,6 +802,8 @@ namespace Renderer
         {
             OnGlyphAtlasRenderingParamsChange();
         }
+        const auto& text = target->TextRendering;
+        if (window && text.PixelGeometry != DWRITE_PIXEL_GEOMETRY_FLAT && text.ClearTypeLevel > 0.0f) DrawListEnableClearType();
 
         if (target->AllocatedSize.Width < size.Width || target->AllocatedSize.Height < size.Height)
         {
@@ -821,6 +817,12 @@ namespace Renderer
 
         if (window)
         {
+            const auto alpha = background.Alpha == AlphaMode::Opaque ? DXGI_ALPHA_MODE_IGNORE : DXGI_ALPHA_MODE_PREMULTIPLIED;
+            if (target->SurfaceAlpha != alpha)
+            {
+                S_FAIL_IF_FAILED(target->PresentationSurface->SetAlphaMode(alpha));
+                target->SurfaceAlpha = alpha;
+            }
             if (!target->Current) AcquirePresentationBuffer(target, true);
         }
         else
@@ -837,15 +839,9 @@ namespace Renderer
         ProcessPendingRasterizations();
         CollectReleasedImageResources();
         TrimShaderResources();
-
-        f32* clear = g_rendererState->ClearColor;
-        clear[0] = clearColor.R / 255.0f;
-        clear[1] = clearColor.G / 255.0f;
-        clear[2] = clearColor.B / 255.0f;
-        clear[3] = 1.0f;
     }
 
-    bool EndFrame()
+    bool EndFrame(Windowing::FrameToken token)
     {
         if (!g_rendererState || !g_rendererState->CurrentTarget)
         {
@@ -889,7 +885,7 @@ namespace Renderer
             for (auto& frame : g_rendererState->GpuTiming) frame.Issued = false;
         }
 
-        ctx->ClearRenderTargetView(target->Current->RTV, g_rendererState->ClearColor);
+        ctx->ClearRenderTargetView(target->Current->RTV, g_frameState->ClearColor);
 
         GlyphAtlas::EndFrame();
 
@@ -928,6 +924,7 @@ namespace Renderer
             S_FAIL_IF_FAILED(hrSubmit);
             target->Completed = target->Current;
             target->CompletedSize = sz;
+            if (target->NativeWindow) Windowing::NotifyFrameSubmitted(token);
         }
 
         target->Current = nullptr;
