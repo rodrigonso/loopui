@@ -15,11 +15,6 @@
 
 namespace Renderer
 {
-    inline constexpr u32 c_initialDrawInstanceCapacity = 1024;
-    inline constexpr u32 c_initialClipCapacity = 256;
-    inline constexpr u32 c_initialShaderSlotCapacity = 256;
-    inline constexpr u32 c_initialPathVertexCapacity = 2048;
-    inline constexpr u32 c_initialPathIndexCapacity = 4096;
     inline constexpr u8 c_maxClipDepth = LoopUIMaxClipDepth;
     inline constexpr u8 c_maxTransformDepth = 32;
     inline constexpr u8 c_maxOpacityDepth = 16;
@@ -124,15 +119,38 @@ namespace Renderer
 
     enum class TextAntialiasing : u8 { Grayscale, ClearType, Adaptive };
 
+    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending, u32 peak);
+
+    template <typename T> struct DrawArray : SArray<T>
+    {
+        DrawArray() = default;
+        explicit DrawArray(u32 minimum, const char* name = "draw list") : SArray<T>(SArray_MakeOwned<T>(minimum, name)), Minimum(minimum) {}
+
+        u32 Minimum = 0;
+        u32 Peak = 0;
+        u32 ShrinkPeak = 0;
+
+        void Clear()
+        {
+            Peak = LoopUI::Max(Peak, this->Count);
+            SArray_Clear(this);
+        }
+
+        u32 NextCapacity(u32 current, bool shrink) const
+        {
+            return DrawBufferCapacity(current, this->Count, Minimum, shrink, ShrinkPeak);
+        }
+    };
+
     struct DrawList
     {
-        SArray<DrawInstance> Instances;
-        SArray<ClipData> Clips;
-        SArray<LoopUIShaderSlot> ShaderSlots;
-        SArray<PathInternal::MeshVertex> PathVertices;
-        SArray<u32> PathIndices;
-        SArray<DrawCommand> Commands;
-        SArray<TextureHandle> RetainedTextures;
+        DrawArray<DrawInstance> Instances{ 1024 };
+        DrawArray<ClipData> Clips{ 256 };
+        DrawArray<LoopUIShaderSlot> ShaderSlots{};
+        DrawArray<PathInternal::MeshVertex> PathVertices{ 2048 };
+        DrawArray<u32> PathIndices{ 4096 };
+        DrawArray<DrawCommand> Commands{ 128 };
+        DrawArray<TextureHandle> RetainedTextures{ 128 };
 
         ClipEntry ClipStack[c_maxClipDepth];
         u8 ClipDepth = 0;
@@ -517,8 +535,6 @@ namespace Renderer
             break;
         }
     }
-
-    u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending);
 
     void DrawListPushClip(Rect32f rect, Corners radii);
     void DrawListPopClip();

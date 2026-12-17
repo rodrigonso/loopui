@@ -834,7 +834,6 @@ namespace Renderer
             u32 glyphCount = 0;
             u32 clusterCount = 0;
             u32 runCount = 0;
-            bool hasRtl = false;
             for (CFIndex nativeRunIndex = 0; nativeRunIndex < nativeRunCount; ++nativeRunIndex)
             {
                 CTRunRef nativeRun = (CTRunRef)CFArrayGetValueAtIndex(nativeRuns, nativeRunIndex);
@@ -881,7 +880,7 @@ namespace Renderer
                 const f32 fontSize = isBaseFont ? (f32)baseFontEntry->Size : (f32)CTFontGetSize(font);
                 const bool isColor = isBaseFont ? baseFontEntry->IsColor : IsColorFont(font);
                 const bool isRightToLeft = (CTRunGetStatus(nativeRun) & kCTRunStatusRightToLeft) != 0;
-                if (isRightToLeft) hasRtl = true;
+                if (isRightToLeft) outText->HasRtl = true;
                 const u8 bidiLevel = isRightToLeft ? 1 : 0;
                 const CFRange nativeStringRange = CTRunGetStringRange(nativeRun);
                 const u32 nativeStart =
@@ -1046,7 +1045,7 @@ namespace Renderer
 
             Text::FinalizeClusters(outText);
 
-            if (hasRtl)
+            if (outText->HasRtl)
             {
                 for (u32 position = 0; position <= request.Length; ++position)
                 {

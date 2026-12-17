@@ -89,6 +89,17 @@ assert document
 assert log
 assert bare_editor
 
+test "showing whitespace preserves the document and keyboard selection" --reduced-motion --size 1280x1400
+assert --in whitespace --name None .behavior.selected == true
+click --in whitespace --text All --wait
+assert --in whitespace --name All .behavior.selected == true
+assert document.value contains "alpha  line three"
+click --in whitespace --text Selection --wait
+click document --wait
+key --action edit.selectAll --wait
+assert document.selectionStart == 0
+assert document.selectionEnd == 49
+
 test "tag input commits delimited tags and removes them by key or button" --reduced-motion --size 1280x1400
 assert tags.count == 4
 type --path page/tag_inputs/row/tags/__tag_input_field "ux\n" --wait

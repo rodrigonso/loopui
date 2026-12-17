@@ -179,10 +179,10 @@ namespace Renderer
         }
 
         template <typename T>
-        void UploadDrawBuffer(const SArray<T>& data, u32 minimum, D3D11_BIND_FLAG bind, ID3D11Buffer*& buffer, u32& capacity,
+        void UploadDrawBuffer(const DrawArray<T>& data, D3D11_BIND_FLAG bind, ID3D11Buffer*& buffer, u32& capacity,
             ID3D11ShaderResourceView** view = nullptr)
         {
-            const u32 next = DrawBufferCapacity(capacity, data.Count, minimum, g_frameState->ShrinkTriggered);
+            const u32 next = data.NextCapacity(capacity, g_frameState->ShrinkTriggered);
             if (next != capacity)
             {
                 S_FAIL_IF(next > UINT32_MAX / sizeof(T), S("Draw buffer exceeds D3D11 byte limit"));
@@ -1010,17 +1010,16 @@ namespace Renderer
         PathPipeline& pp = g_rendererState->PathPipeline;
         ID3D11DeviceContext* ctx = g_rendererState->DeviceResources.Context;
 
-        UploadDrawBuffer(dl.Instances, c_initialDrawInstanceCapacity, D3D11_BIND_VERTEX_BUFFER, pl.InstanceBuffer, pl.InstanceBufferCapacity);
-        UploadDrawBuffer(dl.Clips, c_initialClipCapacity, D3D11_BIND_SHADER_RESOURCE, pl.ClipBuffer, pl.ClipBufferCapacity, &pl.ClipBufferSRV);
+        UploadDrawBuffer(dl.Instances, D3D11_BIND_VERTEX_BUFFER, pl.InstanceBuffer, pl.InstanceBufferCapacity);
+        UploadDrawBuffer(dl.Clips, D3D11_BIND_SHADER_RESOURCE, pl.ClipBuffer, pl.ClipBufferCapacity, &pl.ClipBufferSRV);
         if (dl.ShaderSlots.Count || (g_frameState->ShrinkTriggered && pl.ShaderSlots))
-            UploadDrawBuffer(dl.ShaderSlots, c_initialShaderSlotCapacity, D3D11_BIND_SHADER_RESOURCE, pl.ShaderSlots,
-                pl.ShaderSlotCapacity, &pl.ShaderSlotsSRV);
+            UploadDrawBuffer(dl.ShaderSlots, D3D11_BIND_SHADER_RESOURCE, pl.ShaderSlots, pl.ShaderSlotCapacity, &pl.ShaderSlotsSRV);
 
         if (dl.PathIndices.Count > 0)
         {
             EnsurePathPipeline();
-            UploadDrawBuffer(dl.PathVertices, c_initialPathVertexCapacity, D3D11_BIND_VERTEX_BUFFER, pp.VertexBuffer, pp.VertexBufferCapacity);
-            UploadDrawBuffer(dl.PathIndices, c_initialPathIndexCapacity, D3D11_BIND_INDEX_BUFFER, pp.IndexBuffer, pp.IndexBufferCapacity);
+            UploadDrawBuffer(dl.PathVertices, D3D11_BIND_VERTEX_BUFFER, pp.VertexBuffer, pp.VertexBufferCapacity);
+            UploadDrawBuffer(dl.PathIndices, D3D11_BIND_INDEX_BUFFER, pp.IndexBuffer, pp.IndexBufferCapacity);
         }
 
         const TextRenderingState& textRendering = target->TextRendering;

@@ -20,6 +20,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `UI::Effects::SetWindowBackdropPreset` sets a per-material tint, opacity and opaque
   fallback color without changing the saved preference. Edit each preset in Gallery's
   **Theme Studio → Window Backdrop** or switch materials from **Quick Appearance**.
+- [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
+  shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
+  document. `WhitespaceColor` overrides the theme color.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,
@@ -114,6 +117,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - Fixed duplicate Windows caption buttons over native backdrops and a transparent
   flash when switching between Solid and a native material.
+- Switching between light and heavy graph views no longer repeatedly shrinks and
+  recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`

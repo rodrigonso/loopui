@@ -347,6 +347,8 @@ namespace
         { "Featured_EditorCard_OpensTextEditor", [](Automation::Engine* engine) {
             DO(engine, "click feat_card:1 --wait");
             DO(engine, "assert ed_stage.geometry.border.width > 100");
+            DO(engine, "click --in ctrl_ed_whitespace --text Boundary --wait");
+            DO(engine, "assert --in ctrl_ed_whitespace --name Boundary .behavior.selected == true");
             MaybeCapture(engine, S("08_text_editor.png"));
         } },
         { "Featured_CalendarCard_OpensDateCalendar", [](Automation::Engine* engine) {

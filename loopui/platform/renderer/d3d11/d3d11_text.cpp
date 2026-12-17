@@ -364,6 +364,7 @@ namespace Renderer
                 run.GlyphCount = glyphRun->glyphCount;
                 run.FontSize = glyphRun->fontEmSize;
                 run.BidiLevel = (u8)glyphRun->bidiLevel;
+                if (run.BidiLevel & 1) Shaped->HasRtl = true;
 
                 const f32 direction = (glyphRun->bidiLevel & 1) ? -1.0f : 1.0f;
                 f32 penX = baselineOriginX;
@@ -999,10 +1000,7 @@ namespace Renderer
                 return false;
             }
 
-            bool leftToRight = true;
-            const Text::ShapedRun* runs = shaped.Runs;
-            for (u32 i = 0; i < shaped.RunCount && leftToRight; i++) leftToRight = (runs[i].BidiLevel & 1) == 0;
-            if (!leftToRight || !MeasureLeftToRightCarets(layout, request.Length, arena, shaped.CaretOffsets))
+            if (shaped.HasRtl || !MeasureLeftToRightCarets(layout, request.Length, arena, shaped.CaretOffsets))
             {
                 MeasureCaretsByHitTest(layout, request.Length, shaped.CaretOffsets);
             }

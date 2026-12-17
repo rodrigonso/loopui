@@ -280,10 +280,10 @@ namespace Renderer
         }
 
         template <typename T>
-        void UploadDrawBuffer(const SArray<T>& data, u32 minimum, bool shrink, id<MTLBuffer> __strong& buffer, NSString* label)
+        void UploadDrawBuffer(const DrawArray<T>& data, bool shrink, id<MTLBuffer> __strong& buffer, NSString* label)
         {
             const u32 capacity = (u32)(buffer.length / sizeof(T));
-            const u32 next = DrawBufferCapacity(capacity, data.Count, minimum, shrink);
+            const u32 next = data.NextCapacity(capacity, shrink);
             if (next != capacity)
             {
                 buffer = [MetalOwner().Device newBufferWithLength:next * sizeof(T) options:MTLResourceStorageModeShared];
@@ -778,11 +778,10 @@ namespace Renderer
 
         LoopUIMetalOwner* owner = MetalOwner();
         auto& buffers = owner->DrawBuffers[g_rendererState->FrameResourceIndex];
-        UploadDrawBuffer(drawList.Instances, c_initialDrawInstanceCapacity, buffers.ShrinkQuads, buffers.Instances, @"LoopUI quad instances");
-        UploadDrawBuffer(drawList.Clips, c_initialClipCapacity, buffers.ShrinkQuads, buffers.Clips, @"LoopUI clips");
+        UploadDrawBuffer(drawList.Instances, buffers.ShrinkQuads, buffers.Instances, @"LoopUI quad instances");
+        UploadDrawBuffer(drawList.Clips, buffers.ShrinkQuads, buffers.Clips, @"LoopUI clips");
         if (drawList.ShaderSlots.Count || (buffers.ShrinkQuads && buffers.ShaderSlots))
-            UploadDrawBuffer(drawList.ShaderSlots, c_initialShaderSlotCapacity, buffers.ShrinkQuads, buffers.ShaderSlots,
-                @"LoopUI shader parameters");
+            UploadDrawBuffer(drawList.ShaderSlots, buffers.ShrinkQuads, buffers.ShaderSlots, @"LoopUI shader parameters");
         buffers.ShrinkQuads = false;
 
         if (drawList.PathIndices.Count > 0)
@@ -791,10 +790,8 @@ namespace Renderer
             {
                 owner.PathPipeline = CreateRenderPipeline(DrawCommandKind::Paths, @"LoopUI paths", @"loopui_path_fragment");
             }
-            UploadDrawBuffer(drawList.PathVertices, c_initialPathVertexCapacity, buffers.ShrinkPaths, buffers.PathVertices,
-                @"LoopUI path vertices");
-            UploadDrawBuffer(drawList.PathIndices, c_initialPathIndexCapacity, buffers.ShrinkPaths, buffers.PathIndices,
-                @"LoopUI path indices");
+            UploadDrawBuffer(drawList.PathVertices, buffers.ShrinkPaths, buffers.PathVertices, @"LoopUI path vertices");
+            UploadDrawBuffer(drawList.PathIndices, buffers.ShrinkPaths, buffers.PathIndices, @"LoopUI path indices");
             buffers.ShrinkPaths = false;
         }
 

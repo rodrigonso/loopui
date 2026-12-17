@@ -7,9 +7,130 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/internal/text_core.h"
+#include <iterator>
 
 namespace UiTests
 {
+    struct TextEditorWhitespaceApp
+    {
+        using Mode = UI::TextEditor::WhitespaceMode;
+        static constexpr SChar Sample[] = S(" A B  C \n\tD  \n  ");
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline Mode Whitespace = Mode::None;
+        static inline bool Wrap = true;
+        static inline Rect32 Carets[std::size(Sample)] = {};
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState();
+            Whitespace = Mode::None;
+            Wrap = true;
+            UI::TextEditor::SetText(Editor, Sample, std::size(Sample) - 1);
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            const UI::TextEditor::LineGap gap = { 1, 1 };
+            UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}
+                .Width(UI::SizePixels(280)).Height(UI::SizePixels(200)).LineNumbers().LineGaps(&gap, 1)
+                .FontSize(20).TabWidth(4).WrapText(Wrap).RenderWhitespace(Whitespace).WhitespaceColor(Color(255, 0, 255, 255)));
+            for (u32 i = 0; i < std::size(Carets); i++) Carets[i] = UI::TextEditor::CaretRect(Editor, i).Or(Rect32{});
+        }
+
+        static Image::Pixels Capture(Session* app, Mode mode, SArena* arena)
+        {
+            Whitespace = mode;
+            DO(app->Engine, "wait --frames 2");
+            return Host::ReadFrame(app->Host, { 0, 0, 300, 220 }, arena);
+        }
+
+        static u32 MarkerColumns(const Image::Pixels& frame, Rect32 rect)
+        {
+            rect = RectIntersection(rect, { 0, 0, (i32)frame.Width, (i32)frame.Height });
+            u32 columns = 0;
+            for (i32 x = rect.Left; x < rect.Right; x++)
+            {
+                for (i32 y = rect.Top; y < rect.Bottom; y++)
+                {
+                    const u8* pixel = frame.Data + y * frame.Stride + x * 4;
+                    if (pixel[0] <= 160 || pixel[1] >= 100 || pixel[2] <= 160) continue;
+                    columns++;
+                    break;
+                }
+            }
+            return columns;
+        }
+    };
+
+    void TextEditor_WhitespaceModes_MarkOnlyMatchingCells()
+    {
+        using App = TextEditorWhitespaceApp;
+        using Mode = App::Mode;
+        Session* app = OpenFor<App>({ 300, 220 });
+        auto check = [&](Mode mode, const SChar (&expected)[std::size(App::Sample)])
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const Image::Pixels frame = App::Capture(app, mode, scratch.Arena);
+            for (u32 i = 0; i + 1 < std::size(App::Carets); i++)
+            {
+                if (App::Sample[i] == u'\n') continue;
+                Rect32 cell = App::Carets[i];
+                cell.Right = App::Carets[i + 1].Left;
+                const u32 columns = App::MarkerColumns(frame, cell);
+                const SChar actual = columns == 0 ? u' ' : columns > 8 ? u'>' : u'.';
+                if (actual != expected[i]) printf("  mode %u offset %u: %u marker columns\n", (u32)mode, i, columns);
+                CHECK(actual == expected[i]);
+            }
+            SArena_EndScratch(scratch);
+        };
+        check(Mode::None,      S("                "));
+        check(Mode::All,       S(". . .. . > .. .."));
+        check(Mode::Boundary,  S(".   .. . > .. .."));
+        check(Mode::Trailing,  S("       .   .. .."));
+        check(Mode::Selection, S("                "));
+        UI::TextEditor::SelectRange(App::Editor, 5, 10);
+        check(Mode::Selection, S("     . . >      "));
+        Close(app);
+    }
+
+    void TextEditor_WhitespaceMarkers_FollowWrappingAndScrolling()
+    {
+        using App = TextEditorWhitespaceApp;
+        Session* app = OpenFor<App>({ 300, 220 });
+        const SChar* text = S("  WWWWWWWW  WWWWWWWWWWWWWWWWWWWW");
+        UI::TextEditor::SetText(App::Editor, text, SStr_Length(text));
+        DO(app->Engine, "wait --frames 3");
+
+        // The two spaces share a caret at the wrap but have distinct painted advances.
+        const SArenaTemp scratch = SArena_BeginScratch();
+        Rect32 spaces = App::Carets[10];
+        spaces.Right = 280;
+        const Rect32 next = App::Carets[12];
+        CHECK(App::Carets[11].Left == spaces.Left && next.Top > spaces.Top);
+        for (auto mode : { App::Mode::Boundary, App::Mode::Trailing })
+        {
+            const Image::Pixels frame = App::Capture(app, mode, scratch.Arena);
+            CHECK(App::Carets[12].Left == next.Left && App::Carets[12].Top == next.Top);
+            const u32 columns = App::MarkerColumns(frame, spaces);
+            CHECK(mode == App::Mode::Boundary ? columns >= 4 : columns == 0);
+        }
+
+        App::Wrap = false;
+        DO(app->Engine, "wait --frames 2");
+        const i32 origin = App::Carets[0].Left;
+        UI::TextEditor::SetScrollX(App::Editor, 100.0f);
+        const Image::Pixels frame = App::Capture(app, App::Mode::All, scratch.Arena);
+        CHECK(App::Carets[0].Left == origin - 100);
+        spaces = App::Carets[10];
+        spaces.Right = App::Carets[12].Left;
+        CHECK(App::MarkerColumns(frame, spaces) >= 4);
+        CHECK(App::MarkerColumns(frame, { 0, 0, origin, 200 }) == 0);
+        SArena_EndScratch(scratch);
+        Close(app);
+    }
+
     struct TextEditorLargeEditApp
     {
         static inline UI::TextEditor::State* Document = nullptr;
