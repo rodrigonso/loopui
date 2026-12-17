@@ -1216,7 +1216,7 @@ namespace UI::GridCore
         if (focusRequested && *focusRequested)
         {
             *focusRequested = false;
-            SetKeyboardFocus(scroll.ID, KeyboardFocusState::Active);
+            SetKeyboardFocus(scroll.ID);
         }
     }
 

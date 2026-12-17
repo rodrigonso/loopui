@@ -14,6 +14,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
+- `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
+  the rebindable `nav.contextMenu` action.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,
@@ -34,6 +36,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
   `PushFocusScope(id, true)` with `PushFocusScope(id, { .HoldsCancel = true })`.
+- **Breaking:** Use `UI::SetKeyboardFocus(id)` without a state. The control determines whether
+  it accepts typing. Windows start unfocused unless focus is requested; dialogs start at the
+  first Tab stop. Escape and F6 release explicit Tab capture without blurring the control.
+- Tab and Shift+Tab dismiss menus and list pickers and continue past the trigger. Escape
+  dismisses one scope at a time, after any pending local edit handles it.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
   match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
 - `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.
@@ -108,6 +115,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
   menu or submenu (#109).
+- Disabled controls and their descendants no longer receive keyboard focus or edits.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after
   resizing and visible bands at large blur radii.
 - LoopShader preserves conditional texture writes and `select`

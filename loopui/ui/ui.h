@@ -140,6 +140,7 @@ namespace UI
         u32 SuppressKeyboardFocusRing : 1 = false;
         u32 SkipTabOrder : 1 = false;
         u32 CaptureTab : 1 = false;
+        u32 HandlesCancel : 1 = false;
         u32 TouchActionNone : 1 = false;
 
         inline bool HasArrowNav(UI::ArrowNav axis) const { return (ArrowNav & (u32)axis) != 0; }
@@ -401,17 +402,19 @@ namespace UI
     {
         ElementID TargetID = {};
         KeyboardFocusState State = KeyboardFocusState::None;
+        bool TabCaptured = false;
 
         bool IsActive(ElementID id) const { return TargetID == id && State == KeyboardFocusState::Active; }
     };
 
     enum class FocusScopeMode : u8 { Independent, Transient };
+    enum class FocusScopeNavigation : u8 { Trap, DismissOnTab, PassThrough };
 
     struct FocusScopeOptions
     {
         FocusScopeMode Mode = FocusScopeMode::Independent;
+        FocusScopeNavigation Navigation = FocusScopeNavigation::Trap;
         bool HoldsCancel = false;
-        bool TrapFocus = true;
         ElementID Origin = {};
     };
 
@@ -919,7 +922,7 @@ namespace UI
     void BeginFloatingLayer(Layer layer);
     void EndFloatingLayer();
 
-    bool SetKeyboardFocus(ElementID ID, KeyboardFocusState state);
+    bool SetKeyboardFocus(ElementID id);
     void ClearKeyboardFocus();
     KeyboardFocusInfo GetKeyboardFocus();
     KeyboardFocusInfo GetLogicalFocus();

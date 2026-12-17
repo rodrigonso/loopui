@@ -288,7 +288,7 @@ namespace Harness::Cli::GalleryApp
                                                    .LineNumbers(g->EditorLineNums)
                                                    .ReadOnly(g->EditorReadOnly);
                 const auto editor = UI::TextEditor::Build(S("stage_editor"), g->Editor, opts);
-                if (editor.MouseClicked(::Input::PointerButton::Right)) UI::DropdownMenu::OpenAtMouse(g->EditorMenu);
+                UI::DropdownMenu::HandleContextMenu(g->EditorMenu, editor);
                 UI::DropdownMenu::Begin(S("editor_menu"), g->EditorMenu, {});
                 if (UI::DropdownMenu::AcceptsContent(g->EditorMenu))
                 {

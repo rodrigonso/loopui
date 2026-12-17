@@ -20,6 +20,7 @@ namespace UI::DropdownMenu
     bool ContainsPoint(const State* state, Point32 point);
 
     void OpenAtMouse(State* state);
+    void HandleContextMenu(State* state, const ElementResult& trigger);
 
     struct Params
     {

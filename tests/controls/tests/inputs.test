@@ -105,6 +105,19 @@ click --in bare_editor --id __te_content
 key --action edit.paste
 assert bare_editor.value == "alpha line one\nbeta line two\nalpha line three"
 
+test "the keyboard opens the editor context menu and Tab continues from the editor" --size 1280x1400
+click --in document --id __te_content
+key --action edit.selectAll
+key --action nav.contextMenu --wait
+assert document_menu.cursorIndex == 0
+key escape --wait
+assert --in document --id __te_content .state.keyboardFocus == active
+assert document.selectionEnd == 45
+key --action nav.contextMenu --wait
+key tab --wait
+assert document_menu.open == false
+assert --in log --id __te_content .state.keyboardFocus == active
+
 test "tag input commits delimited tags and removes them by key or button" --reduced-motion --size 1280x1400
 assert tags.count == 4
 type --path page/tag_inputs/row/tags/__tag_input_field "ux\n" --wait

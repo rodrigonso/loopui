@@ -103,6 +103,8 @@ namespace UI::Input
             SelectTab(6, S("tabs.select7"), S("Select tab 7")),
             SelectTab(7, S("tabs.select8"), S("Select tab 8")),
             SelectTab(8, S("tabs.select9"), S("Select last tab")),
+            { Builtins::ContextMenu, S("nav.contextMenu"), S("Open context menu"),
+                { chord(::Input::Key::FromCode(::Input::KeyCode::F10), Mod::Shift), chord(::Input::Key::FromCode(::Input::KeyCode::Menu), 0) } },
         };
         constexpr u32 c_builtinCount = sizeof(c_commands) / sizeof(*c_commands);
         static_assert([] { for (u32 i = 0; i < c_builtinCount; ++i) if (c_commands[i].Handle.Value != i + 1) return false; return true; }());

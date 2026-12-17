@@ -567,17 +567,16 @@ namespace UI
             }
         }
 
-        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(Element* element, KeyboardFocusState keyboardFocus, bool activates)
+        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(const KeyboardFocusInfo& focus)
         {
-            const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
-            const bool captureTab = keyboardActive && element->Behavior.CaptureTab;
+            const bool keyboardActive = focus.State == KeyboardFocusState::Active;
             u32 capacity = 0;
             for (Event* evt = nullptr; NextEvent(&evt);)
                 if (evt->Kind == EventKind::Text || evt->Action) capacity++;
 
-            auto emitsSpace = [activates](const Event* e)
+            auto emitsSpace = [](const Event* e)
             {
-                return activates && e->Action == Input::Builtins::Activate && e->KeyPhase == ::Input::KeyPhase::Press;
+                return e->Action == Input::Builtins::Activate && e->KeyPhase == ::Input::KeyPhase::Press;
             };
             KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
             u32 count = 0;
@@ -585,7 +584,7 @@ namespace UI
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 const auto action = evt->Action;
-                if (keyboardActive && ((!action && evt->IsTextKey()) || (activates && action == Input::Builtins::Activate)))
+                if (keyboardActive && ((!action && evt->IsTextKey()) || action == Input::Builtins::Activate))
                 {
                     if (deferring) { Internal::DeferEvent(evt); continue; }
                     if (emitsSpace(evt))
@@ -601,11 +600,10 @@ namespace UI
                 if (!text && !action) continue;
                 const auto command = Input::Internal::GetCommand(action);
                 const bool navigate = keyboardActive && command.Navigate.Valid;
-                const bool edit = command.Edit.Valid && (keyboardActive || (activates && keyboardFocus == KeyboardFocusState::Hot
-                    && command.Edit.Op == Input::EditOp::Delete));
-                const bool submit = keyboardActive && activates && action == Input::Builtins::Accept;
+                const bool edit = command.Edit.Valid && (keyboardActive || command.Edit.Op == Input::EditOp::Delete);
+                const bool submit = keyboardActive && action == Input::Builtins::Accept;
                 const bool cancel = action == Input::Builtins::Cancel;
-                const bool tab = captureTab && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
+                const bool tab = focus.TabCaptured && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
                 if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
                 const bool append = text && count > 0 && ops[count - 1].Kind == KeyboardOpKind::Text;
@@ -1138,7 +1136,7 @@ namespace UI
                 const auto a = evt->Action;
                 const bool boundary = a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious
                     || a == Input::Builtins::Cancel || a == Input::Builtins::ReleaseKeyboardCapture
-                    || a == Input::Builtins::Accept;
+                    || a == Input::Builtins::Accept || a == Input::Builtins::ContextMenu;
                 if (boundary)
                 {
                     defer = true;
@@ -1248,7 +1246,7 @@ namespace UI
         KeyboardOps out = {};
         const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
-            out = ProcessKeyboardResultEvents(element, focus.State, !element->Behavior.Disabled);
+            out = ProcessKeyboardResultEvents(focus);
 
         nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;
@@ -1351,7 +1349,7 @@ namespace UI
         if (result.Flags & LeftPressed)
         {
             const auto target = Internal::PointerFocusTarget(element);
-            const bool applied = target.TargetID.IsValid() && SetKeyboardFocus(target.TargetID, target.State);
+            const bool applied = target.TargetID.IsValid() && SetKeyboardFocus(target.TargetID);
             if (applied && target.TargetID == element->ID) keyboardFocus = target.State;
         }
 

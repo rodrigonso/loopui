@@ -254,9 +254,9 @@ namespace Harness::Cli::GalleryApp
                     }
 
                     UI::Card::Begin(S("ctx_zone"), UI::Card::Options{}.Clickable().Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16))));
-                    UI::Text(S("ctx_hint"), Label(S("Right-click anywhere in this surface for Context Menu")), SecondaryText());
+                    UI::Text(S("ctx_hint"), Label(S("Right-click or press Shift+F10 for the context menu")), SecondaryText());
                     const UI::Card::Result area = UI::Card::End();
-                    if (area.MouseClicked(::Input::PointerButton::Right)) UI::DropdownMenu::OpenAtMouse(g->CtxState);
+                    UI::DropdownMenu::HandleContextMenu(g->CtxState, area);
                 }
                 UI::EndContainer();
 

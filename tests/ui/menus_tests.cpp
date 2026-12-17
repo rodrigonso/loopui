@@ -197,8 +197,8 @@ namespace UiTests
             {
                 const auto result = UI::TextEditor::Build(i ? S("right") : S("left"), Editors[i],
                     UI::TextEditor::Options{}.Bare().ReadOnly(i != 0).Width(UI::SizePixels(260)).Height(UI::SizePixels(120)));
-                if (i == 0 ? result.MouseClicked(Input::PointerButton::Right) : result.MousePressed(Input::PointerButton::Right))
-                    OpenAtMouse(Menu);
+                if (i == 0) HandleContextMenu(Menu, result);
+                else if (result.MousePressed(Input::PointerButton::Right)) OpenAtMouse(Menu);
                 // Sample the space between words, away from glyphs and the caret.
                 if (const auto rect = UI::TextEditor::CaretRect(Editors[i], 8))
                     Probe[i] = { rect->Left + 2, (rect->Top + rect->Bottom) / 2 };
@@ -229,6 +229,11 @@ namespace UiTests
         SStr_Copy(selected, color(0));
         SStr_Copy(background, color(1));
         CHECK(SStr_Compare(selected, background) != 0);
+        DO(engine, "key --action nav.contextMenu --wait");
+        DO(engine, "assert context.cursorIndex == 0");
+        CHECK(!SStr_Compare(selected, color(0)));
+        CHECK(!SStr_Compare(background, color(1)));
+        DO(engine, "key escape --wait");
         DO(engine, "click left --button right --wait");
         DO(engine, "key arrow-down --wait");
         DO(engine, "assert context.cursorIndex == 0");

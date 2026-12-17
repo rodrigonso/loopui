@@ -66,14 +66,14 @@ namespace UI::DropdownMenu
         u64 HoverStartUs = 0;
         i32 HoverIntent = c_hoverIdle;
 
-        u8 OpenedAtMouse : 1 = false;
+        u8 IsContextMenu : 1 = false;
         u8 SeedFirst : 1 = false;
         u8 DragArmed : 1 = false;
         u8 DragMoved : 1 = false;
         ::Input::PointerButton DragButton = ::Input::PointerButton::Left;
         Point32 DragStart = {};
-        Point32 MouseAnchor = {};
-        ElementID MouseOrigin = {};
+        Point32 ContextAnchor = {};
+        ElementID ContextOrigin = {};
         Point32 LastMousePosition = {};
 
         i32 CursorIndex = -1;
@@ -168,7 +168,8 @@ namespace UI::DropdownMenu
         void ResetInteractionState(State* state)
         {
             CloseOpenChild(state);
-            state->OpenedAtMouse = false;
+            state->IsContextMenu = false;
+            state->ContextOrigin = {};
             state->SeedFirst = false;
             state->DragArmed = false;
             TypeAhead::Reset(&state->TypeAhead);
@@ -327,10 +328,27 @@ namespace UI::DropdownMenu
         Overlay::Open(&state->Core);
         if (!IsOpen(state)) return;
 
-        state->OpenedAtMouse = true;
-        state->MouseAnchor = GetMousePosition();
-        state->MouseOrigin = UI::Internal::PointerOrigin(::Input::PointerButton::Right);
+        state->IsContextMenu = true;
+        state->ContextAnchor = GetMousePosition();
+        state->ContextOrigin = UI::Internal::PointerOrigin(::Input::PointerButton::Right);
         ArmDrag(state);
+    }
+
+    void HandleContextMenu(State* state, const ElementResult& trigger)
+    {
+        if (!state || !trigger.Box || trigger.Box->Behavior.Disabled) return;
+        if (trigger.MouseClicked(::Input::PointerButton::Right))
+        {
+            OpenAtMouse(state);
+            return;
+        }
+        if (trigger.KeyboardFocus == KeyboardFocusState::None || !Input::Use(Input::Builtins::ContextMenu)) return;
+        UI::Internal::SetInputModality(UI::Internal::InputModality::Keyboard);
+        Open(state);
+        const Rect32 rect = Overlay::ScreenRect(trigger.Box);
+        state->IsContextMenu = true;
+        state->ContextAnchor = { rect.Left, rect.Bottom };
+        state->ContextOrigin = GetKeyboardFocus().TargetID;
     }
 
     bool AcceptsContent(const State* state)
@@ -433,13 +451,14 @@ namespace UI::DropdownMenu
             coreParams.MinWidth = minWidth;
             coreParams.MaxWidth = maxWidth;
             coreParams.MaxHeight = options._PanelMaxHeight;
-            coreParams.Gap = (menu->OpenedAtMouse || beside) ? (u16)0 : Sp(Theme::Spacing::XS);
+            coreParams.Gap = (menu->IsContextMenu || beside) ? (u16)0 : Sp(Theme::Spacing::XS);
             coreParams.ViewportInset = Sp(Theme::Spacing::S);
             coreParams.ScrollWhenConstrained = true;
             coreParams.Backdrop = menu->Parent == nullptr;
-            if (menu->Parent) coreParams.Focus.Mode = FocusScopeMode::Transient;
-            else if (menu->OpenedAtMouse && menu->MouseOrigin.IsValid())
-                coreParams.Focus = { .Mode = FocusScopeMode::Transient, .Origin = menu->MouseOrigin };
+            const bool focusContent = options._FocusContent && options.Behavior.KeyboardFocusable.Or(true);
+            coreParams.Focus.Navigation = FocusScopeNavigation::DismissOnTab;
+            if (menu->Parent || menu->ContextOrigin.IsValid()) coreParams.Focus.Mode = FocusScopeMode::Transient;
+            coreParams.Focus.Origin = menu->ContextOrigin;
 
             Element& flyout = Overlay::BeginFlyout(id, &menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };
@@ -449,8 +468,6 @@ namespace UI::DropdownMenu
             if (menu->OpenChild && Overlay::IsClosing(&menu->Core)) CloseOpenChild(menu);
 
             if (!Overlay::AcceptsContent(&menu->Core)) return flyout;
-
-            bool focusContent = options._FocusContent && options.Behavior.KeyboardFocusable.Or(true);
 
             ElementOptions contentOptions = ElementOptions{}
                                                 .Width(SizeFill())
@@ -462,11 +479,11 @@ namespace UI::DropdownMenu
             {
                 contentOptions.KeyboardActivatable()
                     .Clickable()
-                    .CaptureTab()
                     .SuppressKeyboardFocusRing(options.Behavior.SuppressKeyboardFocusRing.Or(true));
             }
 
             Element& content = MakeElement(S("__dm_content"), contentOptions);
+            content.Behavior.HandlesCancel = focusContent;
             BeginParent(&content);
 
             menu->_FrameContent = &content;
@@ -474,7 +491,7 @@ namespace UI::DropdownMenu
 
             if (focusContent && Overlay::IsFreshOpen(&menu->Core))
             {
-                SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(content.ID);
             }
 
             if (focusContent && content.State.IsKeyboardActive())
@@ -514,10 +531,6 @@ namespace UI::DropdownMenu
                             || (op.Kind == KeyboardOpKind::Space && !sawText && !TypeAhead::IsActive(menu->TypeAhead))))
                     {
                         menu->_FrameKeyboardActivatedIndex = menu->CursorIndex;
-                    }
-                    else if (op.Kind == KeyboardOpKind::Tab)
-                    {
-                        Close(RootOf(menu));
                     }
                 }
             }
@@ -714,9 +727,9 @@ namespace UI::DropdownMenu
         BeginMenuFrame(state, options);
 
         Rect32 anchorRect = params.AnchorRect;
-        if (state->OpenedAtMouse)
+        if (state->IsContextMenu)
         {
-            anchorRect = { state->MouseAnchor.X, state->MouseAnchor.Y, state->MouseAnchor.X, state->MouseAnchor.Y };
+            anchorRect = { state->ContextAnchor.X, state->ContextAnchor.Y, state->ContextAnchor.X, state->ContextAnchor.Y };
         }
 
         return BeginMenuPanel(id, state, anchorRect, params.Direction);

@@ -42,7 +42,7 @@ namespace UI::FilterCore
         session->FocusRequested = false;
         if (requestFocus && out.Input.Box)
         {
-            SetKeyboardFocus(out.Input.Box->ID, KeyboardFocusState::Active);
+            SetKeyboardFocus(out.Input.Box->ID);
         }
 
         if (firstAppearance || out.Input.Changed) session->ReseedPending = true;

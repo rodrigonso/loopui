@@ -4033,22 +4033,17 @@ namespace UI::TextCore
 
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus)
     {
+        if (!session->FocusRequested && (!autoFocus || session->AutoFocusApplied)) return false;
         const bool requested = session->FocusRequested;
-        if (requested)
-        {
-            SetKeyboardFocus(target, KeyboardFocusState::Active);
-            const u32 length = GetText(edit).Data->Length;
-            SetSelection(edit, length, session->FocusSelectAll ? 0 : length);
-            session->LastActivityTimeUs = UI::GetFrameTimeUs();
-            session->FocusRequested = false;
-            session->FocusSelectAll = false;
-        }
-        if (autoFocus && !session->AutoFocusApplied)
-        {
-            SetKeyboardFocus(target, KeyboardFocusState::Active);
-            session->AutoFocusApplied = true;
-        }
-        return requested;
+        const bool selectAll = session->FocusSelectAll;
+        session->FocusRequested = session->FocusSelectAll = false;
+        if (autoFocus) session->AutoFocusApplied = true;
+        if (!SetKeyboardFocus(target) || !requested) return false;
+
+        const u32 length = GetText(edit).Data->Length;
+        SetSelection(edit, length, selectAll ? 0 : length);
+        session->LastActivityTimeUs = UI::GetFrameTimeUs();
+        return true;
     }
 
     void CommitEditFrame(EditRenderData* data, State* edit, const Frame& frame, const SChar* placeholder, const EditSession& session)
@@ -4226,7 +4221,7 @@ namespace UI::TextCore
         const u64 now = UI::GetFrameTimeUs();
         if (result.Flags & (LeftPressed | KeyboardPressed))
         {
-            SetKeyboardFocus(view.FocusTarget, KeyboardFocusState::Active);
+            SetKeyboardFocus(view.FocusTarget);
             session->LastActivityTimeUs = now;
         }
 

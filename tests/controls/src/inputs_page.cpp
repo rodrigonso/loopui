@@ -245,7 +245,7 @@ namespace Controls
                     UI::TextInput::Options{}.Multiline().Placeholder(S("Write a comment")).Width(UI::SizePixels(UI::Sp(240))).Height(UI::SizePixels(UI::Sp(110))));
                 const auto document = UI::TextEditor::Build(S("document"), g->Document,
                     UI::TextEditor::Options{}.LineNumbers().Width(UI::SizePixels(UI::Sp(300))).Height(UI::SizePixels(UI::Sp(140))));
-                if (document.MouseClicked(::Input::PointerButton::Right)) UI::DropdownMenu::OpenAtMouse(g->DocumentMenu);
+                UI::DropdownMenu::HandleContextMenu(g->DocumentMenu, document);
                 UI::TextEditor::Build(S("log"), g->Log,
                     UI::TextEditor::Options{}.ReadOnly().FontFamily(UI::Theme::MonoFontFamily()).Width(UI::SizePixels(UI::Sp(220))).Height(UI::SizePixels(UI::Sp(110))));
                 UI::TextEditor::Build(S("bare_editor"), g->BareEditor,

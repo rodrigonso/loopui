@@ -1,5 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
@@ -78,6 +79,65 @@ namespace UiTests
         Close(app);
     }
 
+    struct FocusCaptureApp
+    {
+        static inline UI::TextInput::State* Input = nullptr;
+        static inline bool Disabled = false;
+        static inline bool Captured = false;
+        static inline i8 TabDirection = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Input = UI::TextInput::MakeState(32);
+            Disabled = false;
+            TabDirection = 0;
+        }
+
+        static void Shutdown() { UI::TextInput::ReleaseState(Input); }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("group"), ElementOptions{}.Disabled(Disabled));
+            const auto result = TextInput::Build(S("capture"), Input, TextInput::Options{}.CaptureTab());
+            if (Disabled) CHECK(!SetKeyboardFocus(result.Box->ID));
+            for (const auto& op : result.Keyboard)
+                if (op.Kind == KeyboardOpKind::Tab) TabDirection = op.TabDirection;
+            Captured = GetKeyboardFocus().TabCaptured;
+            EndContainer();
+            Button::Build(S("after"), SString_Literal(GetArena(), S("After")));
+        }
+    };
+
+    void Focus_CaptureRelease_PreservesTypingUntilTabOrDisable()
+    {
+        using App = FocusCaptureApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "key shift+tab --wait");
+        DO(engine, "assert after.state.keyboardFocus == hot");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert capture.state.keyboardFocus == active");
+        DO(engine, "key shift+tab --wait");
+        CHECK(App::Captured && App::TabDirection == -1);
+        DO(engine, "key escape --wait");
+        CHECK(!App::Captured);
+        DO(engine, "key a --wait");
+        DO(engine, "assert capture.value == a");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert after.state.keyboardFocus == hot");
+        DO(engine, "key shift+tab --wait");
+        CHECK(App::Captured);
+        DO(engine, "key --action nav.releaseKeyboardCapture --wait");
+        CHECK(!App::Captured);
+        DO(engine, "assert capture.state.keyboardFocus == active");
+        App::Disabled = true;
+        DO(engine, "key b --wait");
+        DO(engine, "assert capture.value == a");
+        DO(engine, "assert capture.state.keyboardFocus == none");
+        Close(app);
+    }
+
     struct FocusEmptyScopeApp
     {
         static inline UI::Modal::State* Modal = nullptr;
@@ -133,6 +193,7 @@ namespace UiTests
                 if (shown)
                 {
                     PushFocusScope(scope.ID, { .Mode = mode });
+                    Button::Build(S("skip"), SString_Literal(GetArena(), S("Skip")), Button::Options{}.SkipTabOrder());
                     const auto button = Button::Build(item, SString_Literal(GetArena(), S("Item")));
                     if (mode == FocusScopeMode::Independent) ParentTarget = button.Box->ID;
                 }

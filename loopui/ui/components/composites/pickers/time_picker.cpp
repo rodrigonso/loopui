@@ -290,7 +290,7 @@ namespace UI::TimePicker
 
             if (state->FocusColumn == (i8)column)
             {
-                SetKeyboardFocus(element.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(element.ID);
                 state->FocusColumn = -1;
             }
 

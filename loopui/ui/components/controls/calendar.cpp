@@ -459,7 +459,7 @@ namespace UI::Calendar
 
             if (state->FocusRequested && !disabled)
             {
-                SetKeyboardFocus(grid.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(grid.ID);
                 state->Keyed = false;
             }
             state->FocusRequested = false;

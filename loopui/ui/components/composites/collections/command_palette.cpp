@@ -199,10 +199,13 @@ namespace UI::CommandPalette
                                              .Overflow(Overflow::Hidden)
                                              .SuppressKeyboardFocusRing();
         contentDefaults.Style.Shadow = {};
-        Element& outer = BeginContainer<Result>(S("__cp_content"), MergeElementOptions(options, contentDefaults));
+        ElementOptions content = MergeElementOptions(options, contentDefaults);
+        content.Behavior.CaptureTab = false;
+        Element& outer = BeginContainer<Result>(S("__cp_content"), content);
 
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
-        bool drilledIn = state->PageDepth > 1;
+        const bool drilledIn = state->PageDepth > 1;
+        outer.Behavior.HandlesCancel = drilledIn;
         const bool suppressFocusRing = outer.Behavior.SuppressKeyboardFocusRing;
 
         const FilterCore::Result bar = FilterCore::Build(
@@ -290,7 +293,7 @@ namespace UI::CommandPalette
         {
             DrillOut(state);
         }
-        else if (state->_FrameEscaped)
+        else if (state->_FrameEscaped || listResult.Cancelled)
         {
             if (!DrillOut(state))
             {

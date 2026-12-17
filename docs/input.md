@@ -35,18 +35,22 @@ so an inner list at its end hands the wheel on to the page around it; see
 
 ## Keyboard focus
 
-Raw elements are non-focusable by default. `.KeyboardFocusable()` enables Tab and root-level arrow
-navigation; `.KeyboardActivatable()` implies focusability and adds an internal keyboard mode.
-`.SkipTabOrder()` leaves a focusable element out of the Tab order while arrow navigation and clicks
-still reach it, as `tabindex="-1"` does on the web: a tab strip uses it so that only the active tab
-is a Tab stop. Runtime state is exclusively `KeyboardFocusState::None`, `Hot` or `Active`, exposed
-by `ElementResult::IsKeyboardHot()` and `IsKeyboardActive()`.
+A window starts without focus unless a control requests it. Tab visits the first eligible stop;
+Shift+Tab starts at the last. Raw elements are not focusable by default. `.SkipTabOrder()` removes
+a stop from sequential navigation, not from clicks, arrow navigation or programmatic focus.
+Disabled elements and their descendants cannot take focus or receive edits. Read-only fields
+remain focusable for selection and copying.
 
-Enter or Space invokes a hot-only control, and keypad Enter works as Enter. An activatable control
-instead becomes active and owns keyboard input until Escape returns it to hot or Tab moves focus.
-Tabbing to another activatable control activates it immediately. Clicking a focusable control, or
-one of its descendants, focuses it. Use `SetKeyboardFocus(id, KeyboardFocusState::Hot|Active)` for
-programmatic focus and `ClearKeyboardFocus()` to clear it.
+`.KeyboardFocusable()` makes a focused control `Hot`: Enter (including keypad Enter) or Space
+invokes it. `.KeyboardActivatable()` makes it `Active` as soon as it receives focus, so a text
+field accepts typing immediately. The target determines the state regardless of how focus arrived.
+Use `SetKeyboardFocus(id)` to focus an eligible target or `ClearKeyboardFocus()` to clear it.
+
+Tab normally moves focus. `.CaptureTab()` opts into receiving Tab and Shift+Tab as `KeyboardOpKind::Tab`
+with `TabDirection` of `1` or `-1`. Escape or F6 releases capture without deactivating the control;
+`GetKeyboardFocus().TabCaptured` reports this separately from focus. Escape otherwise dismisses
+the innermost dismissible scope, not the focused field. Set `element.Behavior.HandlesCancel` while
+a local edit needs Escape first: the focused control receives `KeyboardOpKind::Cancel` instead.
 
 Focused controls expose ordered keyboard operations for the current frame on
 `ElementResult::Keyboard` (`KeyboardOps`, a frame-owned `SpanView<KeyboardOp>`). Containers that
@@ -73,8 +77,7 @@ for (UI::Event* event = nullptr; UI::NextEvent(&event);)
 `event->IsTextKey()` is a classification, not proof of text delivery. Use `Text` events for
 committed Unicode scalars. A key can produce no text or several scalars; text can arrive without a key.
 
-A newly entered focus scope focuses its first focusable child, which for a modal is usually a header
-close button rather than the action the dialog is asking about. `Overlay::SetDefaultFocus(state, id)`
+A newly entered focus scope focuses its first Tab stop. `Overlay::SetDefaultFocus(state, id)`
 nominates the element to focus instead. It applies only while the modal holds no focus target of
 its own, so it seeds focus on open and re-seeds when the focused element stops being built,
 without pulling focus back from wherever the user has since moved it.
@@ -84,18 +87,21 @@ container while letting Tab cross its boundary. An arrow moves to the nearest ca
 its direction, preferring candidates in the scrolling container that holds the focused element, so a
 list or tab strip is walked to its end before focus leaves it. Modal overlays and flyouts mark their
 container `.FocusScope()` and push it with `PushFocusScope(id, options)` / `PopFocusScope(id)`.
-Each scope owns its focus target and `Hot` or `Active` state. Popping resumes the previous scope
-if its target is still valid. Pass `{ .HoldsCancel = true }` to handle Escape yourself instead of
-letting it pop the scope. Focus is trapped by default. A keyboard-activated menu bar uses
-`{ .TrapFocus = false }` so Tab and clicks can leave it without restoring the old target.
+Each scope owns its focus and capture. Popping resumes the previous scope if its target is still
+valid. Pass `{ .HoldsCancel = true }` to handle Escape yourself. `FocusScopeOptions::Navigation`
+defaults to `FocusScopeNavigation::Trap` for dialogs. Menus and list pickers use `DismissOnTab`:
+one Tab or Shift+Tab closes the popup chain and continues from the trigger in the original direction.
+A keyboard-activated menu bar uses `PassThrough` so clicks and navigation can leave it.
 
 Use `GetKeyboardFocus()` for input and caret visibility. `GetLogicalFocus()` is for presentation,
 such as painting a selection while the keyboard navigates a context menu. Independent scopes
 (the default) start their own context. A `FocusScopeMode::Transient` scope inherits the logical
 focus underneath it, or uses its `Origin` element's nearest focusable ancestor (including itself).
-`DropdownMenu::OpenAtMouse` captures the pointer target when opened, so only the clicked pane
-shows its selection, even if another pane will regain keyboard focus on dismissal. Submenus
-inherit that origin. Ordinary dropdowns, dialogs and unrelated focus changes do not preserve it.
+Call `DropdownMenu::HandleContextMenu(menu, result)` after building the trigger to support both
+right-click and `nav.contextMenu` (Shift+F10 or the Menu key). Keyboard invocation anchors to the
+focused control and selects the first enabled item. `OpenAtMouse` remains available for custom
+pointer gestures. Only the originating pane shows its selection, even if another pane will regain
+focus on dismissal. Submenus inherit that origin; ordinary dropdowns and dialogs do not.
 
 The generic focus ring renders after normal content for both hot and active focus. Use
 `.SuppressKeyboardFocusRing()` only when a component deliberately supplies its own visual.
@@ -157,7 +163,7 @@ Core editing and focus actions are **locked**: enumerated by `GetActions` and re
 against the rest of the catalog, but not rebindable. `SetBindings`, `ClearBindings` and
 `ResetBindings` on one return `BindingChangeStatus::Locked`, and `BeginCapture` refuses. The
 remaining built-ins are rebindable like an app's own: `nav.releaseKeyboardCapture` (F6),
-`item.reorderPrevious` and `item.reorderNext` (Alt+Up and Alt+Down), `nav.focusMenuBar`, and all
+`item.reorderPrevious` and `item.reorderNext` (Alt+Up and Alt+Down), `nav.focusMenuBar`, `nav.contextMenu`, and all
 `tabs.*` actions (`UI::Input::Builtins::TabActions`).
 
 `UI::Tabs::BeginBar`/`EndBar` consume the tab actions only in the active keyboard-navigation scope,

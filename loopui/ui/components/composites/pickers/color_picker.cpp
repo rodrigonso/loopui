@@ -450,6 +450,7 @@ namespace UI::ColorPicker
                 const u32 length = FormatColorHex(picked, showAlpha, hexText, 12);
                 TextInput::SetText(state->Hex, hexText, length);
             }
+            hex.Box->Behavior.HandlesCancel = state->HexEdited;
             preview.DataAs<SwatchResult>() = { picked, false };
             EndContainer();
             return picked;
@@ -513,7 +514,7 @@ namespace UI::ColorPicker
                     .RenderBackground(RenderArea));
             if (state->FocusRequested)
             {
-                SetKeyboardFocus(area.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(area.ID);
                 state->FocusRequested = false;
             }
             const bool areaWasActive = area.State.IsKeyboardActive();

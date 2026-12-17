@@ -2,6 +2,7 @@
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
 #include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
@@ -68,10 +69,11 @@ namespace UI::MenuBar
 
         void ToggleBarFocus(State* state, const Element& bar)
         {
+            UI::Internal::SetInputModality(UI::Internal::InputModality::Keyboard);
             if (Entry* open = OpenEntry(state))
             {
                 DropdownMenu::Close(open->Menu);
-                SetKeyboardFocus(open->TriggerID, KeyboardFocusState::Hot);
+                SetKeyboardFocus(open->TriggerID);
                 return;
             }
             if (IsFocusScopeActive(bar.ID))
@@ -85,8 +87,8 @@ namespace UI::MenuBar
                 return;
             }
             if (!state->FirstTriggerID.IsValid() || !IsInActiveFocusScope(&bar)) return;
-            PushFocusScope(bar.ID, { .TrapFocus = false });
-            if (!SetKeyboardFocus(state->FirstTriggerID, KeyboardFocusState::Hot)) PopFocusScope(bar.ID);
+            PushFocusScope(bar.ID, { .Navigation = FocusScopeNavigation::PassThrough });
+            if (!SetKeyboardFocus(state->FirstTriggerID)) PopFocusScope(bar.ID);
         }
 
         bool TakeAltTap(State* state)
@@ -142,7 +144,7 @@ namespace UI::MenuBar
             {
                 if (other != entry && DropdownMenu::IsOpen(other->Menu)) DropdownMenu::Reset(other->Menu);
             }
-            if (focusTrigger) SetKeyboardFocus(entry->TriggerID, KeyboardFocusState::Hot);
+            if (focusTrigger) SetKeyboardFocus(entry->TriggerID);
             DropdownMenu::Open(entry->Menu);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
@@ -244,6 +246,7 @@ namespace UI::MenuBar
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (evt->Action != Input::Builtins::MoveDown) continue;
+                UI::Internal::SetInputModality(UI::Internal::InputModality::Keyboard);
                 openDown = true;
                 ConsumeEvent(evt);
             }

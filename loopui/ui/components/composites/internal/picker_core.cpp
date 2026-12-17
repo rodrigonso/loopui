@@ -105,6 +105,7 @@ namespace UI::PickerCore
         ComponentSize size, const ListLayout& layout)
     {
         Overlay::FlyoutParams params = FlyoutParams(trigger, anchor);
+        params.Focus.Navigation = FocusScopeNavigation::DismissOnTab;
         const Edges border = surface.Layout.Border.Or(Border(0));
         const Edges padding = surface.Layout.Padding.Or(Padding(0));
         const i32 frame = border.Top + border.Bottom + padding.Top + padding.Bottom + 2 * CollectionSurfaceInset(size);
@@ -205,7 +206,7 @@ namespace UI::PickerCore
                 .BorderRadius(BorderRadius(0))
                 .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
                 .Size(setup.Size));
-        if (!setup.Searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
+        if (!setup.Searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
     }
 
     void NoMatches(const SChar* id, bool grow)

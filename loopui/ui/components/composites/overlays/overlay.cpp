@@ -212,7 +212,7 @@ namespace UI::Overlay
         if (!IsFocusScopeActive(state->PanelID)) return;
         if (GetKeyboardFocus().State != KeyboardFocusState::None) return;
 
-        SetKeyboardFocus(elementID, KeyboardFocusState::Hot);
+        SetKeyboardFocus(elementID);
     }
 
     void ApplyPresence(Element* panel, f32 presence)
