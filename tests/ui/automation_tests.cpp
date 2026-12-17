@@ -286,7 +286,7 @@ namespace UiTests
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));
         CHECK(text(result, S("systemTheme"), S("light")) && text(result, S("effectiveTheme"), S("light"))
             && !Json::AsBool(Json::Get(result, S("themeOverridden"))));
-        CHECK(!Host::GetLastOutput(app->Host).Dark);
+        CHECK(!Host::GetLastOutput(app->Host).Appearance.Dark);
 
         CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
         result = Automation::Result(DO(app->Engine, "prefer theme light --wait"));

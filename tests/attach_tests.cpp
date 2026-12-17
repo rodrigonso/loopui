@@ -122,8 +122,10 @@ namespace
 
     int Window_BackdropChanges_ClearOnlyWhenNativeMaterialIsActive()
     {
-        using Windowing::Backdrop;
-        static constexpr Backdrop modes[] = { Backdrop::Solid, Backdrop::Mica, Backdrop::MicaAlt, Backdrop::Acrylic, Backdrop::Solid };
+        using UI::WindowBackdrop;
+        static constexpr WindowBackdrop modes[] = {
+            WindowBackdrop::Solid, WindowBackdrop::Subtle, WindowBackdrop::Layered, WindowBackdrop::Frosted, WindowBackdrop::Solid
+        };
         struct Run
         {
             Host::Instance* Host = nullptr;
@@ -136,19 +138,22 @@ namespace
         Host::Config config = {};
         config.AppName = S("WindowBackdrops");
         config.AppDataDirectory = dir.Path;
-        config.Build = [] {};
-        Host::WindowHooks hooks = {};
-        hooks.User = &run;
-        hooks.Started = [](void* user, Host::Instance* instance) { ((Run*)user)->Host = instance; };
-        hooks.Between = [](void* user)
+        config.Build = []
         {
-            auto& test = *(Run*)user;
-            const auto& frame = Host::GetLastOutput(test.Host);
-            const Backdrop requested = modes[test.Index];
-            if (frame.Backdrop.Requested != requested) return;
+            UI::AppBar::Options bar;
+            if (UI::Settings::GetWindowBackdrop() == WindowBackdrop::Layered) bar.BackgroundColor(Color(0x123456));
+            UI::AppBar::Build(S("bar"), {}, bar);
+        };
+        config.End = []
+        {
+            auto& test = *Host::GetAppData<Run>();
+            const WindowBackdrop requested = modes[test.Index];
+            const auto applied = Windowing::GetFrameMetrics().Backdrop;
+            const auto& frame = UI::GetEnvironment();
+            if (applied.Requested != requested || frame.Backdrop != applied.Effective) return;
 #if S_PLATFORM_WINDOWS
             DWM_SYSTEMBACKDROP_TYPE material = {};
-            const HWND hwnd = (HWND)Windowing::GetMainWindow().Value;
+            const HWND hwnd = (HWND)Host::GetNativeWindowHandle();
             const HRESULT hr = DwmGetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &material, sizeof(material));
             if (test.Index == 0 && hr == E_INVALIDARG) test.Native = false;
             if (test.Native && test.Index != 0)
@@ -158,15 +163,31 @@ namespace
             }
 #endif
             if (test.Index == 0) printf("Window backdrops: expecting %s\n", test.Native ? "native materials" : "solid fallback");
-            const Backdrop expectedMode = test.Native ? requested : Backdrop::Solid;
-            Expect(frame.Backdrop.Effective == expectedMode, "frame uses the material allowed by the system");
+            const WindowBackdrop expectedMode = test.Native ? requested : WindowBackdrop::Solid;
+            Expect(UI::Settings::GetWindowBackdrop() == requested, "preference survives native fallback");
+            Expect(frame.Backdrop == expectedMode, "frame uses the material allowed by the system");
             const auto scratch = SArena_BeginScratch();
-            const auto pixel = Host::ReadFrame(test.Host, { 8, 8, 9, 9 }, scratch.Arena);
-            Expect(pixel.Data && pixel.Data[3] == (expectedMode == Backdrop::Solid ? 255 : 0), "window clear matches native material");
+            const auto pixels = Host::ReadFrame(test.Host, { 8, 8, 9, (i32)frame.Viewport.Height / 2 }, scratch.Arena);
+            if (Expect(pixels.Data && pixels.Height, "read window and app bar"))
+            {
+                const u8 alpha = expectedMode == WindowBackdrop::Solid ? 255 : 0;
+                const auto* bar = pixels.Data;
+                const auto* body = bar + (pixels.Height - 1) * pixels.Stride;
+                Expect(body[3] == alpha, "window clear matches native material");
+                if (requested == WindowBackdrop::Layered)
+                    Expect(bar[0] == 0x56 && bar[1] == 0x34 && bar[2] == 0x12 && bar[3] == 255, "explicit app bar fill wins");
+                else Expect(bar[3] == alpha, "default app bar reveals the effective material");
+            }
             SArena_EndScratch(scratch);
-            if (++test.Index == std::size(modes))
-                EventQueue::Call(Host::GetEvents(test.Host), [](void*) { Host::RequestShutdown(); }, nullptr);
-            else Windowing::SetAppearance({ frame.Dark, modes[test.Index] });
+            if (++test.Index == std::size(modes)) Host::RequestShutdown();
+            else UI::Settings::SetWindowBackdrop(modes[test.Index]);
+        };
+        Host::WindowHooks hooks = {};
+        hooks.User = &run;
+        hooks.Started = [](void* user, Host::Instance* instance)
+        {
+            static_cast<Run*>(user)->Host = instance;
+            Host::SetAppData(user);
         };
         const int result = Host::RunWindow(config, hooks);
         Expect(run.Index == std::size(modes), "all backdrop changes presented");

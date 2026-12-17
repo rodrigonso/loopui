@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/ui/frame.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/schar.h"
 
@@ -65,6 +66,10 @@ namespace UI::Settings
 
     SurfaceAppearance GetSurfaceAppearance();
     void SetSurfaceAppearance(SurfaceAppearance appearance);
+
+    // The saved preference. GetEnvironment().Backdrop reports the effective material.
+    WindowBackdrop GetWindowBackdrop();
+    void SetWindowBackdrop(WindowBackdrop backdrop);
 
     bool IsEffectiveThemeDark();
     void ResetToDefaults();

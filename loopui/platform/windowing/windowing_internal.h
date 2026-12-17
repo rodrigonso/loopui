@@ -42,12 +42,12 @@ namespace Windowing
     void Initialize(SArena* permanentArena);
     int Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user);
 
-    enum class Backdrop : u8 { Solid, Mica, MicaAlt, Acrylic };
-
     struct Appearance
     {
         bool Dark = true;
         Windowing::Backdrop Backdrop = Windowing::Backdrop::Solid;
+
+        bool operator==(const Appearance&) const = default;
     };
 
     struct BackdropState

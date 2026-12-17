@@ -224,13 +224,11 @@ gets zero delta, so idle time does not advance delta-driven animation; logical `
 advances, which lets timers and debounce deadlines expire. Deltas are clamped to 100 ms. The
 completed frame's UI data stays readable until the next frame begins.
 
-The window host reads the environment before each frame and applies the frame's output after it:
-the cursor, the app bar's drag areas and whether the window's chrome is dark.
-
-`Windowing::SetAppearance` posts the chrome theme and backdrop together, initially before
-the window is shown. The window thread publishes the requested and effective backdrops
-with the size, scale and app bar metrics. `Host::FrameOutput` records the backdrop snapshot
-used for that frame, even if the window thread has since applied another request.
+The host reads the window metrics before each frame. `UI::Environment::Backdrop` records
+the effective [window backdrop](styling.md#window-backdrops) for that frame. After rendering,
+the host applies the cursor, app bar drag areas and `Host::FrameOutput::Appearance`.
+`Windowing::SetAppearance` posts the chrome theme and requested backdrop together before
+the window is shown and when either changes. A native fallback never overwrites the preference.
 
 After theme preparation, the host passes the clear color and alpha mode together in
 `Renderer::FrameBackground`. Offscreen hosts and solid windows use the theme background
@@ -238,12 +236,9 @@ with `Opaque`, which ignores clear alpha. An effective native material uses tran
 black with `Premultiplied`. Neither switch reallocates the target. Readback and in-app
 shaders see the app pixels, not the compositor's material.
 
-Windows 11 build 22621+ uses DWM's main, tabbed and transient backdrops for Mica, Mica Alt
-and Desktop Acrylic. AppKit places an `NSVisualEffectView` behind the Metal content view,
-using the window background material for both Mica variants and the popover material for
-Acrylic. The native material can differ by OS and appearance. Unavailable materials, reduced
-transparency and increased contrast fall back to solid. The window thread reevaluates the
-request when system preferences change.
+Windows uses DWM's system backdrop attribute. AppKit places an `NSVisualEffectView` behind
+the Metal content view. The window thread reevaluates the request when system preferences
+change and publishes the result with size, scale and app bar metrics.
 
 `UI::RequestNextFrame(reason)` continues rendering after the current frame, and
 `UI::RequestFrameAfter()` schedules against the current logical frame time.

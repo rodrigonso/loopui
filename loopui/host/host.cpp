@@ -650,7 +650,7 @@ namespace Host
 
         S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
         UI::Internal::PrepareFrame(systemAppearanceChanged);
-        const Renderer::FrameBackground background = input.Backdrop.Effective == Windowing::Backdrop::Solid
+        const Renderer::FrameBackground background = context->Env.Backdrop == UI::WindowBackdrop::Solid
             ? Renderer::FrameBackground{ UI::Theme::GetColor(UI::Theme::ColorToken::Background) }
             : Renderer::FrameBackground{ .Alpha = Renderer::AlphaMode::Premultiplied };
         Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, background);
@@ -685,8 +685,7 @@ namespace Host
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
-        output.Dark = UI::Settings::IsEffectiveThemeDark();
-        output.Backdrop = input.Backdrop;
+        output.Appearance = { UI::Settings::IsEffectiveThemeDark(), UI::Settings::GetWindowBackdrop() };
         UI::Theme::Internal::EndFrame();
         if (Icons::Internal::EndFrame()) UI::RequestNextFrame(UI::FrameReason::Layout);
         Crash::NotePhase(Crash::Phase::None);
@@ -792,6 +791,7 @@ namespace Host
             environment.Viewport = metrics.ClientSize;
             environment.Scale = metrics.Scale;
             environment.AppBar = metrics.AppBar;
+            environment.Backdrop = metrics.Backdrop.Effective;
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
             environment.DragThreshold = Input::GetDragThreshold();
             environment.SystemDark = Windowing::IsSystemThemeDark();
@@ -800,7 +800,7 @@ namespace Host
             return environment;
         }
 
-        void PresentWindow(Instance* instance, u32 metricsGeneration, bool previousDark)
+        void PresentWindow(Instance* instance, u32 metricsGeneration, Windowing::Appearance previous)
         {
             FrameOutput& last = instance->Last;
             Windowing::NotifyFramePresented(metricsGeneration);
@@ -808,9 +808,8 @@ namespace Host
             Windowing::SetCursor(last.Cursor);
             Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
             Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
-            const bool themeChanged = last.Dark != previousDark;
-            if (!instance->Shown || themeChanged) Windowing::SetAppearance({ last.Dark, last.Backdrop.Requested });
-            if (themeChanged) last.Reasons |= UI::FrameReason::Window;
+            if (!instance->Shown || last.Appearance != previous) Windowing::SetAppearance(last.Appearance);
+            if (last.Appearance.Dark != previous.Dark) last.Reasons |= UI::FrameReason::Window;
             if (!instance->Shown)
             {
                 instance->Shown = true;
@@ -963,7 +962,6 @@ namespace Host
             const auto metrics = Windowing::GetFrameMetrics();
             metricsGeneration = metrics.Generation;
             instance->Environment = ReadWindowEnvironment(instance, metrics);
-            input.Backdrop = metrics.Backdrop;
         }
         else
         {
@@ -974,9 +972,9 @@ namespace Host
         input.TimeUs = instance->TimeUs;
         input.Environment = instance->Environment;
         input.Target = instance->Target;
-        const bool previousDark = instance->Last.Dark;
+        const auto previousAppearance = instance->Last.Appearance;
         instance->Last = RunFrame(instance->Context, input);
-        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration, previousDark);
+        if (instance->Windowed && !instance->Last.ShutdownRequested) PresentWindow(instance, metricsGeneration, previousAppearance);
         return instance->Last;
     }
 

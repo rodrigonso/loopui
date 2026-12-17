@@ -240,7 +240,31 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   reduced motion transitions, hover fades and smooth scrolling land immediately, `Progress`
   returns 1 and `Phase` returns `heldPhase` (default 0).
 
-`UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
+### Window backdrops
+
+```cpp
+UI::Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
+```
+
+`UI::Settings::GetWindowBackdrop()` returns the saved preference. `UI::GetEnvironment().Backdrop`
+reports the material active for the current frame. Native changes are asynchronous. Offscreen
+windows, unsupported systems and accessibility settings that disable transparency use `Solid`
+without changing the preference. `UI::Settings::ResetToDefaults()` restores `Solid`.
+
+| `UI::WindowBackdrop` | Windows 11 (build 22621+) | macOS |
+|---|---|---|
+| `Solid` (default) | Theme `Background` | Theme `Background` |
+| `Subtle` | Mica | Window background material |
+| `Layered` | Mica Alt | Window background material |
+| `Frosted` | Desktop Acrylic | Popover material |
+
+The material shows through unpainted areas. `UI::AppBar` omits its default `Surface` fill
+while a material is active. An explicit `.BackgroundColor(...)` still wins. The OS composites
+the material behind the app, so readbacks and in-app effects see only the app's pixels.
+
+### Floating surfaces
+
+Independently of the window backdrop, `UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
 `Frost` or `LiquidGlass` and redraws dialogs, sheets, popovers, menus, tooltips and
 toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 

@@ -26,25 +26,25 @@ namespace UnitTests
         Backdrop native = Backdrop::Solid;
         auto apply = [&](Backdrop mode)
         {
-            if (mode == Backdrop::Acrylic) return false;
+            if (mode == Backdrop::Frosted) return false;
             native = mode;
             return true;
         };
 
-        window.UpdateBackdrop(Backdrop::Mica, true, apply);
-        Expect(native == Backdrop::Mica && window.ReadMetrics().Backdrop.Effective == native, "material activated");
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
+        Expect(native == Backdrop::Subtle && window.ReadMetrics().Backdrop.Effective == native, "material activated");
         native = Backdrop::Solid;
-        window.UpdateBackdrop(Backdrop::Mica, true, apply);
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply);
         Expect(native == Backdrop::Solid, "unchanged preferences do not reapply the material");
-        window.UpdateBackdrop(Backdrop::Mica, true, apply, true);
-        Expect(native == Backdrop::Mica, "composition restart reapplies an unchanged material");
-        window.UpdateBackdrop(Backdrop::Mica, false, apply);
-        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Mica, Backdrop::Solid },
+        window.UpdateBackdrop(Backdrop::Subtle, true, apply, true);
+        Expect(native == Backdrop::Subtle, "composition restart reapplies an unchanged material");
+        window.UpdateBackdrop(Backdrop::Subtle, false, apply);
+        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Subtle, Backdrop::Solid },
             "disabling transparency removes the native material but retains the request");
         window.UpdateBackdrop(window.ReadMetrics().Backdrop.Requested, true, apply);
-        Expect(native == Backdrop::Mica && window.ReadMetrics().Backdrop.Effective == native, "restoring transparency reapplies the request");
-        window.UpdateBackdrop(Backdrop::Acrylic, true, apply);
-        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Acrylic, Backdrop::Solid },
+        Expect(native == Backdrop::Subtle && window.ReadMetrics().Backdrop.Effective == native, "restoring transparency reapplies the request");
+        window.UpdateBackdrop(Backdrop::Frosted, true, apply);
+        Expect(native == Backdrop::Solid && window.ReadMetrics().Backdrop == Windowing::BackdropState{ Backdrop::Frosted, Backdrop::Solid },
             "a failed material switch clears the previous material");
     }
 

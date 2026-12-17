@@ -6,22 +6,29 @@ namespace UiTests
     namespace Theme = UI::Theme;
     namespace Settings = UI::Settings;
 
-    void Settings_SurfaceAppearance_PersistsAndResets()
+    void Settings_Offscreen_WindowAndSurfacePreferencesPersistAndReset()
     {
-        LoopTest::TempDir directory(S("surface"));
+        LoopTest::TempDir directory(S("appearance"));
         if (!CHECK(directory.Ready)) return;
         Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
         Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
+        Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::LiquidGlass);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Layered);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid);
+        CHECK(Host::GetLastOutput(app->Host).Appearance.Backdrop == UI::WindowBackdrop::Layered);
         Settings::ResetToDefaults();
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
+        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
         Close(app);
     }
 

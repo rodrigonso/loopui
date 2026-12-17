@@ -61,6 +61,15 @@ namespace App
                 const i32 pickedSurface = Segmented(S("surface"), surfaces, (i32)UI::Settings::GetSurfaceAppearance());
                 if (pickedSurface >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)pickedSurface);
 
+                UI::BeginContainer(S("window"), RowOptions().Width(UI::SizeFit()));
+                {
+                    UI::Text(S("label"), Label(S("Window")), Controls::SecondaryText());
+                    constexpr const SChar* backdrops[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
+                    const i32 picked = Segmented(S("backdrop"), backdrops, (i32)UI::Settings::GetWindowBackdrop());
+                    if (picked >= 0) UI::Settings::SetWindowBackdrop((UI::WindowBackdrop)picked);
+                }
+                UI::EndContainer();
+
                 constexpr const SChar* speeds[] = { S("Agent: Instant"), S("Agent: Fast"), S("Agent: Normal"), S("Agent: Slow") };
                 constexpr u32 delaysMs[] = { 0, 150, 300, 600 };
                 static_assert(std::size(speeds) == std::size(delaysMs));

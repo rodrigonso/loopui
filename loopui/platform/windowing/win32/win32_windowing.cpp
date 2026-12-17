@@ -374,9 +374,10 @@ namespace
         switch (backdrop)
         {
         case Backdrop::Solid: return DWMSBT_NONE;
-        case Backdrop::Mica: return DWMSBT_MAINWINDOW;
-        case Backdrop::MicaAlt: return DWMSBT_TABBEDWINDOW;
-        case Backdrop::Acrylic: return DWMSBT_TRANSIENTWINDOW;
+        case Backdrop::Subtle: return DWMSBT_MAINWINDOW;
+        case Backdrop::Layered: return DWMSBT_TABBEDWINDOW;
+        case Backdrop::Frosted: return DWMSBT_TRANSIENTWINDOW;
+        case Backdrop::Count: break;
         }
         S_FAIL(S("Invalid window backdrop"));
     }
@@ -507,7 +508,7 @@ bool Windowing::Internal::BackdropsAllowed()
 
 void Windowing::SetAppearance(Appearance appearance)
 {
-    S_FAIL_IF(appearance.Backdrop > Backdrop::Acrylic, S("Invalid window backdrop"));
+    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window backdrop"));
     HWND hwnd = (HWND)g_state->MainWindow.Value;
     if (hwnd && !::PostMessageW(hwnd, c_msgSetAppearance, (WPARAM)appearance.Backdrop, appearance.Dark))
         Log::Warn(S("Windowing: could not post appearance change (error %u)"), (u32)::GetLastError());
@@ -866,7 +867,7 @@ namespace
         }
         case c_msgSetAppearance:
         {
-            if (wParam > (WPARAM)Windowing::Backdrop::Acrylic) return 0;
+            if (wParam >= (WPARAM)Windowing::Backdrop::Count) return 0;
             const BOOL dark = lParam != 0;
             const HRESULT hr = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
             if (FAILED(hr)) Log::Warn(S("Windowing: could not set dark mode (0x%08X)"), (u32)hr);

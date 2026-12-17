@@ -736,7 +736,7 @@ namespace
             [content.superview addSubview:effect positioned:NSWindowBelow relativeTo:content];
             g_state->BackdropView = (__bridge void*)effect;
         }
-        effect.material = backdrop == Windowing::Backdrop::Acrylic ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialWindowBackground;
+        effect.material = backdrop == Windowing::Backdrop::Frosted ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialWindowBackground;
         return true;
     }
 
@@ -1541,7 +1541,7 @@ bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) 
 
 void Windowing::SetAppearance(Appearance appearance)
 {
-    S_FAIL_IF(appearance.Backdrop > Backdrop::Acrylic, S("Invalid window backdrop"));
+    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window backdrop"));
     OnMainThreadAsync(^{
         MainWindow().appearance = [NSAppearance appearanceNamed:appearance.Dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         UpdateBackdrop(appearance.Backdrop);

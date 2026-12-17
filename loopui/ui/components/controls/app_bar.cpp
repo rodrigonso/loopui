@@ -150,16 +150,13 @@ namespace UI::AppBar
 
     Element& Begin(const SChar* id, const Options& options)
     {
-        const Windowing::AppBarMetrics metrics = UI::GetEnvironment().AppBar;
-
-        u16 height = Height();
+        const auto& environment = GetEnvironment();
+        const auto& metrics = environment.AppBar;
 
         BeginFloatingLayer(Layer::Chrome);
 
-        ElementOptions defaults = ElementOptions{}
-                                      .Width(SizeFill())
-                                      .Height(SizePixels(height))
-                                      .BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
+        ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizePixels(Height()));
+        if (environment.Backdrop == WindowBackdrop::Solid) defaults.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         ElementOptions outer = MergeElementOptions(options, defaults);
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);
         outer.Layout.Direction = FlexDirection::Row;

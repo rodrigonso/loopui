@@ -81,7 +81,6 @@ namespace Host
         u64 DeltaUs = 0;
         UI::Environment Environment = {};
         Renderer::Target* Target = nullptr;
-        Windowing::BackdropState Backdrop = {};
     };
 
     struct FrameRequester
@@ -101,8 +100,7 @@ namespace Host
         u64 WakeAtUs = 0;
         u64 InputRevision = 0;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
-        bool Dark = true;
-        Windowing::BackdropState Backdrop = {};
+        Windowing::Appearance Appearance = {};
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
         const Rect32* DragAreas = nullptr;
         u32 DragAreaCount = 0;
