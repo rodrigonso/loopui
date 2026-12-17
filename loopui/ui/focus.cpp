@@ -11,20 +11,6 @@ namespace UI
         using Internal::KeyboardNavState;
         using Internal::WindowRect;
 
-        S_FORCEINLINE bool TakeRootNavAction(Input::ActionHandle action, bool requireUnmodified = true)
-        {
-            constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Action != action) continue;
-                if (requireUnmodified && (evt->Modifiers & c_blocking) != 0) continue;
-                SetInputModality(InputModality::Keyboard);
-                ConsumeEvent(evt);
-                return true;
-            }
-            return false;
-        }
-
         bool IsValidFocusTarget(const Element* target, bool requireCurrentFrame = false)
         {
             if (!target || !target->Behavior.KeyboardFocusable) return false;
@@ -224,25 +210,19 @@ namespace UI
             ConsumeEvent(event);
         }
 
-        void MoveArrowFocus(Element* scope, Element* focusBox)
+        void MoveArrowFocus(Element* scope, Element* focusBox, Event* event)
         {
+            const auto move = Input::Internal::GetCommand(event->Action).Navigate;
+            if (!move.Valid || move.DeltaUnit != Input::Unit::Char) return;
             Element* arrowRoot = scope;
             for (Element* p = VisualParentOf(focusBox); p; p = VisualParentOf(p))
                 if (p->Behavior.ArrowNav != 0 || p == scope) { arrowRoot = p; break; }
 
-            i32 dirX = 0, dirY = 0;
-            if (arrowRoot->Behavior.HasArrowNav(ArrowNav::Horizontal))
-            {
-                if (TakeRootNavAction(Input::Builtins::MoveCharacterNext)) dirX = 1;
-                else if (TakeRootNavAction(Input::Builtins::MoveCharacterPrevious)) dirX = -1;
-            }
-            if (!focusBox->Behavior.HandlesVerticalArrows && arrowRoot->Behavior.HasArrowNav(ArrowNav::Vertical))
-            {
-                if (TakeRootNavAction(Input::Builtins::MoveDown)) dirY = 1;
-                else if (TakeRootNavAction(Input::Builtins::MoveUp)) dirY = -1;
-            }
-            if (!dirX && !dirY) return;
-            FocusAndReveal(FindDirectionalCandidate(arrowRoot, focusBox, dirX, dirY));
+            if (move.DeltaY && focusBox->Behavior.HandlesVerticalArrows) return;
+            if (!arrowRoot->Behavior.HasArrowNav(move.DeltaX ? ArrowNav::Horizontal : ArrowNav::Vertical)) return;
+            SetInputModality(InputModality::Keyboard);
+            ConsumeEvent(event);
+            FocusAndReveal(FindDirectionalCandidate(arrowRoot, focusBox, move.DeltaX, move.DeltaY));
         }
     }
 
@@ -272,24 +252,35 @@ namespace UI
                     FocusAndReveal(FindInTabOrder(root, root, true));
             }
 
-            for (Event* evt = nullptr; NextEvent(&evt);)
+            Event* event = nav.Boundary;
+            if (!event) return;
+            const auto action = event->Action;
+            if (action == Input::Builtins::Cancel)
             {
-                if (evt->Action != Input::Builtins::Cancel) continue;
                 nav.CancelPressed = true;
-                RouteCancel(evt);
-                return;
+                return RouteCancel(event);
             }
             if (focus.TabCaptured)
             {
-                if (TakeRootNavAction(Input::Builtins::ReleaseKeyboardCapture, false)) focus.TabCaptured = false;
+                if (action == Input::Builtins::ReleaseKeyboardCapture)
+                {
+                    focus.TabCaptured = false;
+                    SetInputModality(InputModality::Keyboard);
+                    ConsumeEvent(event);
+                }
                 return;
             }
-            if (TakeRootNavAction(Input::Builtins::FocusPrevious)) MoveTabFocus(false);
-            else if (TakeRootNavAction(Input::Builtins::FocusNext)) MoveTabFocus(true);
+            if (event->Modifiers & (::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super)) return;
+            if (action == Input::Builtins::FocusPrevious || action == Input::Builtins::FocusNext)
+            {
+                SetInputModality(InputModality::Keyboard);
+                ConsumeEvent(event);
+                MoveTabFocus(action == Input::Builtins::FocusNext);
+            }
             else if (focus.State == KeyboardFocusState::Hot)
             {
                 Element* target = GetElement(focus.TargetID);
-                if (IsDescendantOf(target, scope)) MoveArrowFocus(scope, target);
+                if (IsDescendantOf(target, scope)) MoveArrowFocus(scope, target, event);
             }
         }
 

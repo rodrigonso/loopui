@@ -472,7 +472,7 @@ namespace UI
         }
 
         S_NOINLINE void ProcessPointerAndScrollEvents(
-            PointerState& input, Element* element, ElementResult& result, KeyboardFocusState keyboardFocus, bool activates, i8& hoverAllowedCache)
+            PointerState& input, Element* element, ElementResult& result, bool activates, i8& hoverAllowedCache)
         {
             const auto& elFlags = element->Behavior;
             const auto& elGeo = element->Geometry;
@@ -544,15 +544,6 @@ namespace UI
                         }
                         taken = true;
                     }
-                }
-
-                if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot
-                    && evt->KeyPhase == ::Input::KeyPhase::Press
-                    && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
-                {
-                    SetInputModality(InputModality::Keyboard);
-                    result.Flags |= KeyboardPressed;
-                    taken = true;
                 }
 
                 if (element->Internal.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement
@@ -1053,11 +1044,22 @@ namespace UI
             }
         }
 
-        static void DeferEvent(Event* evt)
+        static void DeferKeyboardAfter(Event* last)
         {
-            SArray_Push(&g_Context->Nav.DeferredEvents, static_cast<const ::Input::Event&>(*evt));
-            ConsumeEvent(evt);
-            UI::RequestNextFrame(UI::FrameReason::Input);
+            // A repeated shortcut can split the run again before a queued focus change.
+            // Stack the suffix backwards so the earlier split replays first.
+            auto& deferred = g_Context->Nav.DeferredEvents;
+            for (Event* evt = g_Context->Input.Events.Last; evt != last;)
+            {
+                Event* prev = evt->Prev;
+                if (evt->Kind == EventKind::Key || evt->Kind == EventKind::Text)
+                {
+                    SArray_Push(&deferred, static_cast<const ::Input::Event&>(*evt));
+                    ConsumeEvent(evt);
+                }
+                evt = prev;
+            }
+            if (deferred.Count) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void InitInput(SArena* permanentArena)
@@ -1080,9 +1082,9 @@ namespace UI
 
             input.DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
             input.Events = {};
+            ctx->Nav.Boundary = nullptr;
             auto& deferred = ctx->Nav.DeferredEvents;
-            for (u32 i = 0; i < deferred.Count; i++) PushEvent(deferred.Data[i]);
-            deferred.Count = 0;
+            while (deferred.Count) PushEvent(SArray_Pop(&deferred));
 
             input.HotID = {};
             ctx->FrameCursor = Cursor::Arrow;
@@ -1123,11 +1125,9 @@ namespace UI
             // Dispatch a run of edits or one focus-changing action. Resolve the rest only
             // after this build has established the next keyboard owner.
             bool hasWork = false;
-            bool defer = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (evt->Kind != EventKind::Key && evt->Kind != EventKind::Text && evt->Kind != EventKind::InputReset) continue;
-                if (defer && evt->Kind != EventKind::InputReset) { DeferEvent(evt); continue; }
                 if (Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
                 if (evt->Kind == EventKind::Key && evt->KeyPhase != ::Input::KeyPhase::Release)
                 {
@@ -1137,11 +1137,15 @@ namespace UI
                 }
                 if (evt->Action && IsKeyboardBoundary(evt->Action, active))
                 {
-                    defer = true;
-                    if (hasWork) DeferEvent(evt);
-                    else if (evt->Action == Input::Builtins::Activate && evt->Next && evt->Next->Kind == EventKind::Text
-                             && evt->Next->CodePoint == u' ')
-                        evt = evt->Next; // Keep the generated space with its button press.
+                    if (hasWork) evt = evt->Prev;
+                    else
+                    {
+                        g_Context->Nav.Boundary = evt;
+                        if (evt->Action == Input::Builtins::Activate && evt->Next && evt->Next->Kind == EventKind::Text
+                            && evt->Next->CodePoint == u' ')
+                            evt = evt->Next; // Keep the generated space with its button press.
+                    }
+                    DeferKeyboardAfter(evt);
                 }
                 else if (evt->Kind == EventKind::Text || evt->Action)
                 {
@@ -1303,14 +1307,20 @@ namespace UI
             u32 wanted = (1u << (u8)EventKind::InputReset);
             if (isClickable) wanted |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
             if (element->Internal.Scrollable) wanted |= (1u << (u8)EventKind::Scroll);
-            if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
-                wanted |= (1u << (u8)EventKind::Key);
-
             if ((input.UnconsumedEventMask & wanted) != 0)
-                ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
+                ProcessPointerAndScrollEvents(input, element, result, activates, hoverAllowedCache);
             else
                 result.Modifiers |= input.FrameModifiers;
 
+            Event* boundary = ctx->Nav.Boundary;
+            if (activates && keyboardFocus == KeyboardFocusState::Hot && !elFlags.KeyboardActivatable && boundary
+                && boundary->KeyPhase == ::Input::KeyPhase::Press
+                && (boundary->Action == Input::Builtins::Accept || boundary->Action == Input::Builtins::Activate))
+            {
+                SetInputModality(InputModality::Keyboard);
+                result.Flags |= KeyboardPressed;
+                ConsumeEvent(boundary);
+            }
             if (keyboardFocus != KeyboardFocusState::None)
                 result.Keyboard = TakeKeyboardInput(element);
         }
@@ -1432,6 +1442,7 @@ namespace UI
     void ConsumeEvent(Event* evt)
     {
         if (!evt) return;
+        if (g_Context->Nav.Boundary == evt) g_Context->Nav.Boundary = nullptr;
         Internal::EventQueue& q = g_Context->Input.Events;
         S_FAIL_IF(evt->Prev == evt);
         S_FAIL_IF(q.Count == 0);
@@ -1449,8 +1460,13 @@ namespace UI
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             if (evt->Action != handle) continue;
-            if (!fired) { ConsumeEvent(evt); fired = true; }
-            else DeferEvent(evt);
+            if (fired)
+            {
+                DeferKeyboardAfter(evt->Prev);
+                break;
+            }
+            ConsumeEvent(evt);
+            fired = true;
         }
         return fired;
     }

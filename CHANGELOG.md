@@ -137,7 +137,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `TreeSelect` commits the highlighted row on Enter, highlights the first search match, and
   supports Left and Right in an empty search field. `MultiSelect` keeps search focused after row clicks.
 - Queued Enter, Space and Tab presses run in order, so rapid traversal no longer skips a
-  press or activates the wrong button.
+  press or activates the wrong button. Repeated shortcuts run before a following Tab moves focus.
 - `ListView`, `TreeView` and `TableView` apply focus options to the scrollable body.
   `ListView`, `FilterableListView` and `CommandPalette` report clicked selectable rows in
   `ActivatedIndex` as well as keyboard submissions.

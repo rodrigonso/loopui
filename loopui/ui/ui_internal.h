@@ -225,6 +225,7 @@ namespace UI::Internal
 
         ElementID KeyboardInputTargetID = {};
         KeyboardOps CachedKeyboardInput = {};
+        Event* Boundary = nullptr;
         SArray<::Input::Event> DeferredEvents = {};
     };
 

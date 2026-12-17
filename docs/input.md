@@ -265,8 +265,9 @@ the complete catalog, including each action's handle, scope, lock state and pers
 shortcut settings UI.
 
 `Use(action)` consumes a matching key from the frame's event queue.
-Presses that arrive in the same frame aren't merged: `Use` consumes one and defers any extras to
-subsequent frames so each press is reported cleanly. The runtime debug overlay is a normal catalog
+When the same shortcut arrives twice in one frame, `Use` consumes the first press and defers the
+second with the keyboard input that follows it. Both presses run before a subsequent Tab moves focus.
+The runtime debug overlay is a normal catalog
 action under `runtime.toggleDebugOverlay`, bound by default to Primary+Alt+` (Ctrl+Alt+` on Windows,
 Cmd+Option+` on macOS, where Cmd+` belongs to the system's window switching), and can be rebound
 through the same API.
