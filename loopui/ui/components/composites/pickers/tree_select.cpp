@@ -146,19 +146,6 @@ namespace UI::TreeSelect
             SArena_EndScratch(scratch);
             return out;
         }
-
-        struct FilteredLabelCtx
-        {
-            LabelFn BaseFn = nullptr;
-            void* BaseCtx = nullptr;
-            const i64* OriginalIndices = nullptr;
-        };
-
-        SString FilteredLabelAt(i64 index, void* ctx)
-        {
-            const auto* c = static_cast<const FilteredLabelCtx*>(ctx);
-            return c->BaseFn(c->OriginalIndices[index], c->BaseCtx);
-        }
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -250,7 +237,6 @@ namespace UI::TreeSelect
         SString SearchText = {};
         const SChar* SearchPlaceholder = nullptr;
         FilteredTree Filtered = {};
-        FilteredLabelCtx FilteredCtx = {};
         u16 ItemFontSize = 0;
         Overlay::Anchor Anchor = {};
         ValidationState Status = ValidationState::None;
@@ -352,14 +338,8 @@ namespace UI::TreeSelect
             frame.SearchText = search.Query;
         }
         frame.SearchActive = !SString_IsEmpty(search.Query);
-        if (frame.SearchActive)
-        {
-            frame.Filtered = FilterNodes(params, search.Query);
-            frame.FilteredCtx = { params.LabelAt, params.LabelContext, frame.Filtered.OriginalIndices };
-        }
+        if (frame.SearchActive) frame.Filtered = FilterNodes(params, search.Query);
         const bool opening = Overlay::IsFreshOpen(&state->Core);
-        if (search.Changed || opening)
-            TreeView::SelectOnlyNode(state->Tree, frame.SearchActive ? frame.Filtered.FirstMatch : state->SelectedNodeID);
 
         const Node* activeNodes = frame.SearchActive ? frame.Filtered.Nodes : params.Nodes;
         const i64 activeCount = frame.SearchActive ? frame.Filtered.Count : params.NodeCount;
@@ -369,16 +349,20 @@ namespace UI::TreeSelect
             return flyout;
         }
 
+        const bool reseed = search.Nav.TakeReseed();
+        if (reseed || opening)
+            TreeView::SelectOnlyNode(state->Tree, frame.SearchActive ? frame.Filtered.FirstMatch : state->SelectedNodeID);
+
         TreeView::Params tvParams = {};
         tvParams.Nodes = activeNodes;
         tvParams.NodeCount = activeCount;
         tvParams.NodesRevision = frame.SearchActive ? 0 : params.NodesRevision;
         tvParams.RowHeight = frame.RowHeight;
         tvParams.ForceExpanded = frame.SearchActive ? 1u : 0u;
-        tvParams.RevealCursor = search.Changed;
-        tvParams.Submit = search.Submitted;
-        tvParams.LabelAt = frame.SearchActive ? FilteredLabelAt : params.LabelAt;
-        tvParams.LabelContext = frame.SearchActive ? (void*)&frame.FilteredCtx : params.LabelContext;
+        tvParams.RevealCursor = reseed;
+        tvParams.Submit = search.Nav.Submitted;
+        tvParams.LabelAt = searchable ? nullptr : params.LabelAt;
+        tvParams.LabelContext = params.LabelContext;
 
         TreeView::Options options = TreeView::Options{}
             .Width(SizeFill())
@@ -393,7 +377,7 @@ namespace UI::TreeSelect
         else if (opening) TreeView::RequestFocus(state->Tree);
         TreeView::Begin(S("__ts_tree"), state->Tree, tvParams, options);
         if (!TreeView::CursorNodeID(state->Tree)) TreeView::SelectOnlyNode(state->Tree, TreeView::Row(state->Tree, 0).NodeID);
-        for (const KeyboardOp& op : search.Keyboard)
+        for (const KeyboardOp& op : search.Nav.Keyboard)
         {
             if (op.Kind != KeyboardOpKind::Navigate) continue;
             if (!op.Navigate.DeltaY && (frame.SearchActive || op.Modifiers || op.Navigate.DeltaUnit != Input::Unit::Char)) continue;

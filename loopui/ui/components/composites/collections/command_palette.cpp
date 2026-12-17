@@ -226,17 +226,12 @@ namespace UI::CommandPalette
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
 
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
-        // CommandPalette callers compute params.Rows from FilterText before Begin() runs, so defer reseeding
-        // until the next frame whenever this frame's keystroke changed the filter text.
-        const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->List, params.Rows, bar.Input.Changed);
-
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
         listParams.DividerThickness = params.DividerThickness;
         listParams.DividerColor = params.DividerColor;
-        listParams.FilterKeyboard = bar.Input.Keyboard;
-        listParams.RevealCursor = reseeded;
-        listParams.Submit = state->_FrameResult.Submitted;
+        // The caller built these rows before this frame's filter edits.
+        bar.Nav.ApplyToList(state->List, listParams, bar.Input.Changed);
 
         ListView::Begin(S("__cp_list"), state->List, listParams,
             ListView::Options{}

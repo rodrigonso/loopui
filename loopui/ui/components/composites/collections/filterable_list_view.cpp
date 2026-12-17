@@ -28,7 +28,7 @@ namespace UI::FilterableListView
         Element* _FrameOuter = nullptr;
         Opt<ComponentSize> _FrameSize = {};
         Opt<Padding> _FrameListPadding = {};
-        KeyboardOps _FrameFilterKeyboard = {};
+        FilterCore::Navigation _FrameNavigation = {};
         Result _FrameResult = {};
     };
 
@@ -83,7 +83,6 @@ namespace UI::FilterableListView
         state->_FrameSize = options._Size;
         state->_FrameListPadding = options._ListPadding;
         state->_FrameListStarted = false;
-        state->_FrameFilterKeyboard = {};
         state->_FrameResult = {};
 
         ElementOptions outerDefaults = Chrome::Surface(Chrome::SurfaceRole::Panel).SuppressKeyboardFocusRing();
@@ -108,7 +107,7 @@ namespace UI::FilterableListView
                 .SuppressKeyboardFocusRing = suppressKeyboardFocusRing,
             });
         state->_FrameResult.CloseClicked = bar.Input.TrailingButtonClicked;
-        state->_FrameFilterKeyboard = bar.Input.Keyboard;
+        state->_FrameNavigation = bar.Nav;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
@@ -119,8 +118,6 @@ namespace UI::FilterableListView
     Element& BeginList(State* state, const ListView::Params& params)
     {
         S_FAIL_IF(!state->_FrameOuter || state->_FrameListStarted, S("FilterableListView: invalid BeginList"));
-
-        const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->InnerList, params.Rows, false);
 
         const bool fitHeight = state->_FrameOuter->Layout.Height.Kind == SizeKind::Fit;
         const ComponentSize listSize = EffectiveComponentSize(state->_FrameSize);
@@ -142,9 +139,7 @@ namespace UI::FilterableListView
         }
 
         ListView::Params listParams = params;
-        listParams.FilterKeyboard = state->_FrameFilterKeyboard;
-        listParams.RevealCursor = reseeded;
-        listParams.Submit = state->_FrameResult.Submitted;
+        state->_FrameNavigation.ApplyToList(state->InnerList, listParams);
         Element& list = ListView::Begin(S("__flv_list"), state->InnerList, listParams, listOpts);
         state->_FrameOuter->DataAs<Result>().Count = params.Rows.Count;
         state->_FrameListStarted = true;
@@ -162,10 +157,7 @@ namespace UI::FilterableListView
         data.CursorIndex = ListView::CursorIndex(state->InnerList);
         data.FirstVisibleRow = ListView::FirstVisibleRow(state->InnerList);
         data.LastVisibleRow = ListView::LastVisibleRow(state->InnerList);
-        if (listResult.ActivatedIndex >= 0)
-        {
-            state->_FrameResult.ActivatedIndex = listResult.ActivatedIndex;
-        }
+        state->_FrameResult.ActivatedIndex = listResult.ActivatedIndex;
         state->_FrameListStarted = false;
         return listResult;
     }

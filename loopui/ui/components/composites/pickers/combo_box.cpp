@@ -225,7 +225,7 @@ namespace UI::ComboBox
         if (frame.ListStarted)
         {
             frame.ListStarted = false;
-            const i64 index = PickerCore::EndList(state->List, frame.Rows, frame.ItemClicked);
+            const i64 index = frame.Rows.ItemIndex(ListView::End(state->List).ActivatedIndex);
             if (index >= 0)
             {
                 state->SelectedIndex = result.SelectedIndex = index;
@@ -260,10 +260,8 @@ namespace UI::ComboBox
     ElementResult EndItem(State* state)
     {
         S_FAIL_IF(!state);
-        BuildFrame& frame = state->Scope.EndItem();
-        const ElementResult result = ListView::EndRow(state->List);
-        if (result.Activated()) frame.ItemClicked = true;
-        return result;
+        state->Scope.EndItem();
+        return ListView::EndRow(state->List);
     }
 
     ElementResult BuildItem(State* state, i64 row, SString label)

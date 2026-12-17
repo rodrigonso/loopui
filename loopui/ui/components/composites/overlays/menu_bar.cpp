@@ -241,24 +241,13 @@ namespace UI::MenuBar
 
         const bool open = DropdownMenu::IsShowing(entry->Menu);
         Button::Options triggerOptions = Button::Options{}.Ghost().SkipTabOrder();
+        triggerOptions._HandlesVerticalArrows = true;
         if (open) triggerOptions.BackgroundColor(Theme::GetColor(Theme::ColorToken::Selection));
         const Button::Result trigger = Button::Build(id, label, triggerOptions);
         entry->TriggerID = trigger.Box->ID;
 
-        bool openDown = false;
-        if (trigger.Box->State.KeyboardFocus != KeyboardFocusState::None)
-        {
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Action != Input::Builtins::MoveDown) continue;
-                UI::Internal::SetInputModality(UI::Internal::InputModality::Keyboard);
-                openDown = true;
-                ConsumeEvent(evt);
-            }
-        }
-
         if (open && (trigger.Flags & ElementResultFlag::KeyboardPressed)) DropdownMenu::Close(entry->Menu);
-        else if (!open && (trigger.MousePressed(::Input::PointerButton::Left) || (trigger.Flags & ElementResultFlag::KeyboardPressed) || openDown))
+        else if (!open && (trigger.Activating() || trigger.Keyboard.VerticalDirection() > 0))
             SwitchTo(state, entry);
 
         return DropdownMenu::Begin(Overlay::SuffixedID(id, S("_menu")), entry->Menu, DropdownMenu::Params::FromResult(trigger, Overlay::Anchor::Bottom), options);

@@ -32,6 +32,7 @@ namespace UiTests
             u32 RowDrags = 0;
             u32 RowClicks = 0;
             bool CustomDrag = false;
+            bool SkipCollections = false;
         };
         static inline State* g = nullptr;
 
@@ -103,7 +104,7 @@ namespace UiTests
             params.NodeCount = c_treeNodes;
             params.RowHeight = rowHeight;
             params.MultiSelect = true;
-            UI::TreeView::Begin(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
+            UI::TreeView::Begin(id, tree, params, UI::TreeView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).SkipTabOrder(g->SkipCollections));
             for (i64 row = UI::TreeView::FirstVisibleRow(tree); row < UI::TreeView::LastVisibleRow(tree); ++row)
             {
                 UI::TreeView::BeginRow(tree, row, UI::ElementOptions{}.Draggable(g->CustomDrag ? UI::DragMode::Threshold : UI::DragMode::None));
@@ -128,7 +129,8 @@ namespace UiTests
                 UI::ListView::Params listParams = {};
                 listParams.Rows = { g->Rows, c_listRows };
                 listParams.AllowReorder = !g->CustomDrag;
-                UI::ListView::Begin(S("list"), g->List, listParams, UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)));
+                UI::ListView::Begin(S("list"), g->List, listParams,
+                    UI::ListView::Options{}.Width(UI::SizePixels(260)).Height(UI::SizePixels(300)).KeyboardFocusable().CaptureTab(g->SkipCollections));
                 const i64 count = UI::ListView::VisibleRowCount(g->List);
                 for (i64 i = 0; i < count; ++i)
                 {
@@ -165,7 +167,8 @@ namespace UiTests
                     tableParams.ColumnCount = 1;
                     tableParams.ShowHeader = false;
                     tableParams.MultiSelect = true;
-                    UI::TableView::Begin(S("table"), g->Table, tableParams, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)));
+                    UI::TableView::Begin(S("table"), g->Table, tableParams,
+                        UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(120)).SkipTabOrder(g->SkipCollections));
                     for (i64 row = UI::TableView::FirstVisibleRow(g->Table); row < UI::TableView::LastVisibleRow(g->Table); ++row)
                     {
                         UI::TableView::BeginRow(g->Table, row, g->TableIDs[row]);
@@ -183,6 +186,26 @@ namespace UiTests
 
         static Session* Open() { return OpenFor<CollectionsSelectionApp>({ 800, 600 }); }
     };
+
+    void Collections_FocusOptions_ApplyOnlyToTheScrollTarget()
+    {
+        Session* app = CollectionsSelectionApp::Open();
+        auto* engine = app->Engine;
+        CollectionsSelectionApp::g->SkipCollections = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "click bogus_cursor");
+        DO(engine, "key tab");
+        DO(engine, "assert __lv_scroll_content.state.keyboardFocus == active");
+        DO(engine, "key tab");
+        DO(engine, "assert __lv_scroll_content.state.keyboardFocus == active");
+        DO(engine, "key escape");
+        DO(engine, "key tab");
+        DO(engine, "assert select_tree.state.keyboardFocus == hot");
+        DO(engine, "click __row:5001 --wait");
+        DO(engine, "key arrow-down");
+        DO(engine, "assert table.cursorKey == 5002");
+        Close(app);
+    }
 
     static u64 RowNumber(Automation::Engine* engine, u64 key, const SChar* field, std::initializer_list<const SChar*> path)
     {
@@ -352,12 +375,14 @@ namespace UiTests
         static inline UI::CommandPalette::State* Palette = nullptr;
         static inline UI::ListView::RowInfo Rows[5] = {};
         static inline UI::TreeView::Node Nodes[5] = {};
+        static inline i64 ActivatedIndex = -1;
 
         static SString LabelAt(i64 index, void* context) { return SString_FromCStr(UI::GetArena(), ((const SChar* const*)context)[index]); }
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             List = UI::ListView::MakeState();
+            ActivatedIndex = -1;
             Tree = UI::TreeView::MakeState();
             Palette = UI::CommandPalette::MakeState();
             for (u64 i = 0; i < 5; i++) Rows[i] = { .Key = i + 1, .Height = 24.0f, .Selectable = i != 1 };
@@ -391,7 +416,8 @@ namespace UiTests
                 UI::Text(S("label"), SString_FromCStr(UI::GetArena(), c_listLabels[row]));
                 UI::ListView::EndRow(List);
             }
-            UI::ListView::End(List);
+            const auto result = UI::ListView::End(List);
+            if (result.ActivatedIndex >= 0) ActivatedIndex = result.ActivatedIndex;
 
             UI::TreeView::Params tree = {};
             tree.Nodes = Nodes;
@@ -414,6 +440,21 @@ namespace UiTests
             UI::CommandPalette::End(Palette);
         }
     };
+
+    void Collections_RowActivation_ReportsOnlySelectableRows()
+    {
+        using App = CollectionsTypeAheadApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "click --text Apple --in list --wait");
+        CHECK(App::ActivatedIndex == 0);
+        App::ActivatedIndex = -1;
+        DO(app->Engine, "click --text Berries --in list --wait");
+        CHECK(App::ActivatedIndex == -1);
+        DO(app->Engine, "key arrow-down");
+        DO(app->Engine, "key enter");
+        CHECK(App::ActivatedIndex == 2);
+        Close(app);
+    }
 
     void Collections_TypeAhead_TargetsVisibleRowsInOrder()
     {

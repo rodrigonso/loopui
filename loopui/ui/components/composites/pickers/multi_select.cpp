@@ -478,10 +478,8 @@ namespace UI::MultiSelect
     ElementResult EndItem(State* state)
     {
         S_FAIL_IF(!state);
-        BuildFrame& frame = state->Scope.EndItem();
-        const ElementResult result = ListView::EndRow(state->List);
-        if (result.Activated()) frame.ItemClicked = true;
-        return result;
+        state->Scope.EndItem();
+        return ListView::EndRow(state->List);
     }
 
     ElementResult BuildItem(State* state, i64 row, SString label)
@@ -501,9 +499,12 @@ namespace UI::MultiSelect
         if (frame.ListStarted)
         {
             frame.ListStarted = false;
-            const i64 toggled = PickerCore::EndList(state->List, frame.Rows, frame.ItemClicked);
-            if (frame.ItemClicked && frame.SearchID.IsValid()) SetKeyboardFocus(frame.SearchID);
-            if (toggled >= 0) Toggle(state, result, toggled, !IsSelected(state, toggled));
+            const i64 toggled = frame.Rows.ItemIndex(ListView::End(state->List).ActivatedIndex);
+            if (toggled >= 0)
+            {
+                if (frame.SearchID.IsValid()) SetKeyboardFocus(frame.SearchID);
+                Toggle(state, result, toggled, !IsSelected(state, toggled));
+            }
         }
         const Overlay::FlyoutResult flyoutResult = PickerCore::EndListFlyout(&state->Core, state->Search);
 

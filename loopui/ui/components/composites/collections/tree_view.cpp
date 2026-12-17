@@ -313,7 +313,7 @@ namespace UI::TreeView
             ComponentSize Size = ComponentSize::Medium;
             f32 IndentWidth = 0.0f;
             u16 ChevronWidth = 0;
-            u8 KeyboardFocusable : 1 = true;
+            ElementBehaviorOptions Focus = {};
             u8 BodyStarted : 1 = false;
             u8 ChevronClicked : 1 = false;
             u16 ChevronModifiers = 0;
@@ -602,8 +602,7 @@ namespace UI::TreeView
         body.WrapperID = S("__tree_body");
         body.HasColumns = hasColumns;
         body.MultiSelect = params.MultiSelect;
-        body.KeyboardFocusable = state->Frame.KeyboardFocusable;
-        body.SuppressKeyboardFocusRing = state->Frame.Outer && state->Frame.Outer->Behavior.SuppressKeyboardFocusRing;
+        body.Focus = state->Frame.Focus;
 
         GridCore::BeginBody(state->GridState, state->Core, &state->Sel, body, &state->FocusRequested);
         state->Frame.BodyStarted = true;
@@ -624,6 +623,7 @@ namespace UI::TreeView
             outerOpts.Layout.Overflow = Overflow::Hidden;
         }
         outerOpts.Behavior.MouseClickable = true;
+        const auto focus = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
 
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
@@ -634,7 +634,7 @@ namespace UI::TreeView
             .TreePadding = hasColumns ? Padding{} : treePadding,
             .Size = treeSize,
             .IndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S),
-            .KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true),
+            .Focus = focus,
         };
         if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = DefaultRowHeight(treeSize);
         if (params.RevealCursor) SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);

@@ -16,9 +16,7 @@ namespace UI::PickerCore
     Element& BeginTrigger(const SChar* id, const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
         ValidationState status)
     {
-        Element& trigger = Button::Begin<TResult>(id, FieldTriggerOptions(options, size, style, defaultWidth, status));
-        trigger.Behavior.HandlesVerticalArrows = true;
-        return trigger;
+        return Button::Begin<TResult>(id, FieldTriggerOptions(options, size, style, defaultWidth, status));
     }
     void ValueLabel(SString value, SString placeholder);
     bool EndTriggerAffixes(bool clearable, IconId icon);
@@ -51,9 +49,7 @@ namespace UI::PickerCore
     {
         ElementID FieldID = {};
         SString Query = {};
-        KeyboardOps Keyboard = {};
-        bool Changed = false;
-        bool Submitted = false;
+        FilterCore::Navigation Nav = {};
     };
 
     struct SearchField
@@ -64,8 +60,12 @@ namespace UI::PickerCore
         SearchResult Build(const SChar* id, const Overlay::FlyoutState& core, ComponentSize size, const SChar* placeholder,
             bool suppressFocusRing = true);
         SString Text() const { return Input ? TextInput::Text(Input) : SString{}; }
-        void Clear() { if (Input) TextInput::Clear(Input); }
-        void Reset() { Session = {}; Clear(); }
+        void Clear()
+        {
+            if (Input) TextInput::Clear(Input);
+            Session.ReseedPending = true;
+        }
+        void Reset() { Clear(); Session = {}; }
         void Release() { if (Input) TextInput::ReleaseState(Input); }
     };
 
@@ -92,7 +92,6 @@ namespace UI::PickerCore
     void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
     void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected = -1);
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
-    i64 EndList(ListView::State* list, const ListRows& rows, bool itemClicked);
     void NoMatches(const SChar* id, bool grow);
 
     enum class Toggle : u8
@@ -141,7 +140,6 @@ namespace UI::PickerCore
         u8 PopupOpen : 1 = false;
         u8 ListStarted : 1 = false;
         u8 ItemOpen : 1 = false;
-        u8 ItemClicked : 1 = false;
     };
 
     template <typename TFrame>

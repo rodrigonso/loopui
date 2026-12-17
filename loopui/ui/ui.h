@@ -357,6 +357,13 @@ namespace UI
             for (const KeyboardOp& op : *this) if (op.DeletePressed()) return true;
             return false;
         }
+
+        int VerticalDirection() const
+        {
+            for (const KeyboardOp& op : *this)
+                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY) return op.Navigate.DeltaY;
+            return 0;
+        }
     };
 
     struct ElementResult

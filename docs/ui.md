@@ -31,6 +31,11 @@ UI::ListView::Begin(S("notes"), list,
 UI::ListView::End(list);
 ```
 
+`ListView::End` reports a clicked selectable row or a submitted cursor in `ActivatedIndex`
+(`-1` if neither). `FilterableListView` and `CommandPalette` forward that index. `TreeView::End`
+reports the corresponding `ActivatedRow` (`NodeID == 0` if none). Handle the row once, either
+through the collection result or through `EndRow` for pointer-only interactions.
+
 Nested scopes name the region they open, such as `BeginRow` / `EndRow` above.
 Always call the matching `End` in reverse order. Guard **children**, not `End`, with
 `AcceptsContent(state)`. This asks whether the current scope accepts children this frame,

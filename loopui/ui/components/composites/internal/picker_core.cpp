@@ -21,6 +21,7 @@ namespace UI::PickerCore
         ValidationState status)
     {
         Button::Options trigger = TriggerOptions(options, size, style, defaultWidth, status);
+        trigger._HandlesVerticalArrows = true;
         trigger.Text.FontSize = FontSize(options);
         trigger.Text.FontColor = options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor.Or(Color{})));
         return trigger;
@@ -137,9 +138,10 @@ namespace UI::PickerCore
             .Clearable = true,
             .AutoFocus = true,
             .SuppressKeyboardFocusRing = suppressFocusRing,
+            .ReseedOnOpen = false,
         });
         // Close can clear the input before the trigger's snapshot is published.
-        return { bar.Input.Box->ID, CopyFrameString(Text()), bar.Input.Keyboard, bar.Input.Changed != 0, bar.Input.Submitted != 0 };
+        return { bar.Input.Box->ID, CopyFrameString(Text()), bar.Nav };
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
@@ -179,7 +181,6 @@ namespace UI::PickerCore
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
     {
         const bool opening = Overlay::IsFreshOpen(&core);
-        if (search.Changed) ListView::SetCursorKey(list, 1);
         const bool searchable = search.FieldID.IsValid();
         ListView::Options options = ListView::Options{}
             .Width(SizeFill())
@@ -191,20 +192,13 @@ namespace UI::PickerCore
             .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
             .Size(setup.Size);
         if (searchable) options.KeyboardFocusable(false);
-        ListView::Begin(id, list,
-            ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
-                .LabelAt = searchable ? nullptr : setup.LabelAt,
-                .LabelContext = searchable ? nullptr : setup.LabelContext,
-                .RevealCursor = opening || search.Changed,
-                .Submit = search.Submitted,
-                .FilterKeyboard = search.Keyboard }, options);
+        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
+            .LabelAt = searchable ? nullptr : setup.LabelAt,
+            .LabelContext = searchable ? nullptr : setup.LabelContext,
+            .RevealCursor = opening };
+        search.Nav.ApplyToList(list, params);
+        ListView::Begin(id, list, params, options);
         if (!searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
-    }
-
-    i64 EndList(ListView::State* list, const ListRows& rows, bool itemClicked)
-    {
-        const ListView::Result result = ListView::End(list);
-        return rows.ItemIndex(itemClicked ? ListView::CursorIndex(list) : result.ActivatedIndex);
     }
 
     void NoMatches(const SChar* id, bool grow)
@@ -227,13 +221,10 @@ namespace UI::PickerCore
         }
         if (trigger.Activated()) return Toggle::Opened;
         if (showing || !trigger.Box->Behavior.HandlesVerticalArrows) return Toggle::None;
-        for (const KeyboardOp& op : trigger.Keyboard)
-        {
-            if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaY) continue;
-            if (fromEnd) *fromEnd = op.Navigate.DeltaY < 0;
-            return Toggle::Opened;
-        }
-        return Toggle::None;
+        const int direction = trigger.Keyboard.VerticalDirection();
+        if (!direction) return Toggle::None;
+        if (fromEnd) *fromEnd = direction < 0;
+        return Toggle::Opened;
     }
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)

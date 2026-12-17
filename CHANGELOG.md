@@ -138,6 +138,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   supports Left and Right in an empty search field. `MultiSelect` keeps search focused after row clicks.
 - Queued Enter, Space and Tab presses run in order, so rapid traversal no longer skips a
   press or activates the wrong button.
+- `ListView`, `TreeView` and `TableView` apply focus options to the scrollable body.
+  `ListView`, `FilterableListView` and `CommandPalette` report clicked selectable rows in
+  `ActivatedIndex` as well as keyboard submissions.
 - Fixed duplicate Windows caption buttons over native backdrops and a transparent
   flash when switching between Solid and a native material.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
