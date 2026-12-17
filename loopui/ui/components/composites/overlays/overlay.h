@@ -49,6 +49,7 @@ namespace UI::Overlay
         u8 ScrollWhenConstrained : 1 = false;
         u8 Backdrop : 1 = true;
         u8 Centered : 1 = false;
+        FocusScopeOptions Focus = {};
     };
 
     struct Placement

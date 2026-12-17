@@ -203,6 +203,11 @@ namespace UiTests
         DO(engine, "assert view.state.keyboardFocus == hot");
         DO(engine, "key escape --wait");
         DO(engine, "assert before.state.keyboardFocus != none");
+        if (S_PLATFORM_WINDOWS) DO(engine, "key f10 --wait");
+        else DO(engine, "key Control+f2 --wait");
+        DO(engine, "assert file.state.keyboardFocus == hot");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert before.state.keyboardFocus == hot");
         if (S_PLATFORM_WINDOWS)
         {
             DO(engine, "key alt-left --wait");

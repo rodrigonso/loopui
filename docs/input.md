@@ -83,8 +83,11 @@ without pulling focus back from wherever the user has since moved it.
 container while letting Tab cross its boundary. An arrow moves to the nearest candidate on screen in
 its direction, preferring candidates in the scrolling container that holds the focused element, so a
 list or tab strip is walked to its end before focus leaves it. Modal overlays and flyouts mark their
-container `.FocusScope()` and push it with `PushFocusScope(id, holdsCancel)` / `PopFocusScope(id)`,
-which traps focus inside the scope and suspends/restores the caller's exact target when popped.
+container `.FocusScope()` and push it with `PushFocusScope(id, options)` / `PopFocusScope(id)`.
+Each scope owns its focus target and `Hot` or `Active` state. Popping resumes the previous scope
+if its target is still valid. Pass `{ .HoldsCancel = true }` to handle Escape yourself instead of
+letting it pop the scope. Focus is trapped by default. A keyboard-activated menu bar uses
+`{ .TrapFocus = false }` so Tab and clicks can leave it without restoring the old target.
 
 The generic focus ring renders after normal content for both hot and active focus. Use
 `.SuppressKeyboardFocusRing()` only when a component deliberately supplies its own visual.

@@ -212,7 +212,7 @@ namespace UI::Internal
         {
             ElementID ScopeID = {};
             KeyboardFocusInfo Focus = {};
-            u8 HoldsCancel : 1 = false;
+            FocusScopeOptions Options = {};
             u8 Initialized : 1 = false;
         };
 

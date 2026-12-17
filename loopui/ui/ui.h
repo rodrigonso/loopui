@@ -403,6 +403,15 @@ namespace UI
         KeyboardFocusState State = KeyboardFocusState::None;
     };
 
+    enum class FocusScopeMode : u8 { Independent, Transient };
+
+    struct FocusScopeOptions
+    {
+        FocusScopeMode Mode = FocusScopeMode::Independent;
+        bool HoldsCancel = false;
+        bool TrapFocus = true;
+    };
+
     struct ElementBehaviorOptions
     {
         Opt<bool> Hoverable = {};
@@ -911,7 +920,7 @@ namespace UI
     void ClearKeyboardFocus();
     KeyboardFocusInfo GetKeyboardFocus();
 
-    void PushFocusScope(ElementID scopeID, bool holdsCancel = false);
+    void PushFocusScope(ElementID scopeID, FocusScopeOptions options = {});
     void PopFocusScope(ElementID scopeID);
     bool IsFocusScopeActive(ElementID scopeID);
     bool WasFocusScopeCancelled(ElementID scopeID);

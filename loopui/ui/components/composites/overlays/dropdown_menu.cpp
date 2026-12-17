@@ -434,6 +434,7 @@ namespace UI::DropdownMenu
             coreParams.ViewportInset = Sp(Theme::Spacing::S);
             coreParams.ScrollWhenConstrained = true;
             coreParams.Backdrop = menu->Parent == nullptr;
+            if (menu->OpenedAtMouse || menu->Parent) coreParams.Focus.Mode = FocusScopeMode::Transient;
 
             Element& flyout = Overlay::BeginFlyout(id, &menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };

@@ -327,7 +327,7 @@ namespace UI::Overlay
             if (frame->Scrim) frame->Scrim->DataAs<ScrimResult>().PanelID = panel->ID;
             if (state->IsOpen && !state->PendingClose)
             {
-                PushFocusScope(panel->ID, !frame->Dismissable);
+                PushFocusScope(panel->ID, { .HoldsCancel = !frame->Dismissable });
                 state->PanelID = panel->ID;
             }
             frame->BodyOpen = false;
@@ -604,7 +604,7 @@ namespace UI::Overlay
         {
             state->PanelID = flyout.ID;
             frame->FreshOpen = true;
-            PushFocusScope(state->PanelID);
+            PushFocusScope(state->PanelID, params.Focus);
         }
 
         state->SurfaceID = flyout.ID;
