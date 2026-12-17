@@ -464,6 +464,10 @@ namespace UiTests
             CHECK(fixed.Height == 20 && fixed.Radius == 1);
             CHECK(QueryBox(app->Engine, S("thick_button")).Height == ControlMinHeight(size, Border(3)).Value);
         }
+        Settings::SetDefaultComponentSize(ComponentSize::Large);
+        CHECK(Settings::SetTypography(Font::FamilyOf(S("Arial, sans-serif")), 13));
+        DO(app->Engine, "wait --frames 2");
+        CHECK(QueryBox(app->Engine, S("check")).Height == QueryBox(app->Engine, S("custom")).Height);
         Close(app);
     }
 

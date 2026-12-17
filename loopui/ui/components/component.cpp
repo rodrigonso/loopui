@@ -158,7 +158,8 @@ namespace UI
         {
             const u16 base = CollectionItemPadding().Left;
             auto side = [&](u16 a, u16 b) {
-                return (u16)(base + CornerInset(ClampCornerRadius(max(a, b), height, height)));
+                const u16 radius = ClampCornerRadius(max(a, b), height, height);
+                return (u16)(base + CornerInset(radius) + 0.5f);
             };
             return { vertical, side(corners.TopRight, corners.BottomRight), vertical, side(corners.TopLeft, corners.BottomLeft) };
         }

@@ -84,8 +84,10 @@ namespace UI::Checkbox
             {
                 const u16 innerHeight = ControlMinHeight(size, Border(0)).Value;
                 const u16 boxInset = innerHeight > metrics.Box ? (u16)((innerHeight - metrics.Box) / 2) : (u16)0;
-                if (!labelLeft) checkboxDefaults.Layout.Padding->Left = boxInset;
-                if (!hasLabel || labelLeft) checkboxDefaults.Layout.Padding->Right = boxInset;
+                Padding& padding = *checkboxDefaults.Layout.Padding;
+                padding.Top = padding.Bottom = min(padding.Top, boxInset);
+                if (!labelLeft) padding.Left = boxInset;
+                if (!hasLabel || labelLeft) padding.Right = boxInset;
             }
             ElementOptions outerOpts = options.WithDefaults(checkboxDefaults);
             outerOpts.Row().AlignItems(AlignItems::Center).SetCursor(Cursor::Hand);

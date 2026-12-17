@@ -120,7 +120,8 @@ All design pixels are authored at 13 px base font and scale with the user's font
 Keep overrides local to the geometry they serve. Icon buttons fit the glyph, pagination
 reserves square slots that can grow for longer numbers, and segmented controls split padding
 between the track and its items. Chips and badges fit a compact line instead of imposing the
-control minimum. Unframed checkboxes and toggles align the indicator with the leading edge;
+control minimum. Framed checkboxes reduce vertical padding when the indicator is taller
+than the font's line box. Unframed checkboxes and toggles align the indicator with the leading edge;
 radio rows reserve space for the circle. A framed accordion clips its flush headers to the
 panel. Dots and radio indicators stay circular because the shape carries meaning.
 
