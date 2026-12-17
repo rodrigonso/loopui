@@ -5,6 +5,23 @@
 
 namespace Renderer
 {
+    bool Internal::TracksOpaqueFills()
+    {
+        return g_frameState->DrawList.Antialiasing == TextAntialiasing::Adaptive;
+    }
+
+    void Internal::PushOpaqueFillScope(OpaqueFillRange& previous)
+    {
+        auto& fill = g_frameState->DrawList.OpaqueFill;
+        previous = fill;
+        fill = { previous.Count ? &previous : previous.Parent, 0, 0 };
+    }
+
+    void Internal::PopOpaqueFillScope(const OpaqueFillRange& previous)
+    {
+        g_frameState->DrawList.OpaqueFill = previous;
+    }
+
     namespace
     {
         struct Widths
@@ -227,11 +244,6 @@ namespace Renderer
             return ClipToScissor(out);
         }
 
-        void ApplyClip(DrawInstance* inst, const Rect32f& clip)
-        {
-            inst->ClipIndex = DrawListNarrowClip(clip.Left, clip.Top, clip.Right, clip.Bottom);
-        }
-
         void EmitFillRectWithCornerClip(Rect32 position, Color color, Rect32 cornerLogical, Corners radii)
         {
             Rect32f clip;
@@ -239,7 +251,7 @@ namespace Renderer
 
             DrawInstance* inst = EmitRect(position, color, ShadingType::SolidRect, radii);
             if (!inst) return;
-            ApplyClip(inst, clip);
+            inst->ClipIndex = DrawListNarrowClip(clip);
         }
 
         bool TryFillRoundedRectSplit(Rect32 position, Color color, Corners radii)
@@ -283,7 +295,7 @@ namespace Renderer
 
             DrawInstance* inst = EmitBorderRect(borderRect, color, widths, radii);
             if (!inst) return;
-            ApplyClip(inst, clip);
+            inst->ClipIndex = DrawListNarrowClip(clip);
         }
 
         bool TryDrawRoundedBorderSplit(Rect32 position, Color color, Widths widths, Corners radii)
@@ -347,8 +359,9 @@ namespace Renderer
     {
         if (color.A == 0) return;
         Corners radii{ crTL, crTR, crBR, crBL };
-        if (TryFillRoundedRectSplit(position, color, radii)) return;
-        EmitFillRect(position, color, radii);
+        const u32 start = g_frameState->DrawList.Instances.Count;
+        if (!TryFillRoundedRectSplit(position, color, radii)) EmitFillRect(position, color, radii);
+        DrawListRecordFill(start);
     }
 
     void FillEllipse(f32 centerX, f32 centerY, f32 radiusX, f32 radiusY, Color color)
@@ -485,7 +498,7 @@ namespace Renderer
 
             auto emitStrip = [&](f32 x0, f32 y0, f32 x1, f32 y1)
             {
-                if (x0 < x1 && y0 < y1) emitCutout(DrawListNarrowClip(x0, y0, x1, y1));
+                if (x0 < x1 && y0 < y1) emitCutout(DrawListNarrowClip({ x0, y0, x1, y1 }));
             };
             emitStrip(visible.Left, visible.Top, visible.Right, top);
             emitStrip(visible.Left, bottom, visible.Right, visible.Bottom);

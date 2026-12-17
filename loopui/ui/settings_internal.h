@@ -11,6 +11,7 @@ namespace UI::Settings::Internal
         ComponentSize DefaultComponentSize = ComponentSize::Medium;
         bool ShadowsEnabled = true;
         SurfaceAppearance Surface = SurfaceAppearance::Solid;
+        WindowBackdrop Backdrop = WindowBackdrop::Solid;
     };
 
     void Bind(State* settings);

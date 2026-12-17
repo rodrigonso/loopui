@@ -124,7 +124,7 @@ namespace UiTests
         static void Build() {}
 
         Session* Host = OpenFor<RendererTargetApp>();
-        Renderer::Target* Target = Renderer::CreateTextureTarget();
+        Renderer::Target* Target = Renderer::CreateTarget();
         SArenaTemp Scratch = SArena_BeginScratch();
 
         RendererTargetApp() = default;
@@ -138,9 +138,9 @@ namespace UiTests
             Close(Host);
         }
 
-        void Begin(Size32 size, f32 scale = 1, Color clear = Color(0, 0, 0)) const
+        void Begin(Size32 size, f32 scale = 1, Color clear = {}, Renderer::AlphaMode alpha = Renderer::AlphaMode::Opaque) const
         {
-            Renderer::BeginFrame(Target, size, scale, clear);
+            Renderer::BeginFrame(Target, size, scale, { clear, alpha });
         }
 
         Image::Pixels ReadRow(i32 y, i32 width, i32 x = 0) const
@@ -202,12 +202,106 @@ namespace UiTests
 
     static auto MatchRow(Image::Pixels row)
     {
-        return [row](u32 x, u8 r, u8 g, u8 b)
+        return [row](u32 x, u8 r, u8 g, u8 b, u8 a = 255)
         {
             if (x >= row.Width || !row.Data) return false;
             const auto* c = row.Data + x * 4;
-            return c[2] == r && c[1] == g && c[0] == b && c[3] == 255;
+            return c[2] == r && c[1] == g && c[0] == b && c[3] == a;
         };
+    }
+
+    void Renderer_FrameAlpha_SwitchesClearAndBlendingOnOneTarget()
+    {
+        RendererTargetApp app;
+        const Color clear(255, 128, 0, 128);
+        app.Begin({ 8, 4 }, 1, clear);
+        CHECK(Renderer::EndFrame());
+        CHECK(MatchRow(app.ReadRow(0, 1))(0, 255, 128, 0));
+
+        app.Begin({ 8, 4 }, 1, clear, Renderer::AlphaMode::Premultiplied);
+        Renderer::FillRect({ 4, 0, 8, 4 }, Color(0, 0, 255, 128));
+        CHECK(Renderer::EndFrame());
+        const auto pixel = MatchRow(app.ReadRow(2, 8));
+        CHECK(pixel(1, 128, 64, 0, 128));
+        CHECK(pixel(6, 64, 32, 128, 192));
+
+        app.Begin({ 8, 4 }, 1, Color(255, 128, 64, 0), Renderer::AlphaMode::Premultiplied);
+        CHECK(Renderer::EndFrame());
+        CHECK(MatchRow(app.ReadRow(0, 1))(0, 0, 0, 0, 0));
+
+        app.Begin({ 8, 4 });
+        CHECK(Renderer::EndFrame());
+        CHECK(MatchRow(app.ReadRow(0, 1))(0, 0, 0, 0));
+    }
+
+    void Renderer_OffscreenBackdrop_UsesRequestedFallback()
+    {
+        using UI::WindowBackdrop;
+        using UI::Effects::SetWindowBackdropPreset;
+        Session* app = OpenFor<RendererTargetApp>();
+        const auto checkBackground = [&](Color expected)
+        {
+            DO(app->Engine, "wait --frames 1");
+            const auto scratch = SArena_BeginScratch();
+            const auto row = Host::ReadFrame(app->Host, { 0, 0, 1, 1 }, scratch.Arena);
+            CHECK(MatchRow(row)(0, expected.R, expected.G, expected.B));
+            SArena_EndScratch(scratch);
+        };
+        const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
+        const UI::WindowBackdropStyle style = {
+            .TintColor = Color(0xff0000), .TintOpacity = 1, .FallbackColor = Color(12, 34, 56, 0)
+        };
+        CHECK(SetWindowBackdropPreset(WindowBackdrop::Frosted, style));
+        CHECK(!SetWindowBackdropPreset(WindowBackdrop::Frosted, { .TintOpacity = 1.1f }));
+        CHECK(!SetWindowBackdropPreset(WindowBackdrop::Solid, style));
+        CHECK(!SetWindowBackdropPreset(WindowBackdrop::Count, style));
+        CHECK(UI::Effects::GetWindowBackdropPreset(WindowBackdrop::Frosted) == style);
+        CHECK(UI::Settings::GetWindowBackdrop() == WindowBackdrop::Solid);
+        checkBackground(background);
+
+        UI::Settings::SetWindowBackdrop(WindowBackdrop::Frosted);
+        checkBackground(*style.FallbackColor);
+        UI::Settings::SetWindowBackdrop(WindowBackdrop::Subtle);
+        checkBackground(background);
+        UI::Settings::SetWindowBackdrop(WindowBackdrop::Frosted);
+        checkBackground(*style.FallbackColor);
+        CHECK(SetWindowBackdropPreset(WindowBackdrop::Frosted, {}));
+        checkBackground(background);
+        Close(app);
+    }
+
+    void Renderer_PartiallyCoveredText_ResolvesEachVisibleRunAsAUnit()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        app.Begin({ 256, 96 }, 1, Color(0, 0, 0, 0), AlphaMode::Premultiplied);
+        DrawListEnableClearType();
+        constexpr Rect32 panel = { 0, 0, 72, 64 };
+        FillRect(panel, Color(0xffffff));
+        const auto text = SString_Literal(app.Scratch.Arena, S("MMMMMMMM"));
+        const TextSpan firstRun = { .Length = 2, .FontSize = 16 };
+        const auto& instances = Internal::CurrentDrawList().Instances;
+        const auto draw = [&] { DrawString(text, { 8, 0, 248, 64 }, Color(0), &firstRun, 1, { nullptr, 20 }); };
+
+        const u32 start = instances.Count;
+        draw();
+        if (CHECK(instances.Count == start + 8))
+        {
+            const auto* glyphs = instances.Data + start;
+            const auto& secondRunStart = glyphs[firstRun.Length];
+            CHECK(secondRunStart.PosX + secondRunStart.SizeW < panel.Right);
+            CHECK(glyphs[7].PosX > panel.Right);
+            for (u32 i = 0; i < 8; ++i)
+                CHECK(glyphs[i].Flags == (u32)(i < firstRun.Length ? ShadingType::GlyphClearType : ShadingType::GlyphGrayscale));
+        }
+
+        const u32 clipped = instances.Count;
+        PushClipRect({ 0, 0, panel.Right, 96 });
+        draw();
+        PopClipRect();
+        CHECK(instances.Count > clipped + firstRun.Length);
+        for (u32 i = clipped; i < instances.Count; ++i) CHECK(instances.Data[i].Flags == (u32)ShadingType::GlyphClearType);
+        CHECK(EndFrame());
     }
 
     void Renderer_AlternatingPathLoads_KeepBuffersUntilDemandStaysLow()
@@ -1036,8 +1130,8 @@ namespace UiTests
         const Image::LoadResult img = Image::LoadFromPixels({ 2, 2, 8, pixels, Image::PixelFormat::RGBA8Premultiplied });
         CHECK(img.Succeeded());
 
-        Renderer::Target* target = Renderer::CreateTextureTarget();
-        Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
+        Renderer::Target* target = Renderer::CreateTarget();
+        Renderer::BeginFrame(target, { 200, 200 }, 1.0f, {});
 
         auto nearF = [](f32 a, f32 b) { return fabsf(a - b) < 0.001f; };
         const Rect32f fractional = { 10.3f, 20.4f, 30.8f, 40.9f };
@@ -1112,7 +1206,7 @@ namespace UiTests
         Renderer::SetPixelSnapping(false);
         Renderer::EndFrame();
 
-        Renderer::BeginFrame(target, { 200, 200 }, 1.0f, Color{ 0, 0, 0, 255 });
+        Renderer::BeginFrame(target, { 200, 200 }, 1.0f, {});
         Renderer::PushMatrix(Matrix3x2::Translation(0.4f, 0.0f));
         Renderer::FillRect({ 10, 20, 30, 40 }, Color{ 255, 255, 255, 255 });
         CHECK(instances.Count == 1);

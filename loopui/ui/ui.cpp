@@ -359,7 +359,7 @@ namespace UI
             return !Renderer::LogicalRectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
         }
 
-        S_FORCEINLINE void RenderElement(Element* element)
+        S_FORCEINLINE void RenderElement(Element* element, bool trackOpaqueFills)
         {
             if (!element) return;
             const bool visible = element->Internal.Visible;
@@ -379,6 +379,8 @@ namespace UI
                 return;
             }
 
+            Renderer::Internal::OpaqueFillRange previousFill;
+            if (trackOpaqueFills) Renderer::Internal::PushOpaqueFillScope(previousFill);
             if (hasOpacity) Renderer::PushOpacity(opacity);
             Element* const prevRendering = g_Context->RenderingElement;
             if (paintsSelf && element->Style.RenderBackground)
@@ -396,7 +398,7 @@ namespace UI
                 Renderer::PushClipRect(element->Geometry.PaddingRect, clip.TopLeft, clip.TopRight, clip.BottomRight, clip.BottomLeft);
             }
 
-            VisitPaintChildren(element, [](Element* child) { RenderElement(child); return true; });
+            VisitPaintChildren(element, [trackOpaqueFills](Element* child) { RenderElement(child, trackOpaqueFills); return true; });
 
             if (clipChildren) Renderer::PopClipRect();
             if (paintsSelf && element->Style.RenderForeground)
@@ -407,6 +409,7 @@ namespace UI
                 g_Context->RenderingElement = prevRendering;
             }
             if (hasOpacity) Renderer::PopOpacity();
+            if (trackOpaqueFills) Renderer::Internal::PopOpaqueFillScope(previousFill);
             if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
             if (hasTransform) Renderer::PopMatrix();
         }
@@ -888,13 +891,12 @@ namespace UI
         if (g_onTextShutdown) g_onTextShutdown();
     }
 
-    Color Internal::PrepareFrame(bool systemAppearanceChanged)
+    void Internal::PrepareFrame(bool systemAppearanceChanged)
     {
         Settings::Internal::SyncMotion();
         if (systemAppearanceChanged && Settings::IsFollowingSystemTheme()) Theme::Internal::Apply();
         Theme::Internal::BeginFrame();
         Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
-        return Theme::GetColor(Theme::ColorToken::Background);
     }
 
     const Rect32* Internal::GetDragAreas(u32* outCount)
@@ -973,7 +975,7 @@ namespace UI
         const u64 renderStart = Time::GetHighResTicks();
         if (ctx->RootElement)
         {
-            RenderElement(ctx->RootElement);
+            RenderElement(ctx->RootElement, Renderer::Internal::TracksOpaqueFills());
             if (Element* focusTarget = Internal::ResolveKeyboardFocusOverlayTarget())
                 RenderKeyboardFocusOverlay(focusTarget);
         }
@@ -1289,27 +1291,48 @@ namespace UI
         return explicitSize.Or(GetInheritedStyle().Size).Or(Settings::GetDefaultComponentSize());
     }
 
-    static Internal::SurfacePresets& CurrentSurfacePresets()
+    static Internal::EffectPresets& CurrentPresets()
     {
-        S_FAIL_IF(!g_Context, S("Surface presets require a UI context"));
-        return g_Context->Surfaces;
+        S_FAIL_IF(!g_Context, S("Effect presets require a UI context"));
+        return g_Context->Presets;
     }
 
     template <typename Style>
-    static bool SetSurfacePreset(Style Internal::SurfacePresets::*preset, const Style& style)
+    static bool SetPreset(Style& current, const Style& style)
     {
         if (!Effects::Internal::ValidatePreset(style)) return false;
-        auto& current = CurrentSurfacePresets().*preset;
         if (current == style) return true;
         current = style;
         RequestNextFrame(FrameReason::Window);
         return true;
     }
 
-    FrostStyle Effects::GetFrostPreset() { return CurrentSurfacePresets().Frost; }
-    LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentSurfacePresets().LiquidGlass; }
-    bool Effects::SetFrostPreset(const FrostStyle& style) { return SetSurfacePreset(&UI::Internal::SurfacePresets::Frost, style); }
-    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style) { return SetSurfacePreset(&UI::Internal::SurfacePresets::LiquidGlass, style); }
+    static WindowBackdropStyle* FindWindowBackdropPreset(WindowBackdrop backdrop)
+    {
+        if (backdrop == WindowBackdrop::Solid || backdrop >= WindowBackdrop::Count)
+        {
+            Log::Error(S("Window backdrop presets require Subtle, Layered or Frosted"));
+            return nullptr;
+        }
+        return &CurrentPresets().WindowBackdrops[(u8)backdrop];
+    }
+
+    WindowBackdropStyle Effects::GetWindowBackdropPreset(WindowBackdrop backdrop)
+    {
+        const auto* preset = FindWindowBackdropPreset(backdrop);
+        return preset ? *preset : WindowBackdropStyle{};
+    }
+
+    bool Effects::SetWindowBackdropPreset(WindowBackdrop backdrop, const WindowBackdropStyle& style)
+    {
+        auto* preset = FindWindowBackdropPreset(backdrop);
+        return preset && SetPreset(*preset, style);
+    }
+
+    FrostStyle Effects::GetFrostPreset() { return CurrentPresets().Frost; }
+    LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentPresets().LiquidGlass; }
+    bool Effects::SetFrostPreset(const FrostStyle& style) { return SetPreset(CurrentPresets().Frost, style); }
+    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style) { return SetPreset(CurrentPresets().LiquidGlass, style); }
 
     void ElementOptionsData::ApplySurfaceBackground()
     {
@@ -1321,7 +1344,7 @@ namespace UI
             return;
         }
 
-        const auto& presets = CurrentSurfacePresets();
+        const auto& presets = CurrentPresets();
         Style.BackgroundColor = Color{};
         Style.Backdrop = appearance == SurfaceAppearance::Frost
             ? Effects::Frost(presets.Frost)

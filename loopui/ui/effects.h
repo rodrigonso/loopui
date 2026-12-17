@@ -1,9 +1,20 @@
 #pragma once
 
 #include "loopui/platform/renderer/types.h"
+#include "loopui/ui/frame.h"
 
 namespace UI
 {
+    struct WindowBackdropStyle
+    {
+        Opt<Color> TintColor = {};
+        Opt<f32> TintOpacity = {};
+        Opt<Color> FallbackColor = {};
+
+        f32 ResolvedTintOpacity(WindowBackdrop backdrop) const;
+        constexpr bool operator==(const WindowBackdropStyle&) const = default;
+    };
+
     struct FrostStyle
     {
         Opt<Color> TintColor = {};
@@ -32,6 +43,10 @@ namespace UI
 
     namespace Effects
     {
+        // Colors use RGB. Omit opacity for the platform default, or set zero for no tint.
+        WindowBackdropStyle GetWindowBackdropPreset(WindowBackdrop backdrop);
+        bool SetWindowBackdropPreset(WindowBackdrop backdrop, const WindowBackdropStyle& style);
+
         FrostStyle GetFrostPreset();
         LiquidGlassStyle GetLiquidGlassPreset();
         bool SetFrostPreset(const FrostStyle& style);

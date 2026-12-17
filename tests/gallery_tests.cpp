@@ -36,11 +36,22 @@ namespace
         if (section) ScrollTo(engine, section);
     }
 
-    void NarrowViewport(Automation::Engine* engine, const SChar* section)
+    void NarrowViewport(Automation::Engine* engine, const SChar* section = nullptr)
     {
         DO(engine, "resize 720x740");
         DO(engine, "prefer scale 1.5");
-        ScrollTo(engine, section);
+        if (section) ScrollTo(engine, section);
+    }
+
+    void EnterPickerColor(Automation::Engine* engine, const SChar* hex)
+    {
+        DO(engine, "click __hex --wait");
+        DO(engine, "key Primary+a");
+        SChar cmd[32];
+        SStr_Format(cmd, S("type \"%s\""), hex);
+        Do(engine, cmd, __LINE__);
+        DO(engine, "key tab --wait");
+        DO(engine, "key enter --wait");
     }
 
     Color CenterColor(Automation::Engine* engine, const SChar* id)
@@ -89,6 +100,77 @@ namespace
             DO(engine, "assert --in seg_size --name Small .behavior.selected == true");
             DO(engine, "assert swatch:2.toggled == true");
             DO(engine, "assert tog_shadows.on == false");
+        } },
+        { "ThemeStudio_WindowBackdrop_SyncsWithQuickAppearanceAndResets", [](Automation::Engine* engine) {
+            NarrowViewport(engine);
+            DO(engine, "click bar_studio --wait");
+            DO(engine, "click --in sp_size --text Large --wait");
+            DO(engine, "click --in sp_backdrop --text Frosted --wait");
+            DO(engine, "key Escape --wait");
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "assert --in seg_backdrop --name Frosted .behavior.selected == true");
+            DO(engine, "assert --in seg_surface --name Solid .behavior.selected == true");
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+            DO(engine, "click bar_studio --wait");
+            DO(engine, "assert --in sp_backdrop --name Subtle .behavior.selected == true");
+            DO(engine, "click --in sp_backdrop --text Layered --wait");
+            DO(engine, "key Escape --wait");
+            DO(engine, "assert --in seg_backdrop --name Layered .behavior.selected == true");
+            ScrollTo(engine, S("btn_reset_theme"));
+            DO(engine, "click btn_reset_theme --wait");
+            DO(engine, "assert --in seg_backdrop --name Solid .behavior.selected == true");
+        } },
+        { "ThemeStudio_BackdropPresets_KeepEditsPerMaterialAndReset", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "assert backdrop_adjustments missing");
+            DO(engine, "click --in seg_backdrop --text Frosted --wait");
+            DO(engine, "click backdrop_tint --wait");
+            EnterPickerColor(engine, S("#336699"));
+            DO(engine, "click backdrop_opacity --wait");
+            DO(engine, "key end --wait");
+            DO(engine, "click backdrop_fallback --wait");
+            EnterPickerColor(engine, S("#112233"));
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+#if S_PLATFORM_MACOS
+            DO(engine, "assert backdrop_opacity.value == 0.5");
+            DO(engine, "prefer theme light --wait");
+            DO(engine, "assert backdrop_opacity.value > 0.59");
+            DO(engine, "click --in seg_backdrop --text Layered --wait");
+            DO(engine, "assert backdrop_opacity.value > 0.29");
+            DO(engine, "assert backdrop_opacity.value < 0.31");
+            DO(engine, "click backdrop_opacity --wait");
+            DO(engine, "key home --wait");
+            DO(engine, "prefer theme dark --wait");
+            DO(engine, "assert backdrop_opacity.value == 0");
+            DO(engine, "click reset_backdrop --wait");
+            DO(engine, "assert backdrop_opacity.value == 0.25");
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+#else
+            DO(engine, "assert backdrop_opacity.value == 0");
+#endif
+            DO(engine, "assert theme_backdrop_tint.behavior.disabled == true");
+            DO(engine, "assert theme_backdrop_fallback.behavior.disabled == true");
+            DO(engine, "click backdrop_opacity --wait");
+            DO(engine, "key end --wait");
+            DO(engine, "click --in seg_backdrop --text Frosted --wait");
+            DO(engine, "assert backdrop_tint.value == \"#336699ff\"");
+            DO(engine, "assert backdrop_opacity.value == 1");
+            DO(engine, "assert backdrop_fallback.value == \"#112233ff\"");
+            DO(engine, "click reset_backdrop --wait");
+            DO(engine, "assert --in seg_backdrop --name Frosted .behavior.selected == true");
+            DO(engine, "assert backdrop_opacity.value == 0");
+            DO(engine, "assert theme_backdrop_tint.behavior.disabled == true");
+            DO(engine, "assert theme_backdrop_fallback.behavior.disabled == true");
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+            DO(engine, "assert backdrop_opacity.value == 1");
+            DO(engine, "click btn_reset_theme --wait");
+            DO(engine, "assert backdrop_adjustments missing");
+            DO(engine, "click --in seg_backdrop --text Subtle --wait");
+#if S_PLATFORM_MACOS
+            DO(engine, "assert backdrop_opacity.value == 0.5");
+#else
+            DO(engine, "assert backdrop_opacity.value == 0");
+#endif
         } },
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
@@ -172,11 +254,7 @@ namespace
             DO(engine, "key escape --wait");
             DO(engine, "assert theme_tint.behavior.disabled == true");
             DO(engine, "click tint_color --wait");
-            DO(engine, "click __hex --wait");
-            DO(engine, "key Primary+a");
-            DO(engine, "type \"#00FF00\"");
-            DO(engine, "key tab --wait");
-            DO(engine, "key enter --wait");
+            EnterPickerColor(engine, S("#00FF00"));
             DO(engine, "assert tint_color.expanded == false");
             DO(engine, "assert tint_color.value == \"#00ff00ff\"");
             CHECK(CenterColor(engine, S("studio_card")) == Color(0x00ff00));

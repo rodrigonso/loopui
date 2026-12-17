@@ -81,6 +81,8 @@ namespace Host
         u64 DeltaUs = 0;
         UI::Environment Environment = {};
         Renderer::Target* Target = nullptr;
+        Windowing::FrameToken Token = {};
+        UI::WindowBackdrop BackdropPreset = UI::WindowBackdrop::Solid;
     };
 
     struct FrameRequester
@@ -100,7 +102,7 @@ namespace Host
         u64 WakeAtUs = 0;
         u64 InputRevision = 0;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
-        bool Dark = true;
+        Windowing::Appearance Appearance = {};
         // Window regions that drag the window, in logical pixels. Valid until the next frame.
         const Rect32* DragAreas = nullptr;
         u32 DragAreaCount = 0;
@@ -125,6 +127,8 @@ namespace Host::Settings::Internal
     State* Create(SArena* permanentArena, const SChar* appDataDirectory);
     void Bind(State* settings);
     void CompleteInitialization();
+    void SaveSections(bool deferred);
+    void Shutdown();
 }
 
 namespace Host
@@ -180,6 +184,8 @@ namespace Host
     const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);
+    // The window thread can publish a newer request while this frame is being rendered.
+    Windowing::BackdropState GetFrameBackdrop(Instance* instance);
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 
     void Resize(Instance* instance, Size32 size, f32 scale);

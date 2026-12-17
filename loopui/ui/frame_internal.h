@@ -9,8 +9,8 @@ namespace UI::Internal
         void (*RequestNextFrame)(void* user, u32 reason) = nullptr;
         void (*RequestFrameAfter)(void* user, u64 delayUs) = nullptr;
         void (*RequestWindowCommand)(void* user, WindowCommand command) = nullptr;
-        void (*SaveSettings)(void* user) = nullptr;
-        void (*RequestSaveSettings)(void* user) = nullptr;
+        void (*SaveSettings)(bool deferred) = nullptr;
+        void (*RequestSaveSettings)() = nullptr;
     };
 
     struct FrameState;
@@ -20,5 +20,6 @@ namespace UI::Internal
     void SetMotionReduced(bool reduced);
     bool IsMotionReduced();
     void SaveSettings();
+    void SaveSettingsDeferred();
     void RequestSaveSettings();
 }

@@ -20,6 +20,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/utils.h"
 #include "loopui/platform/image/image.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/path_internal.h"
 #include "loopui/platform/renderer/types.h"
 #include "loopui/platform/renderer/internal/shader_abi.h"
@@ -98,8 +99,6 @@ namespace Renderer
         u32 NextSurfaceIndex = 0;
         u32 ActiveSurfaceIndex = UINT32_MAX;
         u32 CompletedSurfaceIndex = UINT32_MAX;
-        u32 Width = 0;
-        u32 Height = 0;
         bool HasCompletedFrame = false;
     };
 
@@ -110,8 +109,7 @@ namespace Renderer
         Target* CurrentTarget = nullptr;
 
         u64 SubmittedFrameCount = 0;
-        Color CurrentClearColor = {};
-        bool FrameActive = false;
+        Color LayerBackground = {};
         bool FrameSemaphoreAcquired = false;
         bool RenderPassStarted = false;
         u32 FrameResourceIndex = 0;

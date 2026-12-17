@@ -16,6 +16,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
   the rebindable `nav.contextMenu` action.
+- [Native window backdrops](docs/styling.md#window-backdrops) on Windows and macOS.
+  On macOS, `Subtle` and `Layered` use the same blur as `Frosted` with theme-dependent tint.
+  `UI::Settings::SetWindowBackdrop` saves the preference, and the app bar shows the
+  material automatically unless you set its background. Windows keeps ClearType for text
+  runs fully over known opaque fills and uses grayscale for runs that cross onto the material.
+  `UI::Effects::SetWindowBackdropPreset` sets a per-material tint, opacity and opaque
+  fallback color without changing the saved preference. Edit each preset in Gallery's
+  **Theme Studio → Window Backdrop** or switch materials from **Quick Appearance**.
 - [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
   shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
   document. `WhitespaceColor` overrides the theme color.
@@ -45,6 +53,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Tab and Shift+Tab dismiss menus and list pickers and continue past the trigger, visiting
   `MultiSelect` bulk actions first. Up and Down open focused list pickers. Escape dismisses
   one scope at a time, after any pending local edit handles it.
+- Window backdrop and floating surface preferences now write to disk in the background
+  instead of blocking the frame when you switch appearances.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
   match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
 - `help <command>` and `<command> --help` show focused usage. `--help` keeps the full reference.
@@ -128,6 +138,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   supports Left and Right in an empty search field. `MultiSelect` keeps search focused after row clicks.
 - Queued Enter, Space and Tab presses run in order, so rapid traversal no longer skips a
   press or activates the wrong button.
+- Fixed duplicate Windows caption buttons over native backdrops and a transparent
+  flash when switching between Solid and a native material.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
   recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after

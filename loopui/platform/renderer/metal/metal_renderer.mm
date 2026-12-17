@@ -272,21 +272,6 @@ namespace Renderer
                 dispatch_semaphore_signal(owner.FrameSemaphore);
         }
 
-        Target* AllocateTarget(void* nativeWindow)
-        {
-            S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
-            for (Target& target : g_rendererState->Targets)
-            {
-                if (target.InUse) continue;
-                target = {};
-                target.InUse = true;
-                target.NativeWindow = nativeWindow;
-                target.ActiveSurfaceIndex = UINT32_MAX;
-                return &target;
-            }
-            S_FAIL(S("Metal renderer ran out of render targets"));
-        }
-
         void ReleaseTarget(Target* target)
         {
             for (SurfaceSlot& slot : target->Surfaces) ReleaseSurfaceSlot(&slot);
@@ -339,10 +324,9 @@ namespace Renderer
             owner.RenderEncoder = nil;
             owner.CommandBuffer = nil;
             owner.Target = nil;
-            if (g_rendererState->CurrentTarget) g_rendererState->CurrentTarget->ActiveSurfaceIndex = UINT32_MAX;
+            g_rendererState->CurrentTarget->ActiveSurfaceIndex = UINT32_MAX;
             g_rendererState->CurrentTarget = nullptr;
             g_rendererState->FrameWorkStartTick = 0;
-            g_rendererState->FrameActive = false;
         }
 
         f32 EstimatedWorkMs() { return g_rendererState ? g_rendererState->SmoothedWorkMs : 0.0f; }
@@ -400,9 +384,8 @@ namespace Renderer
         if (intermediate) descriptor.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
         else if (!loadColor)
         {
-            const Color clear = g_rendererState->CurrentClearColor;
-            descriptor.colorAttachments[0].clearColor =
-                MTLClearColorMake((f64)clear.R / 255.0, (f64)clear.G / 255.0, (f64)clear.B / 255.0, 1.0);
+            const auto& clear = g_frameState->ClearColor;
+            descriptor.colorAttachments[0].clearColor = MTLClearColorMake(clear[0], clear[1], clear[2], clear[3]);
         }
 
         owner.RenderEncoder = [owner.CommandBuffer renderCommandEncoderWithDescriptor:descriptor];
@@ -463,7 +446,7 @@ namespace Renderer
         {
             if (!g_rendererState) return;
 
-            if (g_rendererState->FrameActive) CancelFrame();
+            if (g_rendererState->CurrentTarget) CancelFrame();
 
             LoopUIMetalOwner* owner = MetalOwner();
             DrainFramesInFlight();
@@ -495,13 +478,17 @@ namespace Renderer
         }
     }
 
-    Target* CreateWindowTarget(Windowing::Handle window)
+    Target* CreateTarget(Windowing::Handle window)
     {
-        S_FAIL_IF(!window.IsValid(), S("A window target needs a window"));
-        return AllocateTarget(window.Value);
+        S_FAIL_IF(!g_rendererState, S("Render targets need a process initialized with graphics"));
+        for (Target& target : g_rendererState->Targets)
+        {
+            if (target.InUse) continue;
+            target = { .InUse = true, .NativeWindow = window.Value };
+            return &target;
+        }
+        S_FAIL(S("Renderer: ran out of render targets"));
     }
-
-    Target* CreateTextureTarget() { return AllocateTarget(nullptr); }
 
     void DestroyTarget(Target* target)
     {
@@ -522,25 +509,19 @@ namespace Renderer
         g_rendererState->FrameSemaphoreAcquired = true;
     }
 
-    void BeginFrame(Target* target, Size32 size, f32 scale, Color clearColor)
+    void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background)
     {
         @autoreleasepool
         {
             S_FAIL_IF(!target || !target->InUse, S("A frame needs a render target"));
-            S_FAIL_IF(g_rendererState->FrameActive, S("A frame is already being recorded"));
-            g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
+            S_FAIL_IF(g_rendererState->CurrentTarget, S("A frame is already being recorded"));
             g_rendererState->WaitMs = 0.0f;
 
-            g_rendererState->CurrentClearColor = clearColor;
             g_rendererState->RenderPassStarted = false;
             target->HasCompletedFrame = false;
-            target->ActiveSurfaceIndex = UINT32_MAX;
 
-            Internal::BeginRecording(size);
-            if (size.Width == 0 || size.Height == 0)
-            {
-                return;
-            }
+            Internal::BeginRecording(size, scale, background);
+            if (size.Width == 0 || size.Height == 0) return;
 
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
             LoopUIMetalOwner* owner = MetalOwner();
@@ -558,6 +539,8 @@ namespace Renderer
 
             if (target->NativeWindow)
             {
+                // The IOSurface already contains the clear; only opaque windows need a resize fill behind it.
+                g_rendererState->LayerBackground = background.Alpha == AlphaMode::Opaque ? background.Clear.WithOpacity(1) : Color{};
                 const u64 waitStart = Time::GetHighResTicks();
                 const u32 slotIndex = AcquireSurfaceSlot(target, size.Width, size.Height);
                 g_rendererState->WaitMs += (f32)((f64)(Time::GetHighResTicks() - waitStart) * ticksToMs);
@@ -567,14 +550,10 @@ namespace Renderer
                     return;
                 }
                 owner.Target = MetalObject(target->Surfaces[slotIndex].Texture);
-                target->Width = size.Width;
-                target->Height = size.Height;
             }
             else
             {
                 owner.Target = EnsureTargetTexture(target, size.Width, size.Height);
-                target->Width = size.Width;
-                target->Height = size.Height;
             }
 
             MTLCommandBufferDescriptor* commandDescriptor = [[MTLCommandBufferDescriptor alloc] init];
@@ -601,17 +580,17 @@ namespace Renderer
             g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
             g_rendererState->CurrentTarget = target;
             g_rendererState->FrameWorkStartTick = target->NativeWindow ? Time::GetHighResTicks() : 0;
-            g_rendererState->FrameActive = true;
         }
     }
 
-    bool EndFrame()
+    bool EndFrame(Windowing::FrameToken token)
     {
         @autoreleasepool
         {
-            if (!g_rendererState || !g_rendererState->FrameActive)
+            if (!g_rendererState || !g_rendererState->CurrentTarget)
             {
                 Internal::EndRecording();
+                if (token.Backdrop) Windowing::Internal::RetryBackdrop(token.Backdrop);
                 return true;
             }
             LoopUIMetalOwner* owner = MetalOwner();
@@ -660,54 +639,34 @@ namespace Renderer
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
             MetalEndRenderEncoder();
 
-            const Color clearColor = g_rendererState->CurrentClearColor;
-            if (resizeSync == Windowing::Internal::ResizeSync::Matching && activeSlot)
-            {
-                [commandBuffer commit];
-                [commandBuffer waitUntilCompleted];
-                const CFTimeInterval start = commandBuffer.GPUStartTime;
-                const CFTimeInterval end = commandBuffer.GPUEndTime;
-                if (end > start && start > 0.0)
+            const Windowing::Internal::SurfaceFrame frame = {
+                activeSlot ? activeSlot->Surface : nullptr, size, g_rendererState->LayerBackground, token.Backdrop
+            };
+            __weak LoopUIMetalOwner* weakOwner = owner;
+            [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
+                LoopUIMetalOwner* strongOwner = weakOwner;
+                const CFTimeInterval start = completed.GPUStartTime;
+                const CFTimeInterval end = completed.GPUEndTime;
+                if (strongOwner && end > start && start > 0.0)
                 {
-                    owner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
+                    strongOwner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
                 }
-                IOSurfaceRef surface = (IOSurfaceRef)activeSlot->Surface;
-                if (commandBuffer.status == MTLCommandBufferStatusCompleted && surface)
+                // The busy slot owns the surface until AppKit takes its reference.
+                if (activeSlot)
                 {
-                    if (!Windowing::Internal::PresentResizeSurface(window, surface, size, clearColor))
+                    if (completed.status == MTLCommandBufferStatusCompleted) Windowing::Internal::PresentSurface(window, frame, resizeSync);
+                    else if (frame.BackdropToken)
                     {
-                        Windowing::Internal::PresentSurface(window, surface, size, clearColor);
+                        Log::Warn("Metal renderer: backdrop frame failed (error %lld)", (long long)completed.error.code);
+                        Windowing::Internal::RetryBackdrop(frame.BackdropToken);
                     }
+                    SAtomicStore(&activeSlot->GpuBusy, 0);
                 }
-                SAtomicStore(&activeSlot->GpuBusy, 0);
                 dispatch_semaphore_signal(semaphore);
-            }
-            else
-            {
-                __weak LoopUIMetalOwner* weakOwner = owner;
-                IOSurfaceRef retainedSurface =
-                    activeSlot && activeSlot->Surface ? (IOSurfaceRef)CFRetain((IOSurfaceRef)activeSlot->Surface) : nullptr;
-                [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
-                    LoopUIMetalOwner* strongOwner = weakOwner;
-                    const CFTimeInterval start = completed.GPUStartTime;
-                    const CFTimeInterval end = completed.GPUEndTime;
-                    if (strongOwner && end > start && start > 0.0)
-                    {
-                        strongOwner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
-                    }
-                    if (retainedSurface)
-                    {
-                        if (completed.status == MTLCommandBufferStatusCompleted)
-                        {
-                            Windowing::Internal::PresentSurface(window, retainedSurface, size, clearColor);
-                        }
-                        CFRelease(retainedSurface);
-                    }
-                    if (activeSlot) SAtomicStore(&activeSlot->GpuBusy, 0);
-                    dispatch_semaphore_signal(semaphore);
-                }];
-                [commandBuffer commit];
-            }
+            }];
+            [commandBuffer commit];
+            if (resizeSync == Windowing::Internal::ResizeSync::Matching) [commandBuffer waitUntilCompleted];
+            if (isWindowTarget) Windowing::NotifyFrameSubmitted(token);
             if (target->NativeWindow && g_rendererState->FrameWorkStartTick != 0)
             {
                 const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
@@ -727,7 +686,7 @@ namespace Renderer
     {
         @autoreleasepool
         {
-            if (!g_rendererState || !g_rendererState->FrameActive)
+            if (!g_rendererState || !g_rendererState->CurrentTarget)
             {
                 Internal::EndRecording();
                 return;
@@ -742,7 +701,7 @@ namespace Renderer
             }
             if (owner.RenderEncoder) [owner.RenderEncoder endEncoding];
             Target* target = g_rendererState->CurrentTarget;
-            if (target && target->ActiveSurfaceIndex < c_surfaceRingCount)
+            if (target->ActiveSurfaceIndex < c_surfaceRingCount)
             {
                 SAtomicStore(&target->Surfaces[target->ActiveSurfaceIndex].GpuBusy, 0);
             }
@@ -767,7 +726,7 @@ namespace Renderer
         @autoreleasepool
         {
             Image::Pixels result = {};
-            S_FAIL_IF(g_rendererState->FrameActive, S("A render target is read between frames"));
+            S_FAIL_IF(g_rendererState->CurrentTarget, S("A render target is read between frames"));
             if (!target->HasCompletedFrame || !arena) return result;
             const u32 index = target->CompletedSurfaceIndex;
             void* handle = index < c_surfaceRingCount ? target->Surfaces[index].Texture : target->TextureHandle;
@@ -775,12 +734,10 @@ namespace Renderer
             if (!texture) return result;
             LoopUIMetalOwner* owner = MetalOwner();
 
-            const i32 frameWidth = (i32)target->Width;
-            const i32 frameHeight = (i32)target->Height;
             const i32 left = region.Left > 0 ? region.Left : 0;
             const i32 top = region.Top > 0 ? region.Top : 0;
-            const i32 right = region.Right < frameWidth ? region.Right : frameWidth;
-            const i32 bottom = region.Bottom < frameHeight ? region.Bottom : frameHeight;
+            const i32 right = min(region.Right, (i32)texture.width);
+            const i32 bottom = min(region.Bottom, (i32)texture.height);
             if (right <= left || bottom <= top) return result;
             const u32 width = (u32)(right - left);
             const u32 height = (u32)(bottom - top);

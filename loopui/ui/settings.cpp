@@ -10,6 +10,7 @@ namespace UI::Settings
 
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
         constexpr const SChar* c_surfaceNames[] = { S("Solid"), S("Frost"), S("LiquidGlass") };
+        constexpr const SChar* c_backdropNames[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };
 
         template <typename E, u32 N> const SChar* EnumName(const SChar* const (&names)[N], E value, E fallback)
@@ -19,19 +20,39 @@ namespace UI::Settings
             return names[index < N ? index : (u32)fallback];
         }
 
-        template <typename E, u32 N> bool EnumFromName(const SChar* const (&names)[N], const SChar* name, E* out)
+        template <typename E, u32 N> bool EnumFromName(const SChar* const (&names)[N], const SChar* name, E& out)
         {
             static_assert(N == (u32)E::Count, "name table out of sync with the enum");
-            if (!name || !out) return false;
             for (u32 i = 0; i < N; i++)
             {
-                if (SStr_Compare(names[i], name) == 0)
-                {
-                    *out = (E)i;
-                    return true;
-                }
+                if (SStr_Compare(names[i], name) != 0) continue;
+                out = (E)i;
+                return true;
             }
             return false;
+        }
+
+        template <typename E, u32 N>
+        void LoadAppearance(const Json::Value* section, const SChar* key, const SChar* const (&names)[N], E& setting)
+        {
+            const auto* value = Json::Get(section, key);
+            if (!value || EnumFromName(names, Json::AsString(value), setting)) return;
+            Log::Error(S("UI settings: invalid %s; using Solid"), key);
+            setting = E::Solid;
+            UI::Internal::RequestSaveSettings();
+        }
+
+        template <typename E> void SetAppearancePreference(E& setting, E value, const SChar* name)
+        {
+            if (value >= E::Count)
+            {
+                Log::Error(S("UI settings: invalid %s"), name);
+                return;
+            }
+            if (setting == value) return;
+            setting = value;
+            UI::RequestNextFrame(UI::FrameReason::Window);
+            UI::Internal::SaveSettingsDeferred();
         }
 
         constexpr u32 c_minFontSize = 8;
@@ -69,7 +90,7 @@ namespace UI::Settings
     Json::Value Internal::SaveConfig(SArena* arena, void*)
     {
         const auto& prefs = g_settings->Appearance;
-        Json::Value root = Json::MakeObject(arena, 9);
+        Json::Value root = Json::MakeObject(arena, 10);
         Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, Theme::GetName(prefs.Selected)));
         SChar customAccent[8] = {};
         if (prefs.CustomAccent)
@@ -89,6 +110,8 @@ namespace UI::Settings
         Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
         Json::ObjectSet(arena, &root, S("surfaceAppearance"),
             Json::MakeString(arena, EnumName(c_surfaceNames, g_settings->Surface, SurfaceAppearance::Solid)));
+        Json::ObjectSet(arena, &root, S("windowBackdrop"),
+            Json::MakeString(arena, EnumName(c_backdropNames, g_settings->Backdrop, WindowBackdrop::Solid)));
         return root;
     }
 
@@ -127,38 +150,12 @@ namespace UI::Settings
             }
         }
 
-        if (const Json::Value* value = Json::Get(section, S("motion")); value && Json::IsString(value))
-        {
-            MotionPreference motion;
-            if (EnumFromName(c_motionNames, Json::AsString(value), &motion)) g_settings->Motion = motion;
-        }
-
-        if (const Json::Value* value = Json::Get(section, S("roundedCorners")); value && Json::IsBool(value))
-        {
-            prefs.UseRoundedCorners = Json::AsBool(value, true);
-        }
-
-        if (const Json::Value* value = Json::Get(section, S("uiSize")); value && Json::IsString(value))
-        {
-            ComponentSize size;
-            if (EnumFromName(c_componentSizeNames, Json::AsString(value), &size))
-            {
-                g_settings->DefaultComponentSize = size;
-            }
-        }
-
-        if (const Json::Value* value = Json::Get(section, S("shadows")); value && Json::IsBool(value))
-        {
-            g_settings->ShadowsEnabled = Json::AsBool(value, true);
-        }
-
-        if (const auto* value = Json::Get(section, S("surfaceAppearance"));
-            value && !EnumFromName(c_surfaceNames, Json::AsString(value), &g_settings->Surface))
-        {
-            Log::Error(S("UI settings: invalid surface appearance; using Solid"));
-            g_settings->Surface = SurfaceAppearance::Solid;
-            UI::Internal::RequestSaveSettings();
-        }
+        EnumFromName(c_motionNames, Json::AsString(Json::Get(section, S("motion"))), g_settings->Motion);
+        prefs.UseRoundedCorners = Json::AsBool(Json::Get(section, S("roundedCorners")), prefs.UseRoundedCorners);
+        EnumFromName(c_componentSizeNames, Json::AsString(Json::Get(section, S("uiSize"))), g_settings->DefaultComponentSize);
+        g_settings->ShadowsEnabled = Json::AsBool(Json::Get(section, S("shadows")), g_settings->ShadowsEnabled);
+        LoadAppearance(section, S("surfaceAppearance"), c_surfaceNames, g_settings->Surface);
+        LoadAppearance(section, S("windowBackdrop"), c_backdropNames, g_settings->Backdrop);
     }
 
     void Internal::Bind(State* settings)
@@ -331,15 +328,14 @@ namespace UI::Settings
 
     void SetSurfaceAppearance(SurfaceAppearance appearance)
     {
-        if (appearance >= SurfaceAppearance::Count)
-        {
-            Log::Error(S("UI settings: invalid surface appearance"));
-            return;
-        }
-        if (g_settings->Surface == appearance) return;
-        g_settings->Surface = appearance;
-        UI::RequestNextFrame(UI::FrameReason::Window);
-        UI::Internal::SaveSettings();
+        SetAppearancePreference(g_settings->Surface, appearance, S("surface appearance"));
+    }
+
+    WindowBackdrop GetWindowBackdrop() { return g_settings ? g_settings->Backdrop : WindowBackdrop::Solid; }
+
+    void SetWindowBackdrop(WindowBackdrop backdrop)
+    {
+        SetAppearancePreference(g_settings->Backdrop, backdrop, S("window backdrop"));
     }
 
     bool IsEffectiveThemeDark() { return Theme::Internal::IsActiveDark(); }

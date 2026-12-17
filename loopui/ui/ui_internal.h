@@ -22,7 +22,7 @@ namespace UI::Internal
     void CompleteInitialization();
     void ShutdownProcess();
     void RegisterTextCleanup(void (*onFrameEnd)(), void (*onShutdown)());
-    Color PrepareFrame(bool systemAppearanceChanged);
+    void PrepareFrame(bool systemAppearanceChanged);
     void BeginFrame(Size32 windowSize, f32 scale, u32 doubleClickTimeMs);
     void Build();
     void EndFrame();
@@ -305,8 +305,9 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
-    struct SurfacePresets
+    struct EffectPresets
     {
+        WindowBackdropStyle WindowBackdrops[(u8)WindowBackdrop::Count];
         FrostStyle Frost;
         LiquidGlassStyle LiquidGlass;
     };
@@ -317,7 +318,7 @@ namespace UI::Internal
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
         Input::Internal::State* Actions = nullptr;
-        SurfacePresets Surfaces = {};
+        EffectPresets Presets = {};
 
         SArena* Arena = nullptr;
         FrameContext* FrameContext = nullptr;
