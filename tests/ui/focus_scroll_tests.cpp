@@ -1,4 +1,5 @@
 #include "tests/ui/support.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/composites/fields/number_field.h"
@@ -78,6 +79,52 @@ namespace UiTests
         DO(app->Engine, "key shift+tab --wait");
         DO(app->Engine, "key shift+tab --wait");
         CHECK(QueryNumber(app->Engine, S("query inner --fields scroll"), { S("scroll"), S("y") }) == 0);
+        Close(app);
+    }
+
+    struct FocusQueuedKeysApp
+    {
+        static inline int First;
+        static inline int Second;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { First = Second = 0; }
+
+        static void Build()
+        {
+            using namespace UI;
+            if (Button::Build(S("first"), SString_Literal(GetArena(), S("First"))).Activated()) ++First;
+            if (Button::Build(S("second"), SString_Literal(GetArena(), S("Second"))).Activated()) ++Second;
+            Button::Build(S("third"), SString_Literal(GetArena(), S("Third")));
+        }
+    };
+
+    void Focus_QueuedKeys_ActivateInTraversalOrder()
+    {
+        using App = FocusQueuedKeysApp;
+        Session* app = OpenFor<App>();
+        auto* queue = Host::GetEvents(app->Host);
+        auto press = [&](Input::Key key, u16 mods = 0) { EventQueue::PostKey(queue, key, Input::KeyPhase::Press, mods); };
+
+        press(Input::Keys::Tab);
+        press(Input::Keys::Enter);
+        press(Input::Keys::Tab);
+        DO(app->Engine, "wait");
+        CHECK(App::First == 1 && App::Second == 0);
+        DO(app->Engine, "assert second.state.keyboardFocus == hot");
+
+        press(Input::Keys::Space);
+        EventQueue::PostText(queue, u' ');
+        press(Input::Keys::Tab);
+        press(Input::Keys::Tab);
+        DO(app->Engine, "wait");
+        CHECK(App::First == 1 && App::Second == 1);
+        DO(app->Engine, "assert first.state.keyboardFocus == hot");
+
+        press(Input::Keys::Enter);
+        press(Input::Keys::Tab, Input::Modifier::Shift);
+        DO(app->Engine, "wait");
+        CHECK(App::First == 2 && App::Second == 1);
+        DO(app->Engine, "assert third.state.keyboardFocus == hot");
         Close(app);
     }
 

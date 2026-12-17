@@ -60,7 +60,8 @@ need keyboard input before emitting their children can call `TakeKeyboardInput(e
 `Begin*`; it is idempotent within that frame and returns the same `KeyboardOps`. Every active
 control receives bursts of text, edits, and navigation in order in a single frame. A submit,
 cancel, or focus change separates runs: if you type `a`, Tab, `b` in one burst, `a` reaches the
-original field before focus moves and `b` reaches the next field.
+original field before focus moves and `b` reaches the next field. This also applies to buttons:
+Enter followed by Tab invokes the original button, and each queued Tab moves focus once.
 
 ### Raw keys and shortcuts
 

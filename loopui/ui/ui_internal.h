@@ -102,7 +102,6 @@ namespace UI::Internal
         u32 EventsRead = 0;
     };
     DropAnswer GetDropAnswer();
-    void DeferEvent(Event* evt);
 
     enum class InputModality : u8 { Pointer, Keyboard };
     enum class ScrollChildren : u8 { All, Scrolled, Exempt };
@@ -226,7 +225,7 @@ namespace UI::Internal
 
         ElementID KeyboardInputTargetID = {};
         KeyboardOps CachedKeyboardInput = {};
-        SArray<Event> DeferredEvents = {};
+        SArray<::Input::Event> DeferredEvents = {};
     };
 
     // One left-button gesture; a press owns capture before it owns a drag. Public DragState

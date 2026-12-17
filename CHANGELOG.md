@@ -126,6 +126,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   of buttons, and Escape returns to the current menu trigger after a hover switch.
 - `TreeSelect` commits the highlighted row on Enter, highlights the first search match, and
   supports Left and Right in an empty search field. `MultiSelect` keeps search focused after row clicks.
+- Queued Enter, Space and Tab presses run in order, so rapid traversal no longer skips a
+  press or activates the wrong button.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
   recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after

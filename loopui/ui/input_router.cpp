@@ -580,13 +580,11 @@ namespace UI
             };
             KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
             u32 count = 0;
-            bool deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 const auto action = evt->Action;
                 if (keyboardActive && ((!action && evt->IsTextKey()) || action == Input::Builtins::Activate))
                 {
-                    if (deferring) { Internal::DeferEvent(evt); continue; }
                     if (emitsSpace(evt))
                     {
                         KeyboardOp& op = ops[count++];
@@ -608,17 +606,9 @@ namespace UI
                 const bool tab = focus.TabCaptured && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
                 if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
-                const bool append = text && count > 0 && ops[count - 1].Kind == KeyboardOpKind::Text;
-                const bool boundary = submit || cancel || tab;
-                if (deferring || (count > 0 && !append && boundary))
-                {
-                    deferring = true;
-                    Internal::DeferEvent(evt);
-                    continue;
-                }
                 if (text)
                 {
-                    if (!append)
+                    if (!count || ops[count - 1].Kind != KeyboardOpKind::Text)
                     {
                         u32 textCap = 1;
                         for (Event* e = evt; e; e = e->Next)
@@ -657,7 +647,6 @@ namespace UI
                         op.Kind = KeyboardOpKind::Tab;
                         op.TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
                     }
-                    deferring = boundary;
                 }
                 ConsumeEvent(evt);
             }
@@ -1064,18 +1053,16 @@ namespace UI
             }
         }
 
-        void DeferEvent(Event* evt)
+        static void DeferEvent(Event* evt)
         {
-            Event deferred = *evt;
-            deferred.Action = {};
-            SArray_Push(&g_Context->Nav.DeferredEvents, deferred);
+            SArray_Push(&g_Context->Nav.DeferredEvents, static_cast<const ::Input::Event&>(*evt));
             ConsumeEvent(evt);
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void InitInput(SArena* permanentArena)
         {
-            g_Context->Nav.DeferredEvents = SArray_Make<Event>(permanentArena);
+            g_Context->Nav.DeferredEvents = SArray_Make<::Input::Event>(permanentArena);
             g_Context->Input.Touch = SArena_Push<TouchState>(permanentArena);
         }
 
@@ -1120,10 +1107,23 @@ namespace UI
             input.FrameModifiers = 0;
         }
 
+        static bool IsKeyboardBoundary(Input::ActionHandle action, bool active)
+        {
+            using namespace Input::Builtins;
+            if (action == FocusNext || action == FocusPrevious || action == Cancel || action == ReleaseKeyboardCapture
+                || action == Accept || action == ContextMenu || action == FocusMenuBar) return true;
+            if (active) return false;
+            return action == Activate || action == MoveCharacterNext || action == MoveCharacterPrevious
+                || action == MoveDown || action == MoveUp;
+        }
+
         void ResolveKeyEvents()
         {
             const bool active = GetKeyboardFocus().State == KeyboardFocusState::Active;
-            bool priorWork = false, defer = false;
+            // Dispatch a run of edits or one focus-changing action. Resolve the rest only
+            // after this build has established the next keyboard owner.
+            bool hasWork = false;
+            bool defer = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (evt->Kind != EventKind::Key && evt->Kind != EventKind::Text && evt->Kind != EventKind::InputReset) continue;
@@ -1135,20 +1135,17 @@ namespace UI
                     if (action && active && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
                     evt->Action = action;
                 }
-                if (!active) continue;
-                const auto a = evt->Action;
-                const bool boundary = a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious
-                    || a == Input::Builtins::Cancel || a == Input::Builtins::ReleaseKeyboardCapture
-                    || a == Input::Builtins::Accept || a == Input::Builtins::ContextMenu;
-                if (boundary)
+                if (evt->Action && IsKeyboardBoundary(evt->Action, active))
                 {
                     defer = true;
-                    if (priorWork) DeferEvent(evt);
+                    if (hasWork) DeferEvent(evt);
+                    else if (evt->Action == Input::Builtins::Activate && evt->Next && evt->Next->Kind == EventKind::Text
+                             && evt->Next->CodePoint == u' ')
+                        evt = evt->Next; // Keep the generated space with its button press.
                 }
-                else if (evt->Kind == EventKind::Text
-                    || (a && (Input::GetScope(a) == Input::ActionScope::ActiveElement || a == Input::Builtins::Activate)))
+                else if (evt->Kind == EventKind::Text || evt->Action)
                 {
-                    priorWork = true;
+                    hasWork = true;
                 }
             }
         }
