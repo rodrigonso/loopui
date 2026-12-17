@@ -89,23 +89,20 @@ namespace UI::RadioGroup
             return { 0, data.CircleSize };
         }
 
-        ElementOptions ItemOptions(ComponentSize size, u16 circle, u16 gap, bool disabled, bool groupDisabled, bool hasDescription)
+        ElementOptions ItemOptions(ComponentSize size, u16 circle, bool disabled, bool groupDisabled, bool hasDescription)
         {
             const u16 padY = hasDescription ? Sp(Theme::Spacing::XS) : 0;
-            ElementOptions item = ElementOptions{}
+            ElementOptions item = Chrome::Control(size)
                                       .Row()
                                       .AlignItems(hasDescription ? AlignItems::Start : AlignItems::Center)
                                       .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .MinHeight(ControlMinHeight(size))
-                                      .Gap(gap)
-                                      .Padding(Padding(padY, 0, padY, (u16)(circle + gap)))
                                       .Clickable()
                                       .Hoverable()
                                       .SuppressHoverOverlay()
                                       .SuppressPressedOverlay()
                                       .Disabled(disabled)
                                       .SetCursor(Cursor::Hand);
+            item.Padding(Padding(padY, 0, padY, (u16)(circle + *item.Layout.ColumnGap)));
             item.Style.RenderBackground = RenderRadioItem;
             item.Style.MeasureContent = MeasureRadioItem;
             if (groupDisabled) item.Style.Opacity = 1.0f;
@@ -156,7 +153,7 @@ namespace UI::RadioGroup
                                       .Column()
                                       .AlignItems(horizontal ? AlignItems::Center : AlignItems::Start)
                                       .Gap(horizontal ? Sp(Theme::Spacing::L) : 0);
-        ElementOptions rootOpts = MergeElementOptions(options, defaults);
+        ElementOptions rootOpts = options.WithDefaults(defaults);
         rootOpts.Behavior.KeyboardActivatable = options.Behavior.KeyboardActivatable.Or(options.Behavior.KeyboardFocusable.Or(true));
         rootOpts.Behavior.SuppressKeyboardFocusRing = true;
 
@@ -185,7 +182,7 @@ namespace UI::RadioGroup
         const Element& root = *GetCurrentParent();
         const bool disabled = root.Behavior.Disabled || model.Disabled;
         Element& item = BeginContainer<ItemResult>(KeyedID(S("__item"), index),
-            ItemOptions(f.Size, f.Circle, ComponentGap(f.Size), disabled, root.Behavior.Disabled, !SString_IsEmpty(model.Description)));
+            ItemOptions(f.Size, f.Circle, disabled, root.Behavior.Disabled, !SString_IsEmpty(model.Description)));
         item.ContentMinHeightIsNatural = 1;
         auto& data = item.DataAs<ItemResult>();
         data.Label = CopyFrameString(model.Label);

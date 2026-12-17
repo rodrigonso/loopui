@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/ui/ui.h"
+#include "loopui/ui/components/component.h"
 #include "loopui/ui/components/controls/chip.h"
 #include "loopui/core/types/sstring.h"
 

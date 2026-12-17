@@ -87,7 +87,7 @@ namespace UI::FormField
         defaults.Layout.Direction = horizontal ? FlexDirection::Row : FlexDirection::Column;
         defaults.Layout.AlignItems = AlignItems::Start;
 
-        ElementOptions root = MergeElementOptions(options, defaults);
+        ElementOptions root = options.WithDefaults(defaults);
         Element& element = BeginContainer<Result>(id, root);
         element.DataAs<Result>() = { label, effectiveMessage, options._Status, size, c_phaseControl, options._Required != 0, horizontal };
 

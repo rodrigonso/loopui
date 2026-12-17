@@ -430,7 +430,7 @@ namespace UiTests
             UI::DropdownMenu::BuildItem(S("m1"), Menu, SString_Literal(frame, S("One")));
             UI::DropdownMenu::End(Menu);
 
-            UI::ComboBox::Options comboOpts = {};
+            UI::ListPopupOptions comboOpts = {};
             if (AllowRing) comboOpts.SuppressKeyboardFocusRing(false);
             UI::ComboBox::Begin(S("combo_flyout"), Combo, comboOpts);
             for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo); ++i) UI::ComboBox::BuildItem(Combo, i, LabelAt(i, nullptr));
@@ -465,26 +465,22 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "prefer theme dark --wait");
         DO(engine, "click combo --wait");
-        auto rowRadius = [&]() {
-            return QueryNumber(engine, S("query __row:1 --fields style.borderRadius"), { S("style"), S("borderRadius") });
-        };
-        const u64 initialRadius = rowRadius();
-        const u64 initialInset = QueryBorderDim(engine, S("__row:1"), S("x")) - QueryBorderDim(engine, S("combo_flyout"), S("x"));
-        const u64 rowHeight = QueryBorderDim(engine, S("__row:1"), S("height"));
+        const auto initial = QueryBox(engine, S("__row:1"));
+        const i32 initialInset = initial.X - QueryBox(engine, S("combo_flyout")).X;
 
         auto theme = UI::Theme::GetBuiltInDark();
-        theme.Radii.Panel = 18;
+        theme.Radii.Panel = 32;
         CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
         DO(engine, "wait --frames 2");
         auto checkRows = [&](const SChar* popup) {
-            const u64 inset = QueryBorderDim(engine, S("__row:1"), S("x")) - QueryBorderDim(engine, popup, S("x"));
-            const u64 radius = rowRadius();
-            CHECK(inset > initialInset && radius > initialRadius);
-            CHECK(inset + radius == UI::Theme::PanelRadius());
-            CHECK(QueryBorderDim(engine, S("__row:1"), S("y")) == QueryBorderDim(engine, popup, S("y")) + inset);
-            CHECK(QueryBorderDim(engine, S("__row:2"), S("y")) + rowHeight + inset ==
-                QueryBorderDim(engine, popup, S("y")) + QueryBorderDim(engine, popup, S("height")));
-            CHECK(QueryNumber(engine, S("query __row:2 --fields style.borderRadius"), { S("style"), S("borderRadius") }) == radius);
+            const auto panel = QueryBox(engine, popup);
+            const auto first = QueryBox(engine, S("__row:1"));
+            const auto last = QueryBox(engine, S("__row:2"));
+            const i32 inset = first.X - panel.X;
+            CHECK(inset == initialInset && first.Radius > initial.Radius);
+            CHECK(inset + first.Radius == panel.Radius && last.Radius == first.Radius);
+            CHECK(first.Height == initial.Height && last.Height == initial.Height);
+            CHECK(first.Y == panel.Y + inset && last.Y + last.Height + inset == panel.Y + panel.Height);
             DO(engine, "key escape --wait");
         };
         checkRows(S("combo_flyout"));
@@ -494,14 +490,14 @@ namespace UiTests
         DO(engine, "click tree --wait");
         checkRows(S("tree_flyout"));
 
-        theme.Radii.Panel = 32;
-        CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
+        CHECK(UI::Theme::Set(UI::Theme::Dark, UI::Theme::GetBuiltInDark(), false));
+        CHECK(UI::Settings::SetRoundnessPercent(50));
         DO(engine, "click combo --wait");
-        CHECK(rowRadius() == rowHeight / 2);
+        CHECK(QueryBox(engine, S("__row:1")).Radius + initialInset == QueryBox(engine, S("combo_flyout")).Radius);
         UI::Settings::SetRoundedCornersEnabled(false);
         DO(engine, "wait --frames 2");
-        CHECK(rowRadius() == 0);
-        CHECK(QueryBorderDim(engine, S("__row:1"), S("x")) == QueryBorderDim(engine, S("combo_flyout"), S("x")) + initialInset);
+        const auto square = QueryBox(engine, S("__row:1"));
+        CHECK(square.Radius == 0 && square.X == QueryBox(engine, S("combo_flyout")).X + initialInset);
         Close(app);
     }
 

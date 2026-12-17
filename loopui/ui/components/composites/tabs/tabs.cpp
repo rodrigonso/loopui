@@ -209,8 +209,7 @@ namespace UI::Tabs
             const Rect32 tr = DraggedRect(tab, root, axis);
             const Rect32 barRect = InRootSpace(bar->Geometry.BorderRect, bar, root);
 
-            const BorderRadius cr = rd->ActiveCornerRadius;
-            const i32 r = max(cr.TopLeft, max(cr.TopRight, max(cr.BottomRight, cr.BottomLeft)));
+            const i32 r = ClampCornerRadius(Chrome::LargestCorner(rd->ActiveCornerRadius), (f32)(tr.Right - tr.Left), (f32)(tr.Bottom - tr.Top));
 
             out->TabAxis = axis;
             out->MainStart = (f32)axis.MainStart(tr);
@@ -433,11 +432,9 @@ namespace UI::Tabs
             out->RenderCollapsed = (collapseT >= 0.5f);
         }
 
-        u16 CoverStripLeadingInset(const Options& options, u16 tabRadius, ComponentSize size)
+        BorderRadius ContentCorners(const Options& options)
         {
-            Margin contentMargin = options.Content.Margin.Or(Margin{});
-            u16 contentRadius = options.Content.BorderRadius ? (u16)max(options.Content.BorderRadius->TopLeft, options.Content.BorderRadius->BottomLeft) : ControlCornerRadius(size);
-            return (u16)(contentMargin.Left + contentRadius + tabRadius);
+            return options.Content.BorderRadius.Or(BorderRadius(PanelCornerRadius(options._Size)));
         }
 
         BorderRadius ResolveTabCornerRadius(const Options& options, const BarMetrics& m, bool isActive)
@@ -570,7 +567,7 @@ namespace UI::Tabs
                     .Ghost()
                     .Padding(m.ClosePad)
                     .Margin(Margin(0, 0, 0, m.TabPad.Right))
-                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Sp(Theme::Spacing::XXS))))
+                    .BorderRadius(options.CloseButton.BorderRadius.Or(BorderRadius(Theme::CornerRadius(2))))
                     .FlexShrink(0)
                     .AlignSelf(AlignSelf::Center)
                     .FontColor(options.CloseButton.IconColor.Or(Theme::GetColor(Theme::ColorToken::Text)))
@@ -615,8 +612,8 @@ namespace UI::Tabs
         {
             const bool isVertical = (options._Orientation == Orientation::Vertical);
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const ComponentMetrics spec = GetComponentMetrics(size);
-            const Padding insets = spec.Insets;
+            const ControlMetrics metrics = GetControlMetrics(size);
+            const Padding insets = metrics.Padding;
 
             BarMetrics m;
             m.TabAxis = Axis(options._Orientation);
@@ -624,16 +621,16 @@ namespace UI::Tabs
             m.ShowCoverStrip = options._ShowCoverStrip;
             m.ThemeInsets = insets;
 
-            m.Gap = options.Bar.Gap.Or(spec.Gap);
-            m.LabelGap = spec.Gap;
-            m.BorderRadius = ControlCornerRadius(size);
+            m.Gap = options.Bar.Gap.Or(metrics.Gap);
+            m.LabelGap = metrics.Gap;
+            m.BorderRadius = metrics.CornerRadius;
             m.MinTabWidth = options.Tab.HorizontalMinWidth.Or(Sp(c_minTabWidthDesign));
             m.ShrinkTabWidth = min(m.MinTabWidth, options.Tab.HorizontalShrinkWidth.Or(Sp(c_shrinkTabWidthDesign)));
             m.MaxLabelWidth = options.Tab.MaxLabelWidth.Or(Sp(c_maxLabelWidthDesign));
             m.TabIconSize = options.Tab.IconSize.Or((u16)Theme::FontSize());
             m.CloseIconSize = options.CloseButton.IconSize.Or(Em(Theme::Type::Caption));
             m.NewTabIconSize = options.NewTabButton.IconSize.Or(Sp(Theme::Spacing::L));
-            m.TabContentMinHeight = (u16)ComputeControlHeightNoPadding();
+            m.TabContentMinHeight = metrics.Height - insets.Top - insets.Bottom;
 
             const Renderer::InlineMetrics closeIcon = Renderer::MeasureIcon(IconId::Close, m.CloseIconSize);
             m.ClosePad = options.CloseButton.Padding.Or(FitAffixPadding(closeIcon.Natural.Width, closeIcon.LineBox.Height, insets.Top, m.TabContentMinHeight));
@@ -644,17 +641,9 @@ namespace UI::Tabs
             m.BarPad = options.Bar.Padding.Or(options.Layout.Padding.Or(DefaultBarPadding(insets, m.Gap, isVertical, m.ShowCoverStrip)));
             m.TabPad = options.Tab.Padding.Or(insets);
 
-            if (!isVertical)
+            if (!isVertical && options.Bar.Height)
             {
-                if (m.ShowCoverStrip)
-                {
-                    u16 minLeading = CoverStripLeadingInset(options, m.BorderRadius, size);
-                    if (m.BarPad.Left < minLeading) m.BarPad.Left = minLeading;
-                }
-                if (options.Bar.Height)
-                {
-                    FitTabsToPinnedHeight(*options.Bar.Height, m.TabContentMinHeight, m.ShowCoverStrip, hasCustomBarPad, &m.BarPad, &m.TabPad);
-                }
+                FitTabsToPinnedHeight(*options.Bar.Height, m.TabContentMinHeight, m.ShowCoverStrip, hasCustomBarPad, &m.BarPad, &m.TabPad);
             }
 
             if (options._ShowCloseButtons && !options.Tab.Padding)
@@ -665,6 +654,26 @@ namespace UI::Tabs
             }
 
             m.TabHeight = (u16)(m.TabContentMinHeight + m.TabPad.Top + m.TabPad.Bottom);
+
+            if (m.ShowCoverStrip)
+            {
+                const Margin margin = options.Content.Margin.Or(Margin{});
+                const BorderRadius corners = ContentCorners(options);
+                const u16 shoulder = min(Chrome::LargestCorner(ResolveTabCornerRadius(options, m, true)), (u16)(m.TabHeight / 2));
+                auto reserve = [shoulder](u16& pad, u16 edge, u16 radius) {
+                    pad = max(pad, (u16)((edge == MarginAuto ? 0 : edge) + radius + shoulder));
+                };
+                if (isVertical)
+                {
+                    reserve(m.BarPad.Top, margin.Top, corners.TopLeft);
+                    if (!options._ShowNewTabButton) reserve(m.BarPad.Bottom, margin.Bottom, corners.BottomLeft);
+                }
+                else
+                {
+                    reserve(m.BarPad.Left, margin.Left, corners.TopLeft);
+                    if (!options._ShowNewTabButton) reserve(m.BarPad.Right, margin.Right, corners.TopRight);
+                }
+            }
 
             RailUpdateHoverExpand(state, options, isVertical);
             RailResolveWidth(state, options, isVertical, options.Bar.VerticalWidth.Or(Sp(c_railWidthDesign)), options.Bar.CollapsedWidth.Or((u16)(m.TabHeight + m.BarPad.Left + m.BarPad.Right)), &m);
@@ -677,9 +686,7 @@ namespace UI::Tabs
         Element& OpenBar(const Options& options, const BarMetrics& m)
         {
             const bool isVertical = m.TabAxis.Vertical;
-            const Padding barPad = IsDetachedHorizontal(m)
-                ? Padding(0, m.BarPad.Right, 0, m.BarPad.Left)
-                : Padding(0, m.BarPad.Right, m.BarPad.Bottom, m.BarPad.Left);
+            const Padding barPad(isVertical && m.ShowCoverStrip ? m.BarPad.Top : 0, m.BarPad.Right, IsDetachedHorizontal(m) ? 0 : m.BarPad.Bottom, m.BarPad.Left);
 
             ElementOptions o = ElementOptions{}
                                    .Padding(barPad)
@@ -712,9 +719,7 @@ namespace UI::Tabs
                     ? ElementOptions{}.FlexDirection(FlexDirection::Column).AlignItems(AlignItems::Start).Overflow(Overflow::Auto).HideScrollbar().Width(SizeFill()).Height(SizePixels(0))
                     : ElementOptions{}.FlexDirection(FlexDirection::Row).Height(SizeFit()).AlignSelf(m.ShowCoverStrip ? AlignSelf::End : AlignSelf::Center).Overflow(Overflow::Auto).HideScrollbar();
 
-            const Padding listPad = IsDetachedHorizontal(m)
-                ? Padding(m.BarPad.Top, 0, m.BarPad.Bottom, 0)
-                : Padding(m.BarPad.Top, 0, 0, 0);
+            const Padding listPad(m.TabAxis.Vertical && m.ShowCoverStrip ? 0 : m.BarPad.Top, 0, IsDetachedHorizontal(m) ? m.BarPad.Bottom : 0, 0);
 
             return BeginContainer(S("__tabs_scroll"), o.Padding(listPad).Gap(m.Gap).FlexGrow(m.TabAxis.Vertical ? 1 : 0));
         }
@@ -1278,14 +1283,11 @@ namespace UI::Tabs
         }
     }
 
-    u16 TabHeight(Opt<ComponentSize> size) { return (u16)ComputeControlHeight(EffectiveComponentSize(size)); }
-
     u16 DefaultBarHeight(Opt<ComponentSize> size)
     {
-        const ComponentMetrics spec = GetComponentMetrics(EffectiveComponentSize(size));
-        const Padding barPad = DefaultBarPadding(spec.Insets, spec.Gap, false);
-
-        return (u16)(barPad.Top + barPad.Bottom + TabHeight(size));
+        const ControlMetrics metrics = GetControlMetrics(size);
+        const Padding barPad = DefaultBarPadding(metrics.Padding, metrics.Gap, false);
+        return (u16)(barPad.Top + barPad.Bottom + metrics.Height);
     }
 
     void SeedTransition(ContentTransition* transition, i32 direction, Orientation orientation)
@@ -1574,8 +1576,6 @@ namespace UI::Tabs
 
     Element& BeginContent(State* state, const SChar* id, const ElementOptions& options)
     {
-        u16 ecr = ControlCornerRadius(EffectiveComponentSize(state->Frame.Style._Size));
-
         ElementOptions opts = options;
         opts.Layout.Width = options.Layout.Width.Or(SizeFill());
         opts.Layout.Height = options.Layout.Height.Or(SizeFill());
@@ -1583,7 +1583,7 @@ namespace UI::Tabs
         opts.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);
         opts.Layout.Margin = options.Layout.Margin.Or(state->Frame.Style.Content.Margin.Or(Margin{}));
         opts.Style.BackgroundColor = options.Style.BackgroundColor.Or(DefaultTabContentBackground());
-        opts.Style.BorderRadius = options.Style.BorderRadius.Or(state->Frame.Style.Content.BorderRadius.Or(BorderRadius(ecr)));
+        opts.Style.BorderRadius = options.Style.BorderRadius.Or(ContentCorners(state->Frame.Style));
         opts.Style.BorderColor = options.Style.BorderColor.Or(Chrome::EdgeColor(Chrome::Edge::Quiet));
 
         if (state->Frame.Style._AnimateTransitions)

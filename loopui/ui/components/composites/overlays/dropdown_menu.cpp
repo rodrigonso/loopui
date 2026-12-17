@@ -94,9 +94,7 @@ namespace UI::DropdownMenu
         i32 _FrameHoveredIndex = -1;
         i32 _FrameHoveredTrigger = -1;
         u16 _FrameRowMinWidth = 0;
-        u16 _FrameRowMaxWidth = 0;
-        u16 _FrameSurfaceInsetX = 0;
-        u16 _FrameSurfaceInsetY = 0;
+        Chrome::RowRegion _FrameRegion = {};
         ComponentSize _FrameSize = ComponentSize::Medium;
         Rect32 _FrameAnchorRect = {};
         i8 _FrameNavigateOut = 0;
@@ -429,21 +427,11 @@ namespace UI::DropdownMenu
             ComponentSize size = EffectiveComponentSize(options._Size);
             menu->_FrameSize = size;
 
-            ElementOptions defaults = Overlay::SurfaceDefaults(size).Padding(Padding(CollectionSurfaceInset(size)));
-            Overlay::FlyoutOptions flyoutOptions = MergeElementOptions(options, defaults);
+            Overlay::FlyoutOptions flyoutOptions = options.WithDefaults(Overlay::SurfaceDefaults(size).Column().Gap(0).ClipChildren());
 
             i32 anchorWidth = beside ? 0 : max(0, anchorRect.Right - anchorRect.Left);
             u16 minWidth = options._PanelMinWidth.Or((u16)max(anchorWidth, (i32)Overlay::DefaultMinWidth()));
             u16 maxWidth = options._PanelMaxWidth.Or((u16)max((i32)minWidth, (i32)Overlay::DefaultMaxWidth()));
-
-            Edges border = flyoutOptions.Layout.Border.Or(Border(0));
-            Edges padding = flyoutOptions.Layout.Padding.Or(Padding(0));
-            u16 inset = (u16)(border.Left + border.Right + padding.Left + padding.Right);
-            menu->_FrameRowMinWidth = (minWidth > inset) ? (u16)(minWidth - inset) : (u16)1;
-            menu->_FrameRowMaxWidth = max((maxWidth > inset) ? (u16)(maxWidth - inset) : (u16)1, menu->_FrameRowMinWidth);
-
-            menu->_FrameSurfaceInsetX = (u16)(border.Left + padding.Left);
-            menu->_FrameSurfaceInsetY = (u16)(border.Top + padding.Top);
 
             Overlay::FlyoutParams coreParams = {};
             coreParams.AnchorRect = anchorRect;
@@ -453,6 +441,13 @@ namespace UI::DropdownMenu
             coreParams.MaxHeight = options._PanelMaxHeight;
             coreParams.Gap = (menu->IsContextMenu || beside) ? (u16)0 : Sp(Theme::Spacing::XS);
             coreParams.ViewportInset = Sp(Theme::Spacing::S);
+            const Border border = flyoutOptions.Layout.Border.Or(Border{});
+            const auto bounds = Overlay::ResolvePlacement(coreParams, {});
+            menu->_FrameRegion = Chrome::InsetRegion(flyoutOptions, bounds.MaxWidth, bounds.MaxHeight);
+            const Padding padding = menu->_FrameRegion.Insets;
+            flyoutOptions.Padding(padding);
+            const i32 inset = border.Left + border.Right + padding.Left + padding.Right;
+            menu->_FrameRowMinWidth = (u16)max(1, bounds.MinWidth - inset);
             coreParams.ScrollWhenConstrained = true;
             coreParams.Backdrop = menu->Parent == nullptr;
             const bool focusContent = options._FocusContent && options.Behavior.KeyboardFocusable.Or(true);
@@ -759,26 +754,34 @@ namespace UI::DropdownMenu
             .Checked = options._Checked,
         };
 
-        ComponentSize specSize = EffectiveComponentSize(options._Size);
+        const ComponentSize specSize = options._Size.Or(menu->_FrameSize);
+        const Size defaultHeight = ControlMinHeight(specSize);
+        const Size height = options.Layout.Height.Or(defaultHeight);
+        const f32 rowHeight = height.Kind == SizeKind::Pixels ? height.Value : defaultHeight.Value;
+        auto region = menu->_FrameRegion;
+        region.FitRows(rowHeight);
+        const u16 extra = region.Insets.Left - menu->_FrameRegion.Insets.Left;
+        const BorderRadius corners = options.Style.BorderRadius.Or(BorderRadius(region.RowRadius(rowHeight)));
 
         const bool isCursor = itemIndex == menu->CursorIndex;
 
         ElementOptions rowDefaults = ElementOptions{}
                                          .Width(SizeFit())
-                                         .Height(SizePixels((u16)ComputeControlHeight(specSize)))
-                                         .MinWidth(SizePixels(menu->_FrameRowMinWidth))
-                                         .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))
+                                         .Height(height)
+                                         .Margin(Margin(extra))
+                                         .MinWidth(SizePixels((u16)max(1, menu->_FrameRowMinWidth - 2 * extra)))
+                                         .MaxWidth(SizePixels(region.MaxWidth))
                                          .Row()
                                          .AlignItems(AlignItems::Center)
-                                         .Padding(CollectionItemPadding())
+                                         .Padding(Chrome::RowPadding(corners, rowHeight, CollectionItemPadding().Top))
                                          .Gap(CollectionItemGap())
                                          .BackgroundColor(isCursor ? Theme::GetColor(Theme::ColorToken::Selection) : Color{})
                                          .Selected(isCursor)
-                                         .BorderRadius(BorderRadius(ControlCornerRadius(specSize)))
+                                         .BorderRadius(corners)
                                          .Hoverable()
                                          .Clickable();
 
-        Element& row = BeginContainer<ItemResult>(id, MergeElementOptions(options, rowDefaults));
+        Element& row = BeginContainer<ItemResult>(id, options.WithDefaults(rowDefaults));
         row.DataAs<ItemResult>() = { {}, itemIndex, options._Checkable != 0, options._Checked != 0 };
 
         if (options._Icon) Icon(S("__icon"), options._Icon, IconOptions{}.FontColor(ItemIconColor(options._Role)));
@@ -939,9 +942,11 @@ namespace UI::DropdownMenu
         }
 
         Rect32 anchor = Overlay::ScreenRect(row.Box);
-        anchor.Left -= menu->_FrameSurfaceInsetX;
-        anchor.Right += menu->_FrameSurfaceInsetX;
-        anchor.Top -= menu->_FrameSurfaceInsetY;
+        const Border border = menu->_FrameFlyout->Layout.Border;
+        const Padding padding = menu->_FrameRegion.Insets;
+        anchor.Left -= border.Left + padding.Left + row.Box->Layout.Margin.Left;
+        anchor.Right += border.Right + padding.Right + row.Box->Layout.Margin.Right;
+        anchor.Top -= border.Top + padding.Top;
 
         BeginMenuFrame(child, menu->_FrameOptions);
         BeginMenuPanel(KeyedID(S("__submenu"), row.Box->ID.Value), child, anchor, Overlay::Anchor::Right);
@@ -973,15 +978,14 @@ namespace UI::DropdownMenu
         State* menu = ActiveTarget(state);
         if (!menu->_FrameContentEmitted) return;
         FlushSeparator(menu);
-        Padding pad = CollectionItemPadding();
-
-        u16 padV = Sp(Theme::Spacing::XXS / 2);
+        const f32 height = ControlMinHeight(menu->_FrameSize).Value;
+        const Padding pad = Chrome::RowPadding(menu->_FrameRegion.RowRadius(height), height, Sp(Theme::Spacing::XXS / 2));
 
         BeginContainer(KeyedID(S("__section"), menu->_FrameDecorCount++), ElementOptions{}
                                     .Width(SizeFit())
                                     .Height(SizeFit())
-                                    .MaxWidth(SizePixels(menu->_FrameRowMaxWidth))
-                                    .Padding(Padding(padV, pad.Right, padV, pad.Left)));
+                                    .MaxWidth(SizePixels(menu->_FrameRegion.MaxWidth))
+                                    .Padding(pad));
 
         Text(S("__label"), label, TextOptions{}
                         .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))

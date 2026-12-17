@@ -160,6 +160,55 @@ namespace UiTests
         Close(app);
     }
 
+    struct FilterableListViewGeometryApp
+    {
+        static inline UI::FilterableListView::State* List = nullptr;
+        static inline f32 Measured = 0;
+        static inline bool Custom = false;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { List = UI::FilterableListView::MakeState(); }
+        static void Shutdown() { UI::FilterableListView::ReleaseState(List); }
+
+        static void Build()
+        {
+            using namespace UI;
+            ListView::RowInfo rows[] = { { .Key = 1, .Height = 16 }, { .Key = 2, .Height = 32, .DividerBefore = true } };
+            const ListView::Model model = { rows, 2 };
+            auto options = FilterableListView::Options{}.Large().Width(SizePixels(200)).Height(SizeFit())
+                .Border(Border(2, 4, 3, 1)).BorderRadius(BorderRadius(32, 0, 32, 0)).ShowCloseButton().Divider(2);
+            if (Custom) options.Padding(Padding(3, 7)).Row({ .BorderRadius = BorderRadius(5) });
+            Measured = FilterableListView::ComputeHeight(options, model);
+            FilterableListView::Begin(S("filter"), List, options);
+            FilterableListView::BeginList(List, { .Rows = model });
+            auto* list = FilterableListView::List(List);
+            ListView::BeginRow(list, 0);
+            ListView::EndRow(list);
+            ListView::BeginRow(list, 1, Custom ? ElementOptions{}.BorderRadius(BorderRadius(1)) : ElementOptions{});
+            ListView::EndRow(list);
+            FilterableListView::EndList(List);
+            FilterableListView::End(List);
+        }
+    };
+
+    void FilterableListView_CustomSurface_MeasuresAndClampsIndividualRows()
+    {
+        using App = FilterableListViewGeometryApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        for (bool custom : { false, true })
+        {
+            App::Custom = custom;
+            DO(engine, "wait --frames 3");
+            const auto panel = QueryBox(engine, S("filter"));
+            const auto first = QueryBox(engine, S("__row:1"));
+            CHECK(panel.Height == (i32)App::Measured);
+            CHECK(custom ? first.X == panel.X + 8 : first.X > panel.X + 5);
+            CHECK(first.Radius == (custom ? 5 : 8));
+            CHECK(QueryBox(engine, S("__row:2")).Radius == (custom ? 1 : 16));
+        }
+        Close(app);
+    }
+
     struct CommandPaletteFilterHeightApp
     {
         static inline UI::CommandPalette::State* Palette = nullptr;
@@ -192,16 +241,13 @@ namespace UiTests
             const bool tall = CommandPalette::CurrentPage(Palette) == 1;
             const u32 count = tall ? 20 : 2;
             ListView::RowInfo* rows = SArena_PushArray<ListView::RowInfo>(arena, count);
-            for (u32 i = 0; i < count; ++i)
-            {
-                rows[i] = { .Key = i + 1, .Height = ListView::DefaultRowHeight(ComponentSize::Medium) };
-            }
+            const f32 rowHeight = GetControlMetrics(ComponentSize::Medium).Height;
+            for (u32 i = 0; i < count; ++i) rows[i] = { .Key = i + 1, .Height = rowHeight };
 
             CommandPalette::Params params = {};
             params.Rows = { rows, count };
-            params.MaxHeightPx = 180;
             CommandPalette::Begin(S("palette"), Palette, params,
-                    CommandPalette::Options{}.ShowCloseButton(ShowCloseButton));
+                    CommandPalette::Options{}.MaxHeight(SizePixels(180)).ShowCloseButton(ShowCloseButton));
             if (CommandPalette::AcceptsContent(Palette))
             {
                 ListView::State* list = CommandPalette::List(Palette);

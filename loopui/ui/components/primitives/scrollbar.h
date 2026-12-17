@@ -11,8 +11,6 @@ namespace UI
 
     static constexpr u16 ScrollbarMinThumbDesign = 40;
 
-    u16 CapsuleRadius(f32 thickness);
-
     struct ScrollbarParams
     {
         f32 ViewportExtent = 0.0f;

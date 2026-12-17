@@ -82,10 +82,7 @@ namespace Harness::Cli::GalleryApp
 
     inline UI::ElementOptions PanelOptions()
     {
-        return UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M))
-            .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-            .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-            .Border(UI::Border(1)).BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle));
+        return UI::Chrome::Panel().Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M));
     }
 
     inline void BeginStage(const SChar* id, u16 minHeight = 240, bool centered = true)

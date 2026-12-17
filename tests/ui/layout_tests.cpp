@@ -7,6 +7,69 @@
 
 namespace UiTests
 {
+    struct LayoutRoundedChildrenApp
+    {
+        static inline u32 Clicks = 0;
+        static inline bool Clip = false;
+        static inline Transform32 Transform = {};
+        static inline Transform32 HostTransform = {};
+
+        static void Build()
+        {
+            using namespace UI;
+            Element& host = BeginContainer(S("host"), ElementOptions{}.Row().Width(SizePixels(80)).Height(SizePixels(80)).BackgroundColor(Color(0, 0, 0)));
+            host.VisualTransform = HostTransform;
+            Element& panel = BeginContainer(S("panel"), ElementOptions{}.Width(SizePixels(100)).Height(SizePixels(80))
+                .FlexShrink(1).ClipChildren(Clip).BorderRadius(BorderRadius(32, 0, 0, 0)));
+            panel.VisualTransform = Transform;
+            Element& fill = MakeElement(S("target"), ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Clickable().BackgroundColor(Color(255, 0, 0)));
+            if (ResultFromElement(&fill).Activated()) ++Clicks;
+            EndContainer();
+            EndContainer();
+        }
+    };
+
+    void Layout_RoundedChildClip_MasksPaintAndClicksWithoutShrinking()
+    {
+        using App = LayoutRoundedChildrenApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        auto click = [&](Point32 at, bool activates) {
+            const u32 before = App::Clicks;
+            Pointer(engine, S("down"), at);
+            Pointer(engine, S("up"), at);
+            CHECK(App::Clicks == before + activates);
+        };
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert panel.geometry.border.width == 100");
+        click({ 2, 2 }, true);
+        App::Clip = true;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert panel.geometry.border.width == 100");
+        DO(engine, "assert panel.layout.overflow == visible");
+        CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 2,2")), S("color")), S("#000000ff")));
+        click({ 2, 2 }, false);
+        DO(engine, "pointer down 60,2");
+        DO(engine, "pointer up 2,2");
+        CHECK(App::Clicks == 1);
+        click({ 60, 2 }, true);
+        App::Transform.TranslateX = 30;
+        DO(engine, "wait --frames 2");
+        click({ 32, 2 }, false);
+        click({ 110, 40 }, true);
+        App::Transform.ScaleX = App::Transform.ScaleY = 0.5f;
+        DO(engine, "wait --frames 2");
+        click({ 56, 21 }, false);
+        click({ 80, 21 }, true);
+        App::Transform = {};
+        App::HostTransform.ScaleX = App::HostTransform.ScaleY = 0.5f;
+        DO(engine, "wait --frames 2");
+        CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 22,40")), S("color")), S("#ff0000ff")));
+        click({ 22, 40 }, true);
+        click({ 73, 40 }, false);
+        Close(app);
+    }
+
     struct LayoutOutOfViewApp
     {
         static inline bool Pushed = false;

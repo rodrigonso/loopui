@@ -8,6 +8,48 @@
 
 namespace UI
 {
+    static bool EnterChildClip(const Element* el, Point32& position)
+    {
+        const Rect32 rect = Internal::WindowRect(el, el->Geometry.PaddingRect);
+        const Transform32 visual = el->Geometry.CumulativeVisualTransform;
+        if (!visual.IsIdentity())
+        {
+            if (visual.ScaleX == 0.0f || visual.ScaleY == 0.0f) return false;
+            const ScrollOffset scroll = el->Geometry.CumulativeScrollTransform;
+            const Point32 point = TransformPoint(position, scroll);
+            position.X = (i32)floorf((point.X + 0.5f - visual.TranslateX) / visual.ScaleX) - scroll.TranslateX;
+            position.Y = (i32)floorf((point.Y + 0.5f - visual.TranslateY) / visual.ScaleY) - scroll.TranslateY;
+        }
+        if (!PointInRect(position, rect)) return false;
+        const Corners corners = InnerClipRadii(el);
+        if (!corners.TopLeft && !corners.TopRight && !corners.BottomLeft && !corners.BottomRight) return true;
+        const f32 x = (f32)(position.X - rect.Left) + 0.5f;
+        const f32 y = (f32)(position.Y - rect.Top) + 0.5f;
+        const f32 w = (f32)(rect.Right - rect.Left), h = (f32)(rect.Bottom - rect.Top);
+        const bool left = x < w * 0.5f;
+        const u16 radius = y < h * 0.5f ? (left ? corners.TopLeft : corners.TopRight) : (left ? corners.BottomLeft : corners.BottomRight);
+        const f32 r = min((f32)radius, min(w, h) * 0.5f);
+        const f32 dx = r - min(x, w - x), dy = r - min(y, h - y);
+        return dx <= 0 || dy <= 0 || dx * dx + dy * dy <= r * r;
+    }
+
+    static bool EnterAncestorClips(const Element* el, Point32& position)
+    {
+        for (const Element* parent = VisualParentOf(el); parent; parent = VisualParentOf(parent))
+            if (parent->Internal.ClipChildren) return EnterAncestorClips(parent, position) && EnterChildClip(parent, position);
+        return true;
+    }
+
+    bool Internal::HitTest(const Element* el, Point32 position, Point32* local)
+    {
+        const Rect32 rect = HitRect(el);
+        if (!el->HasTransformedClip && !PointInRect(position, rect)) return false;
+        if (!EnterAncestorClips(el, position)) return false;
+        if (el->HasTransformedClip && !PointInRect(position, rect)) return false;
+        if (local) *local = TransformPoint(position, el->Geometry.CumulativeScrollTransform);
+        return true;
+    }
+
     namespace
     {
         using Internal::Context;
@@ -21,7 +63,6 @@ namespace UI
         using Internal::g_Context;
         using Internal::DefersScrollExemptChildren;
         using Internal::ForEachChildInPaintOrder;
-        using Internal::WindowRect;
         using Internal::HitRect;
 
         S_FORCEINLINE bool IsMouseButton(::Input::PointerButton b)
@@ -34,14 +75,13 @@ namespace UI
             return (u8)b - (u8)::Input::PointerButton::Left;
         }
 
-        template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor, u16 depth = 0)
+        template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor)
         {
             if (!root) return true;
-            const bool insideChildren = !root->Internal.ClipChildren
-                || PointInRect(position, WindowRect(root, RectIntersection(root->Geometry.PaddingRect, root->Geometry.ClipRect)));
-            if (insideChildren)
+            Point32 childPosition = position;
+            if (root->Hierarchy.First && (!root->Internal.ClipChildren || EnterChildClip(root, childPosition)))
             {
-                auto descend = [&](Element* child) { return TraverseHitOrder(child, position, visitor, (u16)(depth + 1)); };
+                auto descend = [&](Element* child) { return TraverseHitOrder(child, childPosition, visitor); };
                 if (DefersScrollExemptChildren(root))
                 {
                     if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::Exempt, descend)) return false;
@@ -49,7 +89,7 @@ namespace UI
                 }
                 else if (!ForEachChildInPaintOrder<true>(root, ScrollChildren::All, descend)) return false;
             }
-            return visitor(root, depth);
+            return visitor(root, position);
         }
 
         bool IsHoverInputAllowed(const Element* element)
@@ -116,13 +156,13 @@ namespace UI
                 if (PointInRect(position, g_Context->AppBar.ControlAreas[i])) { inAppBarControl = true; break; }
 
             TraverseHitOrder(root, position,
-                [&](Element* el, u16)
+                [&](Element* el, Point32 point)
                 {
                     const auto& b = el->Behavior;
                     if (el == root) return true;
                     const bool interactive = b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable;
                     if (!interactive && !b.TouchActionNone) return true;
-                    if (!PointInRect(position, HitRect(el))) return true;
+                    if (!PointInRect(point, HitRect(el))) return true;
                     if (inAppBarControl && el->State.FloatingRootID == el->ID && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
                         return true;
                     if (b.TouchActionNone && !targets.Hover) targets.TouchActionNone = true;
@@ -404,7 +444,7 @@ namespace UI
             if (outHit) *outHit = hit;
             if (!offeredKinds) return nullptr;
             for (Element* el = hit; el && el != root; el = VisualParentOf(el))
-                if (el->Behavior.Droppable && !el->Behavior.Disabled && (el->Behavior.DropKinds & offeredKinds) != 0 && PointInRect(position, HitRect(el)))
+                if (el->Behavior.Droppable && !el->Behavior.Disabled && (el->Behavior.DropKinds & offeredKinds) != 0 && Internal::HitTest(el, position))
                     return el;
             return nullptr;
         }
@@ -475,7 +515,6 @@ namespace UI
             PointerState& input, Element* element, ElementResult& result, bool activates, i8& hoverAllowedCache)
         {
             const auto& elFlags = element->Behavior;
-            const auto& elGeo = element->Geometry;
             const bool isClickable = elFlags.MouseClickable;
             auto hoverAllowed = [&]() -> bool
             {
@@ -494,12 +533,7 @@ namespace UI
                 const bool isMouse = IsMouseButton(evt->PointerButton);
                 const bool needsGeometry = isMouse || evt->Kind == EventKind::Scroll;
                 Point32 evtMouse = {};
-                bool inBounds = false;
-                if (needsGeometry)
-                {
-                    evtMouse = TransformPoint(evt->Position, elGeo.CumulativeScrollTransform);
-                    inBounds = PointInRect(evtMouse, elGeo.BorderRect) && PointInRect(evtMouse, elGeo.ClipRect);
-                }
+                const bool inBounds = needsGeometry && Internal::HitTest(element, evt->Position, &evtMouse);
 
                 const u8 btnIdx = isMouse ? MouseButtonIndex(evt->PointerButton) : 0;
                 const bool pointerTargetsElement = !needsGeometry || !input.RoutingValid || evt->TargetID == element->ID;
@@ -1274,18 +1308,13 @@ namespace UI
         if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
 
         const auto& elFlags = element->Behavior;
-        const auto& elGeo = element->Geometry;
         const bool anyInteractive = elFlags.MouseClickable || elFlags.Hoverable || elFlags.Draggable || elFlags.Droppable
                                     || elFlags.KeyboardFocusable || element->Internal.Scrollable;
         if (!anyInteractive)
         {
             element->State.KeyboardFocus = KeyboardFocusState::None;
-            if (element->Internal.Visible && !input.HoverSuppressed)
-            {
-                const Point32 passiveMouse = TransformPoint(input.Position, elGeo.CumulativeScrollTransform);
-                if (PointInRect(passiveMouse, elGeo.BorderRect) && PointInRect(passiveMouse, elGeo.ClipRect) && IsHoverInputAllowed(element))
-                    result.Flags |= MouseOver;
-            }
+            if (element->Internal.Visible && !input.HoverSuppressed && Internal::HitTest(element, input.Position) && IsHoverInputAllowed(element))
+                result.Flags |= MouseOver;
             return result;
         }
 
@@ -1337,8 +1366,7 @@ namespace UI
             }
         }
 
-        const Point32 mouse = TransformPoint(input.Position, elGeo.CumulativeScrollTransform);
-        if (!input.HoverSuppressed && PointInRect(mouse, elGeo.BorderRect) && PointInRect(mouse, elGeo.ClipRect) && hoverAllowed())
+        if (!input.HoverSuppressed && Internal::HitTest(element, input.Position) && hoverAllowed())
         {
             result.Flags |= MouseOver;
             if ((isClickable || elFlags.Hoverable) && (!input.RoutingValid || input.HoverTarget == element)

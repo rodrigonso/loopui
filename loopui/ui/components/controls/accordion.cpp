@@ -33,8 +33,6 @@ namespace UI::Accordion
         u64 ItemKey = 0;
         Element* Item = nullptr;
         Element* Header = nullptr;
-        Element* LastHeader = nullptr;
-        bool LastHeaderOpen = false;
         bool Toggled = false;
         u64 ToggledKey = 0;
     };
@@ -77,13 +75,6 @@ namespace UI::Accordion
             --state->KeyCount;
         }
 
-        u16 InnerRadius(const State* state)
-        {
-            if (state->Bare) return ControlCornerRadius(state->Size);
-            const u16 radius = Theme::PanelRadius();
-            return radius > c_controlBorderWidth ? (u16)(radius - c_controlBorderWidth) : 0;
-        }
-
         void RenderChevron(Element* element)
         {
             const Element* header = VisualParentOf(element);
@@ -120,22 +111,15 @@ namespace UI::Accordion
                                                 .Cap(Renderer::PathStrokeCap::Round));
         }
 
-        ElementOptions HeaderOptions(const State* state, const ElementOptionsData& options, bool first, bool isStatic)
+        ElementOptions HeaderOptions(const State* state, const ElementOptionsData& options, bool isStatic)
         {
-            const ComponentSize size = state->Size;
-            const u16 radius = InnerRadius(state);
-            const BorderRadius corners = state->Bare ? BorderRadius(radius) : BorderRadius(first ? radius : 0, first ? radius : 0, 0, 0);
-
-            ElementOptions defaults = ElementOptions{}
+            ElementOptions defaults = Chrome::Control(state->Size, options.Layout)
                                           .Row()
                                           .AlignItems(AlignItems::Center)
-                                          .Width(SizeFill())
-                                          .Height(SizeFit())
-                                          .MinHeight(ControlMinHeight(size, Border(0)))
-                                          .Padding(Padding((u16)(ComponentPadding(size).Top + Sp(Theme::Spacing::XXS)), Sp(Theme::Spacing::L)))
-                                          .Gap(ComponentGap(size))
-                                          .BorderRadius(corners);
-            ElementOptions header = MergeElementOptions(options, defaults);
+                                          .Width(SizeFill());
+            defaults.Padding(Padding((u16)(defaults.Layout.Padding->Top + Sp(Theme::Spacing::XXS)), Sp(Theme::Spacing::L)));
+            if (!state->Bare) defaults.BorderRadius(0);
+            ElementOptions header = options.WithDefaults(defaults);
             if (isStatic)
             {
                 header.Behavior.MouseClickable = false;
@@ -164,7 +148,7 @@ namespace UI::Accordion
                                           .Height(SizeFit())
                                           .Gap(Sp(Theme::Spacing::M))
                                           .Padding(Padding(top, inset, inset, inset));
-            ElementOptions content = MergeElementOptions(state->Content, defaults);
+            ElementOptions content = state->Content.WithDefaults(defaults);
             content.Layout.FlexShrink = 0;
             content.Behavior.ArrowNav = ArrowNav::Both;
             BeginContainer(S("__content"), content);
@@ -229,8 +213,6 @@ namespace UI::Accordion
         state->ContentOpen = false;
         state->Item = nullptr;
         state->Header = nullptr;
-        state->LastHeader = nullptr;
-        state->LastHeaderOpen = false;
         state->Toggled = false;
         state->ToggledKey = 0;
 
@@ -241,9 +223,9 @@ namespace UI::Accordion
         }
         state->Built = true;
 
-        ElementOptions defaults = options._Bare ? ElementOptions{} : Chrome::Surface(Chrome::SurfaceRole::Panel);
+        ElementOptions defaults = options._Bare ? ElementOptions{} : Chrome::Panel(options._Size).ClipChildren();
         defaults.Width(SizeFill()).Height(SizeFit());
-        ElementOptions root = MergeElementOptions(options, defaults);
+        ElementOptions root = options.WithDefaults(defaults);
         root.Layout.Direction = FlexDirection::Column;
         root.Layout.RowGap = 0;
         root.Behavior.ArrowNav = ArrowNav::Vertical;
@@ -272,11 +254,10 @@ namespace UI::Accordion
     Element& BeginHeader(State* state, const ItemOptions& options)
     {
         S_FAIL_IF(!state->Item || state->Header || state->HeaderDone, S("Accordion: expected one header per item"));
-        const bool first = state->ItemIndex == 0;
         state->ItemStatic = options._Static;
         state->ItemExpanded = options._Expanded;
 
-        Element& header = BeginContainer<HeaderResult>(S("__header"), HeaderOptions(state, options, first, options._Static));
+        Element& header = BeginContainer<HeaderResult>(S("__header"), HeaderOptions(state, options, options._Static));
         header.DataAs<HeaderResult>().Title = {};
         state->Header = &header;
         return header;
@@ -287,7 +268,7 @@ namespace UI::Accordion
         S_FAIL_IF(!state->Header, S("Accordion: Chevron belongs between BeginHeader and EndHeader"));
         if (state->ItemStatic) return;
         const u16 size = Sp(Theme::Spacing::XL);
-        ElementOptions chevron = MergeElementOptions(options, ElementOptions{}.Width(SizePixels(size)).Height(SizePixels(size)).FlexShrink(0));
+        ElementOptions chevron = options.WithDefaults(ElementOptions{}.Width(SizePixels(size)).Height(SizePixels(size)).FlexShrink(0));
         chevron.RenderBackground(RenderChevron);
         MakeElement(S("__chevron"), chevron);
     }
@@ -321,8 +302,6 @@ namespace UI::Accordion
         headerData.Expanded = expanded;
         headerData.OpenT = t;
 
-        state->LastHeader = &headerElement;
-        state->LastHeaderOpen = open;
         if (expanded) state->ExpandedCount++;
         state->ItemIndex++;
 
@@ -387,13 +366,6 @@ namespace UI::Accordion
         S_FAIL_IF(!state->Building, S("Accordion: End without Begin"));
         state->Building = false;
         S_FAIL_IF(state->Item, S("Accordion: an item was left open; pair BeginItem with EndItem"));
-        if (state->LastHeader && !state->LastHeaderOpen && !state->Bare)
-        {
-            const u16 radius = InnerRadius(state);
-            state->LastHeader->Style.BorderRadius.BottomLeft = radius;
-            state->LastHeader->Style.BorderRadius.BottomRight = radius;
-        }
-
         Element* root = GetCurrentParent();
         auto& data = root->DataAs<Result>();
         data.ItemCount = state->ItemIndex;

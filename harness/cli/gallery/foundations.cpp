@@ -59,16 +59,8 @@ namespace Harness::Cli::GalleryApp
             StoryHeader(S("FOUNDATIONS"), S("Text"),
                 S("Type scale, weights, decorations, alignment, overflow, OpenType figures, and selectable rich text."));
 
-            UI::BeginContainer(S("txt_stage"), UI::ElementOptions{}
-                                                   .Width(UI::SizeFill())
-                                                   .MinHeight(UI::SizePixels(UI::Sp(132)))
-                                                   .Column()
-                                                   .JustifyContent(UI::JustifyContent::Center)
-                                                   .Padding(UI::Padding(UI::Sp(28), UI::Sp(32)))
-                                                   .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                   .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                   .Border(UI::Border(1))
-                                                   .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+            UI::BeginContainer(S("txt_stage"), PanelOptions().Gap(0).MinHeight(UI::SizePixels(UI::Sp(132)))
+                .JustifyContent(UI::JustifyContent::Center).Padding(UI::Padding(UI::Sp(28), UI::Sp(32))));
             {
                 static constexpr f32 kScales[] = {
                     UI::Theme::Type::Caption,
@@ -159,15 +151,7 @@ namespace Harness::Cli::GalleryApp
 
             UI::BeginContainer(S("txt_scale_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             SectionLabel(S("txt_scale_lbl"), S("TYPE SCALE"));
-            UI::BeginContainer(S("txt_scale_card"), UI::ElementOptions{}
-                                                        .Width(UI::SizeFill())
-                                                        .Column()
-                                                        .Gap(UI::Sp(UI::Theme::Spacing::M))
-                                                        .Padding(UI::Padding(UI::Sp(20)))
-                                                        .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                        .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                        .Border(UI::Border(1))
-                                                        .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+            UI::BeginContainer(S("txt_scale_card"), PanelOptions().Padding(UI::Padding(UI::Sp(20))));
             {
                 struct ScaleRow
                 {
@@ -207,15 +191,7 @@ namespace Harness::Cli::GalleryApp
 
             UI::BeginGrid(S("txt_spec_grid"), UI::GridOptions{}.Columns(2).Gap(UI::Sp(UI::Theme::Spacing::M)).Width(UI::SizeFill()));
             {
-                UI::BeginContainer(S("txt_weights_card"), UI::ElementOptions{}
-                                                              .Width(UI::SizeFill())
-                                                              .Column()
-                                                              .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                              .Padding(UI::Padding(UI::Sp(20)))
-                                                              .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                              .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                              .Border(UI::Border(1))
-                                                              .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+                UI::BeginContainer(S("txt_weights_card"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(20))));
                 {
                     SectionLabel(S("w_lbl"), S("FONT WEIGHTS"));
                     struct WeightRow
@@ -246,15 +222,7 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
 
-                UI::BeginContainer(S("txt_colors_card"), UI::ElementOptions{}
-                                                             .Width(UI::SizeFill())
-                                                             .Column()
-                                                             .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                             .Padding(UI::Padding(UI::Sp(20)))
-                                                             .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                             .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                             .Border(UI::Border(1))
-                                                             .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+                UI::BeginContainer(S("txt_colors_card"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(20))));
                 {
                     SectionLabel(S("tc_lbl"), S("SEMANTIC TONES"));
                     struct ToneRow
@@ -292,15 +260,7 @@ namespace Harness::Cli::GalleryApp
 
             UI::BeginContainer(S("txt_rich_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             SectionLabel(S("txt_rich_lbl"), S("RICH TEXT & INLINE SPANS"));
-            UI::BeginContainer(S("txt_rich_card"), UI::ElementOptions{}
-                                                       .Width(UI::SizeFill())
-                                                       .Column()
-                                                       .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                                       .Padding(UI::Padding(UI::Sp(20)))
-                                                       .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                                                       .BorderRadius(UI::BorderRadius(UI::Theme::PanelRadius()))
-                                                       .Border(UI::Border(1))
-                                                       .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
+            UI::BeginContainer(S("txt_rich_card"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(20))));
             {
                 const SChar* richCopy = S(
                     "LoopUI supports bold, italic, UI::RichText::Build(), interactive links, wavy diagnostics, and deprecated text in a single selectable paragraph.");
@@ -420,7 +380,7 @@ namespace Harness::Cli::GalleryApp
                             .Gap(UI::Sp(UI::Theme::Spacing::S))
                             .Padding(UI::Padding(UI::Sp(4), UI::Sp(10)))
                             .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                            .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius()))
+                            .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()))
                             .Border(UI::Border(1))
                             .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
                     UI::Icon(S("sel_ic"), g->SelectedIcon, UI::IconOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)));

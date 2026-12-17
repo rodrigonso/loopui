@@ -15,7 +15,7 @@ namespace UI::Checkbox
             auto* data = &outer->DataAs<Result>();
             const bool active = data->State != Checkbox::CheckState::Unchecked;
             const Border border = ControlBorder();
-            const u16 radius = SquareCornerRadius((f32)data->BoxSize);
+            const u16 radius = CornerRadiusForHeight((f32)data->BoxSize);
             const Color bgColor = Animation::To(&data->BackgroundColor, active ? data->CheckedColor : data->UncheckedColor, Motion::State);
             const Color borderColor = active ? data->CheckedColor : Chrome::EdgeColor(Chrome::Edge::Indicator);
             Renderer::DrawBorder(boxRect, bgColor, borderColor, border.Left, border.Top, border.Right, border.Bottom, radius, radius, radius, radius);
@@ -77,40 +77,19 @@ namespace UI::Checkbox
             const bool labelLeft = hasLabel && options._LabelSide == Checkbox::LabelSide::Left;
 
             ElementOptions checkboxDefaults = framed
-                ? Chrome::FieldFrame(size, FieldStyle::Outlined).Width(SizeFit()).Height(SizeFit()).KeyboardFocusable()
-                : ElementOptions{}.Width(SizeFit()).Height(SizeFit()).KeyboardFocusable();
-            if (framed && !options.Layout.Padding && checkboxDefaults.Layout.Padding)
+                ? Chrome::FieldFrame(size, FieldStyle::Outlined, ValidationState::None, options.Layout)
+                : Chrome::Control(size, options.Layout).Padding(0);
+            checkboxDefaults.Width(SizeFit()).Clickable().Hoverable().KeyboardFocusable();
+            if (framed && !options.Layout.Padding)
             {
-                const u16 innerHeight = (u16)(ComputeControlHeightNoBorder(size) + 0.5f);
+                const u16 innerHeight = ControlMinHeight(size, Border(0)).Value;
                 const u16 boxInset = innerHeight > metrics.Box ? (u16)((innerHeight - metrics.Box) / 2) : (u16)0;
-                if (!hasLabel)
-                {
-                    checkboxDefaults.Layout.Padding->Left = boxInset;
-                    checkboxDefaults.Layout.Padding->Right = boxInset;
-                }
-                else if (labelLeft)
-                {
-                    checkboxDefaults.Layout.Padding->Right = boxInset;
-                }
-                else
-                {
-                    checkboxDefaults.Layout.Padding->Left = boxInset;
-                }
+                if (!labelLeft) checkboxDefaults.Layout.Padding->Left = boxInset;
+                if (!hasLabel || labelLeft) checkboxDefaults.Layout.Padding->Right = boxInset;
             }
-            if (!options.Layout.Height.Set) checkboxDefaults.Layout.MinHeight = ControlMinHeight(size);
-
-            ElementOptions outerOpts = MergeElementOptions(options, checkboxDefaults);
-            outerOpts.Layout.Direction = FlexDirection::Row;
-            outerOpts.Layout.AlignItems = AlignItems::Center;
-            outerOpts.Layout.ColumnGap = ComponentGap(size);
-            outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
-            outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
-            if (!framed)
-            {
-                outerOpts.Behavior.SuppressHoverOverlay = true;
-                outerOpts.Behavior.SuppressPressedOverlay = true;
-            }
-            outerOpts.Style.Cursor = Cursor::Hand;
+            ElementOptions outerOpts = options.WithDefaults(checkboxDefaults);
+            outerOpts.Row().AlignItems(AlignItems::Center).SetCursor(Cursor::Hand);
+            if (!framed) outerOpts.SuppressHoverOverlay().SuppressPressedOverlay();
 
             const ElementLayout& layout = outerOpts.Layout;
             const Overflow overflow = layout.Overflow.Or(Overflow::Visible);
@@ -118,9 +97,8 @@ namespace UI::Checkbox
                                 !layout.Wrap.Or(0) && !layout.Reverse.Or(0) && (overflow == Overflow::Visible || overflow == Overflow::Hidden) && !outerOpts.Style.MeasureContent;
             if (folded)
             {
-                Padding padding = layout.Padding.Or(outerOpts._Size ? GetComponentMetrics(*outerOpts._Size).Insets : Padding(0));
+                Padding& padding = *outerOpts.Layout.Padding;
                 (labelLeft ? padding.Right : padding.Left) += metrics.Box + (hasLabel ? *layout.ColumnGap : 0);
-                outerOpts.Layout.Padding = padding;
                 outerOpts.Style.RenderBackground = RenderCheckboxRow;
                 outerOpts.Style.MeasureContent = MeasureCheckboxRow;
             }

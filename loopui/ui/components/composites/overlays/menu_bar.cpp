@@ -204,7 +204,7 @@ namespace UI::MenuBar
         state->LastMouse = mouse;
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XXS));
-        ElementOptions bar = MergeElementOptions(options, defaults);
+        ElementOptions bar = options.WithDefaults(defaults);
         bar.Behavior.ArrowNav = ArrowNav::Horizontal;
         Element& root = BeginContainer<Result>(id, bar);
         if (root.Behavior.Disabled)

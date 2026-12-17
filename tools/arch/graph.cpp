@@ -224,7 +224,7 @@ namespace LoopUIArch
                 {
                     if (parts.size() >= 3 && parts[2] == "components")
                     {
-                        std::string sub = "controls";
+                        std::string sub = "authoring";
                         if (parts.size() >= 4 &&
                             (parts[3] == "internal" || parts[3] == "primitives" || parts[3] == "controls" || parts[3] == "composites"))
                         {
@@ -1648,6 +1648,9 @@ namespace LoopUIArch
         addForbid("ui/core/*", "ui/components/*", "UI core must not depend on components");
         addForbid("ui/input/*", "ui/components/*", "UI input must not depend on components");
         addForbid("ui/input/*", "ui/core/ui", "UI input actions must not depend on UI element context");
+        addForbid("ui/components/authoring/*", "ui/components/primitives/*", "Component authoring must not depend on primitives");
+        addForbid("ui/components/authoring/*", "ui/components/controls/*", "Component authoring must not depend on controls");
+        addForbid("ui/components/authoring/*", "ui/components/composites/*", "Component authoring must not depend on composites");
         addForbid("ui/components/internal/*", "ui/components/primitives/*", "Component internals must not depend on primitives");
         addForbid("ui/components/internal/*", "ui/components/controls/*", "Component internals must not depend on controls");
         addForbid("ui/components/internal/*", "ui/components/composites/*", "Component internals must not depend on composites");

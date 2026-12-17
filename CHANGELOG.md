@@ -12,6 +12,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Custom components](docs/ui.md#building-a-custom-component) can use `UI::Chrome::Control`,
+  `FieldFrame` and `Panel` for the same geometry as built-in components, and `UI::MakeResult` for typed
+  results. Gallery's Theme Studio uses this API for its roundness presets.
+- `UI::Settings::SetRoundnessPercent` saves one proportional corner setting for controls
+  and panels across themes. Adjust **Roundness (%)** in Gallery's **Quick Appearance**
+  or **Theme Studio**.
+- `.ClipChildren()` clips child painting and pointer hits without changing flex sizing or scrolling.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
@@ -45,6 +52,20 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** If you include `loopui/ui/ui.h` directly, include `loopui/ui/components/component.h`
+  for `FieldStyle`, `ValidationState`, `ControlMetrics`, `EffectiveComponentSize` and
+  `GetControlMetrics`. `ControlMetrics::Height` is now a `u16` in logical pixels, like the other
+  metrics. Apps using `loopui/loopui.h` need no include changes.
+- **Breaking:** Replace `DefaultRowHeight` on lists, trees and tables and `Tabs::TabHeight`
+  with `UI::GetControlMetrics(size).Height`. Use `UI::ControlMinHeight(size, UI::Border(0)).Value`
+  instead of `TextInput::ComputeHeightNoBorder` and `UI::CapsuleCornerRadius` instead of `UI::CapsuleRadius`.
+- **Breaking:** Sheets and modals now use the same radius as other panels. Replace
+  `Radii.Surface` with `Radii.Panel` and `UI::Theme::SurfaceRadius()` with `UI::PanelCornerRadius()`.
+- **Breaking:** Move picker search, anchor and `Params::PopupMaxRows` to
+  [`ListPopupOptions`](docs/ui.md#fields-and-pickers) (`.MaxRows(count)`). Set bulk actions with
+  `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
+  collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
+  and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
   retain the color of the underlying surface or window backdrop.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
@@ -129,8 +150,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
-- `ComboBox`, `MultiSelect` and `TreeSelect` flyouts adjust list padding and selection
-  corners to keep highlighted rows clear of rounded panel edges.
+- Step indicators follow the theme's corner radius, including square corners. Stepper and
+  breadcrumb items use the same inner padding as other controls of their size.
+- Toggle and status bar items now respect the standard control height. Unframed checkboxes
+  and toggles use the same spacing whether their size is inherited or set directly.
+- Cards, tab panels, tables and flyouts now share a corner radius at each component size.
+  List highlights, field chips, time picker columns and segmented selections follow their enclosing
+  corners. Use `UI::ControlCornerRadius()` and `UI::PanelCornerRadius()` for custom UI.
+- Compact list, tree and menu rows keep their highlights clear of rounded corners.
+  Table and tree headers and rows stay aligned even with asymmetric padding.
+- Pointer hits on clipped children follow the painted bounds inside scaled parents.
 - `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
   menu or submenu (#109).
 - Disabled controls and their descendants no longer receive keyboard focus or edits.

@@ -42,9 +42,9 @@ namespace UI::Sheet
         {
             const u16 top = options._Side == Sheet::Side::Bottom ? 0 : AppBarBottom();
             const u16 sideHeight = (u16)((i32)window.Height > top ? (i32)window.Height - top : 0);
-            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Dialog).Column().Padding(Padding(0)).Gap(0).Size(size);
-            const u16 w = defaults.Layout.Border ? defaults.Layout.Border->Left : 0;
-            const u16 r = defaults.Style.BorderRadius ? defaults.Style.BorderRadius->TopLeft : 0;
+            ElementOptions defaults = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
+            const u16 w = defaults.Layout.Border->Left;
+            const u16 r = defaults.Style.BorderRadius->TopLeft;
             switch (options._Side)
             {
             case Sheet::Side::Left:
@@ -69,7 +69,7 @@ namespace UI::Sheet
                 break;
             }
 
-            ElementOptions resolved = MergeElementOptions(options, defaults);
+            ElementOptions resolved = options.WithDefaults(defaults);
             resolved.Behavior.HideScrollbar = {};
             resolved.Layout.Inset = defaults.Layout.Inset;
             Overlay::Internal::ApplyPanelShell(&resolved);
@@ -186,7 +186,7 @@ namespace UI::Sheet
                                             .Padding(Padding(Sp(Theme::Spacing::L), padH))
                                             .Border(Border(c_controlBorderWidth, 0, 0, 0))
                                             .BorderColor(Chrome::DividerColor());
-        return Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
+        return Overlay::Internal::BeginFooter(frame, options.WithDefaults(defaults));
     }
 
     void EndFooter(State* state) { Overlay::Internal::EndFooter(Overlay::Internal::GetPanelFrame(state)); }

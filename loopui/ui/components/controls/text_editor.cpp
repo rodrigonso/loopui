@@ -742,8 +742,6 @@ namespace UI::TextEditor
         TextCore::BeginEditFrame(&state->Session, state->Edit, true, options._ReadOnly, false, options._MaxLength);
         state->View.ScrollPastEnd = options._ScrollPastEnd;
 
-        ComponentSize specSize = EffectiveComponentSize(options._Size);
-        ComponentMetrics metrics = GetComponentMetrics(specSize);
         const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
         const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
         const u8 decorations = options.Text.ResolvedDecorations();
@@ -755,22 +753,20 @@ namespace UI::TextEditor
             lineHeightOverride = max(1.0f, ceilf(resolvedLineHeight.Resolve(naturalLineHeight, (f32)font.Size)));
         }
 
-        ElementOptions defaults = Chrome::FieldFrame(specSize, options._Style, options._Status)
+        ElementOptions defaults = Chrome::FieldFrame(options._Size, options._Style, options._Status)
                                       .Width(SizeFill())
                                       .Height(SizeFill())
                                       .Row()
                                       .Overflow(Overflow::Hidden)
-                                      .Padding(metrics.Insets)
+                                      .Clickable()
+                                      .Hoverable()
                                       .KeyboardActivatable();
-        ElementOptions outerOpts = MergeElementOptions(options, defaults);
+        defaults.Layout.MinHeight = {};
+        ElementOptions outerOpts = options.WithDefaults(defaults);
         ElementOptions contentOpts = {};
         contentOpts.Behavior = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
-        outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
-        outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
-
-        outerOpts.Behavior.SuppressHoverOverlay = true;
-        outerOpts.Behavior.SuppressPressedOverlay = true;
-        Padding textPadding = outerOpts.Layout.Padding.Or(metrics.Insets);
+        outerOpts.SuppressHoverOverlay().SuppressPressedOverlay();
+        const Padding textPadding = *outerOpts.Layout.Padding;
         outerOpts.Layout.Padding = Padding(0);
 
         Element& outer = MakeElement<Result>(id, outerOpts);
@@ -1134,13 +1130,15 @@ namespace UI::TextEditor
 
         const ComponentSize size = options._Size.Or(ComponentSize::Small);
         const u16 gap = Sp(Theme::Spacing::XS);
-        const ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Panel)
+        const ElementOptions defaults = Chrome::Panel(size)
                                             .Column()
                                             .Width(SizeFill())
                                             .Height(SizeFit())
                                             .Padding(Padding(Sp(Theme::Spacing::S)))
                                             .Gap(gap);
-        Element& root = BeginContainer<FindBarResult>(id, MergeElementOptions(options, defaults));
+        ElementOptions surface = options.WithDefaults(defaults);
+        if (!options.Layout.Padding) surface.Layout.Padding = Chrome::SafePadding(Chrome::InnerCorners(surface), *surface.Layout.Padding);
+        Element& root = BeginContainer<FindBarResult>(id, surface);
 
         bool navigated = false;
         bool replaced = false;

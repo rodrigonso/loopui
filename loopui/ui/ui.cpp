@@ -120,13 +120,8 @@ namespace UI
         }
     }
 
-    Corners InnerClipRadii(const Element* element)
+    Corners Internal::InsetCorners(Corners radii, Edges border)
     {
-        if (!element) return {};
-
-        const Corners radii = element->Style.BorderRadius;
-        const Edges border = element->Layout.Border;
-
         auto inner = [](u16 radius, u16 edgeA, u16 edgeB) -> u16
         {
             const u16 inset = LoopUI::Max(edgeA, edgeB);
@@ -139,6 +134,11 @@ namespace UI
             inner(radii.BottomRight, border.Right, border.Bottom),
             inner(radii.BottomLeft, border.Left, border.Bottom),
         };
+    }
+
+    Corners InnerClipRadii(const Element* element)
+    {
+        return element ? Internal::InsetCorners(element->Style.BorderRadius, element->Layout.Border) : Corners{};
     }
 
     namespace
@@ -323,16 +323,8 @@ namespace UI
         bool PushElementVisualTransform(Element* el)
         {
             if (el->VisualTransform.IsIdentity()) return false;
-            if (!el->VisualTransform.HasScale())
-            {
-                Renderer::PushMatrix(Matrix3x2::Translation(el->VisualTransform.TranslateX, el->VisualTransform.TranslateY));
-                return true;
-            }
-            const Rect32 r = el->Geometry.BorderRect;
-            const f32 cx = (f32)(r.Left + r.Right) * 0.5f;
-            const f32 cy = (f32)(r.Top + r.Bottom) * 0.5f;
-            Renderer::PushMatrix(Matrix3x2::Translation(-cx, -cy) * Matrix3x2::Scale(el->VisualTransform.ScaleX, el->VisualTransform.ScaleY)
-                                 * Matrix3x2::Translation(cx + el->VisualTransform.TranslateX, cy + el->VisualTransform.TranslateY));
+            const Transform32 t = el->LocalVisualTransform();
+            Renderer::PushMatrix({ t.ScaleX, 0, 0, t.ScaleY, t.TranslateX, t.TranslateY });
             return true;
         }
 
@@ -538,6 +530,7 @@ namespace UI
 
             const bool wasVisible = element->Internal.Visible;
             const bool wasScrollable = element->Internal.Scrollable;
+            const bool wasClipping = element->Internal.ClipChildren;
             const u32 prevFrame = element->State.LastFrameUsed;
             const bool isFirstFrame = (prevFrame == 0) || (ctx->CurrentFrame - prevFrame > 1);
             if (prevFrame == ctx->CurrentFrame)
@@ -598,6 +591,7 @@ namespace UI
                 .Wrap = lo.Wrap.Or((u8)0),
                 .Reverse = lo.Reverse.Or((u8)0),
                 .IgnoresParentScroll = 0,
+                .ClipChildren = lo.ClipChildren.Or(false),
             };
 
             const ElementStyleOptions& so = options.Style;
@@ -658,6 +652,7 @@ namespace UI
             element->Internal = {};
             element->Internal.Visible = isFirstFrame ? false : wasVisible;
             element->Internal.Scrollable = isFirstFrame ? false : wasScrollable;
+            element->Internal.ClipChildren = !isFirstFrame && wasClipping;
             element->VisualTransform = {};
 
             if (ctx->Floating.AwaitingRootClaim)
@@ -1003,7 +998,7 @@ namespace UI
         const auto mouse = GetMousePosition();
         Renderer::ShaderContext ctx = { (f32)mouse.X, (f32)mouse.Y };
         ctx.CornerRadii = element->Style.BorderRadius;
-        ctx.Hover = !element->Behavior.Disabled && PointInRect(mouse, HitRect(element)) ? 1.0f : 0.0f;
+        ctx.Hover = !element->Behavior.Disabled && Internal::HitTest(element, mouse) ? 1.0f : 0.0f;
         if (shader.Animated && !Settings::IsMotionReduced())
         {
             RequestNextFrame(FrameReason::Decorative);
@@ -1286,11 +1281,6 @@ namespace UI
 
     const InheritedStyle& GetInheritedStyle() { return g_Context->Styles.Current; }
 
-    ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize)
-    {
-        return explicitSize.Or(GetInheritedStyle().Size).Or(Settings::GetDefaultComponentSize());
-    }
-
     static Internal::EffectPresets& CurrentPresets()
     {
         S_FAIL_IF(!g_Context, S("Effect presets require a UI context"));
@@ -1377,6 +1367,7 @@ namespace UI
         result.Layout.AlignSelf = Layout.AlignSelf.Or(defaults.Layout.AlignSelf);
         result.Layout.AlignContent = Layout.AlignContent.Or(defaults.Layout.AlignContent);
         result.Layout.Overflow = Layout.Overflow.Or(defaults.Layout.Overflow);
+        result.Layout.ClipChildren = Layout.ClipChildren.Or(defaults.Layout.ClipChildren);
         result.Layout.Position = Layout.Position.Or(defaults.Layout.Position);
         result.Layout.Wrap = Layout.Wrap.Or(defaults.Layout.Wrap);
         result.Layout.Reverse = Layout.Reverse.Or(defaults.Layout.Reverse);

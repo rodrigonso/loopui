@@ -60,6 +60,9 @@ namespace UI::Settings
 
     bool IsRoundedCornersEnabled();
     void SetRoundedCornersEnabled(bool enabled);
+    inline constexpr u32 MaxRoundnessPercent = 320;
+    u32 GetRoundnessPercent();
+    bool SetRoundnessPercent(u32 percent);
 
     bool IsShadowsEnabled();
     void SetShadowsEnabled(bool enabled);

@@ -11,19 +11,18 @@ namespace UI::Card
         constexpr u16 c_cardPadding[(u32)ComponentSize::Count] = { Theme::Spacing::L, Theme::Spacing::XL, Theme::Spacing::XXL };
         constexpr u16 c_cardGap[(u32)ComponentSize::Count] = { Theme::Spacing::S, Theme::Spacing::M, Theme::Spacing::L };
 
-        ElementOptions CardSurface(Card::Variant variant)
+        ElementOptions CardSurface(Card::Variant variant, ComponentSize size)
         {
+            ElementOptions surface = Chrome::Panel(size);
             switch (variant)
             {
             case Card::Variant::Elevated:
-                return Chrome::Surface(Chrome::SurfaceRole::Panel)
-                    .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
+                return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceRaised))
                     .BoxShadow(Theme::Shadow(Theme::Elevation::Raised));
             case Card::Variant::Filled:
-                return Chrome::Surface(Chrome::SurfaceRole::Panel)
-                    .BorderColor(Chrome::EdgeColor(Chrome::Edge::None))
+                return surface.BorderColor(Chrome::EdgeColor(Chrome::Edge::None))
                     .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSubtle));
-            default: return Chrome::Surface(Chrome::SurfaceRole::Panel);
+            default: return surface;
             }
         }
     }
@@ -48,13 +47,13 @@ namespace UI::Card
     Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        ElementOptions defaults = CardSurface(options._Variant)
+        ElementOptions defaults = CardSurface(options._Variant, size)
                                       .Column()
                                       .Width(SizeFill())
                                       .Height(SizeFit())
                                       .Padding(Padding(Sp(c_cardPadding[(u32)size])))
                                       .Gap(Sp(c_cardGap[(u32)size]));
-        ElementOptions card = MergeElementOptions(options, defaults);
+        ElementOptions card = options.WithDefaults(defaults);
 
         const bool interactive = options.Behavior.MouseClickable.Or(false);
         if (interactive)
@@ -73,7 +72,7 @@ namespace UI::Card
 
     HeaderResult BuildHeader(const SChar* id, SString title, SString subtitle, const HeaderOptions& options)
     {
-        ElementOptions header = MergeElementOptions(options, ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
+        ElementOptions header = options.WithDefaults(ElementOptions{}.Column().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XXS)));
         Element& element = BeginContainer<HeaderResult>(id, header);
         auto& data = element.DataAs<HeaderResult>();
         data.Title = CopyFrameString(title);

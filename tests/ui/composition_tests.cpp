@@ -1,4 +1,5 @@
 #include "tests/ui/support.h"
+#include "loopui/ui/components/component.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/controls/alert.h"
 #include "loopui/ui/components/controls/link.h"
@@ -12,8 +13,6 @@
 #include "loopui/ui/components/controls/segmented_button.h"
 #include "loopui/ui/components/controls/stepper.h"
 #include "loopui/ui/components/controls/toggle.h"
-#include "loopui/ui/components/composites/collections/list_view.h"
-#include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
 #include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -391,6 +390,83 @@ namespace UiTests
 
     struct CustomWidgetOptions : UI::OptionsBase<CustomWidgetOptions, UI::OptionCap::Control> {};
 
+    struct ControlGeometryApp
+    {
+        static inline UI::TextInput::State* Field = nullptr;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Field = UI::TextInput::MakeState(); }
+        static void Shutdown() { UI::TextInput::ReleaseState(Field); }
+
+        static void Build()
+        {
+            using namespace UI;
+            const SString label = SString_Literal(GetArena(), S("Label"));
+            BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()));
+            BeginContainer(S("custom"), Chrome::Control().Row().Width(SizeFit()));
+            Text(S("first"), label);
+            Text(S("second"), label);
+            EndContainer();
+            Button::Build(S("button"), label);
+            TextInput::Build(S("field"), Field, TextInput::Options{}.Bare());
+            Checkbox::Build(S("check"), true, label, Checkbox::Options{}.Framed());
+            Checkbox::Build(S("plain"), true, label);
+            Checkbox::Build(S("sized_check"), true, label, Checkbox::Options{}.Size(EffectiveComponentSize()));
+            Toggle::Build(S("toggle"), true, label);
+            Toggle::Build(S("sized_toggle"), true, label, Toggle::Options{}.Size(EffectiveComponentSize()));
+            const RadioGroup::Item choices[] = { { label } };
+            RadioGroup::Build(S("radio"), choices, 1, 0);
+            const SegmentedButton::Item segments[] = { { label }, { label } };
+            SegmentedButton::Build(S("segments"), segments, 2, 0);
+            StatusBar::Begin(S("status"), StatusBar::Options{}.Size(EffectiveComponentSize()));
+            StatusBar::BuildItem(S("item"), label);
+            StatusBar::End();
+            Chip::Build(S("chip"), label);
+            Badge::Build(S("badge"), label);
+            Button::Build(S("short_button"), label, Button::Options{}.Height(SizePixels(20)).Padding(0).BorderRadius(1));
+            Button::Build(S("thick_button"), label, Button::Options{}.Border(Border(3)).Padding(0));
+            EndContainer();
+        }
+    };
+
+    void ControlGeometry_SizeAndRoundness_AlignBuiltInAndCustomControls()
+    {
+        using namespace UI;
+        Session* app = OpenFor<ControlGeometryApp>({ 640, 640 });
+        for (auto size : { ComponentSize::Small, ComponentSize::Medium, ComponentSize::Large })
+        {
+            Settings::SetDefaultComponentSize(size);
+            for (u32 percent : { 0u, 100u, 320u })
+            {
+                CHECK(Settings::SetRoundnessPercent(percent));
+                DO(app->Engine, "wait --frames 2");
+                const auto custom = QueryBox(app->Engine, S("custom"));
+                const auto metrics = GetControlMetrics(size);
+                CHECK(custom.Height == metrics.Height);
+                CHECK(custom.Radius == metrics.CornerRadius);
+                if (percent == 0) CHECK(custom.Radius == 0);
+                if (percent == 320) CHECK(custom.Radius == custom.Height / 2);
+                const auto first = QueryBox(app->Engine, S("first"));
+                const auto second = QueryBox(app->Engine, S("second"));
+                CHECK(first.X - custom.X == metrics.Padding.Left);
+                CHECK(second.X - first.X - first.Width == metrics.Gap);
+                for (auto id : { S("button"), S("field"), S("check"), S("toggle"), S("__item:0 --in radio"), S("segments"), S("item") })
+                {
+                    const auto box = QueryBox(app->Engine, id);
+                    CHECK(box.Height == custom.Height && box.Radius == custom.Radius);
+                }
+            }
+            CHECK(QueryBox(app->Engine, S("plain")).Width == QueryBox(app->Engine, S("sized_check")).Width);
+            CHECK(QueryBox(app->Engine, S("toggle")).Width == QueryBox(app->Engine, S("sized_toggle")).Width);
+            const auto chip = QueryBox(app->Engine, S("chip"));
+            CHECK(chip.Height == Chip::Height(size) && chip.Height < ControlMinHeight(size).Value);
+            CHECK(QueryBox(app->Engine, S("badge")).Height == chip.Height);
+            const auto fixed = QueryBox(app->Engine, S("short_button"));
+            CHECK(fixed.Height == 20 && fixed.Radius == 1);
+            CHECK(QueryBox(app->Engine, S("thick_button")).Height == ControlMinHeight(size, Border(3)).Value);
+        }
+        Close(app);
+    }
+
     struct ComponentOptionDefaultsApp
     {
         static inline bool Passed = false;
@@ -434,13 +510,10 @@ namespace UiTests
 
             const UI::ComponentSize baseSize = UI::EffectiveComponentSize();
             const UI::ControlMetrics baseMetrics = UI::GetControlMetrics();
-            const bool defaultRowOk = UI::TableView::DefaultRowHeight() == baseMetrics.Height
-                && UI::ListView::DefaultRowHeight() == baseMetrics.Height
-                && UI::TreeView::DefaultRowHeight() == baseMetrics.Height
-                && UI::Chip::Height() == UI::Chip::Height(baseSize)
+            const bool defaultsOk = UI::Chip::Height() == UI::Chip::Height(baseSize)
                 && UI::Overlay::SurfaceDefaults()._Size.Or(UI::ComponentSize::Medium) == baseSize
                 && baseMetrics.CornerRadius == UI::ControlCornerRadius(baseSize)
-                && baseMetrics.BorderWidth == UI::c_controlBorderWidth;
+                && UI::ControlMinHeight().Value == baseMetrics.Height;
 
             UI::InheritedStyle inherited = {};
             inherited.Size = UI::ComponentSize::Large;
@@ -449,6 +522,8 @@ namespace UiTests
             const UI::ComponentSize explicitSize = UI::EffectiveComponentSize(UI::ComponentSize::Small);
             const UI::ControlMetrics largeMetrics = UI::GetControlMetrics();
             const UI::ControlMetrics smallMetrics = UI::GetControlMetrics(UI::ComponentSize::Small);
+            const auto field = UI::Chrome::FieldFrame(UI::ComponentSize::Small, UI::FieldStyle::Outlined, UI::ValidationState::Error);
+            const auto panel = UI::Chrome::Panel();
             const bool inheritedOk = inheritedSize == UI::ComponentSize::Large
                 && explicitSize == UI::ComponentSize::Small
                 && largeMetrics.Height > smallMetrics.Height
@@ -456,12 +531,16 @@ namespace UiTests
                 && largeMetrics.CornerRadius == UI::ControlCornerRadius(UI::ComponentSize::Large)
                 && smallMetrics.CornerRadius == UI::ControlCornerRadius(UI::ComponentSize::Small)
                 && largeMetrics.CornerRadius > smallMetrics.CornerRadius
-                && largeMetrics.BorderWidth == UI::c_controlBorderWidth
-                && smallMetrics.BorderWidth == UI::c_controlBorderWidth
-                && UI::TableView::DefaultRowHeight() == largeMetrics.Height;
+                && panel.Layout.Border->Top == largeMetrics.BorderWidth
+                && panel.Style.BorderRadius->TopLeft == UI::PanelCornerRadius(inheritedSize)
+                && field.Layout.Border->Top == smallMetrics.BorderWidth
+                && field.Style.BorderRadius->TopLeft == smallMetrics.CornerRadius
+                && field.Style.BorderColor == UI::Theme::GetColor(UI::Theme::ColorToken::Danger)
+                && UI::ControlMinHeight(field._Size, UI::Border(0)).Value == smallMetrics.Height - 2 * smallMetrics.BorderWidth
+                && UI::ControlMinHeight().Value == largeMetrics.Height;
             UI::PopInheritedStyle();
 
-            Passed = mergeOk && overrideOk && defaultRowOk && inheritedOk;
+            Passed = mergeOk && overrideOk && defaultsOk && inheritedOk;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::EndContainer();
         }
@@ -473,6 +552,18 @@ namespace UiTests
         Session* app = OpenFor<ComponentOptionDefaultsApp>({ 320, 200 });
         DO(app->Engine, "wait --frames 1");
         CHECK(ComponentOptionDefaultsApp::Passed);
+
+        const auto panel = CustomWidgetOptions{}.Padding(0).Border(2).MaxWidth(UI::SizePixels(24))
+            .BorderRadius(32).WithDefaults(UI::Chrome::Panel());
+        const auto region = UI::Chrome::InsetRegion(panel, 40);
+        CHECK(region.Insets.Left == 0 && region.MaxWidth == 20);
+        CHECK(region.RowRadius(32) == 10);
+        CHECK(UI::Chrome::InsetRegion(panel, 16).RowRadius(32) == 6);
+
+        const auto safe = UI::Chrome::SafePadding(Corners(16, 0, 0, 0), UI::Padding(1));
+        const i32 dx = 16 - safe.Left, dy = 16 - safe.Top;
+        CHECK(dx * dx + dy * dy <= 16 * 16);
+        CHECK(safe.Right == 1 && safe.Bottom == 1);
         Close(app);
     }
 }

@@ -132,7 +132,7 @@ namespace UI::Avatar
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const u16 diameter = options._Diameter ? options._Diameter : Sp(c_diameterDesign[(u32)size]);
         const bool hasImage = ::Image::GetInfo(options._Image).Status == ::Image::Status::Ready;
-        const u16 radius = options._Square ? SquareCornerRadius((f32)diameter) : (u16)(diameter / 2);
+        const u16 radius = options._Square ? CornerRadiusForHeight((f32)diameter) : (u16)(diameter / 2);
 
         const Theme::AccentSwatch swatch = Theme::GetAccentSwatch(c_palette[HashName(name) % (sizeof(c_palette) / sizeof(c_palette[0]))]);
 
@@ -147,7 +147,7 @@ namespace UI::Avatar
                                       .BorderRadius(BorderRadius(radius));
         if (!hasImage) defaults.BackgroundColor(swatch.Fill);
 
-        ElementOptions co = MergeElementOptions(options, defaults);
+        ElementOptions co = options.WithDefaults(defaults);
         co.Style.RenderForeground = RenderAvatarForeground;
 
         Element& element = BeginContainer<Result>(id, co);

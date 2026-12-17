@@ -53,15 +53,14 @@ namespace UI::Tooltip
         {
             const i32 inset = Sp(Theme::Spacing::S);
             const u16 maxWidth = (u16)max(1, min((i32)Sp(c_maxWidthDesign), (i32)GetWindowSize().Width - 2 * inset));
-            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
-                                                .BorderRadius(BorderRadius(Theme::ControlRadius()))
+            ElementOptions defaults = Overlay::SurfaceDefaults(options._Size)
                                                 .Padding(Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::S)))
                                                 .Width(SizeFit())
                                                 .Height(SizeFit())
                                                 .MaxWidth(SizePixels(maxWidth));
             defaults.Text.FontSize = Em(Theme::Type::Small);
             defaults.Text.FontColor = Theme::GetColor(Theme::ColorToken::Text);
-            ElementOptions resolved = MergeElementOptions(options, defaults);
+            ElementOptions resolved = options.WithDefaults(defaults);
             resolved.Layout.Position = Position::Absolute;
             resolved.Layout.Inset = offset;
             resolved.Behavior.MouseClickable = false;

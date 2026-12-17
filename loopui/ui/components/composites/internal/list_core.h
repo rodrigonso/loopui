@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/internal/scroll_core.h"
+#include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/reorder_core.h"
 #include "loopui/ui/components/composites/collections/collections.h"
 
@@ -69,14 +70,10 @@ namespace UI::ListCore
     {
         i64 ItemCount = 0;
         f32 RowHeight = 0.0f;
-        f32 DividerSpacing = 0.0f;
-        f32 DividerThickness = 0.0f;
-        Opt<Color> DividerColor = {};
+        Collections::BodyStyle Style = {};
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;
         u64 RowMetricsRevision = 0;
-        f32 MaxViewportHeight = 0.0f;
-        u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
         u8 FitHeight : 1 = false;
     };
@@ -103,6 +100,7 @@ namespace UI::ListCore
     {
         const ElementType* Type = &ElementTypeOf<Result>;
         ElementOptions ScrollOptions = {};
+        Chrome::RowRegion* Region = nullptr;
         Opt<Size> RowWidth = {};
         KeyboardHandler HandleKeyboard = nullptr;
         void* KeyboardContext = nullptr;
@@ -141,7 +139,19 @@ namespace UI::ListCore
     void AnchorScrollTo(State* state, f32 displayedPixels);
     void PositionRow(State* state, Element* row, i64 rowIndex);
 
-    ElementOptions SurfaceDefaults(FlexDirection direction);
+    struct Body
+    {
+        Chrome::RowRegion Region = {};
+        Collections::BodyStyle Style = {};
+        bool Columns = false;
+
+        ElementOptions RowOptions(f32 height, bool selected, const ElementOptions& options) const;
+    };
+
+    ElementOptions Surface(const ElementOptionsData& options, bool bare, bool columns = false);
+    Body ResolveBody(ElementOptions& surface, const Collections::BodyStyle& style, bool bare, bool columns = false);
+
+    ElementOptions Embedded(ComponentSize size, bool fitHeight, bool suppressFocus, bool focusable = true);
 
     constexpr u16 StickyShadowWidthDesign = 6;
 
@@ -150,4 +160,22 @@ namespace UI::ListCore
     void ApplyHorizontalScroll(Element* element, f32 scrollX);
     Color CompositeOver(Color base, Color overlay);
     Color OpaqueRowColor(Color outerBackground, bool alternatingRows, i64 rowIndex);
+}
+
+namespace UI::ListView
+{
+    struct State;
+    struct Params;
+    struct Model;
+    f32 MeasureBodyHeight(const Model& rows, const ListCore::Body& body);
+    Element& BeginBody(const SChar* id, State* state, const Params& params, ElementOptions outer, const ListCore::Body& body);
+}
+
+namespace UI::TreeView
+{
+    struct State;
+    struct Params;
+    struct Options;
+    Element& BeginBody(const SChar* id, State* state, const Params& params, ElementOptions outer, const ListCore::Body& body,
+        const Options* grid = nullptr);
 }

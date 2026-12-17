@@ -18,14 +18,12 @@ namespace UI
         InheritedStyle style = {};
         if (options._Size)
         {
-            ComponentSize specSize = *options._Size;
-            ComponentMetrics metrics = GetComponentMetrics(specSize);
-
+            const ComponentSize size = *options._Size;
             const bool row = element.Layout.Direction == FlexDirection::Row;
-            if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = metrics.Gap;
-            if (!options.Layout.Padding) element.Layout.Padding = metrics.Insets;
+            if (!(row ? options.Layout.ColumnGap : options.Layout.RowGap)) element.Layout.Gap = ComponentGap(size);
+            if (!options.Layout.Padding) element.Layout.Padding = ComponentPadding(size);
 
-            style.Size = *options._Size;
+            style.Size = size;
         }
 
         if (hasText)

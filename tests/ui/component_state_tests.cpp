@@ -435,7 +435,7 @@ namespace UiTests
                 UI::ColorPicker::Build(S("cp"), PickerColor, Col);
                 UI::ComboBox::Params cbp = { .ItemCount = 2, .LabelAt = ItemAt };
                 UI::ComboBox::BuildTrigger(S("cb_trig"), Combo, cbp);
-                UI::ComboBox::Begin(S("cb"), Combo, UI::ComboBox::Options{}.Searchable());
+                UI::ComboBox::Begin(S("cb"), Combo, UI::ListPopupOptions{}.Searchable());
                 if (UI::ComboBox::AcceptsContent(Combo))
                 {
                     for (i64 r = UI::ComboBox::FirstVisibleRow(Combo); r < UI::ComboBox::LastVisibleRow(Combo); ++r)

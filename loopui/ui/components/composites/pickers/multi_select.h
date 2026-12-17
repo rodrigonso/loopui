@@ -1,8 +1,6 @@
 #pragma once
-#include "loopui/ui/components/composites/overlays/overlay.h"
-#include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/composites/pickers/list_picker.h"
 #include "loopui/ui/components/controls/chip.h"
-#include "loopui/core/types/sstring.h"
 
 namespace UI::MultiSelect
 {
@@ -31,74 +29,16 @@ namespace UI::MultiSelect
     struct Params
     {
         i64 ItemCount = 0;
-        f32 PopupMaxRows = 8;
         LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
+        bool ShowSelectAll = false;
     };
 
-    struct Options : OptionsBase<Options, OptionCap::Control>
+    struct Options : ListTriggerOptions<Options>
     {
-        SString _Placeholder = {};
-        const SChar* _SearchPlaceholder = nullptr;
-        Overlay::Anchor _Anchor = Overlay::Anchor::Auto;
-        FieldStyle _Style = FieldStyle::Outlined;
-        ValidationState _Status = ValidationState::None;
         u32 _MaxVisibleChips = 3;
-        u8 _ShowChevron : 1 = true;
-        u8 _Clearable : 1 = false;
-        u8 _Searchable : 1 = false;
-        u8 _ShowSelectAll : 1 = false;
 
-        Options& Placeholder(SString p)
-        {
-            _Placeholder = p;
-            return *this;
-        }
-        Options& Bare(bool v = true)
-        {
-            _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
-            return *this;
-        }
-        Options& Status(ValidationState s)
-        {
-            _Status = s;
-            return *this;
-        }
-        Options& ShowChevron(bool v = true)
-        {
-            _ShowChevron = v;
-            return *this;
-        }
-        Options& Clearable(bool v = true)
-        {
-            _Clearable = v;
-            return *this;
-        }
-        Options& MaxVisibleChips(u32 count)
-        {
-            _MaxVisibleChips = count;
-            return *this;
-        }
-        Options& Anchor(Overlay::Anchor a)
-        {
-            _Anchor = a;
-            return *this;
-        }
-        Options& Searchable(bool v = true)
-        {
-            _Searchable = v;
-            return *this;
-        }
-        Options& SearchPlaceholder(const SChar* p)
-        {
-            _SearchPlaceholder = p;
-            return *this;
-        }
-        Options& ShowSelectAll(bool v = true)
-        {
-            _ShowSelectAll = v;
-            return *this;
-        }
+        Options& MaxVisibleChips(u32 count) { _MaxVisibleChips = count; return *this; }
     };
 
     struct Result : ElementResult
@@ -129,7 +69,7 @@ namespace UI::MultiSelect
     ElementResult EndTrigger(State* state);
     ElementResult BuildTrigger(const SChar* id, State* state, const Params& params, const Options& options = {});
 
-    Element& Begin(const SChar* id, State* state);
+    Element& Begin(const SChar* id, State* state, const ListPopupOptions& popup = {});
     bool AcceptsContent(const State* state);
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
@@ -139,5 +79,5 @@ namespace UI::MultiSelect
     ElementResult BuildItem(State* state, i64 row, SString label);
     Result End(State* state);
 
-    Result Build(const SChar* id, State* state, const Params& params, const Options& options = {});
+    Result Build(const SChar* id, State* state, const Params& params, const Options& options = {}, const ListPopupOptions& popup = {});
 }

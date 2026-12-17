@@ -187,6 +187,7 @@ namespace UI::TagInput
         {
             const bool disabled = frame.Root->Behavior.Disabled;
             Chip::Options chip = Chip::Options{}.Size(frame.Size).Removable(!disabled).MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
+            chip.BorderRadius(BorderRadius(Chrome::ContentRadius(*frame.Root)));
             chip.Behavior.KeyboardFocusable = frame.Focus.KeyboardFocusable;
             chip.Behavior.SkipTabOrder = frame.Focus.SkipTabOrder;
             if (disabled) chip.Disabled().KeyboardFocusable(false).Opacity(1.0f);
@@ -282,35 +283,26 @@ namespace UI::TagInput
         S_FAIL_IF(!state, S("TagInput::Begin needs a state from TagInput::MakeState"));
         S_FAIL_IF(state->Frame, S("TagInput: Begin without End"));
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const ComponentMetrics metrics = GetComponentMetrics(size);
         const bool disabled = options.Behavior.Disabled.Or(false);
         const u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
 
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(options.Text.ToFontSpec(fontSize));
-        const u16 tallest = max(Chip::Height(size), lineHeight);
-        const f32 inner = ComputeControlHeightNoBorder(size);
-        const u16 padV = inner > (f32)tallest ? (u16)((inner - (f32)tallest) / 2.0f) : (u16)0;
-        const u16 gap = Sp(Theme::Spacing::XS);
+        const Padding padding = Chrome::ChipFieldPadding(size, max(Chip::Height(size), lineHeight));
 
-        const u16 fieldInset = metrics.Insets.Left > padV ? (u16)(metrics.Insets.Left - padV) : (u16)0;
-
-        ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status)
+        ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status, options.Layout)
                                       .Width(SizeFill())
                                       .MinWidth(SizePixels(Sp(c_minWidthDesign)))
-                                      .Height(SizeFit())
-                                      .MinHeight(ControlMinHeight(size))
                                       .Row()
                                       .FlexWrap()
                                       .AlignItems(AlignItems::Center)
-                                      .Gap(gap)
-                                      .Padding(Padding(padV, metrics.Insets.Right, padV, padV));
+                                      .Clickable()
+                                      .Hoverable()
+                                      .SetCursor(disabled ? Cursor::Arrow : Cursor::IBeam)
+                                      .Gap(Sp(Theme::Spacing::XS))
+                                      .Padding(padding);
 
-        ElementOptions co = MergeElementOptions(options, defaults);
-        co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
-        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
-        co.Behavior.SuppressHoverOverlay = true;
-        co.Behavior.SuppressPressedOverlay = true;
-        co.Style.Cursor = options.Style.Cursor.Or(disabled ? Cursor::Arrow : Cursor::IBeam);
+        ElementOptions co = options.WithDefaults(defaults);
+        co.SuppressHoverOverlay().SuppressPressedOverlay();
         co.Style.RenderForeground = RenderTagFrame;
 
         state->Frame = SArena_Push<State::BuildFrame>(GetArena());
@@ -321,7 +313,7 @@ namespace UI::TagInput
         frame.Placeholder = CopyFrameText(options._Placeholder);
         frame.FieldText = options.Text;
         frame.FontSize = fontSize;
-        frame.FieldInset = fieldInset;
+        frame.FieldInset = (u16)max(0, padding.Right - padding.Left);
         frame.Size = size;
         frame.Status = options._Status;
         frame.AllowDuplicates = options._AllowDuplicates;

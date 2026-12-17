@@ -1214,7 +1214,6 @@ namespace UI
                                      || (element->Layout.Overflow == Overflow::Auto && (overflow[0] > 0 || overflow[1] > 0));
 
             element->Internal.Scrollable = needsScroll;
-            element->Internal.ClipChildren = needsScroll || element->Layout.Overflow == Overflow::Hidden;
             element->Geometry.OverflowSize = needsScroll ? Size32{ overflow[0], overflow[1] } : Size32{};
             if (!needsScroll) { element->Scroll = {}; return; }
 
@@ -1251,19 +1250,22 @@ namespace UI
             if (element->Layout.Overflow == Overflow::Visible)
             {
                 if (element->Internal.Scrollable) element->Scroll = {};
-                element->Internal.Scrollable = element->Internal.ClipChildren = 0;
+                element->Internal.Scrollable = 0;
                 element->Geometry.OverflowSize = {};
             }
             else
             {
                 UpdateScroll(pass, element, { (u32)max(0, contentRect.Right - contentRect.Left), (u32)max(0, contentRect.Bottom - contentRect.Top) });
             }
+            element->Internal.ClipChildren = element->Layout.ClipChildren || element->Internal.Scrollable || element->Layout.Overflow == Overflow::Hidden;
 
             Rect32 clip = paddingRect;
             Transform32 inheritedVisual = {};
+            element->HasTransformedClip = false;
             if (parent)
             {
                 const bool clipChildren = parent->Internal.ClipChildren;
+                element->HasTransformedClip = parent->HasTransformedClip || (clipChildren && !parent->Geometry.CumulativeVisualTransform.IsIdentity());
                 const bool parentScrollable = parent->Internal.Scrollable && !element->Layout.IgnoresParentScroll;
                 if (!clipChildren && !parentScrollable)
                 {
@@ -1291,7 +1293,7 @@ namespace UI
             }
             element->Geometry.ClipRect = clip;
 
-            const Transform32 effectiveVisual = inheritedVisual * element->VisualTransform;
+            const Transform32 effectiveVisual = inheritedVisual * element->LocalVisualTransform();
             element->Geometry.CumulativeVisualTransform = effectiveVisual;
 
             const Rect32 visualBounds = !effectiveVisual.HasTranslation() ? marginRect : TransformRect(marginRect, effectiveVisual);

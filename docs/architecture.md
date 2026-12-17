@@ -53,8 +53,10 @@ Dependencies flow strictly downward: `apps / entry / harness / tests` → `autom
 | `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay | None |
 | `automation/` | The engine that drives a host as a person would, its command language, the server the `loopui` CLI talks to, and the hot-reload loader | None |
 
-Within `ui/components/`, primitives stay flat; controls and composites use their own
-namespaces. The [composition contract](composition.md) defines which regions callers
+Within `ui/components/`, `component.h` is the public [authoring API](ui.md#building-a-custom-component).
+It sits below primitives, controls and composites. Renderer helpers and state management stay
+in `internal/`. Primitives stay flat; controls and composites use their own namespaces.
+The [composition contract](composition.md) defines which regions callers
 can replace while the component retains layout and interaction behaviour.
 
 Every capability under `platform/` keeps its contract at its own top level and its native

@@ -30,6 +30,7 @@ namespace UI::ListView
         struct BuildFrame
         {
             Model Rows = {};
+            ListCore::Body Body = {};
             TypeAhead::LabelFn LabelAt = nullptr;
             void* LabelContext = nullptr;
             Input::NavigateInfo InitialNavigation = {};
@@ -391,21 +392,36 @@ namespace UI::ListView
         return index >= 0;
     }
 
-    f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }
+    struct RowMeasurement
+    {
+        f32 Height = 0;
+        f32 MinHeight = UINT16_MAX;
+    };
 
-    f32 MeasureContentHeight(const Model& rows, f32 dividerThickness)
+    static RowMeasurement MeasureRows(const Model& rows, f32 dividerThickness)
     {
         if (IsUniform(rows))
         {
             const f32 stride = (f32)(u16)min(max(0.0f, rows.UniformRowHeight), (f32)UINT16_MAX);
-            return (f32)rows.Count * stride;
+            return { (f32)rows.Count * stride, stride };
         }
-        f32 height = 0.0f;
+        RowMeasurement result = {};
         for (i64 index = 0; index < rows.Count; index++)
         {
-            height += ListCore::MeasureRow(MetricsOf(rows.Rows[index]), dividerThickness);
+            result.MinHeight = min(result.MinHeight, rows.Rows[index].Height);
+            result.Height += ListCore::MeasureRow(MetricsOf(rows.Rows[index]), dividerThickness);
         }
-        return height;
+        return result;
+    }
+
+    f32 MeasureContentHeight(const Model& rows, f32 dividerThickness) { return MeasureRows(rows, dividerThickness).Height; }
+
+    f32 MeasureBodyHeight(const Model& rows, const ListCore::Body& body)
+    {
+        const auto measured = MeasureRows(rows, body.Style.DividerThickness);
+        auto region = body.Region;
+        region.FitRows(measured.MinHeight);
+        return measured.Height + region.Insets.Top + region.Insets.Bottom;
     }
 
     i64 FirstVisibleRow(const State* state) { return state ? ListCore::FirstVisibleRow(state->Core) : 0; }
@@ -420,32 +436,33 @@ namespace UI::ListView
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
+        ElementOptions outer = ListCore::Surface(options, options._Bare);
+        const auto body = ListCore::ResolveBody(outer, options._Body, options._Bare);
+        return BeginBody(id, state, params, outer, body);
+    }
+
+    Element& BeginBody(const SChar* id, State* state, const Params& params, ElementOptions outerOptions, const ListCore::Body& body)
+    {
         S_FAIL_IF(params.Rows.Count < 0);
         S_FAIL_IF(params.Rows.Count > 0 && !params.Rows.Rows && params.Rows.UniformRowHeight <= 0.0f);
 
-        ElementOptions outerOptions = MergeElementOptions(options, ListCore::SurfaceDefaults(FlexDirection::Row));
-        outerOptions.Behavior.MouseClickable = outerOptions.Behavior.MouseClickable.Or(true);
         const auto focus = UI::Internal::TakeFocusOptions(outerOptions.Behavior);
 
         Element& outer = MakeElement<Result>(id, outerOptions);
         BeginParent(&outer);
-
-        Padding listPadding = options.Layout.Padding.Or(Padding(CollectionSurfaceInset(EffectiveComponentSize(options._Size))));
-        outer.Layout.Padding = Padding{};
-        const bool fitHeight = outer.Layout.Height.Kind == SizeKind::Fit;
 
         ElementOptions scrollOptions = ElementOptions{}
                                            .Width(SizeFill())
                                            .Height(SizeFill())
                                            .FlexGrow(1)
                                            .Column()
-                                           .Overflow(Overflow::Scroll)
-                                           .Padding(listPadding);
+                                           .Overflow(Overflow::Scroll);
         scrollOptions.Behavior = focus;
         scrollOptions.Clickable();
 
         state->Frame = {
             .Rows = params.Rows,
+            .Body = body,
             .LabelAt = params.LabelAt,
             .LabelContext = params.LabelContext,
             .InitialNavigation = params.InitialNavigation,
@@ -466,27 +483,20 @@ namespace UI::ListView
         const bool uniform = IsUniform(params.Rows);
         const u64 rowsRevision = params.Rows.Rows == state->RevisedRows ? params.RowsRevision : 0;
         state->RevisedRows = params.Rows.Rows;
-        const f32 verticalChrome = (f32)listPadding.Top + (f32)listPadding.Bottom + (f32)outer.Layout.Border.Top + (f32)outer.Layout.Border.Bottom;
-        f32 maxViewportHeight = 0.0f;
-        if (fitHeight && outer.Layout.MaxHeight.Kind == SizeKind::Pixels)
-        {
-            maxViewportHeight = max(0.0f, (f32)outer.Layout.MaxHeight.Value - verticalChrome);
-        }
         ListCore::Params coreParams = {
             .ItemCount = params.Rows.Count,
             .RowHeight = uniform ? params.Rows.UniformRowHeight : 0.0f,
-            .DividerThickness = uniform ? 0.0f : params.DividerThickness,
-            .DividerColor = params.DividerColor,
+            .Style = body.Style,
             .ResolveRowMetrics = uniform ? nullptr : ResolveMetrics,
             .RowMetricsContext = uniform ? nullptr : &state->Frame.Rows,
             .RowMetricsRevision = uniform ? 0 : rowsRevision,
-            .MaxViewportHeight = maxViewportHeight,
-            .AlternatingRows = params.AlternatingRows,
             .RowSnap = params.RowSnap,
-            .FitHeight = fitHeight,
+            .FitHeight = outer.Layout.Height.Kind == SizeKind::Fit,
         };
+        if (uniform) coreParams.Style.DividerThickness = 0;
         ListCore::Options coreOptions = {};
         coreOptions.ScrollOptions = scrollOptions;
+        coreOptions.Region = &state->Frame.Body.Region;
         coreOptions.HandleKeyboard = HandleCoreKeyboard;
         coreOptions.KeyboardContext = state;
         coreOptions.BeforeScroll = BeforeCoreScroll;
@@ -499,12 +509,6 @@ namespace UI::ListView
             coreOptions.ProjectContext = state;
         }
         state->ScrollElementID = ListCore::Begin(S("__lv_scroll_content"), state->Core, coreParams, coreOptions).ID;
-        if (fitHeight)
-        {
-            const f32 height = verticalChrome + ListCore::ContentHeight(state->Core);
-            outer.Layout.Height = SizePixels((u16)min(height, (f32)UINT16_MAX));
-        }
-
         return outer;
     }
 
@@ -516,19 +520,7 @@ namespace UI::ListView
         const RowInfo info = RowAt(state->Frame.Rows, rowIndex);
         f32 height = ListCore::RowHeightAt(state->Core, rowIndex);
 
-        ElementOptions defaults = {};
-        defaults.Layout.Width = SizeFill();
-        defaults.Layout.Padding = CollectionRowPadding();
-        defaults.Layout.Direction = FlexDirection::Row;
-        defaults.Layout.AlignItems = AlignItems::Center;
-        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(height));
-        if (info.Selectable && rowIndex == state->CursorIndex)
-        {
-            defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
-            defaults.Behavior.Selected = true;
-        }
-
-        ElementOptions merged = MergeElementOptions(options, defaults);
+        ElementOptions merged = state->Frame.Body.RowOptions(height, info.Selectable && rowIndex == state->CursorIndex, options);
         merged.Layout.Height = SizePixels((u16)height);
         Margin margin = merged.Layout.Margin.Or(Margin{});
         margin.Top = (u16)ListCore::RowSpacingBefore(state->Core, rowIndex);

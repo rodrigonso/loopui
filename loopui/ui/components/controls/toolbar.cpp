@@ -10,7 +10,7 @@ namespace UI
     {
         ElementOptions BarOptions(const ElementOptionsData& options, const ElementOptionsData& defaults)
         {
-            ElementOptions bar = MergeElementOptions(options, defaults);
+            ElementOptions bar = options.WithDefaults(defaults);
             bar.Layout.Direction = bar.Layout.Direction.Or(FlexDirection::Row);
             bar.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
             bar.Behavior.ArrowNav = bar.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column ? ArrowNav::Vertical : ArrowNav::Horizontal;
@@ -36,7 +36,7 @@ namespace UI::Toolbar
     Element& Begin(const SChar* id, const Options& options)
     {
         const bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
-        ElementOptions defaults = options._Framed ? Chrome::Surface(Chrome::SurfaceRole::Panel).Padding(Padding(Sp(Theme::Spacing::XS)))
+        ElementOptions defaults = options._Framed ? Chrome::Panel(options._Size).Padding(Padding(Sp(Theme::Spacing::XS)))
                                                   : ElementOptions{}.Padding(Padding(0));
         defaults.Width(vertical ? SizeFit() : SizeFill()).Height(vertical ? SizeFill() : SizeFit()).Gap(Sp(Theme::Spacing::XXS));
 
@@ -76,17 +76,13 @@ namespace UI::StatusBar
     Element& Begin(const SChar* id, const Options& options)
     {
         ElementOptions defaults = ElementOptions{}
+                                      .Small()
                                       .Width(SizeFill())
                                       .Height(SizeFit())
-                                      .Padding(ComponentPadding(ComponentSize::Small))
-                                      .Gap(ComponentGap(ComponentSize::Small))
                                       .Border(Border(DividerThickness(), 0, 0, 0))
                                       .BorderColor(Chrome::DividerColor())
                                       .BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
-        ElementOptions bar = BarOptions(options, defaults);
-        bar._Size = options._Size.Or(ComponentSize::Small);
-
-        return BeginContainer<Result>(id, bar);
+        return BeginContainer<Result>(id, BarOptions(options, defaults));
     }
 
     Result End() { return MakeResult<Result>(EndContainer()); }
@@ -97,7 +93,7 @@ namespace UI::StatusBar
                                       .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary))
                                       .FontSize(Em(Theme::Type::Small))
                                       .TextOverflow(Renderer::TextOverflow::Ellipsis);
-        return UI::Text(id, text, TextOptions(MergeElementOptions(options, defaults)));
+        return UI::Text(id, text, TextOptions(options.WithDefaults(defaults)));
     }
 
     Json::Value ItemResult::CaptureData(const Data& data, SArena* arena)
@@ -110,23 +106,11 @@ namespace UI::StatusBar
 
     Element& BeginItem(const SChar* id, const ItemOptions& options)
     {
-        const ComponentSize size = EffectiveComponentSize(options._Size);
-        ElementOptions defaults = ElementOptions{}
-                                      .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .Padding(ComponentPadding(size))
-                                      .Gap(ComponentGap(size))
-                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)));
-        ElementOptions item = MergeElementOptions(options, defaults);
-        item.Layout.Direction = FlexDirection::Row;
-        item.Layout.JustifyContent = options.Layout.JustifyContent.Or(JustifyContent::Center);
-        item.Layout.AlignItems = AlignItems::Center;
-        item.Behavior.MouseClickable = item.Behavior.MouseClickable.Or(true);
-        item.Behavior.Hoverable = item.Behavior.Hoverable.Or(true);
-        item.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
-        item.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
-        item.Text.FontColor = options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary));
-        item.Text.FontSize = options.Text.FontSize.Or(Em(Theme::Type::Small));
+        ElementOptions item = options.WithDefaults(Chrome::Control(options._Size, options.Layout)
+            .Width(SizeFit()).JustifyContent(JustifyContent::Center)
+            .Clickable().Hoverable().KeyboardFocusable().SetCursor(Cursor::Hand)
+            .FontColor(Theme::GetColor(Theme::ColorToken::TextSecondary)).FontSize(Em(Theme::Type::Small)));
+        item.Row().AlignItems(AlignItems::Center);
 
         Element& element = BeginContainer<ItemResult>(id, item);
         element.DataAs<ItemResult>() = {};

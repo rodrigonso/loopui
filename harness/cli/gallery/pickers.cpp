@@ -127,18 +127,16 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("ms_stage"));
             {
-                const UI::MultiSelect::Params mp = { .ItemCount = 6, .LabelAt = TargetLabelAt };
+                const UI::MultiSelect::Params mp = { .ItemCount = 6, .LabelAt = TargetLabelAt, .ShowSelectAll = true };
                 UI::BeginContainer(S("ms_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(380))));
                 UI::MultiSelect::BuildTrigger(S("stage_ms"), g->Multi, mp,
                     UI::MultiSelect::Options{}
                         .Width(UI::SizeFill())
                         .Placeholder(Label(S("Select build targets...")))
-                        .Searchable()
-                        .ShowSelectAll()
                         .Clearable()
                         .MaxVisibleChips(3)
                         .Disabled(g->MultiDisabled));
-                UI::MultiSelect::Begin(S("stage_ms_flyout"), g->Multi);
+                UI::MultiSelect::Begin(S("stage_ms_flyout"), g->Multi, UI::ListPopupOptions{}.Searchable());
                 if (UI::MultiSelect::AcceptsContent(g->Multi))
                 {
                     for (i64 row = UI::MultiSelect::FirstVisibleRow(g->Multi); row < UI::MultiSelect::LastVisibleRow(g->Multi); ++row)
@@ -178,11 +176,10 @@ namespace Harness::Cli::GalleryApp
                     UI::TreeSelect::Options{}
                         .Width(UI::SizeFill())
                         .Placeholder(Label(S("Choose source file...")))
-                        .Searchable()
                         .ShowPath()
                         .Clearable()
                         .SelectParents(!g->TreeLeafOnly)
-                        .Disabled(g->TreeDisabled));
+                        .Disabled(g->TreeDisabled), UI::ListPopupOptions{}.Searchable());
                 UI::EndContainer();
             }
             EndStage();

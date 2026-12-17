@@ -33,7 +33,7 @@ namespace UI::Popover
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const ElementOptions defaults =
             Overlay::SurfaceDefaults(size).Padding(Padding(Sp(Theme::Spacing::L))).Gap(ComponentGap(size)).Column();
-        const Overlay::FlyoutOptions panelOptions = MergeElementOptions(options, defaults);
+        const Overlay::FlyoutOptions panelOptions = options.WithDefaults(defaults);
 
         Overlay::FlyoutParams params = {};
         params.AnchorRect = anchorRect;

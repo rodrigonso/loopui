@@ -4,12 +4,6 @@
 
 namespace UI
 {
-    u16 CapsuleRadius(f32 thickness)
-    {
-        if (thickness <= 0.0f) return 0;
-        return (u16)((thickness + 1.0f) * 0.5f);
-    }
-
     namespace
     {
         struct AxisScrollGeometry
@@ -124,7 +118,7 @@ namespace UI
             else thumbRect.Left += trim;
 
             Color base = Theme::GetColor(Theme::ColorToken::TextSecondary);
-            const u16 cr = min(Theme::ControlRadius(), CapsuleRadius(drawn));
+            const u16 cr = min(Theme::ControlRadius(), CapsuleCornerRadius((i32)full - trim));
 
             Renderer::FillRect(thumbRect, base.WithOpacity(0.4f), cr, cr, cr, cr);
 

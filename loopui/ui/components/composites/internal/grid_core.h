@@ -28,8 +28,8 @@ namespace UI::GridCore
         u8 AllowColumnReorder : 1 = false;
     };
 
-    template <typename ViewParams>
-    Params ParamsOf(const ViewParams& view, Opt<ComponentSize> componentSize, Color opaqueBase)
+    template <typename ViewParams, typename Options>
+    Params ParamsOf(const ViewParams& view, const Options& options, Color opaqueBase)
     {
         Params params = {};
         params.Columns = view.Columns;
@@ -38,27 +38,13 @@ namespace UI::GridCore
         params.FrozenColumnCount = view.FrozenColumnCount;
         params.SortColumnIndex = view.SortColumnIndex;
         params.SortDirection = view.SortDirection;
-        params.ColumnDividerThickness = view.ColumnDividerThickness;
-        params.ColumnDividerColor = view.ColumnDividerColor;
-        params.HeaderOptions = view.HeaderOptions;
-        params.ComponentSize = componentSize;
+        params.ColumnDividerThickness = options._ColumnDividerThickness;
+        params.ColumnDividerColor = options._ColumnDividerColor;
+        params.HeaderOptions = options._Header;
+        params.ComponentSize = options._Size;
         params.OpaqueBaseColor = opaqueBase;
         params.AllowColumnReorder = view.AllowColumnReorder;
         return params;
-    }
-
-    template <typename ViewParams>
-    ListCore::Params ListParamsOf(const ViewParams& view, i64 itemCount)
-    {
-        return {
-            .ItemCount = itemCount,
-            .RowHeight = view.RowHeight,
-            .DividerSpacing = view.DividerSpacing,
-            .DividerThickness = view.DividerThickness,
-            .DividerColor = view.DividerColor,
-            .AlternatingRows = view.AlternatingRows,
-            .RowSnap = view.RowSnap,
-        };
     }
 
     struct State;
@@ -92,7 +78,7 @@ namespace UI::GridCore
     State* MakeState();
     void ReleaseState(State* state);
 
-    void BeginFrame(State* state, ListCore::State* list, const Params& params, f32 outerWidth);
+    void BeginFrame(State* state, ListCore::State* list, const Params& params, const Element& outer);
     // In place of BeginFrame for a frame without columns: drops what an earlier frame left, which
     // points into that frame's memory.
     void SkipFrame(State* state);
@@ -113,11 +99,9 @@ namespace UI::GridCore
         u8 Selected : 1 = false;
         u8 Selectable : 1 = true;
         u8 Expanded : 1 = false;
-        u8 AlternatingRows : 1 = false;
-        u8 HasColumns : 1 = true;
     };
 
-    Element& BeginRow(State* state, ListCore::State* list, const RowParams& params, const ElementOptions& options = {});
+    Element& BeginRow(State* state, ListCore::State* list, const ListCore::Body& body, const RowParams& params, const ElementOptions& options = {});
     ElementResult EndRow();
 
     Element& BeginCell(State* state, i32 col, const ElementOptions& options = {}, bool horizontalContent = false);
@@ -138,7 +122,6 @@ namespace UI::GridCore
     {
         ListCore::Params ListParams = {};
         SelectionCore::Rows Rows = {};
-        Opt<Padding> BodyPadding = {};
         ListCore::KeyboardHandler HandleKeyboard = nullptr;
         void* KeyboardContext = nullptr;
         const SChar* WrapperID = nullptr;

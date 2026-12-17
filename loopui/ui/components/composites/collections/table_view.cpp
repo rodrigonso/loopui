@@ -42,6 +42,7 @@ namespace UI::TableView
         Element* _FrameOuter = nullptr;
         i64 _FrameCurrentRow = -1;
         Params _FrameParams = {};
+        ListCore::Body _FrameBody = {};
 
         bool _FocusRequested = false;
         u8 _FrameBodyStarted : 1 = false;
@@ -148,8 +149,6 @@ namespace UI::TableView
     }
 
     f32 RowHeight(const State* state) { return state ? ListCore::RowHeight(state->Core) : 0.0f; }
-
-    f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }
 
     i64 FirstVisibleRow(const State* state) { return state ? ListCore::FirstVisibleRow(state->Core) : 0; }
 
@@ -289,13 +288,12 @@ namespace UI::TableView
         if (state->_FrameBodyStarted) return;
         auto& params = state->_FrameParams;
         GridCore::BodyParams body = {};
-        body.ListParams = GridCore::ListParamsOf(params, params.ItemCount);
+        body.ListParams = { .ItemCount = params.ItemCount, .RowHeight = params.RowHeight,
+            .Style = state->_FrameBody.Style, .RowSnap = params.RowSnap };
         body.Rows = RowsOf(state);
-        body.BodyPadding = params.BodyPadding;
         body.HandleKeyboard = HandleCoreKeyboard;
         body.KeyboardContext = state;
         body.WrapperID = S("__tv_body");
-        body.HasColumns = true;
         body.FitHeight = state->FitHeight;
         body.MultiSelect = params.MultiSelect;
         body.Focus = state->_FrameFocus;
@@ -308,12 +306,9 @@ namespace UI::TableView
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         SArena* frameArena = GetArena();
-        ElementOptions outerOpts =
-            MergeElementOptions(options, ListCore::SurfaceDefaults(FlexDirection::Column));
+        ElementOptions outerOpts = ListCore::Surface(options, options._Bare, true);
+        state->_FrameBody = ListCore::ResolveBody(outerOpts, options._Body, options._Bare, true);
         state->_FrameFocus = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
-        outerOpts.Layout.Direction = FlexDirection::Column;
-        outerOpts.Layout.Overflow = Overflow::Hidden;
-        outerOpts.Behavior.MouseClickable = true;
 
         Element& outer = MakeElement<Result>(id, outerOpts);
         BeginParent(&outer);
@@ -321,15 +316,11 @@ namespace UI::TableView
         TableViewSyncRows(state, params.RowIDs, params.RowSelectable, params.ItemCount, params.RowsRevision, frameArena);
         state->FitHeight = (outer.Layout.Height.Kind == SizeKind::Fit);
 
-        f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
-        Color opaqueBase = ListCore::OpaqueRowColor(outer.Style.BackgroundColor, params.AlternatingRows, 0);
-        GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, options._Size, opaqueBase), outerWidth);
+        Color opaqueBase = ListCore::OpaqueRowColor(outer.Style.BackgroundColor, options._Body.AlternatingRows, 0);
+        GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, options, opaqueBase), outer);
 
         state->_FrameParams = params;
-        if (state->_FrameParams.RowHeight <= 0.0f)
-        {
-            state->_FrameParams.RowHeight = DefaultRowHeight(EffectiveComponentSize(options._Size));
-        }
+        if (state->_FrameParams.RowHeight <= 0.0f) state->_FrameParams.RowHeight = ControlMinHeight(options._Size).Value;
         state->_FrameOuter = &outer;
         state->_FrameBodyStarted = false;
 
@@ -363,15 +354,13 @@ namespace UI::TableView
         const bool isSelectable = IsSelectableRow(state, rowIndex);
         const bool isSelected = isSelectable && (rowID == state->Sel.Cursor || SelectionCore::Contains(&state->Sel, rowID));
 
-        return GridCore::BeginRow(state->GridState, state->Core,
+        return GridCore::BeginRow(state->GridState, state->Core, state->_FrameBody,
             {
                 .Key = rowID,
                 .Index = rowIndex,
                 .OuterBackground = state->_FrameOuter->Style.BackgroundColor,
                 .Selected = isSelected,
                 .Selectable = isSelectable,
-                .AlternatingRows = state->_FrameParams.AlternatingRows,
-                .HasColumns = true,
             },
             options);
     }

@@ -299,6 +299,7 @@ namespace UI::Theme
         const Preferences* Prefs = nullptr;
         SArray<Entry> Entries = {};
         Definition Active = {};
+        f32 Roundness = 1.0f;
         Color Presented[(u8)ColorToken::Count] = {};
         Color TransitionStart[(u8)ColorToken::Count] = {};
         Animation::Float Transition = {};
@@ -461,8 +462,9 @@ namespace UI::Theme
         }
         if (prefs.FontFamily) active.FontFamily = prefs.FontFamily;
         if (prefs.FontSize) active.FontSize = prefs.FontSize;
-        if (!prefs.UseRoundedCorners) active.Radii = { 0, 0, 0 };
-        if (active == g_theme->Active && g_theme->Transition.Initialized) return;
+        const f32 roundness = prefs.UseRoundedCorners ? prefs.RoundnessPercent / 100.0f : 0.0f;
+        if (active == g_theme->Active && roundness == g_theme->Roundness && g_theme->Transition.Initialized) return;
+        g_theme->Roundness = roundness;
         Present(active, animate);
         UI::RequestNextFrame(UI::FrameReason::Layout);
     }
@@ -479,6 +481,8 @@ namespace UI::Theme
     bool Internal::IsAccentApplied() { return g_theme->Active.FollowsAccent; }
 
     bool Internal::IsActiveDark() { return g_theme->Active.Appearance == Appearance::Dark; }
+
+    f32 Internal::Roundness() { return g_theme->Roundness; }
 
     const SChar* AccentName(Accent accent) { return accent < Accent::Count ? c_accentNames[(u8)accent] : S(""); }
 
@@ -513,21 +517,16 @@ namespace UI::Theme
 
     Font::Family MonoFontFamily() { return g_theme->Active.MonoFontFamily; }
 
-    namespace
+    u16 CornerRadius(u16 designPixels)
     {
-        u16 ScaledRadius(u8 design)
-        {
-            if (design == 0) return 0;
-            const u16 scaled = Sp(design);
-            return scaled ? scaled : 1;
-        }
+        if (!designPixels || !g_theme->Roundness) return 0;
+        const f32 pixels = designPixels * g_theme->Roundness * FontSize() / DesignFontSize;
+        return (u16)LoopUI::Min(LoopUI::Max(pixels + 0.5f, 1.0f), (f32)UINT16_MAX);
     }
 
-    u16 ControlRadius() { return ScaledRadius(g_theme->Active.Radii.Control); }
+    u16 ControlRadius() { return CornerRadius(g_theme->Active.Radii.Control); }
 
-    u16 PanelRadius() { return ScaledRadius(g_theme->Active.Radii.Panel); }
-
-    u16 SurfaceRadius() { return ScaledRadius(g_theme->Active.Radii.Surface); }
+    u16 PanelRadius() { return CornerRadius(g_theme->Active.Radii.Panel); }
 
     const ElevationShadow& Shadow(Elevation elevation) { return g_theme->Active.Shadows[(u8)elevation]; }
 

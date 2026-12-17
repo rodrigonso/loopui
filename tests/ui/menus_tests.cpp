@@ -5,6 +5,7 @@
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/settings.h"
 
 namespace UiTests
 {
@@ -18,52 +19,53 @@ namespace UiTests
 
     static Panel SubmenuPanel(Automation::Engine* engine)
     {
-        Panel panel = {};
         const Json::Value* result =
             Automation::Result(Automation::Run(engine, S("query --type dropdownMenu --fields data.open,geometry.border,style.opacity")));
-        if (!result || !Json::IsArray(result)) return panel;
+        if (!Json::IsArray(result)) return {};
         for (u32 i = 0; i < result->ArrayValue.Count; ++i)
         {
             const Json::Value* element = &result->ArrayValue.Items[i];
             const Json::Value* id = Json::Get(element, S("id"));
             if (!id || !SStr_Compare(Json::AsString(id), S("menu"))) continue;
 
-            const Json::Value* data = Json::Get(element, S("data"));
-            const Json::Value* open = data ? Json::Get(data, S("open")) : nullptr;
-            const Json::Value* geometry = Json::Get(element, S("geometry"));
-            const Json::Value* border = geometry ? Json::Get(geometry, S("border")) : nullptr;
-            const Json::Value* x = border ? Json::Get(border, S("x")) : nullptr;
-            const Json::Value* y = border ? Json::Get(border, S("y")) : nullptr;
-            const Json::Value* style = Json::Get(element, S("style"));
-            const Json::Value* opacity = style ? Json::Get(style, S("opacity")) : nullptr;
-
-            panel.Open = open && Json::AsBool(open);
-            panel.X = Json::AsNumber(x, panel.X);
-            panel.Y = Json::AsNumber(y, panel.Y);
-            panel.Opacity = Json::AsNumber(opacity, panel.Opacity);
-            return panel;
+            const auto* border = Json::Get(Json::Get(element, S("geometry")), S("border"));
+            return {
+                .Open = Json::AsBool(Json::Get(Json::Get(element, S("data")), S("open"))),
+                .X = Json::AsNumber(Json::Get(border, S("x"))),
+                .Y = Json::AsNumber(Json::Get(border, S("y"))),
+                .Opacity = Json::AsNumber(Json::Get(Json::Get(element, S("style")), S("opacity")), 1),
+            };
         }
-        return panel;
+        return {};
     }
 
     void DropdownMenu_SubmenuDismissal_KeepsPanelPosition()
     {
         Session* app = Open<0>({ 640, 480 }, false);
-        DO(app->Engine, "click open_menu --wait");
-        DO(app->Engine, "click menu_more --wait");
-        const Panel opened = SubmenuPanel(app->Engine);
+        auto* engine = app->Engine;
+        CHECK(UI::Settings::SetRoundnessPercent(320));
+        DO(engine, "click open_menu --wait");
+        const auto menu = QueryBox(engine, S("menu"));
+        DO(engine, "click menu_more --wait");
+        const Panel opened = SubmenuPanel(engine);
         CHECK(opened.Open && opened.Opacity == 1.0);
+        const auto item = QueryBox(engine, S("menu_item"));
+        const auto child = QueryBox(engine, S("menu_more_item"));
+        const i32 inset = item.X - menu.X;
+        CHECK(inset == 3 && child.X == opened.X + inset);
+        CHECK(child.Y == QueryBox(engine, S("menu_more")).Y);
+        CHECK(menu.Radius == item.Radius + inset && item.Radius == item.Height / 2 && child.Radius == item.Radius);
 
-        DO(app->Engine, "pointer move 620,20");
-        DO(app->Engine, "pointer down 620,20");
-        DO(app->Engine, "pointer up 620,20");
+        DO(engine, "pointer move 620,20");
+        DO(engine, "pointer down 620,20");
+        DO(engine, "pointer up 620,20");
         for (u32 frame = 0; frame < 30; ++frame)
         {
-            const Panel panel = SubmenuPanel(app->Engine);
+            const Panel panel = SubmenuPanel(engine);
             if (panel.Open && panel.Opacity > 0.0 && !CHECK(panel.X == opened.X && panel.Y == opened.Y)) break;
-            DO(app->Engine, "wait --frames 1");
+            DO(engine, "wait --frames 1");
         }
-        DO(app->Engine, "assert menu.open == false");
+        DO(engine, "assert menu.open == false");
         Close(app);
     }
 
@@ -142,28 +144,15 @@ namespace UiTests
 
             Begin(S("context"), Context, Params{});
             Pick(BuildItem(S("c_one"), Context, label(S("One"))), S("c_one"));
-            Pick(BuildItem(S("c_two"), Context, label(S("Two"))), S("c_two"));
+            Pick(BuildItem(S("c_two"), Context, label(S("Two")), ItemOptions{}.Height(UI::SizePixels(16))), S("c_two"));
             End(Context);
         }
     };
 
     static Point32 CenterOf(Automation::Engine* engine, const SChar* id)
     {
-        SChar line[96];
-        SStr_Format(line, S("query %s --fields geometry.border"), id);
-        const u64 x = QueryNumber(engine, line, { S("geometry"), S("border"), S("x") });
-        const u64 y = QueryNumber(engine, line, { S("geometry"), S("border"), S("y") });
-        const u64 w = QueryNumber(engine, line, { S("geometry"), S("border"), S("width") });
-        const u64 h = QueryNumber(engine, line, { S("geometry"), S("border"), S("height") });
-        return { (i32)(x + w / 2), (i32)(y + h / 2) };
-    }
-
-    static void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"))
-    {
-        SChar line[96];
-        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d,%d"), at.X, at.Y);
-        else SStr_Format(line, S("pointer %s %d,%d --button %s"), action, at.X, at.Y, button);
-        Do(engine, line, __LINE__);
+        const auto box = QueryBox(engine, id);
+        return { box.X + box.Width / 2, box.Y + box.Height / 2 };
     }
 
     struct TextEditorContextMenuApp
@@ -374,12 +363,18 @@ namespace UiTests
         DO(engine, "wait --frames 2");
         DO(engine, "assert file_menu.open == false");
 
+        CHECK(UI::Settings::SetRoundnessPercent(320));
         const Point32 area = CenterOf(engine, S("area"));
         Pointer(engine, S("move"), area);
         Pointer(engine, S("down"), area, S("right"));
         Pointer(engine, S("up"), area, S("right"));
         DO(engine, "wait --frames 2");
         DO(engine, "assert context.open == true");
+        const auto panel = QueryBox(engine, S("context"));
+        const auto compact = QueryBox(engine, S("c_two"));
+        const i32 inset = compact.X - panel.X;
+        CHECK(compact.Radius == compact.Height / 2 && compact.X > QueryBox(engine, S("c_one")).X);
+        CHECK(compact.Y + compact.Height + inset == panel.Y + panel.Height);
         DO(engine, "key escape --wait");
         Pointer(engine, S("down"), area, S("right"));
         DO(engine, "wait --frames 2");

@@ -174,6 +174,7 @@ namespace UiTests
         {
             List = UI::ListView::MakeState();
             for (u64 i = 0; i < 200; i++) Rows[i] = { .Key = i + 1, .Height = 30.0f };
+            Rows[199].Height = 12;
         }
 
         static void Shutdown() { UI::ListView::ReleaseState(List); }
@@ -183,6 +184,7 @@ namespace UiTests
             if (UI::Button::Build(S("grow"), SString_Literal(UI::GetArena(), S("Grow"))).Activated())
             {
                 Rows[0].Height = 90.0f;
+                Rows[199].Height = 30.0f;
                 Revision++;
             }
             UI::ListView::Params params = {};
@@ -202,11 +204,15 @@ namespace UiTests
     {
         Session* app = OpenFor<ListRowRevisionApp>();
         Automation::Engine* engine = app->Engine;
+        CHECK(UI::Settings::SetRoundnessPercent(320));
         DO(engine, "wait --frames 3");
+        const auto insetRow = QueryBox(engine, S("__row:1"));
+        CHECK(QueryBox(engine, S("__row:2")).X == insetRow.X);
         const u64 before = QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") });
         DO(engine, "click grow --wait");
         DO(engine, "wait --frames 2");
         DO(engine, "assert __row:1.geometry.border.height == 90");
+        CHECK(QueryBox(engine, S("__row:1")).X < insetRow.X);
         CHECK(QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") }) == before - 2);
         Close(app);
     }

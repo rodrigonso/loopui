@@ -165,16 +165,15 @@ namespace UI::Toast
 
         ElementOptions ResolveCardOptions(const Options& options, ComponentSize size, u16 maxWidth, Margin margin)
         {
-            const ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
+            const ElementOptions defaults = Overlay::SurfaceDefaults(size)
                                                 .Width(SizePixels(Sp(c_cardWidthDesign)))
                                                 .Height(SizeFit())
                                                 .MaxWidth(SizePixels(maxWidth))
                                                 .Padding(Padding(Sp(Theme::Spacing::L)))
                                                 .Row()
                                                 .AlignItems(AlignItems::Start)
-                                                .Gap(Sp(Theme::Spacing::M))
-                                                .Size(size);
-            return FinalizeCardOptions(MergeElementOptions(options, defaults), margin);
+                                                .Gap(Sp(Theme::Spacing::M));
+            return FinalizeCardOptions(options.WithDefaults(defaults), margin);
         }
 
         bool HasKeyboardFocusWithin(ElementID cardID)
@@ -390,7 +389,7 @@ namespace UI::Toast
         BeginContainer(KeyedID(S("__slot"), entry.ID.Value), slotOptions);
 
         const ElementOptions resolvedCard =
-            FinalizeCardOptions(MergeElementOptions(cardOptions, state->BuildCardOptions), state->BuildCardOptions.Layout.Margin.Or(Margin{}));
+            FinalizeCardOptions(cardOptions.WithDefaults(state->BuildCardOptions), state->BuildCardOptions.Layout.Margin.Or(Margin{}));
         const SString title = SString_IsEmpty(entry.Title) ? SString{} : CopyFrameString(entry.Title);
         const SString message = SString_IsEmpty(entry.Message) ? SString{} : CopyFrameString(entry.Message);
         const SString action = SString_IsEmpty(entry.Action) ? SString{} : CopyFrameString(entry.Action);

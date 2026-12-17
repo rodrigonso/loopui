@@ -262,15 +262,14 @@ namespace UI::TimePicker
             return outcome;
         }
 
-        Outcome BuildColumn(State* state, Column column, const Clock& clock, ComponentSize size)
+        Outcome BuildColumn(State* state, Column column, const Clock& clock, ComponentSize size, u16 radius)
         {
-            const u16 rowHeight = Sp(DesignControlHeight(size));
+            const u16 rowHeight = ControlMinHeight(size).Value;
             const u16 rowGap = Sp(Theme::Spacing::XXS);
             const u16 inset = Sp(Theme::Spacing::XXS);
             const u32 count = RowCount(column, clock);
             const u32 visible = min(count, c_visibleRows);
             const u16 height = (u16)(visible * rowHeight + (visible - 1) * rowGap + 2 * inset);
-            const u16 radius = ControlCornerRadius(size);
 
             Element& element = BeginContainer<ColumnResult>(ColumnID(column),
                 ElementOptions{}
@@ -315,7 +314,7 @@ namespace UI::TimePicker
             const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
             const i32 picked = RowOf(column, state->Pending, clock);
             const u16 fontSize = (u16)Theme::FontSize();
-            const u16 rowRadius = min(SquareCornerRadius((f32)rowHeight), radius);
+            const u16 rowRadius = Chrome::ContentRadius(element);
             SString pickedLabel = {};
             i32 clicked = -1;
             for (u32 row = 0; row < count; row++)
@@ -356,7 +355,7 @@ namespace UI::TimePicker
             return outcome;
         }
 
-        Outcome BuildContent(State* state, const Clock& clock, ComponentSize size)
+        Outcome BuildContent(State* state, const Clock& clock, ComponentSize size, u16 radius)
         {
             Outcome outcome = {};
             BeginContainer(S("__content"), ElementOptions{}.Column().Gap(Sp(Theme::Spacing::S)));
@@ -366,7 +365,7 @@ namespace UI::TimePicker
                 i32 focusTarget = -1;
                 for (u32 column = 0; column < columns; column++)
                 {
-                    const Outcome built = BuildColumn(state, (Column)column, clock, size);
+                    const Outcome built = BuildColumn(state, (Column)column, clock, size, radius);
                     outcome.Commit |= built.Commit;
                     if (built.FocusNeighbour) focusTarget = (i32)column + built.FocusNeighbour;
                 }
@@ -378,7 +377,7 @@ namespace UI::TimePicker
                 EndContainer();
 
                 BeginContainer(S("__actions"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
-                const Button::Options action = Button::Options{}.Size(size).Width(SizeFill()).FlexGrow(1);
+                const Button::Options action = Button::Options{}.Size(size).Width(SizeFill()).FlexGrow(1).BorderRadius(BorderRadius(radius));
                 if (Button::BuildIcon(S("__cancel"), IconId::Close, Button::Options(action).Secondary()).Activated()) outcome.Cancel = true;
                 if (Button::BuildIcon(S("__ok"), IconId::Checkmark, Button::Options(action).Primary()).Activated()) outcome.Commit = true;
                 EndContainer();
@@ -438,9 +437,9 @@ namespace UI::TimePicker
 
             Overlay::FlyoutParams params = PickerCore::FlyoutParams(triggerResult, options._Anchor);
             params.MinWidth = (u16)max(0, params.AnchorRect.Right - params.AnchorRect.Left);
-            PickerCore::BeginFlyout(id, &state->Core, params, size, Theme::Spacing::S);
+            const Element& flyout = PickerCore::BeginFlyout(id, &state->Core, params, size, Theme::Spacing::XS);
             Outcome outcome = {};
-            if (Overlay::AcceptsContent(&state->Core)) outcome = BuildContent(state, clock, size);
+            if (Overlay::AcceptsContent(&state->Core)) outcome = BuildContent(state, clock, size, Chrome::ContentRadius(flyout));
 
             if (state->Touched && state->Pending != chosen)
             {

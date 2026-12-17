@@ -30,7 +30,7 @@ namespace UI::Chip
                     .Padding(pad)
                     .FontSize(iconSize)
                     .FontColor(content)
-                    .BorderRadius(BorderRadius(radius))
+                    .BorderRadius(radius)
                     .FlexShrink(0)
                     .AlignSelf(AlignSelf::Center)
                     .KeyboardFocusable(false)
@@ -38,7 +38,6 @@ namespace UI::Chip
                     .Disabled(disabled))
                 .Activated();
         }
-
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -62,38 +61,16 @@ namespace UI::Chip
     Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const ComponentMetrics metrics = GetComponentMetrics(size);
         const bool selectable = options._Selectable || (bool)options.Behavior.Selected;
         const bool selected = selectable && options.Behavior.Selected.Or(false);
         const Chrome::Paint paint = ChipPaint(selected);
-        const u16 fontSize = options.Text.FontSize.Or(BadgeFontSize(size));
-        const Color content = options.Text.FontColor.Or(paint.Content);
-        const u16 padV = RowVerticalPadding(size);
+        ElementOptions defaults = Chrome::CompactControl(size)
+            .BorderColor(paint.Outline).BackgroundColor(paint.Fill).FontColor(paint.Content)
+            .Clickable().Hoverable().KeyboardFocusable().SetCursor(Cursor::Hand);
+        if (options._Removable) defaults.Layout.Padding->Right = defaults.Layout.Padding->Top;
 
-        const u16 padRight = options._Removable ? padV : metrics.Insets.Right;
-
-        ElementOptions defaults = ElementOptions{}
-                                      .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .Padding(Padding(padV, padRight, padV, metrics.Insets.Left))
-                                      .Row()
-                                      .Gap(metrics.Gap)
-                                      .Border(ControlBorder())
-                                      .BorderColor(paint.Outline)
-                                      .BackgroundColor(paint.Fill)
-                                      .JustifyContent(JustifyContent::Center)
-                                      .AlignItems(AlignItems::Center)
-                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)));
-
-        ElementOptions co = MergeElementOptions(options, defaults);
-        co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
-        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
-        co.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
+        ElementOptions co = options.WithDefaults(defaults);
         co.Behavior.Selected = selected;
-        co.Style.Cursor = options.Style.Cursor.Or(Cursor::Hand);
-
-        co.Text.FontSize = fontSize;
-        co.Text.FontColor = content;
         Element& element = BeginContainer<Result>(id, co);
         element.DataAs<Result>() = { size, {}, {}, selectable, selected, (bool)options._Removable };
         return element;

@@ -1,8 +1,5 @@
 #pragma once
-#include "loopui/ui/components/composites/overlays/overlay.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/primitives/icon.h"
-#include "loopui/core/types/sstring.h"
+#include "loopui/ui/components/composites/pickers/list_picker.h"
 
 namespace UI::ComboBox
 {
@@ -50,80 +47,22 @@ namespace UI::ComboBox
     struct Params
     {
         i64 ItemCount = 0;
-        f32 PopupMaxRows = 8;
         LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
     };
 
-    struct TriggerOptions : OptionsBase<TriggerOptions, OptionCap::TextControl>
+    struct TriggerOptions : ListTriggerOptions<TriggerOptions, OptionCap::TextControl>
     {
         SString _SelectedLabel = {};
-        SString _Placeholder = {};
-        FieldStyle _Style = FieldStyle::Outlined;
-        ValidationState _Status = ValidationState::None;
-        u8 _ShowChevron : 1 = true;
-        u8 _Clearable : 1 = false;
 
-        TriggerOptions& SelectedLabel(SString l)
-        {
-            _SelectedLabel = l;
-            return *this;
-        }
-        TriggerOptions& Placeholder(SString p)
-        {
-            _Placeholder = p;
-            return *this;
-        }
-        TriggerOptions& Bare(bool v = true)
-        {
-            _Style = v ? FieldStyle::Bare : FieldStyle::Outlined;
-            return *this;
-        }
-        TriggerOptions& Status(ValidationState s)
-        {
-            _Status = s;
-            return *this;
-        }
-        TriggerOptions& ShowChevron(bool v = true)
-        {
-            _ShowChevron = v;
-            return *this;
-        }
-        TriggerOptions& Clearable(bool v = true)
-        {
-            _Clearable = v;
-            return *this;
-        }
-    };
-
-    struct Options : OptionsBase<Options, OptionCap::Control>
-    {
-        Overlay::Anchor _Anchor = Overlay::Anchor::Auto;
-        const SChar* _SearchPlaceholder = nullptr;
-        u8 _Searchable : 1 = false;
-
-        Options& Anchor(Overlay::Anchor a)
-        {
-            _Anchor = a;
-            return *this;
-        }
-        Options& Searchable(bool v = true)
-        {
-            _Searchable = v;
-            return *this;
-        }
-        Options& SearchPlaceholder(const SChar* p)
-        {
-            _SearchPlaceholder = p;
-            return *this;
-        }
+        TriggerOptions& SelectedLabel(SString label) { _SelectedLabel = label; return *this; }
     };
 
     Element& BeginTrigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options = {});
     ElementResult EndTrigger(State* state);
     ElementResult BuildTrigger(const SChar* id, State* state, const Params& params, const TriggerOptions& options = {});
 
-    Element& Begin(const SChar* id, State* state, const Options& options = {});
+    Element& Begin(const SChar* id, State* state, const ListPopupOptions& options = {});
     Result End(State* state);
 
     bool AcceptsContent(const State* state);

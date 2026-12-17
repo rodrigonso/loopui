@@ -90,11 +90,11 @@ namespace UI::Badge
             ElementOptions defaults = ElementOptions{}
                                           .Width(SizePixels(diameter))
                                           .Height(SizePixels(diameter))
-                                          .Padding(Padding(0))
-                                          .Border(Border(0))
+                                          .Padding(0)
+                                          .Border(0)
                                           .FlexShrink(0)
-                                          .BorderRadius(BorderRadius((u16)(diameter / 2)));
-            ElementOptions co = MergeElementOptions(options, defaults);
+                                          .BorderRadius((u16)(diameter / 2));
+            ElementOptions co = options.WithDefaults(defaults);
             co.Style.BackgroundColor = options.Style.BackgroundColor.Or(ResolveDotColor(options._Variant));
             Element& element = BeginContainer<Result>(id, co);
             element.DataAs<Result>() = { {}, options._Variant, true };
@@ -103,28 +103,8 @@ namespace UI::Badge
 
         const Chrome::Paint paint = ResolveBadgePaint(options);
 
-        ComponentMetrics metrics = GetComponentMetrics(size);
-        Padding pad = metrics.Insets;
-        u16 fontSize = options.Text.FontSize.Or(BadgeFontSize(size));
-        Color resolvedFontColor = options.Text.FontColor.Or(paint.Content);
-
-        ElementOptions defaults = ElementOptions{}
-                                      .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .Padding(Padding(RowVerticalPadding(size), pad.Right, RowVerticalPadding(size), pad.Left))
-                                      .Row()
-                                      .Gap(metrics.Gap)
-                                      .Border(ControlBorder())
-                                      .BorderColor(paint.Outline)
-                                      .JustifyContent(JustifyContent::Center)
-                                      .AlignItems(AlignItems::Center)
-                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)));
-
-        ElementOptions co = MergeElementOptions(options, defaults);
+        ElementOptions co = options.WithDefaults(Chrome::CompactControl(size).BorderColor(paint.Outline).FontColor(paint.Content));
         co.Style.BackgroundColor = paint.Fill;
-
-        co.Text.FontSize = fontSize;
-        co.Text.FontColor = resolvedFontColor;
         Element& element = BeginContainer<Result>(id, co);
         element.DataAs<Result>() = { {}, options._Variant, false };
         return element;

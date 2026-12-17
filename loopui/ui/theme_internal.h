@@ -13,6 +13,7 @@ namespace UI::Theme::Internal
         Font::Family FontFamily;
         u32 FontSize = 0;
         bool UseRoundedCorners = true;
+        u32 RoundnessPercent = 100;
     };
 
     struct State;
@@ -40,6 +41,7 @@ namespace UI::Theme::Internal
 
     bool IsAccentApplied();
     bool IsActiveDark();
+    f32 Roundness();
     ForegroundEdge ResolveForegroundEdge(Color fill, Color border, bool needHoverBorder);
     StateOverlays ResolveStateOverlays(Color fill);
 }

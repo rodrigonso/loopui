@@ -4,6 +4,15 @@
 
 namespace UI::FilterCore
 {
+    struct Metrics
+    {
+        Corners PanelCorners = {};
+        u16 ExtraTop = 0;
+        u16 Height = 0;
+    };
+
+    Metrics Measure(ComponentSize size, Corners corners);
+
     struct Session
     {
         u32 LastFrameBuilt = 0;
@@ -18,7 +27,7 @@ namespace UI::FilterCore
         const SChar* Placeholder = nullptr;
         Icons::Icon LeadingIcon = {};
         Icons::Icon LeadingButton = {};
-        BorderRadius Radius = {};
+        Metrics Bar = {};
         u8 ShowCloseButton : 1 = false;
         u8 Clearable : 1 = false;
         u8 AutoFocus : 1 = false;

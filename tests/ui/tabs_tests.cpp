@@ -164,7 +164,7 @@ namespace UiTests
             UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, items, Count, (i32)Active);
             if (bar.ClickedIndex >= 0 || bar.ClosedIndex >= 0 || bar.NewTabClicked) Handled = true;
             if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
-                NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::Tabs::TabHeight() / 2 });
+                NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::ControlMinHeight().Value / 2 });
             UI::Tabs::BeginContent(Strip, S("content"));
             UI::Tabs::EndContent(Strip);
             UI::Tabs::End(Strip);

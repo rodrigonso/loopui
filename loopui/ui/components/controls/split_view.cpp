@@ -233,7 +233,7 @@ namespace UI::SplitView
         const bool vertical = options.Layout.Direction.Or(FlexDirection::Row) == FlexDirection::Column;
         const u16 gap = DividerThickness();
 
-        ElementOptions root = MergeElementOptions(options, ElementOptions{}.Width(SizeFill()).Height(SizeFill()));
+        ElementOptions root = options.WithDefaults(ElementOptions{}.Width(SizeFill()).Height(SizeFill()));
         root.Layout.Direction = vertical ? FlexDirection::Column : FlexDirection::Row;
         if (vertical) root.Layout.RowGap = gap;
         else root.Layout.ColumnGap = gap;
@@ -280,7 +280,7 @@ namespace UI::SplitView
         S_FAIL_IF(pane > 1 || pane != state->PaneIndex, S("SplitView: build pane 0, then pane 1, once each"));
         state->PaneIndex++;
 
-        ElementOptions merged = MergeElementOptions(options, ElementOptions{}.Column().Overflow(Overflow::Hidden));
+        ElementOptions merged = options.WithDefaults(ElementOptions{}.Column().Overflow(Overflow::Hidden));
         Size main = {};
         Size minimum = {};
         ResolvePaneSizes(state, pane, &main, &minimum);

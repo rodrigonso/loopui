@@ -272,6 +272,7 @@ namespace Harness::Cli::ViewApp
     void BuildCanvas(const ViewerPalette& p)
     {
         const u16 canvasPad = UI::Sp(UI::Theme::Spacing::L);
+        const u16 radius = UI::Theme::CornerRadius(8);
         const Size32 win = UI::GetWindowSize();
         const bool hasImage = Image::IsValid(g_view->FrameImage) && g_view->Width && g_view->Height;
 
@@ -282,7 +283,7 @@ namespace Harness::Cli::ViewApp
                                             .BackgroundColor(p.Background)
                                             .Border(UI::Border(1, 1, 1, 0))
                                             .BorderColor(p.Border)
-                                            .BorderRadius(UI::BorderRadius(0, 8, 8, 0));
+                                            .BorderRadius(UI::BorderRadius(0, radius, radius, 0));
         if (hasImage)
         {
             canvasOpts.Overflow(UI::Overflow::Scroll)

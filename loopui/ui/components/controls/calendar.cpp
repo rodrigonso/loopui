@@ -437,13 +437,13 @@ namespace UI::Calendar
 
             const u16 cell = Sp(DesignControlHeight(size));
             const u16 cellGap = Sp(Theme::Spacing::XS);
-            const u16 cellRadius = SquareCornerRadius((f32)cell);
+            const u16 cellRadius = CornerRadiusForHeight((f32)cell);
             const u16 fontSize = (u16)Theme::FontSize();
             const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
             const Color spanBg = Theme::GetColor(Theme::ColorToken::Selection);
 
             ElementOptions rootDefaults = ElementOptions{}.Column().Gap(Sp(Theme::Spacing::S)).Width(SizeFit()).Height(SizeFit());
-            ElementOptions rootOptions = MergeElementOptions(options, rootDefaults);
+            ElementOptions rootOptions = options.WithDefaults(rootDefaults);
             rootOptions.Layout.Direction = FlexDirection::Column;
             Element& root = BeginContainer<Result>(id, rootOptions);
 

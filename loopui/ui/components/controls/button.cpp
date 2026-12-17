@@ -62,7 +62,7 @@ namespace UI::Button
             const ElementBehaviorOptions& b = o.Behavior;
             const bool layout = l.Margin || l.Padding || l.Border || l.Width || l.Height || l.MaxWidth || l.MaxHeight || l.MinWidth || l.MinHeight ||
                                 l.RowGap || l.ColumnGap || l.Inset || l.FlexGrow || l.FlexShrink || l.Direction || l.JustifyContent || l.AlignItems ||
-                                l.AlignSelf || l.AlignContent || l.Overflow || l.Position || l.Wrap || l.Reverse;
+                                l.AlignSelf || l.AlignContent || l.Overflow || l.ClipChildren || l.Position || l.Wrap || l.Reverse;
             const bool style = s.RenderBackground || s.RenderForeground || s.Cursor || s.Layer || s.MeasureContent || s.BackgroundColor || s.BorderColor ||
                                s.BorderRadius || s.Opacity || s.PixelSnapping || s.Shadow || s.Backdrop;
             const bool behavior = b.Hoverable || b.Draggable || b.HideScrollbar || b.MouseClickable || b.DropKinds || b.KeyboardFocusable ||
@@ -110,21 +110,16 @@ namespace UI::Button
     Element& Begin(const SChar* id, const Options& options, const ElementType& type)
     {
         const Chrome::Paint paint = ResolvePaint(options);
-        ComponentSize size = EffectiveComponentSize(options._Size);
-        ComponentMetrics metrics = GetComponentMetrics(size);
-
-        ElementOptions defaults = ElementOptions{}
+        ElementOptions defaults = Chrome::Control(options._Size, options.Layout)
                                       .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .Padding(metrics.Insets)
-                                      .Gap(metrics.Gap)
                                       .Border(ControlBorder())
                                       .BackgroundColor(paint.Fill)
                                       .BorderColor(paint.Outline)
                                       .Row()
                                       .JustifyContent(JustifyContent::Center)
                                       .AlignItems(AlignItems::Center)
-                                      .BorderRadius(BorderRadius(ControlCornerRadius(size)))
+                                      .Clickable()
+                                      .Hoverable()
                                       .KeyboardFocusable();
 
         if (options._Variant == Button::Variant::Secondary || options._Variant == Button::Variant::Primary || options._Variant == Button::Variant::Danger)
@@ -132,18 +127,11 @@ namespace UI::Button
             defaults.BoxShadow(Theme::Shadow(Theme::Elevation::Control));
         }
 
-        if (!options._Square && !options.Layout.Height.Set)
-        {
-            defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
-        }
+        ElementOptions co = options.WithDefaults(defaults);
 
-        ElementOptions co = MergeElementOptions(options, defaults);
-
-        co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
-        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
         if (options._Loading) co.Behavior.Disabled = true;
         if (options._Toggled) co.Behavior.Selected = co.Behavior.Selected.Or(true);
-        co.Style.Cursor = options.Style.Cursor.Or(co.Behavior.MouseClickable.Or(false) ? Cursor::Hand : Cursor::Arrow);
+        co.Style.Cursor = options.Style.Cursor.Or(*co.Behavior.MouseClickable ? Cursor::Hand : Cursor::Arrow);
 
         co.Text.FontColor = co.Text.FontColor.Or(paint.Content);
         Element& element = BeginContainer(id, co, type);
@@ -190,8 +178,9 @@ namespace UI::Button
         const LayoutSpec& layout = button.Layout;
         const bool loneLabel = !options._Loading && !options._Leading._AffixIcon && !options._Trailing._AffixIcon && !shortcut && CanInlineLabel(options._Label) &&
                                labelText.Overflow.Or(Renderer::TextOverflow::Hidden) == Renderer::TextOverflow::Hidden;
-        const bool simpleLayout = layout.Direction == FlexDirection::Row && !layout.Reverse && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center &&
-                                  layout.AlignContent == AlignContent::Stretch && (layout.Overflow == Overflow::Visible || layout.Overflow == Overflow::Hidden);
+        const bool simpleLayout = !layout.ClipChildren && layout.Direction == FlexDirection::Row && !layout.Reverse
+            && layout.JustifyContent <= JustifyContent::Center && layout.AlignItems <= AlignItems::Center
+            && layout.AlignContent == AlignContent::Stretch && (layout.Overflow == Overflow::Visible || layout.Overflow == Overflow::Hidden);
         if (loneLabel && simpleLayout && !options.Style.RenderBackground && !options.Style.MeasureContent && Internal::PrepareLabel(&data.LabelText, data.Label, labelText))
         {
             button.Style.RenderBackground = RenderLabelButton;
@@ -262,7 +251,7 @@ namespace UI::Button
         u16 fontSize = options.Text.FontSize.Or((u16)Theme::FontSize());
         Options ico = options;
         ico.Layout.Padding = ResolveIconPadding(icon, options);
-        ico._Square = true;
+        ico.Layout.Height = options.Layout.Height.Or(SizeFit());
 
         Element& button = Begin<IconResult>(id, ico);
         button.DataAs<IconResult>().Icon = icon;

@@ -693,7 +693,7 @@ namespace UI::Overlay
 
     ElementOptions SurfaceDefaults(Opt<ComponentSize> size)
     {
-        return Chrome::Surface(Chrome::SurfaceRole::Floating).Size(EffectiveComponentSize(size));
+        return Chrome::Panel(EffectiveComponentSize(size)).SurfaceBackground().BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
     }
 
     u16 DefaultMinWidth() { return Em(DefaultMinWidthEm); }

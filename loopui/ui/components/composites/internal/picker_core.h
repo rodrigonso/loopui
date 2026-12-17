@@ -2,6 +2,8 @@
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/composites/internal/filter_core.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
+#include "loopui/ui/components/composites/pickers/list_picker.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/composites/overlays/overlay.h"
 
@@ -10,16 +12,7 @@ namespace UI::PickerCore
     Button::Options TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
         ValidationState status);
 
-    Button::Options FieldTriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
-        ValidationState status);
-    template <typename TResult>
-    Element& BeginTrigger(const SChar* id, const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
-        ValidationState status)
-    {
-        return Button::Begin<TResult>(id, FieldTriggerOptions(options, size, style, defaultWidth, status));
-    }
     void ValueLabel(SString value, SString placeholder);
-    bool EndTriggerAffixes(bool clearable, IconId icon);
 
     u16 FontSize(const ElementOptionsData& options);
     Color TextColor(const ElementOptionsData& options, const Element& trigger);
@@ -31,22 +24,24 @@ namespace UI::PickerCore
 
     Overlay::FlyoutParams FlyoutParams(const Element* trigger, Overlay::Anchor anchor);
     inline Overlay::FlyoutParams FlyoutParams(const ElementResult& trigger, Overlay::Anchor anchor) { return FlyoutParams(trigger.Box, anchor); }
-    void BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding);
+    Element& BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding);
 
     struct ListLayout
     {
         i64 Count;
-        f32 MaxRows;
-        bool Searchable;
-        i32 ExtraHeight = 0;
+        const SChar* SearchID;
+        bool Actions = false;
         bool ReserveEmptyRow = false;
     };
 
-    struct SearchResult
+    struct ListPopup
     {
-        ElementID FieldID = {};
-        SString Query = {};
+        Element& Flyout;
+        ListCore::Body Body = {};
+        Padding ActionPadding = {};
+        ElementID SearchID = {};
         FilterCore::Navigation Nav = {};
+        bool SuppressFocus = true;
     };
 
     struct SearchField
@@ -54,8 +49,7 @@ namespace UI::PickerCore
         TextInput::State* Input = nullptr;
         FilterCore::Session Session = {};
 
-        SearchResult Build(const SChar* id, const Overlay::FlyoutState& core, ComponentSize size, const SChar* placeholder,
-            bool suppressFocusRing = true);
+        FilterCore::Result Build(const SChar* id, const Overlay::FlyoutState* core, const FilterCore::Params& params);
         SString Text() const { return Input ? TextInput::Text(Input) : SString{}; }
         void Clear()
         {
@@ -82,7 +76,6 @@ namespace UI::PickerCore
         i64 Count;
         ListView::LabelFn LabelAt;
         void* LabelContext;
-        bool SuppressFocusRing = true;
     };
     void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
     void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected = -1);
@@ -126,19 +119,24 @@ namespace UI::PickerCore
     struct ScopeFrame
     {
         Element* Trigger = nullptr;
+        SString SearchText = {};
         ComponentSize Size = ComponentSize::Medium;
+        ValidationState Status = ValidationState::None;
+        u16 ItemFontSize = 0;
         f32 RowHeight = 0.0f;
-        u16 ListInset = 0;
-        u16 ItemRadius = 0;
         i64 FirstVisibleRow = 0;
         i64 LastVisibleRow = 0;
         u8 TriggerOpen : 1 = false;
         u8 PopupOpen : 1 = false;
         u8 ListStarted : 1 = false;
         u8 ItemOpen : 1 = false;
+        u8 Clearable : 1 = false;
+        u8 ShowChevron : 1 = false;
 
-        Overlay::FlyoutParams ListFlyoutParams(Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface, const ListLayout& layout);
-        void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
+        bool EndTriggerAffixes(bool hasValue) const;
+        ListPopup BeginListFlyout(const SChar* id, Overlay::FlyoutState* core, SearchField& search, const ListPopupOptions& options,
+            const ListLayout& layout, const ElementType& type = ElementTypeOf<Overlay::FlyoutResult>);
+        void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const ListPopup& popup, const ListSetup& setup);
     };
 
     template <typename TFrame>
@@ -163,12 +161,23 @@ namespace UI::PickerCore
             return *Frame;
         }
 
-        TFrame& BeginTrigger()
+        template <typename TResult, typename TOptions>
+        TFrame& BeginTrigger(const SChar* id, const TOptions& options, Size defaultWidth)
         {
             const TFrame* active = Current();
             S_FAIL_IF(active && (active->TriggerOpen || active->PopupOpen), LOOPUI_S("Picker: BeginTrigger inside an open trigger or popup"));
             TFrame& frame = Push();
             frame.TriggerOpen = true;
+            frame.Size = EffectiveComponentSize(options._Size);
+            frame.Status = options._Status;
+            frame.ItemFontSize = FontSize(options);
+            frame.Clearable = options._Clearable;
+            frame.ShowChevron = options._ShowChevron;
+            auto trigger = TriggerOptions(options, frame.Size, options._Style, defaultWidth, frame.Status);
+            trigger._HandlesVerticalArrows = true;
+            trigger.Text.FontSize = frame.ItemFontSize;
+            trigger.Text.FontColor = options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor.Or(Color{})));
+            frame.Trigger = &Button::Begin<TResult>(id, trigger);
             return frame;
         }
 
