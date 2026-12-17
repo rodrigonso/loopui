@@ -1236,13 +1236,14 @@ namespace UI
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};
         auto& nav = g_Context->Nav;
-        if (nav.FocusID != element->ID || nav.FocusState == KeyboardFocusState::None) return {};
+        const auto focus = GetKeyboardFocus();
+        if (focus.TargetID != element->ID) return {};
         if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
         KeyboardOps out = {};
         const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
-            out = ProcessKeyboardResultEvents(element, nav.FocusState, !element->Behavior.Disabled);
+            out = ProcessKeyboardResultEvents(element, focus.State, !element->Behavior.Disabled);
 
         nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;
@@ -1290,8 +1291,9 @@ namespace UI
             return hoverAllowedCache != 0;
         };
 
+        const auto focus = GetKeyboardFocus();
         KeyboardFocusState keyboardFocus =
-            (elFlags.KeyboardFocusable && ctx->Nav.FocusID == element->ID) ? ctx->Nav.FocusState : KeyboardFocusState::None;
+            (elFlags.KeyboardFocusable && focus.TargetID == element->ID) ? focus.State : KeyboardFocusState::None;
 
         if (isClickable || element->Internal.Scrollable || keyboardFocus != KeyboardFocusState::None)
         {

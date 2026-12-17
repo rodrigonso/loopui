@@ -211,19 +211,18 @@ namespace UI::Internal
         struct FocusScope
         {
             ElementID ScopeID = {};
-            ElementID SavedFocusID = {};
-            KeyboardFocusState SavedFocusState = KeyboardFocusState::None;
+            KeyboardFocusInfo Focus = {};
             u8 HoldsCancel : 1 = false;
             u8 Initialized : 1 = false;
         };
 
-        ElementID FocusID = {};
-        KeyboardFocusState FocusState = KeyboardFocusState::None;
-        u8 RootInitialized : 1 = false;
+        // The window owns slot zero; Depth counts the scopes above it.
+        FocusScope Scopes[MAX_SCOPES + 1] = {};
+        u32 Depth = 0;
+        FocusScope& Current() { return Scopes[Depth]; }
+
         u8 CancelPressed : 1 = false;
         ElementID CancelledScopeID = {};
-        FocusScope Scopes[MAX_SCOPES] = {};
-        u32 ScopeCount = 0;
 
         ElementID KeyboardInputTargetID = {};
         KeyboardOps CachedKeyboardInput = {};

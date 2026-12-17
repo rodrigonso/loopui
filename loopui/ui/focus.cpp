@@ -53,7 +53,7 @@ namespace UI
         Element* ActiveFocusScope()
         {
             auto* ctx = g_Context;
-            if (ctx->Nav.ScopeCount > 0) return GetElement(ctx->Nav.Scopes[ctx->Nav.ScopeCount - 1].ScopeID);
+            if (ctx->Nav.Depth) return GetElement(ctx->Nav.Current().ScopeID);
             return ctx->RootElement;
         }
 
@@ -65,12 +65,12 @@ namespace UI
             return false;
         }
 
-        i32 FindFocusScope(ElementID id)
+        u32 FindFocusScope(ElementID id)
         {
             const auto& nav = g_Context->Nav;
-            for (u32 i = 0; i < nav.ScopeCount; ++i)
-                if (nav.Scopes[i].ScopeID == id) return (i32)i;
-            return -1;
+            for (u32 i = nav.Depth; i > 0; --i)
+                if (nav.Scopes[i].ScopeID == id) return i;
+            return 0;
         }
 
         bool IsValidFocusTarget(const Element* target, KeyboardFocusState state, bool requireCurrentFrame)
@@ -86,11 +86,9 @@ namespace UI
         {
             auto& nav = g_Context->Nav;
             if (!IsValidFocusTarget(target, state, false)) return false;
-            if (nav.ScopeCount > 0 && !IsDescendantOf(target, ActiveFocusScope())) return false;
-            nav.FocusID = target->ID;
-            nav.FocusState = state;
-            if (nav.ScopeCount > 0) nav.Scopes[nav.ScopeCount - 1].Initialized = true;
-            else nav.RootInitialized = true;
+            if (nav.Depth && !IsDescendantOf(target, ActiveFocusScope())) return false;
+            nav.Current().Focus = { target->ID, state };
+            nav.Current().Initialized = true;
             return true;
         }
 
@@ -231,14 +229,14 @@ namespace UI
         void HandleKeyboardNavCancel()
         {
             auto& nav = g_Context->Nav;
-            if (nav.ScopeCount > 0)
+            const auto& top = nav.Current();
+            if (nav.Depth)
             {
-                const auto& top = nav.Scopes[nav.ScopeCount - 1];
                 if (top.HoldsCancel || !TakeRootNavAction(Input::Builtins::Cancel)) return;
                 nav.CancelledScopeID = top.ScopeID;
                 PopFocusScope(nav.CancelledScopeID);
             }
-            else if (nav.FocusState == KeyboardFocusState::Hot && TakeRootNavAction(Input::Builtins::Cancel))
+            else if (top.Focus.State == KeyboardFocusState::Hot && TakeRootNavAction(Input::Builtins::Cancel))
             {
                 ClearKeyboardFocus();
             }
@@ -256,24 +254,23 @@ namespace UI
             Element* scope = ActiveFocusScope();
             if (!scope) return;
 
-            const bool wasInitialized = nav.ScopeCount > 0 ? nav.Scopes[nav.ScopeCount - 1].Initialized != 0 : nav.RootInitialized != 0;
-            if (!wasInitialized)
+            auto& current = nav.Current();
+            auto& focus = current.Focus;
+            if (!current.Initialized)
             {
-                if (nav.ScopeCount > 0) nav.Scopes[nav.ScopeCount - 1].Initialized = true;
-                else nav.RootInitialized = true;
-                if (nav.FocusState == KeyboardFocusState::None)
-                    if (Element* first = FindFirstKeyboardFocusCandidate(scope)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
+                current.Initialized = true;
+                if (Element* first = FindFirstKeyboardFocusCandidate(scope)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
             }
 
-            Element* focusBox = nav.FocusState != KeyboardFocusState::None ? GetElement(nav.FocusID) : nullptr;
+            Element* focusBox = GetElement(focus.TargetID);
             if (focusBox && !IsDescendantOf(focusBox, scope)) focusBox = nullptr;
 
             bool restoreActiveFocus = false;
-            if (nav.FocusState == KeyboardFocusState::Active && focusBox)
+            if (focus.State == KeyboardFocusState::Active && focusBox)
             {
                 if (TakeRootNavAction(Input::Builtins::ReleaseKeyboardCapture, false))
                 {
-                    nav.FocusState = KeyboardFocusState::Hot;
+                    focus.State = KeyboardFocusState::Hot;
                     return;
                 }
                 const bool cancelled = HasRootNavAction(Input::Builtins::Cancel);
@@ -281,11 +278,11 @@ namespace UI
                                      && (HasRootNavAction(Input::Builtins::FocusNext) || HasRootNavAction(Input::Builtins::FocusPrevious));
                 if (!cancelled && !restoreActiveFocus) return;
                 SetInputModality(InputModality::Keyboard);
-                nav.FocusState = KeyboardFocusState::Hot;
+                focus.State = KeyboardFocusState::Hot;
                 if (cancelled) return;
             }
 
-            if (nav.FocusState != KeyboardFocusState::Active)
+            if (focus.State != KeyboardFocusState::Active)
             {
                 Input::ActionHandle activation = {};
                 if (focusBox && !restoreActiveFocus && focusBox->Behavior.KeyboardActivatable)
@@ -301,7 +298,7 @@ namespace UI
                 if (activation)
                 {
                     TakeRootNavAction(activation, false);
-                    nav.FocusState = KeyboardFocusState::Active;
+                    focus.State = KeyboardFocusState::Active;
                 }
                 else if (MoveKeyboardFocus(scope, focusBox))
                 {
@@ -309,37 +306,39 @@ namespace UI
                 }
             }
 
-            if (restoreActiveFocus) nav.FocusState = KeyboardFocusState::Active;
-            if (nav.FocusState != KeyboardFocusState::Active) HandleKeyboardNavCancel();
+            if (restoreActiveFocus) focus.State = KeyboardFocusState::Active;
+            if (focus.State != KeyboardFocusState::Active) HandleKeyboardNavCancel();
         }
 
         Element* ResolveKeyboardFocusOverlayTarget()
         {
-            auto* ctx = g_Context;
-            if (ctx->Input.Modality != InputModality::Keyboard || ctx->Nav.FocusState == KeyboardFocusState::None) return nullptr;
-            Element* target = GetElement(ctx->Nav.FocusID);
-            return IsValidFocusTarget(target, ctx->Nav.FocusState, false) ? target : nullptr;
+            if (!IsKeyboardModality()) return nullptr;
+            const auto focus = GetKeyboardFocus();
+            Element* target = GetElement(focus.TargetID);
+            return IsValidFocusTarget(target, focus.State, false) ? target : nullptr;
         }
 
         void PruneKeyboardNavFocus()
         {
             auto* ctx = g_Context;
             auto& nav = ctx->Nav;
-            for (u32 i = nav.ScopeCount; i-- > 0;)
+            for (u32 i = nav.Depth + 1; i-- > 0;)
             {
-                Element* scopeEl = GetElement(nav.Scopes[i].ScopeID);
-                if (!scopeEl || scopeEl->State.LastFrameUsed != ctx->CurrentFrame)
+                auto& scope = nav.Scopes[i];
+                if (i > 0)
                 {
-                    PopFocusScope(nav.Scopes[i].ScopeID);
-                    UI::RequestNextFrame(UI::FrameReason::Input);
+                    Element* panel = GetElement(scope.ScopeID);
+                    if (!panel || panel->State.LastFrameUsed != ctx->CurrentFrame)
+                    {
+                        PopFocusScope(scope.ScopeID);
+                        UI::RequestNextFrame(UI::FrameReason::Input);
+                        continue;
+                    }
                 }
-            }
-            if (nav.FocusState != KeyboardFocusState::None)
-            {
-                Element* target = GetElement(nav.FocusID);
-                if (!IsValidFocusTarget(target, nav.FocusState, true))
+                auto& focus = scope.Focus;
+                if (focus.TargetID.IsValid() && !IsValidFocusTarget(GetElement(focus.TargetID), focus.State, true))
                 {
-                    ClearKeyboardFocus();
+                    focus = {};
                     UI::RequestNextFrame(UI::FrameReason::Input);
                 }
             }
@@ -348,8 +347,9 @@ namespace UI
         void RetireElementFocus(ElementID id)
         {
             auto& nav = g_Context->Nav;
-            if (nav.FocusID == id) ClearKeyboardFocus();
-            if (FindFocusScope(id) >= 0) PopFocusScope(id);
+            for (u32 i = 0; i <= nav.Depth; ++i)
+                if (nav.Scopes[i].Focus.TargetID == id) nav.Scopes[i].Focus = {};
+            PopFocusScope(id);
         }
     }
 
@@ -357,68 +357,51 @@ namespace UI
 
     void ClearKeyboardFocus()
     {
-        if (!g_Context) return;
-        g_Context->Nav.FocusID = {};
-        g_Context->Nav.FocusState = KeyboardFocusState::None;
+        if (g_Context) g_Context->Nav.Current().Focus = {};
     }
 
     KeyboardFocusInfo GetKeyboardFocus()
     {
-        if (!g_Context || g_Context->Nav.FocusState == KeyboardFocusState::None) return {};
-        return { g_Context->Nav.FocusID, g_Context->Nav.FocusState };
+        return g_Context ? g_Context->Nav.Current().Focus : KeyboardFocusInfo{};
     }
 
     void PushFocusScope(ElementID scopeID, bool holdsCancel)
     {
         if (!g_Context || !scopeID.IsValid()) return;
         auto& nav = g_Context->Nav;
-        const i32 existing = FindFocusScope(scopeID);
-        if (existing >= 0)
+        if (const u32 existing = FindFocusScope(scopeID))
         {
             nav.Scopes[existing].HoldsCancel = holdsCancel;
             return;
         }
-        if (nav.ScopeCount >= KeyboardNavState::MAX_SCOPES) return;
-        Element* scopeEl = GetElement(scopeID);
-        const bool alreadyInside = scopeEl && nav.FocusState != KeyboardFocusState::None && IsDescendantOf(GetElement(nav.FocusID), scopeEl);
-        nav.Scopes[nav.ScopeCount++] = {
-            scopeID,
-            alreadyInside ? ElementID{} : nav.FocusID,
-            alreadyInside ? KeyboardFocusState::None : nav.FocusState,
-            holdsCancel,
-            alreadyInside,
-        };
-        if (!alreadyInside) ClearKeyboardFocus();
+        S_FAIL_IF(nav.Depth >= KeyboardNavState::MAX_SCOPES, S("Too many nested focus scopes"));
+        auto& previous = nav.Current().Focus;
+        auto& scope = nav.Scopes[++nav.Depth];
+        scope = { .ScopeID = scopeID, .HoldsCancel = holdsCancel };
+        if (previous.TargetID.IsValid() && IsDescendantOf(GetElement(previous.TargetID), GetElement(scopeID)))
+        {
+            scope.Focus = previous;
+            scope.Initialized = true;
+            previous = {};
+        }
     }
 
     void PopFocusScope(ElementID scopeID)
     {
         if (!g_Context || !scopeID.IsValid()) return;
         auto& nav = g_Context->Nav;
-        const i32 idx = FindFocusScope(scopeID);
-        if (idx < 0) return;
-        const auto popped = nav.Scopes[idx];
-        const bool wasTop = (u32)idx == nav.ScopeCount - 1;
-        if (!wasTop)
-        {
-            nav.Scopes[idx + 1].SavedFocusID = popped.SavedFocusID;
-            nav.Scopes[idx + 1].SavedFocusState = popped.SavedFocusState;
-            for (u32 i = (u32)idx; i + 1 < nav.ScopeCount; ++i) nav.Scopes[i] = nav.Scopes[i + 1];
-            --nav.ScopeCount;
-            return;
-        }
-        --nav.ScopeCount;
-        Element* saved = GetElement(popped.SavedFocusID);
-        if (IsValidFocusTarget(saved, popped.SavedFocusState, false)
-            && (nav.ScopeCount == 0 || IsDescendantOf(saved, ActiveFocusScope())))
-        {
-            nav.FocusID = saved->ID;
-            nav.FocusState = popped.SavedFocusState;
-        }
-        else ClearKeyboardFocus();
+        const u32 idx = FindFocusScope(scopeID);
+        if (!idx) return;
+        for (u32 i = idx; i < nav.Depth; ++i) nav.Scopes[i] = nav.Scopes[i + 1];
+        --nav.Depth;
+        if (idx <= nav.Depth) return;
+        const auto focus = nav.Current().Focus;
+        Element* target = GetElement(focus.TargetID);
+        if (!IsValidFocusTarget(target, focus.State, false) || (nav.Depth && !IsDescendantOf(target, ActiveFocusScope())))
+            ClearKeyboardFocus();
     }
 
-    bool IsFocusScopeActive(ElementID scopeID) { return g_Context && scopeID.IsValid() && FindFocusScope(scopeID) >= 0; }
+    bool IsFocusScopeActive(ElementID scopeID) { return g_Context && FindFocusScope(scopeID) != 0; }
 
     bool WasFocusScopeCancelled(ElementID scopeID) { return g_Context && scopeID.IsValid() && g_Context->Nav.CancelledScopeID == scopeID; }
 
