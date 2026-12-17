@@ -262,9 +262,9 @@ The material shows through unpainted areas. `UI::AppBar` omits its default `Surf
 while a material is active. An explicit `.BackgroundColor(...)` still wins. The OS composites
 the material behind the app, so readbacks and in-app effects see only the app's pixels.
 
-On Windows, text directly over the material uses grayscale antialiasing. To keep ClearType
-where the monitor supports it, give the text's container an opaque background and enough
-padding to keep the glyphs clear of rounded edges.
+On Windows, a text run that extends onto the material uses grayscale antialiasing for the
+whole run. To keep ClearType where the monitor supports it, give the text's container an
+opaque background and enough padding to keep the glyphs clear of rounded edges.
 
 ### Floating surfaces
 

@@ -412,6 +412,7 @@ namespace Renderer
     }
 
     bool DrawListIsOpaque(Rect32f rect);
+    void DrawListResolveRunAntialiasing(u32 start);
 
     inline void DrawListEnableClearType()
     {
@@ -434,11 +435,8 @@ namespace Renderer
         if (width == 0 || height == 0) return;
         if (cull && !PhysicalRectIntersectsCurrentClip(x, y, width, height)) return;
 
-        ShadingType shading = ShadingType::GlyphGrayscale;
-        if (glyph.IsColor) shading = ShadingType::ColorGlyph;
-        else if (antialiasing == TextAntialiasing::ClearType
-            || (antialiasing == TextAntialiasing::Adaptive && DrawListIsOpaque({ x, y, x + width, y + height })))
-            shading = ShadingType::GlyphClearType;
+        // Adaptive runs start with ClearType and fall back as a unit.
+        const ShadingType monochrome = antialiasing == TextAntialiasing::Grayscale ? ShadingType::GlyphGrayscale : ShadingType::GlyphClearType;
         DrawList* dl = &g_frameState->DrawList;
         const u32 clipIndex = DrawListResolveClip(x, y, width, height);
         DrawListBatchQuad(dl, nullptr, glyph.PageHandle, QuadMode::Standard);
@@ -456,7 +454,7 @@ namespace Renderer
                                         .Color2 = 0,
                                         .CornerRadii = {},
                                         .BorderThickness = 0.0f,
-                                        .Flags = (u32)shading,
+                                        .Flags = (u32)(glyph.IsColor ? ShadingType::ColorGlyph : monochrome),
                                         .ClipIndex = clipIndex,
                                     });
     }

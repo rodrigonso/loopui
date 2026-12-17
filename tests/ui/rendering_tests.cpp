@@ -231,6 +231,40 @@ namespace UiTests
         CHECK(MatchRow(app.ReadRow(0, 1))(0, 0, 0, 0));
     }
 
+    void Renderer_PartiallyCoveredText_ResolvesEachVisibleRunAsAUnit()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        app.Begin({ 256, 96 }, 1, Color(0, 0, 0, 0), AlphaMode::Premultiplied);
+        DrawListEnableClearType();
+        constexpr Rect32 panel = { 0, 0, 72, 64 };
+        FillRect(panel, Color(0xffffff));
+        const auto text = SString_Literal(app.Scratch.Arena, S("MMMMMMMM"));
+        const TextSpan firstRun = { .Length = 2, .FontSize = 16 };
+        const auto& instances = Internal::CurrentDrawList().Instances;
+        const auto draw = [&] { DrawString(text, { 8, 0, 248, 64 }, Color(0), &firstRun, 1, { nullptr, 20 }); };
+
+        const u32 start = instances.Count;
+        draw();
+        if (CHECK(instances.Count == start + 8))
+        {
+            const auto* glyphs = instances.Data + start;
+            const auto& secondRunStart = glyphs[firstRun.Length];
+            CHECK(secondRunStart.PosX + secondRunStart.SizeW < panel.Right);
+            CHECK(glyphs[7].PosX > panel.Right);
+            for (u32 i = 0; i < 8; ++i)
+                CHECK(glyphs[i].Flags == (u32)(i < firstRun.Length ? ShadingType::GlyphClearType : ShadingType::GlyphGrayscale));
+        }
+
+        const u32 clipped = instances.Count;
+        PushClipRect({ 0, 0, panel.Right, 96 });
+        draw();
+        PopClipRect();
+        CHECK(instances.Count > clipped + firstRun.Length);
+        for (u32 i = clipped; i < instances.Count; ++i) CHECK(instances.Data[i].Flags == (u32)ShadingType::GlyphClearType);
+        CHECK(EndFrame());
+    }
+
     void Renderer_Frost_FiltersAndClampsSamplingToRegion()
     {
         RendererTargetApp app;

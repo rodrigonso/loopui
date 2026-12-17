@@ -163,6 +163,31 @@ namespace Renderer
         return false;
     }
 
+    void DrawListResolveRunAntialiasing(u32 start)
+    {
+        auto& instances = g_frameState->DrawList.Instances;
+        const Rect32f clip = PhysicalBounds(DrawListCurrentClip().ScissorRect);
+        Rect32f ink = { clip.Right, clip.Bottom, clip.Left, clip.Top };
+        for (u32 i = start; i < instances.Count; ++i)
+        {
+            const auto& glyph = instances.Data[i];
+            if (glyph.Flags != (u32)ShadingType::GlyphClearType) continue;
+            ink.Left = min(ink.Left, glyph.PosX);
+            ink.Top = min(ink.Top, glyph.PosY);
+            ink.Right = max(ink.Right, glyph.PosX + glyph.SizeW);
+            ink.Bottom = max(ink.Bottom, glyph.PosY + glyph.SizeH);
+        }
+
+        const Rect32f visible = { max(ink.Left, clip.Left), max(ink.Top, clip.Top), min(ink.Right, clip.Right), min(ink.Bottom, clip.Bottom) };
+        if (visible.Left >= visible.Right || visible.Top >= visible.Bottom || DrawListIsOpaque(visible)) return;
+
+        for (u32 i = start; i < instances.Count; ++i)
+        {
+            auto& glyph = instances.Data[i];
+            if (glyph.Flags == (u32)ShadingType::GlyphClearType) glyph.Flags = (u32)ShadingType::GlyphGrayscale;
+        }
+    }
+
     void ReleaseRetainedTextures()
     {
         DrawList& dl = g_frameState->DrawList;

@@ -14,8 +14,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - [Native window backdrops](docs/styling.md#window-backdrops) on Windows and macOS.
   `UI::Settings::SetWindowBackdrop` saves the preference, and the app bar shows the
-  material automatically unless you set its background. Windows keeps ClearType over
-  known opaque fills and uses grayscale antialiasing over the material.
+  material automatically unless you set its background. Windows keeps ClearType for text
+  runs fully over known opaque fills and uses grayscale for runs that cross onto the material.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in

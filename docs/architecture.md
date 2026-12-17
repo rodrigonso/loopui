@@ -289,9 +289,10 @@ and macOS use grayscale antialiasing.
 
 Only transparent windows on ClearType-capable monitors track opaque fills. The draw list
 keeps the latest opaque rectangle fill for each element and inherits ancestor fills.
-It checks the physical text clip once, then individual glyph bounds if needed, accounting
-for rounded edges, clipping and inherited opacity. Where it can't prove coverage, it uses
-grayscale from the same glyph atlas without another draw pass or a GPU readback.
+If a fill covers the text clip, the entire draw can use ClearType. Otherwise the renderer
+checks the visible bounds of each monochrome run, including glyph overhangs. If it can't
+prove the whole run is opaque, it uses grayscale for that run. Color glyphs are unaffected.
+Both modes use the same atlas without an extra draw pass or GPU readback.
 
 ## Architecture graph (`loopui_arch`)
 

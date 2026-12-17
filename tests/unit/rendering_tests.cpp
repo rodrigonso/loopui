@@ -66,7 +66,7 @@ namespace UnitTests
         const Rect32 interior = { 30, 30, 120, 60 };
         Expect(DrawListTextAntialiasing(true, interior) == TextAntialiasing::ClearType, "a covered clip resolves the whole text draw");
         Expect(DrawListTextAntialiasing(false, interior) == TextAntialiasing::Grayscale, "scaled text still uses grayscale");
-        Expect(DrawListTextAntialiasing(true, { 0, 0, 120, 60 }) == TextAntialiasing::Adaptive, "partial coverage needs glyph bounds");
+        Expect(DrawListTextAntialiasing(true, { 0, 0, 120, 60 }) == TextAntialiasing::Adaptive, "partial coverage needs run bounds");
         Expect(!DrawListIsOpaque({ 12, 45, 24, 55 }), "the fill's original scissor still applies");
         Expect(!DrawListIsOpaque({ 15, 15, 22, 24 }), "rounded clip edges are not opaque");
         Expect(!DrawListIsOpaque({ 144, 144, 150, 150 }), "rounded fill edges are not opaque");

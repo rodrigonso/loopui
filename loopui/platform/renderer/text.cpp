@@ -332,6 +332,7 @@ namespace Renderer
             bool TranslationOnly = false;
             bool CachedYValid = false;
             TextAntialiasing Antialiasing = TextAntialiasing::Grayscale;
+            u32 RunStart = g_frameState->DrawList.Instances.Count;
             f32 Dpi = 1.0f;
             f32 CachedLogicalY = 0.0f;
             GlyphAtlas::Placement CachedY = {};
@@ -363,6 +364,15 @@ namespace Renderer
                 const f32 x = (f32)(placement.BaselineX + entry->OffsetX);
                 const f32 y = (f32)(placement.BaselineY + entry->OffsetY);
                 DrawListPushGlyph(*entry, x, y, packedColor, Antialiasing, cpuCull);
+            }
+
+            void FinishRun()
+            {
+                if (Antialiasing != TextAntialiasing::Adaptive) return;
+                const u32 end = g_frameState->DrawList.Instances.Count;
+                if (RunStart == end) return;
+                DrawListResolveRunAntialiasing(RunStart);
+                RunStart = end;
             }
         };
 
@@ -996,6 +1006,7 @@ namespace Renderer
                 const ShapedRun& run = runs[cluster->RunIndex];
                 if (runIndex != cluster->RunIndex)
                 {
+                    placer.FinishRun();
                     runIndex = cluster->RunIndex;
                     physicalSize64 = Backend::PhysicalSize64(run);
                     const f32 pad = max(run.Metrics.LineHeight * 0.5f, 4.0f);
@@ -1039,6 +1050,7 @@ namespace Renderer
                 }
             }
 
+            placer.FinishRun();
             DrawDecorations(*shaped, filter, clip, originX, baselineY, paint);
         }
 
