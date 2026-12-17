@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Native icon catalog · LoopUI</title>
+<style>
+@font-face { font-family: Fluent; src: local("Segoe Fluent Icons") }
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6fa; --paper: white; --ink: #181c26; --muted: #586378;
+  --line: #e3e7ef; --edge: #d5dbe6; --tint: #f6f8fc;
+  --accent: #2452ba; --wash: #e9efff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111317; --paper: #191c22; --ink: #eff2fa; --muted: #a7b1c5;
+    --line: #2b3039; --edge: #383e4a; --tint: #21252d;
+    --accent: #a6bfff; --wash: #273556;
+  }
+}
+* { box-sizing: border-box }
+body {
+  color: var(--ink); background: var(--bg); margin: 0;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+main { max-width: 1220px; margin: auto; padding: 36px 4vw 48px }
+header, .tools, .search, .tabs, .brand { display: flex; align-items: center; gap: 10px }
+header { justify-content: space-between; color: var(--muted); font-size: 13px }
+.brand { font-size: 16px; font-weight: 650; letter-spacing: -.4px; color: var(--ink) }
+.brand svg { width: 25px; height: 25px }
+h1 { margin: 28px 0 6px; font-size: clamp(28px, 4vw, 40px); letter-spacing: -.045em; line-height: 1.2 }
+p { color: var(--muted); margin: 0 }
+.tools { flex-wrap: wrap; margin: 26px 0 14px }
+button, select, input { color: inherit; font: inherit }
+button, select { cursor: pointer }
+.search, select, .tabs {
+  height: 40px; background: var(--paper); border: 1px solid var(--edge); border-radius: 9px;
+}
+.search { flex: 1 1 285px; padding: 0 12px; color: var(--muted) }
+.search svg { width: 18px; flex: none }
+input { color: var(--ink); background: transparent; border: 0; width: 100%; min-width: 0; outline: none }
+input::placeholder { color: var(--muted) }
+kbd { border: 1px solid var(--line); border-radius: 5px; padding: 0 6px; font: 13px/20px monospace }
+select { max-width: 225px; padding: 0 8px }
+.tabs { padding: 3px; gap: 2px }
+button { background: none; border: 0; color: var(--muted); font-size: 13px; font-weight: 550; border-radius: 6px; height: 100%; padding: 0 11px }
+button:hover { color: var(--ink); background: var(--tint) }
+button[aria-pressed=true] { background: var(--wash); color: var(--accent) }
+:is(select, button):focus-visible, .search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+section { border: 1px solid var(--edge); border-radius: 13px; background: var(--paper); overflow: clip }
+table { width: 100%; border-collapse: separate; border-spacing: 0; text-align: left; table-layout: fixed }
+th, td { padding: 10px 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+th { font-size: 13px; font-weight: 600 }
+thead th { background: var(--paper); position: sticky; top: 0; z-index: 1; padding-block: 14px }
+thead th:nth-child(1) { width: 26% }
+thead th:nth-child(2) { width: 24% }
+thead th:nth-child(3) { width: 14% }
+thead span { display: block; color: var(--muted); font-size: 12px; font-weight: 400 }
+tbody th { color: var(--accent); background: var(--tint); padding-block: 8px }
+tbody th span { color: var(--muted); font-weight: 400; margin-left: 8px }
+tbody:last-child tr:last-child td { border: 0 }
+tbody tr:hover { background: var(--tint) }
+td { font: 13px/1.5 "Cascadia Mono", Consolas, ui-monospace, monospace; user-select: all }
+td:first-child { font-family: inherit; font-weight: 600; font-size: 14px }
+td:nth-child(3), .missing { color: var(--muted) }
+.glyph {
+  width: 32px; height: 32px; display: inline-grid; place-items: center; background: var(--tint);
+  border-radius: 7px; font: 19px/1 Fluent; margin-right: 12px; vertical-align: middle; user-select: none;
+}
+tr:hover .glyph { color: var(--accent); background: var(--wash) }
+.shared::after { content: ""; display: inline-block; background: var(--accent); width: 6px; height: 6px; margin: 0 0 2px 9px; border-radius: 50% }
+#empty { padding: 48px 12px; text-align: center }
+.note { margin: 8px 0 16px; font-size: 13px }
+.dot { color: var(--accent) }
+@media (max-width: 830px) {
+  main { padding: 20px 3vw }
+  .tabs { flex: 1 0 100% }
+  button { flex: 1; white-space: nowrap; padding: 0 6px }
+  th, td { padding: 9px 8px }
+  .glyph { margin-right: 6px }
+}
+@media (max-width: 650px) {
+  .search, select { flex-basis: 100%; width: 100%; max-width: none }
+  kbd, thead { display: none }
+  table, tbody, th, td { display: block }
+  tbody tr:not(:first-child) { display: grid; grid-template-columns: 1fr auto; padding: 10px 14px; gap: 5px; border-bottom: 1px solid var(--line) }
+  td { padding: 0; border: 0; font-size: 12px; align-self: center }
+  td:first-child, td:last-child { grid-column: 1 / -1 }
+  td:nth-child(2)::before, td:last-child::before { font: 12px system-ui; color: var(--muted); display: inline-block; width: 66px }
+  td:nth-child(2)::before { content: "Windows" }
+  td:last-child::before { content: "macOS" }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 26 26" fill="none" stroke-width="3.5" aria-hidden="true">
+        <rect x="2" y="2" width="16" height="16" rx="5" stroke="#779bff"/>
+        <rect x="8" y="8" width="16" height="16" rx="5" stroke="#3362db"/>
+      </svg>LoopUI
+    </div>
+    <output id="count" aria-live="polite"></output>
+  </header>
+  <h1>Native icon catalog</h1>
+  <p id="summary"></p>
+  <div class="tools">
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+      </svg>
+      <input type="search" id="search" aria-label="Search icons" placeholder="Search names, symbols or codepoints" autocomplete="off">
+      <kbd>/</kbd>
+    </label>
+    <select id="category" aria-label="Category"><option value="">All categories</option></select>
+    <div class="tabs" role="group" aria-label="Platform coverage">
+      <button data-mode="all" aria-pressed="true">All icons</button>
+      <button data-mode="shared" aria-pressed="false">Shared SF</button>
+      <button data-mode="windows" aria-pressed="false">Windows only</button>
+    </div>
+  </div>
+  <p class="note"><span id="preview">Previews require Segoe Fluent Icons.</span>
+    macOS symbols are listed by name. <span class="dot">●</span> Shared by multiple LoopUI IDs.</p>
+  <section aria-label="Native mappings">
+    <table aria-label="LoopUI icons and platform equivalents">
+      <thead><tr>
+        <th scope="col">LoopUI<span>Icons::Id</span></th>
+        <th scope="col">Windows<span>Segoe Fluent Icons</span></th>
+        <th scope="col">Codepoint<span>Hexadecimal</span></th>
+        <th scope="col">macOS<span>SF Symbols</span></th>
+      </tr></thead>
+    </table>
+    <p id="empty" hidden>No matching icons. Try a different search or filter.</p>
+  </section>
+</main>
+<!-- Snapshot of tools/icons/icon_catalog.txt and the generated Windows codepoints. -->
+<script type="text/plain" id="catalog">
+Core actions
+Settings Settings E713 gearshape
+Add Add E710 plus
+Remove Remove E738 minus
+Close Cancel E711 xmark
+Checkmark CheckMark E73E checkmark
+Accept Accept E8FB checkmark.circle
+Clear Clear E894 xmark.circle
+More More E712 ellipsis
+Delete Delete E74D trash
+Edit Edit E70F pencil
+Save Save E74E square.and.arrow.down
+SaveAs SaveAs E792 arrow.down.doc
+Copy Copy E8C8 doc.on.doc
+Cut Cut E8C6 scissors
+Paste Paste E77F doc.on.clipboard
+Undo Undo E7A7 arrow.uturn.backward
+Redo Redo E7A6 arrow.uturn.forward
+Share Share E72D square.and.arrow.up
+Print Print E749 printer
+Refresh Refresh E72C arrow.clockwise
+Sync Sync E895 arrow.triangle.2.circlepath
+Search Search E721 magnifyingglass
+Filter Filter E71C line.3.horizontal.decrease
+Sort Sort E8CB arrow.up.arrow.down
+Download Download E896 arrow.down.circle
+Upload Upload E898 arrow.up.circle
+Send Send E724 paperplane
+Attach Attach E723 paperclip
+Link Link E71B link
+Rename Rename E8AC character.cursor.ibeam
+Move Move E7C2 arrow.up.and.down.and.arrow.left.and.right
+Repair Repair E90F wrench.and.screwdriver
+Bullseye Bullseye F272 target
+
+Navigation
+Back Back E72B chevron.backward
+Forward Forward E72A chevron.forward
+Home Home E80F house
+Up Up E74A arrow.up
+ChevronUp ChevronUp E70E chevron.up
+ChevronDown ChevronDown E70D chevron.down
+ChevronLeft ChevronLeft E76B chevron.left
+ChevronRight ChevronRight E76C chevron.right
+ChevronUpSmall ChevronUpSmall E96D chevron.up
+ChevronDownSmall ChevronDownSmall E96E chevron.down
+ChevronLeftSmall ChevronLeftSmall E96F chevron.left
+ChevronRightSmall ChevronRightSmall E970 chevron.right
+ArrowUp ArrowUp8 F0AD arrow.up
+ArrowDown ArrowDown8 F0AE arrow.down
+ArrowLeft ArrowLeft8 F0B0 arrow.left
+ArrowRight ArrowRight8 F0AF arrow.right
+
+Keyboard glyphs
+ReturnKey ReturnKey E751 return
+TabKey HorizontalTabKey E7FD arrow.right.to.line
+BackspaceKey BackSpaceQWERTY E750 delete.left
+
+Files and folders
+Folder Folder E8B7 folder
+FolderOpen FolderOpen E838 folder.fill
+NewFolder NewFolder E8F4 folder.badge.plus
+Document Document E8A5 doc
+Page Page E7C3 doc.text
+OpenFile OpenFile E8E5 folder
+OpenLocal OpenLocal E8DA internaldrive
+Import Import E8B5 square.and.arrow.down.on.square
+Export Export EDE1 square.and.arrow.up.on.square
+
+Status and feedback
+Info Info E946 info.circle
+Warning Warning E7BA exclamationmark.triangle
+Error Error E783 xmark.octagon
+Help Help E897 questionmark.circle
+Completed Completed E930 checkmark.circle.fill
+Important Important E8C9 exclamationmark.circle
+Blocked Blocked E733 nosign
+
+Communication
+Mail Mail E715 envelope
+Message Message E8BD message
+Chat ChatBubbles E8F2 bubble.left.and.bubble.right
+Comment Comment E90A bubble.left
+Reply Reply E97A arrowshape.turn.up.left
+ReplyAll MailReplyAll E8C2 arrowshape.turn.up.left.2
+Read Read E8C3 envelope.open
+Phone Phone E717 phone
+Contact Contact E77B person.crop.circle
+People People E716 person.2
+Calendar Calendar E787 calendar
+Clock Clock E917 clock
+
+Media
+Play Play E768 play.fill
+Pause Pause E769 pause.fill
+Stop Stop E71A stop.fill
+Next Next E893 forward.end.fill
+Previous Previous E892 backward.end.fill
+Volume Volume E767 speaker.wave.2
+Mute Mute E74F speaker.slash
+Speaker Speakers E7F5 hifispeaker
+Headphone Headphone E7F6 headphones
+Camera Camera E722 camera
+Video Video E714 video
+Microphone Microphone E720 mic
+Photo Photo E91B photo
+Picture Picture E8B9 photo.on.rectangle
+Music MusicNote EC4F music.note
+Audio Audio E8D6 waveform
+Streaming Streaming E93E dot.radiowaves.left.and.right
+
+View and layout
+Zoom Zoom E71E magnifyingglass
+ZoomIn ZoomIn E8A3 plus.magnifyingglass
+ZoomOut ZoomOut E71F minus.magnifyingglass
+FullScreen FullScreen E740 arrow.up.left.and.arrow.down.right
+BackToWindow BackToWindow E73F arrow.down.right.and.arrow.up.left
+FitPage FitPage E9A6 viewfinder
+List List EA37 list.bullet
+Grid GridView F0E2 square.grid.2x2
+View View E890 eye
+Hide Hide ED1A eye.slash
+Highlight Highlight E7E6 highlighter
+
+Text formatting
+Bold Bold E8DD bold
+Italic Italic E8DB italic
+Underline Underline E8DC underline
+Font Font E8D2 textformat
+FontColor FontColor E8D3 paintbrush
+AlignLeft AlignLeft E8E4 text.alignleft
+AlignCenter AlignCenter E8E3 text.aligncenter
+AlignRight AlignRight E8E2 text.alignright
+
+Security
+Lock Lock E72E lock
+Unlock Unlock E785 lock.open
+Permissions Permissions E8D7 key
+Shield Shield EA18 shield
+
+Devices and connectivity
+Wifi Wifi E701 wifi
+Bluetooth Bluetooth E702 dot.radiowaves.left.and.right
+Devices Devices E772 laptopcomputer.and.iphone
+Keyboard KeyboardFull EC31 keyboard
+Mouse Mouse E962 computermouse
+Cloud Cloud E753 cloud
+Connect Connect E703 antenna.radiowaves.left.and.right
+Remote Remote E8AF network
+World World E909 globe
+Globe Globe E774 globe
+MapPin MapPin E707 mappin
+
+Content and organisation
+Favorite FavoriteStar E734 star
+FavoriteFilled FavoriteStarFill E735 star.fill
+Unfavorite Unfavorite E8D9 star.slash
+Like Like E8E1 hand.thumbsup
+Dislike Dislike E8E0 hand.thumbsdown
+Flag Flag E7C1 flag
+Tag Tag E8EC tag
+Label Label E932 tag.fill
+Bookmarks Bookmarks E8A4 bookmark
+History History E81C clock.arrow.circlepath
+Library Library E8F1 books.vertical
+Pin Pin E718 pin
+Unpin Unpin E77A pin.slash
+Package Package E7B8 shippingbox
+Certificate Certificate EB95 rosette
+
+Data and development
+Code Code E943 chevron.left.forwardslash.chevron.right
+Bug Bug EBE8 ladybug
+Diagnostic Diagnostic E9D9 stethoscope
+Chart AreaChart E9D2 chart.xyaxis.line
+PieSingle PieSingle EB05 chart.pie
+Emoji Emoji E899 face.smiling
+Calculator Calculator E8EF plus.forwardslash.minus
+Ruler Ruler ED5E ruler
+Crop Crop E7A8 crop
+Trim Trim E78A scissors
+Pointer PointerHand F271 hand.point.up.left
+TouchPointer TouchPointer E7C9 hand.tap
+Pen Pen F67B pencil.tip
+Marker Marker ED64 highlighter
+Handwriting Handwriting E929 hand.draw
+Trackers Trackers EADF checklist
+
+Commerce
+Shop Shop E719 bag
+Cart ShoppingCart E7BF cart
+Payment PaymentCard E8C7 creditcard
+
+Power
+Power PowerButton E7E8 power
+Restart Restart3 F305 restart
+Brightness Brightness E706 sun.max
+Contrast Contrast E7A1 circle.lefthalf.filled
+Lightbulb Lightbulb EA80 lightbulb
+
+Apps and shell chrome
+App AppIconDefault ECAA app
+AppAdd AppIconDefaultAdd EFDA plus.app
+Menu GlobalNavButton E700 line.3.horizontal
+NewWindow NewWindow E78B macwindow.badge.plus
+OpenInNewWindow OpenInNewWindow E8A7 arrow.up.forward.square
+Go Go E8AD arrow.right.circle
+GroupList GroupList F168 list.bullet.indent
+Admin Admin E7EF person.badge.key
+ReportDocument ReportDocument E9F9 chart.bar.doc.horizontal
+Hardware CPU EEA1 cpu
+Speed SpeedHigh EC4A speedometer
+Network WifiEthernet EE77 network
+DockBottom DockBottom E90E rectangle.bottomhalf.inset.filled
+
+Source control
+Revert RevToggleKey E845 arrow.counterclockwise
+
+Storage
+HardDrive HardDrive EDA2 internaldrive
+UsbDrive USB E88E externaldrive
+OpticalDrive StorageOptical E958 opticaldiscdrive
+NetworkDrive MapDrive E8CE externaldrive.connected.to.line.below
+Eject Eject F847 eject
+
+Window controls
+WindowMinimize ChromeMinimize E921 none
+WindowMaximize ChromeMaximize E922 none
+WindowRestore ChromeRestore E923 none
+WindowClose ChromeClose E8BB none
+</script>
+<script>
+const table = document.querySelector("table");
+const search = document.querySelector("#search");
+const category = document.querySelector("#category");
+const tabs = document.querySelectorAll("[data-mode]");
+const groups = new Map();
+const symbols = new Map();
+let total = 0;
+for (const block of document.querySelector("#catalog").textContent.trim().split(/\r?\n\r?\n/)) {
+  const [name, ...lines] = block.split(/\r?\n/);
+  category.add(new Option(name, name));
+  groups.set(name, lines.map(line => {
+    const [id, win, hex, mac] = line.split(" ");
+    if (mac !== "none") {
+      if (!symbols.has(mac)) symbols.set(mac, []);
+      symbols.get(mac).push(id);
+    }
+    total++;
+    return { id, win, hex, mac, keywords: `Icons::Id::${id} ${win} U+${hex} 0x${hex} ${mac}`.toLowerCase() };
+  }));
+}
+const mapped = [...symbols.values()].reduce((sum, ids) => sum + ids.length, 0);
+document.querySelector("#summary").textContent =
+  `${total} Windows glyphs · ${mapped} macOS mappings · ${symbols.size} distinct SF Symbols`;
+let mode = "all";
+let preview = false;
+function render() {
+  const terms = search.value.trim().toLowerCase().split(/\s+/);
+  const sections = [];
+  let count = 0;
+  for (const [name, icons] of groups) {
+    if (category.value && category.value !== name) continue;
+    const rows = icons.filter(icon => {
+      if (mode === "windows" && icon.mac !== "none") return false;
+      if (mode === "shared" && !(symbols.get(icon.mac)?.length > 1)) return false;
+      return terms.every(term => icon.keywords.includes(term));
+    });
+    if (!rows.length) continue;
+    count += rows.length;
+    const body = document.createElement("tbody");
+    const heading = document.createElement("th");
+    heading.scope = "rowgroup";
+    heading.colSpan = 4;
+    heading.textContent = name;
+    const size = document.createElement("span");
+    size.textContent = rows.length;
+    heading.append(size);
+    body.insertRow().append(heading);
+    for (const {id, win, hex, mac} of rows) {
+      const row = body.insertRow();
+      const label = row.insertCell();
+      if (preview) {
+        const glyph = document.createElement("span");
+        glyph.className = "glyph";
+        glyph.ariaHidden = "true";
+        glyph.textContent = String.fromCodePoint(parseInt(hex, 16));
+        label.append(glyph);
+      }
+      label.append(id);
+      row.insertCell().textContent = win;
+      row.insertCell().textContent = `U+${hex}`;
+      const sf = row.insertCell();
+      const ids = symbols.get(mac);
+      sf.textContent = ids ? mac : "No mapping";
+      if (!ids) sf.className = "missing";
+      else if (ids.length > 1) {
+        sf.className = "shared";
+        sf.title = `Shared by ${ids.join(", ")}`;
+      }
+    }
+    sections.push(body);
+  }
+  table.replaceChildren(table.tHead, ...sections);
+  document.querySelector("#count").textContent = `${count} of ${total} icons`;
+  document.querySelector("#empty").hidden = count > 0;
+}
+search.addEventListener("input", render);
+category.addEventListener("change", render);
+for (const button of tabs) button.addEventListener("click", () => {
+  mode = button.dataset.mode;
+  for (const tab of tabs) tab.setAttribute("aria-pressed", tab === button);
+  render();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && document.activeElement !== search) {
+    event.preventDefault();
+    search.focus();
+  }
+});
+render();
+document.fonts.load("19px Fluent", "\uE713").then(faces => {
+  if (!faces.length) return;
+  preview = true;
+  document.querySelector("#preview").textContent = "Previews use Windows glyphs.";
+  render();
+}, () => {
+  document.querySelector("#preview").textContent = "Windows previews unavailable: Segoe Fluent Icons could not be loaded.";
+});
+</script>
+</body>
+</html>

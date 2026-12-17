@@ -183,7 +183,7 @@
         0xF168, // GroupList
         0xE7EF, // Admin
         0xE9F9, // ReportDocument
-        0xE74C, // Hardware -> OEM
+        0xEEA1, // Hardware -> CPU
         0xEC4A, // Speed -> SpeedHigh
         0xEE77, // Network -> WifiEthernet
         0xE90E, // DockBottom

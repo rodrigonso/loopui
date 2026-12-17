@@ -70,6 +70,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
   collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
   and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
+- `Hardware` now shows a CPU on Windows. On macOS, `Restart`, `OpenFile` and `Revert`
+  now show a restart symbol, a folder and a counterclockwise arrow, respectively.
 - Gallery now frames a rounded, inset workspace with the window backdrop. Overview
   offers grid or list previews, and the sidebar search field shows its shortcut
   (Ctrl+K or Cmd+K) when empty. The docked sidebar slides in and out as the workspace

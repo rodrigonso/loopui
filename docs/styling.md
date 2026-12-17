@@ -157,7 +157,9 @@ For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --r
   the UI family and base size across all themes and persists the choice.
 - Semantic icons use `UI::IconId` (Segoe Fluent Icons on Windows, SF Symbols on macOS); custom icon
   catalogs register per context via `Icons::RegisterCatalog` and use `Icons::InCatalog`. Framework
-  icon tables are generated from `tools/icons/icon_catalog.txt` via `pwsh -File tools/icons/gen_icon_catalog.ps1`.
+  icon tables are generated from `tools/icons/icon_catalog.txt` via `pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS`.
+  Run `LoopUIUiTests --only IconCatalog_NativeMappings` on each platform to check that every
+  mapped icon renders. On macOS this checks the installed SF Symbols and skips `sf=none`.
 - Inline text and icons share `Renderer::InlineMetrics` derived from the default UI face's strut,
   keeping mixed text/icon rows aligned without vertical jitter.
 
