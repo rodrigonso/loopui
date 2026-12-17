@@ -52,13 +52,15 @@ jobs:
         shell: pwsh
         run: |
           $script = Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1'
-          & ([ScriptBlock]::Create($script)) -NoSdk
+          $version = (Get-Content -Raw loopui.json | ConvertFrom-Json).sdk.version
+          & ([ScriptBlock]::Create($script)) -Version $version -NoSdk
           "$env:LOCALAPPDATA\loopui\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install LoopUI CLI (macOS)
         if: runner.os == 'macOS'
         run: |
-          curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --no-sdk
+          version="$(jq -r '.sdk.version // empty' loopui.json)"
+          curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --version "$version" --no-sdk
           echo "$HOME/.loopui/bin" >> "$GITHUB_PATH"
 
       - name: Build and test
