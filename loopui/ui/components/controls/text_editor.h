@@ -8,6 +8,7 @@ namespace UI::TextEditor
 
     using LineGap = TextLineGap;
     using EditDelta = TextEditDelta;
+    using WhitespaceMode = TextWhitespaceMode;
 
     enum class GutterSide : u8
     {
@@ -62,6 +63,8 @@ namespace UI::TextEditor
         Opt<u16> _GutterRightPad = {};
         FieldStyle _Style = FieldStyle::Outlined;
         Opt<Color> _GutterColor = {};
+        Opt<Color> _WhitespaceColor = {};
+        WhitespaceMode _WhitespaceMode = WhitespaceMode::None;
         ValidationState _Status = ValidationState::None;
         u8 _AutoFocus : 1 = false;
         u8 _WrapText : 1 = true;
@@ -94,6 +97,16 @@ namespace UI::TextEditor
         Options& WrapText(bool v = true)
         {
             _WrapText = v;
+            return *this;
+        }
+        Options& RenderWhitespace(WhitespaceMode mode)
+        {
+            _WhitespaceMode = mode;
+            return *this;
+        }
+        Options& WhitespaceColor(Color color)
+        {
+            _WhitespaceColor = color;
             return *this;
         }
         Options& LineNumbers(bool v = true)

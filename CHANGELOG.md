@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
+  shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
+  document. `WhitespaceColor` overrides the theme color.
 - [App shaders](docs/ui.md#app-shaders) for images, backdrops and procedural drawing,
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,

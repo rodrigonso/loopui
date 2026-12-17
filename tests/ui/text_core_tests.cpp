@@ -7,6 +7,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/internal/text_core.h"
+#include <iterator>
 
 namespace UiTests
 {
@@ -50,6 +51,58 @@ namespace UiTests
         CHECK(TextCorePreparedRangeApp::Done && TextCorePreparedRangeApp::Kept);
         Close(app);
     }
+
+    struct TextCoreWrappingApp
+    {
+        static void Build()
+        {
+            using namespace UI::TextCore;
+            State* state = MakeState({ .Editable = true, .Multiline = true });
+            const SChar* text = S("W\nW  W\nW\tW\n\nW    ");
+            SetText(state, text, SStr_Length(text));
+            const Renderer::FontSpec font = { nullptr, 16 };
+            const f32 width = ResolveLayout(state, UI::GetArena(), 0, font)->Lines[0].Width;
+            const Layout* layout = ResolveLayout(state, UI::GetArena(), width, font);
+            const u32 starts[] = { 0, 2, 5, 7, 9, 11, 12 };
+            const u32 ends[] = { 1, 5, 6, 9, 10, 11, 17 };
+            CHECK(layout->LineCount == std::size(starts));
+            for (u32 i = 0; i < layout->LineCount && i < std::size(starts); i++)
+            {
+                const Line& line = layout->Lines[i];
+                CHECK(line.Start == starts[i]);
+                CHECK(line.Length == (i == 5 ? 0u : 1u));
+                CHECK(layout->ConsumedEnd(i) == ends[i]);
+                CHECK(line.HardBreak == (i != 1 && i != 3));
+            }
+            CHECK(CaretFromIndex(layout, 4).LineIndex == 1);
+            CHECK(CaretFromIndex(layout, 4).X == CaretFromIndex(layout, 3).X);
+            CHECK(CaretFromIndex(layout, 5).X == 0.0f);
+            CHECK(CaretFromIndex(layout, layout->TextLength).X == width);
+            const Block block = PlaceBlock(layout, { 0, 0, 200, 300 }, layout->LineHeight, Renderer::TextAlign::TopLeft);
+            CHECK(IndexAt(block, { 100, LineRect(block, 1).Top + 1 }) == 3);
+
+            SetText(state, S("e\u0301WWWW"), 6);
+            layout = ResolveLayout(state, UI::GetArena(), 1.0f, font);
+            CHECK(layout->LineCount > 2);
+            CHECK(layout->Lines[0].Length == 2);
+            CHECK(layout->LineCount > 1 && layout->Lines[1].Start == 2 && layout->Lines[1].Length == 1);
+            ReleaseState(state);
+
+            state = MakeState();
+            SetText(state, S("longword"), 8);
+            layout = ResolveLayout(state, UI::GetArena(), 1.0f, font);
+            CHECK(layout->LineCount == 1 && layout->Lines[0].Length == 8);
+            ReleaseState(state);
+        }
+    };
+
+    void TextCore_Wrapping_PreservesBreaksAndCaretPositions()
+    {
+        Session* app = OpenFor<TextCoreWrappingApp>();
+        DO(app->Engine, "wait");
+        Close(app);
+    }
+
     struct TextCoreReusedLinesApp
     {
         static inline bool Done = false;

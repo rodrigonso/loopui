@@ -98,6 +98,8 @@ namespace UI::TextCore
         f32 Width = 0.0f;
         u32 ParagraphIndex = 0;
         u32 HardBreak : 1 = false;
+
+        u32 VisibleEnd() const { return Start + Length; }
     };
     static_assert(sizeof(Line) == 24);
 
@@ -114,6 +116,9 @@ namespace UI::TextCore
         Renderer::FontSpec Font = {};
         const Renderer::Text::StyleSpan* Spans = nullptr;
         u32 SpanCount = 0;
+
+        // Includes whitespace consumed at a wrap, but never the paragraph separator.
+        u32 ConsumedEnd(u32 lineIndex) const;
     };
 
     struct LayoutRequest
@@ -246,6 +251,8 @@ namespace UI::TextCore
         Opt<Color> DecorationColor = {};
         f32 DecorationThickness = 0.0f;
         bool MarkSelectionNewline = false;
+        TextWhitespaceMode Whitespace = TextWhitespaceMode::None;
+        Color WhitespaceColor = {};
     };
 
     using SpanInput = UI::TextSpan;
