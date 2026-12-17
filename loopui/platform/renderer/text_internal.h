@@ -104,6 +104,7 @@ namespace Renderer::Text
         u32 RasterGeneration;
         void* BackendOwner;
         u8 OwnsBackendOwner : 1;
+        u8 HasRtl : 1;
     };
 
     bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText);
