@@ -59,7 +59,7 @@ loopui [--session NAME] <command> [arguments]
 | `status` | Reports the session's app, process ID, endpoint and data directory, or `running: false`. |
 | `logs [--tail N]` | The last N lines (default 50) of the app's log and of its captured stdout/stderr. |
 | `view [--tail N] [--foreground]` | Opens a detached live LoopUI window to watch and switch between active sessions across scopes (or attach directly to `--session NAME`), displaying the offscreen frames and recent activity log (default 50 entries) until closed. Pass `--foreground` to keep the process attached to the calling terminal. |
-| `gallery [--foreground]` | Opens a detached interactive LoopUI Gallery window showcasing components, themes, accents and sizes. Pass `--foreground` to keep the process attached to the calling terminal. |
+| `gallery [--foreground]` | Opens Gallery. Use the dock button beside the logo to toggle the sidebar. Press Ctrl+K (Cmd+K on macOS) to search by example, page or category and Enter to open the first match. Pass `--foreground` to stay attached to the terminal. |
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `desktop files PATH[,PATH...]`, `desktop button INDEX`, `desktop cancel`, `desktop fail`, `desktop accept` | Script the next desktop request. Button indices are zero-based; `accept` is for opening or revealing external targets. A later command replaces an unused response. Without a script the result is `Unsupported`. No native windows or external apps open. |
@@ -211,14 +211,19 @@ stdout and stderr are redirected to `output.txt`, Windows apps spawning ConPTY c
 must set `STARTF_USESTDHANDLES` with null standard handles so children bind to the pseudoconsole
 rather than inheriting the log file.
 
-**Watching an agent.** Every command appends one JSON line (time, command, exit code, frame number,
-and the error or result payload) to the session's activity log, `LoopUI/sessions/KEY/NAME.log`
-next to the session file. `loopui view` opens a live LoopUI window that discovers active sessions
-across all scopes (auto-attaching when only one is active, or letting you pick and switch sessions
-from the title bar dropdown or picker list; pass `--session NAME` to pre-attach to a specific session
-in the current scope). It shows the actual rendered frames from the offscreen app alongside an
-activity sidebar (with collapsible runs, filters, and expandable JSON payloads) and a footer bar
-with live frame metadata. **1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
+**Watching an agent.** `loopui view` discovers sessions across scopes and attaches automatically
+if only one is active. Switch sessions in the title bar or pass `--session NAME` for the current
+scope. Each command appends a JSON line (time, command, exit code, frame and result or error)
+to `LoopUI/sessions/KEY/NAME.log`.
+
+The footer toggles the **Timeline** without losing its width or filter. Drag its left edge to
+resize or double-click to reset. In narrow windows it floats over the canvas; Escape dismisses it.
+Filter by **All**, **Actions** (hide probes) or **Errors**. **Clear** removes the displayed history.
+Expand a run, then a command to inspect its result. Reduced motion makes both toggles instant.
+Long results scroll independently, even at the edges. Scroll over a command header or a result
+that fits to move the timeline.
+
+**1:1** (Ctrl+1 or Cmd+1) maps each captured pixel to one display
 pixel. **Fit** (Ctrl+0 or Cmd+0) adjusts zoom to the available space. Fractional zooms use
 linear filtering. Zooming never changes the app's scale or `screenshot` output.
 
@@ -261,7 +266,7 @@ If registration fails, the app logs a warning with the `loopui attach PID` comma
 instead. If the listener fails, the app logs the error, withdraws the window from discovery
 and ends any grant. The window stays open; restart the app to enable live automation again.
 
-**Gallery example.** In **Start → Automation**, copy the agent prompt or run
+**Gallery example.** In **Tools → Automation**, copy the agent prompt or run
 `loopui attach "LoopUI Gallery"`. Expand **Request details** to review the executable,
 PID and timeout. **New requests** controls future access; **Stop sharing** in the top bar
 ends the current grant. **Action delay** spaces inputs by 0–1,000 ms independently of

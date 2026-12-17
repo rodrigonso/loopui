@@ -50,20 +50,23 @@ namespace
         SChar cmd[32];
         SStr_Format(cmd, S("type \"%s\""), hex);
         Do(engine, cmd, __LINE__);
-        DO(engine, "key tab --wait");
+        DO(engine, "key shift+tab --wait");
         DO(engine, "key enter --wait");
+    }
+
+    void ChooseSetting(Automation::Engine* engine, const SChar* id, const SChar* label)
+    {
+        SChar cmd[96];
+        SStr_Format(cmd, S("click %s --wait"), id);
+        Do(engine, cmd, __LINE__);
+        SStr_Format(cmd, S("click --in %s_popup --text \"%s\" --wait"), id, label);
+        Do(engine, cmd, __LINE__);
     }
 
     Color CenterColor(Automation::Engine* engine, const SChar* id)
     {
-        const auto x = QueryBorderDim(engine, id, S("x")) + QueryBorderDim(engine, id, S("width")) / 2;
-        const auto y = QueryBorderDim(engine, id, S("y")) + QueryBorderDim(engine, id, S("height")) / 2;
-        SChar cmd[64];
-        SStr_Format(cmd, S("ink --at %u,%u"), (u32)x, (u32)y);
-        const auto* pixel = Json::AsString(Json::Get(Automation::Result(Do(engine, cmd, __LINE__)), S("color")));
-        Color color = {};
-        CHECK(UI::ColorPicker::ParseColorHex(pixel, SStr_Length(pixel), &color));
-        return color;
+        const auto box = QueryBorderBox(engine, id);
+        return InkAt(engine, (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2);
     }
 
     struct GalleryCase
@@ -73,28 +76,242 @@ namespace
     };
 
     constexpr GalleryCase c_tests[] = {
-        { "Overview_ThemeSwitch_ShowsFeaturedGridAndStudioPopover", [](Automation::Engine* engine) {
+        { "Sidebar_AppBarToggle_HidesTheWholePaneAndStaysBeforeTheLogo", [](Automation::Engine* engine) {
+            const auto toggle = QueryBorderBox(engine, S("toggle_sidebar"));
+            const auto logo = QueryBorderBox(engine, S("app_logo"));
+            const auto height = QueryBorderDim(engine, S("content_scroll"), S("height"));
+            DO(engine, "assert dock_left --in app_bar");
+            DO(engine, "assert toggle_sidebar.variant == ghost");
+            DO(engine, "assert toggle_sidebar.style.backgroundColor == \"#00000000\"");
+            DO(engine, "assert toggle_sidebar.style.borderColor == \"#00000000\"");
+            CHECK(toggle.Right <= logo.Left);
+            CHECK(logo.Right <= QueryBorderBox(engine, S("app_title")).Left);
+            DO(engine, "click toggle_sidebar --in app_bar --wait");
+            DO(engine, "assert sidebar missing");
+            DO(engine, "assert toggle_sidebar.label == \"Expand sidebar\"");
+            CHECK(QueryBorderBox(engine, S("toggle_sidebar")).Left == toggle.Left);
+            CHECK(QueryBorderBox(engine, S("app_logo")).Left == logo.Left);
+            const auto content = QueryBorderBox(engine, S("content_scroll"));
+            CHECK(content.Left == QueryBorderBox(engine, S("shell")).Right - content.Right);
+            CHECK(QueryBorderDim(engine, S("content_scroll"), S("height")) == height);
+            MaybeCapture(engine, S("01_overview_collapsed.png"));
+            DO(engine, "click toggle_sidebar --in app_bar --wait");
+            DO(engine, "assert toggle_sidebar.label == \"Collapse sidebar\"");
+            DO(engine, "assert nav_foot --in sidebar");
+        } },
+        { "Sidebar_AnimatedToggle_SlidesWithoutResizingThePane", [](Automation::Engine* engine) {
+            DO(engine, "prefer motion full --wait");
+            const auto workspaceX = [&] { return QueryBorderDim(engine, S("content_scroll"), S("x")); };
+            const auto expanded = workspaceX();
+            const auto width = QueryBorderDim(engine, S("sidebar"), S("width"));
+            DO(engine, "click toggle_sidebar");
+            DO(engine, "wait --frames 2");
+            const auto closing = workspaceX();
+            CHECK(closing < expanded);
+            CHECK(QueryBorderDim(engine, S("sidebar"), S("width")) == width);
+            DO(engine, "assert sidebar.geometry.border.x < 0");
+            MaybeCapture(engine, S("01_sidebar_closing.png"));
+            DO(engine, "wait");
+            DO(engine, "assert sidebar missing");
+            const auto collapsed = workspaceX();
+            CHECK(collapsed < closing);
+
+            DO(engine, "key Primary+k");
+            DO(engine, "wait --frames 2");
+            const auto opening = workspaceX();
+            CHECK(collapsed < opening && opening < expanded);
+            DO(engine, "wait");
+            CHECK(workspaceX() == expanded);
+            DO(engine, "assert page_search.state.keyboardFocus == active");
+
+            DO(engine, "click toggle_sidebar");
+            DO(engine, "wait --frames 1");
+            DO(engine, "click toggle_sidebar");
+            const auto reversed = workspaceX();
+            CHECK(collapsed < reversed && reversed < expanded);
+            DO(engine, "wait --frames 2");
+            CHECK(workspaceX() > reversed);
+            DO(engine, "wait");
+            CHECK(workspaceX() == expanded);
+
+            DO(engine, "prefer motion reduced --wait");
+            DO(engine, "click toggle_sidebar");
+            CHECK(workspaceX() == collapsed);
+            DO(engine, "assert sidebar missing");
+        } },
+        { "Sidebar_SearchAndCollapse_PreservesTheSelectedPage", [](Automation::Engine* engine) {
+            CHECK(QueryBorderDim(engine, S("nav_list"), S("width")) == QueryBorderDim(engine, S("sidebar"), S("width")));
+            CHECK(QueryBorderBox(engine, S("--type scrollbar --in nav_list")).Right > QueryBorderBox(engine, S("nav_item:0")).Right);
+            DO(engine, "assert search_shortcut --in page_search");
+            const auto height = QueryBorderDim(engine, S("page_search"), S("height"));
+            DO(engine, "type page_search sLiDe --wait");
+            DO(engine, "assert search_shortcut missing");
+            CHECK(QueryBorderDim(engine, S("page_search"), S("height")) == height);
+            MaybeCapture(engine, S("01_search_filtered.png"));
+            DO(engine, "assert --in nav_list --name Slider");
+            CHECK(QueryCount(engine, S("query --in nav_list --type icon")) == 0);
+            DO(engine, "assert --in nav_list --name Buttons missing");
+            DO(engine, "key enter --wait");
+            DO(engine, "assert sl_stage");
+            const auto width = QueryBorderDim(engine, S("content_scroll"), S("width"));
+            DO(engine, "click toggle_sidebar --wait");
+            DO(engine, "assert sidebar missing");
+            DO(engine, "assert sl_stage");
+            CHECK(QueryBorderDim(engine, S("content_scroll"), S("width")) > width);
+            DO(engine, "key Primary+k --wait");
+            DO(engine, "assert page_search.state.keyboardFocus == active");
+            DO(engine, "assert page_search.value == sLiDe");
+            DO(engine, "click --in page_search __text_input_clear_button --wait");
+            DO(engine, "assert search_shortcut --in page_search");
+            DO(engine, "assert --in nav_list --name Buttons");
+            MaybeCapture(engine, S("01_search_cleared.png"));
+        } },
+        { "Sidebar_ComponentSizeChanges_KeepAllRowsTheSameHeight", [](Automation::Engine* engine) {
+            CHECK(QueryCount(engine, S("query --in nav_list --type icon")) == 11);
+            CHECK(QueryCount(engine, S("query --in nav_groups --id section_icon")) == 9);
+            DO(engine, "assert --in nav_item:1 --id section_icon .icon == Color");
+            DO(engine, "assert --in hero_studio --id __leading .icon == Color");
+            const auto checkRows = [&] {
+                const auto height = QueryBorderDim(engine, S("nav_item:0"), S("height"));
+                for (auto row : { S("nav_item:1"), S("--in nav_groups --name Controls"), S("--in nav_list --name Buttons") })
+                    CHECK(QueryBorderDim(engine, row, S("height")) == height);
+                const auto iconX = QueryBorderBox(engine, S("--in __item:1 --id section_icon")).Left;
+                const auto labelX = QueryBorderBox(engine, S("--in __item:1 --id section_title")).Left;
+                for (auto icon : { S("--in nav_item:0 --id section_icon"), S("--in nav_item:1 --id section_icon") })
+                    CHECK(QueryBorderBox(engine, icon).Left == iconX);
+                for (auto label : { S("--in nav_item:0 --id section_title"), S("--in nav_item:1 --id section_title") })
+                    CHECK(QueryBorderBox(engine, label).Left == labelX);
+                const auto* title = SingleResult(DO(engine,
+                    "query --in nav_groups --id section_title --text Controls --fields data.fontSize,data.fontWeight,data.color"));
+                const auto* data = Json::Get(title, S("data"));
+                CHECK(Json::AsUInt(Json::Get(data, S("fontSize"))) == UI::Theme::FontSize());
+                CHECK(Json::AsUInt(Json::Get(data, S("fontWeight"))) == 400);
+                CHECK(JsonColor(Json::Get(data, S("color"))) == UI::Theme::GetColor(UI::Theme::ColorToken::Text));
+            };
+            checkRows();
+            for (auto size : { UI::ComponentSize::Small, UI::ComponentSize::Large })
+            {
+                UI::Settings::SetDefaultComponentSize(size);
+                DO(engine, "wait --frames 2");
+                checkRows();
+            }
+            DO(engine, "prefer scale 1.25 --wait");
+            checkRows();
+        } },
+        { "Sidebar_SectionGuide_EndsAtTheLastPageWithoutBranches", [](Automation::Engine* engine) {
+            const auto checkSection = [&](const SChar* icon, const SChar* first, const SChar* last) {
+                const auto box = QueryBorderBox(engine, icon);
+                const auto firstRow = QueryBorderBox(engine, first);
+                const auto lastRow = QueryBorderBox(engine, last);
+                const auto x = (box.Left + box.Right) / 2;
+                const auto start = (firstRow.Top + firstRow.Bottom) / 2;
+                const auto end = (lastRow.Top + lastRow.Bottom) / 2;
+                const auto line = InkAt(engine, x, start - 4);
+                CHECK(line != InkAt(engine, x + 4, start));
+                CHECK(line == InkAt(engine, x, start + 4));
+                CHECK(line == InkAt(engine, x, end));
+                CHECK(line != InkAt(engine, x + 4, end));
+                CHECK(line != InkAt(engine, x, end + 4));
+            };
+            checkSection(S("--in __item:1 --id section_icon"), S("--in nav_list --name Text"), S("--in nav_list --name Icons"));
+            DO(engine, "click --in nav_groups --name Foundations --wait");
+            DO(engine, "assert --in __item:1 --id __content missing");
+            DO(engine, "prefer scale 1.25 --wait");
+            ScrollTo(engine, S("--in nav_list --name TableView"));
+            checkSection(S("--in __item:8 --id section_icon"), S("--in nav_list --name ListView"), S("--in nav_list --name TableView"));
+        } },
+        { "Sidebar_CollapsedCategory_SearchOpensTheMatchingExample", [](Automation::Engine* engine) {
+            CHECK(QueryCount(engine, S("query --in nav_list --type button")) == 34);
+            DO(engine, "click --in nav_groups --name Controls --wait");
+            DO(engine, "assert --in nav_list --name Buttons missing");
+            DO(engine, "assert --in nav_list --name Slider");
+            DO(engine, "type page_search \"radio group\" --wait");
+            DO(engine, "key enter --wait");
+            DO(engine, "assert title.text == \"Selection Controls\"");
+            DO(engine, "assert example_tabs.activeIndex == 2");
+            DO(engine, "assert stage_radio");
+            DO(engine, "click --in page_search __text_input_clear_button --wait");
+            DO(engine, "assert --in nav_groups --name Controls .expanded == false");
+            DO(engine, "click --in nav_groups --name Controls --wait");
+            DO(engine, "assert --in nav_list --name \"Selection Controls\" .behavior.selected == true");
+            DO(engine, "click --in example_tabs --name Checkbox --wait");
+            DO(engine, "assert stage_chk");
+            DO(engine, "assert stage_radio missing");
+        } },
+        { "Sidebar_NarrowWindow_FloatsAndDismissesOnNavigation", [](Automation::Engine* engine) {
+            DO(engine, "resize 420x720 --wait");
+            DO(engine, "assert sidebar missing");
+            CHECK(QueryBorderDim(engine, S("feat_card:0"), S("y")) == QueryBorderDim(engine, S("feat_card:1"), S("y")));
+            MaybeCapture(engine, S("01_overview_narrow.png"));
+            const auto width = QueryBorderDim(engine, S("content_scroll"), S("width"));
+            DO(engine, "click toggle_sidebar --in app_bar --wait");
+            DO(engine, "assert nav_foot --in sidebar");
+            DO(engine, "click toggle_sidebar --wait");
+            DO(engine, "assert sidebar missing");
+            DO(engine, "key --action gallery.findPage --wait");
+            DO(engine, "assert page_search.state.keyboardFocus == active");
+            CHECK(QueryBorderDim(engine, S("content_scroll"), S("width")) == width);
+            DO(engine, "type Switch --wait");
+            DO(engine, "key enter --wait");
+            DO(engine, "assert sidebar missing");
+            DO(engine, "assert sw_stage");
+        } },
+        { "Overview_ListMode_OpensSamplesAndKeepsTheChosenLayout", [](Automation::Engine* engine) {
+            DO(engine, "click --in featured_mode __segment:1 --wait");
+            CHECK(QueryBorderDim(engine, S("feat_card:0"), S("width")) == QueryBorderDim(engine, S("featured_grid"), S("width")));
+            MaybeCapture(engine, S("01_overview_list.png"));
+            DO(engine, "click feat_card:1 --wait");
+            DO(engine, "assert sw_stage");
+            DO(engine, "assert example_tabs.activeIndex == 1");
+            OpenPage(engine, PageId::Overview);
+            DO(engine, "assert --in featured_mode __segment:1.behavior.selected == true");
+            DO(engine, "click hero_studio --wait");
+            DO(engine, "assert studio_settings");
+        } },
+        { "Overview_ThemeSwitch_ShowsFeaturedGridAndSettingsModal", [](Automation::Engine* engine) {
             DO(engine, "assert stop_sharing missing");
             DO(engine, "assert overview_hero.geometry.border.width > 100");
+            CHECK(QueryBorderDim(engine, S("hero_studio"), S("width")) < QueryBorderDim(engine, S("overview_hero"), S("width")) / 2);
             DO(engine, "assert featured_grid.geometry.border.width > 100");
+            CHECK(CenterColor(engine, S("app_bar")) == UI::Theme::GetColor(UI::Theme::ColorToken::Background));
             MaybeCapture(engine, S("01_overview_dark.png"));
 
             DO(engine, "click bar_theme --wait");
+            CHECK(CenterColor(engine, S("app_bar")) == UI::Theme::GetColor(UI::Theme::ColorToken::Background));
             MaybeCapture(engine, S("01_overview_light.png"));
             DO(engine, "click bar_theme --wait");
 
             DO(engine, "click bar_studio --wait");
-            DO(engine, "assert studio_popover.open == true");
-            MaybeCapture(engine, S("02_studio_popover.png"));
-            DO(engine, "click --in sp_surface --text \"Liquid Glass\" --wait");
-            DO(engine, "assert studio_popover.style.backdropShader == true");
-            DO(engine, "click --in sp_surface --text Solid --wait");
-            DO(engine, "assert studio_popover.style.backdropShader == false");
-            DO(engine, "click --in sp_theme --text Light --wait");
-            DO(engine, "click --in sp_size --text Small --wait");
-            DO(engine, "click sp_sw:2 --wait");
+            DO(engine, "assert settings_modal.open == true");
+            DO(engine, "assert settings_title.text == Settings");
+            DO(engine, "assert settings_close.variant == ghost");
+            const auto close = QueryBorderBox(engine, S("settings_close"));
+            const auto theme = QueryBorderBox(engine, S("sp_theme"));
+            CHECK(close.Top < theme.Top && close.Right == theme.Right);
+            DO(engine, "assert sp_corners.labelSide == left");
+            for (const auto* control : { S("sp_size"), S("sp_accent"), S("sp_backdrop"), S("sp_surface") })
+                CHECK(QueryBorderBox(engine, control).Left == theme.Left);
+            const auto divider = QueryBorderBox(engine, S("sp_div")).Top;
+            CHECK(QueryBorderBox(engine, S("sp_accent")).Top < divider && divider < QueryBorderBox(engine, S("sp_backdrop")).Top);
+            MaybeCapture(engine, S("02_settings_dark.png"));
+            ChooseSetting(engine, S("sp_surface"), S("Liquid Glass"));
+            DO(engine, "assert settings_modal.style.backdropShader == true");
+            ChooseSetting(engine, S("sp_surface"), S("Solid"));
+            DO(engine, "assert settings_modal.style.backdropShader == false");
             DO(engine, "click sp_shadows --wait");
-            DO(engine, "key Escape --wait");
+            ChooseSetting(engine, S("sp_theme"), S("Light"));
+            ChooseSetting(engine, S("sp_size"), S("Small"));
+            const Color selection = CenterColor(engine, S("nav_item:0"));
+            DO(engine, "click sp_accent --wait");
+            DO(engine, "click __preset:2 --wait");
+            DO(engine, "key tab --wait");
+            DO(engine, "key enter --wait");
+            CHECK(CenterColor(engine, S("nav_item:0")) == selection);
+            DO(engine, "assert sp_accent.expanded == false");
+            MaybeCapture(engine, S("02_settings_light.png"));
+            DO(engine, "click settings_close --wait");
+            DO(engine, "assert settings_modal missing");
+            DO(engine, "assert bar_studio.state.keyboardFocus == hot");
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert --in seg_theme --name Light .behavior.selected == true");
             DO(engine, "assert --in seg_size --name Small .behavior.selected == true");
@@ -127,8 +344,9 @@ namespace
             CHECK(QueryBox(engine, S("gal_info_modal")).Radius == popup.Radius);
             MaybeCapture(engine, S("roundness_modal.png"));
             DO(engine, "key escape --wait");
-            OpenPage(engine, PageId::Sheet);
-            DO(engine, "click --in ctrl_sh_side --text Bottom --wait");
+            DO(engine, "click --in example_tabs --name Sheet --wait");
+            DO(engine, "click ctrl_sh_side --wait");
+            DO(engine, "click --in ctrl_sh_side_popup --text Bottom --wait");
             DO(engine, "click btn_open_sheet --wait");
             const auto* sheet = SingleResult(DO(engine, "query gal_sheet --fields style.borderRadius"));
             const auto* corners = Json::Get(Json::Get(sheet, S("style")), S("borderRadius"));
@@ -190,19 +408,51 @@ namespace
             DO(engine, "click tog_corners --wait");
             DO(engine, "assert --in roundness_presets --name Max .behavior.disabled == true");
         } },
-        { "ThemeStudio_WindowBackdrop_SyncsWithQuickAppearanceAndResets", [](Automation::Engine* engine) {
-            NarrowViewport(engine);
+        { "SettingsModal_CustomAccent_PreviewsCancelsAndSyncsWithStudio", [](Automation::Engine* engine) {
             DO(engine, "click bar_studio --wait");
-            DO(engine, "click --in sp_size --text Large --wait");
-            DO(engine, "click --in sp_backdrop --text Frosted --wait");
+            DO(engine, "click sp_accent --wait");
+            MaybeCapture(engine, S("02_settings_picker.png"));
+            EnterPickerColor(engine, S("#336699"));
+            DO(engine, "assert sp_accent.value == \"#336699ff\"");
+            DO(engine, "click sp_accent --wait");
+            DO(engine, "click __preset:3 --wait");
             DO(engine, "key Escape --wait");
+            DO(engine, "assert settings_modal.open == true");
+            DO(engine, "assert sp_accent.value == \"#336699ff\"");
+            DO(engine, "key Escape --wait");
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "assert custom_accent.value == \"#336699ff\"");
+        } },
+        { "SettingsModal_NarrowWindow_StacksLabelsAndKeepsCloseVisible", [](Automation::Engine* engine) {
+            DO(engine, "resize 420x620 --wait");
+            DO(engine, "click toggle_sidebar --wait");
+            DO(engine, "click bar_studio --wait");
+            const auto label = QueryBorderBox(engine, S("label --in theme_row"));
+            const auto theme = QueryBorderBox(engine, S("sp_theme"));
+            CHECK(label.Top < theme.Top && label.Left == theme.Left);
+            ChooseSetting(engine, S("sp_backdrop"), S("Frosted"));
+            MaybeCapture(engine, S("02_settings_narrow.png"));
+            DO(engine, "click sp_shadows --wait");
+            DO(engine, "click settings_close --wait");
+            DO(engine, "assert settings_modal missing");
+        } },
+        { "ThemeStudio_WindowBackdrop_SyncsWithSettingsModalAndResets", [](Automation::Engine* engine) {
+            NarrowViewport(engine);
+            DO(engine, "click toggle_sidebar --wait");
+            DO(engine, "click bar_studio --wait");
+            ChooseSetting(engine, S("sp_size"), S("Large"));
+            ChooseSetting(engine, S("sp_backdrop"), S("Frosted"));
+            DO(engine, "key Escape --wait");
+            DO(engine, "assert settings_modal missing");
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert --in seg_backdrop --name Frosted .behavior.selected == true");
             DO(engine, "assert --in seg_surface --name Solid .behavior.selected == true");
             DO(engine, "click --in seg_backdrop --text Subtle --wait");
+            DO(engine, "click toggle_sidebar --wait");
             DO(engine, "click bar_studio --wait");
-            DO(engine, "assert --in sp_backdrop --name Subtle .behavior.selected == true");
-            DO(engine, "click --in sp_backdrop --text Layered --wait");
+            DO(engine, "assert sp_backdrop.selectedLabel == Subtle");
+            ChooseSetting(engine, S("sp_backdrop"), S("Layered"));
+            DO(engine, "key Escape --wait");
             DO(engine, "key Escape --wait");
             DO(engine, "assert --in seg_backdrop --name Layered .behavior.selected == true");
             ScrollTo(engine, S("btn_reset_theme"));
@@ -264,7 +514,8 @@ namespace
         { "ThemeStudio_Navigation_ShowsTokenGrid", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert studio_card.geometry.border.width > 100");
-            DO(engine, "assert tok_grid.geometry.border.width > 100");
+            DO(engine, "assert tokens:0.geometry.border.width > 100");
+            DO(engine, "assert tok:7");
             MaybeCapture(engine, S("03_theme_studio.png"));
             DO(engine, "click --in seg_surface --text Frost --wait");
             DO(engine, "assert studio_card.style.backdropShader == true");
@@ -335,6 +586,7 @@ namespace
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert tint_opacity missing");
             DO(engine, "click --in seg_surface --text Frost --wait");
+            ScrollTo(engine, S("tint_opacity"));
             DO(engine, "click tint_opacity --wait");
             DO(engine, "key end --wait");
             DO(engine, "click tint_color --wait");
@@ -354,6 +606,7 @@ namespace
             DO(engine, "click refraction --wait");
             DO(engine, "key home --wait");
             DO(engine, "assert tint_opacity.value > 0.44");
+            ScrollTo(engine, S("seg_theme"));
             DO(engine, "click --in seg_theme --text Light --wait");
             DO(engine, "assert tint_opacity.value < 0.41");
             DO(engine, "assert refraction.value == 0");
@@ -413,17 +666,38 @@ namespace
         { "Icons_FilterByFolder_SelectsMatchingIcon", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Icons);
             DO(engine, "assert icons_grid.geometry.border.width > 100");
+            DO(engine, "assert icons_grid.columns == 5");
+            const u32 built = QueryCount(engine, S("query --type gridViewItem --in icons_grid"));
+            CHECK(built > 0 && built < (u32)Icons::Id::Count - 1);
             MaybeCapture(engine, S("05_icons.png"));
+            DO(engine, "scroll icons_grid --by 0,5000 --wait");
+            DO(engine, "assert icons_grid.firstVisibleItem > 0");
+            DO(engine, "assert --in icons_grid --id __item:1 missing");
+            MaybeCapture(engine, S("05_icons_end.png"));
             DO(engine, "type icon_search Folder --wait");
+            DO(engine, "assert icons_grid.firstVisibleItem == 0");
             DO(engine, "assert icons_count.text contains \"of\"");
             SChar clickFolder[64];
-            SStr_Format(clickFolder, S("click ic_tile:%u --wait"), (u32)Icons::Id::Folder);
+            SStr_Format(clickFolder, S("click --in icons_grid __item:%u --wait"), (u32)Icons::Id::Folder);
             Do(engine, clickFolder, __LINE__);
             DO(engine, "assert icon_sel_pill.geometry.border.width > 40");
+            DO(engine, "assert sel_code.text == \"UI::IconId::Folder\"");
+            const auto scratch = SArena_BeginScratch();
+            const auto* copied = Clipboard::GetText(scratch.Arena);
+            CHECK(copied && SStr_Compare(copied, S("UI::IconId::Folder")) == 0);
+            SArena_EndScratch(scratch);
             MaybeCapture(engine, S("06_icons_filtered.png"));
+            DO(engine, "type icon_search zzzz --wait");
+            DO(engine, "assert icons_empty");
+            DO(engine, "click --in icons_empty --name \"Clear filter\" --wait");
+            DO(engine, "assert --in icons_grid --id __item:1 exists");
+            DO(engine, "resize 420x720 --wait");
+            DO(engine, "assert icons_grid.columns == 2");
+            DO(engine, "assert sel_code.text == \"UI::IconId::Folder\"");
+            MaybeCapture(engine, S("06_icons_narrow.png"));
         } },
         { "Button_LiveControls_ToggleLoading", [](Automation::Engine* engine) {
-            OpenPage(engine, PageId::Button);
+            DO(engine, "click feat_card:0 --wait");
             DO(engine, "assert btn_stage.geometry.border.width > 100");
             DO(engine, "click stage_btn --wait");
             DO(engine, "assert btn_clicks.text == \"Clicked 1 time(s)\"");
@@ -433,20 +707,49 @@ namespace
             DO(engine, "click ctrl_btn_ld --wait");
             DO(engine, "assert ctrl_btn_ld.on == false");
         } },
-        { "Featured_EditorCard_OpensTextEditor", [](Automation::Engine* engine) {
-            DO(engine, "click feat_card:1 --wait");
+        { "Playground_TabAndWindowChanges_KeepPropertiesWithThePreview", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Button);
+            CHECK(QueryBorderBox(engine, S("btn_stage")).Right < QueryBorderBox(engine, S("story_controls")).Left);
+            DO(engine, "click ctrl_btn_var --wait");
+            DO(engine, "click --in ctrl_btn_var_popup --text Outline --wait");
+            DO(engine, "assert stage_btn.variant == outline");
+            DO(engine, "click --in example_tabs --name \"Segmented Button\" --wait");
+            DO(engine, "assert stage_seg");
+            DO(engine, "assert ctrl_btn_var missing");
+            DO(engine, "click --in example_tabs --name Button --wait");
+            DO(engine, "assert stage_btn.variant == outline");
+            DO(engine, "assert ctrl_btn_var.selectedLabel == Outline");
+            DO(engine, "resize 420x780 --wait");
+            CHECK(QueryBorderBox(engine, S("btn_stage")).Bottom < QueryBorderBox(engine, S("story_controls")).Top);
+            CHECK(QueryBorderDim(engine, S("btn_stage"), S("width")) == QueryBorderDim(engine, S("story_controls"), S("width")));
+            DO(engine, "click ctrl_btn_dis --wait");
+            DO(engine, "assert ctrl_btn_dis.on == true");
+            MaybeCapture(engine, S("07_button_narrow.png"));
+        } },
+        { "Playground_NotificationTabs_SwitchBetweenAlertAndToast", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::AlertBanner);
+            DO(engine, "click ctrl_al_ban --wait");
+            DO(engine, "assert stage_banner");
+            DO(engine, "click --in example_tabs --name Toast --wait");
+            DO(engine, "assert tst_stage");
+            DO(engine, "assert story_controls missing");
+            DO(engine, "click --in example_tabs --name \"Alert & Banner\" --wait");
+            DO(engine, "assert stage_banner");
+        } },
+        { "TextEditor_WhitespaceControl_SelectsBoundary", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::TextEditor);
             DO(engine, "assert ed_stage.geometry.border.width > 100");
             DO(engine, "click --in ctrl_ed_whitespace --text Boundary --wait");
             DO(engine, "assert --in ctrl_ed_whitespace --name Boundary .behavior.selected == true");
             MaybeCapture(engine, S("08_text_editor.png"));
         } },
         { "Featured_CalendarCard_OpensDateCalendar", [](Automation::Engine* engine) {
-            DO(engine, "click feat_card:2 --wait");
+            DO(engine, "click feat_card:5 --wait");
             DO(engine, "assert cal_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("09_date_calendar.png"));
         } },
         { "Tabs_ReorderAndTearOut_RestoresDocuments", [](Automation::Engine* engine) {
-            DO(engine, "click feat_card:3 --wait");
+            OpenPage(engine, PageId::Tabs);
             DO(engine, "assert tabs_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("10_tabs.png"));
             DO(engine, "assert __tabs_item:1.reorderable == false");
@@ -463,8 +766,8 @@ namespace
             DO(engine, "click ctrl_tabs_restore --wait");
             DO(engine, "assert stage_doc_tabs.count == 4");
         } },
-        { "Modal_FeaturedCard_OpensInfoDialog", [](Automation::Engine* engine) {
-            DO(engine, "click feat_card:4 --wait");
+        { "Modal_InfoDialog_RestoresFocusOnClose", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Modal);
             DO(engine, "assert mod_stage.geometry.border.width > 100");
             DO(engine, "click btn_open_modal --wait");
             DO(engine, "assert gal_info_modal.open == true");
@@ -476,8 +779,8 @@ namespace
             DO(engine, "key Escape --wait");
             DO(engine, "assert btn_open_modal.state.keyboardFocus == hot");
         } },
-        { "Featured_TableCard_OpensTableView", [](Automation::Engine* engine) {
-            DO(engine, "click feat_card:5 --wait");
+        { "TableView_Navigation_ShowsTable", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::TableView);
             DO(engine, "assert tbl_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("12_table_view.png"));
         } },
@@ -505,7 +808,8 @@ namespace
                 CHECK(first.Y - rail.Y >= clearance);
                 CHECK(rail.Y + rail.Height - last.Y - last.Height >= clearance);
                 DO(engine, "click --in ctrl_tab_mode --text \"Document Strip\" --wait");
-                OpenPage(engine, PageId::TimePicker);
+                OpenPage(engine, PageId::DateCalendar);
+                DO(engine, "click --in example_tabs --name \"Time Picker\" --wait");
                 DO(engine, "click stage_tp --wait");
                 const auto flyout = QueryBox(engine, S("stage_tp_flyout"));
                 const auto hours = QueryBox(engine, S("__hours"));
@@ -584,7 +888,8 @@ namespace
         } },
         { "Fields_Roundness_AlignsTextAndInsetsChips", [](Automation::Engine* engine) {
             CHECK(UI::Settings::SetRoundnessPercent(320));
-            OpenPage(engine, PageId::FormField);
+            OpenPage(engine, PageId::TextInput);
+            DO(engine, "click --in example_tabs --name \"Form Field\" --wait");
             const auto plain = QueryBox(engine, S("__text_input_text_area --in ff_email_in"));
             const auto clearable = QueryBox(engine, S("__text_input_text_area --in ff_slug_in"));
             CHECK(plain.X == clearable.X);
@@ -596,7 +901,8 @@ namespace
             };
             OpenPage(engine, PageId::TagInput);
             checkChip(S("stage_tags"), S("tag:0"));
-            OpenPage(engine, PageId::MultiSelect);
+            OpenPage(engine, PageId::ComboBox);
+            DO(engine, "click --in example_tabs --name MultiSelect --wait");
             checkChip(S("stage_ms"), S("__chip:0"));
         } },
         { "TagInput_RemoveIconTag_DecrementsCount", [](Automation::Engine* engine) {
@@ -607,7 +913,11 @@ namespace
             DO(engine, "assert stage_tags.count == 2");
         } },
         { "MultiSelect_ChooseIconRow_UpdatesSelection", [](Automation::Engine* engine) {
-            OpenPage(engine, PageId::MultiSelect);
+            OpenPage(engine, PageId::ComboBox);
+            DO(engine, "click stage_cb --wait");
+            DO(engine, "click --in stage_cb_pop --text Metal --wait");
+            DO(engine, "assert cb_val.text == Metal");
+            DO(engine, "click --in example_tabs --name MultiSelect --wait");
             DO(engine, "click __label --in __chip:0 --wait");
             DO(engine, "assert target_icon --in __row:1");
             DO(engine, "click __row:1 --in stage_ms_flyout --wait");
@@ -812,6 +1122,7 @@ namespace
         DO(engine, "assert agent_pointer missing");
         DO(engine, "key arrow-left");
         DO(engine, "assert agent_key --in agent_label");
+        DO(engine, "type page_search Form --wait");
         DO(engine, "click --in nav_list --name \"Form Field\"");
         DO(engine, "assert agent_status.text == \"Clicking Form Field\"");
         DO(engine, "assert agent_status --in agent_label");
@@ -933,6 +1244,7 @@ namespace
         DO(engine, "assert agent_label missing");
         DO(engine, "click agent_show_action");
         Host::SetReducedMotion(host, false);
+        ScrollTo(engine, S("nav_item:0"));
         DO(engine, "click --in nav_list --name Overview");
         DO(engine, "assert agent_pointer.geometry.border.width == 28");
         CHECK(QueryBorderDim(engine, S("agent_pointer"), S("x")) == (u64)Host::GetAutomationState().PointerPosition.X);

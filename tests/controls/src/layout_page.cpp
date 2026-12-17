@@ -276,6 +276,7 @@ namespace Controls
                     .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S)))
                     .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
                     .Overflow(UI::Overflow::Scroll)
+                    .ScrollChaining(false)
                     .HideScrollbar());
             UI::BeginContainer(S("entries"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().FlexShrink(0).Gap(UI::Sp(4)));
             for (u32 i = 0; i < 20; i++) UI::Text(UI::KeyedID(S("entry"), i), FormatCount(S("Entry %u"), i + 1));

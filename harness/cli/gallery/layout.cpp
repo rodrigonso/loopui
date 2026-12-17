@@ -28,7 +28,7 @@ namespace Harness::Cli::GalleryApp
             UI::Accordion::State* Acc = nullptr;
             bool AccMulti = false;
 
-            i32 CardVariant = 0;
+            UI::ComboBox::State* CardVariantPicker = nullptr;
             bool CardClickable = true;
             u32 CardClicks = 0;
 
@@ -52,6 +52,7 @@ namespace Harness::Cli::GalleryApp
             g->HSplit = UI::SplitView::MakeState(0.45f);
             g->VSplit = UI::SplitView::MakeState(0.5f);
             g->Acc = UI::Accordion::MakeState();
+            g->CardVariantPicker = MakeChoice();
             UI::Accordion::SetExpanded(g->Acc, 1, true);
         }
 
@@ -102,8 +103,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildTabsPage()
         {
-            StoryHeader(S("LAYOUT & NAV"), S("Tabs"),
-                S("Horizontal document tab strips and collapsible vertical navigation rails."));
+            StoryHeader(S("Horizontal document tab strips and collapsible vertical navigation rails."));
 
             SChar dragHint[128] = {};
             BeginStage(S("tabs_stage"), 240, false);
@@ -225,8 +225,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildSplitViewPage()
         {
-            StoryHeader(S("LAYOUT & NAV"), S("SplitView"),
-                S("Resizable multi-pane split containers with drag handles and minimum pane constraints."));
+            StoryHeader(S("Resizable multi-pane split containers with drag handles and minimum pane constraints."));
 
             BeginStage(S("sp_stage"), 260, false);
             {
@@ -271,10 +270,9 @@ namespace Harness::Cli::GalleryApp
 
         void BuildAccordionPage()
         {
-            StoryHeader(S("LAYOUT & NAV"), S("Accordion"),
-                S("Collapsible disclosure sections supporting single-open or multi-expand modes."));
+            StoryHeader(S("Collapsible disclosure sections supporting single-open or multi-expand modes."));
 
-            BeginStage(S("acc_stage"), 240, false);
+            BeginPlayground(S("acc_stage"));
             {
                 UI::Accordion::Begin(S("stage_acc"), g->Acc, UI::Accordion::Options{}.Width(UI::SizeFill()).AllowMultiple(g->AccMulti));
                 UI::Accordion::BeginItem(g->Acc, 1);
@@ -296,29 +294,23 @@ namespace Harness::Cli::GalleryApp
                 UI::Accordion::EndItem(g->Acc);
                 UI::Accordion::End(g->Acc);
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                if (UI::Toggle::Build(S("ctrl_acc_mul"), g->AccMulti, Label(S("Allow multiple open"))).Toggled) g->AccMulti = !g->AccMulti;
+                ToggleProperty(S("ctrl_acc_mul"), S("Allow multiple open"), g->AccMulti);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildCardPage()
         {
-            StoryHeader(S("LAYOUT & NAV"), S("Card"),
-                S("Surface containers with elevated, outlined, and filled styles plus optional click affordance."));
+            StoryHeader(S("Surface containers with elevated, outlined, and filled styles plus optional click affordance."));
 
-            BeginStage(S("card_stage"));
+            BeginPlayground(S("card_stage"));
             {
-                UI::Card::Options opts = UI::Card::Options{}.Width(UI::SizePixels(UI::Sp(340)));
-                if (g->CardVariant == 0) opts = opts.Elevated();
-                else if (g->CardVariant == 1) opts = opts.Outlined();
-                else opts = opts.Filled();
-                if (g->CardClickable) opts = opts.Clickable();
-
-                UI::Card::Begin(S("stage_card"), opts);
+                using Variant = UI::Card::Variant;
+                constexpr Variant variants[] = { Variant::Elevated, Variant::Outlined, Variant::Filled };
+                UI::Card::Begin(S("stage_card"), UI::Card::Options{}.Width(UI::SizeFill()).MaxWidth(UI::SizePixels(UI::Sp(340)))
+                    .Variant(variants[UI::ComboBox::SelectedIndex(g->CardVariantPicker)]).Clickable(g->CardClickable));
                 UI::BeginContainer(S("card_top"), RowOptions().JustifyContent(UI::JustifyContent::SpaceBetween));
                 UI::Text(S("ct"), Label(S("Release v" LOOPUI_GALLERY_VERSION)), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
                 UI::Badge::Build(S("cb"), Label(S("Ready")), UI::Badge::Options{}.Success());
@@ -329,26 +321,18 @@ namespace Harness::Cli::GalleryApp
                 if (g->CardClicks > 0)
                     UI::Text(S("card_cnt"), FormatU32(S("Activated %u time(s)"), g->CardClicks), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* vars[] = { S("Elevated"), S("Outlined"), S("Filled") };
-                    const i32 pv = Segmented(S("ctrl_card_var"), vars, g->CardVariant);
-                    if (pv >= 0) g->CardVariant = pv;
-                    if (UI::Toggle::Build(S("ctrl_card_clk"), g->CardClickable, Label(S("Clickable"))).Toggled) g->CardClickable = !g->CardClickable;
-                }
-                UI::EndContainer();
+                const SChar* vars[] = { S("Elevated"), S("Outlined"), S("Filled") };
+                ChoiceProperty(S("ctrl_card_var"), S("Variant"), vars, g->CardVariantPicker);
+                ToggleProperty(S("ctrl_card_clk"), S("Clickable"), g->CardClickable);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildNavigationPage()
         {
-            StoryHeader(S("LAYOUT & NAV"), S("Navigation"),
-                S("Breadcrumbs for hierarchy, pagination for result sets, and steppers for multi-step flows."));
+            StoryHeader(S("Breadcrumbs for hierarchy, pagination for result sets, and steppers for multi-step flows."));
 
             BeginStage(S("nav_stage"), 260, false);
             {
@@ -396,8 +380,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildToolbarStatusPage()
         {
-            StoryHeader(S("LAYOUT & NAV"), S("Toolbar & Status"),
-                S("Command toolbars, status bar regions, and inline styled rich text runs."));
+            StoryHeader(S("Command toolbars, status bar regions, and inline styled rich text runs."));
 
             BeginStage(S("tb_stage"), 240, false);
             {
@@ -459,7 +442,7 @@ namespace Harness::Cli::GalleryApp
                 case PageId::Card: BuildCardPage(); break;
                 case PageId::Navigation: BuildNavigationPage(); break;
                 case PageId::ToolbarStatus: BuildToolbarStatusPage(); break;
-                default: BuildTabsPage(); break;
+                default: S_FAIL(S("Unknown Layout example"));
             }
         }
 
@@ -470,6 +453,7 @@ namespace Harness::Cli::GalleryApp
             UI::SplitView::ReleaseState(g->HSplit);
             UI::SplitView::ReleaseState(g->VSplit);
             UI::Accordion::ReleaseState(g->Acc);
+            UI::ComboBox::ReleaseState(g->CardVariantPicker);
         }
     }
 

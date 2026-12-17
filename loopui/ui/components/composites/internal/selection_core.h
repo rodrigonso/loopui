@@ -11,6 +11,7 @@ namespace UI::SelectionCore
         u64 (*IDAt)(const void* context, i64 index) = nullptr;
         i64 (*IndexOf)(const void* context, u64 id) = nullptr;
         const void* Context = nullptr;
+        u32 Columns = 1;
     };
 
     struct State
@@ -34,13 +35,14 @@ namespace UI::SelectionCore
     void Clear(State* state);
     void SelectOnly(State* state, u64 id);
     void SelectAll(State* state, const Rows& rows);
+    // Without explicit IDs, retain the positional keys 1..count.
     void Retain(State* state, const u64* ids, const u8* keep, i64 count, SArena* scratch);
 
     void Click(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);
     void PressRow(State* state, const Rows& rows, i64 index, u16 modifiers, bool multiSelect);
     void HandleRowResult(State* state, const Rows& rows, i64 index, const ElementResult& result, bool multiSelect);
     void CursorMoved(State* state, const Rows& rows, u64 previousCursor, u16 modifiers, bool multiSelect);
-    void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect);
+    void UpdateDrag(State* state, const Rows& rows, ListCore::State* core, const Element& scroll, bool multiSelect, i64 column = 0);
     void ClearOnEmptyClick(State* state, const ElementResult& bodyResult);
 
     void RequestReveal(State* state, u64 id);

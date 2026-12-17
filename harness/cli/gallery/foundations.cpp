@@ -5,6 +5,8 @@ namespace Harness::Cli::GalleryApp
 {
     namespace Foundations
     {
+        constexpr u32 c_iconCount = (u32)Icons::Id::Count - 1;
+
         struct State
         {
             GalleryHost* Host = nullptr;
@@ -19,9 +21,13 @@ namespace Harness::Cli::GalleryApp
             bool TextSelectable = true;
 
             UI::TextInput::State* IconSearch = nullptr;
+            UI::GridView::State* IconGrid = nullptr;
+            UI::GridView::ItemInfo Matches[c_iconCount] = {};
+            u32 MatchCount = 0;
+            u64 ItemsRevision = 0;
             i32 IconSizeIdx = 1;
             i32 IconToneIdx = 0;
-            Icons::Id SelectedIcon = Icons::Id::None;
+            Icons::Id LastActivatedIcon = Icons::Id::None;
         };
 
         State* g = nullptr;
@@ -52,12 +58,12 @@ namespace Harness::Cli::GalleryApp
             g = SArena_Push<State>(permanentArena);
             g->Host = host;
             g->IconSearch = UI::TextInput::MakeState(64);
+            g->IconGrid = UI::GridView::MakeState();
         }
 
         void BuildTextPage()
         {
-            StoryHeader(S("FOUNDATIONS"), S("Text"),
-                S("Type scale, weights, decorations, alignment, overflow, OpenType figures, and selectable rich text."));
+            StoryHeader(S("Type scale, weights, decorations, alignment, overflow, OpenType figures, and selectable rich text."));
 
             UI::BeginContainer(S("txt_stage"), PanelOptions().Gap(0).MinHeight(UI::SizePixels(UI::Sp(132)))
                 .JustifyContent(UI::JustifyContent::Center).Padding(UI::Padding(UI::Sp(28), UI::Sp(32))));
@@ -90,24 +96,24 @@ namespace Harness::Cli::GalleryApp
                                            .TextWrap(UI::TextWrap::Wrap)
                                            .Italic(g->TextItalic)
                                            .Selectable(g->TextSelectable);
-                if (g->TextFamily == 1) opts = opts.FontFamily(UI::Theme::MonoFontFamily());
+                if (g->TextFamily == 1) opts.FontFamily(UI::Theme::MonoFontFamily());
 
                 switch (g->TextDecor)
                 {
-                    case 1: opts = opts.Underline(); break;
-                    case 2: opts = opts.WavyUnderline().DecorationColor(UI::Theme::GetColor(UI::Theme::ColorToken::Danger)); break;
-                    case 3: opts = opts.DashedUnderline(); break;
-                    case 4: opts = opts.DoubleUnderline().DecorationColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)); break;
-                    case 5: opts = opts.Strikethrough(); break;
+                    case 1: opts.Underline(); break;
+                    case 2: opts.WavyUnderline().DecorationColor(UI::Theme::GetColor(UI::Theme::ColorToken::Danger)); break;
+                    case 3: opts.DashedUnderline(); break;
+                    case 4: opts.DoubleUnderline().DecorationColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)); break;
+                    case 5: opts.Strikethrough(); break;
                     default: break;
                 }
-                if (g->TextEllipsis) opts = opts.MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis);
+                if (g->TextEllipsis) opts.MaxLines(2).TextOverflow(Renderer::TextOverflow::Ellipsis);
 
                 UI::Text(S("stage_text"),
                     Label(S("The quick brown fox jumps over the lazy dog. Crisp subpixel text shaping adapts automatically to your theme, display scale, and font family across Windows and macOS.")),
                     opts);
             }
-            EndStage();
+            UI::EndContainer();
 
             BeginControls();
             {
@@ -189,7 +195,7 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
             UI::EndContainer();
 
-            UI::BeginGrid(S("txt_spec_grid"), UI::GridOptions{}.Columns(2).Gap(UI::Sp(UI::Theme::Spacing::M)).Width(UI::SizeFill()));
+            UI::BeginContainer(S("txt_specimens"), RowOptions().AlignItems(UI::AlignItems::Stretch));
             {
                 UI::BeginContainer(S("txt_weights_card"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(20))));
                 {
@@ -256,7 +262,7 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
             }
-            UI::EndGrid();
+            UI::EndContainer();
 
             UI::BeginContainer(S("txt_rich_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             SectionLabel(S("txt_rich_lbl"), S("RICH TEXT & INLINE SPANS"));
@@ -325,12 +331,29 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
+        void UpdateIconMatches(SString query)
+        {
+            const u64 revision = UI::TextInput::Revision(g->IconSearch) + 1;
+            if (g->ItemsRevision == revision) return;
+            g->MatchCount = 0;
+            for (u32 i = 1; i <= c_iconCount; ++i)
+                if (ContainsCI(Icons::GetName((Icons::Id)i), query)) g->Matches[g->MatchCount++] = { .Key = i };
+            if (g->MatchCount && g->ItemsRevision) UI::GridView::RevealKey(g->IconGrid, g->Matches[0].Key, false);
+            g->ItemsRevision = revision;
+        }
+
+        SString IconCode(Icons::Id id)
+        {
+            SChar code[96];
+            SStr_Format(code, S("UI::IconId::%s"), Icons::GetName(id));
+            return Label(code);
+        }
+
         void BuildIconsPage()
         {
-            const u32 totalIcons = (u32)Icons::Id::Count - 1;
-            SChar sub[128];
-            SStr_Format(sub, S("%u built-in semantic icons resolved from native platform symbol catalogs. Click any tile to copy its ID."), totalIcons);
-            StoryHeader(S("FOUNDATIONS"), S("Icons"), sub);
+            SChar subtitle[128];
+            SStr_Format(subtitle, S("%u built-in semantic icons resolved from native platform symbol catalogs. Click any tile to copy its ID."), c_iconCount);
+            StoryHeader(subtitle);
 
             UI::BeginContainer(S("icons_bar"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::M)));
             {
@@ -354,46 +377,31 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
 
             const SString query = UI::TextInput::Text(g->IconSearch);
-            u32 matchCount = 0;
-            for (u32 i = 1; i < (u32)Icons::Id::Count; i++)
-            {
-                const SChar* name = Icons::GetName((Icons::Id)i);
-                if (ContainsCI(name, query)) matchCount++;
-            }
+            UpdateIconMatches(query);
 
             UI::BeginContainer(S("icons_meta"), RowOptions().JustifyContent(UI::JustifyContent::SpaceBetween));
             {
                 SChar countBuf[64];
-                if (SString_Length(query) > 0) SStr_Format(countBuf, S("%u of %u icons"), matchCount, totalIcons);
-                else SStr_Format(countBuf, S("%u icons"), totalIcons);
+                if (SString_IsEmpty(query)) SStr_Format(countBuf, S("%u icons"), c_iconCount);
+                else SStr_Format(countBuf, S("%u of %u icons"), g->MatchCount, c_iconCount);
                 UI::Text(S("icons_count"), Label(countBuf), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
 
-                if (g->SelectedIcon != Icons::Id::None)
+                if (g->LastActivatedIcon != Icons::Id::None)
                 {
-                    const SChar* selName = Icons::GetName(g->SelectedIcon);
-                    SChar codeBuf[96];
-                    SStr_Format(codeBuf, S("UI::IconId::%s"), selName);
-                    UI::BeginContainer(S("icon_sel_pill"),
-                        UI::ElementOptions{}
-                            .Row()
-                            .AlignItems(UI::AlignItems::Center)
-                            .Gap(UI::Sp(UI::Theme::Spacing::S))
-                            .Padding(UI::Padding(UI::Sp(4), UI::Sp(10)))
-                            .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Surface))
-                            .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()))
-                            .Border(UI::Border(1))
-                            .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::BorderSubtle)));
-                    UI::Icon(S("sel_ic"), g->SelectedIcon, UI::IconOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)));
-                    UI::Text(S("sel_code"), Label(codeBuf),
+                    UI::BeginContainer(S("icon_sel_pill"), PanelOptions().Width(UI::SizeFit()).Row().AlignItems(UI::AlignItems::Center)
+                        .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(4), UI::Sp(10)))
+                        .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
+                    UI::Icon(S("sel_ic"), g->LastActivatedIcon, UI::IconOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)));
+                    UI::Text(S("sel_code"), IconCode(g->LastActivatedIcon),
                         UI::TextOptions{}.FontFamily(UI::Theme::MonoFontFamily()).FontSize(UI::Em(UI::Theme::Type::Small)));
                     UI::EndContainer();
                 }
             }
             UI::EndContainer();
 
-            if (matchCount == 0)
+            if (g->MatchCount == 0)
             {
-                BeginStage(S("icons_empty_stage"), 240);
+                BeginStage(S("icons_empty_stage"));
                 const UI::EmptyState::Result er = UI::EmptyState::Build(S("icons_empty"),
                     Label(S("No matching icons")),
                     Label(S("Try a broader term such as Arrow, Folder, Media, or Check.")),
@@ -413,25 +421,18 @@ namespace Harness::Cli::GalleryApp
             const u16 iconPx = UI::Sp(kIconSizes[g->IconSizeIdx]);
             const Color iconColor = UI::Theme::GetColor(kToneTokens[g->IconToneIdx]);
 
-            UI::BeginGrid(S("icons_grid"), UI::GridOptions{}.Columns(5).Gap(UI::Sp(UI::Theme::Spacing::S)).Width(UI::SizeFill()));
-            for (u32 i = 1; i < (u32)Icons::Id::Count; i++)
+            const u16 tileHeight = UI::Sp(88);
+            UI::GridView::Begin(S("icons_grid"), g->IconGrid,
+                { .Items = g->Matches, .ItemCount = g->MatchCount, .ItemsRevision = g->ItemsRevision,
+                  .Columns = 5, .MinItemWidth = UI::Sp(140), .ItemHeight = tileHeight, .Gap = UI::Sp(UI::Theme::Spacing::S) },
+                UI::GridView::Options{}.Bare().MinHeight(UI::SizePixels(tileHeight)));
+            for (i64 i = UI::GridView::FirstVisibleItem(g->IconGrid); i < UI::GridView::LastVisibleItem(g->IconGrid); ++i)
             {
-                const auto id = (Icons::Id)i;
+                const auto id = (Icons::Id)g->Matches[i].Key;
                 const SChar* name = Icons::GetName(id);
-                if (!ContainsCI(name, query)) continue;
-
-                const bool selected = g->SelectedIcon == id;
-                UI::Card::Options cardOpts = UI::Card::Options{}
-                                               .Clickable()
-                                               .Width(UI::SizeFill())
-                                               .Column()
-                                               .AlignItems(UI::AlignItems::Center)
-                                               .JustifyContent(UI::JustifyContent::Center)
-                                               .Gap(UI::Sp(UI::Theme::Spacing::S))
-                                               .Padding(UI::Padding(UI::Sp(14), UI::Sp(8)));
-                if (selected) cardOpts = cardOpts.BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent));
-
-                UI::Card::Begin(UI::KeyedID(S("ic_tile"), i), cardOpts);
+                auto tile = UI::ElementOptions{}.Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(0, UI::Sp(8)));
+                if (g->LastActivatedIcon == id) tile.BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent));
+                UI::GridView::BeginItem(g->IconGrid, i, tile);
                 {
                     UI::BeginContainer(S("glyph_box"), UI::ElementOptions{}
                                                            .Height(UI::SizePixels(UI::Sp(36)))
@@ -449,23 +450,18 @@ namespace Harness::Cli::GalleryApp
                             .TextOverflow(Renderer::TextOverflow::Ellipsis)
                             .TextAlign(Renderer::TextAlign::TopCenter));
                 }
-                if (UI::Card::End().Activated())
-                {
-                    g->SelectedIcon = id;
-                    SChar clip[96];
-                    SStr_Format(clip, S("UI::IconId::%s"), name);
-                    Clipboard::SetText(clip, SStr_Length(clip));
-                    SChar toastMsg[128];
-                    SStr_Format(toastMsg, S("Copied %s"), clip);
-                    UI::Toast::Show(g->Host->Toasts, { .Title = Label(toastMsg), .Kind = UI::Toast::Kind::Info });
-                }
+                UI::GridView::EndItem(g->IconGrid);
             }
-            for (u32 pad = matchCount; pad < 5; pad++)
+            const auto grid = UI::GridView::End(g->IconGrid);
+            if (grid.ActivatedIndex >= 0)
             {
-                UI::BeginContainer(UI::KeyedID(S("ic_pad"), pad), UI::ElementOptions{}.Width(UI::SizeFill()));
-                UI::EndContainer();
+                g->LastActivatedIcon = (Icons::Id)g->Matches[grid.ActivatedIndex].Key;
+                const auto code = IconCode(g->LastActivatedIcon);
+                const bool copied = Clipboard::SetText(SString_Cstr(code), SString_Length(code));
+                SChar toastMsg[128];
+                SStr_Format(toastMsg, copied ? S("Copied %s") : S("Could not copy %s"), SString_Cstr(code));
+                UI::Toast::Show(g->Host->Toasts, { .Title = Label(toastMsg), .Kind = copied ? UI::Toast::Kind::Info : UI::Toast::Kind::Danger });
             }
-            UI::EndGrid();
         }
 
         void BuildPage(PageId page)
@@ -474,13 +470,14 @@ namespace Harness::Cli::GalleryApp
             {
                 case PageId::Text:  BuildTextPage();  break;
                 case PageId::Icons: BuildIconsPage(); break;
-                default: BuildTextPage(); break;
+                default: S_FAIL(S("Unknown Foundations example"));
             }
         }
 
         void Shutdown()
         {
             UI::TextInput::ReleaseState(g->IconSearch);
+            UI::GridView::ReleaseState(g->IconGrid);
         }
     }
 

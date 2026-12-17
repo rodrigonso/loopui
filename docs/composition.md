@@ -72,9 +72,10 @@ boundaries change.
 
 | Existing scopes to retain | Caller owns |
 |---|---|
-| Container, Grid, Card, Button, AppBar, Toolbar, StatusBar | Children |
+| Container, Card, Button, AppBar, Toolbar, StatusBar | Children |
 | FormField, SplitView, Accordion | Field control, pane, accordion header and body respectively |
 | ListView, TableView, TreeView | Rows; headers and cells for tables and trees |
+| GridView | Each visible tile, using `BeginItem` / `EndItem` or `BuildItem` for a label |
 | FilterableListView, CommandPalette | List rows through ListView |
 | MenuBar, DropdownMenu, ComboBox | Menu contents and individual menu or picker items |
 | Modal, Sheet, Popover, Overlay flyout | Body; footer for Modal and Sheet |

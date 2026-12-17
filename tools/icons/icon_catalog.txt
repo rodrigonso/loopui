@@ -1,7 +1,7 @@
 # PortableName fluent=<Segoe Fluent name> [sf=<SF Symbols name>|none]
 # fluent= is required. Missing sf= values block -EmitMacOS; sf=none is intentional.
 # Order defines IconId values, so append rather than reorder.
-# SF Symbols mappings still need validation on macOS.
+# IconCatalog_NativeMappings_RenderVisibleInk checks the generated mappings on each platform.
 
 # ── Chrome / window controls ─────────────────────────────────────────────
 WindowMinimize      fluent=ChromeMinimize       sf=none
@@ -72,7 +72,7 @@ FolderOpen          fluent=FolderOpen           sf=folder.fill
 NewFolder           fluent=NewFolder            sf=folder.badge.plus
 Document            fluent=Document             sf=doc
 Page                fluent=Page                 sf=doc.text
-OpenFile            fluent=OpenFile             sf=arrow.up.forward.square
+OpenFile            fluent=OpenFile             sf=folder
 OpenLocal           fluent=OpenLocal            sf=internaldrive
 Import              fluent=Import               sf=square.and.arrow.down.on.square
 Export              fluent=Export               sf=square.and.arrow.up.on.square
@@ -152,7 +152,7 @@ Shield              fluent=Shield               sf=shield
 Wifi                fluent=Wifi                 sf=wifi
 Bluetooth           fluent=Bluetooth            sf=dot.radiowaves.left.and.right
 Devices             fluent=Devices              sf=laptopcomputer.and.iphone
-Keyboard            fluent=KeyboardFull         sf=keyboard
+Keyboard            fluent=KeyboardStandard     sf=keyboard
 Mouse               fluent=Mouse                sf=computermouse
 Cloud               fluent=Cloud                sf=cloud
 Connect             fluent=Connect              sf=antenna.radiowaves.left.and.right
@@ -202,7 +202,7 @@ Payment             fluent=PaymentCard          sf=creditcard
 
 # ── Power ────────────────────────────────────────────────────────────────
 Power               fluent=PowerButton          sf=power
-Restart             fluent=Restart3             sf=arrow.triangle.2.circlepath
+Restart             fluent=Restart3             sf=restart
 Brightness          fluent=Brightness           sf=sun.max
 Contrast            fluent=Contrast             sf=circle.lefthalf.filled
 Lightbulb           fluent=Lightbulb            sf=lightbulb
@@ -217,12 +217,12 @@ Go                  fluent=Go                   sf=arrow.right.circle
 GroupList           fluent=GroupList            sf=list.bullet.indent
 Admin               fluent=Admin                sf=person.badge.key
 ReportDocument      fluent=ReportDocument       sf=chart.bar.doc.horizontal
-Hardware            fluent=OEM                  sf=cpu
+Hardware            fluent=CPU                  sf=cpu
 Speed               fluent=SpeedHigh            sf=speedometer
 Network             fluent=WifiEthernet         sf=network
 DockBottom          fluent=DockBottom           sf=rectangle.bottomhalf.inset.filled
 # ── Source control ───────────────────────────────────────────────────────
-Revert              fluent=RevToggleKey         sf=arrow.uturn.backward
+Revert              fluent=RevToggleKey         sf=arrow.counterclockwise
 # ── Storage ──────────────────────────────────────────────────────────────
 HardDrive           fluent=HardDrive            sf=internaldrive
 UsbDrive            fluent=USB                  sf=externaldrive
@@ -230,3 +230,5 @@ OpticalDrive        fluent=StorageOptical       sf=opticaldiscdrive
 NetworkDrive        fluent=MapDrive             sf=externaldrive.connected.to.line.below
 Bullseye            fluent=Bullseye             sf=target
 Eject               fluent=Eject                sf=eject
+Trackers            fluent=Trackers             sf=checklist
+Color               fluent=Color                sf=paintpalette

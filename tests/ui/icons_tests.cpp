@@ -7,6 +7,48 @@
 
 namespace UiTests
 {
+    struct IconCatalogNativeMappingsApp
+    {
+        static constexpr u32 Columns = 16;
+        static constexpr u16 CellSize = 32;
+
+        static void Build()
+        {
+            UI::BeginContainer(S("icons"), UI::ElementOptions{}.Width(UI::SizeFill()).Row().FlexWrap());
+            const auto cell = UI::IconOptions{}.Width(UI::SizePixels(CellSize)).Height(UI::SizePixels(CellSize)).FontSize(18);
+            for (u32 i = 1; i < (u32)Icons::Id::Count; ++i)
+            {
+                const auto id = (Icons::Id)i;
+                UI::Icon(Icons::GetName(id), id, cell);
+            }
+            UI::EndContainer();
+        }
+    };
+
+    void IconCatalog_NativeMappings_RenderVisibleInk()
+    {
+        using App = IconCatalogNativeMappingsApp;
+        constexpr u32 rows = ((u32)Icons::Id::Count - 1 + App::Columns - 1) / App::Columns;
+        Session* app = OpenFor<App>({ App::Columns * App::CellSize, rows * App::CellSize });
+        DO(app->Engine, "wait");
+        for (u32 i = 1; i < (u32)Icons::Id::Count; ++i)
+        {
+            const auto id = (Icons::Id)i;
+            if (Icons::Resolve(id).Kind == Icons::SymbolKind::None) continue;
+            const SChar* name = Icons::GetName(id);
+            SChar command[128];
+            SStr_Format(command, S("ink %s"), name);
+            const auto* ink = Automation::Result(Do(app->Engine, command, __LINE__));
+            if (!CHECK(Json::IsObject(Json::Get(ink, S("bounds")))))
+            {
+                char label[128];
+                label[SStr_ToUtf8(name, SStr_Length(name), label, sizeof(label) - 1)] = 0;
+                printf("Missing native icon: %s\n", label);
+            }
+        }
+        Close(app);
+    }
+
     struct IconCatalogOverrideApp
     {
         struct Changes

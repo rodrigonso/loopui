@@ -151,11 +151,15 @@ For exact `UI::Theme` and `Icons` C++ signatures, run `loopui docs api Theme --r
 
 - For eased looks shared across hover and press (e.g. a revealed row icon), read
   `element->State.EngagedT()` rather than `max(HotT, ActiveT)`.
+- `UI::SplitView::Options{}.DividerColor(Color{})` hides the idle divider when a pane
+  already has an outline. Hover, keyboard focus and dragging still reveal the accent line.
 - Built-in themes use the reserved `system-ui` family token; `UI::Settings::SetTypography` overrides
   the UI family and base size across all themes and persists the choice.
 - Semantic icons use `UI::IconId` (Segoe Fluent Icons on Windows, SF Symbols on macOS); custom icon
   catalogs register per context via `Icons::RegisterCatalog` and use `Icons::InCatalog`. Framework
-  icon tables are generated from `tools/icons/icon_catalog.txt` via `pwsh -File tools/icons/gen_icon_catalog.ps1`.
+  icon tables are generated from `tools/icons/icon_catalog.txt` via `pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS`.
+  Run `LoopUIUiTests --only IconCatalog_NativeMappings` on each platform to check that every
+  mapped icon renders. On macOS this checks the installed SF Symbols and skips `sf=none`.
 - Inline text and icons share `Renderer::InlineMetrics` derived from the default UI face's strut,
   keeping mixed text/icon rows aligned without vertical jitter.
 
@@ -286,7 +290,8 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 In Gallery, choose **Theme Studio → Window Backdrop** to adjust tint color, tint opacity
 and fallback color for each non-solid material. **Reset backdrop** clears only that
-material's edits. Switch materials on any page from **Quick Appearance** in the sidebar.
+material's edits. Switch materials on any page from **Settings → Window backdrop** using the gear
+at the bottom of the Gallery sidebar.
 The selection persists across launches; preset edits last only for the session.
 
 ```cpp

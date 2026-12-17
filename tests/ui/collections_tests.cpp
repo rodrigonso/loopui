@@ -2,6 +2,7 @@
 #include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
+#include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
@@ -11,6 +12,160 @@
 
 namespace UiTests
 {
+    struct GridViewTilesApp
+    {
+        static inline UI::GridView::State* Grid;
+        static inline UI::GridView::Params Model;
+        static inline u16 Width;
+        static inline i64 Activated;
+        static inline bool Disabled;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Grid = UI::GridView::MakeState();
+            Model = { .ItemCount = 10001, .Columns = 4, .ItemHeight = 50, .Gap = 6 };
+            Width = 420;
+            Activated = -1;
+            Disabled = false;
+        }
+
+        static void Build()
+        {
+            UI::GridView::Begin(S("tiles"), Grid, Model, UI::GridView::Options{}
+                .Width(UI::SizePixels(Width)).Height(UI::SizePixels(190)).Padding(UI::Padding(0)).Border(UI::Border(0)).Disabled(Disabled));
+            for (i64 i = UI::GridView::FirstVisibleItem(Grid); i < UI::GridView::LastVisibleItem(Grid); ++i)
+                UI::GridView::BuildItem(Grid, i, SString_Literal(UI::GetArena(), S("Label")));
+            const auto result = UI::GridView::End(Grid);
+            if (result.ActivatedIndex >= 0) Activated = result.ActivatedIndex;
+        }
+
+        static void Shutdown() { UI::GridView::ReleaseState(Grid); }
+    };
+
+    void GridView_LargeModel_BuildsOnlyVisibleItemsAndKeepsPartialRowWidth()
+    {
+        Session* app = OpenFor<GridViewTilesApp>();
+        auto* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "assert tiles.count == 10001");
+        CHECK(QueryCount(engine, S("query --type gridViewItem")) < 32);
+        const auto width = QueryBorderDim(engine, S("__item:1"), S("width"));
+        CHECK(QueryBorderDim(engine, S("__item:5"), S("y")) == QueryBorderDim(engine, S("__item:1"), S("y")) + 56);
+        UI::GridView::RevealKey(GridViewTilesApp::Grid, 10001);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert __item:1 missing");
+        DO(engine, "assert tiles.lastVisibleItem == 10001");
+        CHECK(QueryBorderDim(engine, S("__item:10001"), S("width")) == width);
+        DO(engine, "click __item:10001 --wait");
+        CHECK(GridViewTilesApp::Activated == 10000);
+        GridViewTilesApp::Model.ItemCount = 0;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert tiles.cursorIndex == -1");
+        CHECK(QueryCount(engine, S("query --type gridViewItem")) == 0);
+        GridViewTilesApp::Model.ItemCount = 7;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __item:7");
+        Close(app);
+    }
+
+    void GridView_KeyboardNavigation_RevealsAndActivatesAcrossRows()
+    {
+        Session* app = OpenFor<GridViewTilesApp>();
+        auto* engine = app->Engine;
+        DO(engine, "wait");
+        DO(engine, "click __item:2 --wait");
+        CHECK(GridViewTilesApp::Activated == 1);
+        DO(engine, "key arrow-right");
+        DO(engine, "key arrow-down");
+        DO(engine, "key enter --wait");
+        CHECK(GridViewTilesApp::Activated == 6);
+        DO(engine, "key end --wait");
+        DO(engine, "assert __item:10001.current == true");
+        DO(engine, "key arrow-up");
+        DO(engine, "key space --wait");
+        CHECK(GridViewTilesApp::Activated == 9996);
+        GridViewTilesApp::Model.Columns = 3;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __item:9997.current == true");
+        DO(engine, "key home --wait");
+        DO(engine, "assert __item:1.current == true");
+        GridViewTilesApp::Disabled = true;
+        DO(engine, "wait --frames 2");
+        FAILS(engine, "click __item:2", "disabled_target");
+        DO(engine, "key enter");
+        CHECK(GridViewTilesApp::Activated == 9996);
+        Close(app);
+    }
+
+    void GridView_KeyedItems_KeepSelectionAcrossReorderAndSkipUnavailableItems()
+    {
+        Session* app = OpenFor<GridViewTilesApp>();
+        auto* engine = app->Engine;
+        auto* grid = GridViewTilesApp::Grid;
+        UI::GridView::ItemInfo items[] = { { 32 }, { 9, false }, { 71 }, { 88 }, { 53 } };
+        auto& model = GridViewTilesApp::Model;
+        model = { .Items = items, .ItemCount = 5, .ItemsRevision = 1, .Columns = 3, .ItemHeight = 50, .MultiSelect = true };
+        UI::GridView::RequestFocus(grid);
+        DO(engine, "wait --frames 2");
+        DO(engine, "key home --wait");
+        DO(engine, "key Shift+arrow-right --wait");
+        DO(engine, "assert tiles.selectionCount == 2");
+        DO(engine, "assert __item:9.selected == false");
+        DO(engine, "assert __item:71.current == true");
+        CHECK(UI::GridView::IsSelected(grid, 32));
+        items[2] = { 53 };
+        items[4] = { 71 };
+        ++model.ItemsRevision;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __item:71.index == 4");
+        DO(engine, "assert __item:71.selected == true");
+        DO(engine, "assert tiles.cursorIndex == 4");
+        DO(engine, "key enter --wait");
+        CHECK(GridViewTilesApp::Activated == 4);
+        items[4].Selectable = false;
+        ++model.ItemsRevision;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert tiles.cursorIndex == -1");
+        DO(engine, "assert tiles.selectionCount == 1");
+        DO(engine, "key --action edit.selectAll --wait");
+        DO(engine, "assert tiles.selectionCount == 3");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert tiles.selectionCount == 0");
+        Close(app);
+    }
+
+    void GridView_ResponsiveSizing_FitsWholeTracksAndHonorsFixedWidth()
+    {
+        Session* app = OpenFor<GridViewTilesApp>();
+        auto* engine = app->Engine;
+        GridViewTilesApp::Width = 320;
+        auto& model = GridViewTilesApp::Model;
+        model = { .ItemCount = 7, .MinItemWidth = 100, .ItemHeight = 40, .Gap = 10, .MultiSelect = true };
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert tiles.columns == 3");
+        DO(engine, "assert __item:1.geometry.border.width == 100");
+        DO(engine, "assert __item:3.geometry.border.width == 100");
+        DO(engine, "assert __item:7.geometry.border.width == 100");
+        CHECK(QueryBorderDim(engine, S("__item:3"), S("x")) == QueryBorderDim(engine, S("__item:1"), S("x")) + 220);
+        GridViewTilesApp::Width = 319;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert tiles.columns == 2");
+        DO(engine, "assert __item:1.geometry.border.width == 154");
+        DO(engine, "assert __item:2.geometry.border.width == 155");
+        DO(engine, "drag __item:3 --offset 50,20 --by 114,0 --wait");
+        DO(engine, "assert __item:4.current == true");
+        DO(engine, "assert tiles.selectionCount == 2");
+        model.ItemCount = 3;
+        model.MinItemWidth = 0;
+        model.ItemWidth = 100;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __item:2.geometry.border.width == 100");
+        DO(engine, "assert tiles.selectionCount == 1");
+        DO(engine, "assert __item:3.selected == true");
+        DO(engine, "assert tiles.cursorIndex == -1");
+        Close(app);
+    }
+
     struct CollectionsSelectionApp
     {
         static constexpr i64 c_listRows = 2000;

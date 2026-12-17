@@ -9,15 +9,15 @@ namespace Harness::Cli::GalleryApp
         {
             GalleryHost* Host = nullptr;
 
-            i32 BtnVariant = 0;
-            i32 BtnSize = 1;
+            UI::ComboBox::State* BtnVariantPicker = nullptr;
+            UI::ComboBox::State* BtnSizePicker = nullptr;
             bool BtnDisabled = false;
             bool BtnLoading = false;
             bool BtnIcon = true;
             u32 BtnClicks = 0;
 
-            i32 SegAlign = 1;
-            i32 SegSize = 1;
+            i32 SegPeriod = 1;
+            UI::ComboBox::State* SegSizePicker = nullptr;
             bool SegDisabled = false;
 
             bool LinkDisabled = false;
@@ -28,11 +28,11 @@ namespace Harness::Cli::GalleryApp
             bool ChkDisabled = false;
 
             bool SwOn = true;
-            i32 SwSize = 1;
+            UI::ComboBox::State* SwSizePicker = nullptr;
             bool SwDisabled = false;
 
             i32 RadioVal = 1;
-            i32 RadioLayout = 0;
+            UI::ComboBox::State* RadioLayoutPicker = nullptr;
             bool RadioDisabled = false;
         };
 
@@ -42,25 +42,25 @@ namespace Harness::Cli::GalleryApp
         {
             g = SArena_Push<State>(permanentArena);
             g->Host = host;
+            g->BtnVariantPicker = MakeChoice();
+            g->BtnSizePicker = MakeChoice((i32)UI::ComponentSize::Medium);
+            g->SegSizePicker = MakeChoice((i32)UI::ComponentSize::Medium);
+            g->SwSizePicker = MakeChoice((i32)UI::ComponentSize::Medium);
+            g->RadioLayoutPicker = MakeChoice();
         }
 
         void BuildButtonPage()
         {
-            StoryHeader(S("ACTIONS"), S("Button"),
-                S("Trigger actions with semantic variants, sizes, leading icons, loading spinners, and disabled states."));
+            StoryHeader(S("Trigger actions with semantic variants, sizes, leading icons, loading spinners, and disabled states."));
 
-            BeginStage(S("btn_stage"));
+            BeginPlayground(S("btn_stage"));
             {
-                UI::Button::Options opts = UI::Button::Options{}.Size((UI::ComponentSize)g->BtnSize).Disabled(g->BtnDisabled).Loading(g->BtnLoading);
-                switch (g->BtnVariant)
-                {
-                    case 0: opts = opts.Primary(); break;
-                    case 1: opts = opts.Secondary(); break;
-                    case 2: opts = opts.Outline(); break;
-                    case 3: opts = opts.Ghost(); break;
-                    case 4: opts = opts.Danger(); break;
-                }
-                if (g->BtnIcon) opts = opts.Leading(UI::Button::Affix{}.Icon(UI::IconId::Send));
+                using Variant = UI::Button::Variant;
+                constexpr Variant variants[] = { Variant::Primary, Variant::Secondary, Variant::Outline, Variant::Ghost, Variant::Danger };
+                auto iconOpts = UI::Button::Options{}.Size(SelectedSize(g->BtnSizePicker)).Disabled(g->BtnDisabled);
+                auto opts = iconOpts;
+                opts.Variant(variants[UI::ComboBox::SelectedIndex(g->BtnVariantPicker)]).Loading(g->BtnLoading);
+                if (g->BtnIcon) opts.Leading(UI::Button::Affix{}.Icon(UI::IconId::Send));
 
                 if (UI::Button::Build(S("stage_btn"), Label(S("Deploy Release")), opts).Activated())
                 {
@@ -70,7 +70,6 @@ namespace Harness::Cli::GalleryApp
 
                 UI::BeginContainer(S("btn_icons_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(8), 0, 0, 0)));
                 {
-                    UI::Button::Options iconOpts = UI::Button::Options{}.Size((UI::ComponentSize)g->BtnSize).Disabled(g->BtnDisabled);
                     UI::Button::BuildIcon(S("ic_add"), UI::IconId::Add, iconOpts.Primary());
                     UI::Button::BuildIcon(S("ic_edit"), UI::IconId::Edit, iconOpts.Secondary());
                     UI::Button::BuildIcon(S("ic_copy"), UI::IconId::Copy, iconOpts.Outline());
@@ -81,71 +80,46 @@ namespace Harness::Cli::GalleryApp
                 if (g->BtnClicks > 0)
                     UI::Text(S("btn_clicks"), FormatU32(S("Clicked %u time(s)"), g->BtnClicks), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row1"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
-                {
-                    const SChar* variants[] = { S("Primary"), S("Secondary"), S("Outline"), S("Ghost"), S("Danger") };
-                    const i32 pv = Segmented(S("ctrl_btn_var"), variants, g->BtnVariant);
-                    if (pv >= 0) g->BtnVariant = pv;
-
-                    const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
-                    const i32 ps = Segmented(S("ctrl_btn_sz"), sizes, g->BtnSize);
-                    if (ps >= 0) g->BtnSize = ps;
-                }
-                UI::EndContainer();
-
-                UI::BeginContainer(S("c_row2"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    if (UI::Toggle::Build(S("ctrl_btn_ic"), g->BtnIcon, Label(S("Leading icon"))).Toggled) g->BtnIcon = !g->BtnIcon;
-                    if (UI::Toggle::Build(S("ctrl_btn_ld"), g->BtnLoading, Label(S("Loading"))).Toggled) g->BtnLoading = !g->BtnLoading;
-                    if (UI::Toggle::Build(S("ctrl_btn_dis"), g->BtnDisabled, Label(S("Disabled"))).Toggled) g->BtnDisabled = !g->BtnDisabled;
-                }
-                UI::EndContainer();
+                const SChar* variants[] = { S("Primary"), S("Secondary"), S("Outline"), S("Ghost"), S("Danger") };
+                ChoiceProperty(S("ctrl_btn_var"), S("Variant"), variants, g->BtnVariantPicker);
+                SizeProperty(S("ctrl_btn_sz"), g->BtnSizePicker);
+                ToggleProperty(S("ctrl_btn_ic"), S("Leading icon"), g->BtnIcon);
+                ToggleProperty(S("ctrl_btn_ld"), S("Loading"), g->BtnLoading);
+                ToggleProperty(S("ctrl_btn_dis"), S("Disabled"), g->BtnDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildSegmentedPage()
         {
-            StoryHeader(S("ACTIONS"), S("Segmented Button"),
-                S("Compact single-choice mode switcher with keyboard navigation and smooth selection state."));
+            StoryHeader(S("Compact single-choice mode switcher with keyboard navigation and smooth selection state."));
 
-            BeginStage(S("seg_stage"));
+            BeginPlayground(S("seg_stage"));
             {
                 const SChar* labels[] = { S("Day"), S("Week"), S("Month"), S("Quarter") };
-                UI::SegmentedButton::Options opts = UI::SegmentedButton::Options{}.Size((UI::ComponentSize)g->SegSize).Disabled(g->SegDisabled);
-                const i32 picked = Segmented(S("stage_seg"), labels, g->SegAlign, opts);
-                if (picked >= 0) g->SegAlign = picked;
+                const auto opts = UI::SegmentedButton::Options{}.Size(SelectedSize(g->SegSizePicker)).Disabled(g->SegDisabled);
+                const i32 picked = Segmented(S("stage_seg"), labels, g->SegPeriod, opts);
+                if (picked >= 0) g->SegPeriod = picked;
 
-                UI::Text(S("seg_val"), Label(labels[g->SegAlign]), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Small)));
+                UI::Text(S("seg_val"), Label(labels[g->SegPeriod]), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
-                    const i32 ps = Segmented(S("ctrl_seg_sz"), sizes, g->SegSize);
-                    if (ps >= 0) g->SegSize = ps;
-                    if (UI::Toggle::Build(S("ctrl_seg_dis"), g->SegDisabled, Label(S("Disabled"))).Toggled) g->SegDisabled = !g->SegDisabled;
-                }
-                UI::EndContainer();
+                SizeProperty(S("ctrl_seg_sz"), g->SegSizePicker);
+                ToggleProperty(S("ctrl_seg_dis"), S("Disabled"), g->SegDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildLinkHotKeyPage()
         {
-            StoryHeader(S("ACTIONS"), S("Link & HotKey"),
-                S("Inline navigational hyperlinks paired with platform-aware keyboard shortcut keycaps."));
+            StoryHeader(S("Inline navigational hyperlinks paired with platform-aware keyboard shortcut keycaps."));
 
-            BeginStage(S("lnk_stage"));
+            BeginPlayground(S("lnk_stage"));
             {
-                UI::BeginContainer(S("lnk_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::L)));
+                UI::BeginContainer(S("lnk_row"), WrapRowOptions().JustifyContent(UI::JustifyContent::Center));
                 {
                     UI::Link::Options opts = UI::Link::Options{}.Disabled(g->LinkDisabled);
                     if (UI::Link::Build(S("stage_link"), Label(S("Read the LoopUI documentation")), opts).Activated())
@@ -164,24 +138,20 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                if (UI::Toggle::Build(S("ctrl_lnk_dis"), g->LinkDisabled, Label(S("Disabled"))).Toggled) g->LinkDisabled = !g->LinkDisabled;
+                ToggleProperty(S("ctrl_lnk_dis"), S("Disabled"), g->LinkDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildCheckboxPage()
         {
-            StoryHeader(S("SELECTION"), S("Checkbox"),
-                S("Binary and indeterminate checkboxes with optional framed presentation."));
+            StoryHeader(S("Binary and indeterminate checkboxes with optional framed presentation."));
 
-            BeginStage(S("chk_stage"));
+            BeginPlayground(S("chk_stage"));
             {
-                UI::Checkbox::Options opts = UI::Checkbox::Options{}.Disabled(g->ChkDisabled);
-                if (g->ChkCard) opts = opts.Framed();
+                const auto opts = UI::Checkbox::Options{}.Disabled(g->ChkDisabled).Framed(g->ChkCard);
                 const UI::Checkbox::CheckState st = g->ChkMixed ? UI::Checkbox::CheckState::Indeterminate
                                                       : (g->ChkChecked ? UI::Checkbox::CheckState::Checked : UI::Checkbox::CheckState::Unchecked);
                 if (UI::Checkbox::Build(S("stage_chk"), st, Label(S("Enable automatic release snapshots")), opts).Toggled)
@@ -192,55 +162,39 @@ namespace Harness::Cli::GalleryApp
                 const SChar* stateStr = g->ChkMixed ? S("State: Indeterminate") : (g->ChkChecked ? S("State: Checked") : S("State: Unchecked"));
                 UI::Text(S("chk_state"), Label(stateStr), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    if (UI::Toggle::Build(S("ctrl_chk_mix"), g->ChkMixed, Label(S("Indeterminate"))).Toggled) g->ChkMixed = !g->ChkMixed;
-                    if (UI::Toggle::Build(S("ctrl_chk_card"), g->ChkCard, Label(S("Framed style"))).Toggled) g->ChkCard = !g->ChkCard;
-                    if (UI::Toggle::Build(S("ctrl_chk_dis"), g->ChkDisabled, Label(S("Disabled"))).Toggled) g->ChkDisabled = !g->ChkDisabled;
-                }
-                UI::EndContainer();
+                ToggleProperty(S("ctrl_chk_mix"), S("Indeterminate"), g->ChkMixed);
+                ToggleProperty(S("ctrl_chk_card"), S("Framed style"), g->ChkCard);
+                ToggleProperty(S("ctrl_chk_dis"), S("Disabled"), g->ChkDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildSwitchPage()
         {
-            StoryHeader(S("SELECTION"), S("Switch"),
-                S("Immediate binary toggle for settings that take effect right away."));
+            StoryHeader(S("Immediate binary toggle for settings that take effect right away."));
 
-            BeginStage(S("sw_stage"));
+            BeginPlayground(S("sw_stage"));
             {
-                UI::Toggle::Options opts = UI::Toggle::Options{}.Size((UI::ComponentSize)g->SwSize).Disabled(g->SwDisabled);
+                const auto opts = UI::Toggle::Options{}.Size(SelectedSize(g->SwSizePicker)).Disabled(g->SwDisabled);
                 if (UI::Toggle::Build(S("stage_sw"), g->SwOn, Label(S("Instant hot reload on save")), opts).Toggled)
                     g->SwOn = !g->SwOn;
                 UI::Text(S("sw_state"), Label(g->SwOn ? S("Enabled") : S("Disabled")), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
-                    const i32 ps = Segmented(S("ctrl_sw_sz"), sizes, g->SwSize);
-                    if (ps >= 0) g->SwSize = ps;
-                    if (UI::Toggle::Build(S("ctrl_sw_dis"), g->SwDisabled, Label(S("Disabled"))).Toggled) g->SwDisabled = !g->SwDisabled;
-                }
-                UI::EndContainer();
+                SizeProperty(S("ctrl_sw_sz"), g->SwSizePicker);
+                ToggleProperty(S("ctrl_sw_dis"), S("Disabled"), g->SwDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildRadioPage()
         {
-            StoryHeader(S("SELECTION"), S("Radio Group"),
-                S("Mutually exclusive options arranged vertically or inline."));
+            StoryHeader(S("Mutually exclusive options arranged vertically or inline."));
 
-            BeginStage(S("rad_stage"));
+            BeginPlayground(S("rad_stage"));
             {
                 const UI::RadioGroup::Item options[] = {
                     { Label(S("Stable channel")) },
@@ -248,24 +202,26 @@ namespace Harness::Cli::GalleryApp
                     { Label(S("Nightly channel")) },
                 };
                 UI::RadioGroup::Options opts = UI::RadioGroup::Options{}.Disabled(g->RadioDisabled);
-                if (g->RadioLayout == 1) opts = opts.Row();
+                if (UI::ComboBox::SelectedIndex(g->RadioLayoutPicker) == 1) opts.Row();
                 const UI::RadioGroup::Result rr = UI::RadioGroup::Build(S("stage_radio"), options, 3, g->RadioVal, opts);
                 if (rr.Changed) g->RadioVal = rr.Selected;
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* dirs[] = { S("Vertical"), S("Horizontal") };
-                    const i32 pd = Segmented(S("ctrl_rad_dir"), dirs, g->RadioLayout);
-                    if (pd >= 0) g->RadioLayout = pd;
-                    if (UI::Toggle::Build(S("ctrl_rad_dis"), g->RadioDisabled, Label(S("Disabled"))).Toggled) g->RadioDisabled = !g->RadioDisabled;
-                }
-                UI::EndContainer();
+                const SChar* dirs[] = { S("Vertical"), S("Horizontal") };
+                ChoiceProperty(S("ctrl_rad_dir"), S("Layout"), dirs, g->RadioLayoutPicker);
+                ToggleProperty(S("ctrl_rad_dis"), S("Disabled"), g->RadioDisabled);
             }
-            EndControls();
+            EndPlayground();
+        }
+
+        void Shutdown()
+        {
+            UI::ComboBox::ReleaseState(g->BtnVariantPicker);
+            UI::ComboBox::ReleaseState(g->BtnSizePicker);
+            UI::ComboBox::ReleaseState(g->SegSizePicker);
+            UI::ComboBox::ReleaseState(g->SwSizePicker);
+            UI::ComboBox::ReleaseState(g->RadioLayoutPicker);
         }
 
         void BuildPage(PageId page)
@@ -278,7 +234,7 @@ namespace Harness::Cli::GalleryApp
                 case PageId::Checkbox: BuildCheckboxPage(); break;
                 case PageId::Switch: BuildSwitchPage(); break;
                 case PageId::RadioGroup: BuildRadioPage(); break;
-                default: BuildButtonPage(); break;
+                default: S_FAIL(S("Unknown Controls example"));
             }
         }
     }
@@ -286,5 +242,6 @@ namespace Harness::Cli::GalleryApp
     const DomainModule ControlsModule = {
         .Initialize = Controls::Initialize,
         .BuildPage = Controls::BuildPage,
+        .Shutdown = Controls::Shutdown,
     };
 }

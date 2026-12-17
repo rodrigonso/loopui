@@ -413,6 +413,53 @@ namespace UiTests
         Close(app);
     }
 
+    struct ScrollContainmentApp
+    {
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("parent"), ElementOptions{}.Width(SizePixels(200)).Height(SizePixels(200)).Column().Overflow(Overflow::Auto));
+            const auto nested = ElementOptions{}.Width(SizePixels(300)).Height(SizePixels(90)).FlexShrink(0).Column()
+                .Overflow(Overflow::Scroll).ScrollChaining(false);
+            BeginContainer(S("contained"), nested);
+            MakeElement(S("long"), ElementOptions{}.Height(SizePixels(300)).FlexShrink(0));
+            EndContainer();
+            BeginContainer(S("fitting"), nested);
+            MakeElement(S("short"), ElementOptions{}.Height(SizePixels(40)));
+            EndContainer();
+            MakeElement(S("tail"), ElementOptions{}.Height(SizePixels(100)).FlexShrink(0));
+            EndContainer();
+        }
+    };
+
+    void Scroll_ChainingDisabled_ContainsOnlyOverflowingAxes()
+    {
+        Session* app = OpenFor<ScrollContainmentApp>();
+        auto* engine = app->Engine;
+        DO(engine, "assert parent.behavior.scrollChaining == true");
+        DO(engine, "assert contained.behavior.scrollChaining == false");
+        DO(engine, "scroll contained --by 0,2000 --wait");
+        DO(engine, "assert contained.scroll.y == 210");
+        DO(engine, "scroll contained --unit line --by 0,1 --wait");
+        DO(engine, "assert parent.scroll.y == 0");
+
+        DO(engine, "scroll contained --phase began --by 0,60");
+        DO(engine, "scroll contained --phase ended --by 0,0");
+        DO(engine, "scroll contained --phase momentum --by 0,60");
+        DO(engine, "scroll contained --phase ended --by 0,0");
+        DO(engine, "assert parent.scroll.y == 0");
+
+        DO(engine, "scroll contained --by 20,0 --wait");
+        DO(engine, "assert parent.scroll.x == 20");
+        DO(engine, "scroll fitting --by 0,20 --wait");
+        DO(engine, "assert parent.scroll.y == 20");
+        DO(engine, "scroll contained --by 0,-2000 --wait");
+        DO(engine, "assert contained.scroll.y == 0");
+        DO(engine, "scroll contained --by 0,-20 --wait");
+        DO(engine, "assert parent.scroll.y == 20");
+        Close(app);
+    }
+
     void Scroll_NestedOverflow_RoutesDeltasByAxisAndBoundary()
     {
         using App = ScrollRoutingApp;

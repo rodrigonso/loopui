@@ -1,4 +1,7 @@
 #include "harness/cli/gallery/state.h"
+#include "harness/cli/studio.h"
+#include "loopui_ribbon.h"
+#include <iterator>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -7,6 +10,13 @@ namespace Harness::Cli::GalleryApp
         struct State
         {
             GalleryHost* Host = nullptr;
+            Image::Handle Ribbon = {};
+            bool List = false;
+            UI::ComboBox::State* Theme = nullptr;
+            UI::ComboBox::State* Size = nullptr;
+            UI::ComboBox::State* Backdrop = nullptr;
+            UI::ComboBox::State* Surface = nullptr;
+            UI::ColorPicker::State* Accent = nullptr;
             UI::ColorPicker::State* CustomAccentPicker = nullptr;
             Color CustomColor = Color(0x63, 0x66, 0xF1);
         };
@@ -17,63 +27,172 @@ namespace Harness::Cli::GalleryApp
         {
             g = SArena_Push<State>(permanentArena);
             g->Host = host;
+            const auto image = Image::LoadFromMemory(g_loopui_ribbon_png, sizeof(g_loopui_ribbon_png));
+            S_FAIL_IF(!image.Succeeded(), S("Cannot decode the Gallery ribbon"));
+            g->Ribbon = image.Image;
+            g->Theme = UI::ComboBox::MakeState();
+            g->Size = UI::ComboBox::MakeState();
+            g->Backdrop = UI::ComboBox::MakeState();
+            g->Surface = UI::ComboBox::MakeState();
+            g->Accent = UI::ColorPicker::MakeState();
             g->CustomAccentPicker = UI::ColorPicker::MakeState();
+        }
+
+        void RenderHero(UI::Element* element)
+        {
+            const Rect32 rect = element->Geometry.BorderRect;
+            const u16 r = UI::PanelCornerRadius();
+            const bool dark = UI::Settings::IsEffectiveThemeDark();
+            Renderer::PushClipRect(rect, r, r, r, r);
+            Renderer::FillGradient(rect, { dark ? Color(0x1c2133) : Color(0xf2f5ff), dark ? Color(0x3c376c) : Color(0xcfd4ff), 12.0f });
+            const f32 width = (rect.Right - rect.Left) * 0.54f;
+            const auto ribbon = Image::GetInfo(g->Ribbon);
+            const f32 height = width * ribbon.Height / ribbon.Width;
+            const f32 top = (rect.Top + rect.Bottom - height) * 0.5f;
+            const f32 right = rect.Right + width * 0.02f;
+            Renderer::DrawImage(g->Ribbon, { right - width, top, right, top + height });
+            Renderer::PopClipRect();
+        }
+
+        void RenderSlider(UI::Element* element)
+        {
+            auto rect = element->Geometry.BorderRect;
+            const u16 radius = UI::Sp(3);
+            const Color accent = UI::Theme::GetColor(UI::Theme::ColorToken::Accent);
+            Renderer::FillRect(rect, UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack), radius, radius, radius, radius);
+            rect.Right = rect.Left + (rect.Right - rect.Left) * 65 / 100;
+            Renderer::FillRect(rect, accent, radius, radius, radius, radius);
+            const f32 y = (rect.Top + rect.Bottom) * 0.5f;
+            Renderer::FillEllipse((f32)rect.Right, y, UI::Sp(9), UI::Sp(9), UI::Theme::GetColor(UI::Theme::ColorToken::Surface));
+            Renderer::FillEllipse((f32)rect.Right, y, UI::Sp(6), UI::Sp(6), accent);
+        }
+
+        void BuildSample(PageId page)
+        {
+            using Token = UI::Theme::ColorToken;
+            const auto button = UI::Button::Options{}.Clickable(false).Hoverable(false).KeyboardFocusable(false);
+            switch (page)
+            {
+            case PageId::Button:
+                UI::Button::Build(S("add"), Label(S("Add item")), UI::Button::Options(button).Primary().Large()
+                    .Leading(UI::Button::Affix{}.Icon(UI::IconId::Add)));
+                break;
+            case PageId::Switch:
+            {
+                const auto toggle = UI::Toggle::Options{}.Large().Clickable(false).Hoverable(false).KeyboardFocusable(false);
+                UI::Toggle::Build(S("on"), true, toggle);
+                UI::Toggle::Build(S("off"), false, toggle);
+                break;
+            }
+            case PageId::Slider:
+                UI::MakeElement(S("track"), UI::ElementOptions{}.Width(UI::SizePercent(62)).MaxWidth(UI::SizePixels(UI::Sp(210)))
+                    .Height(UI::SizePixels(UI::Sp(5))).RenderBackground(RenderSlider));
+                break;
+            case PageId::TextInput:
+                UI::Button::Build(S("search"), Label(S("Search...")), UI::Button::Options(button)
+                    .Width(UI::SizePercent(75)).MaxWidth(UI::SizePixels(UI::Sp(184))).JustifyContent(UI::JustifyContent::Start)
+                    .FontColor(UI::Theme::GetColor(Token::TextMuted)).Leading(UI::Button::Affix{}.Icon(UI::IconId::Search)));
+                break;
+            case PageId::SegmentedButton:
+                UI::BeginContainer(S("period"), UI::ElementOptions{}.Row().Padding(UI::Padding(UI::Sp(3)))
+                    .BackgroundColor(UI::Theme::GetColor(Token::SurfaceSunken)).BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
+                UI::Button::Build(S("day"), Label(S("Day")), UI::Button::Options(button).Small().Ghost());
+                UI::Button::Build(S("week"), Label(S("Week")), UI::Button::Options(button).Small());
+                UI::Button::Build(S("month"), Label(S("Month")), UI::Button::Options(button).Small().Ghost());
+                UI::EndContainer();
+                break;
+            case PageId::DateCalendar:
+            {
+                constexpr const SChar* days[] = { S("M"), S("T"), S("W"), S("T"), S("F") };
+                UI::BeginContainer(S("dates"), UI::ElementOptions{}.Row().Gap(UI::Sp(2)));
+                for (u32 i = 0; i < 5; ++i)
+                {
+                    UI::BeginContainer(UI::KeyedID(S("date"), i), UI::ElementOptions{}.Column().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(4)));
+                    UI::Text(S("day"), Label(days[i]), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Caption)));
+                    auto options = UI::Button::Options(button).Small().Padding(UI::Padding(0)).Width(UI::SizePixels(UI::Sp(26)));
+                    UI::Button::Build(S("number"), FormatU32(S("%u"), 12 + i), i == 2 ? options.Primary() : options.Ghost());
+                    UI::EndContainer();
+                }
+                UI::EndContainer();
+                break;
+            }
+            default: S_FAIL(S("Missing featured component sample"));
+            }
+        }
+
+        void BuildCaption(PageId page)
+        {
+            auto options = RowOptions();
+            if (g->List) options.Width(UI::SizePercent(40)).FlexShrink(0);
+            else options.Padding(UI::Padding(UI::Sp(12), UI::Sp(10))).JustifyContent(UI::JustifyContent::SpaceBetween);
+            UI::BeginContainer(S("caption"), options);
+            UI::Text(S("t"), Label(PageName(page)), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
+            UI::Icon(S("next"), UI::IconId::ChevronRightSmall, UI::IconOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::TextSecondary)));
+            UI::EndContainer();
+        }
+
+        void BuildFeaturedCard(u32 index, PageId page, u16 sampleHeight)
+        {
+            auto card = UI::Card::Options{}.Clickable().Padding(UI::Padding(0)).Gap(0).Overflow(UI::Overflow::Hidden);
+            if (g->List) card.Row().AlignItems(UI::AlignItems::Center).Border(UI::Border(0, 0, 1, 0)).BorderRadius(UI::BorderRadius(0));
+            UI::Card::Begin(UI::KeyedID(S("feat_card"), index), card);
+            {
+                if (g->List) BuildCaption(page);
+                auto sample = RowOptions().Height(UI::SizePixels(sampleHeight)).Gap(UI::Sp(12)).JustifyContent(UI::JustifyContent::Center);
+                if (!g->List) sample.BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Background));
+                UI::BeginContainer(S("sample"), sample);
+                if (!g->List) Studio::Dots(12, 0.055f);
+                BuildSample(page);
+                UI::EndContainer();
+                if (!g->List) BuildCaption(page);
+            }
+            if (UI::Card::End().Activated()) g->Host->Navigate(page);
         }
 
         void BuildOverview()
         {
-            UI::BeginContainer(S("overview_hero"), PanelOptions().AlignItems(UI::AlignItems::Center)
-                .Padding(UI::Padding(UI::Sp(36), UI::Sp(24))));
-            {
-                if (::Image::IsValid(g->Host->Logo))
-                {
-                    const UI::Size sz = UI::SizePixels(UI::Sp(56));
-                    UI::Image(S("hero_logo"), g->Host->Logo, UI::ImageOptions{}.Width(sz).Height(sz).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(14))));
-                }
-                UI::Text(S("hero_title"), Label(S("LoopUI Gallery")),
-                    UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Title)).FontWeight(Renderer::FontWeight::SemiBold));
-                UI::Text(S("hero_sub"),
-                    Label(S("Explore every native component one at a time and tune global appearance live.")),
-                    SecondaryText().TextAlign(Renderer::TextAlign::TopCenter));
-
-                if (UI::Button::Build(S("hero_studio"), Label(S("Theme Studio")),
-                        UI::Button::Options{}.Primary().Margin(UI::Margin(UI::Sp(4), 0, 0, 0)))
-                        .Activated())
-                    g->Host->Navigate(PageId::ThemeStudio);
-            }
+            const Size32 window = UI::GetWindowSize();
+            const bool compact = window.Height < UI::Sp(740) || window.Width < UI::Sp(940);
+            const u16 pad = UI::Sp(compact ? 18 : 28);
+            const u16 heroHeight = (u16)clamp(window.Height / 4, (u32)UI::Sp(144), (u32)UI::Sp(232));
+            UI::BeginContainer(S("overview_hero"), UI::ElementOptions{}.Width(UI::SizeFill()).Column()
+                .MinHeight(UI::SizePixels(heroHeight)).JustifyContent(UI::JustifyContent::Center).AlignItems(UI::AlignItems::Start)
+                .Padding(UI::Padding(pad)).Gap(UI::Sp(6)).RenderBackground(RenderHero));
+            UI::Text(S("hero_title"), Label(S("Component gallery")), UI::TextOptions{}
+                .MaxWidth(UI::SizePercent(55)).FontSize(UI::Em(window.Width < UI::Sp(900) ? 1.7f : 2.4f)).FontWeight(Renderer::FontWeight::Bold));
+            UI::Text(S("hero_sub"), Label(S("Explore native controls and tune their appearance.")), SecondaryText().MaxWidth(UI::SizePercent(50)));
+            if (UI::Button::Build(S("hero_studio"), Label(PageName(PageId::ThemeStudio)), UI::Button::Options{}.Large()
+                    .Leading(UI::Button::Affix{}.Icon(UI::IconId::Color)).Trailing(UI::Button::Affix{}.Icon(UI::IconId::ArrowRight))
+                    .Margin(UI::Margin(UI::Sp(10), 0, 0, 0))).Activated())
+                g->Host->Navigate(PageId::ThemeStudio);
             UI::EndContainer();
 
-            UI::BeginContainer(S("featured_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
-            SectionLabel(S("feat_lbl"), S("FEATURED COMPONENTS"));
+            UI::BeginContainer(S("featured_sec"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(12)));
+            UI::BeginContainer(S("featured_header"), WrapRowOptions().JustifyContent(UI::JustifyContent::SpaceBetween));
+            UI::Text(S("feat_lbl"), Label(S("Featured components")), UI::TextOptions{}
+                .FontSize(UI::Em(UI::Theme::Type::Title)).FontWeight(Renderer::FontWeight::SemiBold));
+            const UI::SegmentedButton::Item modes[] = { { {}, UI::IconId::Grid }, { {}, UI::IconId::List } };
+            const i32 mode = UI::SegmentedButton::Build(S("featured_mode"), modes, 2, g->List ? 1 : 0,
+                UI::SegmentedButton::Options{}.Small()).ClickedIndex;
+            if (mode >= 0) g->List = mode == 1;
+            UI::EndContainer();
 
-            struct Highlight
-            {
-                PageId Id;
-                UI::IconId Icon;
-                const SChar* Title;
-                const SChar* Desc;
+            const u8 columns = g->List || window.Width < UI::Sp(400) ? 1 : window.Width < UI::Sp(940) ? 2 : 3;
+            const u16 sampleHeight = g->List ? UI::Sp(64) : columns < 3 ? UI::Sp(86) :
+                (u16)clamp(((i32)window.Height - heroHeight - UI::Sp(280)) / 2, (i32)UI::Sp(76), (i32)UI::Sp(176));
+            const u16 gap = g->List ? 0 : UI::Sp(compact ? 10 : 14);
+            UI::BeginContainer(S("featured_grid"), UI::ElementOptions{}.Column().Width(UI::SizeFill()).Gap(gap));
+            constexpr PageId items[] = {
+                PageId::Button, PageId::Switch, PageId::Slider, PageId::TextInput, PageId::SegmentedButton, PageId::DateCalendar
             };
-            const Highlight items[] = {
-                { PageId::Button,       UI::IconId::TouchPointer,    S("Button"),          S("Variants, icons, loading & states") },
-                { PageId::TextEditor,   UI::IconId::Code,            S("Text Editor"),     S("Code editing with find & replace") },
-                { PageId::DateCalendar, UI::IconId::Calendar,        S("Date & Calendar"), S("Inline month grid & range picker") },
-                { PageId::Tabs,         UI::IconId::Library,         S("Tabs"),            S("Document strip & collapsible rail") },
-                { PageId::Modal,        UI::IconId::OpenInNewWindow, S("Modal"),           S("Scrim dialogs & nested confirms") },
-                { PageId::TableView,    UI::IconId::List,            S("TableView"),       S("Sortable virtualized data tables") },
-            };
-
-            UI::BeginGrid(S("featured_grid"), UI::GridOptions{}.Columns(3).Gap(UI::Sp(UI::Theme::Spacing::M)).Width(UI::SizeFill()));
-            for (u32 i = 0; i < 6; i++)
+            constexpr u32 count = std::size(items);
+            for (u32 row = 0; row < count; row += columns)
             {
-                UI::Card::Begin(UI::KeyedID(S("feat_card"), i), UI::Card::Options{}.Clickable().Width(UI::SizeFill()));
-                UI::BeginContainer(S("top"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
-                UI::Icon(S("ic"), items[i].Icon, UI::IconOptions{}.FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent)));
-                UI::Text(S("t"), Label(items[i].Title), UI::TextOptions{}.FontWeight(Renderer::FontWeight::Medium));
+                UI::BeginContainer(UI::KeyedID(S("featured_row"), row), RowOptions().Gap(gap).AlignItems(UI::AlignItems::Stretch));
+                for (u32 i = row; i < min(row + columns, count); ++i) BuildFeaturedCard(i, items[i], sampleHeight);
                 UI::EndContainer();
-                UI::Text(S("d"), Label(items[i].Desc), SecondaryText().FontSize(UI::Em(UI::Theme::Type::Small)));
-                if (UI::Card::End().Activated()) g->Host->Navigate(items[i].Id);
             }
-            UI::EndGrid();
+            UI::EndContainer();
             UI::EndContainer();
         }
 
@@ -85,68 +204,96 @@ namespace Harness::Cli::GalleryApp
                 .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
         }
 
-        void ThemePicker(const SChar* id)
+        template <u32 N>
+        i32 SettingChoice(const SChar* id, const SChar* (&labels)[N], i32 selected, UI::ComboBox::State* combo)
+        {
+            if (!combo) return Segmented(id, labels, selected);
+            UI::ComboBox::SetSelectedIndex(combo, selected);
+            return DropdownChoice(id, labels, combo);
+        }
+
+        void ThemePicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
         {
             const SChar* themes[] = { S("System"), S("Dark"), S("Light") };
-            const i32 picked = Segmented(id, themes, (i32)UI::Settings::GetSelectedThemeOptionIndex());
+            const i32 picked = SettingChoice(id, themes, (i32)UI::Settings::GetSelectedThemeOptionIndex(), combo);
             if (picked >= 0) UI::Settings::SetTheme(UI::Settings::GetThemeOptionId(picked));
         }
 
-        void SizePicker(const SChar* id)
+        void SizePicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
         {
             const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
-            const i32 picked = Segmented(id, sizes, (i32)UI::Settings::GetDefaultComponentSize());
+            const i32 picked = SettingChoice(id, sizes, (i32)UI::Settings::GetDefaultComponentSize(), combo);
             if (picked >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)picked);
         }
 
-        void BackdropPicker(const SChar* id)
+        void BackdropPicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
         {
-            constexpr const SChar* choices[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
-            const i32 picked = Segmented(id, choices, (i32)UI::Settings::GetWindowBackdrop());
+            const SChar* choices[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
+            const i32 picked = SettingChoice(id, choices, (i32)UI::Settings::GetWindowBackdrop(), combo);
             if (picked >= 0) UI::Settings::SetWindowBackdrop((UI::WindowBackdrop)picked);
         }
 
-        void AccentSwatches(bool compact)
+        void AccentPicker()
+        {
+            constexpr u32 count = (u32)UI::Theme::Accent::Count;
+            Color presets[count];
+            for (u32 i = 0; i < count; ++i)
+                presets[i] = UI::Theme::GetAccentSwatch((UI::Theme::Accent)i).Fill;
+            const Color current = UI::Settings::GetCustomAccent().Or(presets[(u32)UI::Settings::GetAccent()]);
+            const auto picked = UI::ColorPicker::Build(S("sp_accent"), g->Accent, current,
+                UI::ColorPicker::Options{}.Width(UI::SizeFill()).Presets(presets, count));
+            if (!picked.Changed) return;
+
+            // Preserve theme-aware accents when a preset is picked or restored with Escape.
+            for (u32 i = 0; i < count; ++i)
+            {
+                if (picked.Value != presets[i]) continue;
+                UI::Settings::SetAccent((UI::Theme::Accent)i);
+                return;
+            }
+            UI::Settings::SetCustomAccent(picked.Value);
+        }
+
+        void AccentSwatches()
         {
             const bool custom = UI::Settings::GetCustomAccent().Set != 0;
             const auto current = UI::Settings::GetAccent();
-            const auto variant = compact ? UI::Button::Variant::Ghost : UI::Button::Variant::Outline;
             for (u32 i = 0; i < (u32)UI::Theme::Accent::Count; ++i)
             {
                 const auto accent = (UI::Theme::Accent)i;
+                const auto fill = UI::Theme::GetAccentSwatch(accent).Fill;
                 const bool selected = !custom && current == accent;
                 auto options = UI::Button::Options{}.Small().Toggled(selected);
-                if (!selected) options.Variant(variant);
-                if (compact) options.Padding(UI::Padding(UI::Sp(4)));
-                UI::Button::Begin(UI::KeyedID(compact ? S("sp_sw") : S("swatch"), i), options);
-                const u16 radius = compact ? 7 : 6;
-                ColorChip(compact ? S("d") : S("dot"), UI::Theme::GetAccentSwatch(accent).Fill, 2 * radius, radius);
-                if (!compact) UI::Text(S("nm"), Label(UI::Theme::AccentName(accent)));
+                if (!selected) options.Outline();
+                UI::Button::Begin(UI::KeyedID(S("swatch"), i), options);
+                ColorChip(S("dot"), fill, 12, 6);
+                UI::Text(S("nm"), Label(UI::Theme::AccentName(accent)));
                 if (UI::Button::End().Activated()) UI::Settings::SetAccent(accent);
             }
         }
 
-        void SurfaceControls(const SChar* appearanceId, const SChar* cornersId, const SChar* shadowsId)
+        void SurfacePicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
         {
             const SChar* choices[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
-            const i32 picked = Segmented(appearanceId, choices, (i32)UI::Settings::GetSurfaceAppearance());
+            const i32 picked = SettingChoice(id, choices, (i32)UI::Settings::GetSurfaceAppearance(), combo);
             if (picked >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)picked);
+        }
+
+        void SurfaceToggles(const SChar* cornersId, const SChar* shadowsId, const UI::Toggle::Options& options = {})
+        {
             const bool corners = UI::Settings::IsRoundedCornersEnabled();
             const bool shadows = UI::Settings::IsShadowsEnabled();
-            if (UI::Toggle::Build(cornersId, corners, Label(S("Rounded corners"))).Toggled)
+            if (UI::Toggle::Build(cornersId, corners, Label(S("Rounded corners")), options).Toggled)
                 UI::Settings::SetRoundedCornersEnabled(!corners);
-            if (UI::Toggle::Build(shadowsId, shadows, Label(S("Shadows"))).Toggled)
+            if (UI::Toggle::Build(shadowsId, shadows, Label(S("Shadows")), options).Toggled)
                 UI::Settings::SetShadowsEnabled(!shadows);
         }
 
         void RoundnessSlider(const SChar* id)
         {
-            UI::BeginContainer(S("radius_row"), RowOptions().MaxWidth(UI::SizePixels(UI::Sp(320))));
-            UI::Text(S("label"), Label(S("Roundness (%)")), SecondaryText());
             const auto slider = UI::Slider::Build(id, (f32)UI::Settings::GetRoundnessPercent(), UI::Slider::Options{}.Width(UI::SizeFill())
                 .Range(0, UI::Settings::MaxRoundnessPercent).Step(10).ShowValue().Decimals(0).Disabled(!UI::Settings::IsRoundedCornersEnabled()));
             if (slider.Changed) UI::Settings::SetRoundnessPercent((u32)slider.Value);
-            UI::EndContainer();
         }
 
         namespace RoundnessPresets
@@ -184,31 +331,31 @@ namespace Harness::Cli::GalleryApp
 
         void BuildThemeStudio()
         {
-            StoryHeader(S("START"), S("Theme Studio"),
-                S("Adjust appearance, accent, density, motion, and surfaces live across the entire gallery."));
+            StoryHeader(S("Adjust appearance, accent, density, motion, and surfaces live across the entire gallery."));
 
             UI::BeginContainer(S("studio_settings"), PanelOptions().Gap(UI::Sp(UI::Theme::Spacing::L)).Padding(UI::Padding(UI::Sp(24))));
             {
-                UI::BeginGrid(S("studio_top"), UI::GridOptions{}.MinColWidth(UI::Sp(220)).Gap(UI::Sp(UI::Theme::Spacing::L)).Width(UI::SizeFill()));
+                UI::BeginContainer(S("studio_top"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
                 {
-                    UI::BeginContainer(S("col_theme"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    const auto column = UI::ElementOptions{}.Column().Width(UI::SizePixels(UI::Sp(220))).FlexGrow(1).Gap(UI::Sp(UI::Theme::Spacing::S));
+                    UI::BeginContainer(S("col_theme"), column);
                     SectionLabel(S("lbl"), S("APPEARANCE"));
                     ThemePicker(S("seg_theme"));
                     UI::EndContainer();
 
-                    UI::BeginContainer(S("col_size"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    UI::BeginContainer(S("col_size"), column);
                     SectionLabel(S("lbl"), S("DENSITY"));
                     SizePicker(S("seg_size"));
                     UI::EndContainer();
 
-                    UI::BeginContainer(S("col_motion"), UI::ElementOptions{}.Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    UI::BeginContainer(S("col_motion"), column);
                     SectionLabel(S("lbl"), S("MOTION"));
                     const SChar* motions[] = { S("System"), S("Full"), S("Reduced") };
                     const i32 pickedMotion = Segmented(S("seg_motion"), motions, (i32)UI::Settings::GetMotionPreference());
                     if (pickedMotion >= 0) UI::Settings::SetMotionPreference((UI::Settings::MotionPreference)pickedMotion);
                     UI::EndContainer();
                 }
-                UI::EndGrid();
+                UI::EndContainer();
 
                 UI::Divider(S("studio_div_1"));
 
@@ -216,7 +363,8 @@ namespace Harness::Cli::GalleryApp
                 SectionLabel(S("acc_lbl"), S("ACCENT COLOR"));
                 UI::BeginContainer(S("acc_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
                 {
-                    AccentSwatches(false);
+                    AccentSwatches();
+                    g->CustomColor = UI::Settings::GetCustomAccent().Or(g->CustomColor);
                     if (UI::ColorPicker::Build(S("custom_accent"), g->CustomAccentPicker, &g->CustomColor,
                             UI::ColorPicker::Options{}.SwatchOnly()).Changed)
                         UI::Settings::SetCustomAccent(g->CustomColor);
@@ -242,7 +390,8 @@ namespace Harness::Cli::GalleryApp
                     .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
                 UI::BeginContainer(S("surf_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    SurfaceControls(S("seg_surface"), S("tog_corners"), S("tog_shadows"));
+                    SurfacePicker(S("seg_surface"));
+                    SurfaceToggles(S("tog_corners"), S("tog_shadows"));
                     if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset all")), UI::Button::Options{}.Small().Ghost()).Activated())
                     {
                         constexpr UI::WindowBackdrop materials[] = {
@@ -257,7 +406,10 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
                 UI::BeginContainer(S("roundness_controls"), WrapRowOptions());
+                UI::BeginContainer(S("radius_row"), RowOptions().MaxWidth(UI::SizePixels(UI::Sp(320))));
+                UI::Text(S("label"), Label(S("Roundness (%)")), SecondaryText());
                 RoundnessSlider(S("roundness"));
+                UI::EndContainer();
                 const auto presets = RoundnessPresets::Build(S("roundness_presets"), UI::Settings::GetRoundnessPercent(),
                     RoundnessPresets::Options{}.Disabled(!UI::Settings::IsRoundedCornersEnabled()));
                 if (presets.Picked) UI::Settings::SetRoundnessPercent(*presets.Picked);
@@ -279,47 +431,64 @@ namespace Harness::Cli::GalleryApp
                 { S("Warning"),    UI::Theme::ColorToken::Warning },
                 { S("Danger"),     UI::Theme::ColorToken::Danger },
             };
-            UI::BeginGrid(S("tok_grid"), UI::GridOptions{}.Columns(4).Gap(UI::Sp(UI::Theme::Spacing::S)).Width(UI::SizeFill()));
-            for (u32 i = 0; i < 8; i++)
+            constexpr u32 columns = 4;
+            constexpr u32 count = std::size(roles);
+            for (u32 start = 0; start < count; start += columns)
             {
-                UI::BeginContainer(UI::KeyedID(S("tok"), i), PanelOptions().Row().AlignItems(UI::AlignItems::Center)
-                    .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(10)))
-                    .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
-                ColorChip(S("sw"), UI::Theme::GetColor(roles[i].Token), 18, 4);
-                UI::Text(S("n"), Label(roles[i].Name), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)));
+                UI::BeginContainer(UI::KeyedID(S("tokens"), start / columns), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                for (u32 i = start; i < min(start + columns, count); ++i)
+                {
+                    UI::BeginContainer(UI::KeyedID(S("tok"), i), PanelOptions().Row().AlignItems(UI::AlignItems::Center)
+                        .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(10)))
+                        .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
+                    ColorChip(S("sw"), UI::Theme::GetColor(roles[i].Token), 18, 4);
+                    UI::Text(S("n"), Label(roles[i].Name), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)));
+                    UI::EndContainer();
+                }
                 UI::EndContainer();
             }
-            UI::EndGrid();
             UI::EndContainer();
         }
 
         void BuildPage(PageId page)
         {
-            if (page == PageId::ThemeStudio) BuildThemeStudio();
-            else BuildOverview();
+            if (page == PageId::Overview) BuildOverview();
+            else if (page == PageId::ThemeStudio) BuildThemeStudio();
+            else S_FAIL(S("Unknown Overview example"));
         }
 
         void Shutdown()
         {
+            Image::Release(&g->Ribbon);
+            UI::ComboBox::ReleaseState(g->Theme);
+            UI::ComboBox::ReleaseState(g->Size);
+            UI::ComboBox::ReleaseState(g->Backdrop);
+            UI::ComboBox::ReleaseState(g->Surface);
+            UI::ColorPicker::ReleaseState(g->Accent);
             UI::ColorPicker::ReleaseState(g->CustomAccentPicker);
         }
     }
 
-    void BuildQuickAppearance()
+    void BuildSettingsForm(bool narrow)
     {
-        UI::Text(S("sp_title"), Label(S("Quick Appearance")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
-        Overview::ThemePicker(S("sp_theme"));
-        Overview::SizePicker(S("sp_size"));
-        SectionLabel(S("sp_acc_lbl"), S("ACCENT"));
-        UI::BeginContainer(S("sp_accents"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XS)));
-        Overview::AccentSwatches(true);
-        UI::EndContainer();
-        UI::Divider(S("sp_div"));
-        SectionLabel(S("sp_backdrop_lbl"), S("WINDOW BACKDROP"));
-        Overview::BackdropPicker(S("sp_backdrop"));
-        SectionLabel(S("sp_surface_lbl"), S("SURFACE APPEARANCE"));
-        Overview::SurfaceControls(S("sp_surface"), S("sp_corners"), S("sp_shadows"));
-        Overview::RoundnessSlider(S("sp_roundness"));
+        const auto row = [&](const SChar* id, const SChar* label, auto build) {
+            auto layout = RowOptions();
+            if (narrow) layout.Column().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(4));
+            UI::BeginContainer(id, layout);
+            UI::Text(S("label"), Label(label), UI::TextOptions{}.Width(narrow ? UI::SizeFit() : UI::SizePixels(UI::Sp(240))));
+            build();
+            UI::EndContainer();
+        };
+        row(S("theme_row"), S("Theme"), [] { Overview::ThemePicker(S("sp_theme"), Overview::g->Theme); });
+        row(S("size_row"), S("Component size"), [] { Overview::SizePicker(S("sp_size"), Overview::g->Size); });
+        row(S("accent_row"), S("Accent color"), Overview::AccentPicker);
+
+        UI::Divider(S("sp_div"), UI::DividerOptions{}.Margin(UI::Margin(UI::Sp(4), 0)));
+        row(S("backdrop_row"), S("Window backdrop"), [] { Overview::BackdropPicker(S("sp_backdrop"), Overview::g->Backdrop); });
+        row(S("surface_row"), S("Surface appearance"), [] { Overview::SurfacePicker(S("sp_surface"), Overview::g->Surface); });
+        row(S("radius_row"), S("Roundness (%)"), [] { Overview::RoundnessSlider(S("sp_roundness")); });
+        Overview::SurfaceToggles(S("sp_corners"), S("sp_shadows"), UI::Toggle::Options{}.Width(UI::SizeFill())
+            .LabelSide(UI::Toggle::LabelSide::Left).Label(UI::TextOptions{}.Width(UI::SizeFill())));
     }
 
     const DomainModule OverviewModule = {

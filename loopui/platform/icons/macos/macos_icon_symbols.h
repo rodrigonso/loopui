@@ -70,7 +70,7 @@ namespace Icons
         S("folder.badge.plus"), // NewFolder
         S("doc"), // Document
         S("doc.text"), // Page
-        S("arrow.up.forward.square"), // OpenFile
+        S("folder"), // OpenFile
         S("internaldrive"), // OpenLocal
         S("square.and.arrow.down.on.square"), // Import
         S("square.and.arrow.up.on.square"), // Export
@@ -178,7 +178,7 @@ namespace Icons
         S("cart"), // Cart
         S("creditcard"), // Payment
         S("power"), // Power
-        S("arrow.triangle.2.circlepath"), // Restart
+        S("restart"), // Restart
         S("sun.max"), // Brightness
         S("circle.lefthalf.filled"), // Contrast
         S("lightbulb"), // Lightbulb
@@ -195,13 +195,15 @@ namespace Icons
         S("speedometer"), // Speed
         S("network"), // Network
         S("rectangle.bottomhalf.inset.filled"), // DockBottom
-        S("arrow.uturn.backward"), // Revert
+        S("arrow.counterclockwise"), // Revert
         S("internaldrive"), // HardDrive
         S("externaldrive"), // UsbDrive
         S("opticaldiscdrive"), // OpticalDrive
         S("externaldrive.connected.to.line.below"), // NetworkDrive
         S("target"), // Bullseye
         S("eject"), // Eject
+        S("checklist"), // Trackers
+        S("paintpalette"), // Color
     };
     static_assert(sizeof(c_sfSymbolNames) / sizeof(c_sfSymbolNames[0]) == (u32)Id::Count);
 }

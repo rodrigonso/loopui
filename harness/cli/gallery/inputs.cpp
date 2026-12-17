@@ -7,11 +7,9 @@ namespace Harness::Cli::GalleryApp
     {
         struct State
         {
-            GalleryHost* Host = nullptr;
-
             UI::TextInput::State* SingleInput = nullptr;
             UI::TextInput::State* MultiInput = nullptr;
-            i32 InputMode = 0;
+            UI::ComboBox::State* InputModePicker = nullptr;
             bool InputClearable = true;
             bool InputDisabled = false;
 
@@ -21,13 +19,13 @@ namespace Harness::Cli::GalleryApp
 
             UI::NumberField::State* NumState = nullptr;
             f64 NumValue = 1280.0;
-            i32 NumPreset = 0;
+            UI::ComboBox::State* NumPresetPicker = nullptr;
             bool NumDisabled = false;
 
             f32 SliderVal = 65.0f;
             f32 RangeLow = 25.0f;
             f32 RangeHigh = 75.0f;
-            i32 SliderMode = 0;
+            UI::ComboBox::State* SliderModePicker = nullptr;
             bool SliderDisabled = false;
 
             UI::TextEditor::State* Editor = nullptr;
@@ -51,10 +49,12 @@ namespace Harness::Cli::GalleryApp
             UI::TagInput::Add(state, text, SStr_Length(text));
         }
 
-        void Initialize(SArena* permanentArena, GalleryHost* host)
+        void Initialize(SArena* permanentArena, GalleryHost*)
         {
             g = SArena_Push<State>(permanentArena);
-            g->Host = host;
+            g->InputModePicker = MakeChoice();
+            g->NumPresetPicker = MakeChoice();
+            g->SliderModePicker = MakeChoice();
             g->SingleInput = UI::TextInput::MakeState(128);
             g->MultiInput = UI::TextInput::MakeState(512);
             g->FieldEmail = UI::TextInput::MakeState(128);
@@ -84,57 +84,44 @@ namespace Harness::Cli::GalleryApp
 
         void BuildTextInputPage()
         {
-            StoryHeader(S("INPUTS"), S("Text Input"),
-                S("Single-line, password, search, and multiline inputs with clear buttons and adornments."));
+            StoryHeader(S("Single-line, password, search, and multiline inputs with clear buttons and adornments."));
 
-            BeginStage(S("ti_stage"));
+            BeginPlayground(S("ti_stage"));
             {
-                UI::BeginContainer(S("ti_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(380))));
-                if (g->InputMode == 3)
+                UI::BeginContainer(S("ti_wrap"), PreviewWidth(380));
+                const auto mode = UI::ComboBox::SelectedIndex(g->InputModePicker);
+                auto opts = UI::TextInput::Options{}.Width(UI::SizeFill()).Disabled(g->InputDisabled);
+                if (mode == 3)
                 {
-                    UI::TextInput::Options opts = UI::TextInput::Options{}
-                                                      .Width(UI::SizeFill())
-                                                      .Height(UI::SizePixels(UI::Sp(110)))
-                                                      .Multiline()
-                                                      .Disabled(g->InputDisabled);
-                    UI::TextInput::Build(S("stage_ti_multi"), g->MultiInput, opts);
+                    UI::TextInput::Build(S("stage_ti_multi"), g->MultiInput, opts.Height(UI::SizePixels(UI::Sp(110))).Multiline());
                 }
                 else
                 {
-                    UI::TextInput::Options opts = UI::TextInput::Options{}.Width(UI::SizeFill()).Disabled(g->InputDisabled);
-                    if (g->InputClearable) opts = opts.Clearable();
-                    if (g->InputMode == 0) opts = opts.Placeholder(S("Workspace name..."));
-                    else if (g->InputMode == 1) opts = opts.Password().Revealable().Placeholder(S("Enter password..."));
-                    else if (g->InputMode == 2) opts = opts.LeadingIcon(UI::IconId::Search).Placeholder(S("Search components..."));
+                    opts.Clearable(g->InputClearable);
+                    if (mode == 0) opts.Placeholder(S("Workspace name..."));
+                    else if (mode == 1) opts.Password().Revealable().Placeholder(S("Enter password..."));
+                    else opts.LeadingIcon(UI::IconId::Search).Placeholder(S("Search components..."));
                     UI::TextInput::Build(S("stage_ti"), g->SingleInput, opts);
                 }
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* modes[] = { S("Text"), S("Password"), S("Search"), S("Multiline") };
-                    const i32 pm = Segmented(S("ctrl_ti_mode"), modes, g->InputMode);
-                    if (pm >= 0) g->InputMode = pm;
-                    if (UI::Toggle::Build(S("ctrl_ti_clr"), g->InputClearable, Label(S("Clearable"))).Toggled) g->InputClearable = !g->InputClearable;
-                    if (UI::Toggle::Build(S("ctrl_ti_dis"), g->InputDisabled, Label(S("Disabled"))).Toggled) g->InputDisabled = !g->InputDisabled;
-                }
-                UI::EndContainer();
+                const SChar* modes[] = { S("Text"), S("Password"), S("Search"), S("Multiline") };
+                ChoiceProperty(S("ctrl_ti_mode"), S("Mode"), modes, g->InputModePicker);
+                ToggleProperty(S("ctrl_ti_clr"), S("Clearable"), g->InputClearable);
+                ToggleProperty(S("ctrl_ti_dis"), S("Disabled"), g->InputDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildFormFieldPage()
         {
-            StoryHeader(S("INPUTS"), S("Form Field"),
-                S("Structured field wrapper combining labels, required indicators, helper hints, and live validation."));
+            StoryHeader(S("Structured field wrapper combining labels, required indicators, helper hints, and live validation."));
 
-            BeginStage(S("ff_stage"));
+            BeginPlayground(S("ff_stage"));
             {
-                UI::BeginContainer(S("ff_col"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(400))).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
+                UI::BeginContainer(S("ff_col"), PreviewWidth(400).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
                 {
                     const SString email = UI::TextInput::Text(g->FieldEmail);
                     const bool badEmail = g->FieldForceError || !ContainsCI(SString_Cstr(email), Label(S("@")));
@@ -161,93 +148,73 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::Toggle::Begin(S("ctrl_ff_err"), g->FieldForceError);
-                UI::Icon(S("validation_icon"), UI::IconId::Warning);
-                UI::Text(S("validation_label"), Label(S("Simulate validation error")));
-                if (UI::Toggle::End().Toggled)
-                    g->FieldForceError = !g->FieldForceError;
+                ToggleProperty(S("ctrl_ff_err"), S("Simulate validation error"), g->FieldForceError);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildNumberFieldPage()
         {
-            StoryHeader(S("INPUTS"), S("Number Field"),
-                S("Numeric input with clamped ranges, decimal precision, step buttons, and unit affixes."));
+            StoryHeader(S("Numeric input with clamped ranges, decimal precision, step buttons, and unit affixes."));
 
-            BeginStage(S("nf_stage"));
+            BeginPlayground(S("nf_stage"));
             {
-                UI::BeginContainer(S("nf_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(240))));
+                UI::BeginContainer(S("nf_wrap"), PreviewWidth(240));
                 UI::NumberField::Options opts = UI::NumberField::Options{}.Width(UI::SizeFill()).Disabled(g->NumDisabled);
-                if (g->NumPreset == 0) opts = opts.Range(320.0, 3840.0).Step(16.0).Decimals(0).Suffix(S("px"));
-                else if (g->NumPreset == 1) opts = opts.Range(0.0, 100.0).Step(0.5).Decimals(1).Suffix(S("%"));
-                else opts = opts.Range(0.0, 10000.0).Step(5.0).Decimals(2).Suffix(S("USD"));
+                const auto preset = UI::ComboBox::SelectedIndex(g->NumPresetPicker);
+                if (preset == 0) opts.Range(320.0, 3840.0).Step(16.0).Decimals(0).Suffix(S("px"));
+                else if (preset == 1) opts.Range(0.0, 100.0).Step(0.5).Decimals(1).Suffix(S("%"));
+                else opts.Range(0.0, 10000.0).Step(5.0).Decimals(2).Suffix(S("USD"));
                 const UI::NumberField::Result r = UI::NumberField::Build(S("stage_nf"), g->NumState, g->NumValue, opts);
                 if (r.Changed) g->NumValue = r.Value;
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* presets[] = { S("Pixels"), S("Percentage"), S("Currency") };
-                    const i32 pp = Segmented(S("ctrl_nf_pre"), presets, g->NumPreset);
-                    if (pp >= 0)
-                    {
-                        g->NumPreset = pp;
-                        g->NumValue = (pp == 0) ? 1280.0 : ((pp == 1) ? 75.5 : 49.99);
-                    }
-                    if (UI::Toggle::Build(S("ctrl_nf_dis"), g->NumDisabled, Label(S("Disabled"))).Toggled) g->NumDisabled = !g->NumDisabled;
-                }
-                UI::EndContainer();
+                const SChar* presets[] = { S("Pixels"), S("Percentage"), S("Currency") };
+                constexpr f64 defaults[] = { 1280.0, 75.5, 49.99 };
+                if (ChoiceProperty(S("ctrl_nf_pre"), S("Format"), presets, g->NumPresetPicker))
+                    g->NumValue = defaults[UI::ComboBox::SelectedIndex(g->NumPresetPicker)];
+                ToggleProperty(S("ctrl_nf_dis"), S("Disabled"), g->NumDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildSliderPage()
         {
-            StoryHeader(S("INPUTS"), S("Slider"),
-                S("Direct-manipulation value sliders supporting continuous tracks, steps, dual ranges, and vertical axes."));
+            StoryHeader(S("Direct-manipulation value sliders supporting continuous tracks, steps, dual ranges, and vertical axes."));
 
-            BeginStage(S("sl_stage"));
+            BeginPlayground(S("sl_stage"));
             {
-                if (g->SliderMode == 3)
+                const auto mode = UI::ComboBox::SelectedIndex(g->SliderModePicker);
+                auto opts = UI::Slider::Options{}.Range(0.0f, 100.0f).Disabled(g->SliderDisabled);
+                if (mode == 3)
                 {
                     const UI::Slider::Result r = UI::Slider::Build(S("stage_sl_v"), g->SliderVal,
-                        UI::Slider::Options{}.Vertical().Range(0.0f, 100.0f).Height(UI::SizePixels(UI::Sp(160))).Disabled(g->SliderDisabled));
+                        opts.Vertical().Height(UI::SizePixels(UI::Sp(160))));
                     if (r.Changed) g->SliderVal = r.Value;
                 }
                 else
                 {
-                    UI::BeginContainer(S("sl_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(380))).Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
-                    if (g->SliderMode == 0)
+                    UI::BeginContainer(S("sl_wrap"), PreviewWidth(380).Column().Gap(UI::Sp(UI::Theme::Spacing::S)));
+                    opts.Width(UI::SizeFill());
+                    if (mode == 2)
                     {
-                        const UI::Slider::Result r = UI::Slider::Build(S("stage_sl_c"), g->SliderVal,
-                            UI::Slider::Options{}.Range(0.0f, 100.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
-                        if (r.Changed) g->SliderVal = r.Value;
-                    }
-                    else if (g->SliderMode == 1)
-                    {
-                        const UI::Slider::Result r = UI::Slider::Build(S("stage_sl_s"), g->SliderVal,
-                            UI::Slider::Options{}.Range(0.0f, 100.0f).Step(10.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
-                        if (r.Changed) g->SliderVal = r.Value;
+                        const auto r = UI::Slider::BuildRange(S("stage_sl_r"), g->RangeLow, g->RangeHigh, opts.Step(5.0f));
+                        if (r.Changed) { g->RangeLow = r.Low; g->RangeHigh = r.High; }
                     }
                     else
                     {
-                        const UI::Slider::RangeResult rr = UI::Slider::BuildRange(S("stage_sl_r"), g->RangeLow, g->RangeHigh,
-                            UI::Slider::Options{}.Range(0.0f, 100.0f).Step(5.0f).Width(UI::SizeFill()).Disabled(g->SliderDisabled));
-                        if (rr.Changed) { g->RangeLow = rr.Low; g->RangeHigh = rr.High; }
+                        if (mode == 1) opts.Step(10.0f);
+                        const auto r = UI::Slider::Build(mode == 1 ? S("stage_sl_s") : S("stage_sl_c"), g->SliderVal, opts);
+                        if (r.Changed) g->SliderVal = r.Value;
                     }
                     UI::EndContainer();
                 }
 
-                if (g->SliderMode == 2)
+                if (mode == 2)
                 {
                     SChar buf[64];
                     SStr_Format(buf, S("Range: %u - %u"), (u32)g->RangeLow, (u32)g->RangeHigh);
@@ -258,26 +225,18 @@ namespace Harness::Cli::GalleryApp
                     UI::Text(S("sl_readout"), FormatU32(S("Value: %u"), (u32)g->SliderVal), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
                 }
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* modes[] = { S("Continuous"), S("Stepped"), S("Range"), S("Vertical") };
-                    const i32 pm = Segmented(S("ctrl_sl_mode"), modes, g->SliderMode);
-                    if (pm >= 0) g->SliderMode = pm;
-                    if (UI::Toggle::Build(S("ctrl_sl_dis"), g->SliderDisabled, Label(S("Disabled"))).Toggled) g->SliderDisabled = !g->SliderDisabled;
-                }
-                UI::EndContainer();
+                const SChar* modes[] = { S("Continuous"), S("Stepped"), S("Range"), S("Vertical") };
+                ChoiceProperty(S("ctrl_sl_mode"), S("Mode"), modes, g->SliderModePicker);
+                ToggleProperty(S("ctrl_sl_dis"), S("Disabled"), g->SliderDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildTextEditorPage()
         {
-            StoryHeader(S("INPUTS"), S("Text Editor"),
-                S("Full-featured monospace code editor with line numbers, selection, and integrated find & replace bar."));
+            StoryHeader(S("Full-featured monospace code editor with line numbers, selection, and integrated find & replace bar."));
 
             BeginStage(S("ed_stage"), 260, false);
             {
@@ -330,12 +289,11 @@ namespace Harness::Cli::GalleryApp
 
         void BuildTagInputPage()
         {
-            StoryHeader(S("INPUTS"), S("Tag Input"),
-                S("Editable token field for adding, removing, and keyboard-navigating tag chips."));
+            StoryHeader(S("Editable token field for adding, removing, and keyboard-navigating tag chips."));
 
-            BeginStage(S("tag_stage"));
+            BeginPlayground(S("tag_stage"));
             {
-                UI::BeginContainer(S("tag_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(420))));
+                UI::BeginContainer(S("tag_wrap"), PreviewWidth(420));
                 UI::TagInput::Begin(S("stage_tags"), g->Tags,
                     UI::TagInput::Options{}.Width(UI::SizeFill()).Placeholder(S("Add label and press Enter...")).Disabled(g->TagsDisabled));
                 for (u32 i = 0; i < UI::TagInput::Count(g->Tags); i++)
@@ -348,29 +306,22 @@ namespace Harness::Cli::GalleryApp
                 UI::TagInput::End(g->Tags);
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::L)));
-                {
-                    if (UI::Button::Build(S("ctrl_tag_add"), Label(S("Add Sample Tag")), UI::Button::Options{}.Outline().Small()).Activated())
-                        AddTag(g->Tags, S("v0.6"));
-                    if (UI::Toggle::Build(S("ctrl_tag_dis"), g->TagsDisabled, Label(S("Disabled"))).Toggled) g->TagsDisabled = !g->TagsDisabled;
-                }
-                UI::EndContainer();
+                if (UI::Button::Build(S("ctrl_tag_add"), Label(S("Add Sample Tag")), UI::Button::Options{}.Outline().Small()).Activated())
+                    AddTag(g->Tags, S("v0.6"));
+                ToggleProperty(S("ctrl_tag_dis"), S("Disabled"), g->TagsDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildFileDropPage()
         {
-            StoryHeader(S("INPUTS"), S("File Drop Zone"),
-                S("Drag-and-drop upload surface with click-to-browse affordance and extension filtering."));
+            StoryHeader(S("Drag-and-drop upload surface with click-to-browse affordance and extension filtering."));
 
-            BeginStage(S("drop_stage"));
+            BeginPlayground(S("drop_stage"));
             {
-                UI::BeginContainer(S("drop_wrap"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(420))));
+                UI::BeginContainer(S("drop_wrap"), PreviewWidth(420));
                 const UI::FileDropZone::Result r = UI::FileDropZone::Build(S("stage_drop"),
                     UI::FileDropZone::Options{}
                         .Width(UI::SizeFill())
@@ -391,13 +342,11 @@ namespace Harness::Cli::GalleryApp
                 if (g->DroppedCount > 0)
                     UI::Text(S("drop_cnt"), FormatU32(S("Selected %u file(s)"), g->DroppedCount), MutedText().FontSize(UI::Em(UI::Theme::Type::Small)));
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                if (UI::Toggle::Build(S("ctrl_drop_dis"), g->DropDisabled, Label(S("Disabled"))).Toggled) g->DropDisabled = !g->DropDisabled;
+                ToggleProperty(S("ctrl_drop_dis"), S("Disabled"), g->DropDisabled);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildPage(PageId page)
@@ -411,12 +360,15 @@ namespace Harness::Cli::GalleryApp
                 case PageId::TextEditor: BuildTextEditorPage(); break;
                 case PageId::TagInput: BuildTagInputPage(); break;
                 case PageId::FileDropZone: BuildFileDropPage(); break;
-                default: BuildTextInputPage(); break;
+                default: S_FAIL(S("Unknown Inputs example"));
             }
         }
 
         void Shutdown()
         {
+            UI::ComboBox::ReleaseState(g->InputModePicker);
+            UI::ComboBox::ReleaseState(g->NumPresetPicker);
+            UI::ComboBox::ReleaseState(g->SliderModePicker);
             UI::TextInput::ReleaseState(g->SingleInput);
             UI::TextInput::ReleaseState(g->MultiInput);
             UI::TextInput::ReleaseState(g->FieldEmail);

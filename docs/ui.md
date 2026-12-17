@@ -76,6 +76,40 @@ run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated
 - **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
   `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
   applies changes reported by `SortChanged` / `BarResult`.
+  For tiles, use [GridView](#virtualized-grids).
+
+### Virtualized grids
+
+To migrate from `BeginGrid` / `EndGrid` and `UI::GridOptions`, use a `Row().FlexWrap()` container
+for static layouts. For collections, create `grid` once with
+`UI::GridView::MakeState()` and release it with `UI::GridView::ReleaseState(grid)`.
+Give it a bounded viewport and fixed `ItemHeight`. Build each index in the requested range
+once, in order, including the small overscan beyond the viewport.
+
+```cpp
+UI::GridView::Begin(S("files"), grid,
+    { .Items = fileItems, .ItemCount = count, .ItemsRevision = revision,
+      .Columns = 4, .MinItemWidth = UI::Sp(120), .ItemHeight = UI::Sp(80), .Gap = UI::Sp(6) },
+    UI::GridView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(320))));
+for (i64 i = UI::GridView::FirstVisibleItem(grid); i < UI::GridView::LastVisibleItem(grid); ++i)
+    UI::GridView::BuildItem(grid, i, files[i].Name);
+const auto result = UI::GridView::End(grid);
+if (result.ActivatedIndex >= 0) Open(files[result.ActivatedIndex]);
+```
+
+- **Sizing:** `Columns` fixes the count or caps it when using `MinItemWidth` (fill available
+  width) or `ItemWidth` (fixed tiles). A partial last row keeps the same widths. Use `.Bare()`
+  to omit the enclosing panel and its automatic inset without changing the tiles.
+- **Identity:** Omit `Items` for `index + 1` keys or supply `ItemInfo` with unique nonzero keys.
+  Keep the array stable and bump `ItemsRevision` when keys, order or selectability change;
+  zero rechecks every build. `Selectable = false` skips an item. Automation IDs are `__item:<key>`.
+- **Navigation:** `RequestFocus(grid)` focuses the grid. Arrows, Home/End and Page Up/Down move
+  the cursor; click, Enter or Space activates. `CursorIndex` and `ActivatedIndex` are zero-based
+  (`-1` for none). `RevealKey(grid, key)` scrolls to and selects a key; pass `false` as the
+  third argument to move the cursor without changing selection.
+- **Selection:** `MultiSelect` enables range, toggle and drag selection. For custom tiles use
+  `BeginItem` / `EndItem` instead of `BuildItem`, `IsSelected(grid, key)` for the tile and
+  `SelectionCount(grid)` for the total. See the [Controls example](../tests/controls/src/collections_page.cpp).
 
 ### Building a custom component
 
@@ -133,20 +167,20 @@ width and height and, if known, the unpadded content height. See `RoundnessPrese
 
 ### Collection styling
 
-Lists, trees, tables, menus and picker flyouts share the [panel radius](styling.md) at
+Lists, trees, tables, tile grids, menus and picker flyouts share the [panel radius](styling.md) at
 the same component size. Inset highlights follow the enclosing corners minus the border
 and padding, up to half the row height. Lists use the shortest row to keep a consistent inset
 while scrolling. Explicit `.Padding(...)` replaces the inset, even at zero.
-On grids, `.Padding(...)` moves headers and rows together. `.Bare()` omits the default
+On tables and multi-column trees, `.Padding(...)` moves headers and rows together. `.Bare()` omits the default
 collection surface and inset.
-Row content gets extra horizontal padding as the highlight rounds. In grids, the first
+Row content gets extra horizontal padding as the highlight rounds. In multi-column rows, the first
 and last visible columns share corner clearance between header and body cells. Horizontal
 header and row padding overrides the corresponding edge cell's inset without moving the
 columns. Explicit cell padding takes precedence.
 
-Keep data in `Params`. Use `.Divider(thickness, color)`, `.AlternatingRows()` and
+Keep data in `Params`. For row-based views, use `.Divider(thickness, color)`, `.AlternatingRows()` and
 `.Row({ .BorderRadius = UI::BorderRadius(4) })` on `Options`; `BeginRow` overrides win.
-Grids also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
+`TableView` and `TreeView` also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
 Pass the same options to `FilterableListView::ComputeHeight(options, rows)` and `Begin`.
 Set the size of a `CommandPalette` with `.Width(...)` and `.MaxHeight(...)`.
 
@@ -168,7 +202,7 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 | Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Components with their own box. `ListPopupOptions` takes its dimensions from the trigger, rows and viewport. |
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
 | Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `SurfaceBackground`, `BorderRadius`, `ClipChildren`, `BoxShadow`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
-| Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
+| Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`, `ScrollChaining`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` takes a [family handle](styling.md#font-families) such as `Font::Monospace` or a fallback chain created with `Font::FamilyOf`. Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
 | Size | `Size`, `Small`, `Large` | Components whose metrics follow the component size, or which pass it to what is built inside. |
@@ -369,6 +403,7 @@ results from `End*`. The following patterns replace conditional and iterator-sty
 | Accordion | `BeginItem(state, key)`, then `BuildHeader(state, title)` or `BeginHeader(state, options)` / `EndHeader(state)`. Guard only the body with `AcceptsContent(state)` and always call `EndItem`. |
 | Toast | Loop from zero to `VisibleItemCount(state)` (exclusive), calling `BeginItem(state, i, &item)` / `EndItem(state)`. Unlike `Count`, this includes exiting notifications. |
 | ListView, TreeView, TableView | Pass the explicit row to `BeginRow(state, row)` or `TableView::BeginRow(state, row, rowID)`. Pass the column to `BeginCell(state, col)`. `EndRow` and `EndCell` no longer advance a cursor. |
+| GridView | Loop over `[FirstVisibleItem, LastVisibleItem)` using `BuildItem` or `BeginItem` / `EndItem`. |
 | ComboBox | Pass the filtered **row** to `BeginItem` or `BuildItem`. Use `ItemIndex(state, row)` to look up the source data. |
 
 ## Namespace migration
@@ -473,7 +508,7 @@ Each element has:
 | `geometry` | Window-space `border` rect; `content` and `hit` only where they differ from it; the element's own `transform` when not identity. |
 | `layout` | Layout inputs: `width`/`height` (`"fit"`, `"fill"`, `"N%"` or pixels), min/max sizes, `padding`, `margin`, `border` (a number, or `[top, right, bottom, left]`), `rowGap`, `columnGap`, `flexDirection` (`row`, `column`, `rowReverse`, `columnReverse`), alignment, `position`, `inset`, flex values, `flexWrap`. |
 | `style` | `backgroundColor`, `borderColor`, `borderRadius`, `opacity`, `boxShadow`, `layer`, `cursor`, `backdropShader`. |
-| `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. |
+| `behavior` | True capability flags: `disabled`, `selected`, `clickable`, `hoverable`, `draggable`, `droppable`, `keyboardFocusable`, `keyboardActivatable`, `skipTabOrder`, `hideScrollbar`. `scrollChaining` defaults to `true` and is captured when `false`. |
 | `state` | `hot`, `active`, `keyboardFocus` (`"hot"` or `"active"`), and `dropTarget` on the element a drag from another app would drop on ([Dropping from other apps](input.md#dropping-from-other-apps)). |
 | `scroll` | Scroll containers only: `x`, `y`, `overflowWidth`, `overflowHeight`, and `targetX`/`targetY` while animating. |
 | `diagnostics` | Layout findings: `zeroSize`, `clipped` or `partiallyClipped` where visibility is lost outside a scrollable ancestor's scroll axis (not repeated on descendants), `overflow` (in-flow children extend past a non-scrolling element's padding box), `truncated` (text cut off, or a button's label spilling past it). |
@@ -545,7 +580,7 @@ draws the accent and track together in one quad, without tessellating a path.
 
 ## Scrollbars
 
-Scrolling containers, `ListView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:
+Scrolling containers, `ListView`, `GridView`, `TreeView`, `TableView` and `TextEditor` all draw the same bar:
 an overlay that floats over the content and takes no layout space. It is emitted as an absolutely
 positioned child of the element that scrolls, exempted from that element's scroll transform, so it
 pins to the viewport while the content moves underneath and needs no gutter, no sibling and no
@@ -604,7 +639,7 @@ a container has not been laid out yet, so call it again on a later frame.
 
 Moving keyboard focus with Tab, Shift+Tab or the arrow keys calls `ScrollIntoView` on the newly
 focused element, so focus never lands out of sight. Clicking does not scroll. Containers built
-with `BeginContainer` follow it; `ListView`, `TreeView`, `TableView`, `TextInput` and `TextEditor`
+with `BeginContainer` follow it; `ListView`, `GridView`, `TreeView`, `TableView`, `TextInput` and `TextEditor`
 own their scroll position and reveal their own rows and caret, so it leaves them alone.
 
 Keys that nothing else used scroll too: Page Up and Page Down by most of a view, Space down by one,
@@ -612,9 +647,12 @@ Home and End to the ends, and the arrow keys by a wheel line. They move the near
 around the focused element, or, with nothing focused, the container under the pointer. A list or
 editor that has focus takes these keys for itself first.
 
-The wheel goes to the deepest container under the pointer that can still move that way; once it
-reaches its end, the wheel carries on to the container around it, as browsers do. A component that
-keeps its own scroll position (as the lists and text fields do) says where it stands with
+Wheel input and new gestures go to the deepest container under the pointer that can move
+in that direction, then to an ancestor at either edge. Use `.Overflow(UI::Overflow::Auto).ScrollChaining(false)`
+to keep scrolling inside a nested container on axes that overflow. Axes that fit still pass
+input to the parent. Keyboard navigation and `ScrollIntoView` are unaffected.
+
+A component that keeps its own scroll position (as lists and text fields do) reports its edges with
 `UI::ReportScrollEnds(element, atTop, atBottom, atLeft, atRight)` each frame; one that does not is
 treated as always able to scroll, so it keeps the wheel.
 
@@ -768,7 +806,7 @@ In render callbacks, use `Renderer::DrawShader`, `Renderer::DrawBackdropShader` 
 `Renderer::ImageDrawOptions::Shader`. Supply `Renderer::ShaderContext` (logical pointer
 and radii), clipping and frame scheduling yourself.
 
-See [Gallery → Graphics → Custom shaders](../harness/cli/gallery/shaders.cpp) and
+See [Gallery → Tools → Custom shaders](../harness/cli/gallery/shaders.cpp) and
 the [WGSL examples](../harness/cli/gallery/shaders). Photo Studio uses Ken Thomas's
 public-domain [St. Mary Lake](https://commons.wikimedia.org/wiki/File:St_Mary_Lake.jpg).
 

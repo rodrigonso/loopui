@@ -70,6 +70,8 @@ namespace UI::ListCore
     {
         i64 ItemCount = 0;
         f32 RowHeight = 0.0f;
+        // Spacing owned by a custom row layout, without a divider or paint wrapper.
+        u16 RowGap = 0;
         Collections::BodyStyle Style = {};
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;

@@ -13,7 +13,6 @@
 #include "loopui/ui/components/controls/empty_state.h"
 #include "loopui/ui/components/controls/file_drop_zone.h"
 #include "loopui/ui/components/controls/form_field.h"
-#include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/controls/link.h"
 #include "loopui/ui/components/controls/pagination.h"
@@ -30,6 +29,7 @@
 #include "loopui/ui/components/controls/app_bar.h"
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
+#include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/pickers/date_picker.h"
 #include "loopui/ui/components/composites/pickers/multi_select.h"
@@ -308,15 +308,6 @@ namespace
                 UI::StatusBar::BuildItem(S("c"), Label(S("main")), UI::IconId::Save, Options<UI::StatusBar::ItemOptions>());
                 UI::StatusBar::End();
             } },
-        { "Grid",
-            []
-            {
-                UI::BeginGrid(S("c"), Options<UI::GridOptions>().MinColWidth(60).MaxColWidth(60));
-                UI::Text(S("a"), Label(S("One")));
-                UI::Text(S("b"), Label(S("Two")), UI::TextOptions{}.FontSize(30));
-                UI::Text(S("d"), Label(S("Three")));
-                UI::EndGrid();
-            } },
         { "TextInput",
             []
             {
@@ -472,6 +463,15 @@ namespace
                     UI::Toast::EndItem(state);
                 }
                 UI::Toast::End(state);
+            } },
+        { "GridView",
+            []
+            {
+                auto* state = State<UI::GridView::State, UI::GridView::ReleaseState>([] { return UI::GridView::MakeState(); });
+                UI::GridView::Begin(S("c"), state, { .ItemCount = 2, .Columns = 2, .ItemHeight = 44 }, Options<UI::GridView::Options>());
+                UI::GridView::BuildItem(state, 0, Label(S("First")));
+                UI::GridView::BuildItem(state, 1, Label(S("Second")));
+                UI::GridView::End(state);
             } },
         { "ListView",
             []

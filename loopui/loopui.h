@@ -53,7 +53,6 @@
 // UI components — primitives
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
-#include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/image.h"
 #include "loopui/ui/components/primitives/shader.h"
@@ -111,6 +110,7 @@
 #include "loopui/ui/components/composites/collections/collections.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/components/composites/collections/filterable_list_view.h"
+#include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/collections/table_view.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"

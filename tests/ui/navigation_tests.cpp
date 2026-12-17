@@ -9,7 +9,6 @@
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/controls/split_view.h"
 #include "loopui/ui/components/controls/stepper.h"
-#include "loopui/ui/components/primitives/grid.h"
 #include "loopui/ui/components/primitives/image.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -115,11 +114,6 @@ namespace UiTests
                 UI::SplitView::EndItem(Split);
                 UI::SplitView::End(Split);
 
-                UI::BeginGrid(S("grid3"), UI::GridOptions{}.Columns(3).Gap(10).Width(UI::SizePixels(320)));
-                for (u32 i = 0; i < 3; ++i)
-                    UI::MakeElement(UI::KeyedID(S("gcell"), i), UI::ElementOptions{}.Height(UI::SizePixels(20)));
-                UI::EndGrid();
-
                 const UI::Breadcrumb::Item crumbs[] = {
                     { SString_Literal(frame, S("Root")) },
                     { SString_Literal(frame, S("A")) },
@@ -214,10 +208,6 @@ namespace UiTests
         DO(engine, "click --count 2 --in sv __handle --wait");
         DO(engine, "assert sv.collapsedPane == null");
         CHECK(!UI::SplitView::IsCollapsed(ControlsNavigationApp::Split, 0));
-
-        CHECK(QueryBorderDim(engine, S("gcell:0"), S("width")) == 100);
-        CHECK(QueryBorderDim(engine, S("gcell:1"), S("width")) == 100);
-        CHECK(QueryBorderDim(engine, S("gcell:2"), S("width")) == 100);
 
         DO(engine, "assert bc.collapsedCount == 2");
         DO(engine, "click --in bc __ellipsis --wait");

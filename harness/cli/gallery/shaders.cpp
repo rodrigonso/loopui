@@ -19,6 +19,11 @@ namespace Harness::Cli::GalleryApp
         constexpr Shaders::HologramParams c_opal{ .iridescence = 0.85f, .shine = 1, .density = 44 };
         const Shaders::RetroCrtParams c_arcade{ .curvature = 0.1f, .scanlines = 0.62f, .fringing = 1.5f };
 
+        UI::ElementOptions AdjustmentOptions()
+        {
+            return UI::ElementOptions{}.Column().Width(UI::SizePixels(UI::Sp(244))).FlexGrow(1).Gap(UI::Sp(4));
+        }
+
         struct PresetColor
         {
             UI::ColorPicker::State* Picker = UI::ColorPicker::MakeState();
@@ -26,7 +31,7 @@ namespace Harness::Cli::GalleryApp
 
             void Build(const SChar* name, const SChar* id, const SChar* themeId, Opt<Color>& color, Color inherited)
             {
-                UI::BeginContainer(name, UI::ElementOptions{}.Column().Width(UI::SizeFill()).Gap(UI::Sp(4)));
+                UI::BeginContainer(name, AdjustmentOptions());
                 UI::Text(S("label"), Label(name), SecondaryText());
                 UI::BeginContainer(S("color_row"), WrapRowOptions());
                 const bool wasOpen = UI::ColorPicker::IsOpen(Picker);
@@ -122,13 +127,12 @@ namespace Harness::Cli::GalleryApp
 
         void BeginSliders(const SChar* id = S("adjustments"))
         {
-            UI::BeginGrid(id, UI::GridOptions{}.Width(UI::SizeFill()).MinColWidth(UI::Sp(244))
-                .ColumnGap(UI::Sp(24)).RowGap(UI::Sp(12)));
+            UI::BeginContainer(id, WrapRowOptions().AlignItems(UI::AlignItems::Start).ColumnGap(UI::Sp(24)).RowGap(UI::Sp(12)));
         }
 
         bool Slider(const SChar* id, const SChar* name, f32& value, f32 low, f32 high, f32 step = 0.01f, u8 decimals = 2)
         {
-            UI::BeginContainer(name, UI::ElementOptions{}.Column().Width(UI::SizeFill()).Gap(UI::Sp(4)));
+            UI::BeginContainer(name, AdjustmentOptions());
             UI::Text(S("label"), Label(name), SecondaryText());
             const auto result = UI::Slider::Build(id, value, UI::Slider::Options{}.Width(UI::SizeFill())
                 .Range(low, high).Step(step).ShowValue().Decimals(decimals));
@@ -209,7 +213,7 @@ namespace Harness::Cli::GalleryApp
             Slider(S("saturation"), S("Saturation"), p.saturation, 0, 2);
             Slider(S("warmth"), S("Temperature"), p.warmth, -1, 1);
             Slider(S("split"), S("Before / after"), p.split, 0, 1);
-            UI::EndGrid();
+            UI::EndContainer();
         }
 
         void SceneBackdrop(Playground& preview)
@@ -305,7 +309,7 @@ namespace Harness::Cli::GalleryApp
             Slider(S("hue"), S("Hue"), p.hue, 0, 1);
             Slider(S("folds"), S("Wave height"), p.folds, 0, 1.5f, 0.05f);
             Slider(S("glow"), S("Glow"), p.glow, 0, 2, 0.05f);
-            UI::EndGrid();
+            UI::EndContainer();
         }
 
         void HolographicCard()
@@ -338,7 +342,7 @@ namespace Harness::Cli::GalleryApp
             Slider(S("iridescence"), S("Iridescence"), p.iridescence, 0, 1.6f, 0.05f);
             Slider(S("shine"), S("Shine"), p.shine, 0, 2, 0.05f);
             Slider(S("density"), S("Engraving density"), p.density, 16, 64, 1, 0);
-            UI::EndGrid();
+            UI::EndContainer();
         }
 
         void RetroCrt()
@@ -363,7 +367,7 @@ namespace Harness::Cli::GalleryApp
             Slider(S("curvature"), S("Curvature"), p.curvature, 0, 0.25f);
             Slider(S("scanlines"), S("Scanlines"), p.scanlines, 0, 1);
             Slider(S("fringing"), S("RGB separation"), p.fringing, 0, 6, 0.1f, 1);
-            UI::EndGrid();
+            UI::EndContainer();
         }
 
         void Example(const SChar* id, const SChar* title, const SChar* hint, void (*build)())
@@ -378,7 +382,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildPage(PageId)
         {
-            StoryHeader(S("GRAPHICS"), S("Custom shaders"), S("Explore image filters, interactive materials and animated scenes built with WGSL."));
+            StoryHeader(S("Explore image filters, interactive materials and animated scenes built with WGSL."));
             Example(S("photo_studio"), S("Photo Studio"),
                 S("Drag the divider to compare the original on the left with your edits on the right."), PhotoStudio);
             UI::Divider(S("aurora_divider"));
@@ -399,7 +403,7 @@ namespace Harness::Cli::GalleryApp
         g->BackdropTint.Build(S("Tint color"), S("backdrop_tint"), S("theme_backdrop_tint"), style.TintColor, background);
         OpacitySlider(S("backdrop_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity(backdrop));
         g->BackdropFallback.Build(S("Fallback color"), S("backdrop_fallback"), S("theme_backdrop_fallback"), style.FallbackColor, background);
-        UI::EndGrid();
+        UI::EndContainer();
         UI::Text(S("backdrop_hint"), Label(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid
             ? S("Showing the fallback color while the native backdrop is unavailable.")
             : S("Set tint opacity above zero to color the backdrop. The fallback replaces it when transparency is unavailable.")), SecondaryText());
@@ -460,7 +464,7 @@ namespace Harness::Cli::GalleryApp
             Slider(S("highlight"), S("Highlight"), glass.Highlight, 0, 2);
             UI::Effects::SetLiquidGlassPreset(glass);
         }
-        UI::EndGrid();
+        UI::EndContainer();
     }
 
     const DomainModule ShadersModule = { .Initialize = Initialize, .BuildPage = BuildPage, .Shutdown = Shutdown };

@@ -42,9 +42,11 @@ namespace UI
                 Set(o, k, Json::MakeString(Arena, v < N ? names[v] : S("unknown")));
             }
 
-            void Flag(Json::Value* o, const SChar* k, bool v) const
+            void Flag(Json::Value* o, const SChar* k, bool v, bool fb = false) const
             {
-                if (v || Defaults) Set(o, k, Json::MakeBool(!Defaults));
+                if (Defaults) v = fb;
+                else if (v == fb) return;
+                Set(o, k, Json::MakeBool(v));
             }
 
             void Num(Json::Value* o, const SChar* k, f64 v, f64 fb = 0) const
@@ -184,6 +186,7 @@ namespace UI
                          { S("keyboardActivatable"), b.KeyboardActivatable }, { S("skipTabOrder"), b.SkipTabOrder },
                          { S("hideScrollbar"), b.HideScrollbar } })
                     Flag(&f, e.K, e.V != 0);
+                Flag(&f, S("scrollChaining"), b.ScrollChaining, true);
                 return f;
             }
 

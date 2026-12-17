@@ -41,68 +41,39 @@ namespace Harness::Cli::GalleryApp
 
     inline bool ContainsCI(const SChar* haystack, SString needle)
     {
-        const u32 nLen = SString_Length(needle);
-        if (nLen == 0) return true;
-        const SChar* n = SString_Cstr(needle);
-        const u32 hLen = SStr_Length(haystack);
-        if (nLen > hLen) return false;
-        for (u32 i = 0; i <= hLen - nLen; i++)
-        {
-            bool match = true;
-            for (u32 j = 0; j < nLen; j++)
-            {
-                SChar a = haystack[i + j];
-                SChar b = n[j];
-                if (a >= S('A') && a <= S('Z')) a = (SChar)(a + 32);
-                if (b >= S('A') && b <= S('Z')) b = (SChar)(b + 32);
-                if (a != b)
-                {
-                    match = false;
-                    break;
-                }
-            }
-            if (match) return true;
-        }
-        return false;
+        return SString_IsEmpty(needle) ||
+            SStr_ContainsCountedIgnoreCaseAscii(haystack, SStr_Length(haystack), SString_Cstr(needle), SString_Length(needle));
     }
 
-    inline void StoryHeader(const SChar* category, const SChar* title, const SChar* subtitle)
-    {
-        UI::BeginContainer(S("story_header"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::XS)));
-        UI::Text(S("eyebrow"), Label(category),
-            UI::TextOptions{}
-                .FontSize(UI::Em(UI::Theme::Type::Caption))
-                .FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent))
-                .FontWeight(Renderer::FontWeight::Medium));
-        UI::Text(S("title"), Label(title),
-            UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Title)).FontWeight(Renderer::FontWeight::SemiBold));
-        UI::Text(S("subtitle"), Label(subtitle), SecondaryText());
-        UI::EndContainer();
-    }
+    void StoryHeader(const SChar* subtitle);
 
     inline UI::ElementOptions PanelOptions()
     {
         return UI::Chrome::Panel().Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M));
     }
 
-    inline void BeginStage(const SChar* id, u16 minHeight = 240, bool centered = true)
-    {
-        auto opts = PanelOptions().MinHeight(UI::SizePixels(UI::Sp(minHeight))).Padding(UI::Padding(UI::Sp(32)));
-        if (centered) opts = opts.AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
-        UI::BeginContainer(id, opts);
-    }
+    void BeginStage(const SChar* id, u16 minHeight = 240, bool centered = true);
 
     inline void EndStage() { UI::EndContainer(); }
+
+    void BeginPlayground(const SChar* id, u16 minHeight = 240);
+    void BeginProperties();
+    void EndPlayground();
+
+    inline UI::ElementOptions PreviewWidth(u16 width)
+    {
+        return UI::ElementOptions{}.Width(UI::SizeFill()).MaxWidth(UI::SizePixels(UI::Sp(width)));
+    }
 
     inline void SectionLabel(const SChar* id, const SChar* text)
     {
         UI::Text(id, Label(text), MutedText().FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::Medium));
     }
 
-    inline void BeginControls(const SChar* id = S("story_controls"))
+    inline void BeginControls(UI::ElementOptions options = {})
     {
-        UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizeFill()).Column().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(UI::Theme::Spacing::M)));
-        SectionLabel(S("ctrl_heading"), S("CONTROLS"));
+        UI::BeginContainer(S("story_controls"), options.Column().AlignItems(UI::AlignItems::Start).Gap(UI::Sp(UI::Theme::Spacing::M)));
+        UI::Text(S("ctrl_heading"), Label(S("Properties")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
     }
 
     inline void EndControls() { UI::EndContainer(); }
@@ -114,6 +85,72 @@ namespace Harness::Cli::GalleryApp
         for (u32 i = 0; i < N; i++) items[i] = { Label(labels[i]) };
         const i32 clicked = UI::SegmentedButton::Build(id, items, N, selected, opts).ClickedIndex;
         return clicked != selected ? clicked : -1;
+    }
+
+    inline UI::ComboBox::State* MakeChoice(i32 selected = 0)
+    {
+        auto* combo = UI::ComboBox::MakeState();
+        UI::ComboBox::SetSelectedIndex(combo, selected);
+        return combo;
+    }
+
+    template <u32 N>
+    i32 DropdownChoice(const SChar* id, const SChar* (&labels)[N], UI::ComboBox::State* combo,
+        UI::ComboBox::TriggerOptions options = {}, const SChar* popupId = nullptr)
+    {
+        const i64 selected = UI::ComboBox::SelectedIndex(combo);
+        S_FAIL_IF(selected < 0 || selected >= N, S("Invalid Gallery choice"));
+        const auto labelAt = [](i64 index, void* context) { return Label(static_cast<const SChar* const*>(context)[index]); };
+        UI::ComboBox::BuildTrigger(id, combo, { .ItemCount = N, .LabelAt = labelAt, .LabelContext = labels },
+            options.Width(UI::SizeFill()).SelectedLabel(Label(labels[selected])));
+        SChar popup[64];
+        if (!popupId)
+        {
+            SStr_Format(popup, S("%s_popup"), id);
+            popupId = popup;
+        }
+        UI::ComboBox::Begin(popupId, combo);
+        if (UI::ComboBox::AcceptsContent(combo))
+        {
+            const i64 last = UI::ComboBox::LastVisibleRow(combo);
+            for (i64 i = UI::ComboBox::FirstVisibleRow(combo); i < last && i < N; ++i)
+                UI::ComboBox::BuildItem(combo, i, Label(labels[i]));
+        }
+        const auto result = UI::ComboBox::End(combo);
+        return result.SelectionChanged ? (i32)result.SelectedIndex : -1;
+    }
+
+    template <u32 N>
+    bool ChoiceProperty(const SChar* id, const SChar* label, const SChar* (&labels)[N], UI::ComboBox::State* combo)
+    {
+        SChar row[64];
+        SStr_Format(row, S("%s_row"), id);
+        UI::BeginContainer(row, RowOptions());
+        UI::Text(S("label"), Label(label), UI::TextOptions{}.Width(UI::SizeFill()));
+        UI::BeginContainer(S("value"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(144))).FlexShrink(1));
+        const auto previous = UI::ComboBox::SelectedIndex(combo);
+        const i32 picked = DropdownChoice(id, labels, combo);
+        UI::EndContainer();
+        UI::EndContainer();
+        return picked >= 0 && picked != previous;
+    }
+
+    inline UI::ComponentSize SelectedSize(const UI::ComboBox::State* combo)
+    {
+        return (UI::ComponentSize)UI::ComboBox::SelectedIndex(combo);
+    }
+
+    inline void SizeProperty(const SChar* id, UI::ComboBox::State* combo)
+    {
+        const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
+        ChoiceProperty(id, S("Size"), sizes, combo);
+    }
+
+    inline void ToggleProperty(const SChar* id, const SChar* label, bool& value)
+    {
+        const auto options = UI::Toggle::Options{}.Width(UI::SizeFill())
+            .LabelSide(UI::Toggle::LabelSide::Left).Label(UI::TextOptions{}.Width(UI::SizeFill()));
+        if (UI::Toggle::Build(id, value, Label(label), options).Toggled) value = !value;
     }
 
     enum class PageId : u32
@@ -180,7 +217,6 @@ namespace Harness::Cli::GalleryApp
     struct GalleryHost
     {
         UI::Toast::State* Toasts = nullptr;
-        ::Image::Handle Logo = {};
         void (*Navigate)(PageId page) = nullptr;
     };
 
@@ -204,7 +240,8 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule OverlaysModule;
     extern const DomainModule ShadersModule;
 
-    void BuildQuickAppearance();
+    void BuildSettingsForm(bool narrow);
+    const SChar* PageName(PageId id);
     void BuildBackdropControls(UI::WindowBackdrop backdrop);
     void BuildSurfacePlayground();
     void OnAutomationAction(const Host::AutomationAction& action);

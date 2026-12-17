@@ -1,41 +1,33 @@
 #include "loopui/pch.h"
 #include "harness/cli/view/preview.h"
 #include "harness/cli/view/state.h"
-#include "loopui/ui/components/controls/badge.h"
-#include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/controls/app_bar.h"
-#include "loopui/ui/components/primitives/container.h"
-#include "loopui/ui/components/primitives/text.h"
 
 namespace Harness::Cli::ViewApp
 {
     namespace
     {
-        constexpr f32 c_zoomSteps[] = { 0.25f, 0.33f, 0.50f, 0.67f, 0.75f, 1.0f, 1.25f, 1.50f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
+        constexpr f32 c_zoomSteps[] = { c_minZoom, 0.33f, 0.50f, 0.67f, 0.75f, 1.0f, 1.25f, 1.50f, 2.0f, 3.0f, 4.0f, 6.0f, c_maxZoom };
 
-        void BuildPreviewFrame(UI::Element& canvas, u16 canvasPad, u32 viewW, u32 viewH, const ViewerPalette& p)
+        void BuildPreviewFrame(UI::Element& canvas, u16 canvasPad, UI::Padding insets, const ViewerPalette& p)
         {
+            const Size32 window = UI::GetWindowSize();
+            const u32 chromeW = insets.Left + insets.Right + 2u;
+            const u32 chromeH = insets.Top + insets.Bottom + 2u;
+            const u32 viewW = window.Width > chromeW ? window.Width - chromeW : 1u;
+            const u32 viewH = window.Height > chromeH ? window.Height - chromeH : 1u;
             const u32 margins = 2u * (canvasPad + 1u);
             const Size32 available = { viewW > margins ? viewW - margins : 1u, viewH > margins ? viewH - margins : 1u };
             const Size32 frame = { g_view->Width, g_view->Height };
             const f32 fitScale = Preview::FitZoom(frame, available);
-            g_view->EffectiveScale = g_view->FitToWindow ? fitScale : ClampZoom(g_view->Zoom);
+            if (g_view->FitToWindow) g_view->EffectiveScale = fitScale;
 
             const Rect32 pr = canvas.Geometry.PaddingRect;
-            const Point32 origin = { pr.Right > pr.Left ? pr.Left : 0, pr.Bottom > pr.Top ? pr.Top : UI::AppBar::Height() + 1 };
+            const Point32 origin = { pr.Right > pr.Left ? pr.Left : insets.Left + 1, pr.Bottom > pr.Top ? pr.Top : insets.Top + 1 };
             const f32 centerX = (f32)origin.X + (f32)viewW * 0.5f;
             const f32 centerY = (f32)origin.Y + (f32)viewH * 0.5f;
 
-            if (UI::Input::Use(g_view->ActionZoomIn))
-            {
-                ApplyZoomAt(g_view, StepZoom(g_view->EffectiveScale, +1), 0.0f, 0.0f);
-                UI::RequestNextFrame(UI::FrameReason::Input);
-            }
-            if (UI::Input::Use(g_view->ActionZoomOut))
-            {
-                ApplyZoomAt(g_view, StepZoom(g_view->EffectiveScale, -1), 0.0f, 0.0f);
-                UI::RequestNextFrame(UI::FrameReason::Input);
-            }
+            if (UI::Input::Use(g_view->ActionZoomIn)) StepZoom(g_view, +1);
+            if (UI::Input::Use(g_view->ActionZoomOut)) StepZoom(g_view, -1);
             if (UI::Input::Use(g_view->ActionZoomFit))
             {
                 FitCanvas(g_view);
@@ -44,7 +36,7 @@ namespace Harness::Cli::ViewApp
             }
             if (UI::Input::Use(g_view->ActionZoomActual))
             {
-                ApplyZoomAt(g_view, 1.0f, 0.0f, 0.0f);
+                ApplyZoomAt(g_view, 1.0f);
                 UI::RequestNextFrame(UI::FrameReason::Input);
             }
 
@@ -87,7 +79,6 @@ namespace Harness::Cli::ViewApp
             };
             const f32 maxPanX = maxPanFor(viewW, preview.BoxWidth);
             const f32 maxPanY = maxPanFor(viewH, preview.BoxHeight);
-            auto clampPan = [](f32 pan, f32 limit) -> f32 { return max(-limit, min(pan, limit)); };
 
             const UI::ElementResult canvasResult = UI::ResultFromElement(&canvas);
             const bool panPressed = canvasResult.MousePressed(::Input::PointerButton::Left)
@@ -102,18 +93,12 @@ namespace Harness::Cli::ViewApp
                 g_view->PanDragStartX = g_view->PanX;
                 g_view->PanDragStartY = g_view->PanY;
             }
+            if (!panPressed && !panHeld) g_view->PanDragging = false;
             if (g_view->PanDragging)
             {
-                if (panHeld || panPressed)
-                {
-                    const Point32 mouse = UI::GetMousePosition();
-                    g_view->PanX = clampPan(g_view->PanDragStartX + (f32)(mouse.X - g_view->PanDragAnchor.X), maxPanX);
-                    g_view->PanY = clampPan(g_view->PanDragStartY + (f32)(mouse.Y - g_view->PanDragAnchor.Y), maxPanY);
-                }
-                else
-                {
-                    g_view->PanDragging = false;
-                }
+                const Point32 mouse = UI::GetMousePosition();
+                g_view->PanX = g_view->PanDragStartX + (f32)(mouse.X - g_view->PanDragAnchor.X);
+                g_view->PanY = g_view->PanDragStartY + (f32)(mouse.Y - g_view->PanDragAnchor.Y);
             }
 
             if (canvasResult.MouseDoubleClicked(::Input::PointerButton::Left))
@@ -122,8 +107,8 @@ namespace Harness::Cli::ViewApp
                 UI::RequestNextFrame(UI::FrameReason::Input);
             }
 
-            g_view->PanX = clampPan(g_view->PanX, maxPanX);
-            g_view->PanY = clampPan(g_view->PanY, maxPanY);
+            g_view->PanX = max(-maxPanX, min(g_view->PanX, maxPanX));
+            g_view->PanY = max(-maxPanY, min(g_view->PanY, maxPanY));
             UI::ReportScrollEnds(&canvas,
                 g_view->PanY >= maxPanY - 0.5f,
                 g_view->PanY <= -maxPanY + 0.5f,
@@ -168,7 +153,7 @@ namespace Harness::Cli::ViewApp
                                                                .Column()
                                                                .Gap(UI::Sp(2)));
                         {
-                            BuildSessionNameRow(S("pick_name_row"), s.App, s.Name, nullptr, p);
+                            BuildSessionNameRow(S("pick_name_row"), s, nullptr, p);
                             if (shortScope[0])
                             {
                                 UI::Text(S("pick_scope"), Label(shortScope),
@@ -222,20 +207,25 @@ namespace Harness::Cli::ViewApp
         }
     }
 
-    f32 ClampZoom(f32 zoom) { return max(c_minZoom, min(zoom, c_maxZoom)); }
-
-    f32 StepZoom(f32 current, i32 dir)
+    void StepZoom(ViewerState* state, i32 dir)
     {
-        const u32 count = (u32)(sizeof(c_zoomSteps) / sizeof(c_zoomSteps[0]));
+        const f32 current = state->EffectiveScale;
+        f32 target = dir > 0 ? c_maxZoom : c_minZoom;
         if (dir > 0)
         {
-            for (u32 i = 0; i < count; ++i)
-                if (c_zoomSteps[i] > current + 0.01f) return c_zoomSteps[i];
-            return c_maxZoom;
+            for (f32 step : c_zoomSteps)
+                if (step > current + 0.01f) { target = step; break; }
         }
-        for (i32 i = (i32)count - 1; i >= 0; --i)
-            if (c_zoomSteps[i] < current - 0.01f) return c_zoomSteps[i];
-        return c_minZoom;
+        else
+        {
+            for (f32 step : c_zoomSteps)
+            {
+                if (step >= current - 0.01f) break;
+                target = step;
+            }
+        }
+        ApplyZoomAt(state, target);
+        UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
     void ResetPan(ViewerState* state)
@@ -254,12 +244,11 @@ namespace Harness::Cli::ViewApp
     void ApplyZoomAt(ViewerState* state, f32 targetScale, f32 anchorOffsetX, f32 anchorOffsetY)
     {
         const f32 oldScale = state->EffectiveScale > 0.0f ? state->EffectiveScale : 1.0f;
-        const f32 newScale = ClampZoom(targetScale);
+        const f32 newScale = max(c_minZoom, min(targetScale, c_maxZoom));
         const f32 ratio = newScale / oldScale;
         state->PanX = state->PanX * ratio + anchorOffsetX * (1.0f - ratio);
         state->PanY = state->PanY * ratio + anchorOffsetY * (1.0f - ratio);
         state->FitToWindow = false;
-        state->Zoom = newScale;
         state->EffectiveScale = newScale;
         if (state->PanDragging)
         {
@@ -269,21 +258,14 @@ namespace Harness::Cli::ViewApp
         }
     }
 
-    void BuildCanvas(const ViewerPalette& p)
+    void BuildCanvas(const ViewerPalette& p, UI::Padding frame)
     {
         const u16 canvasPad = UI::Sp(UI::Theme::Spacing::L);
-        const u16 radius = UI::Theme::CornerRadius(8);
-        const Size32 win = UI::GetWindowSize();
         const bool hasImage = Image::IsValid(g_view->FrameImage) && g_view->Width && g_view->Height;
 
-        UI::ElementOptions canvasOpts = UI::ElementOptions{}
-                                            .Width(UI::SizeFill())
-                                            .Height(UI::SizeFill())
-                                            .Padding(UI::Padding(canvasPad))
-                                            .BackgroundColor(p.Background)
-                                            .Border(UI::Border(1, 1, 1, 0))
-                                            .BorderColor(p.Border)
-                                            .BorderRadius(UI::BorderRadius(0, radius, radius, 0));
+        auto canvasOpts = Studio::Workspace(UI::Theme::ColorToken::Background)
+            .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::ControlTrack))
+            .BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::None)).Padding(UI::Padding(canvasPad));
         if (hasImage)
         {
             canvasOpts.Overflow(UI::Overflow::Scroll)
@@ -302,32 +284,8 @@ namespace Harness::Cli::ViewApp
         UI::Element& canvas = UI::MakeElement(S("canvas"), canvasOpts);
         UI::BeginParent(&canvas);
         {
-            const Rect32 pr = canvas.Geometry.PaddingRect;
-            const i32 prevW = pr.Right - pr.Left;
-            const i32 prevH = pr.Bottom - pr.Top;
-            if (prevW > 0 && prevH > 0
-                && g_view->LastWindowSize.Width > (u32)prevW
-                && g_view->LastWindowSize.Height > (u32)prevH)
-            {
-                const Size32 measuredChrome = {
-                    g_view->LastWindowSize.Width - (u32)prevW,
-                    g_view->LastWindowSize.Height - (u32)prevH,
-                };
-                if (measuredChrome.Width != g_view->ChromeSize.Width || measuredChrome.Height != g_view->ChromeSize.Height)
-                {
-                    g_view->ChromeSize = measuredChrome;
-                    UI::RequestNextFrame(UI::FrameReason::Layout);
-                }
-            }
-            const u32 chromeW = g_view->ChromeSize.Width ? g_view->ChromeSize.Width : (c_sidebarWidth + 1u);
-            const u32 chromeH = g_view->ChromeSize.Height
-                ? g_view->ChromeSize.Height
-                : ((u32)UI::AppBar::Height() + (u32)UI::Sp(28) + 2u);
-            const u32 viewW = win.Width > chromeW ? win.Width - chromeW : 1u;
-            const u32 viewH = win.Height > chromeH ? win.Height - chromeH : 1u;
-            g_view->LastWindowSize = win;
-
-            if (hasImage) BuildPreviewFrame(canvas, canvasPad, viewW, viewH, p);
+            Studio::Dots(16, 0.15f);
+            if (hasImage) BuildPreviewFrame(canvas, canvasPad, frame, p);
             else if (!g_view->Attached && g_view->SessionCount > 0) BuildSessionPickerState(p);
             else BuildEmptyState(p);
         }

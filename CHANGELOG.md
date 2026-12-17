@@ -16,9 +16,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `FieldFrame` and `Panel` for the same geometry as built-in components, and `UI::MakeResult` for typed
   results. Gallery's Theme Studio uses this API for its roundness presets.
 - `UI::Settings::SetRoundnessPercent` saves one proportional corner setting for controls
-  and panels across themes. Adjust **Roundness (%)** in Gallery's **Quick Appearance**
+  and panels across themes. Adjust **Roundness (%)** in Gallery's **Settings**
   or **Theme Studio**.
 - `.ClipChildren()` clips child painting and pointer hits without changing flex sizing or scrolling.
+- [`.ScrollChaining(false)`](docs/ui.md#scrolling-from-code) keeps wheel input and new
+  gestures inside a nested scroller on axes that overflow.
+- `SplitView::Options::DividerColor` customizes the idle divider without hiding interaction feedback.
+- Native `Icons::Id::Trackers` (checklist) and `Icons::Id::Color` (palette) icons.
 - `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
@@ -30,7 +34,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   runs fully over known opaque fills and uses grayscale for runs that cross onto the material.
   `UI::Effects::SetWindowBackdropPreset` sets a per-material tint, opacity and opaque
   fallback color without changing the saved preference. Edit each preset in Gallery's
-  **Theme Studio → Window Backdrop** or switch materials from **Quick Appearance**.
+  **Theme Studio → Window Backdrop** or switch materials from **Settings → Window backdrop**.
 - [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
   shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
   document. `WhitespaceColor` overrides the theme color.
@@ -66,6 +70,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
   collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
   and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
+- **Breaking:** Removed `BeginGrid` / `EndGrid` and `UI::GridOptions`. [Migrate to `UI::GridView`
+  for virtualized tiles or a wrapping row for static layouts](docs/ui.md#virtualized-grids).
+- Gallery and View share an inset workspace and responsive sidebars that respect reduced motion.
+  Gallery adds searchable example tabs, collapsible categories, grid/list previews and a Settings dialog.
+  View moves zoom controls to the footer and groups commands in a resizable, filterable timeline.
+  Runs and command details animate on expand and collapse unless reduced motion is enabled.
+- Updated `Keyboard` and `Hardware` glyphs on Windows and `Restart`, `OpenFile` and `Revert` on macOS.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
   retain the color of the underlying surface or window backdrop.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace

@@ -627,6 +627,7 @@ namespace UI
                 .Draggable = bo.Draggable.Or(false),
                 .DragThreshold = bo.DragThreshold,
                 .HideScrollbar = bo.HideScrollbar.Or(false),
+                .ScrollChaining = bo.ScrollChaining.Or(true),
                 .MouseClickable = bo.MouseClickable.Or(false),
                 .Droppable = dropKinds != 0,
                 .DropKinds = dropKinds,
@@ -1391,6 +1392,7 @@ namespace UI
         result.Behavior.Draggable = Behavior.Draggable.Or(defaults.Behavior.Draggable);
         result.Behavior.DragThreshold = Behavior.Draggable ? Behavior.DragThreshold : defaults.Behavior.DragThreshold;
         result.Behavior.HideScrollbar = Behavior.HideScrollbar.Or(defaults.Behavior.HideScrollbar);
+        result.Behavior.ScrollChaining = Behavior.ScrollChaining.Or(defaults.Behavior.ScrollChaining);
         result.Behavior.MouseClickable = Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
         result.Behavior.DropKinds = Behavior.DropKinds.Or(defaults.Behavior.DropKinds);
         result.Behavior.KeyboardFocusable = Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
@@ -1456,11 +1458,6 @@ namespace UI
             if (scroller->ID == outermost) break;
         }
         return true;
-    }
-
-    void ReportScrollEnds(Element* el, bool atTop, bool atBottom, bool atLeft, bool atRight)
-    {
-        if (el) el->ScrollEnds = (u8)((atTop ? 1 : 0) | (atBottom ? 2 : 0) | (atLeft ? 4 : 0) | (atRight ? 8 : 0));
     }
 
     SArena* GetArena() { return g_Context->FrameContext->Arena; }

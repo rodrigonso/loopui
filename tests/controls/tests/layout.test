@@ -53,5 +53,10 @@ assert step_info.text == "Step: 2"
 click step_allow_future --wait
 assert step_allow_future.on == true
 assert stepper_vertical
+
+test "scrolling above the start of the log keeps the page in place" --reduced-motion
+scroll --into-view scroll_log --wait
+scroll scroll_log --by 0,-5000 --wait
+assert page.scroll.y > 0
 scroll scroll_log --by 0,200 --wait
 assert scroll_log.scroll.y > 0

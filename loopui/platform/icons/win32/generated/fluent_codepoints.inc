@@ -128,7 +128,7 @@
         0xE701, // Wifi
         0xE702, // Bluetooth
         0xE772, // Devices
-        0xEC31, // Keyboard -> KeyboardFull
+        0xE92E, // Keyboard -> KeyboardStandard
         0xE962, // Mouse
         0xE753, // Cloud
         0xE703, // Connect
@@ -183,7 +183,7 @@
         0xF168, // GroupList
         0xE7EF, // Admin
         0xE9F9, // ReportDocument
-        0xE74C, // Hardware -> OEM
+        0xEEA1, // Hardware -> CPU
         0xEC4A, // Speed -> SpeedHigh
         0xEE77, // Network -> WifiEthernet
         0xE90E, // DockBottom
@@ -194,3 +194,5 @@
         0xE8CE, // NetworkDrive -> MapDrive
         0xF272, // Bullseye
         0xF847, // Eject
+        0xEADF, // Trackers
+        0xE790, // Color

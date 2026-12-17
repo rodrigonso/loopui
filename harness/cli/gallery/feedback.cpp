@@ -11,16 +11,16 @@ namespace Harness::Cli::GalleryApp
 
             f32 ProgressVal = 0.68f;
             bool ProgressIndet = false;
-            i32 ProgressTone = 0;
+            UI::ComboBox::State* ProgressTonePicker = nullptr;
 
-            i32 AlertTone = 0;
+            UI::ComboBox::State* AlertTonePicker = nullptr;
             bool AlertDismissed = false;
             bool BannerMode = false;
 
             bool ChipSel[4] = { true, false, true, false };
             bool ChipClosed[4] = { false, false, false, false };
 
-            i32 AvatarSize = 1;
+            UI::ComboBox::State* AvatarSizePicker = nullptr;
             bool AvatarStatus = true;
 
             u32 EmptyClicks = 0;
@@ -32,21 +32,23 @@ namespace Harness::Cli::GalleryApp
         {
             g = SArena_Push<State>(permanentArena);
             g->Host = host;
+            g->ProgressTonePicker = MakeChoice();
+            g->AlertTonePicker = MakeChoice();
+            g->AvatarSizePicker = MakeChoice((i32)UI::ComponentSize::Medium);
         }
 
         void BuildProgressPage()
         {
-            StoryHeader(S("FEEDBACK"), S("Progress & Spinner"),
-                S("Determinate bars, circular progress rings, and indeterminate loading spinners."));
+            StoryHeader(S("Determinate bars, circular progress rings, and indeterminate loading spinners."));
 
-            BeginStage(S("prog_stage"));
+            BeginPlayground(S("prog_stage"));
             {
-                UI::ProgressOptions opts = UI::ProgressOptions{}.Width(UI::SizePixels(UI::Sp(380))).Indeterminate(g->ProgressIndet);
-                if (g->ProgressTone == 1) opts = opts.Success();
-                else if (g->ProgressTone == 2) opts = opts.Warning();
-                else if (g->ProgressTone == 3) opts = opts.Danger();
+                const auto tone = (UI::ProgressKind)UI::ComboBox::SelectedIndex(g->ProgressTonePicker);
+                const auto opts = UI::ProgressOptions{}.Indeterminate(g->ProgressIndet).Kind(tone);
 
-                UI::ProgressBar(S("stage_pbar"), g->ProgressVal, opts);
+                UI::BeginContainer(S("bar_wrap"), PreviewWidth(380));
+                UI::ProgressBar(S("stage_pbar"), g->ProgressVal, UI::ProgressOptions(opts).Width(UI::SizeFill()));
+                UI::EndContainer();
 
                 UI::BeginContainer(S("ring_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::XL)).Padding(UI::Padding(UI::Sp(12), 0, 0, 0)));
                 {
@@ -56,34 +58,22 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row1"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    UI::BeginContainer(S("sl_w"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(200))));
-                    const UI::Slider::Result sr = UI::Slider::Build(S("ctrl_prog_sl"), g->ProgressVal, UI::Slider::Options{}.Range(0.0f, 1.0f).Width(UI::SizeFill()));
-                    if (sr.Changed) g->ProgressVal = sr.Value;
-                    UI::EndContainer();
-
-                    const SChar* tones[] = { S("Accent"), S("Success"), S("Warning"), S("Danger") };
-                    const i32 pt = Segmented(S("ctrl_prog_tone"), tones, g->ProgressTone);
-                    if (pt >= 0) g->ProgressTone = pt;
-
-                    if (UI::Toggle::Build(S("ctrl_prog_ind"), g->ProgressIndet, Label(S("Indeterminate"))).Toggled) g->ProgressIndet = !g->ProgressIndet;
-                }
-                UI::EndContainer();
+                const SChar* tones[] = { S("Accent"), S("Success"), S("Warning"), S("Danger") };
+                ChoiceProperty(S("ctrl_prog_tone"), S("Tone"), tones, g->ProgressTonePicker);
+                const UI::Slider::Result sr = UI::Slider::Build(S("ctrl_prog_sl"), g->ProgressVal, UI::Slider::Options{}.Range(0.0f, 1.0f).Width(UI::SizeFill()));
+                if (sr.Changed) g->ProgressVal = sr.Value;
+                ToggleProperty(S("ctrl_prog_ind"), S("Indeterminate"), g->ProgressIndet);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildAlertBannerPage()
         {
-            StoryHeader(S("FEEDBACK"), S("Alert & Banner"),
-                S("Contextual feedback callouts with semantic tones, actions, and dismissible state."));
+            StoryHeader(S("Contextual feedback callouts with semantic tones, actions, and dismissible state."));
 
-            BeginStage(S("al_stage"), 220, false);
+            BeginPlayground(S("al_stage"));
             {
                 if (g->AlertDismissed)
                 {
@@ -94,47 +84,38 @@ namespace Harness::Cli::GalleryApp
                 }
                 else
                 {
-                    UI::Alert::Options opts = UI::Alert::Options{}.Width(UI::SizeFill()).Dismissible();
-                    const SChar* title = S("New version available");
-                    const SChar* body = S("Run loopui sdk upgrade to update your workspace toolchain.");
-                    if (g->AlertTone == 1) { opts = opts.Success(); title = S("Build succeeded"); body = S("Compiled with 0 warnings in 1.8 seconds."); }
-                    else if (g->AlertTone == 2) { opts = opts.Warning(); title = S("Deprecated token"); body = S("Replace BorderStrong with Border before v1.0."); }
-                    else if (g->AlertTone == 3) { opts = opts.Danger(); title = S("Link failed"); body = S("Close any running loopui.exe process before relinking."); }
-
-                    if (g->BannerMode)
-                    {
-                        if (UI::Alert::BuildBanner(S("stage_banner"), Label(title), Label(body), opts).Dismissed) g->AlertDismissed = true;
-                    }
-                    else
-                    {
-                        if (UI::Alert::Build(S("stage_alert"), Label(title), Label(body), opts).Dismissed) g->AlertDismissed = true;
-                    }
+                    struct Message { const SChar* Title; const SChar* Body; };
+                    constexpr Message messages[] = {
+                        { S("New version available"), S("Run loopui sdk upgrade to update your workspace toolchain.") },
+                        { S("Build succeeded"), S("Compiled with 0 warnings in 1.8 seconds.") },
+                        { S("Deprecated token"), S("Replace BorderStrong with Border before v1.0.") },
+                        { S("Link failed"), S("Close any running loopui.exe process before relinking.") },
+                    };
+                    const auto index = UI::ComboBox::SelectedIndex(g->AlertTonePicker);
+                    const auto opts = UI::Alert::Options{}.Width(UI::SizeFill()).Dismissible().Kind((UI::Alert::Kind)index);
+                    const auto title = Label(messages[index].Title);
+                    const auto body = Label(messages[index].Body);
+                    g->AlertDismissed = g->BannerMode
+                        ? UI::Alert::BuildBanner(S("stage_banner"), title, body, opts).Dismissed
+                        : UI::Alert::Build(S("stage_alert"), title, body, opts).Dismissed;
                 }
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* tones[] = { S("Info"), S("Success"), S("Warning"), S("Danger") };
-                    const i32 pt = Segmented(S("ctrl_al_tone"), tones, g->AlertTone);
-                    if (pt >= 0) { g->AlertTone = pt; g->AlertDismissed = false; }
-                    if (UI::Toggle::Build(S("ctrl_al_ban"), g->BannerMode, Label(S("Banner style"))).Toggled) g->BannerMode = !g->BannerMode;
-                }
-                UI::EndContainer();
+                const SChar* tones[] = { S("Info"), S("Success"), S("Warning"), S("Danger") };
+                if (ChoiceProperty(S("ctrl_al_tone"), S("Tone"), tones, g->AlertTonePicker)) g->AlertDismissed = false;
+                ToggleProperty(S("ctrl_al_ban"), S("Banner style"), g->BannerMode);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildBadgeChipPage()
         {
-            StoryHeader(S("FEEDBACK"), S("Badge & Chip"),
-                S("Compact status indicators, numeric counts, and selectable or removable filter chips."));
+            StoryHeader(S("Compact status indicators, numeric counts, and selectable or removable filter chips."));
 
-            BeginStage(S("bc_stage"));
+            BeginPlayground(S("bc_stage"));
             {
-                UI::BeginContainer(S("b_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
+                UI::BeginContainer(S("b_row"), WrapRowOptions().JustifyContent(UI::JustifyContent::Center).Gap(UI::Sp(UI::Theme::Spacing::S)));
                 {
                     UI::Badge::Build(S("b_def"), Label(S("Neutral")));
                     UI::Badge::Build(S("b_acc"), Label(S("Beta")), UI::Badge::Options{}.Accent());
@@ -159,68 +140,50 @@ namespace Harness::Cli::GalleryApp
                 }
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
                 if (UI::Button::Build(S("ctrl_chip_reset"), Label(S("Restore Chips")), UI::Button::Options{}.Outline().Small()).Activated())
                 {
                     for (u32 i = 0; i < 4; i++) { g->ChipClosed[i] = false; g->ChipSel[i] = (i % 2 == 0); }
                 }
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildAvatarPage()
         {
-            StoryHeader(S("FEEDBACK"), S("Avatar"),
-                S("User identity medallions with initials, sizing, and online presence indicators."));
+            StoryHeader(S("User identity medallions with initials, sizing, and online presence indicators."));
 
-            BeginStage(S("av_stage"));
+            BeginPlayground(S("av_stage"));
             {
                 UI::Avatar::Options base = {};
-                if (g->AvatarSize == 0) base = base.Small();
-                else if (g->AvatarSize == 2) base = base.Large();
+                const auto size = SelectedSize(g->AvatarSizePicker);
+                if (size != UI::ComponentSize::Medium) base.Size(size);
 
                 UI::BeginContainer(S("av_row"), UI::ElementOptions{}.Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(UI::Theme::Spacing::L)));
                 {
-                    if (g->AvatarStatus)
-                    {
-                        UI::Avatar::Build(S("av_1"), Label(S("Maya Chen")), base.Presence(UI::Avatar::Presence::Online));
-                        UI::Avatar::Build(S("av_2"), Label(S("Devon Brooks")), base.Presence(UI::Avatar::Presence::Away));
-                        UI::Avatar::Build(S("av_3"), Label(S("Priya Nair")), base.Presence(UI::Avatar::Presence::Busy));
-                        UI::Avatar::Build(S("av_4"), Label(S("Alex Rivera")), base.Presence(UI::Avatar::Presence::Offline));
-                    }
-                    else
-                    {
-                        UI::Avatar::Build(S("av_1"), Label(S("Maya Chen")), base);
-                        UI::Avatar::Build(S("av_2"), Label(S("Devon Brooks")), base);
-                        UI::Avatar::Build(S("av_3"), Label(S("Priya Nair")), base);
-                        UI::Avatar::Build(S("av_4"), Label(S("Alex Rivera")), base);
-                    }
+                    using Presence = UI::Avatar::Presence;
+                    const auto avatar = [&](const SChar* id, const SChar* name, Presence status) {
+                        UI::Avatar::Build(id, Label(name), base.Presence(g->AvatarStatus ? status : Presence::None));
+                    };
+                    avatar(S("av_1"), S("Maya Chen"), Presence::Online);
+                    avatar(S("av_2"), S("Devon Brooks"), Presence::Away);
+                    avatar(S("av_3"), S("Priya Nair"), Presence::Busy);
+                    avatar(S("av_4"), S("Alex Rivera"), Presence::Offline);
                 }
                 UI::EndContainer();
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-                {
-                    const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
-                    const i32 ps = Segmented(S("ctrl_av_sz"), sizes, g->AvatarSize);
-                    if (ps >= 0) g->AvatarSize = ps;
-                    if (UI::Toggle::Build(S("ctrl_av_st"), g->AvatarStatus, Label(S("Presence dot"))).Toggled) g->AvatarStatus = !g->AvatarStatus;
-                }
-                UI::EndContainer();
+                SizeProperty(S("ctrl_av_sz"), g->AvatarSizePicker);
+                ToggleProperty(S("ctrl_av_st"), S("Presence dot"), g->AvatarStatus);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildEmptyStatePage()
         {
-            StoryHeader(S("FEEDBACK"), S("Empty State"),
-                S("Helpful zero-data placeholder guiding the user to their next primary action."));
+            StoryHeader(S("Helpful zero-data placeholder guiding the user to their next primary action."));
 
             BeginStage(S("emp_stage"), 280);
             {
@@ -239,6 +202,13 @@ namespace Harness::Cli::GalleryApp
             EndStage();
         }
 
+        void Shutdown()
+        {
+            UI::ComboBox::ReleaseState(g->ProgressTonePicker);
+            UI::ComboBox::ReleaseState(g->AlertTonePicker);
+            UI::ComboBox::ReleaseState(g->AvatarSizePicker);
+        }
+
         void BuildPage(PageId page)
         {
             switch (page)
@@ -248,7 +218,7 @@ namespace Harness::Cli::GalleryApp
                 case PageId::BadgeChip: BuildBadgeChipPage(); break;
                 case PageId::Avatar: BuildAvatarPage(); break;
                 case PageId::EmptyState: BuildEmptyStatePage(); break;
-                default: BuildProgressPage(); break;
+                default: S_FAIL(S("Unknown Feedback example"));
             }
         }
     }
@@ -256,5 +226,6 @@ namespace Harness::Cli::GalleryApp
     const DomainModule FeedbackModule = {
         .Initialize = Feedback::Initialize,
         .BuildPage = Feedback::BuildPage,
+        .Shutdown = Feedback::Shutdown,
     };
 }

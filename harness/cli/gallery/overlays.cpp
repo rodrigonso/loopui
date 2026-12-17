@@ -50,7 +50,7 @@ namespace Harness::Cli::GalleryApp
             UI::TextInput::State* ModalInput = nullptr;
 
             UI::Sheet::State* SheetState = nullptr;
-            i32 SheetSide = 0;
+            UI::ComboBox::State* SheetSidePicker = nullptr;
 
             UI::Popover::State* PopState = nullptr;
             Rect32 PopAnchor = {};
@@ -107,6 +107,7 @@ namespace Harness::Cli::GalleryApp
         void Initialize(SArena* permanentArena, GalleryHost* host)
         {
             g = SArena_Push<State>(permanentArena);
+            g->SheetSidePicker = MakeChoice();
             g->Host = host;
             g->InfoModal = UI::Modal::MakeState();
             g->ConfirmModal = UI::Modal::MakeState();
@@ -146,8 +147,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildModalPage()
         {
-            StoryHeader(S("OVERLAYS"), S("Modal"),
-                S("Centered focus-trapped dialogs with backdrop scrims, form inputs, and destructive confirmations."));
+            StoryHeader(S("Centered focus-trapped dialogs with backdrop scrims, form inputs, and destructive confirmations."));
 
             BeginStage(S("mod_stage"));
             {
@@ -165,29 +165,24 @@ namespace Harness::Cli::GalleryApp
 
         void BuildSheetPage()
         {
-            StoryHeader(S("OVERLAYS"), S("Sheet"),
-                S("Edge-anchored slide-in drawers for inspectors, filters, and secondary workflows."));
+            StoryHeader(S("Edge-anchored slide-in drawers for inspectors, filters, and secondary workflows."));
 
-            BeginStage(S("sh_stage"));
+            BeginPlayground(S("sh_stage"));
             {
                 if (UI::Button::Build(S("btn_open_sheet"), Label(S("Open Slide-in Sheet")), UI::Button::Options{}.Primary()).Activated())
                     UI::Sheet::Open(g->SheetState);
             }
-            EndStage();
-
-            BeginControls();
+            BeginProperties();
             {
                 const SChar* sides[] = { S("Right"), S("Left"), S("Bottom") };
-                const i32 ps = Segmented(S("ctrl_sh_side"), sides, g->SheetSide);
-                if (ps >= 0) g->SheetSide = ps;
+                ChoiceProperty(S("ctrl_sh_side"), S("Side"), sides, g->SheetSidePicker);
             }
-            EndControls();
+            EndPlayground();
         }
 
         void BuildPopoverTooltipPage()
         {
-            StoryHeader(S("OVERLAYS"), S("Popover & Tooltip"),
-                S("Anchored floating surfaces for rich controls and directional hover tooltips."));
+            StoryHeader(S("Anchored floating surfaces for rich controls and directional hover tooltips."));
 
             BeginStage(S("pt_stage"));
             {
@@ -213,8 +208,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildMenusPage()
         {
-            StoryHeader(S("OVERLAYS"), S("Menus"),
-                S("Application menu bars, button dropdown menus, and right-click context menus."));
+            StoryHeader(S("Application menu bars, button dropdown menus, and right-click context menus."));
 
             BeginStage(S("mn_stage"), 240, false);
             {
@@ -267,8 +261,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildToastPage()
         {
-            StoryHeader(S("OVERLAYS"), S("Toast"),
-                S("Non-blocking stacking notifications with semantic tones and automatic dismissal."));
+            StoryHeader(S("Non-blocking stacking notifications with semantic tones and automatic dismissal."));
 
             BeginStage(S("tst_stage"));
             {
@@ -290,8 +283,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildListViewPage()
         {
-            StoryHeader(S("COLLECTIONS"), S("ListView"),
-                S("Virtualized scrollable list supporting instant filtering, keyboard selection, and row badges."));
+            StoryHeader(S("Virtualized scrollable list supporting instant filtering, keyboard selection, and row badges."));
 
             BeginStage(S("lv_stage"), 300, false);
             {
@@ -336,8 +328,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildTreeViewPage()
         {
-            StoryHeader(S("COLLECTIONS"), S("TreeView"),
-                S("Expandable hierarchical tree with keyboard arrow navigation and branch indicators."));
+            StoryHeader(S("Expandable hierarchical tree with keyboard arrow navigation and branch indicators."));
 
             BeginStage(S("tv_stage"), 280, false);
             {
@@ -379,8 +370,7 @@ namespace Harness::Cli::GalleryApp
 
         void BuildTableViewPage()
         {
-            StoryHeader(S("COLLECTIONS"), S("TableView"),
-                S("Columnar data table with clickable sortable headers, selection, and crisp alignment."));
+            StoryHeader(S("Columnar data table with clickable sortable headers, selection, and crisp alignment."));
 
             BeginStage(S("tbl_stage"), 280, false);
             {
@@ -433,7 +423,7 @@ namespace Harness::Cli::GalleryApp
                 case PageId::ListView: BuildListViewPage(); break;
                 case PageId::TreeView: BuildTreeViewPage(); break;
                 case PageId::TableView: BuildTableViewPage(); break;
-                default: BuildModalPage(); break;
+                default: S_FAIL(S("Unknown Overlays example"));
             }
         }
 
@@ -473,8 +463,8 @@ namespace Harness::Cli::GalleryApp
                 if (r.ButtonIndex >= 0) UI::Modal::Close(g->ConfirmModal);
             }
 
-            const UI::Sheet::Side side = g->SheetSide == 1 ? UI::Sheet::Side::Left
-                                                           : (g->SheetSide == 2 ? UI::Sheet::Side::Bottom : UI::Sheet::Side::Right);
+            constexpr UI::Sheet::Side sides[] = { UI::Sheet::Side::Right, UI::Sheet::Side::Left, UI::Sheet::Side::Bottom };
+            const auto side = sides[UI::ComboBox::SelectedIndex(g->SheetSidePicker)];
             UI::Sheet::Begin(S("gal_sheet"), g->SheetState, UI::Sheet::Options{}.Side(side).Title(S("Build Inspector")));
             if (UI::Sheet::AcceptsContent(g->SheetState))
             {
@@ -520,6 +510,7 @@ namespace Harness::Cli::GalleryApp
 
         void Shutdown()
         {
+            UI::ComboBox::ReleaseState(g->SheetSidePicker);
             UI::Modal::ReleaseState(g->InfoModal);
             UI::Modal::ReleaseState(g->ConfirmModal);
             UI::TextInput::ReleaseState(g->ModalInput);

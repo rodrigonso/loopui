@@ -127,6 +127,7 @@ namespace UI
         u32 Draggable : 1 = false;
         u32 DragThreshold : 1 = false;
         u32 HideScrollbar : 1 = false;
+        u32 ScrollChaining : 1 = true;
         u32 MouseClickable : 1 = false;
         u32 Droppable : 1 = false;
         u32 DropKinds : 6 = 0;
@@ -419,6 +420,7 @@ namespace UI
         Opt<bool> Draggable = {};
         bool DragThreshold = false;
         Opt<bool> HideScrollbar = {};
+        Opt<bool> ScrollChaining = {};
         Opt<bool> MouseClickable = {};
         Opt<u32> DropKinds = {};
         Opt<bool> KeyboardFocusable = {};
@@ -721,6 +723,7 @@ namespace UI
         Derived& FlexWrap(bool w = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.Wrap = w; return static_cast<Derived&>(*this); }
         Derived& Reverse(bool r = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Layout.Reverse = r; return static_cast<Derived&>(*this); }
         Derived& HideScrollbar(bool v = true) requires ((Caps & OptionCap::Arrange) != 0) { this->Behavior.HideScrollbar = v; return static_cast<Derived&>(*this); }
+        Derived& ScrollChaining(bool v) requires ((Caps & OptionCap::Arrange) != 0) { this->Behavior.ScrollChaining = v; return static_cast<Derived&>(*this); }
 
         // Text (Glyph / Face / Paragraph / InheritedText)
         Derived& FontColor(Color c) requires ((Caps & (OptionCap::Glyph | OptionCap::InheritedText)) != 0) { this->Text.FontColor = c; return static_cast<Derived&>(*this); }

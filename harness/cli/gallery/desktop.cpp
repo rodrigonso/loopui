@@ -156,7 +156,7 @@ namespace Harness::Cli::GalleryApp
         void Build(PageId)
         {
             if (!g->Text) Prepare();
-            StoryHeader(S("PLATFORM"), S("Desktop"), S("Native dialogs, external applications, the clipboard and system directories."));
+            StoryHeader(S("Native dialogs, external applications, the clipboard and system directories."));
             Files();
             Messages();
             BeginSection(S("shell"), S("Open and reveal"));

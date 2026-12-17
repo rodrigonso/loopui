@@ -45,15 +45,8 @@ namespace UI::Modal
             const Edges inset = frame->Inset;
             const u16 top = header ? frame->Gap : inset.Top;
             const u16 bottom = state->HadFooter ? frame->Gap : inset.Bottom;
-            ElementOptions body = ElementOptions{}
-                                      .Width(SizeFill())
-                                      .Height(SizeFit())
-                                      .FlexShrink(1)
-                                      .Column()
-                                      .Overflow(options.Layout.Overflow.Or(Overflow::Auto))
-                                      .Padding(Padding(top, inset.Right, bottom, inset.Left));
-            body.Behavior.HideScrollbar = options.Behavior.HideScrollbar;
-            return body;
+            return Overlay::Internal::BodyViewport(options).Height(SizeFit()).FlexShrink(1)
+                .Padding(Padding(top, inset.Right, bottom, inset.Left));
         }
     }
 

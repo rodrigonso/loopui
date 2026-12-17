@@ -156,7 +156,7 @@ namespace Harness::Cli::GalleryApp
         {
             auto& settings = g->Settings;
             const bool blocked = settings.PermissionMode == Permission::Deny;
-            StoryHeader(S("START"), S("Automation"), blocked
+            StoryHeader(blocked
                 ? S("New requests are blocked. Choose Ask each time to review requests for control.")
                 : S("Send this prompt to your AI agent, then approve its request to control this window."));
             const auto card = UI::Card::Options{}.Width(UI::SizeFill()).Gap(UI::Sp(UI::Theme::Spacing::M));

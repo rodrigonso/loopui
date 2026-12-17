@@ -22,6 +22,8 @@ set_tests_properties(LoopUIUnmatchedFilter PROPERTIES WILL_FAIL TRUE)
 loopui_add_test(LoopUIUiTests SOURCES
     ui_tests.cpp
     options_tests.cpp
+    "${PROJECT_SOURCE_DIR}/harness/cli/view/activity.cpp"
+    "${PROJECT_SOURCE_DIR}/harness/cli/view/log.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp"
     ui/accordion_tests.cpp
     ui/automation_io_tests.cpp
