@@ -1349,12 +1349,7 @@ namespace UI
             }
         }
 
-        if (result.Flags & LeftPressed)
-        {
-            const auto target = Internal::PointerFocusTarget(element);
-            const bool applied = target.TargetID.IsValid() && SetKeyboardFocus(target.TargetID);
-            if (applied && target.TargetID == element->ID) keyboardFocus = target.State;
-        }
+        if (result.Flags & LeftPressed) keyboardFocus = Internal::FocusOnPress(element);
 
         auto& st = element->State;
         st.KeyboardFocus = result.KeyboardFocus = keyboardFocus;

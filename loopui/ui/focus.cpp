@@ -31,6 +31,13 @@ namespace UI
             return GetCurrentFrame() - target->State.LastFrameUsed <= (requireCurrentFrame ? 0u : 1u);
         }
 
+        Element* FocusableAncestor(Element* element)
+        {
+            for (Element* p = element; p && !p->Behavior.Disabled; p = VisualParentOf(p))
+                if (IsValidFocusTarget(p)) return p;
+            return nullptr;
+        }
+
         bool IsKeyboardNavCandidate(const Element* el, const Element* scope)
         {
             if (el == scope || !IsValidFocusTarget(el)) return false;
@@ -74,6 +81,7 @@ namespace UI
 
         KeyboardFocusInfo FocusFor(const Element* target)
         {
+            if (!target) return {};
             const auto state = target->Behavior.KeyboardActivatable ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
             return { target->ID, state, target->Behavior.CaptureTab != 0 };
         }
@@ -133,61 +141,40 @@ namespace UI
             return bestInScope ? bestInScope : best;
         }
 
-        Element* FindInTabOrder(Element* tabScope, Element* searchStart, bool forward, bool wrap = true)
+        // The scope itself marks both ends of the walk. Nested scopes are leaves.
+        Element* StepTabOrder(Element* scope, Element* node, bool forward)
         {
-            auto deepestLast = [tabScope](Element* box)
+            if (forward)
             {
-                while (LastChildOf(box) && !IsNestedFocusScope(box, tabScope)) box = LastChildOf(box);
-                return box;
-            };
-            Element* start = searchStart;
-            if (start == tabScope)
-            {
-                start = forward ? FirstChildOf(tabScope) : deepestLast(tabScope);
-                if (!start || start == tabScope) return nullptr;
-                if (IsKeyboardNavCandidate(start, tabScope) && !start->Behavior.SkipTabOrder) return start;
+                if (!IsNestedFocusScope(node, scope) && FirstChildOf(node)) return FirstChildOf(node);
+                for (Element* p = node; p && p != scope; p = VisualParentOf(p))
+                    if (Element* sibling = NextSiblingOf(p)) return sibling;
+                return scope;
             }
-            bool canWrap = wrap && searchStart != tabScope;
-            for (Element* box = start;;)
+
+            if (node != scope)
             {
-                Element* prev = box;
-                if (forward)
+                if (!PrevSiblingOf(node)) return VisualParentOf(node);
+                node = PrevSiblingOf(node);
+            }
+            while (!IsNestedFocusScope(node, scope) && LastChildOf(node)) node = LastChildOf(node);
+            return node;
+        }
+
+        Element* FindInTabOrder(Element* scope, Element* start, bool forward, bool wrap = true)
+        {
+            Element* node = start;
+            for (;;)
+            {
+                node = StepTabOrder(scope, node, forward);
+                if (!node || node == start) return nullptr;
+                if (node == scope)
                 {
-                    if (FirstChildOf(box) && !IsNestedFocusScope(box, tabScope)) box = FirstChildOf(box);
-                    else
-                    {
-                        for (Element* p = box; p && p != tabScope; p = VisualParentOf(p))
-                        {
-                            if (NextSiblingOf(p)) { box = NextSiblingOf(p); break; }
-                            Element* vp = VisualParentOf(p);
-                            if (vp == tabScope || !vp)
-                            {
-                                if (!canWrap) return nullptr;
-                                canWrap = false;
-                                box = FirstChildOf(tabScope);
-                                break;
-                            }
-                        }
-                    }
+                    if (!wrap) return nullptr;
+                    wrap = false;
+                    continue;
                 }
-                else
-                {
-                    if (PrevSiblingOf(box)) box = deepestLast(PrevSiblingOf(box));
-                    else
-                    {
-                        Element* vp = VisualParentOf(box);
-                        if (vp && vp != tabScope) box = vp;
-                        else
-                        {
-                            if (!canWrap) return nullptr;
-                            canWrap = false;
-                            box = deepestLast(tabScope);
-                        }
-                    }
-                }
-                if (!box || box == prev) return nullptr;
-                if (box != start && IsKeyboardNavCandidate(box, tabScope) && !box->Behavior.SkipTabOrder) return box;
-                if (box == start) return nullptr;
+                if (!node->Behavior.SkipTabOrder && IsKeyboardNavCandidate(node, scope)) return node;
             }
         }
 
@@ -203,20 +190,12 @@ namespace UI
                 {
                     Element* scope = NavigationRoot();
                     if (!scope) return;
-                    Element* start = GetElement(current.Focus.TargetID);
-                    if (origin.IsValid())
-                    {
-                        const auto source = Internal::PointerFocusTarget(GetElement(origin));
-                        if (source.TargetID.IsValid()) start = GetElement(source.TargetID);
-                    }
+                    Element* start = origin.IsValid() ? FocusableAncestor(GetElement(origin)) : nullptr;
+                    if (!start) start = GetElement(current.Focus.TargetID);
                     if (!IsDescendantOf(start, scope)) start = scope;
                     const bool wrap = mode != FocusScopeNavigation::DismissAtBoundary;
-                    Element* next = FindInTabOrder(scope, start, forward, wrap);
-                    if (next || wrap)
-                    {
-                        FocusAndReveal(next);
-                        return;
-                    }
+                    if (Element* next = FindInTabOrder(scope, start, forward, wrap)) return FocusAndReveal(next);
+                    if (wrap) return;
                 }
                 origin = current.Options.Origin;
                 PopFocusScope(current.ScopeID);
@@ -269,14 +248,11 @@ namespace UI
 
     namespace Internal
     {
-        KeyboardFocusInfo PointerFocusTarget(const Element* element)
+        KeyboardFocusState FocusOnPress(Element* element)
         {
-            for (const Element* el = element; el; el = VisualParentOf(el))
-            {
-                if (el->Behavior.Disabled) break;
-                if (IsValidFocusTarget(el)) return FocusFor(el);
-            }
-            return {};
+            Element* target = FocusableAncestor(element);
+            if (!ApplyKeyboardFocus(target) || target != element) return KeyboardFocusState::None;
+            return g_Context->Nav.Current().Focus.State;
         }
 
         void ProcessKeyboardNavFocus()
@@ -388,7 +364,7 @@ namespace UI
             const auto& scope = nav.Scopes[i];
             if (scope.Options.Mode == FocusScopeMode::Independent) return scope.Focus;
             // A context click need not have moved keyboard focus to its source.
-            if (scope.Options.Origin.IsValid()) return Internal::PointerFocusTarget(GetElement(scope.Options.Origin));
+            if (scope.Options.Origin.IsValid()) return FocusFor(FocusableAncestor(GetElement(scope.Options.Origin)));
         }
         return nav.Scopes[0].Focus;
     }

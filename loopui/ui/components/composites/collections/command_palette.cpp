@@ -35,7 +35,6 @@ namespace UI::CommandPalette
         FilterCore::Session FilterSession = {};
 
         u8 _FrameBackRequested : 1 = false;
-        u8 _FrameBackspaceOnEmpty : 1 = false;
         u8 _FrameCompletionRequested : 1 = false;
         u8 _FrameCloseClicked : 1 = false;
 
@@ -157,7 +156,6 @@ namespace UI::CommandPalette
     void Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         state->_FrameBackRequested = false;
-        state->_FrameBackspaceOnEmpty = false;
         state->_FrameCompletionRequested = false;
         state->_FrameCloseClicked = false;
         state->_FrameResult = {};
@@ -220,8 +218,8 @@ namespace UI::CommandPalette
                 .CaptureTab = options.Behavior.CaptureTab.Or(false),
             });
         state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.TabDirection > 0;
-        state->_FrameBackspaceOnEmpty = bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter));
-        state->_FrameBackRequested = bar.Input.LeadingButtonClicked || bar.Input.Cancelled;
+        state->_FrameBackRequested = bar.Input.LeadingButtonClicked || bar.Input.Cancelled
+            || (bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter)));
         state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
@@ -286,7 +284,7 @@ namespace UI::CommandPalette
             Close(state);
             result.Cancelled = true;
         }
-        else if (state->_FrameBackRequested || state->_FrameBackspaceOnEmpty || listResult.Cancelled)
+        else if (state->_FrameBackRequested || listResult.Cancelled)
         {
             DrillOut(state);
         }

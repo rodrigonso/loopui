@@ -120,6 +120,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
   menu or submenu (#109).
 - Disabled controls and their descendants no longer receive keyboard focus or edits.
+  Disabling a parent also closes any open picker inside it.
 - Switching between light and heavy graph views no longer repeatedly shrinks and
   recreates path buffers. Each draw buffer now shrinks based on its peak usage over 120 frames.
 - Fixed backdrop seams and sampling shifts at fractional scales, dark edges after

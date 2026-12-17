@@ -42,7 +42,6 @@ namespace UI::MultiSelect
         Overlay::Anchor Anchor = {};
         ValidationState Status = ValidationState::None;
         u8 SelectedOpen : 1 = false;
-        u8 Disabled : 1 = false;
         u8 Clearable : 1 = false;
         u8 ShowChevron : 1 = false;
         u8 Searchable : 1 = false;
@@ -258,7 +257,6 @@ namespace UI::MultiSelect
         frame.ItemFontSize = PickerCore::FontSize(options);
         frame.Anchor = options._Anchor;
         frame.Status = options._Status;
-        frame.Disabled = options.Behavior.Disabled.Or(false);
         frame.Clearable = options._Clearable;
         frame.ShowChevron = options._ShowChevron;
         frame.Searchable = options._Searchable;
@@ -283,7 +281,7 @@ namespace UI::MultiSelect
         S_FAIL_IF(!frame.TriggerOpen || frame.SelectedOpen, S("MultiSelect: BeginSelectedItem needs an open trigger and no open item"));
         frame.SelectedOpen = true;
         frame.ChipIndex = index;
-        return Chip::Begin(KeyedID(S("__chip"), (u64)index), SelectedChipOptions(frame.Disabled, frame.ChipFontSize, frame.ChipFontColor));
+        return Chip::Begin(KeyedID(S("__chip"), (u64)index), SelectedChipOptions(frame.Trigger->Behavior.Disabled, frame.ChipFontSize, frame.ChipFontColor));
     }
 
     Chip::Result EndSelectedItem(State* state)
@@ -311,7 +309,7 @@ namespace UI::MultiSelect
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.EndTrigger();
         S_FAIL_IF(frame.SelectedOpen, S("MultiSelect: missing EndSelectedItem"));
-        const bool disabled = frame.Disabled;
+        const bool disabled = frame.Trigger->Behavior.Disabled;
         const i64 selectedCount = SelectionCount(state);
         const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && selectedCount > 0,
             frame.ShowChevron ? IconId::ChevronDown : IconId{});
@@ -331,7 +329,7 @@ namespace UI::MultiSelect
         }
         else
         {
-            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, disabled, frame.Items.ItemCount);
+            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, frame.Items.ItemCount);
         }
         static_cast<ElementResult&>(result) = trigger;
         result.SelectedCount = SelectionCount(state);

@@ -178,6 +178,15 @@ namespace UI::DropdownMenu
             state->PendingJump = 0;
         }
 
+        void OpenContextMenu(State* state, Point32 anchor, ElementID origin)
+        {
+            ResetInteractionState(state);
+            Overlay::Open(&state->Core);
+            state->IsContextMenu = true;
+            state->ContextAnchor = anchor;
+            state->ContextOrigin = origin;
+        }
+
         void ResetCascade(State* state)
         {
             if (!state) return;
@@ -323,14 +332,7 @@ namespace UI::DropdownMenu
     void OpenAtMouse(State* state)
     {
         if (!state) return;
-
-        ResetInteractionState(state);
-        Overlay::Open(&state->Core);
-        if (!IsOpen(state)) return;
-
-        state->IsContextMenu = true;
-        state->ContextAnchor = GetMousePosition();
-        state->ContextOrigin = UI::Internal::PointerOrigin(::Input::PointerButton::Right);
+        OpenContextMenu(state, GetMousePosition(), UI::Internal::PointerOrigin(::Input::PointerButton::Right));
         ArmDrag(state);
     }
 
@@ -344,11 +346,9 @@ namespace UI::DropdownMenu
         }
         if (trigger.KeyboardFocus == KeyboardFocusState::None || !Input::Use(Input::Builtins::ContextMenu)) return;
         UI::Internal::SetInputModality(UI::Internal::InputModality::Keyboard);
-        Open(state);
         const Rect32 rect = Overlay::ScreenRect(trigger.Box);
-        state->IsContextMenu = true;
-        state->ContextAnchor = { rect.Left, rect.Bottom };
-        state->ContextOrigin = GetKeyboardFocus().TargetID;
+        OpenContextMenu(state, { rect.Left, rect.Bottom }, GetKeyboardFocus().TargetID);
+        state->SeedFirst = true;
     }
 
     bool AcceptsContent(const State* state)

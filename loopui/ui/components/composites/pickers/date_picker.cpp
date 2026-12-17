@@ -109,7 +109,6 @@ namespace UI::DatePicker
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const bool disabled = options.Behavior.Disabled.Or(false);
             bool changed = false;
             bool committed = false;
 
@@ -130,7 +129,7 @@ namespace UI::DatePicker
             }
             const ElementResult triggerResult = Button::End<TResult>();
 
-            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core);
             if (toggle == PickerCore::Toggle::Opened)
             {
                 Open(state);

@@ -42,7 +42,6 @@ namespace UI::ComboBox
         i64 CursorIndex = -1;
         u8 ItemClicked : 1 = false;
         u8 SearchSubmitted : 1 = false;
-        u8 Disabled : 1 = false;
         u8 Clearable : 1 = false;
         u8 ShowChevron : 1 = false;
     };
@@ -147,7 +146,6 @@ namespace UI::ComboBox
         frame.Size = EffectiveComponentSize(options._Size);
         frame.RowHeight = ListView::DefaultRowHeight(frame.Size);
         frame.Rows.Count = params.ItemCount;
-        frame.Disabled = options.Behavior.Disabled.Or(false);
         frame.Clearable = options._Clearable;
         frame.ShowChevron = options._ShowChevron;
         frame.Trigger = &PickerCore::BeginTrigger<Result>(id, options, frame.Size, options._Style, SizeFit(), options._Status);
@@ -158,7 +156,7 @@ namespace UI::ComboBox
     {
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.EndTrigger();
-        const bool disabled = frame.Disabled;
+        const bool disabled = frame.Trigger->Behavior.Disabled;
         const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && state->SelectedIndex >= 0,
             frame.ShowChevron ? IconId::ChevronDown : IconId{});
         const ElementResult trigger = Button::End<Result>();
@@ -174,7 +172,7 @@ namespace UI::ComboBox
         }
         else
         {
-            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, disabled, frame.Items.ItemCount, state->SelectedIndex);
+            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, frame.Items.ItemCount, state->SelectedIndex);
         }
 
         frame.Trigger->DataAs<Result>() = { state->SelectedIndex, frame.Items.ItemCount, IsOpen(state), frame.SelectedLabel,

@@ -393,7 +393,6 @@ namespace UI::TimePicker
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const bool disabled = options.Behavior.Disabled.Or(false);
             const Clock clock = { (bool)options._Use12Hour, ValidStep(options._MinuteStep) };
             if (!IsValid(value)) value = NoTime;
             const bool hasValue = IsValid(value);
@@ -418,7 +417,7 @@ namespace UI::TimePicker
             }
             const ElementResult triggerResult = Button::End<Result>();
 
-            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core);
             if (toggle == PickerCore::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {

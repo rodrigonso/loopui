@@ -38,8 +38,8 @@ so an inner list at its end hands the wheel on to the page around it; see
 A window starts without focus unless a control requests it. Tab visits the first eligible stop;
 Shift+Tab starts at the last. Raw elements are not focusable by default. `.SkipTabOrder()` removes
 a stop from sequential navigation, not from clicks, arrow navigation or programmatic focus.
-Disabled elements and their descendants cannot take focus or receive edits. Read-only fields
-remain focusable for selection and copying.
+Disabled elements and their descendants cannot take focus or receive edits. Disabling a picker
+or its parent closes its popup. Read-only fields remain focusable for selection and copying.
 
 `.KeyboardFocusable()` makes a focused control `Hot`: Enter (including keypad Enter) or Space
 invokes it. `.KeyboardActivatable()` makes it `Active` as soon as it receives focus, so a text

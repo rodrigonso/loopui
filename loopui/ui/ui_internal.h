@@ -402,7 +402,7 @@ namespace UI::Internal
     void UpdatePostLayoutDrop();
     void SetInputModality(InputModality modality);
     ElementID PointerOrigin(::Input::PointerButton button);
-    KeyboardFocusInfo PointerFocusTarget(const Element* element);
+    KeyboardFocusState FocusOnPress(Element* element);
     void ProcessKeyboardNavFocus();
     void RetireElementFocus(ElementID id);
     Element* ResolveKeyboardFocusOverlayTarget();

@@ -90,7 +90,7 @@ namespace UI::PickerCore
         bool SuppressFocusRing = true;
     };
     void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
-    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected = -1);
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected = -1);
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
     void NoMatches(const SChar* id, bool grow);
 
@@ -101,7 +101,7 @@ namespace UI::PickerCore
         Closed,
     };
 
-    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool disabled);
+    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool* fromEnd = nullptr);
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue);
 
     enum class Ending : u8

@@ -556,9 +556,7 @@ namespace UI::ColorPicker
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const bool disabled = options.Behavior.Disabled.Or(false);
             const bool showAlpha = options._ShowAlpha;
-            if (disabled) Close(state);
             if (!showAlpha) value.A = 255;
 
             if (!state->HasLast || state->Last != value)
@@ -597,7 +595,7 @@ namespace UI::ColorPicker
             }
             const ElementResult triggerResult = Button::End<Result>();
 
-            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core);
             if (toggle == PickerCore::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {
@@ -620,7 +618,7 @@ namespace UI::ColorPicker
                 break;
             case PickerCore::Ending::Commit:
             case PickerCore::Ending::Dismiss:
-                committed = true;
+                committed = !trigger.Behavior.Disabled;
                 Close(state);
                 break;
             default: break;

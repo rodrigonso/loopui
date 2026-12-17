@@ -168,22 +168,12 @@ namespace UI::PickerCore
         ListView::SetCursorKey(list, selected >= 0 ? (u64)selected + 1 : 1);
     }
 
-    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected)
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected)
     {
-        const Toggle toggle = TakeToggle(trigger, core, disabled);
-        if (toggle == Toggle::Opened) OpenList(core, list, selected);
-        else if (toggle == Toggle::None && !disabled)
-        {
-            for (const KeyboardOp& op : trigger.Keyboard)
-            {
-                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
-                {
-                    if (selected < 0 && op.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
-                    OpenList(core, list, selected);
-                    break;
-                }
-            }
-        }
+        bool fromEnd = false;
+        if (TakeToggle(trigger, core, &fromEnd) != Toggle::Opened) return;
+        if (fromEnd && selected < 0 && count > 0) selected = count - 1;
+        OpenList(core, list, selected);
     }
 
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
@@ -220,21 +210,23 @@ namespace UI::PickerCore
         EndContainer();
     }
 
-    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool disabled)
+    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool* fromEnd)
     {
-        if (disabled)
+        const bool showing = Overlay::IsShowing(core);
+        if (trigger.Box->Behavior.Disabled || (showing && trigger.Activated()))
         {
-            const bool showing = Overlay::IsShowing(core);
             Overlay::Close(core);
             return showing ? Toggle::Closed : Toggle::None;
         }
-        if (!trigger.Activated()) return Toggle::None;
-        if (Overlay::IsShowing(core))
+        if (trigger.Activated()) return Toggle::Opened;
+        if (showing || !trigger.Box->Behavior.HandlesVerticalArrows) return Toggle::None;
+        for (const KeyboardOp& op : trigger.Keyboard)
         {
-            Overlay::Close(core);
-            return Toggle::Closed;
+            if (op.Kind != KeyboardOpKind::Navigate || !op.Navigate.DeltaY) continue;
+            if (fromEnd) *fromEnd = op.Navigate.DeltaY < 0;
+            return Toggle::Opened;
         }
-        return Toggle::Opened;
+        return Toggle::None;
     }
 
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue)

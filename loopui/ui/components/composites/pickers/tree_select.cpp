@@ -256,7 +256,6 @@ namespace UI::TreeSelect
         u8 ActivatedHasChildren : 1 = false;
         u8 ActivatedIsExpanded : 1 = false;
         u8 SearchActive : 1 = false;
-        u8 Disabled : 1 = false;
         u8 Clearable : 1 = false;
         u8 ShowChevron : 1 = false;
         u8 Searchable : 1 = false;
@@ -278,7 +277,6 @@ namespace UI::TreeSelect
         frame.ItemFontSize = PickerCore::FontSize(options);
         frame.Anchor = options._Anchor;
         frame.Status = options._Status;
-        frame.Disabled = options.Behavior.Disabled.Or(false);
         frame.Clearable = options._Clearable;
         frame.ShowChevron = options._ShowChevron;
         frame.Searchable = options._Searchable;
@@ -300,7 +298,7 @@ namespace UI::TreeSelect
     {
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.EndTrigger();
-        const bool disabled = frame.Disabled;
+        const bool disabled = frame.Trigger->Behavior.Disabled;
         const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && state->SelectedNodeID != 0,
             frame.ShowChevron ? IconId::ChevronDown : IconId{});
         const ElementResult trigger = Button::End<Result>();
@@ -316,17 +314,7 @@ namespace UI::TreeSelect
             result.Cleared = true;
             Close(state);
         }
-        else
-        {
-            if (PickerCore::TakeToggle(trigger, &state->Core, disabled) == PickerCore::Toggle::Opened) Open(state);
-            if (!Overlay::IsShowing(&state->Core) && !disabled)
-            {
-                for (const KeyboardOp& op : trigger.Keyboard)
-                {
-                    if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0) { Open(state); break; }
-                }
-            }
-        }
+        else if (PickerCore::TakeToggle(trigger, &state->Core) == PickerCore::Toggle::Opened) Open(state);
         static_cast<ElementResult&>(result) = trigger;
         frame.Trigger->DataAs<Result>() = { state->SelectedNodeID, frame.Items.NodeCount, IsOpen(state), frame.SelectedLabel, frame.Status, {} };
         return trigger;
