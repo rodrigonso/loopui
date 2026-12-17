@@ -50,7 +50,7 @@ namespace UI::Alert
     static Element& BeginAlert(const SChar* id, const Options& options, const TextOptions& first, bool custom)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const ComponentMetrics metrics = GetComponentMetrics(size);
+        const ControlMetrics metrics = GetControlMetrics(size);
         const bool hasAction = !SString_IsEmpty(options._ActionLabel);
         const bool banner = options._Banner;
 
@@ -60,27 +60,29 @@ namespace UI::Alert
         const Color fillColor = Chrome::StatusSubtleColor(status);
         const u16 lineHeight = Renderer::MeasureInlineLineHeight(first.Text.ToFontSpec((u16)Theme::FontSize()));
 
-        const u16 textPadV = (u16)(metrics.Insets.Top + metrics.Gap);
+        const u16 textPadV = (u16)(metrics.Padding.Top + metrics.Gap);
         const bool trailing = custom || hasAction || options._Dismissible;
-        const u16 firstRow = trailing ? (u16)(ComputeControlHeight(size) + 0.5f) : lineHeight;
+        const u16 firstRow = trailing ? metrics.Height : lineHeight;
         const u16 lineInset = firstRow > lineHeight ? (u16)((firstRow - lineHeight) / 2) : (u16)0;
         const u16 padV = textPadV > lineInset + Sp(Theme::Spacing::XS) ? (u16)(textPadV - lineInset) : Sp(Theme::Spacing::XS);
-        const u16 padH = (u16)(metrics.Insets.Left + metrics.Gap);
-        const u16 radius = banner ? (u16)0 : Theme::PanelRadius();
+        const u16 padH = (u16)(metrics.Padding.Left + metrics.Gap);
+        const u16 radius = banner ? (u16)0 : PanelCornerRadius(size);
 
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
                                       .Height(SizeFit())
                                       .Row()
                                       .AlignItems(AlignItems::Start)
-                                      .Gap(metrics.Insets.Left)
+                                      .Gap(metrics.Padding.Left)
                                       .Padding(Padding(padV, trailing ? padV : padH, padV, padH))
-                                      .Border(banner ? Border(0, 0, ControlBorder().Bottom, 0) : ControlBorder())
+                                      .Border(banner ? Border(0, 0, metrics.BorderWidth, 0) : Border(metrics.BorderWidth))
                                       .BorderColor(Color::Lerp(surface, kindColor, c_edgeTint))
                                       .BackgroundColor(fillColor)
                                       .BorderRadius(BorderRadius(radius));
 
-        ElementOptions co = MergeElementOptions(options, defaults);
+        ElementOptions co = options.WithDefaults(defaults);
+        if (trailing && !options.Layout.Padding)
+            co.Layout.Padding = Chrome::SafePadding(Chrome::InnerCorners(co), *co.Layout.Padding);
 
         Element& element = BeginContainer<Result>(id, co);
         element.DataAs<Result>() = { {}, {}, options._Kind, banner, (bool)options._Dismissible, size, lineInset,

@@ -149,7 +149,7 @@ namespace Harness::Cli::GalleryApp
                     if (g->TabsAllowTearOut && bar.Drag.EndedOutside && bar.Drag.StableID)
                         TearOutTab(g->DocOrder, &g->DocCount, &g->ActiveDoc, bar.Drag.StableID, 1, titles);
 
-                    UI::Tabs::BeginContent(g->DocTabs, S("tab_panel"), UI::ElementOptions{}.Width(UI::SizeFill()).Padding(UI::Padding(UI::Sp(16), UI::Sp(4))));
+                    UI::Tabs::BeginContent(g->DocTabs, S("tab_panel"), UI::ElementOptions{}.Padding(UI::Padding(UI::Sp(16))));
                     const SChar* body = (g->ActiveDoc >= 0 && (u32)g->ActiveDoc < g->DocCount)
                         ? bodies[g->DocOrder[g->ActiveDoc]]
                         : S("All document tabs torn out. Use Restore tabs below.");
@@ -173,7 +173,7 @@ namespace Harness::Cli::GalleryApp
                             .Collapsed(g->RailCollapsed)
                             .AutoExpandOnHover()
                             .Width(UI::SizeFill())
-                            .Height(UI::SizePixels(UI::Sp(180))));
+                            .Height(UI::SizePixels(UI::Sp(224))));
                     const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
                     if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->RailCount) g->ActiveRail = bar.ClickedIndex;
                     if (bar.TabsReordered) MoveTabOrder(g->RailOrder, g->RailCount, &g->ActiveRail, bar.ReorderFromIndex, bar.ReorderToIndex, labels);
@@ -230,19 +230,15 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("sp_stage"), 260, false);
             {
-                UI::BeginContainer(S("sp_box"), UI::ElementOptions{}
-                                                    .Width(UI::SizeFill())
-                                                    .Height(UI::SizePixels(UI::Sp(220)))
-                                                    .Column()
-                                                    .Border(UI::Border(1))
-                                                    .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
-                                                    .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius())));
+                UI::SplitView::State* st = g->SplitDir == 0 ? g->HSplit : g->VSplit;
+                UI::SplitView::Options opts = g->SplitDir == 0
+                                                  ? UI::SplitView::Options{}.MinFirst(140).MinSecond(140)
+                                                  : UI::SplitView::Options{}.Column().MinFirst(70).MinSecond(70);
+                UI::SplitView::Begin(S("stage_split"), st, opts.Height(UI::SizePixels(UI::Sp(220)))
+                                                              .Border(UI::Border(1))
+                                                              .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
+                                                              .BorderRadius(UI::BorderRadius(UI::PanelCornerRadius())));
                 {
-                    UI::SplitView::State* st = g->SplitDir == 0 ? g->HSplit : g->VSplit;
-                    UI::SplitView::Options opts = g->SplitDir == 0
-                                                      ? UI::SplitView::Options{}.MinFirst(140).MinSecond(140)
-                                                      : UI::SplitView::Options{}.Column().MinFirst(70).MinSecond(70);
-                    UI::SplitView::Begin(S("stage_split"), st, opts);
                     UI::SplitView::BeginItem(st, 0, UI::ElementOptions{}
                                                         .Width(UI::SizeFill())
                                                         .Height(UI::SizeFill())
@@ -259,9 +255,8 @@ namespace Harness::Cli::GalleryApp
                                                         .JustifyContent(UI::JustifyContent::Center));
                     UI::Text(S("p2"), Label(S("Secondary Pane (drag divider)")), SecondaryText());
                     UI::SplitView::EndItem(st);
-                    UI::SplitView::End(st);
                 }
-                UI::EndContainer();
+                UI::SplitView::End(st);
             }
             EndStage();
 
@@ -411,7 +406,7 @@ namespace Harness::Cli::GalleryApp
                                                      .Column()
                                                      .Border(UI::Border(1))
                                                      .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
-                                                     .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius())));
+                                                     .BorderRadius(UI::BorderRadius(UI::PanelCornerRadius())));
                 {
                     UI::Toolbar::Begin(S("stage_tb"), UI::Toolbar::Options{}.Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS))));
                     if (UI::Button::BuildIcon(S("tb_b"), UI::IconId::Bold, UI::Button::Options{}.Ghost().Toggled(g->TbBold)).Activated()) g->TbBold = !g->TbBold;

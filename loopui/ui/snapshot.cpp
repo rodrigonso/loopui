@@ -128,6 +128,7 @@ namespace UI
                 Name(&l, S("position"), pos, (u32)s.Position);
                 Name(&l, S("flexWrap"), wraps, s.Wrap ? 1u : 0u);
                 Flag(&l, S("ignoresParentScroll"), s.IgnoresParentScroll);
+                Flag(&l, S("clipChildren"), s.ClipChildren);
                 return l;
             }
 

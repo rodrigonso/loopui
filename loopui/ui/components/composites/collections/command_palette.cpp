@@ -2,6 +2,7 @@
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/composites/internal/filter_core.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
 
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
@@ -160,42 +161,28 @@ namespace UI::CommandPalette
         state->_FrameCloseClicked = false;
         state->_FrameResult = {};
 
-        u16 widthSp = params.WidthSp ? params.WidthSp : c_defaultWidthDesign;
-        i32 modalMaxHeight;
-        if (params.MaxHeightPx)
-        {
-            modalMaxHeight = (i32)params.MaxHeightPx;
-        }
-        else
-        {
-            i32 viewportHeight = (i32)GetWindowSize().Height;
-            modalMaxHeight = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
-        }
+        const i32 viewportHeight = (i32)GetWindowSize().Height;
+        const i32 limit = max(1, min(viewportHeight * c_viewportHeightPercent / 100, viewportHeight - (i32)Sp(c_viewportMarginDesign)));
+        const Size modalMaxHeight = options.Layout.MaxHeight.Or(SizePixels((u16)limit));
+        const ComponentSize size = EffectiveComponentSize(options._Size);
+        ElementOptions contentDefaults = options._Bare ? ElementOptions{} : Chrome::Panel(size).SurfaceBackground();
+        contentDefaults.Column().Gap(0).Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit())
+            .MaxHeight(modalMaxHeight).Overflow(Overflow::Hidden).SuppressKeyboardFocusRing();
+        ElementOptions content = options.WithDefaults(contentDefaults);
 
         Modal::Begin(id, state->Modal,
             Modal::Options{}
                 .Padding(Padding(0))
                 .Border(Border(0))
                 .BackgroundColor(Color{})
-                .BorderRadius(BorderRadius(Theme::PanelRadius()))
+                .BorderRadius(content.Style.BorderRadius.Or(BorderRadius{}))
                 .Width(SizeFit())
-                .MaxHeight(SizePixels((u16)modalMaxHeight))
+                .MaxHeight(modalMaxHeight)
                 .Scrim(false)
                 .LightDismiss(true));
         if (!AcceptsContent(state)) return;
 
-        ComponentSize size = EffectiveComponentSize(options._Size);
-
-        ElementOptions contentDefaults = Chrome::Surface(Chrome::SurfaceRole::Floating)
-                                             .Column()
-                                             .Gap(0)
-                                             .Width(SizePixels(Sp(widthSp)))
-                                             .Height(SizeFit())
-                                             .MaxHeight(SizePixels((u16)modalMaxHeight))
-                                             .Overflow(Overflow::Hidden)
-                                             .SuppressKeyboardFocusRing();
-        contentDefaults.Style.Shadow = {};
-        ElementOptions content = MergeElementOptions(options, contentDefaults);
+        const auto body = ListCore::ResolveBody(content, options._Body, options._Bare);
         content.Behavior.CaptureTab = false;
         Element& outer = BeginContainer<Result>(S("__cp_content"), content);
 
@@ -211,7 +198,7 @@ namespace UI::CommandPalette
                 .Placeholder = params.Placeholder,
                 .LeadingIcon = drilledIn ? Icons::Icon{} : options._LeadingIcon,
                 .LeadingButton = drilledIn ? Icons::Icon(IconId::Back) : Icons::Icon{},
-                .Radius = BorderRadius(0),
+                .Bar = FilterCore::Measure(size, Chrome::InnerCorners(content)),
                 .ShowCloseButton = options._ShowCloseButton,
                 .AutoFocus = options._AutoFocus,
                 .SuppressKeyboardFocusRing = suppressFocusRing,
@@ -228,20 +215,10 @@ namespace UI::CommandPalette
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
-        listParams.DividerThickness = params.DividerThickness;
-        listParams.DividerColor = params.DividerColor;
         // The caller built these rows before this frame's filter edits.
         bar.Nav.ApplyToList(state->List, listParams, bar.Input.Changed);
 
-        ListView::Begin(S("__cp_list"), state->List, listParams,
-            ListView::Options{}
-                .Width(SizeFill())
-                .Height(SizeFit())
-                .Border(Border(0))
-                .BackgroundColor(Color{})
-                .BorderRadius(BorderRadius(0))
-                .SuppressKeyboardFocusRing(suppressFocusRing)
-                .Size(size));
+        ListView::BeginBody(S("__cp_list"), state->List, listParams, ListCore::Embedded(size, true, suppressFocusRing), body);
     }
 
     Result End(State* state)

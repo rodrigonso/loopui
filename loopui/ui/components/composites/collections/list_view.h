@@ -38,7 +38,6 @@ namespace UI::ListView
     void RevealKey(State* state, u64 key);
     bool SelectFirstRow(State* state, const Model& model);
 
-    f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     f32 MeasureContentHeight(const Model& rows, f32 dividerThickness);
 
     i64 FirstVisibleRow(const State* state);
@@ -51,21 +50,18 @@ namespace UI::ListView
     {
         Model Rows = {};
         u64 RowsRevision = 0;
-        f32 DividerThickness = 0.0f;
-        Opt<Color> DividerColor = {};
         Input::NavigateInfo InitialNavigation = {};
         LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
         u8 RevealCursor : 1 = false;
         u8 Submit : 1 = false;
-        u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
         u8 AllowReorder : 1 = false;
         u8 AnchorScroll : 1 = false;
         KeyboardOps FilterKeyboard = {};
     };
 
-    struct Options : OptionsBase<Options, OptionCap::Control>
+    struct Options : Collections::ViewOptions<Options>
     {
     };
 

@@ -22,6 +22,11 @@ namespace UI::GridCore
         f32 BoundaryX = 0.0f;
         f32 FlexWeight = 0.0f;
         ColumnSizeKind SizeKind = ColumnSizeKind::Flex;
+        bool First = false;
+        bool Last = false;
+        Padding CellPadding = {};
+
+        f32 PaddingWidth() const { return (f32)(CellPadding.Left + CellPadding.Right); }
     };
 
     struct ColumnRecord
@@ -59,12 +64,12 @@ namespace UI::GridCore
         ColumnRecord** _FrameRecords = nullptr;
         f32* _FrameMaxContentWidth = nullptr;
         u32 _FrameColumnCount = 0;
-        f32 _FrameCellPadH = 0.0f;
         u8 _FrameFixedColumns : 1 = false;
         u32 _FrameFrozenCount = 0;
         f32 _FrameFrozenWidth = 0.0f;
         Color _FrameHeaderBackground = {};
         Color _FrameRowBackground = {};
+        Opt<Padding> _FrameEdgePadding = {};
         Params _FrameParams = {};
 
         i32 _FrameSortClickedColumn = -1;
@@ -159,14 +164,17 @@ namespace UI::GridCore
         return (u16)max(0.0f, min(width, 65535.0f));
     }
 
-    static u32 VisibleColumnCount(const Params& params)
+    static Padding EdgeCellPadding(const Params& params, const Element& outer, Padding base)
     {
-        u32 visible = 0;
-        for (u32 i = 0; i < params.ColumnCount; i++)
-        {
-            if (!params.Columns[i].Hidden) visible++;
-        }
-        return visible;
+        const Corners corners = InnerClipRadii(&outer);
+        const Padding pad = outer.Layout.Padding;
+        const u16 lineInset = ComponentPadding(EffectiveComponentSize(params.ComponentSize)).Top + c_controlBorderWidth;
+        // Full-width cells meet the arc at the line box, not at the row's outer edge.
+        auto side = [&](u16 top, u16 bottom, u16 inset) {
+            const i32 required = max(Chrome::CornerClearance(top, lineInset + pad.Top), Chrome::CornerClearance(bottom, lineInset + pad.Bottom));
+            return (u16)max((i32)base.Left, required - inset);
+        };
+        return { base.Top, side(corners.TopRight, corners.BottomRight, pad.Right), base.Bottom, side(corners.TopLeft, corners.BottomLeft, pad.Left) };
     }
 
     static i32 NextVisibleColumn(const Params& params, u32 afterCol)
@@ -223,11 +231,26 @@ namespace UI::GridCore
         opts.Style.BackgroundColor = ListCore::CompositeOver(opaqueBase, opts.Style.BackgroundColor.Or(Color{}));
     }
 
+    static void TakeEdgePadding(State* state, ElementOptions& row)
+    {
+        // Keep the full column span for layout, resizing and frozen cells.
+        state->_FrameEdgePadding = row.Layout.Padding;
+        if (row.Layout.Padding) row.Layout.Padding->Left = row.Layout.Padding->Right = 0;
+    }
+
     static void ApplyCellColumnLayout(ElementOptions& opts, const State* state, i32 col, Color opaqueBase)
     {
         if (col >= 0 && col < (i32)state->_FrameColumnCount && !state->_FrameParams.Columns[col].Hidden)
         {
-            ApplyColumnLayout(opts, state->_FrameColumns[col]);
+            const ColumnLayout& column = state->_FrameColumns[col];
+            if (!opts.Layout.Padding)
+            {
+                Padding pad = column.CellPadding;
+                if (column.First && state->_FrameEdgePadding) pad.Left = state->_FrameEdgePadding->Left;
+                if (column.Last && state->_FrameEdgePadding) pad.Right = state->_FrameEdgePadding->Right;
+                opts.Layout.Padding = pad;
+            }
+            ApplyColumnLayout(opts, column);
             ApplyFrozenCellLayout(opts, state, col, opaqueBase);
         }
         else
@@ -329,7 +352,7 @@ namespace UI::GridCore
         state->FlexWeightsCapacity = newCap;
     }
 
-    static void PopulateColumnSizes(State* state, SArena* permanentArena, const Params& params)
+    static void PopulateColumnSizes(State* state, SArena* permanentArena, const Params& params, const Element& outer)
     {
         u32 count = params.ColumnCount;
         if (count != state->LastColumnCount)
@@ -343,6 +366,9 @@ namespace UI::GridCore
             if (params.Columns[i].ColumnKey) KeyedRecord(state, permanentArena, params.Columns[i].ColumnKey);
         }
 
+        const Padding base = CollectionItemPadding();
+        ColumnLayout* first = nullptr;
+        ColumnLayout* last = nullptr;
         for (u32 i = 0; i < count; i++)
         {
             const Column& col = params.Columns[i];
@@ -350,10 +376,23 @@ namespace UI::GridCore
             state->_FrameRecords[i] = record;
             state->FlexWeights[i] = record->FlexSet ? record->FlexWeight : col.FlexWeight;
             state->PixelWidths[i] = record->PixelSet ? record->PixelWidth : DefaultGridWidthDesign(col);
+            if (col.Hidden) continue;
+            last = &state->_FrameColumns[i];
+            last->First = !first;
+            last->Last = false;
+            last->CellPadding = base;
+            if (!first) first = last;
+        }
+        if (first)
+        {
+            const Padding edge = EdgeCellPadding(params, outer, base);
+            first->CellPadding.Left = edge.Left;
+            last->CellPadding.Right = edge.Right;
+            last->Last = true;
         }
     }
 
-    static void UpdateActiveResizeDrag(State* state, const Params& params, f32 cellPadH)
+    static void UpdateActiveResizeDrag(State* state, const Params& params)
     {
         i32 col = state->ResizeDragCol;
         if (col < 0) return;
@@ -388,13 +427,13 @@ namespace UI::GridCore
         f32 newLeftVisual = state->ResizeLeftStartVisualPx + (f32)dx;
 
         u16 minLeft = MinColumnWidthPx(params.Columns[col]);
-        f32 minLeftVisual = (f32)minLeft + cellPadH;
+        f32 minLeftVisual = (f32)minLeft + state->_FrameColumns[col].PaddingWidth();
         f32 minRightTotal = 0.0f;
         for (u32 r = (u32)col + 1; r < params.ColumnCount; r++)
         {
             if (!params.Columns[r].Hidden && params.Columns[r].SizeKind == ColumnSizeKind::Flex)
             {
-                minRightTotal += (f32)MinColumnWidthPx(params.Columns[r]) + cellPadH;
+                minRightTotal += (f32)MinColumnWidthPx(params.Columns[r]) + state->_FrameColumns[r].PaddingWidth();
             }
         }
         newLeftVisual = max(minLeftVisual, min(newLeftVisual, totalVisualPx - minRightTotal));
@@ -414,7 +453,7 @@ namespace UI::GridCore
         StoreFlexWeights(state, params.ColumnCount);
     }
 
-    static void ResolveColumnWidths(State* state, const Params& params, f32 availableContentWidth, f32 cellPadH)
+    static void ResolveColumnWidths(State* state, const Params& params, f32 availableContentWidth)
     {
         u32 count = params.ColumnCount;
         bool fixedColumns = state->_FrameFixedColumns;
@@ -437,6 +476,7 @@ namespace UI::GridCore
                 continue;
             }
 
+            availableContentWidth -= layout.PaddingWidth();
             if (fixedColumns && col.SizeKind == ColumnSizeKind::Flex)
             {
                 layout.SizeKind = ColumnSizeKind::Pixels;
@@ -497,8 +537,8 @@ namespace UI::GridCore
                 layout.BoundaryX = boundaryX;
                 continue;
             }
-            layout.VisualWidth = layout.ContentWidth + cellPadH;
-            layout.MinVisualWidth = layout.MinContentWidth + cellPadH;
+            layout.VisualWidth = layout.ContentWidth + layout.PaddingWidth();
+            layout.MinVisualWidth = layout.MinContentWidth + layout.PaddingWidth();
             boundaryX += layout.VisualWidth;
             layout.BoundaryX = boundaryX;
         }
@@ -568,19 +608,15 @@ namespace UI::GridCore
         }
     }
 
-    void BeginFrame(State* state, ListCore::State* list, const Params& params, f32 outerWidth)
+    void BeginFrame(State* state, ListCore::State* list, const Params& params, const Element& outer)
     {
         SArena* frameArena = GetArena();
         SArena* permArena = ColumnArena(state);
         EnsureFlexWeights(state, permArena, params.ColumnCount);
 
+        f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
         if (outerWidth <= 0.0f) outerWidth = state->LastOuterWidth;
         state->LastOuterWidth = outerWidth;
-
-        Padding pad = CollectionItemPadding();
-        f32 cellPadH = (f32)pad.Left + (f32)pad.Right;
-        f32 totalCellPadding = cellPadH * (f32)VisibleColumnCount(params);
-        f32 availableWidth = max(0.0f, outerWidth - totalCellPadding);
 
         Params frameParams = params;
         if (params.ColumnCount > 0)
@@ -590,15 +626,13 @@ namespace UI::GridCore
 
         state->_FrameParams = frameParams;
         state->_FrameFixedColumns = (params.ColumnLayout == LayoutMode::Fixed);
-        state->_FrameCellPadH = cellPadH;
         state->_FrameColumnCount = params.ColumnCount;
         state->_FrameColumns = params.ColumnCount > 0 ? SArena_PushArrayRaw<ColumnLayout>(frameArena, params.ColumnCount) : nullptr;
         state->_FrameRecords = params.ColumnCount > 0 ? SArena_PushArrayRaw<ColumnRecord*>(frameArena, params.ColumnCount) : nullptr;
 
-        PopulateColumnSizes(state, permArena, frameParams);
-        UpdateActiveResizeDrag(state, frameParams, cellPadH);
-        if (params.ColumnCount > 0) ResolveColumnWidths(state, frameParams, availableWidth, cellPadH);
-        else state->ContentWidth = 0.0f;
+        PopulateColumnSizes(state, permArena, frameParams, outer);
+        UpdateActiveResizeDrag(state, frameParams);
+        ResolveColumnWidths(state, frameParams, outerWidth);
         ResolveFrozenColumns(state, frameParams);
         state->_FrameColumnShift = nullptr;
         state->_FrameColumnsReordered = false;
@@ -842,10 +876,11 @@ namespace UI::GridCore
         headerDefaults.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
         headerDefaults.Style.BorderColor = Chrome::DividerColor();
 
-        ElementOptions headerOpts = MergeElementOptions(params.HeaderOptions, headerDefaults);
+        ElementOptions headerOpts = params.HeaderOptions.WithDefaults(headerDefaults);
         headerOpts.Layout.Width = SizeFill();
         headerOpts.Layout.Height = SizeFit();
         headerOpts.Layout.Direction = FlexDirection::Row;
+        TakeEdgePadding(state, headerOpts);
 
         if (fixedColumns)
         {
@@ -909,8 +944,7 @@ namespace UI::GridCore
         ComponentSize specSize = EffectiveComponentSize(params.ComponentSize);
 
         ElementOptions cellDefaults = {};
-        cellDefaults.Layout.Height = SizePixels((u16)ComputeControlHeight(specSize));
-        cellDefaults.Layout.Padding = CollectionItemPadding();
+        cellDefaults.Layout.Height = ControlMinHeight(specSize);
         cellDefaults.Layout.Direction = FlexDirection::Row;
         cellDefaults.Layout.AlignItems = AlignItems::Center;
         cellDefaults.Layout.ColumnGap = ComponentGap(specSize);
@@ -927,7 +961,7 @@ namespace UI::GridCore
         const bool reorderable = params.AllowColumnReorder && col < params.ColumnCount && !params.Columns[col].Hidden;
         if (reorderable) cellDefaults.Behavior.TouchAction = TouchAction::None;
 
-        ElementOptions merged = MergeElementOptions(options, cellDefaults);
+        ElementOptions merged = options.WithDefaults(cellDefaults);
         if (reorderable && options.Behavior.Draggable.Or(true)) merged.Draggable(DragMode::Threshold);
         ApplyCellColumnLayout(merged, state, (i32)col, state->_FrameHeaderBackground);
         const bool isDragged = state->ColumnDrag.Active() && state->ColumnDrag.SourceKey == (u64)col + 1;
@@ -971,46 +1005,31 @@ namespace UI::GridCore
         return cellResult;
     }
 
-    Element& BeginRow(State* state, ListCore::State* list, const RowParams& params, const ElementOptions& options)
+    Element& BeginRow(State* state, ListCore::State* list, const ListCore::Body& body, const RowParams& params, const ElementOptions& options)
     {
         const f32 rowHeight = ListCore::RowHeight(list);
-        ElementOptions defaults = {};
-        defaults.Style.BorderRadius = BorderRadius(CornerRadiusForHeight(rowHeight));
-        if (!params.HasColumns)
-        {
-            defaults.Layout.Width = SizeFill();
-            defaults.Layout.Padding = CollectionRowPadding();
-            defaults.Layout.Direction = FlexDirection::Row;
-            defaults.Layout.AlignItems = AlignItems::Center;
-        }
-        if (params.Selected)
-        {
-            defaults.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
-            defaults.Behavior.Selected = true;
-        }
-
-        ElementOptions merged = MergeElementOptions(options, defaults);
+        ElementOptions merged = body.RowOptions(rowHeight, params.Selected, options);
         merged.Layout.Height = SizePixels((u16)max(0.0f, rowHeight));
-        if (params.HasColumns)
+        if (body.Columns)
         {
+            TakeEdgePadding(state, merged);
             merged.Layout.Width = FixedColumns(state) ? SizePixels(RowWidthPixels(state)) : SizeFill();
             merged.Layout.Direction = FlexDirection::Row;
             merged.Layout.AlignItems = AlignItems::Stretch;
-            if (!options.Layout.Padding) merged.Layout.Padding = Padding{};
         }
         merged.Behavior.Hoverable = params.Selectable;
         merged.Behavior.MouseClickable = true;
 
-        if (state && params.HasColumns && FrozenCount(state) > 0)
+        if (state && body.Columns && FrozenCount(state) > 0)
         {
-            const Color rowBase = ListCore::OpaqueRowColor(params.OuterBackground, params.AlternatingRows, params.Index);
+            const Color rowBase = ListCore::OpaqueRowColor(params.OuterBackground, body.Style.AlternatingRows, params.Index);
             state->_FrameRowBackground = ListCore::CompositeOver(rowBase, merged.Style.BackgroundColor.Or(Color{}));
         }
 
         Element& row = MakeElement<Collections::RowResult>(KeyedID(S("__row"), params.Key), merged);
         row.DataAs<Collections::RowResult>() = { params.Key, params.Index, params.Selected != 0, params.Expanded != 0, params.Depth };
         BeginParent(&row);
-        if (params.HasColumns) EmitFrozenSpacer(state);
+        if (body.Columns) EmitFrozenSpacer(state);
         return row;
     }
 
@@ -1030,7 +1049,6 @@ namespace UI::GridCore
 
         ElementOptions cellDefaults = {};
         cellDefaults.Layout.Height = SizeFill();
-        cellDefaults.Layout.Padding = CollectionItemPadding();
         cellDefaults.Layout.JustifyContent = JustifyContent::Center;
         cellDefaults.Layout.AlignItems = (align == Renderer::TextAlign::MiddleRight || align == Renderer::TextAlign::TopRight || align == Renderer::TextAlign::BottomRight) ? AlignItems::End : (align == Renderer::TextAlign::Center || align == Renderer::TextAlign::TopCenter || align == Renderer::TextAlign::BottomCenter) ? AlignItems::Center : AlignItems::Start;
         cellDefaults.Text.Alignment = align;
@@ -1038,7 +1056,7 @@ namespace UI::GridCore
         cellDefaults.Text.Wrapping = TextWrap::NoWrap;
         cellDefaults.Layout.Overflow = Overflow::Hidden;
 
-        ElementOptions merged = MergeElementOptions(options, cellDefaults);
+        ElementOptions merged = options.WithDefaults(cellDefaults);
         if (horizontalContent)
         {
             merged.Layout.Direction = FlexDirection::Row;
@@ -1079,10 +1097,7 @@ namespace UI::GridCore
         u32 dividerCount = state->_FrameFixedColumns ? state->_FrameColumnCount : state->_FrameColumnCount - 1;
         if (dividerCount == 0) return;
 
-        f32 actualWidth = (f32)(bounds.Right - bounds.Left);
-        f32 totalCellPadding = state->_FrameCellPadH * (f32)VisibleColumnCount(params);
-        f32 availableWidth = max(0.0f, actualWidth - totalCellPadding);
-        ResolveColumnWidths(state, params, availableWidth, state->_FrameCellPadH);
+        ResolveColumnWidths(state, params, (f32)(bounds.Right - bounds.Left));
 
         const Color accent = Theme::GetColor(Theme::ColorToken::Accent);
 
@@ -1190,7 +1205,6 @@ namespace UI::GridCore
                                            .Overflow((fitHeight && !fixedColumns) ? Overflow::Hidden : Overflow::Scroll);
         scrollOptions.Behavior = params.Focus;
         scrollOptions.Clickable();
-        if (params.BodyPadding) scrollOptions.Layout.Padding = *params.BodyPadding;
 
         RevealContext* reveal = SArena_Push<RevealContext>(GetArena(), sel, params.Rows);
 

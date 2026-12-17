@@ -202,7 +202,7 @@ namespace UI::FileDropZone
                                       .Gap(Sp(Theme::Spacing::S))
                                       .AlignItems(AlignItems::Center)
                                       .JustifyContent(JustifyContent::Center)
-                                      .BorderRadius(BorderRadius(Theme::PanelRadius()))
+                                      .BorderRadius(BorderRadius(PanelCornerRadius(size)))
                                       .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken))
                                       .BorderColor(baseBorderColor)
                                       .RenderBackground(RenderDropZoneBackground);
@@ -215,7 +215,7 @@ namespace UI::FileDropZone
             defaults.Style.Cursor = Cursor::Hand;
         }
 
-        ElementOptions root = MergeElementOptions(options, defaults);
+        ElementOptions root = options.WithDefaults(defaults);
         root.Behavior.DropKinds = disabled ? 0u : dropKinds;
 
         Element& element = BeginContainer<Result>(id, root);

@@ -1,6 +1,7 @@
 #include "tests/ui/support.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/composites/collections/tree_view.h"
+#include "loopui/ui/settings.h"
 
 namespace UiTests
 {
@@ -120,6 +121,7 @@ namespace UiTests
         static inline UI::TreeView::State* Tree = nullptr;
         static inline UI::TreeView::Node Nodes[2] = {};
         static inline bool Columns = true;
+        static inline bool Compact = false;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
@@ -127,6 +129,7 @@ namespace UiTests
             Nodes[0] = { 1, 0, false };
             Nodes[1] = { 2, 0, false };
             Columns = true;
+            Compact = false;
         }
 
         static void Shutdown() { UI::TreeView::ReleaseState(Tree); }
@@ -144,7 +147,10 @@ namespace UiTests
             params.NodesRevision = 1;
             params.Columns = Columns ? columns : nullptr;
             params.ColumnCount = Columns ? 2 : 0;
-            UI::TreeView::Begin(S("tree"), Tree, params, UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200)));
+            auto options = UI::TreeView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(200));
+            if (Compact) params.RowHeight = 12;
+            else options.BorderRadius(UI::BorderRadius(32));
+            UI::TreeView::Begin(S("tree"), Tree, params, options);
             for (i64 row = UI::TreeView::FirstVisibleRow(Tree); row < UI::TreeView::LastVisibleRow(Tree); ++row)
             {
                 UI::TreeView::BeginRow(Tree, row);
@@ -165,10 +171,33 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
         DO(engine, "assert __col_hdr:1");
+        const i32 left = QueryBox(engine, S("tree")).X;
+        const auto gridRow = QueryBox(engine, S("__row:1"));
+        CHECK(gridRow.X == left + 1 && gridRow.X == QueryBox(engine, S("__col_hdr:0")).X && gridRow.Radius == 0);
         DO(engine, "click drop_columns --wait");
         DO(engine, "wait --frames 3");
         DO(engine, "assert __col_hdr:1 missing");
         DO(engine, "assert tree.count == 2");
+        const auto row = QueryBox(engine, S("__row:1"));
+        CHECK(row.X > left + 3 && row.Radius == row.Height / 2);
+        Close(app);
+    }
+
+    void TreeView_CompactRows_KeepClearOfPanelCorners()
+    {
+        Session* app = OpenFor<TreeColumnRemovalApp>();
+        auto* engine = app->Engine;
+        TreeColumnRemovalApp::Columns = false;
+        TreeColumnRemovalApp::Compact = true;
+        CHECK(UI::Settings::SetRoundnessPercent(320));
+        DO(engine, "wait --frames 3");
+        const auto panel = QueryBox(engine, S("tree"));
+        const auto row = QueryBox(engine, S("__row:1"));
+        CHECK(row.Height == 12 && row.Radius == row.Height / 2);
+        const i32 dx = panel.X + panel.Radius - row.X - row.Radius;
+        const i32 dy = panel.Y + panel.Radius - row.Y - row.Radius;
+        const i32 clearance = panel.Radius - 1 - row.Radius;
+        CHECK(dx * dx + dy * dy < clearance * clearance);
         Close(app);
     }
 }

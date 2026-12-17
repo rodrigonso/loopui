@@ -53,6 +53,8 @@ if(LOOPUI_BUILD_CLI)
     target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${PROJECT_VERSION}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
+    # Compile the custom component example without the framework's private precompiled headers.
+    set_source_files_properties(cli/gallery/overview.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     loopui_configure_compilation(LoopUIGallery)
     target_include_directories(LoopUIGallery PRIVATE "${_generated}")
 

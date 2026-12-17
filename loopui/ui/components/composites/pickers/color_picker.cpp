@@ -414,8 +414,8 @@ namespace UI::ColorPicker
         Color BuildHexRow(State* state, Color picked, bool showAlpha, ComponentSize size)
         {
             BeginContainer(S("__edit"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::S)));
-            const u16 controlHeight = ControlMinHeight(size).Value;
-            Element& preview = BeginContainer<SwatchResult>(S("__preview"), SwatchOptions(controlHeight, ControlCornerRadius(size)));
+            const auto metrics = GetControlMetrics(size);
+            Element& preview = BeginContainer<SwatchResult>(S("__preview"), SwatchOptions(metrics.Height, metrics.CornerRadius));
             EndContainer();
 
             SChar hexText[12];
@@ -461,7 +461,7 @@ namespace UI::ColorPicker
             const i32 rawExtent = (i32)Sp(DesignControlHeight(size)) - (i32)Sp(Theme::Spacing::M);
             const u16 extent = (u16)max(1, rawExtent);
             const u32 perRow = max(1u, (u32)((width + gap) / (extent + gap)));
-            const u16 radius = SquareCornerRadius((f32)extent);
+            const u16 radius = CornerRadiusForHeight((f32)extent);
             u32 tabStop = 0;
             for (u32 index = 0; index < options._PresetCount; index++)
             {
@@ -527,7 +527,7 @@ namespace UI::ColorPicker
                 edited = true;
             }
 
-            const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
+            const u16 stripRadius = CapsuleCornerRadius(min(editorWidth, stripHeight));
             const ElementOptions stripOptions =
                 ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).BorderRadius(BorderRadius(stripRadius)).RenderBackground(RenderSlider);
             Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done);
@@ -580,10 +580,10 @@ namespace UI::ColorPicker
             Element& trigger = Button::Begin<Result>(id, buttonOptions);
             {
                 const u16 fontSize = PickerCore::FontSize(buttonOptions);
-                const i32 border = 2 * (i32)ControlBorder().Top;
+                const i32 border = c_controlBorderFrame;
                 const u16 swatchExtent = options._SwatchOnly ? (u16)max(1, (i32)controlHeight - 2 * (i32)swatchInset - border)
                                                              : (u16)(fontSize + Sp(Theme::Spacing::XXS));
-                Element& swatch = BeginContainer<SwatchResult>(S("__swatch"), SwatchOptions(swatchExtent, SquareCornerRadius((f32)swatchExtent)));
+                Element& swatch = BeginContainer<SwatchResult>(S("__swatch"), SwatchOptions(swatchExtent, CornerRadiusForHeight((f32)swatchExtent)));
                 swatch.DataAs<SwatchResult>() = { value, false };
                 EndContainer();
                 if (!options._SwatchOnly)

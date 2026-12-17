@@ -381,6 +381,8 @@ namespace UI::Internal
         return true;
     }
 
+    bool HitTest(const Element* el, Point32 position, Point32* local = nullptr);
+
     S_FORCEINLINE Rect32 WindowRect(const Element* el, Rect32 rect)
     {
         const ScrollOffset s = el->Geometry.CumulativeScrollTransform;

@@ -309,7 +309,7 @@ namespace UI::TreeView
             Params Tree = {};
             i64 CurrentRow = -1;
             i64 ActivatedRow = -1;
-            Padding TreePadding = {};
+            ListCore::Body Body = {};
             ComponentSize Size = ComponentSize::Medium;
             f32 IndentWidth = 0.0f;
             u16 ChevronWidth = 0;
@@ -442,8 +442,6 @@ namespace UI::TreeView
     i64 LastVisibleRow(const State* state) { return state ? ListCore::LastVisibleRow(state->Core) : 0; }
 
     f32 RowHeight(const State* state) { return state ? ListCore::RowHeight(state->Core) : 0.0f; }
-
-    f32 DefaultRowHeight(Opt<ComponentSize> size) { return ComputeControlHeight(EffectiveComponentSize(size)); }
 
     RowInfo Row(const State* state, i64 visibleRow)
     {
@@ -594,9 +592,9 @@ namespace UI::TreeView
         const bool hasColumns = params.ColumnCount > 0;
 
         GridCore::BodyParams body = {};
-        body.ListParams = GridCore::ListParamsOf(params, (i64)state->Rows.Count);
+        body.ListParams = { .ItemCount = (i64)state->Rows.Count, .RowHeight = params.RowHeight,
+            .Style = state->Frame.Body.Style, .RowSnap = params.RowSnap };
         body.Rows = RowsOf(state);
-        body.BodyPadding = params.BodyPadding ? params.BodyPadding : (!hasColumns ? Opt<Padding>(state->Frame.TreePadding) : Opt<Padding>{});
         body.HandleKeyboard = HandleCoreKeyboard;
         body.KeyboardContext = state;
         body.WrapperID = S("__tree_body");
@@ -611,18 +609,18 @@ namespace UI::TreeView
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         const bool hasColumns = params.ColumnCount > 0;
-        const ComponentSize treeSize = EffectiveComponentSize(options._Size);
-        const Padding treePadding = options.Layout.Padding.Or(Padding(CollectionSurfaceInset(treeSize)));
+        ElementOptions outerOpts = ListCore::Surface(options, options._Bare, hasColumns);
+        auto body = ListCore::ResolveBody(outerOpts, options._Body, options._Bare, hasColumns);
+        if (!hasColumns && params.RowHeight > 0) body.Region.FitRows(params.RowHeight);
+        return BeginBody(id, state, params, outerOpts, body, &options);
+    }
 
-        ElementOptions outerOpts = MergeElementOptions(options,
-            ListCore::SurfaceDefaults(hasColumns ? FlexDirection::Column : FlexDirection::Row));
-        outerOpts.Layout.Padding = hasColumns ? treePadding : Padding{};
-        if (hasColumns)
-        {
-            outerOpts.Layout.Direction = FlexDirection::Column;
-            outerOpts.Layout.Overflow = Overflow::Hidden;
-        }
-        outerOpts.Behavior.MouseClickable = true;
+    Element& BeginBody(const SChar* id, State* state, const Params& params, ElementOptions outerOpts, const ListCore::Body& body, const Options* grid)
+    {
+        const bool hasColumns = params.ColumnCount > 0;
+        S_FAIL_IF(hasColumns && !grid);
+        const ComponentSize treeSize = EffectiveComponentSize(outerOpts._Size);
+        if (!hasColumns) outerOpts.Layout.Padding = body.Region.Insets;
         const auto focus = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
 
         Element& outer = MakeElement<Result>(id, outerOpts);
@@ -631,12 +629,12 @@ namespace UI::TreeView
         state->Frame = {
             .Outer = &outer,
             .Tree = params,
-            .TreePadding = hasColumns ? Padding{} : treePadding,
+            .Body = body,
             .Size = treeSize,
             .IndentWidth = params.IndentWidth > 0.0f ? params.IndentWidth : (f32)Sp(Theme::Spacing::S),
             .Focus = focus,
         };
-        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = DefaultRowHeight(treeSize);
+        if (state->Frame.Tree.RowHeight <= 0.0f) state->Frame.Tree.RowHeight = ControlMinHeight(treeSize).Value;
         if (params.RevealCursor) SelectionCore::RequestReveal(&state->Sel, state->Sel.Cursor);
 
         if (state->PendingRevealNodeID != 0)
@@ -669,8 +667,7 @@ namespace UI::TreeView
 
         if (hasColumns)
         {
-            f32 outerWidth = (f32)(outer.Geometry.ContentRect.Right - outer.Geometry.ContentRect.Left);
-            GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, treeSize, Theme::GetColor(Theme::ColorToken::Background)), outerWidth);
+            GridCore::BeginFrame(state->GridState, state->Core, GridCore::ParamsOf(params, *grid, Theme::GetColor(Theme::ColorToken::Background)), outer);
 
             if (params.CustomHeader) return outer;
             if (params.ShowHeader) GridCore::EmitDefaultHeader(state->GridState);
@@ -743,7 +740,7 @@ namespace UI::TreeView
         state->Frame.ChevronClicked = false;
         state->Frame.ChevronModifiers = 0;
 
-        Element& row = GridCore::BeginRow(state->GridState, state->Core,
+        Element& row = GridCore::BeginRow(state->GridState, state->Core, state->Frame.Body,
             {
                 .Key = visibleRow->NodeID,
                 .Index = state->Frame.CurrentRow,
@@ -752,8 +749,6 @@ namespace UI::TreeView
                 .Selected = isSelected,
                 .Selectable = true,
                 .Expanded = visibleRow->IsExpanded != 0,
-                .AlternatingRows = state->Frame.Tree.AlternatingRows,
-                .HasColumns = hasColumns,
             },
             options);
 

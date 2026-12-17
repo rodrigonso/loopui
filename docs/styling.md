@@ -1,9 +1,9 @@
 # Styling and design language
 
-The rules, tokens and APIs LoopUI's components follow. Public tokens live in `loopui/ui/theme.h`
-(colours, radii, elevation) and `loopui/ui/animations.h` (`UI::Motion`), both included via
-`loopui/loopui.h`; framework-only component metrics and chrome helpers live in internal component
-headers. `loopui gallery` (`harness/cli/gallery`) and the `tests/controls` test app show every component in every state, theme, accent and size.
+Public tokens live in `loopui/ui/theme.h` (colours, radii, elevation) and `loopui/ui/animations.h`
+(`UI::Motion`). [Custom components](ui.md#building-a-custom-component) share the built-in
+metrics and `UI::Chrome` helpers in `loopui/ui/components/component.h`. All three headers
+are included by `loopui/loopui.h`.
 
 ## Design rules
 
@@ -31,11 +31,27 @@ headers. `loopui gallery` (`harness/cli/gallery`) and the `tests/controls` test 
 9. **Nothing shifts on state or variant change.** Borderless variants (`Ghost` buttons, `Bare`
    fields) reserve the border width.
 10. **Shared control height.** Buttons, fields, pickers, segmented controls, tabs and collection
-    rows share `ComputeControlHeight(size)` (`24`/`28`/`32` design px), so controls align cleanly.
+    rows share `UI::GetControlMetrics(size).Height` (`24`/`28`/`32` design px), so controls align cleanly.
 11. **Motion uses `UI::Motion` tokens** and lands immediately under reduced motion. Only loading
     indicators loop, and they hold still under reduced motion.
 12. **Windows are opaque.** Floating surfaces follow the app's
     [surface appearance](#motion--surface-appearance) preference. Other components can opt in.
+
+## Component defaults
+
+- `UI::Chrome::Control(size)` supplies fit height, a minimum height, padding, gap and corner
+  radius. It doesn't paint a background, add a border or enable interaction. Use it on the
+  actual hit target, not just the container around a group of targets.
+- `UI::Chrome::FieldFrame(size, style, status)` starts with `Control` and reserves a border
+  even for `UI::FieldStyle::Bare`. Outlined fields add the surface, shadow and border colour,
+  using `UI::Chrome::ValidationColor(status)` for an error, warning or success state.
+- `UI::Chrome::Panel(size)` supplies a surface fill, subtle border and panel radius. Use
+  `UI::Chrome::SafePadding(UI::Chrome::InnerCorners(panel), base)` for content that needs
+  clearance from the corners, or [derive a row region](ui.md#building-a-custom-component)
+  for selectable items. `ContentRadius(element)` accounts for both border and padding.
+- `UI::Chrome::FillFor(emphasis)` pairs `Fill`, `Content` and `Outline` for `Neutral`,
+  `Accent`, `Danger`, `Outline` or `Quiet` emphasis. If you replace the fill, use
+  `UI::Chrome::ContentOn(fill)` to choose a contrasting foreground.
 
 ## Colour roles & accents
 
@@ -81,9 +97,33 @@ All design pixels are authored at 13 px base font and scale with the user's font
 
 - **Spacing (`Theme::Spacing`):** `XXS` 2, `XS` 4, `S` 6, `M` 8, `ML` 10, `L` 12, `XL` 16, `XXL` 24, `XXXL` 32.
 - **Type (`Theme::Type`):** `Caption` 0.85, `Small` 0.92, `Compact` 0.92, `Body` 1.0, `Large` 1.15, `Title` 1.38. Monospace uses `Theme::MonoFontFamily()`.
-- **Radii (design px, 0 when rounded corners are off):** `Control` 6 (rescaled per `ComponentSize` via `ControlCornerRadius`), `Panel` 10, `Surface` 12. Clipping elements mask children along their inner padding curve (`InnerClipRadii`).
+- **Radii (design px):** `Control` 6 (also scaled by `ComponentSize`), `Panel` 10.
+  `UI::Settings::SetRoundnessPercent(150)` makes these 9 and 15 before font scaling.
+  The app saves one percentage for all themes (0–320, default 100). `GetRoundnessPercent()`
+  returns it even while `SetRoundedCornersEnabled(false)` forces square corners.
+  Use `UI::ControlCornerRadius(size)` and `UI::PanelCornerRadius(size)` to match built-in
+  controls and panels. Both default to the inherited component size. Controls stop at half
+  their standard height; panels add the compact list inset and border to that limit.
+  Flyouts, modals and sheets use the same panel radius. Docked sheet corners stay square.
+  For custom shapes, use
+  `UI::Theme::CornerRadius(designPixels)`. Explicit `BorderRadius` values stay in logical
+  pixels. Rendering caps each radius at half the shorter side.
+- **Clipping:** Clipping elements mask children along their inner padding curve (`InnerClipRadii`).
+  `.ClipChildren()` masks child painting and pointer hits without changing flex sizing.
+  Hidden overflow and scrolling still clip independently. See [collection insets](ui.md#collection-styling).
 - **Elevation (`BoxShadow` / `ElevationShadow`):** `None` (resting panels), `Control` (filled buttons, opaque fields, active segmented pills), `Raised` (elevated cards, dragging), `Floating` (flyouts, menus, dialogs) — each elevation carries `Key` + `Ambient` shadow layers.
-- **Control floor:** Controls declare `Height(SizeFit())` and pin `MinHeight(ControlMinHeight(size, border))` instead of manually summing line-height + padding + border.
+- **Control height:** Pass `options.Layout` as the last argument to `Control` or `FieldFrame`
+  before merging [caller options](ui.md#building-a-custom-component). An explicit height skips
+  the default minimum; an explicit border changes the minimum without changing the theme radius.
+  A caller's `MinHeight` always wins.
+
+Keep overrides local to the geometry they serve. Icon buttons fit the glyph, pagination
+reserves square slots that can grow for longer numbers, and segmented controls split padding
+between the track and its items. Chips and badges fit a compact line instead of imposing the
+control minimum. Framed checkboxes reduce vertical padding when the indicator is taller
+than the font's line box. Unframed checkboxes and toggles align the indicator with the leading edge;
+radio rows reserve space for the circle. A framed accordion clips its flush headers to the
+panel. Dots and radio indicators stay circular because the shape carries meaning.
 
 ## Font families
 

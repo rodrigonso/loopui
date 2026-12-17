@@ -101,6 +101,95 @@ namespace
             DO(engine, "assert swatch:2.toggled == true");
             DO(engine, "assert tog_shadows.on == false");
         } },
+        { "ThemeStudio_Roundness_ScalesControlsAndSurfacesAcrossThemes", [](Automation::Engine* engine) {
+            DO(engine, "prefer scale 1.25");
+            OpenPage(engine, PageId::ComboBox);
+            DO(engine, "assert stage_cb.style.borderRadius == 6");
+            DO(engine, "click bar_studio --wait");
+            DO(engine, "click sp_roundness --wait");
+            DO(engine, "key end --wait");
+            DO(engine, "key escape --wait");
+            const auto trigger = QueryBox(engine, S("stage_cb"));
+            CHECK(trigger.Radius == trigger.Height / 2);
+            DO(engine, "click stage_cb --wait");
+            DO(engine, "hover __row:1 --wait");
+            const auto popup = QueryBox(engine, S("stage_cb_pop"));
+            const auto row = QueryBox(engine, S("__row:1"));
+            const i32 inset = row.X - popup.X;
+            CHECK(inset == 3 && row.Y - popup.Y == inset);
+            CHECK(row.Radius == row.Height / 2 && popup.Radius == row.Radius + inset);
+            CHECK(QueryBox(engine, S("__label --in __row:1")).X - row.X >= 10);
+            MaybeCapture(engine, S("roundness_picker.png"));
+            DO(engine, "key escape --wait");
+            DO(engine, "click bar_theme --wait");
+            OpenPage(engine, PageId::Modal);
+            DO(engine, "click btn_open_modal --wait");
+            CHECK(QueryBox(engine, S("gal_info_modal")).Radius == popup.Radius);
+            MaybeCapture(engine, S("roundness_modal.png"));
+            DO(engine, "key escape --wait");
+            OpenPage(engine, PageId::Sheet);
+            DO(engine, "click --in ctrl_sh_side --text Bottom --wait");
+            DO(engine, "click btn_open_sheet --wait");
+            const auto* sheet = SingleResult(DO(engine, "query gal_sheet --fields style.borderRadius"));
+            const auto* corners = Json::Get(Json::Get(sheet, S("style")), S("borderRadius"));
+            if (CHECK(Json::IsArray(corners) && corners->ArrayValue.Count == 4))
+            {
+                for (u32 i = 0; i < 4; ++i)
+                    CHECK(Json::AsNumber(&corners->ArrayValue.Items[i], -1) == (i < 2 ? popup.Radius : 0));
+            }
+            MaybeCapture(engine, S("roundness_sheet.png"));
+            DO(engine, "key escape --wait");
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "assert roundness.value == 320");
+            CHECK(QueryBox(engine, S("studio_settings")).Radius == popup.Radius);
+            DO(engine, "click tog_corners --wait");
+            DO(engine, "assert roundness.behavior.disabled == true");
+            DO(engine, "assert studio_settings.style.borderRadius == 0");
+            DO(engine, "click tog_corners --wait");
+            CHECK(QueryBox(engine, S("studio_settings")).Radius == popup.Radius);
+            DO(engine, "click roundness --wait");
+            DO(engine, "key home --wait");
+            DO(engine, "assert studio_settings.style.borderRadius == 0");
+            DO(engine, "assert btn_reset_theme.style.borderRadius == 0");
+            DO(engine, "key page-up --wait");
+            DO(engine, "assert studio_settings.style.borderRadius == 3");
+            DO(engine, "click custom_accent --wait");
+            DO(engine, "assert __hue.style.borderRadius == 2");
+            DO(engine, "key escape --wait");
+            DO(engine, "click btn_reset_theme --wait");
+            DO(engine, "assert roundness.value == 100");
+            DO(engine, "assert studio_settings.style.borderRadius == 10");
+        } },
+        { "ThemeStudio_RoundnessPresets_KeepHighlightsInsideThePanel", [](Automation::Engine* engine) {
+            DO(engine, "prefer motion reduced");
+            OpenPage(engine, PageId::ThemeStudio);
+            DO(engine, "click --in seg_size --text Small --wait");
+            ScrollTo(engine, S("roundness_presets"));
+            DO(engine, "assert --in roundness_presets --name Default .toggled == true");
+            const auto small = QueryBox(engine, S("default --in roundness_presets"));
+            DO(engine, "click square --in roundness_presets --wait");
+            DO(engine, "assert roundness.value == 0");
+            DO(engine, "assert roundness_presets.style.borderRadius == 0");
+            CHECK(QueryBox(engine, S("square --in roundness_presets")).Radius == 0);
+            DO(engine, "key tab --wait");
+            DO(engine, "key space --wait");
+            DO(engine, "assert roundness.value == 100");
+            DO(engine, "click bar_theme --wait");
+            ScrollTo(engine, S("seg_size"));
+            DO(engine, "click --in seg_size --text Large --wait");
+            ScrollTo(engine, S("roundness_presets"));
+            DO(engine, "click max --in roundness_presets --wait");
+            DO(engine, "assert roundness.value == 320");
+            const auto panel = QueryBox(engine, S("roundness_presets"));
+            const auto last = QueryBox(engine, S("max --in roundness_presets"));
+            const i32 inset = last.Y - panel.Y;
+            CHECK(last.Height > small.Height && last.Radius == last.Height / 2);
+            CHECK(inset > 0 && panel.X + panel.Width - last.X - last.Width == inset);
+            CHECK(panel.Radius == last.Radius + inset);
+            MaybeCapture(engine, S("roundness_presets.png"));
+            DO(engine, "click tog_corners --wait");
+            DO(engine, "assert --in roundness_presets --name Max .behavior.disabled == true");
+        } },
         { "ThemeStudio_WindowBackdrop_SyncsWithQuickAppearanceAndResets", [](Automation::Engine* engine) {
             NarrowViewport(engine);
             DO(engine, "click bar_studio --wait");
@@ -392,6 +481,124 @@ namespace
             DO(engine, "assert tbl_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("12_table_view.png"));
         } },
+        { "Panels_Roundness_MatchesFlyoutsAndNestedCorners", [](Automation::Engine* engine) {
+            for (auto size : { UI::ComponentSize::Medium, UI::ComponentSize::Small, UI::ComponentSize::Large })
+            {
+                UI::Settings::SetDefaultComponentSize(size);
+                CHECK(UI::Settings::SetRoundnessPercent(size == UI::ComponentSize::Medium ? 100 : 320));
+                OpenPage(engine, PageId::ComboBox);
+                DO(engine, "click stage_cb --wait");
+                const auto combo = QueryBox(engine, S("stage_cb_pop"));
+                DO(engine, "key escape --wait");
+                OpenPage(engine, PageId::TableView);
+                CHECK(QueryBox(engine, S("stage_tableview")).Radius == combo.Radius);
+                OpenPage(engine, PageId::SplitView);
+                CHECK(QueryBox(engine, S("stage_split")).Radius == combo.Radius);
+                OpenPage(engine, PageId::Tabs);
+                CHECK(QueryBox(engine, S("tab_panel")).Radius == combo.Radius);
+                DO(engine, "click --in ctrl_tab_mode --text \"Vertical Rail\" --wait");
+                const auto rail = QueryBox(engine, S("rail_pane"));
+                const auto first = QueryBox(engine, S("__tabs_item:10"));
+                const auto last = QueryBox(engine, S("__tabs_item:13"));
+                const i32 clearance = rail.Radius + min(first.Height / 2, (i32)UI::ControlCornerRadius(size));
+                CHECK(rail.Radius == combo.Radius);
+                CHECK(first.Y - rail.Y >= clearance);
+                CHECK(rail.Y + rail.Height - last.Y - last.Height >= clearance);
+                DO(engine, "click --in ctrl_tab_mode --text \"Document Strip\" --wait");
+                OpenPage(engine, PageId::TimePicker);
+                DO(engine, "click stage_tp --wait");
+                const auto flyout = QueryBox(engine, S("stage_tp_flyout"));
+                const auto hours = QueryBox(engine, S("__hours"));
+                const auto selected = QueryBox(engine, S("__hour:2"));
+                CHECK(flyout.Radius == combo.Radius);
+                CHECK(hours.Radius + hours.X - flyout.X == flyout.Radius);
+                CHECK(selected.Radius + selected.X - hours.X == hours.Radius);
+                CHECK(QueryBox(engine, S("__ok")).Radius == hours.Radius);
+                if (size == UI::ComponentSize::Large) MaybeCapture(engine, S("roundness_time.png"));
+                DO(engine, "key escape --wait");
+            }
+        } },
+        { "Navigation_ThemeChanges_KeepStepsAndCrumbsPadded", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Navigation);
+            DO(engine, "hover __step:1 --wait");
+            for (auto size : { UI::ComponentSize::Medium, UI::ComponentSize::Large })
+            {
+                UI::Settings::SetDefaultComponentSize(size);
+                DO(engine, "wait --frames 2");
+                const auto metrics = UI::GetControlMetrics(size);
+                const auto step = QueryBox(engine, S("__step:1"));
+                const auto indicator = QueryBox(engine, S("__indicator --in __step:1"));
+                const auto description = QueryBox(engine, S("__description --in __step:1"));
+                CHECK(indicator.Radius == step.Radius && step.Radius == metrics.CornerRadius);
+                CHECK(indicator.X - step.X == metrics.Padding.Left);
+                CHECK(step.X + step.Width - description.X - description.Width >= metrics.Padding.Right);
+                CHECK(step.Y + step.Height - description.Y - description.Height >= metrics.Padding.Bottom);
+                const auto crumb = QueryBox(engine, S("__crumb:1"));
+                const auto label = QueryBox(engine, S("__label --in __crumb:1"));
+                CHECK(crumb.Radius == metrics.CornerRadius && crumb.Height >= metrics.Height);
+                CHECK(label.X - crumb.X == metrics.Padding.Left);
+                CHECK(crumb.X + crumb.Width - label.X - label.Width == metrics.Padding.Right);
+                CHECK(label.Y - crumb.Y >= metrics.Padding.Top);
+                CHECK(crumb.Y + crumb.Height - label.Y - label.Height >= metrics.Padding.Bottom);
+                MaybeCapture(engine, size == UI::ComponentSize::Medium ? S("roundness_navigation.png") : S("roundness_navigation_large.png"));
+            }
+            UI::Settings::SetRoundedCornersEnabled(false);
+            DO(engine, "wait --frames 2");
+            DO(engine, "assert --in __step:1 __indicator.style.borderRadius == 0");
+            DO(engine, "assert __step:1.style.borderRadius == 0");
+            DO(engine, "assert __crumb:1.style.borderRadius == 0");
+            MaybeCapture(engine, S("roundness_navigation_square.png"));
+        } },
+        { "Collections_MaxRoundness_KeepsContentInsideCurves", [](Automation::Engine* engine) {
+            CHECK(UI::Settings::SetRoundnessPercent(320));
+            DO(engine, "prefer scale 1.25");
+            OpenPage(engine, PageId::ListView);
+            DO(engine, "hover __row:1 --wait");
+            const auto list = QueryBox(engine, S("stage_listview"));
+            const auto row = QueryBox(engine, S("__row:1"));
+            const auto badge = QueryBox(engine, S("b --in __row:1"));
+            CHECK(row.Radius + row.X - list.X == list.Radius);
+            CHECK(QueryBox(engine, S("t --in __row:1")).X - row.X >= 10);
+            CHECK(row.X + row.Width - badge.X - badge.Width >= 10);
+            MaybeCapture(engine, S("roundness_list.png"));
+
+            OpenPage(engine, PageId::TreeView);
+            CHECK(QueryBox(engine, S("stage_treeview")).Radius == list.Radius);
+            CHECK(QueryBox(engine, S("__tv_chevron --in __row:1")).X - QueryBox(engine, S("__row:1")).X >= 10);
+            MaybeCapture(engine, S("roundness_tree.png"));
+
+            OpenPage(engine, PageId::TableView);
+            DO(engine, "click __col_hdr:3 --wait");
+            const auto table = QueryBox(engine, S("stage_tableview"));
+            CHECK(table.Radius == list.Radius);
+            const auto label = QueryBox(engine, S("__label --in __col_hdr:0"));
+            const auto sort = QueryBox(engine, S("__sort --in __col_hdr:3"));
+            auto inside = [&](i32 x, i32 y) {
+                const i32 dx = max(0, table.Radius - x), dy = max(0, table.Radius - y);
+                return dx * dx + dy * dy <= (table.Radius - 1) * (table.Radius - 1);
+            };
+            CHECK(inside(label.X - table.X, label.Y - table.Y));
+            CHECK(inside(table.X + table.Width - sort.X - sort.Width, sort.Y - table.Y));
+            CHECK(label.X == QueryBox(engine, S("c0 --in __row:1")).X);
+            MaybeCapture(engine, S("roundness_table.png"));
+        } },
+        { "Fields_Roundness_AlignsTextAndInsetsChips", [](Automation::Engine* engine) {
+            CHECK(UI::Settings::SetRoundnessPercent(320));
+            OpenPage(engine, PageId::FormField);
+            const auto plain = QueryBox(engine, S("__text_input_text_area --in ff_email_in"));
+            const auto clearable = QueryBox(engine, S("__text_input_text_area --in ff_slug_in"));
+            CHECK(plain.X == clearable.X);
+            auto checkChip = [&](const SChar* fieldId, const SChar* chipId) {
+                const auto field = QueryBox(engine, fieldId);
+                const auto chip = QueryBox(engine, chipId);
+                CHECK(chip.X - field.X == chip.Y - field.Y);
+                CHECK(chip.X - field.X + chip.Radius == field.Radius);
+            };
+            OpenPage(engine, PageId::TagInput);
+            checkChip(S("stage_tags"), S("tag:0"));
+            OpenPage(engine, PageId::MultiSelect);
+            checkChip(S("stage_ms"), S("__chip:0"));
+        } },
         { "TagInput_RemoveIconTag_DecrementsCount", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::TagInput);
             DO(engine, "assert stage_tags.count == 3");
@@ -401,7 +608,7 @@ namespace
         } },
         { "MultiSelect_ChooseIconRow_UpdatesSelection", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::MultiSelect);
-            DO(engine, "click stage_ms --wait");
+            DO(engine, "click __label --in __chip:0 --wait");
             DO(engine, "assert target_icon --in __row:1");
             DO(engine, "click __row:1 --in stage_ms_flyout --wait");
             DO(engine, "assert stage_ms.selectedCount == 1");

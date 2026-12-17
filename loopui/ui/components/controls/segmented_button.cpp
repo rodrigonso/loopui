@@ -64,38 +64,26 @@ namespace UI::SegmentedButton
         {
             S_FAIL_IF(count && !items);
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            ComponentMetrics metrics = GetComponentMetrics(size);
-            u16 cr = ControlCornerRadius(size);
-            u16 trackInset = CollectionSurfaceInset(size);
+            ElementOptions trackDefaults = Chrome::Control(options._Size, options.Layout);
+            const u16 trackInset = CollectionSurfaceInset(size);
 
-            Padding segPad = metrics.Insets;
+            Padding segPad = *trackDefaults.Layout.Padding;
             segPad.Top = segPad.Top > trackInset ? segPad.Top - trackInset : 0;
             segPad.Bottom = segPad.Bottom > trackInset ? segPad.Bottom - trackInset : 0;
-
-            f32 segmentHeight = ComputeControlHeightNoBorder(segPad);
-            u16 tileCR = min(CornerRadiusForHeight(segmentHeight), cr);
 
             Color activeBg = options._ActiveBgColor.Or(Theme::GetColor(Theme::ColorToken::SurfaceControl));
             Color activeFont = options._ActiveFontColor.Or(Theme::GetColor(Theme::ColorToken::Text));
             Color inactiveFont = options._InactiveFontColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary));
 
-            ElementOptions trackDefaults = ElementOptions{}
-                                               .Width(SizeFit())
-                                               .Height(SizeFit())
-                                               .Row()
-                                               .AlignItems(AlignItems::Stretch)
-                                               .Padding(Padding(trackInset))
-                                               .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken))
-                                               .Border(ControlBorder())
-                                               .BorderColor(Chrome::EdgeColor(Chrome::Edge::Control))
-                                               .BorderRadius(BorderRadius(cr));
+            trackDefaults.Width(SizeFit())
+                .Row()
+                .AlignItems(AlignItems::Stretch)
+                .Padding(Padding(trackInset))
+                .BackgroundColor(Theme::GetColor(Theme::ColorToken::SurfaceSunken))
+                .Border(ControlBorder())
+                .BorderColor(Chrome::EdgeColor(Chrome::Edge::Control));
 
-            if (!options.Layout.Height.Set)
-            {
-                trackDefaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
-            }
-
-            ElementOptions outerOpts = MergeElementOptions(options, trackDefaults);
+            ElementOptions outerOpts = options.WithDefaults(trackDefaults);
             outerOpts.Layout.ColumnGap = trackInset;
             outerOpts.Behavior.ArrowNav = outerOpts.Behavior.ArrowNav.Or(ArrowNav::Horizontal);
 
@@ -116,8 +104,8 @@ namespace UI::SegmentedButton
             auto& f = Internal::BeginItems<Result, BuildFrame>(root, items, count, options.Text, size);
             f.Selection = selectedMulti;
             f.Insets = segPad;
-            f.Radius = tileCR;
-            f.Gap = metrics.Gap;
+            f.Radius = Chrome::ContentRadius(root);
+            f.Gap = *trackDefaults.Layout.ColumnGap;
             f.ActiveBg = activeBg;
             f.ActiveFont = activeFont;
             f.InactiveFont = inactiveFont;

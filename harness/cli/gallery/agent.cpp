@@ -148,7 +148,7 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
             UI::Text(S("agent_prompt"), Label(c_prompt), UI::TextOptions{}.Width(UI::SizeFill()).Selectable()
                 .FontFamily(UI::Theme::MonoFontFamily()).TextWrap(UI::TextWrap::Wrap).LineHeight(1.5f)
-                .Padding(UI::Padding(UI::Sp(16))).BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius()))
+                .Padding(UI::Padding(UI::Sp(16))).BorderRadius(UI::BorderRadius(UI::PanelCornerRadius()))
                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceSunken)));
         }
 
@@ -327,7 +327,7 @@ namespace Harness::Cli::GalleryApp
                 .Row().AlignItems(UI::AlignItems::Center).Gap(UI::Sp(4)).Opacity(live.Presence.Value)
                 .Width(UI::SizeFit()).MaxWidth(UI::SizePixels(maxWidth)).Overflow(UI::Overflow::Hidden)
                 .MinHeight(UI::SizePixels(UI::Sp(28))).TextWrap(UI::TextWrap::NoWrap)
-                .Padding(UI::Padding(UI::Sp(2), pad)).BorderRadius(UI::BorderRadius(UI::Sp(8)))
+                .Padding(UI::Padding(UI::Sp(2), pad)).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(8)))
                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::Accent))
                 .FontColor(UI::Theme::GetColor(UI::Theme::ColorToken::AccentForeground))
                 .FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::SemiBold));

@@ -11,22 +11,6 @@ namespace UI::Pagination
     {
         constexpr u32 c_maxTokens = 64;
 
-        u32 FormatU32(u32 value, SChar* buffer, u32 capacity)
-        {
-            SChar tmp[16];
-            u32 len = 0;
-            do
-            {
-                tmp[len++] = (SChar)(u'0' + (value % 10u));
-                value /= 10u;
-            } while (value > 0 && len < 16);
-
-            u32 out = 0;
-            while (len > 0 && out + 1 < capacity) buffer[out++] = tmp[--len];
-            buffer[out] = 0;
-            return out;
-        }
-
         // Token value 0 represents an ellipsis; non-zero values are 1-based page numbers.
         u32 BuildPageTokens(u32 currentPage, u32 pageCount, u32 boundary, u32 sibling, u32* outTokens, u32 maxTokens)
         {
@@ -44,7 +28,6 @@ namespace UI::Pagination
                 for (u32 p = 1; p <= pageCount; ++p) push(p);
                 return count;
             }
-
             const u32 windowSpan = 2u * sibling;
             u32 winStart = currentPage > sibling ? currentPage - sibling : 1u;
             u32 winEnd = winStart + windowSpan;
@@ -109,22 +92,6 @@ namespace UI::Pagination
             return count;
         }
 
-        Button::Options NavButtonOptions(ComponentSize size, const Options& options, bool disabled, bool active)
-        {
-            Button::Options btn = Button::Options{}.Size(size).Disabled(disabled);
-            btn.Text = options.Text;
-            if (active)
-            {
-                btn.Primary().Selected(true);
-            }
-            else
-            {
-                btn.Ghost();
-            }
-            const u16 minSide = ControlMinHeight(size).Value;
-            btn.MinWidth(SizePixels(minSide)).MinHeight(SizePixels(minSide));
-            return btn;
-        }
     }
 
     Json::Value Result::CaptureData(const Data& data, SArena* arena)
@@ -140,18 +107,11 @@ namespace UI::Pagination
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
         const bool disabled = options.Behavior.Disabled.Or(false);
-        const u32 effectiveCount = pageCount > 0 ? pageCount : 1u;
-        u32 page = currentPage < 1u ? 1u : (currentPage > effectiveCount ? effectiveCount : currentPage);
+        const u32 effectiveCount = max(1u, pageCount);
+        const u32 page = min(max(1u, currentPage), effectiveCount);
 
-        ElementOptions defaults = ElementOptions{}
-                                      .Row()
-                                      .Width(SizeFit())
-                                      .Height(SizeFit())
-                                      .AlignItems(AlignItems::Center)
-                                      .Gap(Sp(Theme::Spacing::XS));
-        ElementOptions root = MergeElementOptions(options, defaults);
-        root.Layout.Direction = FlexDirection::Row;
-        root.Layout.AlignItems = AlignItems::Center;
+        ElementOptions root = options.WithDefaults(ElementOptions{}.Width(SizeFit()).Height(SizeFit()).Gap(Sp(Theme::Spacing::XS)));
+        root.Row().AlignItems(AlignItems::Center);
         root.Behavior.ArrowNav = ArrowNav::Horizontal;
         root.Text = {};
 
@@ -160,39 +120,38 @@ namespace UI::Pagination
         u32 nextPage = page;
         const bool atStart = disabled || page <= 1u;
         const bool atEnd = disabled || page >= effectiveCount;
+        const Size slotSide = ControlMinHeight(size);
+        auto navButton = [&](bool inactive) {
+            Button::Options button = {};
+            button.Size(size).Ghost().Disabled(inactive).MinWidth(slotSide).MinHeight(slotSide);
+            button.Text = options.Text;
+            return button;
+        };
 
-        if (options._ShowEdges)
-        {
-            if (Button::BuildIcon(S("__first"), IconId::Previous, NavButtonOptions(size, options, atStart, false)).Activated()) nextPage = 1u;
-        }
+        if (options._ShowEdges && Button::BuildIcon(S("__first"), IconId::Previous, navButton(atStart)).Activated()) nextPage = 1u;
 
-        if (Button::BuildIcon(S("__prev"), IconId::ChevronLeft, NavButtonOptions(size, options, atStart, false)).Activated() && page > 1u)
+        if (Button::BuildIcon(S("__prev"), IconId::ChevronLeft, navButton(atStart)).Activated() && page > 1u)
         {
             nextPage = page - 1u;
         }
 
         if (options._Compact)
         {
-            SChar pageBuf[16];
-            SChar countBuf[16];
-            FormatU32(page, pageBuf, 16);
-            FormatU32(effectiveCount, countBuf, 16);
-            SString summary = SString_MakeEmpty(GetArena(), 40);
-            SString_InsertRange(summary, SString_Length(summary), pageBuf, (u32)SStr_Length(pageBuf));
-            SString_InsertRange(summary, SString_Length(summary), S(" / "), 3);
-            SString_InsertRange(summary, SString_Length(summary), countBuf, (u32)SStr_Length(countBuf));
+            SChar summary[32];
+            SStr_Format(summary, S("%u / %u"), page, effectiveCount);
 
             TextOptions labelOpts = TextOptions::Of(options)
                                         .Padding(Padding(0, Sp(Theme::Spacing::S)))
                                         .FontColor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::TextSecondary)))
                                         .TextWrap(TextWrap::NoWrap);
-            Text(S("__summary"), summary, labelOpts);
+            Text(S("__summary"), SString_FromCStr(GetArena(), summary), labelOpts);
         }
         else
         {
             u32 tokens[c_maxTokens];
             const u32 tokenCount = BuildPageTokens(page, effectiveCount, options._BoundaryCount, options._SiblingCount, tokens, c_maxTokens);
-            const u16 slotSide = ControlMinHeight(size).Value;
+            // Keep short page numbers square like the arrows; allow wider numbers to grow.
+            const Padding pagePadding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS));
             u32 ellipsisIndex = 0;
             for (u32 i = 0; i < tokenCount; ++i)
             {
@@ -200,8 +159,8 @@ namespace UI::Pagination
                 if (tok == 0)
                 {
                     TextOptions ellOpts = TextOptions::Of(options)
-                                              .Width(SizePixels(slotSide))
-                                              .Height(SizePixels(slotSide))
+                                              .Width(slotSide)
+                                              .Height(slotSide)
                                               .TextAlign(Renderer::TextAlign::Center)
                                               .FontColor(options.Text.FontColor.Or(Theme::GetColor(Theme::ColorToken::TextMuted)))
                                               .TextWrap(TextWrap::NoWrap);
@@ -210,24 +169,21 @@ namespace UI::Pagination
                 else
                 {
                     SChar numBuf[16];
-                    FormatU32(tok, numBuf, 16);
-                    SString label = SString_FromCStr(GetArena(), numBuf);
-                    const bool active = tok == page;
-                    Button::Options btnOpts = NavButtonOptions(size, options, disabled, active).Padding(Padding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS)));
-                    if (Button::Build(KeyedID(S("__page"), tok), label, btnOpts).Activated()) nextPage = tok;
+                    SStr_Format(numBuf, S("%u"), tok);
+                    auto button = navButton(disabled);
+                    button.Padding(pagePadding);
+                    if (tok == page) button.Primary().Selected();
+                    if (Button::Build(KeyedID(S("__page"), tok), SString_FromCStr(GetArena(), numBuf), button).Activated()) nextPage = tok;
                 }
             }
         }
 
-        if (Button::BuildIcon(S("__next"), IconId::ChevronRight, NavButtonOptions(size, options, atEnd, false)).Activated() && page < effectiveCount)
+        if (Button::BuildIcon(S("__next"), IconId::ChevronRight, navButton(atEnd)).Activated() && page < effectiveCount)
         {
             nextPage = page + 1u;
         }
 
-        if (options._ShowEdges)
-        {
-            if (Button::BuildIcon(S("__last"), IconId::Next, NavButtonOptions(size, options, atEnd, false)).Activated()) nextPage = effectiveCount;
-        }
+        if (options._ShowEdges && Button::BuildIcon(S("__last"), IconId::Next, navButton(atEnd)).Activated()) nextPage = effectiveCount;
 
         const bool changed = nextPage != page;
         element.DataAs<Result>() = { nextPage, effectiveCount, options._Compact != 0 };

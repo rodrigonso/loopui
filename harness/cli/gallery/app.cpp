@@ -120,7 +120,7 @@ namespace Harness::Cli::GalleryApp
                     if (::Image::IsValid(g->Host.Logo))
                     {
                         const UI::Size sz = UI::SizePixels(UI::Sp(18));
-                        UI::Image(S("app_logo"), g->Host.Logo, UI::ImageOptions{}.Width(sz).Height(sz).BorderRadius(UI::BorderRadius(UI::Sp(4))));
+                        UI::Image(S("app_logo"), g->Host.Logo, UI::ImageOptions{}.Width(sz).Height(sz).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(4))));
                     }
                     UI::Text(S("title"), Label(S("LoopUI Gallery")), UI::TextOptions{}.FontWeight(Renderer::FontWeight::SemiBold));
                 }

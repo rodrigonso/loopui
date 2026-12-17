@@ -11,19 +11,8 @@ namespace UI::PickerCore
     Button::Options TriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth, ValidationState status)
     {
         Button::Options trigger = {};
-        static_cast<ElementOptionsData&>(trigger) = MergeElementOptions(options, Chrome::FieldFrame(size, style, status));
-        trigger.Layout.Width = options.Layout.Width.Or(defaultWidth);
+        static_cast<ElementOptionsData&>(trigger) = options.WithDefaults(Chrome::FieldFrame(size, style, status, options.Layout).Width(defaultWidth));
         trigger._Variant = Button::Variant::Ghost;
-        return trigger;
-    }
-
-    Button::Options FieldTriggerOptions(const ElementOptionsData& options, ComponentSize size, FieldStyle style, Size defaultWidth,
-        ValidationState status)
-    {
-        Button::Options trigger = TriggerOptions(options, size, style, defaultWidth, status);
-        trigger._HandlesVerticalArrows = true;
-        trigger.Text.FontSize = FontSize(options);
-        trigger.Text.FontColor = options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor.Or(Color{})));
         return trigger;
     }
 
@@ -36,11 +25,10 @@ namespace UI::PickerCore
         Label(value, *text.FontSize, *text.FontColor, options);
     }
 
-    bool EndTriggerAffixes(bool clearable, IconId icon)
+    bool ScopeFrame::EndTriggerAffixes(bool hasValue) const
     {
-        const u16 fontSize = *GetInheritedStyle().Text.FontSize;
-        const bool clicked = clearable && ClearButton(fontSize);
-        if (icon != IconId{}) TrailingIcon(icon, fontSize);
+        const bool clicked = Clearable && hasValue && !Trigger->Behavior.Disabled && ClearButton(ItemFontSize);
+        if (ShowChevron) TrailingIcon(IconId::ChevronDown, ItemFontSize);
         return clicked;
     }
 
@@ -96,52 +84,82 @@ namespace UI::PickerCore
         return params;
     }
 
-    void BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding)
+    Element& BeginFlyout(const SChar* id, Overlay::FlyoutState* core, const Overlay::FlyoutParams& params, ComponentSize size, u16 padding)
     {
-        const Overlay::FlyoutOptions options = Overlay::SurfaceDefaults(size).Padding(Padding(Sp(padding)));
-        Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), core, params, options);
+        Overlay::FlyoutOptions options = Overlay::SurfaceDefaults(size);
+        options.Padding(Chrome::SafePadding(Chrome::InnerCorners(options), Padding(Sp(padding))));
+        return Overlay::BeginFlyout(Overlay::SuffixedID(id, S("_flyout")), core, params, options);
     }
 
-    Overlay::FlyoutParams ListFlyoutParams(const Element* trigger, Overlay::Anchor anchor, const Overlay::FlyoutOptions& surface,
-        ComponentSize size, const ListLayout& layout)
-    {
-        Overlay::FlyoutParams params = FlyoutParams(trigger, anchor);
-        params.Focus.Navigation = FocusScopeNavigation::DismissOnTab;
-        const Edges border = surface.Layout.Border.Or(Border(0));
-        const Edges padding = surface.Layout.Padding.Or(Padding(0));
-        const i32 frame = border.Top + border.Bottom + padding.Top + padding.Bottom + 2 * CollectionSurfaceInset(size);
-        const i32 search = layout.Searchable ? (i32)ControlMinHeight(size).Value + 1 : 0;
-        // Size for the unfiltered list so typing doesn't move the popup.
-        i64 rows = min(layout.Count, (i64)layout.MaxRows);
-        if ((layout.Searchable || layout.ReserveEmptyRow) && rows < 1) rows = 1;
-        const i32 height = (i32)(rows * layout.RowHeight) + frame + search + layout.ExtraHeight;
-        params.Width = (u16)max(1, params.AnchorRect.Right - params.AnchorRect.Left);
-        params.MinWidth = Overlay::DefaultMinWidth();
-        params.Height = (u16)min(max(1, height), (i32)UINT16_MAX);
-        return params;
-    }
-
-    SearchResult SearchField::Build(const SChar* id, const Overlay::FlyoutState& core, ComponentSize size, const SChar* placeholder,
-        bool suppressFocusRing)
+    FilterCore::Result SearchField::Build(const SChar* id, const Overlay::FlyoutState* core, const FilterCore::Params& params)
     {
         if (!Input) Input = TextInput::MakeState(128);
-        if (Overlay::IsFreshOpen(&core))
+        if (Overlay::IsFreshOpen(core))
         {
             Reset();
             Session.FocusRequested = true;
         }
-        const FilterCore::Result bar = FilterCore::Build(id, Input, &Session, {
-            .Size = size,
-            .Placeholder = placeholder ? placeholder : S("Search..."),
+        return FilterCore::Build(id, Input, &Session, params);
+    }
+
+    ListPopup ScopeFrame::BeginListFlyout(const SChar* id, Overlay::FlyoutState* core, SearchField& search, const ListPopupOptions& options,
+        const ListLayout& layout, const ElementType& type)
+    {
+        S_FAIL_IF(!options._MaxRows, S("ListPopupOptions: MaxRows must be positive"));
+        SearchText = {};
+        if (!Overlay::IsOpen(core)) return { .Flyout = Overlay::BeginFlyout(id, core, {}, {}, type) };
+
+        Overlay::FlyoutOptions surface = options.WithDefaults(Overlay::SurfaceDefaults(Size).Column().Gap(0).ClipChildren());
+        auto params = FlyoutParams(Trigger, options._Anchor);
+        params.Focus.Navigation = layout.Actions ? FocusScopeNavigation::DismissAtBoundary : FocusScopeNavigation::DismissOnTab;
+        params.Width = (u16)max(1, params.AnchorRect.Right - params.AnchorRect.Left);
+        params.MinWidth = Overlay::DefaultMinWidth();
+        const Border border = surface.Layout.Border.Or(Border{});
+        const Corners corners = Chrome::InnerCorners(surface);
+
+        // Size for the unfiltered list so typing doesn't move the popup.
+        const bool searchable = options._Searchable && layout.SearchID;
+        RowHeight = ControlMinHeight(Size).Value;
+        i64 rows = min(layout.Count, (i64)options._MaxRows);
+        if ((searchable || layout.ReserveEmptyRow) && rows < 1) rows = 1;
+        const auto filter = searchable ? FilterCore::Measure(Size, corners) : FilterCore::Metrics{};
+        i32 height = (i32)(rows * RowHeight) + filter.Height;
+        Padding actionPadding = {};
+        if (layout.Actions)
+        {
+            const Corners top = searchable ? Corners{} : Corners(corners.TopLeft, corners.TopRight, 0, 0);
+            actionPadding = Chrome::SafePadding(top, Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::S)));
+            height += (i32)ControlMinHeight(ComponentSize::Small).Value + actionPadding.Top + actionPadding.Bottom + c_controlBorderWidth;
+        }
+        const auto bounds = Overlay::ResolvePlacement(params, { 0, (u32)max(0, height) });
+        const auto region = Chrome::InsetRegion(surface, *bounds.Width, bounds.MaxHeight, height);
+        surface.Layout.Padding = Padding{};
+        height += border.Top + border.Bottom + region.Insets.Top + region.Insets.Bottom;
+        params.Height = (u16)min(max(1, height), (i32)UINT16_MAX);
+
+        ListPopup popup = {
+            .Flyout = Overlay::BeginFlyout(id, core, params, surface, type),
+            .Body = { .Region = region },
+            .ActionPadding = actionPadding,
+            .SuppressFocus = options.Behavior.SuppressKeyboardFocusRing.Or(true),
+        };
+        if (!searchable || !Overlay::AcceptsContent(core)) return popup;
+
+        const auto bar = search.Build(layout.SearchID, core, {
+            .Size = Size,
+            .Placeholder = options._SearchPlaceholder ? options._SearchPlaceholder : S("Search..."),
             .LeadingIcon = IconId::Search,
-            .Radius = BorderRadius(0),
+            .Bar = filter,
             .Clearable = true,
             .AutoFocus = true,
-            .SuppressKeyboardFocusRing = suppressFocusRing,
+            .SuppressKeyboardFocusRing = popup.SuppressFocus,
             .ReseedOnOpen = false,
         });
+        popup.SearchID = bar.Input.Box->ID;
+        popup.Nav = bar.Nav;
         // Close can clear the input before the trigger's snapshot is published.
-        return { bar.Input.Box->ID, CopyFrameString(Text()), bar.Nav };
+        SearchText = CopyFrameString(search.Text());
+        return popup;
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
@@ -178,27 +196,21 @@ namespace UI::PickerCore
         OpenList(core, list, selected);
     }
 
-    void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
+    void ScopeFrame::BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const ListPopup& popup, const ListSetup& setup)
     {
         const bool opening = Overlay::IsFreshOpen(&core);
-        const bool searchable = search.FieldID.IsValid();
-        ListView::Options options = ListView::Options{}
-            .Width(SizeFill())
-            .Height(SizeFill())
-            .FlexGrow(1)
-            .Border(Border(0))
-            .BackgroundColor(Color{})
-            .BorderRadius(BorderRadius(0))
-            .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
-            .Size(setup.Size);
-        if (searchable) options.KeyboardFocusable(false);
-        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
+        const bool searchable = popup.SearchID.IsValid();
+        const auto options = ListCore::Embedded(Size, false, popup.SuppressFocus, !searchable);
+        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = RowHeight },
             .LabelAt = searchable ? nullptr : setup.LabelAt,
             .LabelContext = searchable ? nullptr : setup.LabelContext,
             .RevealCursor = opening };
-        search.Nav.ApplyToList(list, params);
-        ListView::Begin(id, list, params, options);
+        popup.Nav.ApplyToList(list, params);
+        ListView::BeginBody(id, list, params, options, popup.Body);
         if (!searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
+        ListStarted = true;
+        FirstVisibleRow = ListView::FirstVisibleRow(list);
+        LastVisibleRow = ListView::LastVisibleRow(list);
     }
 
     void NoMatches(const SChar* id, bool grow)

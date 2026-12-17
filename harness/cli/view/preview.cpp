@@ -35,7 +35,7 @@ namespace Harness::Cli::ViewApp
 #else
         constexpr u16 baseRadius = 8;
 #endif
-        const u32 radius = UI::Theme::PanelRadius() ? (u32)roundf((f32)UI::Sp(baseRadius) * max(1.0f, zoom / dpi)) : 0u;
+        const u32 radius = (u32)roundf(UI::Theme::CornerRadius(baseRadius) * max(1.0f, zoom / dpi));
         Radius = (u16)min(radius, min(BoxWidth, BoxHeight) / 4u);
     }
 

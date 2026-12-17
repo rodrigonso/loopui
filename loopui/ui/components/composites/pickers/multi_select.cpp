@@ -30,20 +30,12 @@ namespace UI::MultiSelect
         Result Outcome = {};
         PickerCore::ListRows Rows = {};
         ElementID SearchID = {};
-        SString SearchText = {};
-        const SChar* SearchPlaceholder = nullptr;
         i64 RemovedIndex = -1;
         i64 ChipIndex = -1;
         Opt<u16> ChipFontSize = {};
         Opt<Color> ChipFontColor = {};
-        u16 ItemFontSize = 0;
-        Overlay::Anchor Anchor = {};
-        ValidationState Status = ValidationState::None;
         u8 SelectedOpen : 1 = false;
-        u8 Clearable : 1 = false;
-        u8 ShowChevron : 1 = false;
-        u8 Searchable : 1 = false;
-        u8 ShowSelectAll : 1 = false;
+        u8 FitChips : 1 = false;
     };
     static_assert(sizeof(BuildFrame) <= 320);
 
@@ -89,7 +81,7 @@ namespace UI::MultiSelect
         void EmitCheckIndicator(bool checked, ComponentSize size, u16 fontSize)
         {
             const CheckboxMetrics m = GetCheckboxMetrics(size, fontSize);
-            const u16 radius = SquareCornerRadius((f32)m.Box);
+            const u16 radius = CornerRadiusForHeight((f32)m.Box);
             const Color fill = checked ? Theme::GetColor(Theme::ColorToken::Accent) : Chrome::FieldSurface();
             const Color border = checked ? fill : Chrome::EdgeColor(Chrome::Edge::Indicator);
 
@@ -223,19 +215,20 @@ namespace UI::MultiSelect
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
-        Chip::Options SelectedChipOptions(bool disabled, Opt<u16> fontSize, Opt<Color> fontColor)
+        Chip::Options SelectedChipOptions(const BuildFrame& frame)
         {
             Chip::Options chip = Chip::Options{}
                                      .Size(ComponentSize::Small)
-                                     .Removable(!disabled)
+                                     .Removable(!frame.Trigger->Behavior.Disabled)
+                                     .BorderRadius(BorderRadius(Chrome::ContentRadius(*frame.Trigger)))
                                      .Clickable(false)
                                      .Hoverable(false)
                                      .KeyboardFocusable(false)
                                      .FlexShrink(1)
                                      .MinWidth(SizePixels(0))
                                      .MaxWidth(SizePixels(Sp(c_maxChipWidthDesign)));
-            if (fontSize) chip.FontSize(fontSize.Value);
-            if (fontColor) chip.FontColor(fontColor.Value);
+            if (frame.ChipFontSize) chip.FontSize(*frame.ChipFontSize);
+            if (frame.ChipFontColor) chip.FontColor(*frame.ChipFontColor);
             return chip;
         }
     }
@@ -244,32 +237,11 @@ namespace UI::MultiSelect
     {
         S_FAIL_IF(!id || !id[0]);
         S_FAIL_IF(!state);
-        BuildFrame& frame = state->Scope.BeginTrigger();
+        BuildFrame& frame = state->Scope.BeginTrigger<Result>(id, options, SizePixels(Em(c_defaultWidthEm)));
         frame.Items = params;
-        frame.SearchPlaceholder = CopyFrameText(options._SearchPlaceholder);
-        frame.Size = EffectiveComponentSize(options._Size);
-        frame.RowHeight = ListView::DefaultRowHeight(frame.Size);
-        frame.Rows.Count = params.ItemCount;
         frame.ChipFontSize = options.Text.FontSize;
         frame.ChipFontColor = options.Text.FontColor;
-        frame.ItemFontSize = PickerCore::FontSize(options);
-        frame.Anchor = options._Anchor;
-        frame.Status = options._Status;
-        frame.Clearable = options._Clearable;
-        frame.ShowChevron = options._ShowChevron;
-        frame.Searchable = options._Searchable;
-        frame.ShowSelectAll = options._ShowSelectAll;
-
-        ElementOptions triggerOptions = options;
-        if (!options.Layout.Padding.Set && options._MaxVisibleChips > 0)
-        {
-            const ComponentMetrics metrics = GetComponentMetrics(frame.Size);
-            const u16 chipH = Chip::Height(ComponentSize::Small);
-            const f32 inner = ComputeControlHeightNoBorder(frame.Size);
-            const u16 padV = inner > (f32)chipH ? (u16)((inner - (f32)chipH) / 2.0f) : (u16)0;
-            triggerOptions.Layout.Padding = Padding(padV, metrics.Insets.Right, padV, metrics.Insets.Left);
-        }
-        frame.Trigger = &PickerCore::BeginTrigger<Result>(id, triggerOptions, frame.Size, options._Style, SizePixels(Em(c_defaultWidthEm)), options._Status);
+        frame.FitChips = !options.Layout.Padding;
         return *frame.Trigger;
     }
 
@@ -277,9 +249,11 @@ namespace UI::MultiSelect
     {
         BuildFrame& frame = state->Scope.Require(S("MultiSelect: BeginSelectedItem outside the trigger"));
         S_FAIL_IF(!frame.TriggerOpen || frame.SelectedOpen, S("MultiSelect: BeginSelectedItem needs an open trigger and no open item"));
+        if (frame.FitChips && frame.ChipIndex < 0)
+            frame.Trigger->Layout.Padding = Chrome::ChipFieldPadding(frame.Size, Chip::Height(ComponentSize::Small));
         frame.SelectedOpen = true;
         frame.ChipIndex = index;
-        return Chip::Begin(KeyedID(S("__chip"), (u64)index), SelectedChipOptions(frame.Trigger->Behavior.Disabled, frame.ChipFontSize, frame.ChipFontColor));
+        return Chip::Begin(KeyedID(S("__chip"), (u64)index), SelectedChipOptions(frame));
     }
 
     Chip::Result EndSelectedItem(State* state)
@@ -309,8 +283,7 @@ namespace UI::MultiSelect
         S_FAIL_IF(frame.SelectedOpen, S("MultiSelect: missing EndSelectedItem"));
         const bool disabled = frame.Trigger->Behavior.Disabled;
         const i64 selectedCount = SelectionCount(state);
-        const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && selectedCount > 0,
-            frame.ShowChevron ? IconId::ChevronDown : IconId{});
+        const bool clearClicked = frame.EndTriggerAffixes(selectedCount > 0);
         const ElementResult trigger = Button::End<Result>();
 
         Result& result = frame.Outcome;
@@ -341,7 +314,7 @@ namespace UI::MultiSelect
         const i64 selectedCount = SelectionCount(state);
         if (selectedCount == 0)
         {
-            PickerCore::ValueLabel({}, CopyFrameString(options._Placeholder));
+            PickerCore::ValueLabel({}, options._Placeholder);
         }
         else if (params.LabelAt && options._MaxVisibleChips > 0)
         {
@@ -376,7 +349,7 @@ namespace UI::MultiSelect
         return EndTrigger(state);
     }
 
-    Element& Begin(const SChar* id, State* state)
+    Element& Begin(const SChar* id, State* state, const ListPopupOptions& options)
     {
         S_FAIL_IF(!id || !state);
         if (!state->Scope.Current())
@@ -387,27 +360,16 @@ namespace UI::MultiSelect
         BuildFrame& frame = state->Scope.BeginPopup();
 
         const Params& params = frame.Items;
-        const ComponentSize size = frame.Size;
-        const bool searchable = frame.Searchable && params.LabelAt != nullptr;
-        const bool showActions = frame.ShowSelectAll && params.ItemCount > 0;
+        const bool showActions = params.ShowSelectAll && params.ItemCount > 0;
         Result& result = frame.Outcome;
 
-        const Overlay::FlyoutOptions flyoutOptions = Overlay::SurfaceDefaults(size).Column().Padding(Padding(0)).Gap(0);
-        const i32 actionHeight = showActions ? (i32)ControlMinHeight(ComponentSize::Small).Value + 2 * (i32)Sp(Theme::Spacing::XS) + 1 : 0;
-        auto coreParams = PickerCore::ListFlyoutParams(frame.Trigger, frame.Anchor, flyoutOptions, size,
-            { params.ItemCount, params.PopupMaxRows, frame.RowHeight, searchable, actionHeight });
-        if (showActions) coreParams.Focus.Navigation = FocusScopeNavigation::DismissAtBoundary;
-        Element& flyout = Overlay::BeginFlyout(id, &state->Core, coreParams, flyoutOptions);
+        const auto popup = frame.BeginListFlyout(id, &state->Core, state->Search, options,
+            { params.ItemCount, params.LabelAt ? S("__ms_search") : nullptr, showActions });
+        Element& flyout = popup.Flyout;
         if (!Overlay::AcceptsContent(&state->Core)) return flyout;
 
-        PickerCore::SearchResult search = {};
-        if (searchable)
-        {
-            search = state->Search.Build(S("__ms_search"), state->Core, size, frame.SearchPlaceholder);
-            frame.SearchID = search.FieldID;
-            frame.SearchText = search.Query;
-            frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, search.Query);
-        }
+        frame.SearchID = popup.SearchID;
+        frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, frame.SearchText);
 
         if (showActions)
         {
@@ -416,10 +378,10 @@ namespace UI::MultiSelect
                     .Row()
                     .Width(SizeFill())
                     .Height(SizeFit())
-                    .Padding(Padding(Sp(Theme::Spacing::XS), Sp(Theme::Spacing::S)))
+                    .Padding(popup.ActionPadding)
                     .JustifyContent(JustifyContent::SpaceBetween)
                     .AlignItems(AlignItems::Center)
-                    .Border(Border(0, 0, 1, 0))
+                    .Border(Border(0, 0, c_controlBorderWidth, 0))
                     .BorderColor(Chrome::DividerColor()));
 
             const bool allSelected = SelectionCount(state) >= params.ItemCount;
@@ -452,11 +414,7 @@ namespace UI::MultiSelect
             PickerCore::NoMatches(S("__ms_empty"), true);
             return flyout;
         }
-        PickerCore::BeginList(S("__ms_list"), state->List, state->Core, search,
-            { frame.Rows.Count, frame.RowHeight, size, params.LabelAt, params.LabelContext });
-        frame.ListStarted = true;
-        frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
-        frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
+        frame.BeginList(S("__ms_list"), state->List, state->Core, popup, { frame.Rows.Count, params.LabelAt, params.LabelContext });
         return flyout;
     }
 
@@ -470,7 +428,7 @@ namespace UI::MultiSelect
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.BeginItem();
         const i64 index = frame.Rows.ItemIndex(row);
-        Element& element = ListView::BeginRow(state->List, row, ElementOptions{}.Gap(CollectionItemGap()).AlignItems(AlignItems::Center));
+        Element& element = ListView::BeginRow(state->List, row, ElementOptions{}.Gap(CollectionItemGap()));
         EmitCheckIndicator(IsSelected(state, index), frame.Size, frame.ItemFontSize);
         return element;
     }
@@ -517,10 +475,10 @@ namespace UI::MultiSelect
         return result;
     }
 
-    Result Build(const SChar* id, State* state, const Params& params, const Options& options)
+    Result Build(const SChar* id, State* state, const Params& params, const Options& options, const ListPopupOptions& popup)
     {
         BuildTrigger(id, state, params, options);
-        Begin(Overlay::SuffixedID(id, S("_flyout")), state);
+        Begin(Overlay::SuffixedID(id, S("_flyout")), state, popup);
         if (AcceptsContent(state))
         {
             const i64 last = LastVisibleRow(state);

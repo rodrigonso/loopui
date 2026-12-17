@@ -104,7 +104,7 @@ namespace Harness::Cli::GalleryApp
         UI::ElementOptions CanvasOptions(u16 height = 350)
         {
             return UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(height)))
-                .Overflow(UI::Overflow::Hidden).BorderRadius(UI::BorderRadius(UI::Sp(18)))
+                .Overflow(UI::Overflow::Hidden).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(18)))
                 .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
         }
 
@@ -245,7 +245,7 @@ namespace Harness::Cli::GalleryApp
             const bool pill = preview.Shape == 1;
             const u16 width = UI::Sp(card ? 288 : pill ? 236 : 180);
             const u16 height = UI::Sp(card ? 160 : pill ? 76 : 180);
-            const u16 radius = card ? UI::Theme::SurfaceRadius() : height / 2;
+            const u16 radius = card ? UI::PanelCornerRadius() : height / 2;
             const auto rect = canvas.Geometry.ContentRect;
             const auto drag = UI::GetDragState(canvas.ID);
             if (drag.Started) preview.DragStart = preview.Offset;
@@ -317,7 +317,7 @@ namespace Harness::Cli::GalleryApp
                 { S("rainbow"), S("Rainbow"), { 1.6f, 0.8f, 32 } },
             });
 
-            const auto corners = UI::BorderRadius(UI::Sp(18));
+            const auto corners = UI::BorderRadius(UI::Theme::CornerRadius(18));
             UI::BeginContainer(S("card_stage"), CanvasOptions().BackgroundColor(Color(22, 24, 40)));
             UI::BeginContainer(S("foil_card"), UI::ElementOptions{}.Column().JustifyContent(UI::JustifyContent::SpaceBetween)
                 .Width(UI::SizePercent(88)).MaxWidth(UI::SizePixels(UI::Sp(440))).Height(UI::SizePixels(UI::Sp(256)))

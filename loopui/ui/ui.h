@@ -61,6 +61,7 @@ namespace UI
 
     namespace Internal
     {
+        Corners InsetCorners(Corners radii, Edges border);
         void ValidateElementData(const Element& element, const ElementType& type);
         inline f32 SampleState(f32 value, bool settling)
         {
@@ -239,20 +240,6 @@ namespace UI
     inline Element* PrevSiblingOf(const LayoutNode* n) { return n ? AsElement(n->Hierarchy.Prev) : nullptr; }
     inline Element* VisualParentOf(const LayoutNode* element) { return element ? AsElement(element->Hierarchy.Parent) : nullptr; }
     inline Element* LogicalParentOf(const Element* element) { return element ? element->LogicalParent : nullptr; }
-
-    enum class FieldStyle : u8
-    {
-        Outlined = 0,
-        Bare,
-    };
-
-    enum class ValidationState : u8
-    {
-        None = 0,
-        Error,
-        Warning,
-        Success,
-    };
 
     using EventKind = ::Input::EventKind;
 
@@ -470,6 +457,7 @@ namespace UI
         Opt<AlignSelf> AlignSelf = {};
         Opt<AlignContent> AlignContent = {};
         Opt<Overflow> Overflow = {};
+        Opt<bool> ClipChildren = {};
         Opt<Position> Position = {};
         Opt<u8> Wrap = {};
         Opt<u8> Reverse = {};
@@ -700,6 +688,7 @@ namespace UI
         Derived& SurfaceBackground() requires ((Caps & OptionCap::Surface) != 0) { this->ApplySurfaceBackground(); return static_cast<Derived&>(*this); }
         Derived& BorderColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderColor = c; return static_cast<Derived&>(*this); }
         Derived& BorderRadius(UI::BorderRadius r) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderRadius = r; return static_cast<Derived&>(*this); }
+        Derived& ClipChildren(bool v = true) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.ClipChildren = v; return static_cast<Derived&>(*this); }
         Derived& BoxShadow(Theme::ElevationShadow s) requires ((Caps & OptionCap::Surface) != 0) { this->Style.Shadow = s; return static_cast<Derived&>(*this); }
         Derived& BoxShadow(Renderer::ShadowStyle s) requires ((Caps & OptionCap::Surface) != 0)
         {
@@ -951,18 +940,6 @@ namespace UI
     void PushInheritedStyle(const InheritedStyle& style);
     void PopInheritedStyle();
     const InheritedStyle& GetInheritedStyle();
-
-    ComponentSize EffectiveComponentSize(Opt<ComponentSize> explicitSize = {});
-
-    struct ControlMetrics
-    {
-        UI::Padding Padding = {};
-        u16 Gap = 0;
-        f32 Height = 0.0f;
-        u16 CornerRadius = 0;
-        u16 BorderWidth = 0;
-    };
-    ControlMetrics GetControlMetrics(Opt<ComponentSize> size = {});
 
     bool NextEvent(Event** evt);
     void ConsumeEvent(Event* evt);

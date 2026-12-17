@@ -46,8 +46,8 @@ Namespaced components use these types and functions as needed:
 - **`Options`**, deriving `OptionsBase<Options, OptionCap::...>` with the builder groups it honours. Never raw
   `ElementOptions` in a component's own signature. See [Options](#options-do-something).
 - **`Result`**, deriving `ElementResult`, returned by `Build` and `End` — even with no extra
-  fields, so `result.Activated()` and `result.Box` are always reachable. Custom components build
-  their `Result` subclass with aggregate initialization (`Result{ UI::EndContainer() }`).
+  fields, so `result.Activated()` and `result.Box` are always reachable. Use
+  `UI::MakeResult<Result>(UI::EndContainer())` to check the root type and preserve its input.
 - **`Params`**, a plain struct, when the component needs per-frame data rather than styling.
 - **`MakeState`** and **`ReleaseState`**. Every stateful UI component exposes an opaque
   `struct State;`, an arena-free `MakeState(...)`, and a matching `ReleaseState(State*)`.
@@ -77,14 +77,87 @@ run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated
   `FirstVisibleRow(state)..LastVisibleRow(state)`; the caller owns sorting and reordering and
   applies changes reported by `SortChanged` / `BarResult`.
 
+### Building a custom component
+
+Include `loopui/loopui.h`, or `loopui/ui/components/component.h` plus the headers for the
+primitives and controls you use. `UI::` provides sizing and typed results. `UI::Chrome`
+provides the same surface defaults, colours and nested geometry used by built-in components.
+
+For an individual control, start with `UI::Chrome::Control`. Add only the layout and
+interaction specific to the component, then merge the caller's options:
+
+```cpp
+UI::ElementOptions ItemOptions(const UI::ElementOptionsData& options)
+{
+    auto defaults = UI::Chrome::Control(options._Size, options.Layout)
+        .Row().Width(UI::SizeFit()).AlignItems(UI::AlignItems::Center)
+        .Clickable().Hoverable().KeyboardFocusable();
+    return options.WithDefaults(defaults);
+}
+```
+
+`Control()` inherits the current size. Pass `options.Layout` when accepting overrides so
+the default minimum height respects explicit heights and borders. For an input, use
+`UI::Chrome::FieldFrame(options._Size, style, status, options.Layout)` instead. Both leave
+the width and content up to you. See [component defaults](styling.md#component-defaults).
+
+Start with the surface, apply caller overrides, **then** derive the child geometry. For
+example, this panel lets the caller supply rows with the same inset as a picker:
+
+```cpp
+namespace Choices
+{
+    struct Options : UI::OptionsBase<Options, UI::OptionCap::Control> {};
+    struct Result : UI::ElementResult
+    {
+        static constexpr const SChar* TypeName = S("choices");
+    };
+
+    UI::Element& Begin(const SChar* id, const Options& options = {})
+    {
+        auto panel = options.WithDefaults(UI::Chrome::Panel(options._Size).Column().Gap(0));
+        const auto region = UI::Chrome::InsetRegion(panel);
+        return UI::BeginContainer<Result>(id, panel.Padding(region.Insets));
+    }
+
+    Result End() { return UI::MakeResult<Result>(UI::EndContainer()); }
+}
+```
+
+For compact or mixed-height rows, use `auto region = UI::Chrome::InsetRegion(panel)` and
+call `region.FitRows(shortestRowHeight)` before applying `region.Insets`. Use `region.RowRadius(height)`
+for each highlight and `UI::Chrome::RowPadding(radius, height)` for its contents. `InsetRegion` honours explicit
+padding (including zero), borders and pixel bounds. For a popup, pass the available outer
+width and height and, if known, the unpadded content height. See `RoundnessPresets` in
+[Gallery's Theme Studio](../harness/cli/gallery/overview.cpp) for a complete interactive example.
+
+### Collection styling
+
+Lists, trees, tables, menus and picker flyouts share the [panel radius](styling.md) at
+the same component size. Inset highlights follow the enclosing corners minus the border
+and padding, up to half the row height. Lists use the shortest row to keep a consistent inset
+while scrolling. Explicit `.Padding(...)` replaces the inset, even at zero.
+On grids, `.Padding(...)` moves headers and rows together. `.Bare()` omits the default
+collection surface and inset.
+Row content gets extra horizontal padding as the highlight rounds. In grids, the first
+and last visible columns share corner clearance between header and body cells. Horizontal
+header and row padding overrides the corresponding edge cell's inset without moving the
+columns. Explicit cell padding takes precedence.
+
+Keep data in `Params`. Use `.Divider(thickness, color)`, `.AlternatingRows()` and
+`.Row({ .BorderRadius = UI::BorderRadius(4) })` on `Options`; `BeginRow` overrides win.
+Grids also take `.Header(...)`, `.DividerSpacing(...)` and `.ColumnDivider(...)`.
+Pass the same options to `FilterableListView::ComputeHeight(options, rows)` and `Begin`.
+Set the size of a `CommandPalette` with `.Width(...)` and `.MaxHeight(...)`.
+
 ### Options do something
 
 An option a component offers has something to act on. One it has no use for is not offered, so
 calling it is a compile error rather than a call that is accepted and ignored: `.Bold()` on a
 container, `.Gap()` on a slider and `.AlignSelf()` on a dialog do not compile. Custom app
 components can derive their own `Options` from `UI::OptionsBase<Options, OptionCap::...>`, merge
-caller options over defaults with `options.WithDefaults(defaults)`, and match built-in control
-sizing with `UI::EffectiveComponentSize(size)` and `UI::GetControlMetrics(size)`. To share a
+caller options over defaults with `options.WithDefaults(defaults)`, and use `UI::Chrome::Control`
+for standard geometry. For custom drawing or measurements, use `UI::GetControlMetrics(size)`. To share a
 styling helper across distinct `OptionsBase` types without weakening `OptionCap` checks, parameterize
 the helper on the option type (`template <typename Opts> Opts& ApplyPill(Opts& opts)`).
 
@@ -92,9 +165,9 @@ The builders come in groups (`loopui/ui/ui.h`), and what a component is decides 
 
 | Group | Builders | Taken by |
 |---|---|---|
-| Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Every component. |
+| Box | `Width`, `Height`, `MinWidth`, `MinHeight`, `MaxWidth`, `MaxHeight`, `Opacity`, `Disabled` | Components with their own box. `ListPopupOptions` takes its dimensions from the trigger, rows and viewport. |
 | Place | `Margin`, `FlexGrow`, `FlexShrink`, `AlignSelf`, `Position`, `Inset`, `Layer` | A component the caller places in a parent: all but those that float over the window (dialogs, sheets, popovers, menus, toasts, tooltips, the app bar) or are a row of another (accordion and menu items). |
-| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `SurfaceBackground`, `BorderRadius`, `BoxShadow`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
+| Surface | `Padding`, `Border`, `BorderColor`, `BackgroundColor`, `SurfaceBackground`, `BorderRadius`, `ClipChildren`, `BoxShadow`, `BackdropShader`, `RenderBackground`, `RenderForeground` | Nearly every component, text and icons included: each draws over its own box. A divider is a stroke and takes none. |
 | Flow | Direction (`FlexDirection`, `Row`, `Column`) and Arrange (`Gap`, `RowGap`, `ColumnGap`, `JustifyContent`, `AlignItems`, `AlignContent`, `Overflow`, `FlexWrap`, `Reverse`, `HideScrollbar`) | A component the caller builds children into: containers, cards, toolbars, `Button::Begin`, popovers, sheets. One that lays out its own parts takes Direction alone when it can run either way, as a split view and a divider do. |
 | Text | Glyph (`FontColor`, `FontSize`), Face (`FontFamily`, `FontWeight`, `Bold`, `Italic`, `FontStyle`, `LetterSpacing`, `FontFeatures`, `TabularNums`, `OldstyleNums`, `SmallCaps`, `Ligatures`, `DiscretionaryLigatures`, `SlashedZero`, `TabWidth`, `Underline`, `DoubleUnderline`, `WavyUnderline`, `DashedUnderline`, `Strikethrough`, `TextDecorations`, `DecorationColor`, `DecorationThickness`) and Paragraph (`TextOverflow`, `TextAlign`, `TextWrap`, `MaxLines`, `LineHeight`, `LineHeightPixels`) | A component with exactly one text, whose label they style: `Text`, buttons, checkboxes, toggles, chips, badges, links, radio groups, segmented buttons, breadcrumbs, status bar items, menu items. `FontFamily` takes a [family handle](styling.md#font-families) such as `Font::Monospace` or a fallback chain created with `Font::FamilyOf`. Single-line fields take Glyph and Face. `TextEditor` takes Glyph, Face, and `LineHeight`. `Text` and `RichText` also take `.Selectable()`. Icons and avatars take Glyph. A component with several texts takes options for each by name (below). |
 | Interaction | `Hoverable`, `Clickable`, `Draggable`, `Droppable`, `KeyboardFocusable`, `KeyboardActivatable`, `SkipTabOrder`, the keyboard navigation roots and capture, `Selected`, the overlay suppressors, `SetCursor` | Components whose reach the caller may change. A control honours an explicit `Clickable(false)` or `Hoverable(false)`. |
@@ -260,10 +333,14 @@ Field and picker scopes are split into a trigger and a popup, so each can be rep
 
 Popup rows are filtered rows: map them back with `ItemIndex` (MultiSelect, ComboBox) or
 `Row(state, row).NodeIndex` (TreeSelect). Build the popup in the same frame as its trigger.
+Pass `UI::ListPopupOptions` for search, anchor, row limit and flyout styling to `Begin` or
+last in `MultiSelect::Build` and `TreeSelect::Build`. `.MaxRows(count)` takes a positive
+whole number (default 8). The viewport can further limit the visible rows.
+`MultiSelect::Params::ShowSelectAll` adds bulk actions.
 
 ```cpp
 UI::MultiSelect::BuildTrigger(S("targets"), targets, params);
-UI::MultiSelect::Begin(S("targets_flyout"), targets);
+UI::MultiSelect::Begin(S("targets_flyout"), targets, UI::ListPopupOptions{}.Searchable().MaxRows(5));
 if (UI::MultiSelect::AcceptsContent(targets))
 {
     for (i64 row = UI::MultiSelect::FirstVisibleRow(targets); row < UI::MultiSelect::LastVisibleRow(targets); ++row)
@@ -341,8 +418,9 @@ container passes down: the component size, which reaches into components, and th
 which reaches `UI::Text` and `UI::Icon` but not a component's `__` parts. Cursor and layer are
 element style, not inherited.
 
-Each component result declares a `TypeName`, a `Data` type, and
-`static Json::Value CaptureData(const Data&, SArena*)`. `ElementTypeOf<TResult>` supplies its
+Each component result declares a `TypeName`. Inherit the empty `Data` and `CaptureData` from
+`ElementResult` or supply a `Data` type and `static Json::Value CaptureData(const Data&, SArena*)`.
+`ElementTypeOf<TResult>` supplies its
 descriptor and payload lifecycle; no enum registry, RTTI, or application registration is needed.
 `Data` must be trivially copyable, like LoopUI's other arena-owned records, and is initialized
 from `Data{}` whenever a slot is acquired. A component owning additional resources can declare
@@ -425,9 +503,9 @@ box at zero rather than clipping into the frame — again matching CSS.
 and max bounds follow the same rule as sizes, and percentages resolve against the containing
 block's content box on both axes.
 
-This is the one box model in the framework; there is no per-element opt-out. It is also why
-`UI::GetControlMetrics().Height` and `ListView::DefaultRowHeight()` can be passed straight
-to `SizePixels`: they already return border-box heights, so nothing has to be subtracted first.
+This is the one box model in the framework; there is no per-element opt-out. Use
+`UI::GetControlMetrics(size).Height` for standard row and tab heights. For a layout
+constraint, `UI::ControlMinHeight(size, border)` returns a `Size` including the border.
 
 The one exception is `LayoutMeasureFn`, the hook for content the engine cannot see (text, images).
 It measures in content-box units, because it is describing content, not a box.

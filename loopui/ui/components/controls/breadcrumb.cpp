@@ -12,23 +12,12 @@ namespace UI::Breadcrumb
     {
         ElementOptions CrumbOptions(ComponentSize size, bool current)
         {
-            ElementOptions crumb = ElementOptions{}
+            ElementOptions crumb = Chrome::Control(size)
                                        .Row()
                                        .AlignItems(AlignItems::Center)
                                        .Width(SizeFit())
-                                       .Height(SizeFit())
-                                       .MinHeight(ControlMinHeight(size))
-                                       .Padding(Padding(ComponentPadding(size).Top, Sp(Theme::Spacing::XS)))
-                                       .Gap(Sp(Theme::Spacing::XS))
-                                       .Overflow(Overflow::Hidden)
-                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
-            if (!current)
-            {
-                crumb.Behavior.MouseClickable = true;
-                crumb.Behavior.Hoverable = true;
-                crumb.Behavior.KeyboardFocusable = true;
-                crumb.Style.Cursor = Cursor::Hand;
-            }
+                                       .Overflow(Overflow::Hidden);
+            if (!current) crumb.Clickable().Hoverable().KeyboardFocusable().SetCursor(Cursor::Hand);
             return crumb;
         }
     }
@@ -65,7 +54,7 @@ namespace UI::Breadcrumb
         const ComponentSize size = EffectiveComponentSize(options._Size);
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFit()).Height(SizeFit()).Padding(Padding(Sp(Theme::Spacing::XXS))).Gap(Sp(Theme::Spacing::XXS));
-        ElementOptions root = MergeElementOptions(options, defaults);
+        ElementOptions root = options.WithDefaults(defaults);
         root.Layout.Direction = FlexDirection::Row;
         root.Layout.AlignItems = AlignItems::Center;
         root.Layout.Overflow = options.Layout.Overflow.Or(Overflow::Hidden);

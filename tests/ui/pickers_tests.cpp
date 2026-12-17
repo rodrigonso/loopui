@@ -121,7 +121,7 @@ namespace UiTests
                 {
                     const i64 sel = UI::ComboBox::SelectedIndex(Combo);
                     const SString selLabel = sel >= 0 ? SString_FromCStr(frame, c_fruits[sel]) : SString{};
-                    UI::ComboBox::Params cbParams = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
+                    UI::ComboBox::Params cbParams = { .ItemCount = 5, .LabelAt = FruitAt };
                     UI::ComboBox::BuildTrigger(S("cb"), Combo, cbParams,
                         UI::ComboBox::TriggerOptions{}
                             .Width(UI::SizePixels(180))
@@ -130,7 +130,7 @@ namespace UiTests
                             .Clearable()
                             .Status(UI::ValidationState::Error));
                     UI::ComboBox::Begin(S("cb_popup"), Combo,
-                        UI::ComboBox::Options{}.Searchable().SearchPlaceholder(S("Filter fruits...")));
+                        UI::ListPopupOptions{}.MaxRows(5).Searchable().SearchPlaceholder(S("Filter fruits...")));
                     if (UI::ComboBox::AcceptsContent(Combo))
                     {
                         ComboLastFiltered = UI::ComboBox::FilteredCount(Combo);
@@ -333,8 +333,9 @@ namespace UiTests
             using namespace UI;
             Labels = 0;
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()));
-            MultiSelect::Build(S("multi"), Multi, { .ItemCount = 10000, .PopupMaxRows = 5, .LabelAt = LabelAt }, MultiSelect::Options{}.Searchable());
-            TreeSelect::Build(S("tree"), Tree, { .Nodes = Nodes, .NodeCount = 70, .PopupMaxRows = 5, .LabelAt = LabelAt }, TreeSelect::Options{}.Searchable());
+            const auto popup = ListPopupOptions{}.MaxRows(5).Searchable();
+            MultiSelect::Build(S("multi"), Multi, { .ItemCount = 10000, .LabelAt = LabelAt }, {}, popup);
+            TreeSelect::Build(S("tree"), Tree, { .Nodes = Nodes, .NodeCount = 70, .LabelAt = LabelAt }, {}, popup);
             EndContainer();
         }
     };
@@ -352,11 +353,15 @@ namespace UiTests
         DO(engine, "wait");
         DO(engine, "click multi --wait");
         checkRange(S("query __ms_list --fields data"), false);
+        const auto popup = QueryBox(engine, S("multi_flyout"));
+        const auto row = QueryBox(engine, S("__row:1"));
+        CHECK(popup.Height == 2 * (row.X - popup.X) + 5 * row.Height + QueryBox(engine, S("__ms_search")).Height);
         DO(engine, "scroll __ms_list --by 0,500 --wait");
         checkRange(S("query __ms_list --fields data"), true);
         DO(engine, "key Escape --wait");
         DO(engine, "click tree --wait");
         checkRange(S("query __ts_tree --fields data"), false);
+        CHECK(QueryBox(engine, S("tree_flyout")).Height == popup.Height);
         DO(engine, "type __ts_search Leaf --wait");
         DO(engine, "assert __ts_tree.count == 70");
 
@@ -422,25 +427,22 @@ namespace UiTests
             BeginContainer(S("root"), ElementOptions{}.Column().Width(SizeFill()).Height(SizeFill()).Padding(Padding(16)).Gap(16));
             if (Alive)
             {
-                MultiSelect::Params mp = { .ItemCount = 5, .PopupMaxRows = 5, .LabelAt = FruitAt };
+                MultiSelect::Params mp = { .ItemCount = 5, .LabelAt = FruitAt, .ShowSelectAll = true };
                 MultiSelect::Build(S("fruits"), Multi, mp,
                     MultiSelect::Options{}
                         .Width(SizePixels(280))
                         .Placeholder(SString_Literal(arena, S("Pick fruits")))
                         .MaxVisibleChips(2)
-                        .Clearable()
-                        .Searchable()
-                        .ShowSelectAll());
+                        .Clearable(), ListPopupOptions{}.Searchable());
 
-                TreeSelect::Params tp = { .Nodes = c_nodes, .NodeCount = 4, .PopupMaxRows = 6, .LabelAt = NodeLabelAt };
+                TreeSelect::Params tp = { .Nodes = c_nodes, .NodeCount = 4, .LabelAt = NodeLabelAt };
                 TreeSelect::Build(S("org"), Tree, tp,
                     TreeSelect::Options{}
                         .Width(SizePixels(280))
                         .Placeholder(SString_Literal(arena, S("Pick team")))
                         .Clearable()
-                        .Searchable()
                         .ShowPath()
-                        .SelectParents(SelectParents));
+                        .SelectParents(SelectParents), ListPopupOptions{}.Searchable());
 
                 if (ReleaseMidFrame) ReleaseAll();
             }
@@ -457,6 +459,10 @@ namespace UiTests
         const u64 fruitsHeightEmpty = QueryBorderDim(engine, S("fruits"), S("height"));
         DO(engine, "click fruits --wait");
         DO(engine, "assert fruits.expanded == true");
+        const auto flyout = QueryBox(engine, S("fruits_flyout"));
+        const auto row = QueryBox(engine, S("__row:1"));
+        CHECK(flyout.Height == 2 * (row.X - flyout.X) + 5 * row.Height
+            + QueryBox(engine, S("__ms_search")).Height + QueryBox(engine, S("__ms_actions")).Height);
         DO(engine, "click __row:1 --in fruits_flyout --wait");
         DO(engine, "click __row:3 --in fruits_flyout --wait");
         DO(engine, "click __row:4 --in fruits_flyout --wait");
@@ -468,10 +474,8 @@ namespace UiTests
         DO(engine, "assert __more.label == \"+1\"");
         CHECK(QueryBorderDim(engine, S("fruits"), S("height")) == fruitsHeightEmpty);
 
-        const auto* popupHeight = S("query fruits_flyout --fields geometry.border");
-        const u64 height = QueryNumber(engine, popupHeight, { S("geometry"), S("border"), S("height") });
         DO(engine, "type __ms_search Date --wait");
-        CHECK(height != UINT64_MAX && QueryNumber(engine, popupHeight, { S("geometry"), S("border"), S("height") }) == height);
+        CHECK(QueryBox(engine, S("fruits_flyout")).Height == flyout.Height);
         DO(engine, "key Enter --wait");
         CHECK(UI::MultiSelect::IsSelected(PickerSelectionApp::Multi, 4));
         CHECK(UI::MultiSelect::SelectionCount(PickerSelectionApp::Multi) == 4);

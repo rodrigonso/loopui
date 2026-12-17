@@ -48,6 +48,7 @@
 #include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/components/component.h"
 
 // UI components — primitives
 #include "loopui/ui/components/primitives/container.h"
@@ -101,6 +102,7 @@
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"
 #include "loopui/ui/components/composites/pickers/date_picker.h"
+#include "loopui/ui/components/composites/pickers/list_picker.h"
 #include "loopui/ui/components/composites/pickers/multi_select.h"
 #include "loopui/ui/components/composites/pickers/time_picker.h"
 #include "loopui/ui/components/composites/pickers/tree_select.h"

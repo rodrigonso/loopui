@@ -36,7 +36,7 @@ namespace UI
             const i32 h = track.Bottom - track.Top;
             if (w <= 0 || h <= 0) return;
 
-            const u16 r = Settings::IsRoundedCornersEnabled() ? ClampCornerRadius((u16)h, (f32)w, (f32)h) : (u16)0;
+            const u16 r = CapsuleCornerRadius(min(w, h));
             Renderer::FillRect(track, Theme::GetColor(Theme::ColorToken::ControlTrack), r, r, r, r);
 
             Rect32 fill = track;
@@ -93,7 +93,7 @@ namespace UI
             }
             if (sweep < 0.001f) return;
 
-            const Renderer::PathStrokeCap cap = Settings::IsRoundedCornersEnabled() ? Renderer::PathStrokeCap::Round : Renderer::PathStrokeCap::Butt;
+            const auto cap = Theme::Internal::Roundness() > 0.0f ? Renderer::PathStrokeCap::Round : Renderer::PathStrokeCap::Butt;
             Renderer::PathBuilder path(GetArena(), 2);
             path.Arc(cx, cy, radius, radius, start, sweep);
             Renderer::DrawPath(path.View(), Renderer::PathStyle{}.Stroke(KindColor(d->Kind), thickness).Join(Renderer::PathStrokeJoin::Round).Cap(cap));

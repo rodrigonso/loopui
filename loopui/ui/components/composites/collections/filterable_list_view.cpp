@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/composites/collections/filterable_list_view.h"
 #include "loopui/ui/components/composites/internal/filter_core.h"
+#include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -26,8 +27,8 @@ namespace UI::FilterableListView
         u8 _FrameListStarted : 1 = false;
 
         Element* _FrameOuter = nullptr;
-        Opt<ComponentSize> _FrameSize = {};
-        Opt<Padding> _FrameListPadding = {};
+        ListCore::Body _FrameBody = {};
+        ComponentSize _FrameSize = {};
         FilterCore::Navigation _FrameNavigation = {};
         Result _FrameResult = {};
     };
@@ -53,12 +54,19 @@ namespace UI::FilterableListView
 
     void ReleaseState(State* state) { g_statePool.Free(state); }
 
-    f32 ComputeHeight(const Options& options, const ListView::Model& rows, f32 dividerThickness)
+    static ElementOptions Surface(const Options& options)
     {
-        ComponentSize size = EffectiveComponentSize(options._Size);
-        Padding listPadding = options._ListPadding.Or(Padding(CollectionSurfaceInset(size)));
-        f32 filterHeight = TextInput::ComputeHeightNoBorder(size, options._ShowCloseButton) + (f32)c_controlBorderWidth;
-        return (f32)c_controlBorderFrame + filterHeight + (f32)listPadding.Top + (f32)listPadding.Bottom + ListView::MeasureContentHeight(rows, dividerThickness);
+        ElementOptions defaults = options._Bare ? ElementOptions{} : Chrome::Panel(options._Size);
+        return options.WithDefaults(defaults.Column().Gap(0).ClipChildren().SuppressKeyboardFocusRing());
+    }
+
+    f32 ComputeHeight(const Options& options, const ListView::Model& rows)
+    {
+        ElementOptions surface = Surface(options);
+        const auto body = ListCore::ResolveBody(surface, options._Body, options._Bare);
+        const auto bar = FilterCore::Measure(EffectiveComponentSize(options._Size), Chrome::InnerCorners(surface));
+        const Border border = surface.Layout.Border.Or(Border{});
+        return (f32)(border.Top + border.Bottom + bar.Height) + ListView::MeasureBodyHeight(rows, body);
     }
 
     SString FilterText(State* state) { return state ? TextInput::Text(state->FilterInput) : SString{}; }
@@ -80,28 +88,24 @@ namespace UI::FilterableListView
     Element& Begin(const SChar* id, State* state, const Options& options)
     {
         S_FAIL_IF(state->_FrameOuter, S("FilterableListView: missing End"));
-        state->_FrameSize = options._Size;
-        state->_FrameListPadding = options._ListPadding;
         state->_FrameListStarted = false;
         state->_FrameResult = {};
 
-        ElementOptions outerDefaults = Chrome::Surface(Chrome::SurfaceRole::Panel).SuppressKeyboardFocusRing();
-
-        ElementOptions outerOpts = MergeElementOptions(options, outerDefaults);
-        outerOpts.Layout.Direction = FlexDirection::Column;
+        ElementOptions outerOpts = Surface(options);
+        state->_FrameBody = ListCore::ResolveBody(outerOpts, options._Body, options._Bare);
+        state->_FrameSize = EffectiveComponentSize(options._Size);
         bool suppressKeyboardFocusRing = outerOpts.Behavior.SuppressKeyboardFocusRing.Or(false);
 
         Element& outer = BeginContainer<Result>(id, outerOpts);
         outer.DataAs<Result>() = {};
         state->_FrameOuter = &outer;
 
-        BorderRadius outerRadius = outerOpts.Style.BorderRadius.Or(BorderRadius(0));
         const FilterCore::Result bar = FilterCore::Build(S("__flv_filter"), state->FilterInput, &state->FilterSession,
             {
                 .Size = options._Size,
                 .Placeholder = options._Placeholder,
                 .LeadingIcon = options._LeadingIcon,
-                .Radius = BorderRadius(outerRadius.TopLeft, outerRadius.TopRight, 0, 0),
+                .Bar = FilterCore::Measure(state->_FrameSize, Chrome::InnerCorners(outerOpts)),
                 .ShowCloseButton = options._ShowCloseButton,
                 .AutoFocus = options._AutoFocus,
                 .SuppressKeyboardFocusRing = suppressKeyboardFocusRing,
@@ -120,27 +124,13 @@ namespace UI::FilterableListView
         S_FAIL_IF(!state->_FrameOuter || state->_FrameListStarted, S("FilterableListView: invalid BeginList"));
 
         const bool fitHeight = state->_FrameOuter->Layout.Height.Kind == SizeKind::Fit;
-        const ComponentSize listSize = EffectiveComponentSize(state->_FrameSize);
         const bool suppressKeyboardFocusRing = state->_FrameOuter->Behavior.SuppressKeyboardFocusRing;
 
-        ListView::Options listOpts = ListView::Options{}
-                                         .Width(SizeFill())
-                                         .Height(fitHeight ? SizeFit() : SizeFill())
-                                         .FlexGrow(fitHeight ? (u16)0 : (u16)1)
-                                         .Border(Border(0))
-                                         .BackgroundColor(Color{})
-                                         .BorderRadius(BorderRadius(0))
-                                         .SuppressKeyboardFocusRing(suppressKeyboardFocusRing)
-                                         .Size(listSize);
-
-        if (state->_FrameListPadding)
-        {
-            listOpts.Layout.Padding = *state->_FrameListPadding;
-        }
+        const auto listOpts = ListCore::Embedded(state->_FrameSize, fitHeight, suppressKeyboardFocusRing);
 
         ListView::Params listParams = params;
         state->_FrameNavigation.ApplyToList(state->InnerList, listParams);
-        Element& list = ListView::Begin(S("__flv_list"), state->InnerList, listParams, listOpts);
+        Element& list = ListView::BeginBody(S("__flv_list"), state->InnerList, listParams, listOpts, state->_FrameBody);
         state->_FrameOuter->DataAs<Result>().Count = params.Rows.Count;
         state->_FrameListStarted = true;
         return list;

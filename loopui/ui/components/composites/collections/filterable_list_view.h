@@ -39,11 +39,10 @@ namespace UI::FilterableListView
         u8 Cancelled : 1 = false;
     };
 
-    struct Options : OptionsBase<Options, OptionCap::Control>
+    struct Options : Collections::ViewOptions<Options>
     {
         const SChar* _Placeholder = nullptr;
         Icons::Icon _LeadingIcon = {};
-        Opt<UI::Padding> _ListPadding = {};
         u8 _AutoFocus : 1 = false;
         u8 _ShowCloseButton : 1 = false;
 
@@ -55,11 +54,6 @@ namespace UI::FilterableListView
         Options& LeadingIcon(Icons::Icon i)
         {
             _LeadingIcon = i;
-            return *this;
-        }
-        Options& ListPadding(UI::Padding p)
-        {
-            _ListPadding = p;
             return *this;
         }
         Options& AutoFocus(bool v = true)
@@ -74,7 +68,7 @@ namespace UI::FilterableListView
         }
     };
 
-    f32 ComputeHeight(const Options& options, const ListView::Model& rows, f32 dividerThickness);
+    f32 ComputeHeight(const Options& options, const ListView::Model& rows);
 
     ListView::State* List(State* state);
 

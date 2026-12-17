@@ -32,16 +32,10 @@ namespace UI::CommandPalette
     struct Params
     {
         ListView::Model Rows = {};
-        f32 DividerThickness = 0.0f;
-        Opt<Color> DividerColor = {};
-
         const SChar* Placeholder = nullptr;
-
-        u16 WidthSp = 0;
-        u16 MaxHeightPx = 0;
     };
 
-    struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
+    struct Options : Collections::ViewOptions<Options, OptionCap::Box | OptionCap::Surface | OptionCap::Interaction | OptionCap::Size>
     {
         Icons::Icon _LeadingIcon = IconId::Search;
         u8 _ShowCloseButton : 1 = true;

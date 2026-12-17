@@ -157,7 +157,7 @@ namespace UI::AppBar
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizePixels(Height()));
         if (environment.Backdrop == WindowBackdrop::Solid) defaults.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
-        ElementOptions outer = MergeElementOptions(options, defaults);
+        ElementOptions outer = options.WithDefaults(defaults);
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);
         outer.Layout.Direction = FlexDirection::Row;
         outer.Layout.JustifyContent = JustifyContent::Start;
@@ -181,11 +181,11 @@ namespace UI::AppBar
 
         const bool distributed = IsDistributedJustify(justify);
         ElementOptions contentDefaults = ElementOptions{}
-                                             .Padding(Padding(0, ComponentPadding(EffectiveComponentSize({})).Left))
+                                             .Padding(Padding(0, ComponentPadding(EffectiveComponentSize()).Left))
                                              .Width(distributed ? SizeFill() : SizeFit())
                                              .Height(SizeFill());
         if (distributed) contentDefaults.JustifyContent(justify);
-        ElementOptions content = MergeElementOptions(options.Content, contentDefaults);
+        ElementOptions content = options.Content.WithDefaults(contentDefaults);
         content.Layout.Direction = FlexDirection::Row;
         content.Layout.AlignItems = options.Layout.AlignItems.Or(AlignItems::Center);
 

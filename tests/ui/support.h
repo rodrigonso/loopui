@@ -36,6 +36,9 @@ namespace UiTests
     bool Contains(const SChar* text, const SChar* part);
     u64 QueryNumber(Automation::Engine* engine, const SChar* line, std::initializer_list<const SChar*> path);
     u64 QueryBorderDim(Automation::Engine* engine, const SChar* selector, const SChar* dim);
+    struct BoxGeometry { i32 X, Y, Width, Height, Radius; };
+    BoxGeometry QueryBox(Automation::Engine* engine, const SChar* selector);
+    void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"));
     bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId);
     bool RenderedBoxesEqual(Session* app, const SChar* aId, const SChar* bId);
     void DragBurst(Session* app, const SChar* id, i32 dx, i32 dy, bool returnToOrigin = false);

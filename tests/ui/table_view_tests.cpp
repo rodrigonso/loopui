@@ -12,8 +12,14 @@ namespace UiTests
         static inline UI::TableView::State* Table = nullptr;
         static inline const u64 RowID = 7;
         static inline u32 Submits = 0, Copies = 0, Typed = 0;
+        static inline bool Padded = false;
 
-        static void Initialize(SArena*, SArena*, const SChar*) { Table = UI::TableView::MakeState(); Submits = Copies = Typed = 0; }
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Table = UI::TableView::MakeState();
+            Submits = Copies = Typed = 0;
+            Padded = false;
+        }
         static void Shutdown() { UI::TableView::ReleaseState(Table); }
 
         static void Build()
@@ -29,7 +35,10 @@ namespace UiTests
             params.RowHeight = 24;
             params.Columns = columns;
             params.ColumnCount = 2;
-            UI::TableView::Begin(S("table"), Table, params, UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120)));
+            auto options = UI::TableView::Options{}.Width(UI::SizePixels(300)).Height(UI::SizePixels(120));
+            if (Padded)
+                options.Row({ .Padding = UI::Padding(0, 0, 0, 12) }).Header(UI::ElementOptions{}.Padding(UI::Padding(0, 8, 0, 0)));
+            UI::TableView::Begin(S("table"), Table, params, options);
             for (i64 row = UI::TableView::FirstVisibleRow(Table); row < UI::TableView::LastVisibleRow(Table); ++row)
             {
                 UI::TableView::BeginRow(Table, row, RowID);
@@ -91,6 +100,20 @@ namespace UiTests
 
         DO(app->Engine, "assert after.wrap == true");
         DO(app->Engine, "assert after.overflow == hidden");
+        Close(app);
+    }
+
+    void TableView_AsymmetricPadding_PreservesColumnBoundaries()
+    {
+        Session* app = OpenFor<TableCellDefaultsApp>({ 640, 400 });
+        auto* engine = app->Engine;
+        DO(engine, "wait");
+        const auto boundary = QueryBox(engine, S("__col_hdr:1")).X;
+        TableCellDefaultsApp::Padded = true;
+        DO(engine, "wait --frames 3");
+        CHECK(QueryBox(engine, S("__col_hdr:1")).X == boundary);
+        CHECK(QueryBox(engine, S("__cell:1")).X == boundary);
+        CHECK(QueryBox(engine, S("description")).X == QueryBox(engine, S("__cell:0")).X + 12);
         Close(app);
     }
 

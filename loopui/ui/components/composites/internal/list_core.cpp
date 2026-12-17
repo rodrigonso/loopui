@@ -232,6 +232,7 @@ namespace UI::ListCore
         RowMetricsResolver ResolveRowMetricsFn = nullptr;
         void* RowMetricsContext = nullptr;
         f32 RowDividerThickness = 0.0f;
+        f32 MinRowHeight = 0.0f;
         u64 RowMetricsRevision = 0;
         ExtentIndex Extents = {};
 
@@ -296,17 +297,16 @@ namespace UI::ListCore
             return NormalizeRowMetrics(state->ResolveRowMetricsFn(rowIndex, state->RowMetricsContext), state->RowDividerThickness);
         }
 
-        f32 ResolveIndexedExtent(const State* state, i64 rowIndex)
-        {
-            const RowMetrics metrics = ResolveIndexedMetrics(state, rowIndex);
-            return metrics.SpacingBefore + metrics.Height;
-        }
-
         void RefreshIndexedExtents(State* state)
         {
-            if (!state->ResolveRowMetricsFn) return;
             ExtentResize(&state->Extents, state->ItemCount);
-            for (i64 row = 0; row < state->ItemCount; row++) ExtentSet(&state->Extents, row, ResolveIndexedExtent(state, row));
+            state->MinRowHeight = UINT16_MAX;
+            for (i64 row = 0; row < state->ItemCount; row++)
+            {
+                const RowMetrics metrics = ResolveIndexedMetrics(state, row);
+                state->MinRowHeight = min(state->MinRowHeight, metrics.Height);
+                ExtentSet(&state->Extents, row, metrics.SpacingBefore + metrics.Height);
+            }
             ExtentRebuild(&state->Extents);
         }
 
@@ -674,6 +674,7 @@ namespace UI::ListCore
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
+        const auto& style = params.Style;
         state->_FrameScroll = nullptr;
         state->_FrameWrapper = nullptr;
         if (!state->_HorizontalSettled) AdvanceHorizontalScroll(state);
@@ -685,11 +686,11 @@ namespace UI::ListCore
             const i64 itemCount = max(0LL, params.ItemCount);
             const bool unchanged = params.RowMetricsRevision != 0 && params.RowMetricsRevision == state->RowMetricsRevision
                 && itemCount == state->ItemCount && params.ResolveRowMetrics == state->ResolveRowMetricsFn
-                && params.RowMetricsContext == state->RowMetricsContext && params.DividerThickness == state->RowDividerThickness;
+                && params.RowMetricsContext == state->RowMetricsContext && style.DividerThickness == state->RowDividerThickness;
             state->ItemCount = itemCount;
             state->ResolveRowMetricsFn = params.ResolveRowMetrics;
             state->RowMetricsContext = params.RowMetricsContext;
-            state->RowDividerThickness = params.DividerThickness;
+            state->RowDividerThickness = style.DividerThickness;
             state->RowMetricsRevision = params.RowMetricsRevision;
             state->RowHeight = 0.0f;
             state->DividerHeight = 0.0f;
@@ -705,14 +706,28 @@ namespace UI::ListCore
             state->RowMetricsRevision = 0;
             state->ItemCount = max(0LL, params.ItemCount);
             state->RowHeight = params.RowHeight;
-            state->DividerHeight = (f32)(u16)(2.0f * params.DividerSpacing + params.DividerThickness);
+            state->DividerHeight = (f32)(u16)(2.0f * style.DividerSpacing + style.DividerThickness);
             state->Stride = state->RowHeight + state->DividerHeight;
         }
 
         const f32 contentHeight = ContentHeight(state);
+        f32 viewportCap = ColdViewportExtent();
+        if (options.Region)
+        {
+            auto& layout = GetCurrentParent()->Layout;
+            options.Region->FitRows(state->Indexed ? state->MinRowHeight : state->RowHeight);
+            layout.Padding = options.Region->Insets;
+            if (params.FitHeight)
+            {
+                const f32 chrome = (f32)(layout.Padding.Top + layout.Padding.Bottom + layout.Border.Top + layout.Border.Bottom);
+                layout.Height = SizePixels((u16)min(chrome + contentHeight, (f32)UINT16_MAX));
+                if (layout.MaxHeight.Kind == SizeKind::Pixels && layout.MaxHeight.Value > chrome)
+                    viewportCap = min(viewportCap, layout.MaxHeight.Value - chrome);
+            }
+        }
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).FlexGrow(1).Column().Overflow(Overflow::Scroll).Clickable();
-        ElementOptions scrollOptions = MergeElementOptions(options.ScrollOptions, defaults);
+        ElementOptions scrollOptions = options.ScrollOptions.WithDefaults(defaults);
         scrollOptions.Layout.Direction = FlexDirection::Column;
         scrollOptions.Behavior.MouseClickable = true;
 
@@ -732,13 +747,7 @@ namespace UI::ListCore
 
         state->_FrameViewportOverride = 0.0f;
         const bool fitResized = params.FitHeight && contentHeight != state->MeasuredContentHeight;
-        if (fitResized)
-        {
-            const f32 cap = params.MaxViewportHeight > 0.0f
-                ? min(params.MaxViewportHeight, ColdViewportExtent())
-                : ColdViewportExtent();
-            state->_FrameViewportOverride = min(contentHeight, cap);
-        }
+        if (fitResized) state->_FrameViewportOverride = min(contentHeight, viewportCap);
         state->_FrameNeedsMeasure = !laidOut || fitResized;
 
         if (options.BeforeScroll)
@@ -783,8 +792,8 @@ namespace UI::ListCore
         const f32 maxX = MaxScrollX(state);
         ReportScrollEnds(&scroll, targetY <= 0.0f, targetY >= maxY - 0.5f, state->ScrollXState.Target <= 0.0f, state->ScrollXState.Target >= maxX - 0.5f);
 
-        bool needsDividers = state->Indexed ? params.DividerThickness > 0.0f : state->DividerHeight > 0.0f;
-        if (params.AlternatingRows || needsDividers || options.Project)
+        const bool needsDividers = state->Indexed ? style.DividerThickness > 0.0f : state->DividerHeight > 0.0f;
+        if (style.AlternatingRows || needsDividers || options.Project)
         {
             GridData frameData = {};
             GridData* renderData = &frameData;
@@ -805,9 +814,9 @@ namespace UI::ListCore
             }
             renderData->Rows = rows;
             renderData->RowCount = renderedCount;
-            renderData->DividerThickness = params.DividerThickness;
-            renderData->DividerColor = params.DividerColor;
-            renderData->AlternatingRowColor = params.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceSubtle) : Color{};
+            renderData->DividerThickness = style.DividerThickness;
+            renderData->DividerColor = style.DividerColor;
+            renderData->AlternatingRowColor = style.AlternatingRows ? Theme::GetColor(Theme::ColorToken::SurfaceSubtle) : Color{};
 
             ElementOptions wrapperOptions = ElementOptions{}.Width(options.RowWidth.Or(SizeFill())).Height(SizeFit()).Column().Gap((u16)state->DividerHeight);
             if (options.Project)
@@ -937,11 +946,47 @@ namespace UI::ListCore
 
     Element* ScrollElement(const State* state) { return state ? state->_FrameScroll : nullptr; }
 
-    ElementOptions SurfaceDefaults(FlexDirection direction)
+    ElementOptions Surface(const ElementOptionsData& options, bool bare, bool columns)
     {
-        ElementOptions options = Chrome::Surface(Chrome::SurfaceRole::Panel).Overflow(Overflow::Hidden).Height(SizeFill()).KeyboardActivatable();
-        options.Layout.Direction = direction;
-        return options;
+        ElementOptions defaults = bare ? ElementOptions{} : Chrome::Panel(options._Size);
+        defaults.Overflow(Overflow::Hidden).Height(SizeFill()).Clickable().KeyboardActivatable();
+        defaults.Layout.Direction = columns ? FlexDirection::Column : FlexDirection::Row;
+        return options.WithDefaults(defaults);
+    }
+
+    ElementOptions Embedded(ComponentSize size, bool fitHeight, bool suppressFocus, bool focusable)
+    {
+        const auto options = ElementOptions{}.Size(size).Width(SizeFill()).Height(fitHeight ? SizeFit() : SizeFill())
+            .FlexGrow(fitHeight ? (u16)0 : (u16)1).KeyboardFocusable(focusable).SuppressKeyboardFocusRing(suppressFocus);
+        return Surface(options, true);
+    }
+
+    Body ResolveBody(ElementOptions& surface, const Collections::BodyStyle& style, bool bare, bool columns)
+    {
+        Body body = { .Style = style, .Columns = columns };
+        if (columns) return body;
+        auto& layout = surface.Layout;
+        if (bare && !layout.Padding) layout.Padding = Padding{};
+        body.Region = Chrome::InsetRegion(surface);
+        layout.Padding = Padding{};
+        return body;
+    }
+
+    ElementOptions Body::RowOptions(f32 height, bool selected, const ElementOptions& options) const
+    {
+        ElementOptions row = {};
+        if (!Columns) row.Width(SizeFill()).Row().AlignItems(AlignItems::Center);
+        row.Layout.Padding = Style.Row.Padding;
+        row.Style.BorderRadius = Style.Row.BorderRadius;
+        if (selected)
+        {
+            row.Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::Selection);
+            row.Behavior.Selected = true;
+        }
+        row = options.WithDefaults(row);
+        if (!row.Style.BorderRadius) row.Style.BorderRadius = Columns ? BorderRadius{} : BorderRadius(Region.RowRadius(height));
+        if (!Columns && !row.Layout.Padding) row.Layout.Padding = Chrome::RowPadding(*row.Style.BorderRadius, height);
+        return row;
     }
 
     static constexpr u16 c_stickyShadowFadeDesign = 24;

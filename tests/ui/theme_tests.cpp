@@ -16,19 +16,32 @@ namespace UiTests
         CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
         Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
         Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
+        CHECK(Settings::SetRoundnessPercent(150));
+        CHECK(!Settings::SetRoundnessPercent(321));
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetRoundnessPercent() == 150);
+        CHECK(Theme::ControlRadius() == 9 && Theme::PanelRadius() == 15);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::LiquidGlass);
         CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Layered);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid);
         CHECK(Host::GetLastOutput(app->Host).Appearance.Backdrop == UI::WindowBackdrop::Layered);
+        const auto custom = Theme::IdOf(S("Custom"));
+        auto draft = Theme::GetBuiltInLight();
+        draft.Radii = { 0, 5 };
+        draft.FontSize = 26;
+        CHECK(Theme::Set(custom, draft) && Settings::SetTheme(custom));
+        CHECK(Theme::ControlRadius() == 0 && Theme::PanelRadius() == 15 && Theme::CornerRadius(180) == 540);
+        Theme::Definition stored;
+        CHECK(Theme::Get(custom, &stored) && stored == draft);
         Settings::SetWindowBackdrop(UI::WindowBackdrop::Frosted);
         Settings::ResetToDefaults();
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetRoundnessPercent() == 100 && Theme::ControlRadius() == 6);
         CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
         CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
         Close(app);

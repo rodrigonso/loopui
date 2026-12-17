@@ -90,7 +90,7 @@ namespace UI::Settings
     Json::Value Internal::SaveConfig(SArena* arena, void*)
     {
         const auto& prefs = g_settings->Appearance;
-        Json::Value root = Json::MakeObject(arena, 10);
+        Json::Value root = Json::MakeObject(arena, 11);
         Json::ObjectSet(arena, &root, S("theme"), Json::MakeString(arena, Theme::GetName(prefs.Selected)));
         SChar customAccent[8] = {};
         if (prefs.CustomAccent)
@@ -105,6 +105,7 @@ namespace UI::Settings
         Json::ObjectSet(arena, &root, S("motion"),
             Json::MakeString(arena, EnumName(c_motionNames, g_settings->Motion, MotionPreference::System)));
         Json::ObjectSet(arena, &root, S("roundedCorners"), Json::MakeBool(prefs.UseRoundedCorners));
+        Json::ObjectSet(arena, &root, S("roundnessPercent"), Json::MakeNumber(prefs.RoundnessPercent));
         Json::ObjectSet(arena, &root, S("uiSize"),
             Json::MakeString(arena, EnumName(c_componentSizeNames, g_settings->DefaultComponentSize, ComponentSize::Medium)));
         Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
@@ -152,6 +153,16 @@ namespace UI::Settings
 
         EnumFromName(c_motionNames, Json::AsString(Json::Get(section, S("motion"))), g_settings->Motion);
         prefs.UseRoundedCorners = Json::AsBool(Json::Get(section, S("roundedCorners")), prefs.UseRoundedCorners);
+        if (const auto* value = Json::Get(section, S("roundnessPercent")))
+        {
+            const u32 percent = Json::AsUInt(value, UINT32_MAX);
+            if (percent <= MaxRoundnessPercent && percent == Json::AsNumber(value)) prefs.RoundnessPercent = percent;
+            else
+            {
+                Log::Error(S("UI settings: invalid roundnessPercent; using the default"));
+                UI::Internal::RequestSaveSettings();
+            }
+        }
         EnumFromName(c_componentSizeNames, Json::AsString(Json::Get(section, S("uiSize"))), g_settings->DefaultComponentSize);
         g_settings->ShadowsEnabled = Json::AsBool(Json::Get(section, S("shadows")), g_settings->ShadowsEnabled);
         LoadAppearance(section, S("surfaceAppearance"), c_surfaceNames, g_settings->Surface);
@@ -304,6 +315,22 @@ namespace UI::Settings
         g_settings->Appearance.UseRoundedCorners = enabled;
         Theme::Internal::Apply();
         UI::Internal::SaveSettings();
+    }
+
+    u32 GetRoundnessPercent() { return g_settings ? g_settings->Appearance.RoundnessPercent : 100; }
+
+    bool SetRoundnessPercent(u32 percent)
+    {
+        if (percent > MaxRoundnessPercent)
+        {
+            Log::Error(S("UI settings: invalid roundness %u%%"), percent);
+            return false;
+        }
+        if (GetRoundnessPercent() == percent) return true;
+        g_settings->Appearance.RoundnessPercent = percent;
+        Theme::Internal::Apply();
+        UI::Internal::SaveSettingsDeferred();
+        return true;
     }
 
     void SetDefaultComponentSize(ComponentSize size)

@@ -27,7 +27,6 @@ namespace UI::TableView
     void RequestFocus(State* state);
     void Navigate(State* state, i64 itemCount, const Input::NavigateInfo& nav);
     f32 RowHeight(const State* state);
-    f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     i64 FirstVisibleRow(const State* state);
     i64 LastVisibleRow(const State* state);
 
@@ -47,14 +46,6 @@ namespace UI::TableView
             0;
         i32 SortColumnIndex = -1;
         SortDirection SortDirection = SortDirection::None;
-        f32 DividerSpacing = 0.0f;
-        f32 DividerThickness = 0.0f;
-        Opt<Color> DividerColor = {};
-        f32 ColumnDividerThickness = 0.0f;
-        Opt<Color> ColumnDividerColor = {};
-        ElementOptions HeaderOptions = {};
-        Opt<Padding> BodyPadding = {};
-        u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
         u8 ShowHeader : 1 = true;
         u8 CustomHeader : 1 = false;
@@ -62,7 +53,7 @@ namespace UI::TableView
         u8 AllowColumnReorder : 1 = false;
     };
 
-    struct Options : OptionsBase<Options, OptionCap::Control>
+    struct Options : Collections::GridOptions<Options>
     {
     };
 

@@ -37,8 +37,7 @@ namespace UI::Toggle
             Color targetColor = data->IsOn ? data->OnColor : data->OffColor;
             Color trackColor = Animation::To(&data->TrackColor, targetColor, Motion::State);
 
-            const bool rounded = Settings::IsRoundedCornersEnabled();
-            u16 trackCR = rounded ? ClampCornerRadius((u16)data->TrackHeight, (f32)data->TrackWidth, (f32)data->TrackHeight) : 0;
+            const u16 trackCR = CapsuleCornerRadius(data->TrackHeight);
 
             Rect32 trackRect = element->Geometry.BorderRect;
             Renderer::FillRect(trackRect, trackColor, trackCR, trackCR, trackCR, trackCR);
@@ -69,7 +68,7 @@ namespace UI::Toggle
 
             Color knobColor = Color::Lerp(Theme::GetColor(Theme::ColorToken::ControlThumb), Chrome::ContentOn(data->OnColor), knobT);
 
-            if (rounded)
+            if (Theme::Internal::Roundness() >= 1.0f)
             {
                 Renderer::FillEllipse(centerX, centerY, knobRadius, knobRadius, knobColor);
             }
@@ -80,7 +79,8 @@ namespace UI::Toggle
                 knobRect.Top = (i32)(centerY - knobRadius);
                 knobRect.Right = knobRect.Left + data->KnobDiameter;
                 knobRect.Bottom = knobRect.Top + data->KnobDiameter;
-                Renderer::FillRect(knobRect, knobColor);
+                const u16 cr = CapsuleCornerRadius(data->KnobDiameter);
+                Renderer::FillRect(knobRect, knobColor, cr, cr, cr, cr);
             }
         }
 
@@ -102,18 +102,9 @@ namespace UI::Toggle
         ComponentSize size = EffectiveComponentSize(options._Size);
         ToggleMetrics metrics = GetToggleMetrics(size);
 
-        ElementOptions outerOpts = options;
-        outerOpts.Layout.Width = outerOpts.Layout.Width.Or(SizeFit());
-        outerOpts.Layout.Height = outerOpts.Layout.Height.Or(SizeFit());
-        outerOpts.Layout.Direction = FlexDirection::Row;
-        outerOpts.Layout.AlignItems = AlignItems::Center;
-        outerOpts.Layout.ColumnGap = ComponentGap(size);
-        outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
-        outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
-        outerOpts.Behavior.SuppressHoverOverlay = true;
-        outerOpts.Behavior.SuppressPressedOverlay = true;
-        outerOpts.Behavior.KeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
-        outerOpts.Style.Cursor = Cursor::Hand;
+        ElementOptions outerOpts = options.WithDefaults(Chrome::Control(size, options.Layout)
+            .Width(SizeFit()).Padding(0).Clickable().Hoverable().KeyboardFocusable());
+        outerOpts.Row().AlignItems(AlignItems::Center).SuppressHoverOverlay().SuppressPressedOverlay().SetCursor(Cursor::Hand);
 
         Element& outer = BeginContainer<Result>(id, outerOpts);
         auto& data = outer.DataAs<Result>();

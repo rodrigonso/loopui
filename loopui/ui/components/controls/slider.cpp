@@ -194,7 +194,7 @@ namespace UI::Slider
                 defaults.Layout.Height = ControlMinHeight(size);
             }
 
-            ElementOptions root = MergeElementOptions(options, defaults);
+            ElementOptions root = options.WithDefaults(defaults);
             Padding padding = options.Layout.Padding.Or(Padding(0));
             if (vertical) padding.Bottom = (u16)(padding.Bottom + labelSpace);
             else padding.Right = (u16)(padding.Right + labelSpace);
@@ -250,7 +250,7 @@ namespace UI::Slider
             return config.LabelWidth ? (u16)(config.LabelWidth + config.LabelGap) : (u16)0;
         }
 
-        void PaintThumb(const Element* host, const TrackData& track, u32 index, i32 centerX, i32 centerY, bool rounded)
+        void PaintThumb(const Element* host, const TrackData& track, u32 index, i32 centerX, i32 centerY)
         {
             const i32 diameter = track.Config.ThumbDiameter;
             Rect32 thumb = {};
@@ -258,7 +258,7 @@ namespace UI::Slider
             thumb.Top = centerY - diameter / 2;
             thumb.Right = thumb.Left + diameter;
             thumb.Bottom = thumb.Top + diameter;
-            const u16 cr = rounded ? (u16)(diameter / 2) : (u16)0;
+            const u16 cr = CapsuleCornerRadius(diameter);
 
             const Color fill = Theme::GetColor(Theme::ColorToken::ControlThumb);
             if (Settings::IsShadowsEnabled())
@@ -327,9 +327,8 @@ namespace UI::Slider
             const i32 lowPos = ThumbCenterAxis(*track, low);
             const i32 highPos = ThumbCenterAxis(*track, high);
 
-            const bool rounded = Settings::IsRoundedCornersEnabled();
             const i32 thickness = track->Config.TrackThickness;
-            const u16 trackCR = rounded ? (u16)(thickness / 2) : (u16)0;
+            const u16 trackCR = CapsuleCornerRadius(thickness);
             const i32 crossCenter = vertical ? (area.Left + area.Right) / 2 : (area.Top + area.Bottom) / 2;
             const i32 trackStart = crossCenter - thickness / 2;
 
@@ -348,7 +347,7 @@ namespace UI::Slider
 
             auto paintThumbAt = [&](u32 idx, i32 mainPos)
             {
-                PaintThumb(host, *track, idx, vertical ? crossCenter : mainPos, vertical ? mainPos : crossCenter, rounded);
+                PaintThumb(host, *track, idx, vertical ? crossCenter : mainPos, vertical ? mainPos : crossCenter);
             };
             if (track->Config.Range) paintThumbAt(0, lowPos);
             paintThumbAt(1, highPos);

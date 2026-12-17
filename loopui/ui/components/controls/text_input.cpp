@@ -132,11 +132,6 @@ namespace UI::TextInput
         BuildFrame* Frame = nullptr;
     };
 
-    f32 ComputeHeightNoBorder(ComponentSize size, bool)
-    {
-        return ComputeControlHeightNoBorder(size);
-    }
-
     namespace
     {
         void DestroyState(State* state) { TextCore::ReleaseState(state->Edit); }
@@ -419,7 +414,6 @@ namespace UI::TextInput
         bool masked = password && !state->Revealed;
 
         ComponentSize size = EffectiveComponentSize(options._Size);
-        ComponentMetrics metrics = GetComponentMetrics(size);
         const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
         const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
         const u16 fontSize = font.Size;
@@ -431,12 +425,15 @@ namespace UI::TextInput
 
         f32 wrapWidth = (multiline && options._WrapText && !fitToText) ? state->LastContentWidth : 0.0f;
 
-        ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status)
+        ElementOptions defaults = Chrome::FieldFrame(size, options._Style, options._Status, options.Layout)
                                       .Width(SizeFill())
                                       .MinWidth(fitToText ? SizePixels(0) : SizePixels(Sp(c_minFieldWidthDesign)))
-                                      .Height(SizeFit())
                                       .Row()
                                       .AlignItems(multiline ? AlignItems::Start : AlignItems::Center)
+                                      .Clickable()
+                                      .Hoverable()
+                                      .SuppressHoverOverlay()
+                                      .SuppressPressedOverlay()
                                       .KeyboardActivatable();
 
         const bool disabled = options.Behavior.Disabled.Or(false);
@@ -453,36 +450,19 @@ namespace UI::TextInput
         Opt<Padding> affixButtonPadding = {};
         if ((options._LeadingButton || trailingLayoutIcon) && !options.Layout.Padding)
         {
-            u16 inset = AffordanceInset(size);
-            Icons::Icon measured = trailingLayoutIcon ? trailingLayoutIcon : options._LeadingButton;
-            Padding padding = metrics.Insets;
-            Button::Options affixButton = AffixButtonOptions(fontSize);
-
+            Padding& padding = defaults.Layout.Padding.Value;
             if (!multiline && !options.Layout.Height.Set)
             {
+                const Icons::Icon measured = trailingLayoutIcon ? trailingLayoutIcon : options._LeadingButton;
                 const AffixFit fit = FitAffixButton(measured, fontSize, size, c_affixButtonSize);
                 padding.Top = padding.Bottom = fit.FieldPadV;
-                affixButton.Padding(fit.Button);
                 affixButtonPadding = fit.Button;
             }
-
-            u16 glyphInset = (u16)(inset + Button::ResolveIconPadding(measured, affixButton).Left);
-            padding.Left = options._LeadingButton ? inset : glyphInset;
-            padding.Right = trailingButton ? inset : glyphInset;
-            defaults.Layout.Padding = padding;
+            if (options._LeadingButton) padding.Left = AffordanceInset(size);
+            if (trailingButton) padding.Right = AffordanceInset(size);
         }
 
-        if (!options.Layout.Height.Set)
-        {
-            defaults.Layout.MinHeight = ControlMinHeight(size, options.Layout.Border.Or(ControlBorder()));
-        }
-        // Hover/press states on text inputs use interactive border transitions rather than fill washes over text.
-        defaults.Behavior.SuppressHoverOverlay = true;
-        defaults.Behavior.SuppressPressedOverlay = true;
-
-        ElementOptions co = MergeElementOptions(options, defaults);
-        co.Behavior.MouseClickable = co.Behavior.MouseClickable.Or(true);
-        co.Behavior.Hoverable = co.Behavior.Hoverable.Or(true);
+        ElementOptions co = options.WithDefaults(defaults);
         co.Style.Cursor = Cursor::IBeam;
 
         Element& container = BeginContainer<Result>(id, co);

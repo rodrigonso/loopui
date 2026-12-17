@@ -1,6 +1,6 @@
 #pragma once
 #include "loopui/ui/settings.h"
-#include "loopui/ui/ui.h"
+#include "loopui/ui/components/component.h"
 #include "loopui/ui/theme.h"
 #include "loopui/ui/theme_internal.h"
 #include "loopui/platform/icons/icons.h"
@@ -10,12 +10,6 @@ namespace UI
 {
     inline constexpr u16 c_controlBorderWidth = 1;
     inline constexpr u16 c_controlBorderFrame = 2 * c_controlBorderWidth;
-
-    struct ComponentMetrics
-    {
-        Padding Insets;
-        u16 Gap;
-    };
 
     struct DesignMetrics
     {
@@ -58,15 +52,13 @@ namespace UI
         void ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow = false);
     }
 
-    inline ComponentMetrics GetComponentMetrics(ComponentSize size)
+    inline Padding ComponentPadding(ComponentSize size)
     {
         const DesignMetrics& m = c_sizeMetrics[(u32)size];
-        return { Padding(Sp(m.V), Sp(m.H)), Sp(m.Gap) };
+        return Padding(Sp(m.V), Sp(m.H));
     }
 
-    inline Padding ComponentPadding(ComponentSize size) { return GetComponentMetrics(size).Insets; }
-
-    inline u16 ComponentGap(ComponentSize size) { return GetComponentMetrics(size).Gap; }
+    inline u16 ComponentGap(ComponentSize size) { return Sp(c_sizeMetrics[(u32)size].Gap); }
 
     struct CheckboxMetrics
     {
@@ -91,46 +83,26 @@ namespace UI
         return { (u16)(font * m.Box + 0.5f), (u16)(font * m.Glyph + 0.5f) };
     }
 
-    inline u16 CornerRadiusForHeight(f32 heightPixels)
-    {
-        u16 base = Theme::ControlRadius();
-        if (base == 0) return 0;
-
-        f32 reference = (f32)Sp(DesignControlHeight(ComponentSize::Medium));
-        if (reference <= 0.0f || heightPixels <= 0.0f) return base;
-
-        u16 scaled = (u16)((f32)base * heightPixels / reference + 0.5f);
-        return scaled > 0 ? scaled : 1;
-    }
-
-    inline u16 ControlCornerRadius(ComponentSize size) { return CornerRadiusForHeight((f32)Sp(DesignControlHeight(size))); }
-
-    inline u16 ClampCornerRadius(u16 radius, f32 width, f32 height)
-    {
-        f32 limit = (width < height ? width : height) / 2.0f;
-        if (limit <= 0.0f) return 0;
-        return (f32)radius < limit ? radius : (u16)limit;
-    }
-
-    inline u16 SquareCornerRadius(f32 side) { return ClampCornerRadius(CornerRadiusForHeight(side), side, side); }
-
     inline Border ControlBorder() { return Border(c_controlBorderWidth); }
+
+    inline u16 MeasureControlHeight(Padding padding, Border border)
+    {
+        const i32 height = Renderer::MeasureInlineLineHeight() + padding.Top + padding.Bottom + border.Top + border.Bottom;
+        return (u16)LoopUI::Min(height, (i32)UINT16_MAX);
+    }
 
     inline Padding CollectionItemPadding() { return Padding(Sp(Theme::Spacing::XXS), Sp(Theme::Spacing::S)); }
 
-    inline Padding CollectionRowPadding() { return Padding(0, CollectionItemPadding().Left); }
-
     inline u16 CollectionItemGap() { return Sp(Theme::Spacing::M); }
 
-    inline constexpr u16 c_minSurfaceInsetDesign = 2;
+    inline constexpr u16 DesignRowVerticalPadding(ComponentSize size) { return (u16)(c_sizeMetrics[(u32)size].V / 2); }
+
+    inline u16 RowVerticalPadding(ComponentSize size) { return Sp(DesignRowVerticalPadding(size)); }
 
     inline u16 CollectionSurfaceInset(ComponentSize size)
     {
-        const u16 design = (u16)(c_sizeMetrics[(u32)size].V / 2);
-        return Sp(design > c_minSurfaceInsetDesign ? design : c_minSurfaceInsetDesign);
+        return Sp(LoopUI::Max(DesignRowVerticalPadding(size), Theme::Spacing::XXS));
     }
-
-    inline f32 ComputeControlLineHeight() { return (f32)Renderer::MeasureInlineLineHeight(); }
 
     struct InlineContent
     {
@@ -176,27 +148,6 @@ namespace UI
         return BaselineAnchor::Center;
     }
 
-    inline f32 ComputeControlHeightNoBorder(Padding padding) { return ComputeControlLineHeight() + (f32)padding.Top + (f32)padding.Bottom; }
-
-    inline f32 ComputeControlHeightNoBorder(ComponentSize size) { return ComputeControlHeightNoBorder(GetComponentMetrics(size).Insets); }
-
-    inline f32 ComputeControlHeightNoPadding() { return ComputeControlLineHeight() + (f32)c_controlBorderFrame; }
-
-    inline f32 ComputeControlHeight(ComponentSize size)
-    {
-        Padding padding = GetComponentMetrics(size).Insets;
-        return ComputeControlHeightNoPadding() + (f32)padding.Top + (f32)padding.Bottom;
-    }
-
-    inline Size ControlMinHeight(ComponentSize size, Border border = ControlBorder())
-    {
-        return SizePixels((u16)(ComputeControlHeightNoBorder(size) + (f32)(border.Top + border.Bottom) + 0.5f));
-    }
-
-    inline constexpr u16 DesignRowVerticalPadding(ComponentSize size) { return (u16)(c_sizeMetrics[(u32)size].V / 2); }
-
-    inline u16 RowVerticalPadding(ComponentSize size) { return Sp(DesignRowVerticalPadding(size)); }
-
     inline u16 BadgeFontSize(ComponentSize size)
     {
         switch (size)
@@ -205,11 +156,6 @@ namespace UI
         case ComponentSize::Large: return Em(Theme::Type::Body);
         default: return Em(Theme::Type::Compact);
         }
-    }
-
-    inline ElementOptions MergeElementOptions(const ElementOptionsData& caller, const ElementOptionsData& defaults)
-    {
-        return caller.WithDefaults(defaults);
     }
 
     inline TextOptions MergeTextOptions(const TextOptions& caller, const TextOptions& defaults)
@@ -231,16 +177,6 @@ namespace UI
         text.FontSize = text.FontSize.Or(fallbackSize);
         return text;
     }
-
-    template <typename T> inline T MakeResult(const ElementResult& base, const Element* root)
-    {
-        S_FAIL_IF(!root || !root->Is<T>(), LOOPUI_S("Component result does not match its root type"));
-        T result = {};
-        static_cast<ElementResult&>(result) = base;
-        return result;
-    }
-
-    template <typename T> inline T MakeResult(const ElementResult& base) { return MakeResult<T>(base, base.Box); }
 
     inline u16 SquareIconInset(u16 side, u16 iconWidth) { return side > iconWidth ? (u16)((side - iconWidth) / 2u) : (u16)0; }
 
@@ -272,22 +208,17 @@ namespace UI
     inline AffixFit FitAffixButton(Icons::Icon icon, u16 fontSize, ComponentSize fieldSize, ComponentSize buttonSize)
     {
         const Renderer::InlineMetrics metrics = Renderer::MeasureIcon(icon, fontSize);
-        const u16 controlHeight = (u16)(ComputeControlHeightNoBorder(fieldSize) + (f32)c_controlBorderFrame + 0.5f);
+        const u16 innerHeight = MeasureControlHeight(ComponentPadding(fieldSize), Border(0));
         const u16 button = (u16)(metrics.LineBox.Height + c_controlBorderFrame);
-        const u16 room = controlHeight > button + c_controlBorderFrame ? (u16)(controlHeight - button - c_controlBorderFrame) : (u16)0;
-
-        AffixFit fit = {};
-        const u16 preferredPadV = Sp(Theme::Spacing::XXS);
-        const u16 maxPadV = (u16)(room / 2u);
-        fit.FieldPadV = preferredPadV < maxPadV ? preferredPadV : maxPadV;
-        const u16 contentBox =
-            controlHeight > c_controlBorderFrame + 2u * fit.FieldPadV ? (u16)(controlHeight - c_controlBorderFrame - 2u * fit.FieldPadV) : (u16)0;
-        fit.Button = FitAffixPadding(metrics.Natural.Width, metrics.LineBox.Height, ComponentPadding(buttonSize).Top, contentBox);
-        return fit;
+        const u16 room = innerHeight > button ? (u16)(innerHeight - button) : 0;
+        const u16 pad = LoopUI::Min(Sp(Theme::Spacing::XXS), (u16)(room / 2));
+        return { pad, FitAffixPadding(metrics.Natural.Width, metrics.LineBox.Height, ComponentPadding(buttonSize).Top, innerHeight - 2 * pad) };
     }
 
     namespace Chrome
     {
+        u16 CornerClearance(u16 radius, u32 depth);
+
         enum class Edge : u8
         {
             None,
@@ -307,60 +238,7 @@ namespace UI
             }
         }
 
-        inline Color ContentOn(Color fill)
-        {
-            return fill == Theme::GetColor(Theme::ColorToken::Accent) ? Theme::GetColor(Theme::ColorToken::AccentForeground) : Theme::TextOn(fill);
-        }
-
         inline Color DividerColor() { return Theme::GetColor(Theme::ColorToken::BorderSubtle); }
-
-        enum class Emphasis : u8
-        {
-            Neutral,
-            Accent,
-            Danger,
-            Outline,
-            Quiet,
-        };
-
-        struct Paint
-        {
-            Color Fill;
-            Color Content;
-            Color Outline;
-        };
-
-        inline Paint FillFor(Emphasis emphasis)
-        {
-            const Color text = Theme::GetColor(Theme::ColorToken::Text);
-            switch (emphasis)
-            {
-            case Emphasis::Accent:
-            {
-                const Color fill = Theme::GetColor(Theme::ColorToken::Accent);
-                return { fill, ContentOn(fill), EdgeColor(Edge::Control) };
-            }
-            case Emphasis::Danger:
-            {
-                const Color fill = Theme::GetColor(Theme::ColorToken::Danger);
-                return { fill, ContentOn(fill), EdgeColor(Edge::Control) };
-            }
-            case Emphasis::Outline: return { {}, text, EdgeColor(Edge::Quiet) };
-            case Emphasis::Quiet: return { {}, text, {} };
-            default: return { Theme::GetColor(Theme::ColorToken::SurfaceControl), text, EdgeColor(Edge::Control) };
-            }
-        }
-
-        inline Color ValidationColor(ValidationState status)
-        {
-            switch (status)
-            {
-            case ValidationState::Error: return Theme::GetColor(Theme::ColorToken::Danger);
-            case ValidationState::Warning: return Theme::GetColor(Theme::ColorToken::Warning);
-            case ValidationState::Success: return Theme::GetColor(Theme::ColorToken::Success);
-            default: return {};
-            }
-        }
 
         inline const SChar* ValidationName(ValidationState status)
         {
@@ -378,39 +256,21 @@ namespace UI
             return Theme::GetColor(Theme::ColorToken::SurfaceControl);
         }
 
-        inline ElementOptions FieldFrame(ComponentSize size, FieldStyle style, ValidationState status = ValidationState::None)
-        {
-            const ComponentMetrics metrics = GetComponentMetrics(size);
-            ElementOptions frame = ElementOptions{}
-                                       .Padding(metrics.Insets)
-                                       .Gap(metrics.Gap)
-                                       .Border(ControlBorder())
-                                       .BorderRadius(BorderRadius(ControlCornerRadius(size)));
-            if (style == FieldStyle::Outlined)
-            {
-                const Color border = status != ValidationState::None ? ValidationColor(status) : EdgeColor(Edge::Control);
-                frame.BackgroundColor(FieldSurface()).BorderColor(border).BoxShadow(Theme::Shadow(Theme::Elevation::Control));
-            }
-            return frame;
-        }
-
         inline Color FieldAffixColor() { return Theme::GetColor(Theme::ColorToken::TextSecondary); }
 
-        enum class SurfaceRole : u8
-        {
-            Panel,
-            Floating,
-            Dialog,
-        };
+        ElementOptions CompactControl(ComponentSize size);
 
-        inline ElementOptions Surface(SurfaceRole role)
+        inline Padding ChipFieldPadding(ComponentSize size, u16 contentHeight)
         {
-            ElementOptions surface = ElementOptions{}.Border(ControlBorder()).BorderColor(EdgeColor(Edge::Quiet));
-            if (role == SurfaceRole::Panel)
-                return surface.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface)).BorderRadius(BorderRadius(Theme::PanelRadius()));
+            const Padding padding = ComponentPadding(size);
+            const u16 innerHeight = MeasureControlHeight(padding, Border(0));
+            const u16 inset = innerHeight > contentHeight ? (u16)((innerHeight - contentHeight) / 2) : 0;
+            return Padding(inset, padding.Right, inset, inset);
+        }
 
-            const u16 radius = role == SurfaceRole::Dialog ? Theme::SurfaceRadius() : Theme::PanelRadius();
-            return surface.SurfaceBackground().BorderRadius(BorderRadius(radius)).BoxShadow(Theme::Shadow(Theme::Elevation::Floating));
+        inline u16 LargestCorner(Corners c)
+        {
+            return LoopUI::Max(LoopUI::Max(c.TopLeft, c.TopRight), LoopUI::Max(c.BottomLeft, c.BottomRight));
         }
 
         inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius, Color fill)
@@ -452,12 +312,6 @@ namespace UI
             case Status::Danger: return Theme::GetColor(Theme::ColorToken::DangerSubtle);
             default: return Theme::GetColor(Theme::ColorToken::InfoSubtle);
             }
-        }
-
-        inline Paint FillFor(Status status)
-        {
-            const Color fill = StatusColor(status);
-            return { fill, ContentOn(fill), EdgeColor(Edge::Control) };
         }
 
         inline Icons::Icon StatusIcon(Status status)

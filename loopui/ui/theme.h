@@ -102,7 +102,6 @@ namespace UI::Theme
     {
         u8 Control = 6;
         u8 Panel = 10;
-        u8 Surface = 12;
 
         constexpr bool operator==(const Radii&) const = default;
     };
@@ -186,9 +185,9 @@ namespace UI::Theme
     u32 FontSize();
     Font::Family FontFamily();
     Font::Family MonoFontFamily();
+    u16 CornerRadius(u16 designPixels);
     u16 ControlRadius();
     u16 PanelRadius();
-    u16 SurfaceRadius();
     const ElevationShadow& Shadow(Elevation elevation);
 
     const Definition& GetBuiltInDark();

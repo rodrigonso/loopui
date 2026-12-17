@@ -27,15 +27,14 @@ namespace UI::Modal
         {
             const u16 top = (u16)min((i32)Sp(c_defaultTopOffsetDesign), (i32)window.Height / 8);
             const u16 maxHeight = (u16)max(1, (i32)window.Height - 2 * (i32)top);
-            ElementOptions defaults = Chrome::Surface(Chrome::SurfaceRole::Dialog)
+            ElementOptions defaults = Overlay::SurfaceDefaults(size)
                                           .Width(SizePixels(Sp(c_defaultPanelWidthDesign)))
                                           .MaxWidth(SizePercent(90))
                                           .Height(SizeFit())
                                           .MaxHeight(SizePixels(maxHeight))
                                           .Margin(Margin(MarginAuto))
-                                          .Inset(Inset(top, InsetAuto, InsetAuto, InsetAuto))
-                                          .Size(size);
-            ElementOptions resolved = MergeElementOptions(options, defaults);
+                                          .Inset(Inset(top, InsetAuto, InsetAuto, InsetAuto));
+            ElementOptions resolved = options.WithDefaults(defaults);
             resolved.Layout.Padding = Padding(0);
             Overlay::Internal::ApplyPanelShell(&resolved);
             return resolved;
@@ -108,7 +107,7 @@ namespace UI::Modal
                                             .AlignItems(AlignItems::Center)
                                             .Gap(ComponentGap(frame->Size))
                                             .Padding(Padding(0, inset.Right, inset.Bottom, inset.Left));
-        return Overlay::Internal::BeginFooter(frame, MergeElementOptions(options, defaults));
+        return Overlay::Internal::BeginFooter(frame, options.WithDefaults(defaults));
     }
 
     void EndFooter(State* state) { Overlay::Internal::EndFooter(Overlay::Internal::GetPanelFrame(state)); }

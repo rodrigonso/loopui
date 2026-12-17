@@ -15,6 +15,7 @@
 #include "loopui/ui/components/composites/overlays/sheet.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/composites/overlays/toast.h"
+#include "loopui/ui/settings.h"
 
 namespace UiTests
 {
@@ -429,7 +430,7 @@ namespace UiTests
             UI::DropdownMenu::BuildItem(S("m1"), Menu, SString_Literal(frame, S("One")));
             UI::DropdownMenu::End(Menu);
 
-            UI::ComboBox::Options comboOpts = {};
+            UI::ListPopupOptions comboOpts = {};
             if (AllowRing) comboOpts.SuppressKeyboardFocusRing(false);
             UI::ComboBox::Begin(S("combo_flyout"), Combo, comboOpts);
             for (i64 i = UI::ComboBox::FirstVisibleRow(Combo); i < UI::ComboBox::LastVisibleRow(Combo); ++i) UI::ComboBox::BuildItem(Combo, i, LabelAt(i, nullptr));
@@ -457,6 +458,48 @@ namespace UiTests
             FocusedSuppressed = target && target->Behavior.SuppressKeyboardFocusRing;
         }
     };
+
+    void PickerFlyouts_LargerPanelRadius_KeepEndRowsInsideCorners()
+    {
+        Session* app = OpenFor<PopupFocusRingApp>();
+        Automation::Engine* engine = app->Engine;
+        DO(engine, "prefer theme dark --wait");
+        DO(engine, "click combo --wait");
+        const auto initial = QueryBox(engine, S("__row:1"));
+        const i32 initialInset = initial.X - QueryBox(engine, S("combo_flyout")).X;
+
+        auto theme = UI::Theme::GetBuiltInDark();
+        theme.Radii.Panel = 32;
+        CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
+        DO(engine, "wait --frames 2");
+        auto checkRows = [&](const SChar* popup) {
+            const auto panel = QueryBox(engine, popup);
+            const auto first = QueryBox(engine, S("__row:1"));
+            const auto last = QueryBox(engine, S("__row:2"));
+            const i32 inset = first.X - panel.X;
+            CHECK(inset == initialInset && first.Radius > initial.Radius);
+            CHECK(inset + first.Radius == panel.Radius && last.Radius == first.Radius);
+            CHECK(first.Height == initial.Height && last.Height == initial.Height);
+            CHECK(first.Y == panel.Y + inset && last.Y + last.Height + inset == panel.Y + panel.Height);
+            DO(engine, "key escape --wait");
+        };
+        checkRows(S("combo_flyout"));
+        DO(engine, "click multi --wait");
+        checkRows(S("multi_flyout"));
+        UI::TreeSelect::ExpandAll(PopupFocusRingApp::Tree);
+        DO(engine, "click tree --wait");
+        checkRows(S("tree_flyout"));
+
+        CHECK(UI::Theme::Set(UI::Theme::Dark, UI::Theme::GetBuiltInDark(), false));
+        CHECK(UI::Settings::SetRoundnessPercent(50));
+        DO(engine, "click combo --wait");
+        CHECK(QueryBox(engine, S("__row:1")).Radius + initialInset == QueryBox(engine, S("combo_flyout")).Radius);
+        UI::Settings::SetRoundedCornersEnabled(false);
+        DO(engine, "wait --frames 2");
+        const auto square = QueryBox(engine, S("__row:1"));
+        CHECK(square.Radius == 0 && square.X == QueryBox(engine, S("combo_flyout")).X + initialInset);
+        Close(app);
+    }
 
     void Popup_DefaultFocus_SuppressesRingUnlessEnabled()
     {

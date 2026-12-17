@@ -46,7 +46,6 @@ namespace UI::EmptyState
     Element& Begin(const SChar* id, const Options& options)
     {
         const ComponentSize size = EffectiveComponentSize(options._Size);
-        const ComponentMetrics metrics = GetComponentMetrics(size);
 
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizeFill())
@@ -54,10 +53,10 @@ namespace UI::EmptyState
                                       .Column()
                                       .AlignItems(AlignItems::Center)
                                       .JustifyContent(JustifyContent::Center)
-                                      .Gap(metrics.Gap)
+                                      .Gap(ComponentGap(size))
                                       .Padding(Padding(Sp(Theme::Spacing::XXL), Sp(Theme::Spacing::XL)));
 
-        ElementOptions co = MergeElementOptions(options, defaults);
+        ElementOptions co = options.WithDefaults(defaults);
 
         Element& element = BeginContainer<Result>(id, co);
         element.DataAs<Result>() = { {}, {}, options._Icon, size, CopyFrameString(options._ActionLabel) };
@@ -72,9 +71,8 @@ namespace UI::EmptyState
         data.Description = CopyFrameString(description);
 
         const ComponentSize size = data.Size;
-        const ComponentMetrics metrics = GetComponentMetrics(size);
         const u16 fontSize = (u16)Theme::FontSize();
-        if (options._Icon) Illustration(options._Icon, size, metrics.Gap);
+        if (options._Icon) Illustration(options._Icon, size, ComponentGap(size));
 
         const TextOptions textOptions = TextOptions{}
                                                .Width(SizeFill())
@@ -108,7 +106,7 @@ namespace UI::EmptyState
                                    Button::Options{}
                                        .Primary()
                                        .Size(data.Size)
-                                       .Margin(Margin(GetComponentMetrics(data.Size).Gap, 0, 0, 0))
+                                       .Margin(Margin(ComponentGap(data.Size), 0, 0, 0))
                                        .Disabled(element.Behavior.Disabled))
                                    .Activated();
         Result result = MakeResult<Result>(EndContainer());

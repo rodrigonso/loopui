@@ -103,7 +103,7 @@ Up or Down opens a focused `ComboBox`, `MultiSelect` or `TreeSelect`. A searchab
 arrow input from its search field instead of adding a second Tab stop. In `TreeSelect`, Left and
 Right navigate branches when the field is empty and move the caret otherwise. Filtering highlights
 the first direct match, not its ancestors. Enter takes the highlighted row. Clicking a `MultiSelect`
-row returns focus to search. With `ShowSelectAll()`, Tab visits **Select all** and **Clear** before
+row returns focus to search. With `MultiSelect::Params::ShowSelectAll` enabled, Tab visits **Select all** and **Clear** before
 leaving the popup.
 
 Use `GetKeyboardFocus()` for input and caret visibility. `GetLogicalFocus()` is for presentation,

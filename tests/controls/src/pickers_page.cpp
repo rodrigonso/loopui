@@ -216,14 +216,12 @@ namespace Controls
             const UI::MultiSelect::Params mp = { .ItemCount = c_tagCount, .LabelAt = TagLabelAt };
             UI::BeginContainer(S("row"), WrapRowOptions());
             {
-                UI::MultiSelect::Build(S("multi_select"), g->Multi, mp,
+                UI::MultiSelect::Build(S("multi_select"), g->Multi, { .ItemCount = c_tagCount, .LabelAt = TagLabelAt, .ShowSelectAll = true },
                     UI::MultiSelect::Options{}
                         .Placeholder(Label(S("Select tags")))
-                        .Searchable()
-                        .ShowSelectAll()
                         .Clearable()
                         .MaxVisibleChips(2)
-                        .Width(UI::SizePixels(UI::Sp(240))));
+                        .Width(UI::SizePixels(UI::Sp(240))), UI::ListPopupOptions{}.Searchable());
                 UI::MultiSelect::Build(S("multi_select_count"), g->MultiCount, mp,
                     UI::MultiSelect::Options{}.MaxVisibleChips(0).Clearable().Width(UI::SizePixels(UI::Sp(180))));
                 UI::MultiSelect::Build(S("multi_select_bare"), g->MultiBare, mp,
@@ -243,11 +241,10 @@ namespace Controls
                 UI::TreeSelect::Build(S("tree_select"), g->Tree, tp,
                     UI::TreeSelect::Options{}
                         .Placeholder(Label(S("Select node")))
-                        .Searchable()
                         .ShowPath()
                         .Clearable()
                         .SelectParents(!g->TreeLeafOnly)
-                        .Width(UI::SizePixels(UI::Sp(240))));
+                        .Width(UI::SizePixels(UI::Sp(240))), UI::ListPopupOptions{}.Searchable());
                 if (UI::Toggle::Build(S("tree_leaf_only"), g->TreeLeafOnly, Label(S("Leaf only"))).Toggled) g->TreeLeafOnly = !g->TreeLeafOnly;
                 const TreeItem* chosen = FindTreeItem(UI::TreeSelect::SelectedNodeID(g->Tree));
                 UI::Text(S("tree_select_value"), Label(chosen ? chosen->Name : S("None")), SecondaryText());

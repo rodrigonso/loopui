@@ -128,6 +128,26 @@ namespace UiTests
         return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
     }
 
+    BoxGeometry QueryBox(Automation::Engine* engine, const SChar* selector)
+    {
+        SChar line[160];
+        SStr_Format(line, S("query %s --fields geometry.border,style.borderRadius"), selector);
+        const auto* element = SingleResult(Do(engine, line, __LINE__));
+        const auto* border = Json::Get(Json::Get(element, S("geometry")), S("border"));
+        if (!CHECK(border)) return {};
+        auto dim = [&](const SChar* key) { return (i32)Json::AsNumber(Json::Get(border, key)); };
+        return { dim(S("x")), dim(S("y")), dim(S("width")), dim(S("height")),
+            (i32)Json::AsNumber(Json::Get(Json::Get(element, S("style")), S("borderRadius")), -1) };
+    }
+
+    void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button)
+    {
+        SChar line[96];
+        if (!SStr_Compare(action, S("move"))) SStr_Format(line, S("pointer move %d,%d"), at.X, at.Y);
+        else SStr_Format(line, S("pointer %s %d,%d --button %s"), action, at.X, at.Y, button);
+        Do(engine, line, __LINE__);
+    }
+
     bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId)
     {
         const u64 ax = QueryBorderDim(engine, aId, S("x")), ay = QueryBorderDim(engine, aId, S("y"));

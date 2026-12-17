@@ -53,7 +53,7 @@ namespace Harness::Cli::ViewApp
                                                  .Height(UI::SizeFit())
                                                  .Border(UI::Border(1))
                                                  .BorderColor(p.Border)
-                                                 .BorderRadius(UI::BorderRadius(4))
+                                                 .BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(4)))
                                                  .BackgroundColor(p.Background);
                 if (maxHeight) boxOpts.MaxHeight(UI::SizePixels(maxHeight)).Overflow(UI::Overflow::Scroll);
 
@@ -265,7 +265,7 @@ namespace Harness::Cli::ViewApp
                         .Gap(UI::Sp(UI::Theme::Spacing::S))
                         .Border(UI::Border(1))
                         .BorderColor(p.Border)
-                        .BorderRadius(UI::BorderRadius(6))
+                        .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()))
                         .BackgroundColor(Color(0, 0, 0, 0))
                         .SetCursor(UI::Cursor::Hand));
                 {
@@ -283,7 +283,7 @@ namespace Harness::Cli::ViewApp
                     .Padding(UI::Padding(0))
                     .Border(UI::Border(1))
                     .BorderColor(p.Border)
-                    .BorderRadius(UI::BorderRadius(6))
+                    .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius()))
                     .BackgroundColor(Color(0, 0, 0, 0))
                     .Overflow(UI::Overflow::Hidden)
                     .SuppressInteractionOverlays());
@@ -452,20 +452,17 @@ namespace Harness::Cli::ViewApp
 
                 UI::ListView::Params listParams = {};
                 listParams.Rows = { rowInfos, rowCount, 0.0f };
-                listParams.DividerThickness = 1.0f;
-                listParams.DividerColor = p.Border;
                 listParams.AnchorScroll = true;
 
                 const UI::Padding rowPad = UI::Padding(0, UI::Sp(UI::Theme::Spacing::S));
                 UI::ListView::Begin(S("log_list"), g_view->ActivityList, listParams,
                     UI::ListView::Options{}
+                        .Bare()
+                        .Divider(1.0f, p.Border)
                         .Width(UI::SizeFill())
                         .Height(UI::SizeFill())
                         .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::L),
-                            UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::M)))
-                        .Border(UI::Border(0))
-                        .BorderRadius(UI::BorderRadius(0))
-                        .BackgroundColor(Color(0, 0, 0, 0)));
+                            UI::Sp(UI::Theme::Spacing::XS), UI::Sp(UI::Theme::Spacing::M))));
                 {
                     i64 toggleRow = -1;
                     const i64 buildCount = UI::ListView::VisibleRowCount(g_view->ActivityList);

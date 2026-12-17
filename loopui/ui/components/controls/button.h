@@ -47,7 +47,6 @@ namespace UI::Button
         Affix _Trailing;
         TextOptions _Label;
         Input::ActionHandle _Action = {};
-        bool _Square = false;
         bool _HandlesVerticalArrows = false;
         bool _Loading = false;
         bool _Toggled = false;

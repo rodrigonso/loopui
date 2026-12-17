@@ -231,7 +231,7 @@ namespace UI::NumberField
         frame.WasFocused = TextInput::IsFocused(state->Field);
 
         ElementOptions defaults = ElementOptions{}.Width(SizePixels(Sp(c_defaultWidthDesign))).Height(SizeFit());
-        ElementOptions rootOpts = MergeElementOptions(options, defaults);
+        ElementOptions rootOpts = options.WithDefaults(defaults);
         const auto focus = UI::Internal::TakeFocusOptions(rootOpts.Behavior);
         if (!disabled && frame.WasFocused)
         {

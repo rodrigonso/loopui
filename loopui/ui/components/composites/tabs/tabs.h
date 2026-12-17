@@ -282,8 +282,6 @@ namespace UI::Tabs
 
     u16 DefaultBarHeight(Opt<ComponentSize> size = {});
 
-    u16 TabHeight(Opt<ComponentSize> size = {});
-
     bool HasReservedHotkeyEvent();
 
     Element& BeginContent(State* state, const SChar* id, const ElementOptions& options = {});

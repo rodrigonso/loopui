@@ -58,7 +58,6 @@ namespace UI::TreeView
     };
 
     f32 RowHeight(const State* state);
-    f32 DefaultRowHeight(Opt<ComponentSize> size = {});
     RowInfo Row(const State* state, i64 visibleRow);
 
     struct Params
@@ -75,22 +74,14 @@ namespace UI::TreeView
         u32 ColumnCount = 0;
         ColumnLayoutMode ColumnLayout = ColumnLayoutMode::Flex;
         u32 FrozenColumnCount = 0;
-        f32 ColumnDividerThickness = 0.0f;
-        Opt<Color> ColumnDividerColor = {};
-        f32 DividerSpacing = 0.0f;
-        f32 DividerThickness = 0.0f;
-        Opt<Color> DividerColor = {};
         i32 SortColumnIndex = -1;
         SortDirection SortDirection = SortDirection::None;
-        ElementOptions HeaderOptions = {};
-        Opt<Padding> BodyPadding = {};
         LabelFn LabelAt = nullptr;
         void* LabelContext = nullptr;
         u8 MultiSelect : 1 = false;
         u8 ShowExpandIcons : 1 = true;
         u8 ShowHeader : 1 = true;
         u8 CustomHeader : 1 = false;
-        u8 AlternatingRows : 1 = false;
         u8 RowSnap : 1 = false;
         u8 ForceExpanded : 1 = false;
         u8 AllowColumnReorder : 1 = false;
@@ -98,7 +89,7 @@ namespace UI::TreeView
         u8 Submit : 1 = false;
     };
 
-    struct Options : OptionsBase<Options, OptionCap::Control>
+    struct Options : Collections::GridOptions<Options>
     {
     };
 

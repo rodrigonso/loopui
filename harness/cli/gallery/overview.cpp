@@ -1,4 +1,3 @@
-#include "loopui/pch.h"
 #include "harness/cli/gallery/state.h"
 
 namespace Harness::Cli::GalleryApp
@@ -29,7 +28,7 @@ namespace Harness::Cli::GalleryApp
                 if (::Image::IsValid(g->Host->Logo))
                 {
                     const UI::Size sz = UI::SizePixels(UI::Sp(56));
-                    UI::Image(S("hero_logo"), g->Host->Logo, UI::ImageOptions{}.Width(sz).Height(sz).BorderRadius(UI::BorderRadius(UI::Sp(14))));
+                    UI::Image(S("hero_logo"), g->Host->Logo, UI::ImageOptions{}.Width(sz).Height(sz).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(14))));
                 }
                 UI::Text(S("hero_title"), Label(S("LoopUI Gallery")),
                     UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Title)).FontWeight(Renderer::FontWeight::SemiBold));
@@ -82,7 +81,7 @@ namespace Harness::Cli::GalleryApp
         {
             const auto side = UI::SizePixels(UI::Sp(size));
             UI::MakeElement(id, UI::ElementOptions{}.Width(side).Height(side).BackgroundColor(color)
-                .BorderRadius(UI::BorderRadius(UI::Sp(radius))).Border(UI::Border(1))
+                .BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(radius))).Border(UI::Border(1))
                 .BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border)));
         }
 
@@ -138,6 +137,49 @@ namespace Harness::Cli::GalleryApp
                 UI::Settings::SetRoundedCornersEnabled(!corners);
             if (UI::Toggle::Build(shadowsId, shadows, Label(S("Shadows"))).Toggled)
                 UI::Settings::SetShadowsEnabled(!shadows);
+        }
+
+        void RoundnessSlider(const SChar* id)
+        {
+            UI::BeginContainer(S("radius_row"), RowOptions().MaxWidth(UI::SizePixels(UI::Sp(320))));
+            UI::Text(S("label"), Label(S("Roundness (%)")), SecondaryText());
+            const auto slider = UI::Slider::Build(id, (f32)UI::Settings::GetRoundnessPercent(), UI::Slider::Options{}.Width(UI::SizeFill())
+                .Range(0, UI::Settings::MaxRoundnessPercent).Step(10).ShowValue().Decimals(0).Disabled(!UI::Settings::IsRoundedCornersEnabled()));
+            if (slider.Changed) UI::Settings::SetRoundnessPercent((u32)slider.Value);
+            UI::EndContainer();
+        }
+
+        namespace RoundnessPresets
+        {
+            struct Options : UI::OptionsBase<Options, UI::OptionCap::Box | UI::OptionCap::Surface | UI::OptionCap::Size> {};
+
+            struct Result : UI::ElementResult
+            {
+                static constexpr const SChar* TypeName = S("roundnessPresets");
+                Opt<u32> Picked;
+            };
+
+            Result Build(const SChar* id, u32 percent, const Options& options = {})
+            {
+                auto panel = options.WithDefaults(UI::Chrome::Panel(options._Size).Row().Width(UI::SizeFit()).Gap(0));
+                const auto region = UI::Chrome::InsetRegion(panel);
+                const auto height = UI::ControlMinHeight(panel._Size);
+                const u16 radius = region.RowRadius(height.Value);
+                const auto padding = UI::Chrome::RowPadding(radius, height.Value);
+                UI::BeginContainer<Result>(id, panel.Padding(region.Insets));
+                Opt<u32> picked;
+                auto preset = [&](const SChar* key, const SChar* label, u32 value) {
+                    const auto button = UI::Button::Build(key, Label(label), UI::Button::Options{}.Ghost().Toggled(percent == value)
+                        .Height(height).Padding(padding).Border(0).BorderRadius(radius));
+                    if (button.Activated()) picked = value;
+                };
+                preset(S("square"), S("Square"), 0);
+                preset(S("default"), S("Default"), 100);
+                preset(S("max"), S("Max"), UI::Settings::MaxRoundnessPercent);
+                auto result = UI::MakeResult<Result>(UI::EndContainer());
+                result.Picked = picked;
+                return result;
+            }
         }
 
         void BuildThemeStudio()
@@ -214,6 +256,12 @@ namespace Harness::Cli::GalleryApp
                     }
                 }
                 UI::EndContainer();
+                UI::BeginContainer(S("roundness_controls"), WrapRowOptions());
+                RoundnessSlider(S("roundness"));
+                const auto presets = RoundnessPresets::Build(S("roundness_presets"), UI::Settings::GetRoundnessPercent(),
+                    RoundnessPresets::Options{}.Disabled(!UI::Settings::IsRoundedCornersEnabled()));
+                if (presets.Picked) UI::Settings::SetRoundnessPercent(*presets.Picked);
+                UI::EndContainer();
                 BuildSurfacePlayground();
             }
             UI::EndContainer();
@@ -236,7 +284,7 @@ namespace Harness::Cli::GalleryApp
             {
                 UI::BeginContainer(UI::KeyedID(S("tok"), i), PanelOptions().Row().AlignItems(UI::AlignItems::Center)
                     .Gap(UI::Sp(UI::Theme::Spacing::S)).Padding(UI::Padding(UI::Sp(10)))
-                    .BorderRadius(UI::BorderRadius(UI::Theme::ControlRadius())));
+                    .BorderRadius(UI::BorderRadius(UI::ControlCornerRadius())));
                 ColorChip(S("sw"), UI::Theme::GetColor(roles[i].Token), 18, 4);
                 UI::Text(S("n"), Label(roles[i].Name), UI::TextOptions{}.FontSize(UI::Em(UI::Theme::Type::Small)));
                 UI::EndContainer();
@@ -271,6 +319,7 @@ namespace Harness::Cli::GalleryApp
         Overview::BackdropPicker(S("sp_backdrop"));
         SectionLabel(S("sp_surface_lbl"), S("SURFACE APPEARANCE"));
         Overview::SurfaceControls(S("sp_surface"), S("sp_corners"), S("sp_shadows"));
+        Overview::RoundnessSlider(S("sp_roundness"));
     }
 
     const DomainModule OverviewModule = {

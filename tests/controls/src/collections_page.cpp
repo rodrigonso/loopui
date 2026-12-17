@@ -133,11 +133,11 @@ namespace Controls
             {
                 UI::BeginContainer(S("notes_col"), UI::ElementOptions{}.Width(UI::SizePixels(UI::Sp(230))).Column().Gap(UI::Sp(UI::Theme::Spacing::XS)));
                 UI::Text(S("notes_title"), Label(S("Reorderable list")), UI::TextOptions{}.Bold());
-                const f32 rowH = UI::ListView::DefaultRowHeight();
+                const f32 rowH = UI::GetControlMetrics().Height;
                 UI::ListView::RowInfo noteRows[6] = {};
                 for (u32 i = 0; i < 6; i++) noteRows[i] = { .Key = g->NoteOrder[i] + 1, .Height = rowH };
                 UI::ListView::Params lp = {};
-                lp.Rows = { .Rows = noteRows, .Count = 6, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
+                lp.Rows = { .Rows = noteRows, .Count = 6, .UniformRowHeight = rowH };
                 lp.AllowReorder = true;
                 lp.LabelAt = [](i64 idx, void* ctx)
                 {
@@ -222,7 +222,7 @@ namespace Controls
                 u32 matched[c_countryCount] = {};
                 UI::ListView::RowInfo matchedRows[c_countryCount] = {};
                 u32 matchCount = 0;
-                const f32 countryRowH = UI::ListView::DefaultRowHeight();
+                const f32 countryRowH = UI::GetControlMetrics().Height;
                 for (u32 i = 0; i < c_countryCount; i++)
                 {
                     if (ContainsCI(c_countries[i], q))
@@ -235,7 +235,7 @@ namespace Controls
                 UI::FilterableListView::Begin(S("countries"), g->Countries,
                     UI::FilterableListView::Options{}.Placeholder(S("Filter countries")).Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(190))));
                 UI::ListView::Params flp = {};
-                flp.Rows = { .Rows = matchedRows, .Count = (i64)matchCount, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
+                flp.Rows = { .Rows = matchedRows, .Count = (i64)matchCount, .UniformRowHeight = countryRowH };
                 UI::FilterableListView::BeginList(g->Countries, flp);
                 UI::ListView::State* list = UI::FilterableListView::List(g->Countries);
                 for (i64 b = 0; b < UI::ListView::VisibleRowCount(list); b++)
@@ -274,8 +274,7 @@ namespace Controls
             tp.ColumnCount = 3;
             tp.SortColumnIndex = g->SortCol;
             tp.SortDirection = g->SortDir;
-            tp.AlternatingRows = true;
-            UI::TableView::Begin(S("files"), g->Files, tp, UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(220))));
+            UI::TableView::Begin(S("files"), g->Files, tp, UI::TableView::Options{}.AlternatingRows().Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(220))));
             for (i64 r = UI::TableView::FirstVisibleRow(g->Files); r < UI::TableView::LastVisibleRow(g->Files) && r < 120; r++)
             {
                 const FileRow& row = g->Rows[g->FileOrder[r]];
@@ -339,7 +338,7 @@ namespace Controls
             const SChar* const* items = pageId == 0 ? c_paletteRoot : c_paletteThemes;
             const u32 itemCount = pageId == 0 ? 5u : 3u;
             const SString q = UI::CommandPalette::FilterText(g->Palette);
-            const f32 rowH = UI::ListView::DefaultRowHeight();
+            const f32 rowH = UI::GetControlMetrics().Height;
 
             u32 matched[8] = {};
             UI::ListView::RowInfo rows[8] = {};
@@ -355,7 +354,7 @@ namespace Controls
             }
 
             UI::CommandPalette::Params p = {};
-            p.Rows = { .Rows = rows, .Count = (i64)matchCount, .UniformRowHeight = UI::ListView::DefaultRowHeight() };
+            p.Rows = { .Rows = rows, .Count = (i64)matchCount, .UniformRowHeight = rowH };
             p.Placeholder = pageId == 0 ? S("Type a command") : S("Choose theme");
             UI::CommandPalette::Begin(S("palette"), g->Palette, p);
             if (UI::CommandPalette::AcceptsContent(g->Palette))

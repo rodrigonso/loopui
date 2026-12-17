@@ -4,6 +4,15 @@
 
 namespace UI::FilterCore
 {
+    static constexpr Border c_border(0, 0, c_controlBorderWidth, 0);
+
+    Metrics Measure(ComponentSize size, Corners corners)
+    {
+        const Padding safe = Chrome::SafePadding({ corners.TopLeft, corners.TopRight, 0, 0 }, {});
+        const u16 extra = (u16)max(0, safe.Top - ComponentPadding(size).Top);
+        return { corners, extra, (u16)(ControlMinHeight(size, c_border).Value + extra) };
+    }
+
     Result Build(const SChar* id, TextInput::State* input, Session* session, const Params& params)
     {
         const u32 currentFrame = GetCurrentFrame();
@@ -15,8 +24,8 @@ namespace UI::FilterCore
         inputOpts.Layout.Width = SizeFill();
         inputOpts.Layout.FlexShrink = 0;
         inputOpts._Style = FieldStyle::Bare;
-        inputOpts.Style.BorderRadius = params.Radius;
-        inputOpts.Layout.Border = Border(0, 0, c_controlBorderWidth, 0);
+        inputOpts.Style.BorderRadius = BorderRadius{};
+        inputOpts.Layout.Border = c_border;
         inputOpts.Style.BorderColor = Chrome::EdgeColor(Chrome::Edge::Quiet);
         inputOpts.Behavior.SuppressKeyboardFocusRing = params.SuppressKeyboardFocusRing;
         if (params.CaptureTab) inputOpts.Behavior.CaptureTab = true;
@@ -35,6 +44,11 @@ namespace UI::FilterCore
 
         Result out = {};
         out.Input = TextInput::Build(id, input, inputOpts);
+        auto& field = out.Input.Box->Layout;
+        field.Padding.Top += params.Bar.ExtraTop;
+        field.Padding.Left = max(field.Padding.Left, Chrome::CornerClearance(params.Bar.PanelCorners.TopLeft, field.Padding.Top));
+        field.Padding.Right = max(field.Padding.Right, Chrome::CornerClearance(params.Bar.PanelCorners.TopRight, field.Padding.Top));
+        field.MinHeight = SizePixels(params.Bar.Height);
 
         const bool firstAppearance = !session->AppearanceApplied;
         const bool requestFocus = session->FocusRequested || (firstAppearance && params.AutoFocus);

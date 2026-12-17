@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/ui/ui.h"
+#include "loopui/ui/components/component.h"
 #include "loopui/ui/components/controls/text_input.h"
 
 namespace UI::NumberField

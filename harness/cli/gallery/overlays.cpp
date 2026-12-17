@@ -299,7 +299,7 @@ namespace Harness::Cli::GalleryApp
                     UI::TextInput::Options{}.Width(UI::SizeFill()).LeadingIcon(UI::IconId::Search).Placeholder(S("Filter components...")).Clearable());
 
                 const SString q = UI::TextInput::Text(g->ListFilter);
-                const f32 rowH = UI::ListView::DefaultRowHeight() + UI::Sp(12);
+                const f32 rowH = UI::GetControlMetrics().Height + UI::Sp(12);
                 u32 matched[8] = {};
                 UI::ListView::RowInfo rows[8] = {};
                 u32 mCount = 0;
@@ -397,10 +397,9 @@ namespace Harness::Cli::GalleryApp
                 p.ColumnCount = 4;
                 p.SortColumnIndex = g->SortCol;
                 p.SortDirection = g->SortDir;
-                p.AlternatingRows = true;
 
                 UI::TableView::Begin(S("stage_tableview"), g->Table, p,
-                    UI::TableView::Options{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(240))));
+                    UI::TableView::Options{}.AlternatingRows().Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(240))));
                 for (i64 r = UI::TableView::FirstVisibleRow(g->Table); r < UI::TableView::LastVisibleRow(g->Table) && r < 6; r++)
                 {
                     const TableRow& tr = g->TableRows[g->TableOrder[r]];

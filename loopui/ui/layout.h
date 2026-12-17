@@ -156,9 +156,10 @@ namespace UI
         UI::AlignContent AlignContent = UI::AlignContent::Stretch;
         UI::Overflow Overflow = UI::Overflow::Visible;
         UI::Position Position = UI::Position::Relative;
-        u8 Wrap = 0;
-        u8 Reverse = 0;
-        u8 IgnoresParentScroll = 0;
+        u8 Wrap : 1 = false;
+        u8 Reverse : 1 = false;
+        u8 IgnoresParentScroll : 1 = false;
+        u8 ClipChildren : 1 = false;
     };
 
     struct LayoutGeometry
@@ -214,6 +215,7 @@ namespace UI
         u8 ContentMinHeightIsNatural : 1 = 0;
         u8 HasAbsoluteChild : 1 = 0;
         u8 HasAutoMarginChild : 1 = 0;
+        u8 HasTransformedClip : 1 = 0;
 
         LayoutGeometry Geometry = {};
         LayoutScroll Scroll = {};
@@ -224,6 +226,19 @@ namespace UI
 
         Transform32 VisualTransform = {};
         LayoutMeasureFn Measure = nullptr;
+
+        Transform32 LocalVisualTransform() const
+        {
+            Transform32 transform = VisualTransform;
+            if (transform.HasScale())
+            {
+                // Resolve each scale about its own border box before composing with ancestors.
+                const Rect32& rect = Geometry.BorderRect;
+                transform.TranslateX += (rect.Left + rect.Right) * 0.5f * (1.0f - transform.ScaleX);
+                transform.TranslateY += (rect.Top + rect.Bottom) * 0.5f * (1.0f - transform.ScaleY);
+            }
+            return transform;
+        }
     };
     static_assert(sizeof(LayoutNode) == 320, "LayoutNode layout changed; audit hot-node padding");
 
