@@ -193,6 +193,7 @@ namespace UI::Input
         inline constexpr ActionHandle SelectTab[SelectTabCount] = {
             { 36 }, { 37 }, { 38 }, { 39 }, { 40 }, { 41 }, { 42 }, { 43 }, { 44 },
         };
+        inline constexpr ActionHandle ContextMenu             = { 45 };
         inline constexpr u32 TabActionCount = 13;
         inline constexpr ActionHandle TabActions[TabActionCount] = {
             NewTab, CloseTab, NextTab, PreviousTab,

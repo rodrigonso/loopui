@@ -35,6 +35,7 @@ namespace UI::ListView
             Input::NavigateInfo InitialNavigation = {};
             KeyboardOps FilterKeyboard = {};
             i64 CurrentRow = -1;
+            i64 ActivatedIndex = -1;
             ReorderCore::Model ReorderModel = {};
             ReorderCore::Move Move = {};
             ReorderCore::Arrangement Arrangement = {};
@@ -199,11 +200,12 @@ namespace UI::ListView
             state->CursorIndex = -1;
         }
 
-        void SetCursorIndex(State* state, i64 rowIndex)
+        bool SetCursorIndex(State* state, i64 rowIndex)
         {
-            if (!IsSelectable(state->Frame.Rows, rowIndex)) return;
+            if (!IsSelectable(state->Frame.Rows, rowIndex)) return false;
             state->CursorIndex = rowIndex;
             state->CursorKey = RowKeyAt(state->Frame.Rows, rowIndex);
+            return true;
         }
 
         void ResolveCursor(State* state)
@@ -423,6 +425,7 @@ namespace UI::ListView
 
         ElementOptions outerOptions = MergeElementOptions(options, ListCore::SurfaceDefaults(FlexDirection::Row));
         outerOptions.Behavior.MouseClickable = outerOptions.Behavior.MouseClickable.Or(true);
+        const auto focus = UI::Internal::TakeFocusOptions(outerOptions.Behavior);
 
         Element& outer = MakeElement<Result>(id, outerOptions);
         BeginParent(&outer);
@@ -437,10 +440,9 @@ namespace UI::ListView
                                            .FlexGrow(1)
                                            .Column()
                                            .Overflow(Overflow::Scroll)
-                                           .Padding(listPadding)
-                                           .KeyboardActivatable(options.Behavior.KeyboardFocusable.Or(true))
-                                           .SuppressKeyboardFocusRing(options.Behavior.SuppressKeyboardFocusRing.Or(false))
-                                           .Clickable();
+                                           .Padding(listPadding);
+        scrollOptions.Behavior = focus;
+        scrollOptions.Clickable();
 
         state->Frame = {
             .Rows = params.Rows,
@@ -579,7 +581,7 @@ namespace UI::ListView
                 else UI::RequestNextFrame(UI::FrameReason::Input);
             }
         }
-        if (result.Activated()) SetCursorIndex(state, rowIndex);
+        if (result.Activated() && SetCursorIndex(state, rowIndex)) state->Frame.ActivatedIndex = rowIndex;
         return result;
     }
 
@@ -638,9 +640,10 @@ namespace UI::ListView
             else if (op.Kind == KeyboardOpKind::Text) ApplyTypeAhead(state, op.Text);
         }
         result.Cancelled = cancelled;
-        if (!result.ReorderActive && (submitted || state->Frame.Submit) && state->CursorIndex >= 0)
+        if (!result.ReorderActive)
         {
-            result.ActivatedIndex = state->CursorIndex;
+            result.ActivatedIndex = state->Frame.ActivatedIndex;
+            if (result.ActivatedIndex < 0 && (submitted || state->Frame.Submit)) result.ActivatedIndex = state->CursorIndex;
         }
 
         if (state->CursorIndex >= 0 && !result.ReorderActive)

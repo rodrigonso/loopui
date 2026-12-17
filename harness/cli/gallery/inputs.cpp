@@ -31,6 +31,7 @@ namespace Harness::Cli::GalleryApp
             bool SliderDisabled = false;
 
             UI::TextEditor::State* Editor = nullptr;
+            UI::DropdownMenu::State* EditorMenu = nullptr;
             UI::TextEditor::FindBarState* FindBar = nullptr;
             bool EditorLineNums = true;
             bool EditorReadOnly = false;
@@ -60,6 +61,7 @@ namespace Harness::Cli::GalleryApp
             g->FieldSlug = UI::TextInput::MakeState(64);
             g->NumState = UI::NumberField::MakeState();
             g->Editor = UI::TextEditor::MakeState(4096);
+            g->EditorMenu = UI::DropdownMenu::MakeState();
             g->FindBar = UI::TextEditor::MakeFindBarState();
             g->Tags = UI::TagInput::MakeState();
 
@@ -288,7 +290,23 @@ namespace Harness::Cli::GalleryApp
                                                    .RenderWhitespace(g->EditorWhitespace)
                                                    .LineNumbers(g->EditorLineNums)
                                                    .ReadOnly(g->EditorReadOnly);
-                UI::TextEditor::Build(S("stage_editor"), g->Editor, opts);
+                const auto editor = UI::TextEditor::Build(S("stage_editor"), g->Editor, opts);
+                UI::DropdownMenu::HandleContextMenu(g->EditorMenu, editor);
+                UI::DropdownMenu::Begin(S("editor_menu"), g->EditorMenu, {});
+                if (UI::DropdownMenu::AcceptsContent(g->EditorMenu))
+                {
+                    const auto range = UI::TextEditor::Selection(g->Editor);
+                    const auto copy = UI::DropdownMenu::BuildItem(S("copy"), g->EditorMenu, Label(S("Copy")),
+                        UI::DropdownMenu::ItemOptions{}.Disabled(range.Start == range.End));
+                    if (copy.Activated())
+                    {
+                        const auto text = UI::TextEditor::Text(g->Editor);
+                        Clipboard::SetText(SString_Cstr(text) + range.Start, range.End - range.Start);
+                    }
+                    if (UI::DropdownMenu::BuildItem(S("select_all"), g->EditorMenu, Label(S("Select all"))).Activated())
+                        UI::TextEditor::RequestFocus(g->Editor, true);
+                }
+                UI::DropdownMenu::End(g->EditorMenu);
             }
             EndStage();
 
@@ -405,6 +423,7 @@ namespace Harness::Cli::GalleryApp
             UI::TextInput::ReleaseState(g->FieldSlug);
             UI::NumberField::ReleaseState(g->NumState);
             UI::TextEditor::ReleaseState(g->Editor);
+            UI::DropdownMenu::ReleaseState(g->EditorMenu);
             UI::TextEditor::ReleaseFindBarState(g->FindBar);
             UI::TagInput::ReleaseState(g->Tags);
         }

@@ -74,6 +74,7 @@ namespace UI::ListView
         static constexpr const SChar* TypeName = LOOPUI_S("listView");
         using Data = Collections::ViewData;
         static Json::Value CaptureData(const Data& data, SArena* arena);
+        // A clicked selectable row or the cursor row on submission.
         i64 ActivatedIndex = -1;
         ReorderMove Reorder = {};
         u8 ReorderActive : 1 = false;

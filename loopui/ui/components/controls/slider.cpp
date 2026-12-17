@@ -592,7 +592,7 @@ namespace UI::Slider
 
                 SetDragStartValue(root.ID, DragStartValue(range, track, pressCoord, values[thumb]));
                 data.TrackDragThumb = (i8)thumb;
-                if (focusable) SetKeyboardFocus(thumbIDs[thumb], KeyboardFocusState::Active);
+                if (focusable) SetKeyboardFocus(thumbIDs[thumb]);
             }
 
             if (IsDragActive(root.ID) && data.TrackDragThumb >= 0)

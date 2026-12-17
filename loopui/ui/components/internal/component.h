@@ -37,6 +37,22 @@ namespace UI
 
     namespace Internal
     {
+        // Keep the frame out of the Tab order when a child owns keyboard input.
+        inline ElementBehaviorOptions TakeFocusOptions(ElementBehaviorOptions& frame)
+        {
+            ElementBehaviorOptions target = {
+                .KeyboardFocusable = frame.KeyboardFocusable,
+                .KeyboardActivatable = frame.KeyboardActivatable,
+                .SuppressKeyboardFocusRing = frame.SuppressKeyboardFocusRing,
+                .SkipTabOrder = frame.SkipTabOrder,
+                .CaptureTab = frame.CaptureTab,
+            };
+            frame.KeyboardFocusable = false;
+            frame.KeyboardActivatable = false;
+            frame.CaptureTab = false;
+            return target;
+        }
+
         // inheritOverflow also hands `options.Text.Overflow` down, for grid cells: CSS doesn't inherit
         // text-overflow, so containers don't.
         void ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow = false);

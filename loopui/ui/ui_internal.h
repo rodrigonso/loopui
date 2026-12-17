@@ -102,7 +102,6 @@ namespace UI::Internal
         u32 EventsRead = 0;
     };
     DropAnswer GetDropAnswer();
-    void DeferEvent(Event* evt);
 
     enum class InputModality : u8 { Pointer, Keyboard };
     enum class ScrollChildren : u8 { All, Scrolled, Exempt };
@@ -211,23 +210,23 @@ namespace UI::Internal
         struct FocusScope
         {
             ElementID ScopeID = {};
-            ElementID SavedFocusID = {};
-            KeyboardFocusState SavedFocusState = KeyboardFocusState::None;
-            u8 HoldsCancel : 1 = false;
+            KeyboardFocusInfo Focus = {};
+            FocusScopeOptions Options = {};
             u8 Initialized : 1 = false;
         };
 
-        ElementID FocusID = {};
-        KeyboardFocusState FocusState = KeyboardFocusState::None;
-        u8 RootInitialized : 1 = false;
+        // The window owns slot zero; Depth counts the scopes above it.
+        FocusScope Scopes[MAX_SCOPES + 1] = {};
+        u32 Depth = 0;
+        FocusScope& Current() { return Scopes[Depth]; }
+
         u8 CancelPressed : 1 = false;
         ElementID CancelledScopeID = {};
-        FocusScope Scopes[MAX_SCOPES] = {};
-        u32 ScopeCount = 0;
 
         ElementID KeyboardInputTargetID = {};
         KeyboardOps CachedKeyboardInput = {};
-        SArray<Event> DeferredEvents = {};
+        Event* Boundary = nullptr;
+        SArray<::Input::Event> DeferredEvents = {};
     };
 
     // One left-button gesture; a press owns capture before it owns a drag. Public DragState
@@ -271,7 +270,12 @@ namespace UI::Internal
             bool InMomentum = false;
             void Reset() { Active = {}; Handoff = {}; InMomentum = false; }
         };
-        struct MouseEdges { u8 Pressed : 1 = false; u8 Down : 1 = false; };
+        struct MouseEdges
+        {
+            u8 Pressed : 1 = false;
+            u8 Clicked : 1 = false;
+            u8 Down : 1 = false;
+        };
 
         Element* HoverTarget = nullptr;
         ElementID PressTargetID = {};
@@ -397,6 +401,11 @@ namespace UI::Internal
     void SyncElementInput(Element* element);
     void FinishBuildInput();
     void UpdatePostLayoutDrop();
+    void SetInputModality(InputModality modality);
+    ElementID PointerOrigin(::Input::PointerButton button);
+    KeyboardFocusState FocusOnPress(Element* element);
+    void ProcessKeyboardNavFocus();
+    void RetireElementFocus(ElementID id);
     Element* ResolveKeyboardFocusOverlayTarget();
     void PruneKeyboardNavFocus();
     void RetireElementInput(ElementID id);

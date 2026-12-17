@@ -14,7 +14,7 @@ namespace UI
         using Internal::PointerState;
         using Internal::PointerDrag;
         using DragPhase = PointerDrag::Phase;
-        using Internal::KeyboardNavState;
+        using Internal::SetInputModality;
         using Internal::DropContext;
         using Internal::InputModality;
         using Internal::ScrollChildren;
@@ -32,52 +32,6 @@ namespace UI
         S_FORCEINLINE u8 MouseButtonIndex(::Input::PointerButton b)
         {
             return (u8)b - (u8)::Input::PointerButton::Left;
-        }
-
-        void SetInputModality(InputModality modality)
-        {
-            if (g_Context->Input.Modality == modality) return;
-            g_Context->Input.Modality = modality;
-            UI::RequestNextFrame(UI::FrameReason::Input);
-        }
-
-        S_FORCEINLINE bool TakeRootNavAction(Input::ActionHandle action, bool requireUnmodified = true)
-        {
-            constexpr u16 c_blocking = ::Input::Modifier::Control | ::Input::Modifier::Alt | ::Input::Modifier::Super;
-            for (Event* evt = nullptr; NextEvent(&evt);)
-            {
-                if (evt->Action != action) continue;
-                if (requireUnmodified && (evt->Modifiers & c_blocking) != 0) continue;
-                SetInputModality(InputModality::Keyboard);
-                ConsumeEvent(evt);
-                return true;
-            }
-            return false;
-        }
-
-        S_FORCEINLINE bool HasRootNavAction(Input::ActionHandle action)
-        {
-            for (Event* evt = nullptr; NextEvent(&evt);)
-                if (evt->Action == action) return true;
-            return false;
-        }
-
-        S_FORCEINLINE bool IsKeyboardNavCandidate(const Element* el, const Element* scope)
-        {
-            return el != scope && el->Behavior.KeyboardFocusable && el->State.LastFrameUsed + 1 >= GetCurrentFrame();
-        }
-
-        S_FORCEINLINE bool IsNestedFocusScope(const Element* el, const Element* scope) { return el != scope && el->Behavior.FocusScope; }
-
-        Element* FindFirstKeyboardFocusCandidate(Element* root)
-        {
-            for (Element* child = FirstChildOf(root); child; child = NextSiblingOf(child))
-            {
-                if (IsKeyboardNavCandidate(child, root)) return child;
-                if (child->Behavior.FocusScope) continue;
-                if (Element* d = FindFirstKeyboardFocusCandidate(child)) return d;
-            }
-            return nullptr;
         }
 
         template <typename Func> bool TraverseHitOrder(Element* root, Point32 position, Func&& visitor, u16 depth = 0)
@@ -502,264 +456,6 @@ namespace UI
             if (drop.TargetID != prev || drop.DroppedID.IsValid()) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
-        Element* ActiveFocusScope()
-        {
-            auto* ctx = g_Context;
-            if (ctx->Nav.ScopeCount > 0) return GetElement(ctx->Nav.Scopes[ctx->Nav.ScopeCount - 1].ScopeID);
-            return ctx->RootElement;
-        }
-
-        bool IsDescendantOf(const Element* el, const Element* ancestor)
-        {
-            if (!el || !ancestor) return false;
-            for (const Element* p = el; p; p = VisualParentOf(p))
-                if (p == ancestor) return true;
-            return false;
-        }
-
-        i32 FindFocusScope(ElementID id)
-        {
-            const auto& nav = g_Context->Nav;
-            for (u32 i = 0; i < nav.ScopeCount; ++i)
-                if (nav.Scopes[i].ScopeID == id) return (i32)i;
-            return -1;
-        }
-
-        bool IsValidFocusTarget(const Element* target, KeyboardFocusState state, bool requireCurrentFrame)
-        {
-            if (!target || state == KeyboardFocusState::None) return false;
-            if (requireCurrentFrame ? (target->State.LastFrameUsed != g_Context->CurrentFrame)
-                                    : (target->State.LastFrameUsed + 1 < g_Context->CurrentFrame))
-                return false;
-            return state == KeyboardFocusState::Hot ? target->Behavior.KeyboardFocusable : target->Behavior.KeyboardActivatable;
-        }
-
-        bool ApplyKeyboardFocus(Element* target, KeyboardFocusState state)
-        {
-            auto& nav = g_Context->Nav;
-            if (!IsValidFocusTarget(target, state, false)) return false;
-            if (nav.ScopeCount > 0 && !IsDescendantOf(target, ActiveFocusScope())) return false;
-            nav.FocusID = target->ID;
-            nav.FocusState = state;
-            if (nav.ScopeCount > 0) nav.Scopes[nav.ScopeCount - 1].Initialized = true;
-            else nav.RootInitialized = true;
-            return true;
-        }
-
-        Element* FindDirectionalCandidate(Element* arrowRoot, Element* focusBox, i32 dirX, i32 dirY)
-        {
-            const Rect32 curRect = WindowRect(focusBox, focusBox->Geometry.BorderRect);
-            const i32 curCX = (curRect.Left + curRect.Right) / 2, curCY = (curRect.Top + curRect.Bottom) / 2;
-            Element* scrollScope = nullptr;
-            for (Element* p = VisualParentOf(focusBox); p && p != arrowRoot; p = VisualParentOf(p))
-                if (p->Internal.Scrollable) { scrollScope = p; break; }
-
-            Element *best = nullptr, *bestInScope = nullptr;
-            f32 bestScore = 1e18f, bestScopeScore = 1e18f;
-            TraversePreOrder(arrowRoot,
-                [&](Element* el, u16) -> bool
-                {
-                    if (el == arrowRoot) return true;
-                    const bool descend = el->Behavior.ArrowNav == 0 && !el->Behavior.FocusScope;
-                    if (el == focusBox || !IsKeyboardNavCandidate(el, arrowRoot)) return descend;
-
-                    const Rect32 rect = WindowRect(el, el->Geometry.BorderRect);
-                    const i32 dx = (rect.Left + rect.Right) / 2 - curCX, dy = (rect.Top + rect.Bottom) / 2 - curCY;
-                    if (!((dirX > 0 && dx <= 0) || (dirX < 0 && dx >= 0) || (dirY > 0 && dy <= 0) || (dirY < 0 && dy >= 0)))
-                    {
-                        const f32 primary = dirX ? (f32)abs(dx) : (f32)abs(dy), cross = dirX ? (f32)abs(dy) : (f32)abs(dx);
-                        const bool overlap = dirX ? !(rect.Bottom <= curRect.Top || rect.Top >= curRect.Bottom)
-                                                  : !(rect.Right <= curRect.Left || rect.Left >= curRect.Right);
-                        const f32 score = primary + (overlap ? 0.0f : cross * 4.0f);
-                        if (score < bestScore) { bestScore = score; best = el; }
-                        if (scrollScope && score < bestScopeScore && IsDescendantOf(VisualParentOf(el), scrollScope))
-                        {
-                            bestScopeScore = score;
-                            bestInScope = el;
-                        }
-                    }
-                    return descend;
-                });
-            return bestInScope ? bestInScope : best;
-        }
-
-        Element* FindInTabOrder(Element* tabScope, Element* searchStart, bool forward)
-        {
-            auto deepestLast = [tabScope](Element* box)
-            {
-                while (LastChildOf(box) && !IsNestedFocusScope(box, tabScope)) box = LastChildOf(box);
-                return box;
-            };
-            Element* start = searchStart;
-            if (start == tabScope)
-            {
-                start = forward ? FirstChildOf(tabScope) : deepestLast(tabScope);
-                if (!start || start == tabScope) return nullptr;
-                if (IsKeyboardNavCandidate(start, tabScope) && !start->Behavior.SkipTabOrder) return start;
-            }
-            bool wrapped = false;
-            for (Element* box = start;;)
-            {
-                Element* prev = box;
-                if (forward)
-                {
-                    if (FirstChildOf(box) && !IsNestedFocusScope(box, tabScope)) box = FirstChildOf(box);
-                    else
-                    {
-                        for (Element* p = box; p && p != tabScope; p = VisualParentOf(p))
-                        {
-                            if (NextSiblingOf(p)) { box = NextSiblingOf(p); break; }
-                            Element* vp = VisualParentOf(p);
-                            if (vp == tabScope || !vp)
-                            {
-                                if (wrapped) return nullptr;
-                                wrapped = true;
-                                box = FirstChildOf(tabScope);
-                                break;
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    if (PrevSiblingOf(box)) box = deepestLast(PrevSiblingOf(box));
-                    else
-                    {
-                        Element* vp = VisualParentOf(box);
-                        if (vp && vp != tabScope) box = vp;
-                        else
-                        {
-                            if (wrapped) return nullptr;
-                            wrapped = true;
-                            box = deepestLast(tabScope);
-                        }
-                    }
-                }
-                if (!box || box == prev) return nullptr;
-                if (box != start && IsKeyboardNavCandidate(box, tabScope) && !box->Behavior.SkipTabOrder) return box;
-                if (box == start) return nullptr;
-            }
-        }
-
-        bool MoveKeyboardFocus(Element* scope, Element* focusBox)
-        {
-            Element* arrowRoot = scope;
-            if (focusBox)
-            {
-                for (Element* p = VisualParentOf(focusBox); p; p = VisualParentOf(p))
-                {
-                    if (p->Behavior.ArrowNav != 0 || p == scope) { arrowRoot = p; break; }
-                }
-            }
-
-            bool next = false, prev = false;
-            i32 dirX = 0, dirY = 0;
-            if (TakeRootNavAction(Input::Builtins::FocusPrevious)) prev = true;
-            else if (TakeRootNavAction(Input::Builtins::FocusNext)) next = true;
-            if (arrowRoot->Behavior.HasArrowNav(ArrowNav::Horizontal))
-            {
-                if (TakeRootNavAction(Input::Builtins::MoveCharacterNext)) { dirX = 1; next = true; }
-                else if (TakeRootNavAction(Input::Builtins::MoveCharacterPrevious)) { dirX = -1; prev = true; }
-            }
-            if (arrowRoot->Behavior.HasArrowNav(ArrowNav::Vertical))
-            {
-                if (TakeRootNavAction(Input::Builtins::MoveDown)) { dirY = 1; next = true; }
-                else if (TakeRootNavAction(Input::Builtins::MoveUp)) { dirY = -1; prev = true; }
-            }
-            if (!next && !prev) return false;
-
-            const bool directional = (dirX != 0 || dirY != 0) && focusBox;
-            Element* best = directional ? FindDirectionalCandidate(arrowRoot, focusBox, dirX, dirY)
-                                        : FindInTabOrder(scope, focusBox ? focusBox : scope, next);
-            if (!best) return false;
-
-            const KeyboardFocusState state =
-                (!directional && best->Behavior.KeyboardActivatable && !best->Behavior.CaptureTab) ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
-            if (!ApplyKeyboardFocus(best, state)) return false;
-            ScrollIntoView(best->ID);
-            return true;
-        }
-
-        void HandleKeyboardNavCancel()
-        {
-            auto& nav = g_Context->Nav;
-            if (nav.ScopeCount > 0)
-            {
-                const auto& top = nav.Scopes[nav.ScopeCount - 1];
-                if (top.HoldsCancel || !TakeRootNavAction(Input::Builtins::Cancel)) return;
-                nav.CancelledScopeID = top.ScopeID;
-                PopFocusScope(nav.CancelledScopeID);
-            }
-            else if (nav.FocusState == KeyboardFocusState::Hot && TakeRootNavAction(Input::Builtins::Cancel))
-            {
-                ClearKeyboardFocus();
-            }
-        }
-
-        void ProcessKeyboardNavFocus()
-        {
-            auto* ctx = g_Context;
-            auto& nav = ctx->Nav;
-            Element* scope = ActiveFocusScope();
-            if (!scope) return;
-
-            const bool wasInitialized = nav.ScopeCount > 0 ? nav.Scopes[nav.ScopeCount - 1].Initialized != 0 : nav.RootInitialized != 0;
-            if (!wasInitialized)
-            {
-                if (nav.ScopeCount > 0) nav.Scopes[nav.ScopeCount - 1].Initialized = true;
-                else nav.RootInitialized = true;
-                if (nav.FocusState == KeyboardFocusState::None)
-                    if (Element* first = FindFirstKeyboardFocusCandidate(scope)) ApplyKeyboardFocus(first, KeyboardFocusState::Hot);
-            }
-
-            Element* focusBox = nav.FocusState != KeyboardFocusState::None ? GetElement(nav.FocusID) : nullptr;
-            if (focusBox && !IsDescendantOf(focusBox, scope)) focusBox = nullptr;
-
-            bool restoreActiveFocus = false;
-            if (nav.FocusState == KeyboardFocusState::Active && focusBox)
-            {
-                if (TakeRootNavAction(Input::Builtins::ReleaseKeyboardCapture, false))
-                {
-                    nav.FocusState = KeyboardFocusState::Hot;
-                    return;
-                }
-                const bool cancelled = HasRootNavAction(Input::Builtins::Cancel);
-                restoreActiveFocus = !cancelled && !focusBox->Behavior.CaptureTab
-                                     && (HasRootNavAction(Input::Builtins::FocusNext) || HasRootNavAction(Input::Builtins::FocusPrevious));
-                if (!cancelled && !restoreActiveFocus) return;
-                SetInputModality(InputModality::Keyboard);
-                nav.FocusState = KeyboardFocusState::Hot;
-                if (cancelled) return;
-            }
-
-            if (nav.FocusState != KeyboardFocusState::Active)
-            {
-                Input::ActionHandle activation = {};
-                if (focusBox && !restoreActiveFocus && focusBox->Behavior.KeyboardActivatable)
-                {
-                    for (Event* evt = nullptr; NextEvent(&evt);)
-                        if (evt->KeyPhase == ::Input::KeyPhase::Press
-                            && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
-                        {
-                            activation = evt->Action;
-                            break;
-                        }
-                }
-                if (activation)
-                {
-                    TakeRootNavAction(activation, false);
-                    nav.FocusState = KeyboardFocusState::Active;
-                }
-                else if (MoveKeyboardFocus(scope, focusBox))
-                {
-                    restoreActiveFocus = false;
-                }
-            }
-
-            if (restoreActiveFocus) nav.FocusState = KeyboardFocusState::Active;
-            if (nav.FocusState != KeyboardFocusState::Active) HandleKeyboardNavCancel();
-        }
-
         bool MultiPress(const PointerState& input, u8 button, ElementID id, u32 count)
         {
             constexpr i32 c_multiClickDistanceSq = 10 * 10;
@@ -776,7 +472,7 @@ namespace UI
         }
 
         S_NOINLINE void ProcessPointerAndScrollEvents(
-            PointerState& input, Element* element, ElementResult& result, KeyboardFocusState keyboardFocus, bool activates, i8& hoverAllowedCache)
+            PointerState& input, Element* element, ElementResult& result, bool activates, i8& hoverAllowedCache)
         {
             const auto& elFlags = element->Behavior;
             const auto& elGeo = element->Geometry;
@@ -841,21 +537,13 @@ namespace UI
                             else if (inBounds)
                             {
                                 result.Flags |= (LeftClicked << btnIdx);
+                                input.Mouse[btnIdx].Clicked = true;
                                 if (MultiPress(input, btnIdx, element->ID, 2)) result.Flags |= (LeftDoubleClicked << btnIdx);
                                 if (MultiPress(input, btnIdx, element->ID, 3)) result.Flags |= (LeftTripleClicked << btnIdx);
                             }
                         }
                         taken = true;
                     }
-                }
-
-                if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot
-                    && evt->KeyPhase == ::Input::KeyPhase::Press
-                    && (evt->Action == Input::Builtins::Accept || evt->Action == Input::Builtins::Activate))
-                {
-                    SetInputModality(InputModality::Keyboard);
-                    result.Flags |= KeyboardPressed;
-                    taken = true;
                 }
 
                 if (element->Internal.Scrollable && evt->Kind == EventKind::Scroll && pointerTargetsElement
@@ -870,27 +558,24 @@ namespace UI
             }
         }
 
-        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(Element* element, KeyboardFocusState keyboardFocus, bool activates)
+        S_NOINLINE KeyboardOps ProcessKeyboardResultEvents(const KeyboardFocusInfo& focus, const ElementBehavior& behavior)
         {
-            const bool keyboardActive = keyboardFocus == KeyboardFocusState::Active;
-            const bool captureTab = keyboardActive && element->Behavior.CaptureTab;
+            const bool keyboardActive = focus.State == KeyboardFocusState::Active;
             u32 capacity = 0;
             for (Event* evt = nullptr; NextEvent(&evt);)
                 if (evt->Kind == EventKind::Text || evt->Action) capacity++;
 
-            auto emitsSpace = [activates](const Event* e)
+            auto emitsSpace = [](const Event* e)
             {
-                return activates && e->Action == Input::Builtins::Activate && e->KeyPhase == ::Input::KeyPhase::Press;
+                return e->Action == Input::Builtins::Activate && e->KeyPhase == ::Input::KeyPhase::Press;
             };
             KeyboardOp* ops = capacity ? SArena_PushArray<KeyboardOp>(GetArena(), capacity) : nullptr;
             u32 count = 0;
-            bool deferring = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 const auto action = evt->Action;
-                if (keyboardActive && ((!action && evt->IsTextKey()) || (activates && action == Input::Builtins::Activate)))
+                if (keyboardActive && ((!action && evt->IsTextKey()) || action == Input::Builtins::Activate))
                 {
-                    if (deferring) { Internal::DeferEvent(evt); continue; }
                     if (emitsSpace(evt))
                     {
                         KeyboardOp& op = ops[count++];
@@ -903,25 +588,18 @@ namespace UI
                 const bool text = keyboardActive && evt->Kind == EventKind::Text && evt->CodePoint;
                 if (!text && !action) continue;
                 const auto command = Input::Internal::GetCommand(action);
-                const bool navigate = keyboardActive && command.Navigate.Valid;
-                const bool edit = command.Edit.Valid && (keyboardActive || (activates && keyboardFocus == KeyboardFocusState::Hot
-                    && command.Edit.Op == Input::EditOp::Delete));
-                const bool submit = keyboardActive && activates && action == Input::Builtins::Accept;
+                const bool verticalArrow = behavior.HandlesVerticalArrows
+                    && (action == Input::Builtins::MoveDown || action == Input::Builtins::MoveUp);
+                const bool navigate = (keyboardActive || verticalArrow) && command.Navigate.Valid;
+                const bool edit = command.Edit.Valid && (keyboardActive || command.Edit.Op == Input::EditOp::Delete);
+                const bool submit = keyboardActive && action == Input::Builtins::Accept;
                 const bool cancel = action == Input::Builtins::Cancel;
-                const bool tab = captureTab && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
+                const bool tab = focus.TabCaptured && (action == Input::Builtins::FocusNext || action == Input::Builtins::FocusPrevious);
                 if (!text && !navigate && !edit && !submit && !cancel && !tab) continue;
 
-                const bool append = text && count > 0 && ops[count - 1].Kind == KeyboardOpKind::Text;
-                const bool boundary = submit || cancel || tab;
-                if (deferring || (count > 0 && !append && boundary))
-                {
-                    deferring = true;
-                    Internal::DeferEvent(evt);
-                    continue;
-                }
                 if (text)
                 {
-                    if (!append)
+                    if (!count || ops[count - 1].Kind != KeyboardOpKind::Text)
                     {
                         u32 textCap = 1;
                         for (Event* e = evt; e; e = e->Next)
@@ -943,6 +621,7 @@ namespace UI
                     op.Modifiers = evt->Modifiers;
                     if (navigate)
                     {
+                        if (verticalArrow) SetInputModality(InputModality::Keyboard);
                         op.Kind = KeyboardOpKind::Navigate;
                         op.Navigate = command.Navigate;
                         op.Navigate.KeepMark = (evt->Modifiers & ::Input::Modifier::Shift) != 0;
@@ -959,7 +638,6 @@ namespace UI
                         op.Kind = KeyboardOpKind::Tab;
                         op.TabDirection = action == Input::Builtins::FocusNext ? 1 : -1;
                     }
-                    deferring = boundary;
                 }
                 ConsumeEvent(evt);
             }
@@ -969,6 +647,13 @@ namespace UI
 
     namespace Internal
     {
+        void SetInputModality(InputModality modality)
+        {
+            if (g_Context->Input.Modality == modality) return;
+            g_Context->Input.Modality = modality;
+            UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+
         struct TouchState
         {
             using GesturePhase = ::Input::GesturePhase;
@@ -1359,18 +1044,27 @@ namespace UI
             }
         }
 
-        void DeferEvent(Event* evt)
+        static void DeferKeyboardAfter(Event* last)
         {
-            Event deferred = *evt;
-            deferred.Action = {};
-            SArray_Push(&g_Context->Nav.DeferredEvents, deferred);
-            ConsumeEvent(evt);
-            UI::RequestNextFrame(UI::FrameReason::Input);
+            // A repeated shortcut can split the run again before a queued focus change.
+            // Stack the suffix backwards so the earlier split replays first.
+            auto& deferred = g_Context->Nav.DeferredEvents;
+            for (Event* evt = g_Context->Input.Events.Last; evt != last;)
+            {
+                Event* prev = evt->Prev;
+                if (evt->Kind == EventKind::Key || evt->Kind == EventKind::Text)
+                {
+                    SArray_Push(&deferred, static_cast<const ::Input::Event&>(*evt));
+                    ConsumeEvent(evt);
+                }
+                evt = prev;
+            }
+            if (deferred.Count) UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
         void InitInput(SArena* permanentArena)
         {
-            g_Context->Nav.DeferredEvents = SArray_Make<Event>(permanentArena);
+            g_Context->Nav.DeferredEvents = SArray_Make<::Input::Event>(permanentArena);
             g_Context->Input.Touch = SArena_Push<TouchState>(permanentArena);
         }
 
@@ -1388,15 +1082,19 @@ namespace UI
 
             input.DoubleClickTimeUs = (u64)doubleClickTimeMs * 1000;
             input.Events = {};
+            ctx->Nav.Boundary = nullptr;
             auto& deferred = ctx->Nav.DeferredEvents;
-            for (u32 i = 0; i < deferred.Count; i++) PushEvent(deferred.Data[i]);
-            deferred.Count = 0;
+            while (deferred.Count) PushEvent(SArray_Pop(&deferred));
 
             input.HotID = {};
             ctx->FrameCursor = Cursor::Arrow;
             for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
                 if (input.ActiveID[k].IsValid() && !input.Mouse[k].Down) input.ActiveID[k] = {};
-            for (PointerState::MouseEdges& edges : input.Mouse) edges.Pressed = false;
+            for (PointerState::MouseEdges& edges : input.Mouse)
+            {
+                edges.Pressed = false;
+                edges.Clicked = false;
+            }
 
             input.Drag.BeginFrame();
             for (u32 i = 0; i < drop.FrameDropCount; ++i) ::Input::Internal::Drop::Release(drop.FrameDrops[i]);
@@ -1411,14 +1109,25 @@ namespace UI
             input.FrameModifiers = 0;
         }
 
+        static bool IsKeyboardBoundary(Input::ActionHandle action, bool active)
+        {
+            using namespace Input::Builtins;
+            if (action == FocusNext || action == FocusPrevious || action == Cancel || action == ReleaseKeyboardCapture
+                || action == Accept || action == ContextMenu || action == FocusMenuBar) return true;
+            if (active) return false;
+            return action == Activate || action == MoveCharacterNext || action == MoveCharacterPrevious
+                || action == MoveDown || action == MoveUp;
+        }
+
         void ResolveKeyEvents()
         {
             const bool active = GetKeyboardFocus().State == KeyboardFocusState::Active;
-            bool priorWork = false, defer = false;
+            // Dispatch a run of edits or one focus-changing action. Resolve the rest only
+            // after this build has established the next keyboard owner.
+            bool hasWork = false;
             for (Event* evt = nullptr; NextEvent(&evt);)
             {
                 if (evt->Kind != EventKind::Key && evt->Kind != EventKind::Text && evt->Kind != EventKind::InputReset) continue;
-                if (defer && evt->Kind != EventKind::InputReset) { DeferEvent(evt); continue; }
                 if (Input::Internal::CaptureEvent(*evt)) { ConsumeEvent(evt); continue; }
                 if (evt->Kind == EventKind::Key && evt->KeyPhase != ::Input::KeyPhase::Release)
                 {
@@ -1426,20 +1135,21 @@ namespace UI
                     if (action && active && evt->IsTextKey() && Input::GetScope(action) == Input::ActionScope::Global) continue;
                     evt->Action = action;
                 }
-                if (!active) continue;
-                const auto a = evt->Action;
-                const bool boundary = a == Input::Builtins::FocusNext || a == Input::Builtins::FocusPrevious
-                    || a == Input::Builtins::Cancel || a == Input::Builtins::ReleaseKeyboardCapture
-                    || a == Input::Builtins::Accept;
-                if (boundary)
+                if (evt->Action && IsKeyboardBoundary(evt->Action, active))
                 {
-                    defer = true;
-                    if (priorWork) DeferEvent(evt);
+                    if (hasWork) evt = evt->Prev;
+                    else
+                    {
+                        g_Context->Nav.Boundary = evt;
+                        if (evt->Action == Input::Builtins::Activate && evt->Next && evt->Next->Kind == EventKind::Text
+                            && evt->Next->CodePoint == u' ')
+                            evt = evt->Next; // Keep the generated space with its button press.
+                    }
+                    DeferKeyboardAfter(evt);
                 }
-                else if (evt->Kind == EventKind::Text
-                    || (a && (Input::GetScope(a) == Input::ActionScope::ActiveElement || a == Input::Builtins::Activate)))
+                else if (evt->Kind == EventKind::Text || evt->Action)
                 {
-                    priorWork = true;
+                    hasWork = true;
                 }
             }
         }
@@ -1450,10 +1160,8 @@ namespace UI
             auto& input = ctx->Input;
             auto& nav = ctx->Nav;
             ResolveTouchEvents();
-            nav.CancelPressed = HasRootNavAction(Input::Builtins::Cancel);
             RoutePointerInput();
             ResolveDropInput();
-            nav.CancelledScopeID = {};
             nav.KeyboardInputTargetID = {};
             nav.CachedKeyboardInput = {};
             ProcessKeyboardNavFocus();
@@ -1520,44 +1228,10 @@ namespace UI
                 UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
-        Element* ResolveKeyboardFocusOverlayTarget()
-        {
-            auto* ctx = g_Context;
-            if (ctx->Input.Modality != InputModality::Keyboard || ctx->Nav.FocusState == KeyboardFocusState::None) return nullptr;
-            Element* target = GetElement(ctx->Nav.FocusID);
-            return IsValidFocusTarget(target, ctx->Nav.FocusState, false) ? target : nullptr;
-        }
-
-        void PruneKeyboardNavFocus()
-        {
-            auto* ctx = g_Context;
-            auto& nav = ctx->Nav;
-            for (u32 i = nav.ScopeCount; i-- > 0;)
-            {
-                Element* scopeEl = GetElement(nav.Scopes[i].ScopeID);
-                if (!scopeEl || scopeEl->State.LastFrameUsed != ctx->CurrentFrame)
-                {
-                    PopFocusScope(nav.Scopes[i].ScopeID);
-                    UI::RequestNextFrame(UI::FrameReason::Input);
-                }
-            }
-            if (nav.FocusState != KeyboardFocusState::None)
-            {
-                Element* target = GetElement(nav.FocusID);
-                if (!IsValidFocusTarget(target, nav.FocusState, true))
-                {
-                    ClearKeyboardFocus();
-                    UI::RequestNextFrame(UI::FrameReason::Input);
-                }
-            }
-        }
-
         void RetireElementInput(ElementID id)
         {
-            auto& nav = g_Context->Nav;
+            RetireElementFocus(id);
             auto& input = g_Context->Input;
-            if (nav.FocusID == id) ClearKeyboardFocus();
-            if (FindFocusScope(id) >= 0) PopFocusScope(id);
             if (input.Drag.SourceID == id) CancelDrag(id);
             if (input.HotID == id) input.HotID = {};
             for (u8 k = 0; k < PointerState::MOUSE_BUTTON_COUNT; k++)
@@ -1569,13 +1243,14 @@ namespace UI
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};
         auto& nav = g_Context->Nav;
-        if (nav.FocusID != element->ID || nav.FocusState == KeyboardFocusState::None) return {};
+        const auto& focus = nav.Current().Focus;
+        if (focus.TargetID != element->ID) return {};
         if (nav.KeyboardInputTargetID == element->ID) return nav.CachedKeyboardInput;
 
         KeyboardOps out = {};
         const u32 mask = (1u << (u8)EventKind::Text) | (1u << (u8)EventKind::Key);
         if ((g_Context->Input.UnconsumedEventMask & mask) != 0)
-            out = ProcessKeyboardResultEvents(element, nav.FocusState, !element->Behavior.Disabled);
+            out = ProcessKeyboardResultEvents(focus, element->Behavior);
 
         nav.KeyboardInputTargetID = element->ID;
         nav.CachedKeyboardInput = out;
@@ -1623,22 +1298,29 @@ namespace UI
             return hoverAllowedCache != 0;
         };
 
+        const auto& focus = ctx->Nav.Current().Focus;
         KeyboardFocusState keyboardFocus =
-            (elFlags.KeyboardFocusable && ctx->Nav.FocusID == element->ID) ? ctx->Nav.FocusState : KeyboardFocusState::None;
+            (elFlags.KeyboardFocusable && focus.TargetID == element->ID) ? focus.State : KeyboardFocusState::None;
 
         if (isClickable || element->Internal.Scrollable || keyboardFocus != KeyboardFocusState::None)
         {
             u32 wanted = (1u << (u8)EventKind::InputReset);
             if (isClickable) wanted |= (1u << (u8)EventKind::PointerDown) | (1u << (u8)EventKind::PointerUp);
             if (element->Internal.Scrollable) wanted |= (1u << (u8)EventKind::Scroll);
-            if (activates && !elFlags.KeyboardActivatable && keyboardFocus == KeyboardFocusState::Hot)
-                wanted |= (1u << (u8)EventKind::Key);
-
             if ((input.UnconsumedEventMask & wanted) != 0)
-                ProcessPointerAndScrollEvents(input, element, result, keyboardFocus, activates, hoverAllowedCache);
+                ProcessPointerAndScrollEvents(input, element, result, activates, hoverAllowedCache);
             else
                 result.Modifiers |= input.FrameModifiers;
 
+            Event* boundary = ctx->Nav.Boundary;
+            if (activates && keyboardFocus == KeyboardFocusState::Hot && !elFlags.KeyboardActivatable && boundary
+                && boundary->KeyPhase == ::Input::KeyPhase::Press
+                && (boundary->Action == Input::Builtins::Accept || boundary->Action == Input::Builtins::Activate))
+            {
+                SetInputModality(InputModality::Keyboard);
+                result.Flags |= KeyboardPressed;
+                ConsumeEvent(boundary);
+            }
             if (keyboardFocus != KeyboardFocusState::None)
                 result.Keyboard = TakeKeyboardInput(element);
         }
@@ -1674,17 +1356,7 @@ namespace UI
             }
         }
 
-        if (result.Flags & LeftPressed)
-        {
-            for (Element* c = element; c; c = VisualParentOf(c))
-            {
-                if (!c->Behavior.KeyboardFocusable) continue;
-                const KeyboardFocusState state = c->Behavior.KeyboardActivatable ? KeyboardFocusState::Active : KeyboardFocusState::Hot;
-                if (!ApplyKeyboardFocus(c, state)) continue;
-                if (c == element) keyboardFocus = state;
-                break;
-            }
-        }
+        if (result.Flags & LeftPressed) keyboardFocus = Internal::FocusOnPress(element);
 
         auto& st = element->State;
         st.KeyboardFocus = result.KeyboardFocus = keyboardFocus;
@@ -1699,77 +1371,6 @@ namespace UI
         st.FocusSettling = Animation::Approach(st.FocusT, focusTarget, ctx->AnimRate);
         return result;
     }
-
-    bool SetKeyboardFocus(ElementID key, KeyboardFocusState state) { return ApplyKeyboardFocus(GetElement(key), state); }
-
-    void ClearKeyboardFocus()
-    {
-        if (!g_Context) return;
-        g_Context->Nav.FocusID = {};
-        g_Context->Nav.FocusState = KeyboardFocusState::None;
-    }
-
-    KeyboardFocusInfo GetKeyboardFocus()
-    {
-        if (!g_Context || g_Context->Nav.FocusState == KeyboardFocusState::None) return {};
-        return { g_Context->Nav.FocusID, g_Context->Nav.FocusState };
-    }
-
-    void PushFocusScope(ElementID scopeID, bool holdsCancel)
-    {
-        if (!g_Context || !scopeID.IsValid()) return;
-        auto& nav = g_Context->Nav;
-        const i32 existing = FindFocusScope(scopeID);
-        if (existing >= 0)
-        {
-            nav.Scopes[existing].HoldsCancel = holdsCancel;
-            return;
-        }
-        if (nav.ScopeCount >= KeyboardNavState::MAX_SCOPES) return;
-        Element* scopeEl = GetElement(scopeID);
-        const bool alreadyInside = scopeEl && nav.FocusState != KeyboardFocusState::None && IsDescendantOf(GetElement(nav.FocusID), scopeEl);
-        nav.Scopes[nav.ScopeCount++] = {
-            scopeID,
-            alreadyInside ? ElementID{} : nav.FocusID,
-            alreadyInside ? KeyboardFocusState::None : nav.FocusState,
-            holdsCancel,
-            alreadyInside,
-        };
-        if (!alreadyInside) ClearKeyboardFocus();
-    }
-
-    void PopFocusScope(ElementID scopeID)
-    {
-        if (!g_Context || !scopeID.IsValid()) return;
-        auto& nav = g_Context->Nav;
-        const i32 idx = FindFocusScope(scopeID);
-        if (idx < 0) return;
-        const auto popped = nav.Scopes[idx];
-        const bool wasTop = (u32)idx == nav.ScopeCount - 1;
-        if (!wasTop)
-        {
-            nav.Scopes[idx + 1].SavedFocusID = popped.SavedFocusID;
-            nav.Scopes[idx + 1].SavedFocusState = popped.SavedFocusState;
-            for (u32 i = (u32)idx; i + 1 < nav.ScopeCount; ++i) nav.Scopes[i] = nav.Scopes[i + 1];
-            --nav.ScopeCount;
-            return;
-        }
-        --nav.ScopeCount;
-        Element* saved = GetElement(popped.SavedFocusID);
-        if (IsValidFocusTarget(saved, popped.SavedFocusState, false)
-            && (nav.ScopeCount == 0 || IsDescendantOf(saved, ActiveFocusScope())))
-        {
-            nav.FocusID = saved->ID;
-            nav.FocusState = popped.SavedFocusState;
-        }
-        else ClearKeyboardFocus();
-    }
-
-    bool IsFocusScopeActive(ElementID scopeID) { return g_Context && scopeID.IsValid() && FindFocusScope(scopeID) >= 0; }
-
-    bool WasFocusScopeCancelled(ElementID scopeID) { return g_Context && scopeID.IsValid() && g_Context->Nav.CancelledScopeID == scopeID; }
-
-    bool IsInActiveFocusScope(const Element* element) { return g_Context && IsDescendantOf(element, ActiveFocusScope()); }
 
     void Internal::PushEvent(const ::Input::Event& evt)
     {
@@ -1841,6 +1442,7 @@ namespace UI
     void ConsumeEvent(Event* evt)
     {
         if (!evt) return;
+        if (g_Context->Nav.Boundary == evt) g_Context->Nav.Boundary = nullptr;
         Internal::EventQueue& q = g_Context->Input.Events;
         S_FAIL_IF(evt->Prev == evt);
         S_FAIL_IF(q.Count == 0);
@@ -1858,8 +1460,13 @@ namespace UI
         for (Event* evt = nullptr; NextEvent(&evt);)
         {
             if (evt->Action != handle) continue;
-            if (!fired) { ConsumeEvent(evt); fired = true; }
-            else DeferEvent(evt);
+            if (fired)
+            {
+                DeferKeyboardAfter(evt->Prev);
+                break;
+            }
+            ConsumeEvent(evt);
+            fired = true;
         }
         return fired;
     }
@@ -1869,6 +1476,17 @@ namespace UI
     Point32 GetMousePosition() { return g_Context->Input.Position; }
     Point32 GetMousePositionInScrollSpace(const Element* el) { return TransformPoint(g_Context->Input.Position, el->Geometry.CumulativeScrollTransform); }
     ElementID GetHotID() { return g_Context->Input.HotID; }
+
+    ElementID Internal::PointerOrigin(::Input::PointerButton button)
+    {
+        S_FAIL_IF(!IsMouseButton(button));
+        const auto& input = g_Context->Input;
+        const u8 index = MouseButtonIndex(button);
+        if (input.ActiveID[index].IsValid()) return input.ActiveID[index];
+        // A click has already released capture, and the pointer may have moved since.
+        return input.Mouse[index].Clicked ? input.PressIDHistory[index][0] : input.PressTargetID;
+    }
+
     ElementID GetActiveID(::Input::PointerButton button) { return IsMouseButton(button) ? g_Context->Input.ActiveID[MouseButtonIndex(button)] : ElementID{}; }
     bool IsMouseButtonDown(::Input::PointerButton button) { return IsMouseButton(button) && g_Context->Input.Mouse[MouseButtonIndex(button)].Down; }
 

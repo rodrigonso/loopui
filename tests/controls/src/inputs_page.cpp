@@ -40,6 +40,7 @@ namespace Controls
 
             UI::TextInput::State* Comment = nullptr;
             UI::TextEditor::State* Document = nullptr;
+            UI::DropdownMenu::State* DocumentMenu = nullptr;
             UI::TextEditor::WhitespaceMode Whitespace = UI::TextEditor::WhitespaceMode::None;
             UI::TextEditor::FindBarState* FindBar = nullptr;
             UI::TextEditor::State* Log = nullptr;
@@ -247,15 +248,30 @@ namespace Controls
             {
                 UI::TextInput::Build(S("comment"), g->Comment,
                     UI::TextInput::Options{}.Multiline().Placeholder(S("Write a comment")).Width(UI::SizePixels(UI::Sp(240))).Height(UI::SizePixels(UI::Sp(110))));
-                UI::TextEditor::Build(S("document"), g->Document,
+                const auto document = UI::TextEditor::Build(S("document"), g->Document,
                     UI::TextEditor::Options{}.LineNumbers().TabWidth(4).RenderWhitespace(g->Whitespace)
                         .Width(UI::SizePixels(UI::Sp(300))).Height(UI::SizePixels(UI::Sp(140))));
+                UI::DropdownMenu::HandleContextMenu(g->DocumentMenu, document);
                 UI::TextEditor::Build(S("log"), g->Log,
                     UI::TextEditor::Options{}.ReadOnly().FontFamily(UI::Theme::MonoFontFamily()).Width(UI::SizePixels(UI::Sp(220))).Height(UI::SizePixels(UI::Sp(110))));
                 UI::TextEditor::Build(S("bare_editor"), g->BareEditor,
                     UI::TextEditor::Options{}.Bare().Placeholder(S("Bare editor")).Width(UI::SizePixels(UI::Sp(200))).Height(UI::SizePixels(UI::Sp(90))));
             }
             UI::EndContainer();
+
+            UI::DropdownMenu::Begin(S("document_menu"), g->DocumentMenu, {});
+            if (UI::DropdownMenu::AcceptsContent(g->DocumentMenu))
+            {
+                const auto range = UI::TextEditor::Selection(g->Document);
+                const auto copy = UI::DropdownMenu::BuildItem(S("document_copy"), g->DocumentMenu, Label(S("Copy")),
+                    UI::DropdownMenu::ItemOptions{}.Disabled(range.Start == range.End));
+                if (copy.Activated())
+                {
+                    const auto text = UI::TextEditor::Text(g->Document);
+                    Clipboard::SetText(SString_Cstr(text) + range.Start, range.End - range.Start);
+                }
+            }
+            UI::DropdownMenu::End(g->DocumentMenu);
             EndSection();
         }
 
@@ -404,6 +420,7 @@ namespace Controls
 
             g->Comment = UI::TextInput::MakeState(512);
             g->Document = UI::TextEditor::MakeState(4096);
+            g->DocumentMenu = UI::DropdownMenu::MakeState();
             g->FindBar = UI::TextEditor::MakeFindBarState();
             g->Log = UI::TextEditor::MakeState(1024);
             g->BareEditor = UI::TextEditor::MakeState(512);
@@ -447,6 +464,7 @@ namespace Controls
             UI::TextInput::ReleaseState(g->FormProject);
             UI::TextInput::ReleaseState(g->Comment);
             UI::TextEditor::ReleaseState(g->Document);
+            UI::DropdownMenu::ReleaseState(g->DocumentMenu);
             UI::TextEditor::ReleaseFindBarState(g->FindBar);
             UI::TextEditor::ReleaseState(g->Log);
             UI::TextEditor::ReleaseState(g->BareEditor);

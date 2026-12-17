@@ -1370,6 +1370,7 @@ namespace UI::Tabs
         data.Collapsed = options._Collapsed;
         data.ActiveBorderColor = options.Tab.ActiveBorderColor;
         state->Frame = { .RootID = root.ID, .Style = options };
+        if (root.Behavior.Disabled) state->Frame.Style.Behavior.Disabled = true;
         return root;
     }
 

@@ -6,6 +6,19 @@ drag --in notes --id __row:1 --by 0,36 --wait
 assert --in notes --id __row:1 .index == 1
 assert collections_event.text == "Design review"
 
+test "Escape backs out of a palette page before closing the palette" --reduced-motion --size 1280x1000
+click open_palette --wait
+type "the"
+key enter --wait
+assert __cp_content.page == 1
+key tab
+assert --in __cp_list --id __lv_scroll_content .state.keyboardFocus == active
+key escape --wait
+assert __cp_content.page == 0
+key escape --wait
+assert __cp_content missing
+assert open_palette.state.keyboardFocus == hot
+
 test "collections update selection, order and expansion after filtering and navigation" --reduced-motion --size 1280x1000
 click open_palette --wait
 type "zzz" --wait

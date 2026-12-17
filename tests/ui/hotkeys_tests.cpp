@@ -191,6 +191,28 @@ namespace UiTests
         Close(app);
     }
 
+    void Hotkey_RepeatedBeforeTab_FiresBeforeFocusMoves()
+    {
+        Session* app = OpenFor<HotkeyBindingApp>();
+        auto* queue = Host::GetEvents(app->Host);
+        for (u32 i = 0; i < 2; ++i)
+        {
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, Input::GetPrimaryModifier());
+        }
+        EventQueue::PostKey(queue, Input::Keys::Character(u'k'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        EventQueue::PostText(queue, u'x');
+        DO(app->Engine, "wait --frames 1");
+        CHECK(HotkeyBindingApp::s_saves == 1 && HotkeyBindingApp::s_finds == 0);
+        DO(app->Engine, "wait --frames 1");
+        CHECK(HotkeyBindingApp::s_saves == 2 && HotkeyBindingApp::s_finds == 1);
+        DO(app->Engine, "assert capture_field.state.keyboardFocus == none");
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert capture_field.value == x");
+        Close(app);
+    }
+
     static Json::Value ReadConfigJson(SArena* arena, const SChar* path)
     {
         byte* bytes = nullptr;

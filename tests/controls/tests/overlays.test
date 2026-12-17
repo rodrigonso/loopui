@@ -87,6 +87,18 @@ assert toast:1.title == "Profile saved"
 click toast_close:1 --wait
 assert toast_stack.count == 0
 
+test "a dialog accepts typing immediately and Escape returns to its opener" --reduced-motion
+click open_dlg --wait
+key a
+assert dlg_name.value == a
+key shift+tab
+assert dlg_close.state.keyboardFocus == hot
+key tab
+assert dlg_name.state.keyboardFocus == active
+key escape --wait
+assert dlg missing
+assert open_dlg.state.keyboardFocus == hot
+
 test "dialogs wrap long titles and restore focus after nested actions" --reduced-motion
 click open_dlg --wait
 assert --in dlg --id __title .geometry.border.height > 40

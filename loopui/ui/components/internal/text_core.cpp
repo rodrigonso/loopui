@@ -3570,12 +3570,6 @@ namespace UI::TextCore
             ClampSelection(state);
             return changed;
         }
-
-        bool IsEditorActive(ElementID identity)
-        {
-            const KeyboardFocusInfo focus = GetKeyboardFocus();
-            return focus.TargetID == identity && focus.State == KeyboardFocusState::Active;
-        }
     }
 
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)
@@ -3908,7 +3902,6 @@ namespace UI::TextCore
     void PaintEditContent(const EditRenderData& data, const Rect32& content)
     {
         const Frame& frame = data.Frame;
-        const bool focused = IsEditorActive(data.EditorIdentity);
         const Layout* layout = frame.Layout;
         if (!layout) return;
 
@@ -3936,7 +3929,7 @@ namespace UI::TextCore
         layers.LineBandCount = 0;
         if (!layers.DecorationColor) layers.DecorationColor = data.DecorationColor;
         if (layers.DecorationThickness <= 0.0f) layers.DecorationThickness = data.DecorationThickness;
-        if (focused && hasText && hasSelection)
+        if (hasText && hasSelection && GetLogicalFocus().IsActive(data.EditorIdentity))
         {
             layers.SelectionStart = min(frame.Cursor, frame.Mark);
             layers.SelectionEnd = max(frame.Cursor, frame.Mark);
@@ -3956,7 +3949,7 @@ namespace UI::TextCore
                 Renderer::TextOverflow::Visible, data.Decorations, data.DecorationColor, data.DecorationThickness);
         }
 
-        if (focused)
+        if (GetKeyboardFocus().IsActive(data.EditorIdentity))
         {
             const u64 nowUs = UI::GetFrameTimeUs();
             const u64 sinceLastUs = nowUs - frame.LastActivityTimeUs;
@@ -4052,22 +4045,17 @@ namespace UI::TextCore
 
     bool ApplyFocusRequests(EditSession* session, State* edit, ElementID target, bool autoFocus)
     {
+        if (!session->FocusRequested && (!autoFocus || session->AutoFocusApplied)) return false;
         const bool requested = session->FocusRequested;
-        if (requested)
-        {
-            SetKeyboardFocus(target, KeyboardFocusState::Active);
-            const u32 length = GetText(edit).Data->Length;
-            SetSelection(edit, length, session->FocusSelectAll ? 0 : length);
-            session->LastActivityTimeUs = UI::GetFrameTimeUs();
-            session->FocusRequested = false;
-            session->FocusSelectAll = false;
-        }
-        if (autoFocus && !session->AutoFocusApplied)
-        {
-            SetKeyboardFocus(target, KeyboardFocusState::Active);
-            session->AutoFocusApplied = true;
-        }
-        return requested;
+        const bool selectAll = session->FocusSelectAll;
+        session->FocusRequested = session->FocusSelectAll = false;
+        if (autoFocus) session->AutoFocusApplied = true;
+        if (!SetKeyboardFocus(target) || !requested) return false;
+
+        const u32 length = GetText(edit).Data->Length;
+        SetSelection(edit, length, selectAll ? 0 : length);
+        session->LastActivityTimeUs = UI::GetFrameTimeUs();
+        return true;
     }
 
     void CommitEditFrame(EditRenderData* data, State* edit, const Frame& frame, const SChar* placeholder, const EditSession& session)
@@ -4245,7 +4233,7 @@ namespace UI::TextCore
         const u64 now = UI::GetFrameTimeUs();
         if (result.Flags & (LeftPressed | KeyboardPressed))
         {
-            SetKeyboardFocus(view.FocusTarget, KeyboardFocusState::Active);
+            SetKeyboardFocus(view.FocusTarget);
             session->LastActivityTimeUs = now;
         }
 
@@ -4281,7 +4269,7 @@ namespace UI::TextCore
         }
 
         outcome.CaretMoved = outcome.Changed || GetCursor(edit) != previousCursor || GetMark(edit) != previousMark;
-        const bool active = IsEditorActive(view.FocusTarget);
+        const bool active = GetKeyboardFocus().IsActive(view.FocusTarget);
         if (outcome.CaretMoved || hadText || (active && !session->WasKeyboardActive))
         {
             session->LastActivityTimeUs = now;

@@ -73,6 +73,7 @@ namespace UiTests
         static inline UI::Calendar::Date ErrDateVal = { 2024, 5, 17 };
         static inline UI::TimePicker::TimeOfDay WarnTimeVal = { 9, 30 };
         static inline Color OkColorVal = Color(0x0090FF);
+        static inline bool RowDisabled = false;
         static inline bool ComboCleared = false;
         static inline i64 ComboLastFiltered = -1;
 
@@ -94,6 +95,7 @@ namespace UiTests
             ErrDateVal = { 2024, 5, 17 };
             WarnTimeVal = { 9, 30 };
             OkColorVal = Color(0x0090FF);
+            RowDisabled = false;
             ComboCleared = false;
             ComboLastFiltered = -1;
         }
@@ -115,7 +117,7 @@ namespace UiTests
             UI::BeginContainer(S("root"),
                 UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(16)).Gap(10));
             {
-                UI::BeginContainer(S("row"), UI::ElementOptions{}.Row().Gap(10).AlignItems(UI::AlignItems::Center));
+                UI::BeginContainer(S("row"), UI::ElementOptions{}.Row().Gap(10).AlignItems(UI::AlignItems::Center).Disabled(RowDisabled));
                 {
                     const i64 sel = UI::ComboBox::SelectedIndex(Combo);
                     const SString selLabel = sel >= 0 ? SString_FromCStr(frame, c_fruits[sel]) : SString{};
@@ -168,6 +170,21 @@ namespace UiTests
         CHECK(normalized.Start == (UI::Calendar::Date{ 2024, 5, 10 }) && normalized.End == (UI::Calendar::Date{ 2024, 5, 20 }));
         CHECK(UI::Calendar::IsComplete(normalized));
         CHECK(!UI::Calendar::IsComplete({ { 2024, 5, 10 }, {} }));
+    }
+
+    void ComboBox_ParentDisabled_ClosesPopupWithoutSelecting()
+    {
+        using App = PickerRangeSelectionApp;
+        Session* app = OpenFor<App>({ 960, 640 });
+        DO(app->Engine, "click cb --wait");
+        DO(app->Engine, "type __cb_search blu --wait");
+        App::RowDisabled = true;
+        DO(app->Engine, "key enter --wait");
+        DO(app->Engine, "assert cb.expanded == false");
+        DO(app->Engine, "assert cb.selectedIndex == 2");
+        DO(app->Engine, "assert cb.state.keyboardFocus == none");
+        CHECK(SString_IsEmpty(UI::ComboBox::SearchText(App::Combo)));
+        Close(app);
     }
 
     static void CheckPickerValidation(Automation::Engine* engine)

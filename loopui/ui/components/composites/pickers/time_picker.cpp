@@ -290,7 +290,7 @@ namespace UI::TimePicker
 
             if (state->FocusColumn == (i8)column)
             {
-                SetKeyboardFocus(element.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(element.ID);
                 state->FocusColumn = -1;
             }
 
@@ -352,7 +352,7 @@ namespace UI::TimePicker
             }
 
             element.DataAs<ColumnResult>() = { pickedLabel, (bool)state->Keyed };
-            outcome.Cancel = EndContainer().Keyboard.Has(KeyboardOpKind::Cancel);
+            EndContainer();
             return outcome;
         }
 
@@ -368,7 +368,6 @@ namespace UI::TimePicker
                 {
                     const Outcome built = BuildColumn(state, (Column)column, clock, size);
                     outcome.Commit |= built.Commit;
-                    outcome.Cancel |= built.Cancel;
                     if (built.FocusNeighbour) focusTarget = (i32)column + built.FocusNeighbour;
                 }
                 if (focusTarget >= 0 && focusTarget < (i32)columns)
@@ -394,7 +393,6 @@ namespace UI::TimePicker
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const bool disabled = options.Behavior.Disabled.Or(false);
             const Clock clock = { (bool)options._Use12Hour, ValidStep(options._MinuteStep) };
             if (!IsValid(value)) value = NoTime;
             const bool hasValue = IsValid(value);
@@ -419,7 +417,7 @@ namespace UI::TimePicker
             }
             const ElementResult triggerResult = Button::End<Result>();
 
-            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core);
             if (toggle == PickerCore::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {

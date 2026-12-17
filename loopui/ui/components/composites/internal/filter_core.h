@@ -24,14 +24,25 @@ namespace UI::FilterCore
         u8 AutoFocus : 1 = false;
         u8 SuppressKeyboardFocusRing : 1 = false;
         u8 CaptureTab : 1 = false;
+        u8 ReseedOnOpen : 1 = true;
+    };
+
+    struct Navigation
+    {
+        Session* Source = nullptr;
+        KeyboardOps Keyboard = {};
+        bool Submitted = false;
+
+        bool TakeReseed() const;
+        void ApplyToList(ListView::State* list, ListView::Params& params, bool deferReseed = false) const;
     };
 
     struct Result
     {
         TextInput::Result Input = {};
+        Navigation Nav = {};
         i8 TabDirection = 0;
     };
 
     Result Build(const SChar* id, TextInput::State* input, Session* session, const Params& params);
-    bool ApplyPendingCursorReseed(Session* session, ListView::State* list, const ListView::Model& rows, bool defer);
 }

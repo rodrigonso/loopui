@@ -35,10 +35,8 @@ namespace UI::CommandPalette
         FilterCore::Session FilterSession = {};
 
         u8 _FrameBackRequested : 1 = false;
-        u8 _FrameBackspaceOnEmpty : 1 = false;
         u8 _FrameCompletionRequested : 1 = false;
         u8 _FrameCloseClicked : 1 = false;
-        u8 _FrameEscaped : 1 = false;
 
         Result _FrameResult = {};
     };
@@ -158,10 +156,8 @@ namespace UI::CommandPalette
     void Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         state->_FrameBackRequested = false;
-        state->_FrameBackspaceOnEmpty = false;
         state->_FrameCompletionRequested = false;
         state->_FrameCloseClicked = false;
-        state->_FrameEscaped = false;
         state->_FrameResult = {};
 
         u16 widthSp = params.WidthSp ? params.WidthSp : c_defaultWidthDesign;
@@ -199,10 +195,13 @@ namespace UI::CommandPalette
                                              .Overflow(Overflow::Hidden)
                                              .SuppressKeyboardFocusRing();
         contentDefaults.Style.Shadow = {};
-        Element& outer = BeginContainer<Result>(S("__cp_content"), MergeElementOptions(options, contentDefaults));
+        ElementOptions content = MergeElementOptions(options, contentDefaults);
+        content.Behavior.CaptureTab = false;
+        Element& outer = BeginContainer<Result>(S("__cp_content"), content);
 
         outer.DataAs<Result>() = { {}, CurrentPage(state), state->PageDepth, params.Rows.Count, -1, IsOpen(state) };
-        bool drilledIn = state->PageDepth > 1;
+        const bool drilledIn = state->PageDepth > 1;
+        outer.Behavior.HandlesCancel = drilledIn;
         const bool suppressFocusRing = outer.Behavior.SuppressKeyboardFocusRing;
 
         const FilterCore::Result bar = FilterCore::Build(
@@ -219,26 +218,20 @@ namespace UI::CommandPalette
                 .CaptureTab = options.Behavior.CaptureTab.Or(false),
             });
         state->_FrameCompletionRequested = options.Behavior.CaptureTab.Or(false) && bar.TabDirection > 0;
-        state->_FrameBackspaceOnEmpty = bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter));
-        state->_FrameBackRequested = bar.Input.LeadingButtonClicked;
+        state->_FrameBackRequested = bar.Input.LeadingButtonClicked || bar.Input.Cancelled
+            || (bar.Input.BackspaceAtStart && SString_IsEmpty(TextInput::Text(state->Filter)));
         state->_FrameCloseClicked = bar.Input.TrailingButtonClicked;
         state->_FrameResult.FilterChanged = bar.Input.Changed;
         state->_FrameResult.Submitted = bar.Input.Submitted;
-        state->_FrameEscaped = bar.Input.Cancelled;
         state->_FrameResult.SubmitModifiers = bar.Input.SubmitModifiers;
 
         if (bar.Input.Changed) UI::RequestNextFrame(UI::FrameReason::Input);
-        // CommandPalette callers compute params.Rows from FilterText before Begin() runs, so defer reseeding
-        // until the next frame whenever this frame's keystroke changed the filter text.
-        const bool reseeded = FilterCore::ApplyPendingCursorReseed(&state->FilterSession, state->List, params.Rows, bar.Input.Changed);
-
         ListView::Params listParams = {};
         listParams.Rows = params.Rows;
         listParams.DividerThickness = params.DividerThickness;
         listParams.DividerColor = params.DividerColor;
-        listParams.FilterKeyboard = bar.Input.Keyboard;
-        listParams.RevealCursor = reseeded;
-        listParams.Submit = state->_FrameResult.Submitted;
+        // The caller built these rows before this frame's filter edits.
+        bar.Nav.ApplyToList(state->List, listParams, bar.Input.Changed);
 
         ListView::Begin(S("__cp_list"), state->List, listParams,
             ListView::Options{}
@@ -286,19 +279,7 @@ namespace UI::CommandPalette
             Close(state);
             result.Cancelled = true;
         }
-        else if (state->_FrameBackRequested)
-        {
-            DrillOut(state);
-        }
-        else if (state->_FrameEscaped)
-        {
-            if (!DrillOut(state))
-            {
-                Close(state);
-                result.Cancelled = true;
-            }
-        }
-        else if (state->_FrameBackspaceOnEmpty)
+        else if (state->_FrameBackRequested || listResult.Cancelled)
         {
             DrillOut(state);
         }

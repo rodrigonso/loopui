@@ -939,7 +939,7 @@ namespace UI::ListCore
 
     ElementOptions SurfaceDefaults(FlexDirection direction)
     {
-        ElementOptions options = Chrome::Surface(Chrome::SurfaceRole::Panel).Overflow(Overflow::Hidden).Height(SizeFill());
+        ElementOptions options = Chrome::Surface(Chrome::SurfaceRole::Panel).Overflow(Overflow::Hidden).Height(SizeFill()).KeyboardActivatable();
         options.Layout.Direction = direction;
         return options;
     }

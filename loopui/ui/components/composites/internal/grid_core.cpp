@@ -1187,10 +1187,9 @@ namespace UI::GridCore
                                            .Height(fitHeight ? SizeFit() : SizeFill())
                                            .FlexGrow(fitHeight ? (u16)0 : (u16)1)
                                            .Column()
-                                           .Overflow((fitHeight && !fixedColumns) ? Overflow::Hidden : Overflow::Scroll)
-                                           .KeyboardActivatable(params.KeyboardFocusable)
-                                           .SuppressKeyboardFocusRing(params.SuppressKeyboardFocusRing)
-                                           .Clickable();
+                                           .Overflow((fitHeight && !fixedColumns) ? Overflow::Hidden : Overflow::Scroll);
+        scrollOptions.Behavior = params.Focus;
+        scrollOptions.Clickable();
         if (params.BodyPadding) scrollOptions.Layout.Padding = *params.BodyPadding;
 
         RevealContext* reveal = SArena_Push<RevealContext>(GetArena(), sel, params.Rows);
@@ -1216,7 +1215,7 @@ namespace UI::GridCore
         if (focusRequested && *focusRequested)
         {
             *focusRequested = false;
-            SetKeyboardFocus(scroll.ID, KeyboardFocusState::Active);
+            SetKeyboardFocus(scroll.ID);
         }
     }
 

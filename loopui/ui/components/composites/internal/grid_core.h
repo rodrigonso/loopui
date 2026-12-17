@@ -145,8 +145,7 @@ namespace UI::GridCore
         u8 HasColumns : 1 = true;
         u8 FitHeight : 1 = false;
         u8 MultiSelect : 1 = false;
-        u8 KeyboardFocusable : 1 = true;
-        u8 SuppressKeyboardFocusRing : 1 = false;
+        ElementBehaviorOptions Focus = {};
     };
 
     void BeginBody(State* state, ListCore::State* core, SelectionCore::State* sel, const BodyParams& params, bool* focusRequested);

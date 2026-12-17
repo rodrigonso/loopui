@@ -109,7 +109,6 @@ namespace UI::DatePicker
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const bool disabled = options.Behavior.Disabled.Or(false);
             bool changed = false;
             bool committed = false;
 
@@ -130,7 +129,7 @@ namespace UI::DatePicker
             }
             const ElementResult triggerResult = Button::End<TResult>();
 
-            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core);
             if (toggle == PickerCore::Toggle::Opened)
             {
                 Open(state);
@@ -144,12 +143,11 @@ namespace UI::DatePicker
 
             PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::M);
             bool commitPick = false;
-            bool cancel = false;
             if (Overlay::AcceptsContent(&state->Core))
             {
-                buildCalendar(Overlay::SuffixedID(id, S("_calendar")), state->Calendar, &chosen, size, &changed, &commitPick, &cancel);
+                buildCalendar(Overlay::SuffixedID(id, S("_calendar")), state->Calendar, &chosen, size, &changed, &commitPick);
             }
-            const PickerCore::Ending ending = PickerCore::ResolveEnding(&state->Core, toggle, commitPick, cancel);
+            const PickerCore::Ending ending = PickerCore::ResolveEnding(&state->Core, toggle, commitPick);
             if (ending == PickerCore::Ending::Commit) committed = true;
             if (ending != PickerCore::Ending::None) Close(state);
             Overlay::EndFlyout(&state->Core);
@@ -167,8 +165,7 @@ namespace UI::DatePicker
                     FormatSingleDate(date, format, formatted, 48);
                     return SString_FromCStr(GetArena(), formatted);
                 },
-                [&](const SChar* calId, Calendar::State* calState, Calendar::Date* chosen, ComponentSize size, bool* changed, bool* commit,
-                    bool* cancel) {
+                [&](const SChar* calId, Calendar::State* calState, Calendar::Date* chosen, ComponentSize size, bool* changed, bool* commit) {
                     const Calendar::Result cal = Calendar::Build(calId, calState, *chosen,
                         Calendar::Options{}.Min(options._Min).Max(options._Max).FirstDayOfWeek(options._FirstDayOfWeek).Size(size));
                     if (cal.Changed)
@@ -176,7 +173,6 @@ namespace UI::DatePicker
                         *chosen = cal.Selected;
                         *changed = *commit = true;
                     }
-                    *cancel = cal.Cancelled;
                 });
         }
 
@@ -203,7 +199,7 @@ namespace UI::DatePicker
                     return SString_FromCStr(GetArena(), combined);
                 },
                 [&](const SChar* calId, Calendar::State* calState, Calendar::DateRange* chosen, ComponentSize size, bool* changed,
-                    bool* commit, bool* cancel) {
+                    bool* commit) {
                     const Calendar::RangeResult cal = Calendar::BuildRange(calId, calState, *chosen,
                         Calendar::Options{}.Min(options._Min).Max(options._Max).FirstDayOfWeek(options._FirstDayOfWeek).Size(size));
                     if (cal.Changed)
@@ -212,7 +208,6 @@ namespace UI::DatePicker
                         *changed = true;
                         *commit = cal.Complete;
                     }
-                    *cancel = cal.Cancelled;
                 });
         }
     }

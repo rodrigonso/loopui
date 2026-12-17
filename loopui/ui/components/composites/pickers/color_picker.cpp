@@ -397,7 +397,7 @@ namespace UI::ColorPicker
             return ElementOptions{}.Width(SizePixels(extent)).Height(SizePixels(extent)).BorderRadius(BorderRadius(radius)).RenderBackground(RenderSwatch);
         }
 
-        Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done, bool* cancelled)
+        Element& BuildStrip(const SChar* id, const ElementOptions& options, f32* value, f32 maximum, bool* edited, bool* done)
         {
             Element& strip = BeginContainer<SliderResult>(id, options);
             const ElementResult result = EndContainer();
@@ -408,7 +408,6 @@ namespace UI::ColorPicker
                 *value = fx * maximum;
                 *edited = true;
             }
-            *cancelled |= result.Keyboard.Has(KeyboardOpKind::Cancel);
             return strip;
         }
 
@@ -450,6 +449,7 @@ namespace UI::ColorPicker
                 const u32 length = FormatColorHex(picked, showAlpha, hexText, 12);
                 TextInput::SetText(state->Hex, hexText, length);
             }
+            hex.Box->Behavior.HandlesCancel = state->HexEdited;
             preview.DataAs<SwatchResult>() = { picked, false };
             EndContainer();
             return picked;
@@ -490,7 +490,7 @@ namespace UI::ColorPicker
             return picked;
         }
 
-        Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done, bool* cancelled)
+        Color BuildEditor(State* state, Color value, const Options& options, ComponentSize size, bool* done)
         {
             const bool showAlpha = options._ShowAlpha;
             const u16 editorWidth = (u16)(Sp(DesignControlHeight(size)) * c_editorWidthControls);
@@ -513,7 +513,7 @@ namespace UI::ColorPicker
                     .RenderBackground(RenderArea));
             if (state->FocusRequested)
             {
-                SetKeyboardFocus(area.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(area.ID);
                 state->FocusRequested = false;
             }
             const bool areaWasActive = area.State.IsKeyboardActive();
@@ -526,13 +526,12 @@ namespace UI::ColorPicker
                 hsv.V = 1.0f - fy;
                 edited = true;
             }
-            *cancelled |= areaResult.Keyboard.Has(KeyboardOpKind::Cancel);
 
             const u16 stripRadius = ClampCornerRadius((u16)(stripHeight / 2), (f32)editorWidth, (f32)stripHeight);
             const ElementOptions stripOptions =
                 ElementOptions(surfaceOptions).Height(SizePixels(stripHeight)).BorderRadius(BorderRadius(stripRadius)).RenderBackground(RenderSlider);
-            Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done, cancelled);
-            Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done, cancelled) : nullptr;
+            Element& hue = BuildStrip(S("__hue"), stripOptions, &hsv.H, 360.0f, &edited, done);
+            Element* alphaStrip = showAlpha ? &BuildStrip(S("__alpha"), stripOptions, &alpha, 1.0f, &edited, done) : nullptr;
 
             if (edited)
             {
@@ -557,9 +556,7 @@ namespace UI::ColorPicker
             S_FAIL_IF(!state);
 
             const ComponentSize size = EffectiveComponentSize(options._Size);
-            const bool disabled = options.Behavior.Disabled.Or(false);
             const bool showAlpha = options._ShowAlpha;
-            if (disabled) Close(state);
             if (!showAlpha) value.A = 255;
 
             if (!state->HasLast || state->Last != value)
@@ -598,7 +595,7 @@ namespace UI::ColorPicker
             }
             const ElementResult triggerResult = Button::End<Result>();
 
-            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core, disabled);
+            const PickerCore::Toggle toggle = PickerCore::TakeToggle(triggerResult, &state->Core);
             if (toggle == PickerCore::Toggle::Opened) Open(state);
             if (IsOpen(state) && state->NeedsSeed)
             {
@@ -609,11 +606,10 @@ namespace UI::ColorPicker
             PickerCore::BeginFlyout(id, &state->Core, PickerCore::FlyoutParams(triggerResult, options._Anchor), size, Theme::Spacing::L);
             Color picked = value;
             bool done = false;
-            bool cancelled = false;
-            if (Overlay::AcceptsContent(&state->Core)) picked = BuildEditor(state, value, options, size, &done, &cancelled);
+            if (Overlay::AcceptsContent(&state->Core)) picked = BuildEditor(state, value, options, size, &done);
 
             bool committed = false;
-            switch (PickerCore::ResolveEnding(&state->Core, toggle, done && !cancelled, cancelled))
+            switch (PickerCore::ResolveEnding(&state->Core, toggle, done))
             {
             case PickerCore::Ending::Cancel:
                 picked = state->Original;
@@ -622,7 +618,7 @@ namespace UI::ColorPicker
                 break;
             case PickerCore::Ending::Commit:
             case PickerCore::Ending::Dismiss:
-                committed = true;
+                committed = !trigger.Behavior.Disabled;
                 Close(state);
                 break;
             default: break;

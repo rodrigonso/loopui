@@ -760,8 +760,11 @@ namespace UI::TextEditor
                                       .Height(SizeFill())
                                       .Row()
                                       .Overflow(Overflow::Hidden)
-                                      .Padding(metrics.Insets);
+                                      .Padding(metrics.Insets)
+                                      .KeyboardActivatable();
         ElementOptions outerOpts = MergeElementOptions(options, defaults);
+        ElementOptions contentOpts = {};
+        contentOpts.Behavior = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
         outerOpts.Behavior.MouseClickable = outerOpts.Behavior.MouseClickable.Or(true);
         outerOpts.Behavior.Hoverable = outerOpts.Behavior.Hoverable.Or(true);
 
@@ -858,14 +861,11 @@ namespace UI::TextEditor
         if (ScrollCore::ToPixels(scrollMetrics, ScrollCore::MaxPt(scrollMetrics)) > 0.0f) scrollAxes = ScrollAxes::Vertical;
         if (maxScrollX > 0.0f) scrollAxes = scrollAxes | ScrollAxes::Horizontal;
 
-        ElementOptions contentOpts = {};
         contentOpts.Layout.Width = SizeFill();
         contentOpts.Layout.Height = SizeFill();
         contentOpts.Layout.FlexGrow = 1;
         contentOpts.Layout.Padding = textPadding;
         contentOpts.Layout.Overflow = scrollAxes != ScrollAxes::None ? Overflow::Scroll : Overflow::Hidden;
-        contentOpts.Behavior.KeyboardActivatable = options.Behavior.KeyboardFocusable.Or(true);
-        contentOpts.Behavior.SuppressKeyboardFocusRing = options.Behavior.SuppressKeyboardFocusRing;
         contentOpts.Behavior.MouseClickable = true;
         contentOpts.Behavior.Hoverable = true;
         contentOpts.Behavior.SuppressHoverOverlay = true;
@@ -895,7 +895,7 @@ namespace UI::TextEditor
             TextCore::SetSelection(state->Edit, state->RequestedSelectionStart, state->RequestedSelectionEnd);
             if (state->SelectionFocusRequested)
             {
-                SetKeyboardFocus(content.ID, KeyboardFocusState::Active);
+                SetKeyboardFocus(content.ID);
                 state->Session.LastActivityTimeUs = frameTimeUs;
             }
             state->SelectionRequested = false;
@@ -1175,6 +1175,7 @@ namespace UI::TextEditor
                 .Clearable()
                 .Width(SizeFill())
                 .Size(size));
+        queryResult.Box->Behavior.HandlesCancel = true;
         if (queryResult.Changed || queryResult.Cleared) queryOrOptsChanged = true;
         if (queryResult.Cancelled) closed = true;
         else if (queryResult.Submitted)
@@ -1252,6 +1253,7 @@ namespace UI::TextEditor
 
             const TextInput::Result replaceResult = TextInput::Build(S("__replace_input"), bar->Replace,
                 TextInput::Options{}.Placeholder(S("Replace")).Width(SizeFill()).Size(size));
+            replaceResult.Box->Behavior.HandlesCancel = true;
             if (replaceResult.Cancelled) closed = true;
             else if (replaceResult.Submitted) requestReplaceOne = true;
 

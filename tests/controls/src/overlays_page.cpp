@@ -149,7 +149,7 @@ namespace Controls
                 UI::Card::Begin(S("context_area"), UI::Card::Options{}.Clickable().Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::S), UI::Sp(UI::Theme::Spacing::M))));
                 UI::Text(S("label"), Label(S("Right-click for context menu")));
                 const UI::Card::Result area = UI::Card::End();
-                if (area.MouseClicked(::Input::PointerButton::Right)) UI::DropdownMenu::OpenAtMouse(g->ContextMenu);
+                UI::DropdownMenu::HandleContextMenu(g->ContextMenu, area);
 
                 UI::Text(S("menu_event"), Label(g->MenuEvent[0] ? g->MenuEvent : S("None")), SecondaryText());
             }

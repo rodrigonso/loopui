@@ -21,6 +21,7 @@ namespace UI::PickerCore
         ValidationState status)
     {
         Button::Options trigger = TriggerOptions(options, size, style, defaultWidth, status);
+        trigger._HandlesVerticalArrows = true;
         trigger.Text.FontSize = FontSize(options);
         trigger.Text.FontColor = options.Text.FontColor.Or(Chrome::ContentOn(trigger.Style.BackgroundColor.Or(Color{})));
         return trigger;
@@ -105,6 +106,7 @@ namespace UI::PickerCore
         ComponentSize size, const ListLayout& layout)
     {
         Overlay::FlyoutParams params = FlyoutParams(trigger, anchor);
+        params.Focus.Navigation = FocusScopeNavigation::DismissOnTab;
         const Edges border = surface.Layout.Border.Or(Border(0));
         const Edges padding = surface.Layout.Padding.Or(Padding(0));
         const i32 frame = border.Top + border.Bottom + padding.Top + padding.Bottom + 2 * CollectionSurfaceInset(size);
@@ -136,9 +138,10 @@ namespace UI::PickerCore
             .Clearable = true,
             .AutoFocus = true,
             .SuppressKeyboardFocusRing = suppressFocusRing,
+            .ReseedOnOpen = false,
         });
         // Close can clear the input before the trigger's snapshot is published.
-        return { CopyFrameString(Text()), bar.Input.Keyboard, bar.Input.Changed != 0, bar.Input.Submitted != 0, bar.Input.Cancelled != 0 };
+        return { bar.Input.Box->ID, CopyFrameString(Text()), bar.Nav };
     }
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search)
@@ -167,45 +170,35 @@ namespace UI::PickerCore
         ListView::SetCursorKey(list, selected >= 0 ? (u64)selected + 1 : 1);
     }
 
-    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected)
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected)
     {
-        const Toggle toggle = TakeToggle(trigger, core, disabled);
-        if (toggle == Toggle::Opened) OpenList(core, list, selected);
-        else if (toggle == Toggle::None && !disabled)
-        {
-            for (const KeyboardOp& op : trigger.Keyboard)
-            {
-                if (op.Kind == KeyboardOpKind::Navigate && op.Navigate.DeltaY != 0)
-                {
-                    if (selected < 0 && op.Navigate.DeltaY < 0 && count > 0) selected = count - 1;
-                    OpenList(core, list, selected);
-                    break;
-                }
-            }
-        }
+        bool fromEnd = false;
+        if (TakeToggle(trigger, core, &fromEnd) != Toggle::Opened) return;
+        if (fromEnd && selected < 0 && count > 0) selected = count - 1;
+        OpenList(core, list, selected);
     }
 
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup)
     {
         const bool opening = Overlay::IsFreshOpen(&core);
-        if (search.Changed) ListView::SetCursorKey(list, 1);
-        // The search field owns typing even when the query is empty. Otherwise use list type-ahead.
-        ListView::Begin(id, list,
-            ListView::Params{ .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
-                .LabelAt = setup.Searchable ? nullptr : setup.LabelAt,
-                .LabelContext = setup.Searchable ? nullptr : setup.LabelContext,
-                .RevealCursor = opening || search.Changed,
-                .FilterKeyboard = search.Keyboard },
-            ListView::Options{}
-                .Width(SizeFill())
-                .Height(SizeFill())
-                .FlexGrow(1)
-                .Border(Border(0))
-                .BackgroundColor(Color{})
-                .BorderRadius(BorderRadius(0))
-                .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
-                .Size(setup.Size));
-        if (!setup.Searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID, KeyboardFocusState::Active);
+        const bool searchable = search.FieldID.IsValid();
+        ListView::Options options = ListView::Options{}
+            .Width(SizeFill())
+            .Height(SizeFill())
+            .FlexGrow(1)
+            .Border(Border(0))
+            .BackgroundColor(Color{})
+            .BorderRadius(BorderRadius(0))
+            .SuppressKeyboardFocusRing(setup.SuppressFocusRing)
+            .Size(setup.Size);
+        if (searchable) options.KeyboardFocusable(false);
+        ListView::Params params = { .Rows = { .Count = setup.Count, .UniformRowHeight = setup.RowHeight },
+            .LabelAt = searchable ? nullptr : setup.LabelAt,
+            .LabelContext = searchable ? nullptr : setup.LabelContext,
+            .RevealCursor = opening };
+        search.Nav.ApplyToList(list, params);
+        ListView::Begin(id, list, params, options);
+        if (!searchable && opening) SetKeyboardFocus(GetCurrentParent()->ID);
     }
 
     void NoMatches(const SChar* id, bool grow)
@@ -218,20 +211,19 @@ namespace UI::PickerCore
         EndContainer();
     }
 
-    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool disabled)
+    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool* fromEnd)
     {
-        if (disabled)
+        const bool showing = Overlay::IsShowing(core);
+        if (trigger.Box->Behavior.Disabled || (showing && trigger.Activated()))
         {
-            const bool showing = Overlay::IsShowing(core);
             Overlay::Close(core);
             return showing ? Toggle::Closed : Toggle::None;
         }
-        if (!trigger.Activated()) return Toggle::None;
-        if (Overlay::IsShowing(core))
-        {
-            Overlay::Close(core);
-            return Toggle::Closed;
-        }
+        if (trigger.Activated()) return Toggle::Opened;
+        if (showing || !trigger.Box->Behavior.HandlesVerticalArrows) return Toggle::None;
+        const int direction = trigger.Keyboard.VerticalDirection();
+        if (!direction) return Toggle::None;
+        if (fromEnd) *fromEnd = direction < 0;
         return Toggle::Opened;
     }
 

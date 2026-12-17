@@ -12,6 +12,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- `UI::GetLogicalFocus()` and transient [focus scopes](docs/input.md#keyboard-focus) for
+  presentation while a menu owns keyboard input.
+- `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
+  the rebindable `nav.contextMenu` action.
 - [Native window backdrops](docs/styling.md#window-backdrops) on Windows and macOS.
   On macOS, `Subtle` and `Layered` use the same blur as `Frosted` with theme-dependent tint.
   `UI::Settings::SetWindowBackdrop` saves the preference, and the app bar shows the
@@ -41,6 +45,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
+  `PushFocusScope(id, true)` with `PushFocusScope(id, { .HoldsCancel = true })`.
+- **Breaking:** Use `UI::SetKeyboardFocus(id)` without a state. The control determines whether
+  it accepts typing. Windows start unfocused unless focus is requested; dialogs start at the
+  first Tab stop. Escape and F6 release explicit Tab capture without blurring the control.
+- Tab and Shift+Tab dismiss menus and list pickers and continue past the trigger, visiting
+  `MultiSelect` bulk actions first. Up and Down open focused list pickers. Escape dismisses
+  one scope at a time, after any pending local edit handles it.
 - Window backdrop and floating surface preferences now write to disk in the background
   instead of blocking the frame when you switch appearances.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
@@ -115,6 +127,20 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `TextEditor` and `TextInput` keep selected text highlighted while navigating a context
+  menu or submenu (#109).
+- Disabled controls and their descendants no longer receive keyboard focus or edits.
+  Disabling a parent also closes any open picker inside it.
+- `NumberField` and `TagInput` respect focus and Tab-order options on their inner controls.
+  Disabled tab groups ignore shortcuts. Tab capture no longer prevents keyboard activation
+  of buttons, and Escape returns to the current menu trigger after a hover switch.
+- `TreeSelect` commits the highlighted row on Enter, highlights the first search match, and
+  supports Left and Right in an empty search field. `MultiSelect` keeps search focused after row clicks.
+- Queued Enter, Space and Tab presses run in order, so rapid traversal no longer skips a
+  press or activates the wrong button. Repeated shortcuts run before a following Tab moves focus.
+- `ListView`, `TreeView` and `TableView` apply focus options to the scrollable body.
+  `ListView`, `FilterableListView` and `CommandPalette` report clicked selectable rows in
+  `ActivatedIndex` as well as keyboard submissions.
 - Fixed duplicate Windows caption buttons over native backdrops and a transparent
   flash when switching between Solid and a native material.
 - Switching between light and heavy graph views no longer repeatedly shrinks and

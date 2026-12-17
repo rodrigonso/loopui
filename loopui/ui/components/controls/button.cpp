@@ -147,6 +147,7 @@ namespace UI::Button
 
         co.Text.FontColor = co.Text.FontColor.Or(paint.Content);
         Element& element = BeginContainer(id, co, type);
+        element.Behavior.HandlesVerticalArrows = options._HandlesVerticalArrows;
         if (element.Is<Result>())
         {
             Result::Data& data = element.DataAs<Result>();

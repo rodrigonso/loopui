@@ -137,6 +137,73 @@ assert color_alpha
 assert color_swatch
 assert color_disabled.behavior.disabled == true
 
+test "Tab reaches the multi-select bulk actions and leaves at the boundary" --reduced-motion --size 1280x1200
+click multi_select --wait
+key tab
+assert __select_all.state.keyboardFocus == hot
+key tab
+assert __clear_all.state.keyboardFocus == hot
+key shift+tab
+key enter --wait
+assert multi_select.selectedCount == 8
+assert __clear_all.state.keyboardFocus == hot
+key space --wait
+assert multi_select.selectedCount == 0
+assert __select_all.state.keyboardFocus == hot
+key tab --wait
+assert multi_select.expanded == false
+assert multi_select_count.state.keyboardFocus == hot
+key shift+tab
+key arrow-down --wait
+key tab
+key shift+tab
+assert __ms_search.state.keyboardFocus == active
+key shift+tab --wait
+assert multi_select.expanded == false
+
+test "clicking a multi-select row keeps typing and Tab in the search flow" --reduced-motion --size 1280x1200
+click multi_select --wait
+click __row:2 --in multi_select_flyout --wait
+assert __ms_search.state.keyboardFocus == active
+type Docs --wait
+assert multi_select.searchText == Docs
+key tab
+assert __select_all.state.keyboardFocus == hot
+click __row:1 --in multi_select_flyout --wait
+assert multi_select.selectedCount == 4
+assert __ms_search.state.keyboardFocus == active
+
+test "tree search highlights a direct match instead of an ancestor or the previous selection" --reduced-motion --size 1280x1200
+click tree_select --wait
+type Pickers --wait
+key arrow-left
+assert __ts_search.caret == 6
+key enter --wait
+assert tree_select.selectedNodeID == 201
+assert tree_select.expanded == false
+click tree_select --wait
+type Missing --wait
+key enter --wait
+assert tree_select.expanded == true
+assert tree_select.selectedNodeID == 201
+key tab --wait
+assert tree_leaf_only.state.keyboardFocus == hot
+
+test "empty tree search navigates branches and both tree pickers commit the highlighted row" --reduced-motion --size 1280x1200
+click tree_select --wait
+key arrow-down
+key arrow-down
+key arrow-right --wait
+assert __ts_search.state.keyboardFocus == active
+key arrow-down
+key enter --wait
+assert tree_select.selectedNodeID == 201
+click tree_select_bare --wait
+key arrow-down
+key enter --wait
+assert tree_select_bare.selectedNodeID == 202
+assert tree_select_bare.expanded == false
+
 test "multi-select and tree-select expose disabled states and leaf-only mode" --reduced-motion --size 1280x1200
 assert multi_select
 assert multi_select_disabled.behavior.disabled == true

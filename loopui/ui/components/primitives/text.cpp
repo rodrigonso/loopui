@@ -644,7 +644,7 @@ namespace UI
         const auto flags = result.Flags;
         if (!(flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked))) return;
         if (flags & (LeftPressed | LeftDoubleClicked | LeftTripleClicked))
-            SetKeyboardFocus(element.ID, KeyboardFocusState::Active);
+            SetKeyboardFocus(element.ID);
         const SChar* base = nullptr;
         u32 len = 0;
         TextSliceOf(data, &base, &len);

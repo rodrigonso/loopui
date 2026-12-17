@@ -45,7 +45,7 @@ namespace UI::TableView
 
         bool _FocusRequested = false;
         u8 _FrameBodyStarted : 1 = false;
-        u8 _FrameKeyboardFocusable : 1 = true;
+        ElementBehaviorOptions _FrameFocus = {};
     };
 
     namespace
@@ -298,8 +298,7 @@ namespace UI::TableView
         body.HasColumns = true;
         body.FitHeight = state->FitHeight;
         body.MultiSelect = params.MultiSelect;
-        body.KeyboardFocusable = state->_FrameKeyboardFocusable;
-        body.SuppressKeyboardFocusRing = state->_FrameOuter->Behavior.SuppressKeyboardFocusRing;
+        body.Focus = state->_FrameFocus;
 
         GridCore::BeginBody(state->GridState, state->Core, &state->Sel, body, &state->_FocusRequested);
         state->_FrameCurrentRow = -1;
@@ -309,10 +308,9 @@ namespace UI::TableView
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options)
     {
         SArena* frameArena = GetArena();
-        state->_FrameKeyboardFocusable = options.Behavior.KeyboardFocusable.Or(true);
-
         ElementOptions outerOpts =
             MergeElementOptions(options, ListCore::SurfaceDefaults(FlexDirection::Column));
+        state->_FrameFocus = UI::Internal::TakeFocusOptions(outerOpts.Behavior);
         outerOpts.Layout.Direction = FlexDirection::Column;
         outerOpts.Layout.Overflow = Overflow::Hidden;
         outerOpts.Behavior.MouseClickable = true;

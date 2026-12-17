@@ -380,15 +380,12 @@ namespace
             DO(engine, "click btn_open_modal --wait");
             DO(engine, "assert gal_info_modal.open == true");
             MaybeCapture(engine, S("11_modal_open.png"));
-            const auto* input = SingleResult(DO(engine, "query m_in --interactive --depth 0"));
-            CHECK(IsText(Json::Get(input, S("keyboardFocus")), S("hot")));
-            const auto& inactive = FAILS(engine, "type v1.0.0-demo", "not_text_target");
-            CHECK(IsText(ErrorDetail(inactive, S("keyboardFocus")), S("hot")));
-            DO(engine, "click m_in");
-            DO(engine, "key Primary+a");
+            DO(engine, "assert m_in.state.keyboardFocus == active");
+            DO(engine, "key --action edit.selectAll");
             DO(engine, "type v1.0.0-demo");
             DO(engine, "assert m_in.value == v1.0.0-demo");
             DO(engine, "key Escape --wait");
+            DO(engine, "assert btn_open_modal.state.keyboardFocus == hot");
         } },
         { "Featured_TableCard_OpensTableView", [](Automation::Engine* engine) {
             DO(engine, "click feat_card:5 --wait");

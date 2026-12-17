@@ -140,6 +140,9 @@ namespace UiTests
     {
         FAILS(engine, "click --in seg_single __segment:1", "disabled_target");
         DO(engine, "assert seg_single.activeIndex == 0");
+        DO(engine, "assert --in seg_single --id __segment:0 .state.keyboardFocus == none");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert --in seg_single --id __segment:0 .state.keyboardFocus == hot");
         DO(engine, "key Right --wait");
         DO(engine, "key enter --wait");
         DO(engine, "assert seg_single.activeIndex == 2");

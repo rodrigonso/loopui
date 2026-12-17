@@ -40,9 +40,6 @@ namespace UI::ComboBox
         PickerCore::ListRows Rows = {};
         ValidationState Status = ValidationState::None;
         i64 CursorIndex = -1;
-        u8 ItemClicked : 1 = false;
-        u8 SearchSubmitted : 1 = false;
-        u8 Disabled : 1 = false;
         u8 Clearable : 1 = false;
         u8 ShowChevron : 1 = false;
     };
@@ -67,24 +64,6 @@ namespace UI::ComboBox
     }
 
     void ReleaseState(State* state) { g_statePool.Free(state); }
-
-    namespace
-    {
-        void CommitSelection(State* state, BuildFrame& frame)
-        {
-            Result& result = frame.Outcome;
-            i64 cursor = ListView::CursorIndex(state->List);
-            if (cursor < 0 && frame.SearchSubmitted) cursor = 0;
-            const i64 realIndex = frame.Rows.ItemIndex(cursor);
-            if (realIndex >= 0)
-            {
-                state->SelectedIndex = realIndex;
-                result.SelectedIndex = realIndex;
-                result.SelectionChanged = true;
-                Close(state);
-            }
-        }
-    }
 
     i64 SelectedIndex(const State* state) { return state ? state->SelectedIndex : -1; }
 
@@ -147,7 +126,6 @@ namespace UI::ComboBox
         frame.Size = EffectiveComponentSize(options._Size);
         frame.RowHeight = ListView::DefaultRowHeight(frame.Size);
         frame.Rows.Count = params.ItemCount;
-        frame.Disabled = options.Behavior.Disabled.Or(false);
         frame.Clearable = options._Clearable;
         frame.ShowChevron = options._ShowChevron;
         frame.Trigger = &PickerCore::BeginTrigger<Result>(id, options, frame.Size, options._Style, SizeFit(), options._Status);
@@ -158,7 +136,7 @@ namespace UI::ComboBox
     {
         S_FAIL_IF(!state);
         BuildFrame& frame = state->Scope.EndTrigger();
-        const bool disabled = frame.Disabled;
+        const bool disabled = frame.Trigger->Behavior.Disabled;
         const bool clearClicked = PickerCore::EndTriggerAffixes(frame.Clearable && !disabled && state->SelectedIndex >= 0,
             frame.ShowChevron ? IconId::ChevronDown : IconId{});
         const ElementResult trigger = Button::End<Result>();
@@ -174,7 +152,7 @@ namespace UI::ComboBox
         }
         else
         {
-            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, disabled, frame.Items.ItemCount, state->SelectedIndex);
+            PickerCore::HandleListTrigger(trigger, &state->Core, state->List, frame.Items.ItemCount, state->SelectedIndex);
         }
 
         frame.Trigger->DataAs<Result>() = { state->SelectedIndex, frame.Items.ItemCount, IsOpen(state), frame.SelectedLabel,
@@ -222,17 +200,15 @@ namespace UI::ComboBox
             search = state->Search.Build(S("__cb_search"), state->Core, frame.Size, options._SearchPlaceholder, suppressFocusRing);
             frame.SearchText = search.Query;
             frame.Rows = PickerCore::FilterRows(params.ItemCount, params.LabelAt, params.LabelContext, search.Query);
-            if (search.Cancelled) Close(state);
             if (frame.Rows.Count == 0)
             {
                 PickerCore::NoMatches(S("__cb_empty"), false);
                 return flyout;
             }
-            frame.SearchSubmitted = search.Submitted;
         }
 
         PickerCore::BeginList(S("__cb_list"), state->List, state->Core, search,
-            { frame.Rows.Count, frame.RowHeight, frame.Size, params.LabelAt, params.LabelContext, searchable, suppressFocusRing });
+            { frame.Rows.Count, frame.RowHeight, frame.Size, params.LabelAt, params.LabelContext, suppressFocusRing });
         frame.ListStarted = true;
         frame.FirstVisibleRow = ListView::FirstVisibleRow(state->List);
         frame.LastVisibleRow = ListView::LastVisibleRow(state->List);
@@ -249,9 +225,13 @@ namespace UI::ComboBox
         if (frame.ListStarted)
         {
             frame.ListStarted = false;
-            const ListView::Result listResult = ListView::End(state->List);
-            if (frame.ItemClicked || frame.SearchSubmitted || listResult.ActivatedIndex >= 0) CommitSelection(state, frame);
-            if (listResult.Cancelled) Close(state);
+            const i64 index = frame.Rows.ItemIndex(ListView::End(state->List).ActivatedIndex);
+            if (index >= 0)
+            {
+                state->SelectedIndex = result.SelectedIndex = index;
+                result.SelectionChanged = true;
+                Close(state);
+            }
         }
 
         Overlay::FlyoutResult coreResult = PickerCore::EndListFlyout(&state->Core, state->Search);
@@ -280,10 +260,8 @@ namespace UI::ComboBox
     ElementResult EndItem(State* state)
     {
         S_FAIL_IF(!state);
-        BuildFrame& frame = state->Scope.EndItem();
-        const ElementResult result = ListView::EndRow(state->List);
-        if (result.Activated()) frame.ItemClicked = true;
-        return result;
+        state->Scope.EndItem();
+        return ListView::EndRow(state->List);
     }
 
     ElementResult BuildItem(State* state, i64 row, SString label)

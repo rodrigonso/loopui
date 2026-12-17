@@ -33,6 +33,47 @@ key escape --wait
 click --in size --text Large --wait
 screenshot
 
+test "Tab skips disabled and loading controls and Escape leaves a field editable" --reduced-motion
+click btn_danger
+key tab
+assert btn_toggled.state.keyboardFocus == hot
+click error_field
+key tab
+assert picker.state.keyboardFocus == hot
+key shift+tab
+key escape
+key x
+assert error_field.value == x
+assert disabled_input.value == Locked
+
+test "Up and Down open a focused combo without moving focus to another control" --reduced-motion
+click error_field
+key tab
+key arrow-down --wait
+assert picker_popup.expanded == true
+assert picker.selectedLabel == Apple
+key arrow-down
+key enter --wait
+assert picker.selectedLabel == Banana
+key arrow-up --wait
+assert picker_popup.expanded == true
+key escape --wait
+assert picker.state.keyboardFocus == hot
+assert picker.selectedLabel == Banana
+
+test "Tab exits a combo in either direction without selecting the highlighted row" --reduced-motion
+click picker --wait
+key arrow-down
+key tab --wait
+assert picker_popup.expanded == false
+assert picker.selectedLabel == Apple
+assert bare_picker.state.keyboardFocus == hot
+key shift+tab
+key enter --wait
+key shift+tab --wait
+assert picker_popup.expanded == false
+assert error_field.state.keyboardFocus == active
+
 test "window backdrops and floating surfaces stay independent with offscreen fallback" --size 900x600 --theme dark --reduced-motion
 click --in backdrop --name Subtle --wait
 assert --in surface --name Solid .behavior.selected == true

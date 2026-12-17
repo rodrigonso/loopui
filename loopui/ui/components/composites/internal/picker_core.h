@@ -47,11 +47,9 @@ namespace UI::PickerCore
 
     struct SearchResult
     {
+        ElementID FieldID = {};
         SString Query = {};
-        KeyboardOps Keyboard = {};
-        bool Changed = false;
-        bool Submitted = false;
-        bool Cancelled = false;
+        FilterCore::Navigation Nav = {};
     };
 
     struct SearchField
@@ -62,8 +60,12 @@ namespace UI::PickerCore
         SearchResult Build(const SChar* id, const Overlay::FlyoutState& core, ComponentSize size, const SChar* placeholder,
             bool suppressFocusRing = true);
         SString Text() const { return Input ? TextInput::Text(Input) : SString{}; }
-        void Clear() { if (Input) TextInput::Clear(Input); }
-        void Reset() { Session = {}; Clear(); }
+        void Clear()
+        {
+            if (Input) TextInput::Clear(Input);
+            Session.ReseedPending = true;
+        }
+        void Reset() { Clear(); Session = {}; }
         void Release() { if (Input) TextInput::ReleaseState(Input); }
     };
 
@@ -85,11 +87,10 @@ namespace UI::PickerCore
         ComponentSize Size;
         ListView::LabelFn LabelAt;
         void* LabelContext;
-        bool Searchable;
         bool SuppressFocusRing = true;
     };
     void OpenList(Overlay::FlyoutState* core, ListView::State* list, i64 selected = -1);
-    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, bool disabled, i64 count, i64 selected = -1);
+    void HandleListTrigger(const ElementResult& trigger, Overlay::FlyoutState* core, ListView::State* list, i64 count, i64 selected = -1);
     void BeginList(const SChar* id, ListView::State* list, const Overlay::FlyoutState& core, const SearchResult& search, const ListSetup& setup);
     void NoMatches(const SChar* id, bool grow);
 
@@ -100,7 +101,7 @@ namespace UI::PickerCore
         Closed,
     };
 
-    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool disabled);
+    Toggle TakeToggle(const ElementResult& trigger, Overlay::FlyoutState* core, bool* fromEnd = nullptr);
     bool TakeClear(const ElementResult& trigger, bool required, bool hasValue);
 
     enum class Ending : u8
@@ -111,7 +112,7 @@ namespace UI::PickerCore
         Dismiss,
     };
 
-    Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel);
+    Ending ResolveEnding(const Overlay::FlyoutState* core, Toggle toggle, bool commit, bool cancel = false);
 
     template <typename TResult, typename TValue>
     TResult FinishResult(Element& trigger, const ElementResult& triggerResult, TValue value, bool changed, bool committed, bool open,

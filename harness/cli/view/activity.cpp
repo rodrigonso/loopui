@@ -211,7 +211,7 @@ namespace Harness::Cli::ViewApp
             return rowCount;
         }
 
-        bool BuildRunHeaderRow(i64 rowIdx, const ActivityRow& item, UI::Padding rowPad, const ViewerPalette& p)
+        void BuildRunHeaderRow(i64 rowIdx, const ActivityRow& item, UI::Padding rowPad, const ViewerPalette& p)
         {
             UI::ListView::BeginRow(g_view->ActivityList, rowIdx,
                 UI::ElementOptions{}
@@ -252,7 +252,7 @@ namespace Harness::Cli::ViewApp
                     item.RunExpanded ? Icons::Id::ChevronDownSmall : Icons::Id::ChevronRightSmall,
                     UI::IconOptions{}.FontColor(p.TextMuted).FontSize(UI::Em(UI::Theme::Type::Small)).FlexShrink(0));
             }
-            return UI::ListView::EndRow(g_view->ActivityList).Activated();
+            UI::ListView::EndRow(g_view->ActivityList);
         }
 
         bool BuildLogEntryRow(i64 rowIdx, LogEntry& e, u16 rowH, UI::Padding rowPad, const ViewerPalette& p)
@@ -271,7 +271,8 @@ namespace Harness::Cli::ViewApp
                 {
                     BuildLogEntryRowContent(e, p);
                 }
-                return UI::ListView::EndRow(g_view->ActivityList).Activated();
+                UI::ListView::EndRow(g_view->ActivityList);
+                return false;
             }
 
             bool toggled = false;
@@ -474,7 +475,7 @@ namespace Harness::Cli::ViewApp
                         const ActivityRow& item = rows[rowIdx];
                         if (item.Kind == ActivityRowKind::RunHeader)
                         {
-                            if (BuildRunHeaderRow(rowIdx, item, rowPad, p)) toggleRow = rowIdx;
+                            BuildRunHeaderRow(rowIdx, item, rowPad, p);
                         }
                         else if (BuildLogEntryRow(rowIdx, g_view->Entries[item.EntryIndex], rowH, rowPad, p))
                         {

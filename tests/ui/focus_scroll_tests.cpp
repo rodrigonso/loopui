@@ -1,5 +1,9 @@
 #include "tests/ui/support.h"
+#include "loopui/platform/event_queue/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/controls/text_input.h"
+#include "loopui/ui/components/composites/fields/number_field.h"
+#include "loopui/ui/components/composites/fields/tag_input.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
@@ -78,6 +82,177 @@ namespace UiTests
         Close(app);
     }
 
+    struct FocusQueuedKeysApp
+    {
+        static inline int First;
+        static inline int Second;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { First = Second = 0; }
+
+        static void Build()
+        {
+            using namespace UI;
+            if (Button::Build(S("first"), SString_Literal(GetArena(), S("First"))).Activated()) ++First;
+            if (Button::Build(S("second"), SString_Literal(GetArena(), S("Second"))).Activated()) ++Second;
+            Button::Build(S("third"), SString_Literal(GetArena(), S("Third")));
+        }
+    };
+
+    void Focus_QueuedKeys_ActivateInTraversalOrder()
+    {
+        using App = FocusQueuedKeysApp;
+        Session* app = OpenFor<App>();
+        auto* queue = Host::GetEvents(app->Host);
+        auto press = [&](Input::Key key, u16 mods = 0) { EventQueue::PostKey(queue, key, Input::KeyPhase::Press, mods); };
+
+        press(Input::Keys::Tab);
+        press(Input::Keys::Enter);
+        press(Input::Keys::Tab);
+        DO(app->Engine, "wait");
+        CHECK(App::First == 1 && App::Second == 0);
+        DO(app->Engine, "assert second.state.keyboardFocus == hot");
+
+        press(Input::Keys::Space);
+        EventQueue::PostText(queue, u' ');
+        press(Input::Keys::Tab);
+        press(Input::Keys::Tab);
+        DO(app->Engine, "wait");
+        CHECK(App::First == 1 && App::Second == 1);
+        DO(app->Engine, "assert first.state.keyboardFocus == hot");
+
+        press(Input::Keys::Enter);
+        press(Input::Keys::Tab, Input::Modifier::Shift);
+        DO(app->Engine, "wait");
+        CHECK(App::First == 2 && App::Second == 1);
+        DO(app->Engine, "assert third.state.keyboardFocus == hot");
+        Close(app);
+    }
+
+    struct FocusCaptureApp
+    {
+        static inline UI::TextInput::State* Input = nullptr;
+        static inline bool Disabled = false;
+        static inline bool Captured = false;
+        static inline i8 TabDirection = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Input = UI::TextInput::MakeState(32);
+            Disabled = false;
+            TabDirection = 0;
+        }
+
+        static void Shutdown() { UI::TextInput::ReleaseState(Input); }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("group"), ElementOptions{}.Disabled(Disabled));
+            const auto result = TextInput::Build(S("capture"), Input, TextInput::Options{}.CaptureTab());
+            if (Disabled) CHECK(!SetKeyboardFocus(result.Box->ID));
+            for (const auto& op : result.Keyboard)
+                if (op.Kind == KeyboardOpKind::Tab) TabDirection = op.TabDirection;
+            Captured = GetKeyboardFocus().TabCaptured;
+            EndContainer();
+            Button::Build(S("after"), SString_Literal(GetArena(), S("After")));
+        }
+    };
+
+    void Focus_CaptureRelease_PreservesTypingUntilTabOrDisable()
+    {
+        using App = FocusCaptureApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "key shift+tab --wait");
+        DO(engine, "assert after.state.keyboardFocus == hot");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert capture.state.keyboardFocus == active");
+        DO(engine, "key shift+tab --wait");
+        CHECK(App::Captured && App::TabDirection == -1);
+        DO(engine, "key escape --wait");
+        CHECK(!App::Captured);
+        DO(engine, "key a --wait");
+        DO(engine, "assert capture.value == a");
+        DO(engine, "key tab --wait");
+        DO(engine, "assert after.state.keyboardFocus == hot");
+        DO(engine, "key shift+tab --wait");
+        CHECK(App::Captured);
+        DO(engine, "key --action nav.releaseKeyboardCapture --wait");
+        CHECK(!App::Captured);
+        DO(engine, "assert capture.state.keyboardFocus == active");
+        App::Disabled = true;
+        DO(engine, "key b --wait");
+        DO(engine, "assert capture.value == a");
+        DO(engine, "assert capture.state.keyboardFocus == none");
+        Close(app);
+    }
+
+    struct FocusCompositeFieldsApp
+    {
+        static inline UI::NumberField::State* Number;
+        static inline UI::TagInput::State* Tags;
+        static inline int Activations;
+        static inline bool Focusable;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Number = UI::NumberField::MakeState();
+            Tags = UI::TagInput::MakeState();
+            UI::TagInput::Add(Tags, S("one"), 3);
+            Activations = 0;
+            Focusable = true;
+        }
+
+        static void Shutdown()
+        {
+            UI::NumberField::ReleaseState(Number);
+            UI::TagInput::ReleaseState(Tags);
+        }
+
+        static void Build()
+        {
+            using namespace UI;
+            BeginContainer(S("fields"), ElementOptions{}.Column().Width(SizeFill()));
+            Button::Build(S("before"), SString_Literal(GetArena(), S("Before")));
+            NumberField::Build(S("number"), Number, 3, NumberField::Options{}.SkipTabOrder(Focusable).KeyboardFocusable(Focusable));
+            TagInput::Build(S("tags"), Tags, TagInput::Options{}.SkipTabOrder(Focusable).KeyboardFocusable(Focusable));
+            if (Button::Build(S("capture"), SString_Literal(GetArena(), S("Capture")), Button::Options{}.CaptureTab()).Activated())
+                ++Activations;
+            EndContainer();
+        }
+    };
+
+    void Focus_CompositeFields_ForwardFocusOptionsToChildren()
+    {
+        using App = FocusCompositeFieldsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "click before");
+        DO(engine, "key tab");
+        DO(engine, "assert capture.state.keyboardFocus == hot");
+        DO(engine, "key tab");
+        DO(engine, "key enter");
+        DO(engine, "key escape");
+        DO(engine, "key space");
+        CHECK(App::Activations == 2);
+        DO(engine, "key shift+tab");
+        DO(engine, "assert before.state.keyboardFocus == hot");
+        DO(engine, "click __field --wait");
+        DO(engine, "assert __field.state.keyboardFocus == active");
+        DO(engine, "click __tag_input_field --wait");
+        DO(engine, "assert __tag_input_field.state.keyboardFocus == active");
+        App::Focusable = false;
+        DO(engine, "wait --frames 2");
+        DO(engine, "click before");
+        DO(engine, "key tab");
+        DO(engine, "assert capture.state.keyboardFocus == hot");
+        DO(engine, "click __field --wait");
+        DO(engine, "assert __field.state.keyboardFocus == none");
+        DO(engine, "click __tag_input_field --wait");
+        DO(engine, "assert __tag_input_field.state.keyboardFocus == none");
+        Close(app);
+    }
+
     struct FocusEmptyScopeApp
     {
         static inline UI::Modal::State* Modal = nullptr;
@@ -113,6 +288,67 @@ namespace UiTests
         DO(app->Engine, "key tab --wait");
         DO(app->Engine, "key Shift+tab --wait");
         DO(app->Engine, "assert bg_btn.state.keyboardFocus == none");
+        Close(app);
+    }
+
+    struct FocusNestedScopesApp
+    {
+        static inline bool ShowTarget, ShowParent, ShowChild;
+        static inline UI::ElementID ParentTarget, LogicalTarget;
+
+        static void Build()
+        {
+            using namespace UI;
+            if (ShowTarget) Button::Build(S("origin"), SString_Literal(GetArena(), S("Origin")));
+            auto panel = [](const SChar* id, const SChar* item, FocusScopeMode mode, bool& shown)
+            {
+                if (!shown) return;
+                Element& scope = BeginContainer(id, ElementOptions{}.FocusScope());
+                shown = !WasFocusScopeCancelled(scope.ID);
+                if (shown)
+                {
+                    PushFocusScope(scope.ID, { .Mode = mode });
+                    Button::Build(S("skip"), SString_Literal(GetArena(), S("Skip")), Button::Options{}.SkipTabOrder());
+                    const auto button = Button::Build(item, SString_Literal(GetArena(), S("Item")));
+                    if (mode == FocusScopeMode::Independent) ParentTarget = button.Box->ID;
+                }
+                EndContainer();
+            };
+            panel(S("parent"), S("first"), FocusScopeMode::Independent, ShowParent);
+            panel(S("child"), S("second"), FocusScopeMode::Transient, ShowChild);
+            LogicalTarget = GetLogicalFocus().TargetID;
+        }
+    };
+
+    void Focus_NestedScopes_RestoreOnlySurvivingTargets()
+    {
+        using App = FocusNestedScopesApp;
+        App::ShowTarget = true;
+        App::ShowParent = App::ShowChild = false;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "click origin --wait");
+        App::ShowParent = true;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert first.state.keyboardFocus == hot");
+        App::ShowChild = true;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert second.state.keyboardFocus == hot");
+        CHECK(App::LogicalTarget == App::ParentTarget);
+        App::ShowParent = false;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert second.state.keyboardFocus == hot");
+        DO(engine, "key escape --wait");
+        DO(engine, "assert origin.state.keyboardFocus == hot");
+
+        App::ShowParent = true;
+        DO(engine, "wait --frames 3");
+        App::ShowTarget = false;
+        DO(engine, "wait --frames 3");
+        DO(engine, "key escape --wait");
+        App::ShowTarget = true;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert origin.state.keyboardFocus == none");
         Close(app);
     }
 

@@ -89,6 +89,35 @@ assert document
 assert log
 assert bare_editor
 
+test "the editor context menu copies the original selection with the keyboard" --reduced-motion --size 1280x1400
+click --in document --id __te_content
+key --action edit.selectAll
+click --in document --id __te_content --button right --wait
+key arrow-down --wait
+assert document_menu.cursorIndex == 0
+assert --in document_menu --id __dm_content .state.keyboardFocus == active
+assert document.selectionStart == 0
+assert document.selectionEnd == 49
+key enter --wait
+assert document_menu.open == false
+assert --in document --id __te_content .state.keyboardFocus == active
+click --in bare_editor --id __te_content
+key --action edit.paste
+assert bare_editor.value == "alpha line one  \nbeta line two\t\nalpha  line three"
+
+test "the keyboard opens the editor context menu and Tab continues from the editor" --size 1280x1400
+click --in document --id __te_content
+key --action edit.selectAll
+key --action nav.contextMenu --wait
+assert document_menu.cursorIndex == 0
+key escape --wait
+assert --in document --id __te_content .state.keyboardFocus == active
+assert document.selectionEnd == 49
+key --action nav.contextMenu --wait
+key tab --wait
+assert document_menu.open == false
+assert --in log --id __te_content .state.keyboardFocus == active
+
 test "showing whitespace preserves the document and keyboard selection" --reduced-motion --size 1280x1400
 assert --in whitespace --name None .behavior.selected == true
 click --in whitespace --text All --wait

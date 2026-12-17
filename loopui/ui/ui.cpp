@@ -624,8 +624,9 @@ namespace UI
 
             const ElementBehaviorOptions& bo = options.Behavior;
             const u32 dropKinds = bo.DropKinds.Or(0u) & ::Input::DropKind::All;
-            const bool captureTab = bo.CaptureTab.Or(false);
-            const bool activatable = bo.KeyboardActivatable.Or(false) || captureTab;
+            const bool disabled = bo.Disabled.Or(false) || (ctx->CurrentParent && ctx->CurrentParent->Behavior.Disabled);
+            const bool activatable = !disabled && bo.KeyboardActivatable.Or(false);
+            const bool focusable = !disabled && (activatable || bo.KeyboardFocusable.Or(bo.CaptureTab.Or(false)));
             ElementBehavior& flags = element->Behavior;
             flags = {
                 .Hoverable = bo.Hoverable.Or(false),
@@ -635,24 +636,24 @@ namespace UI
                 .MouseClickable = bo.MouseClickable.Or(false),
                 .Droppable = dropKinds != 0,
                 .DropKinds = dropKinds,
-                .KeyboardFocusable = bo.KeyboardFocusable.Or(false) || activatable,
+                .KeyboardFocusable = focusable,
                 .KeyboardActivatable = activatable,
                 .ArrowNav = (u32)bo.ArrowNav.Or(ArrowNav::None),
                 .FocusScope = bo.FocusScope.Or(false),
-                .Disabled = bo.Disabled.Or(false),
+                .Disabled = disabled,
                 .Selected = bo.Selected.Or(false),
                 .SuppressHoverOverlay = bo.SuppressHoverOverlay.Or(false),
                 .SuppressPressedOverlay = bo.SuppressPressedOverlay.Or(false),
                 .SuppressKeyboardFocusRing = bo.SuppressKeyboardFocusRing.Or(false),
                 .SkipTabOrder = bo.SkipTabOrder.Or(false),
-                .CaptureTab = captureTab,
+                .CaptureTab = focusable && bo.CaptureTab.Or(false),
                 .TouchActionNone = bo.TouchAction.Or(TouchAction::Auto) == TouchAction::None,
             };
 
             style.Cursor = flags.Disabled ? Cursor::Arrow : so.Cursor.Or(Cursor::Arrow);
             style.Layer = so.Layer.Or((ctx->Floating.Depth > 0 && ctx->CurrentParent == ctx->RootElement) ? ctx->Floating.CurrentLayer : Layer::Normal);
             S_FAIL_IF((u8)style.Layer >= (u8)Layer::Count, S("Invalid element layer"));
-            style.Opacity = so.Opacity.Or(flags.Disabled ? Theme::DisabledOpacity : 1.0f);
+            style.Opacity = so.Opacity.Or(bo.Disabled.Or(false) ? Theme::DisabledOpacity : 1.0f);
 
             element->Internal = {};
             element->Internal.Visible = isFirstFrame ? false : wasVisible;

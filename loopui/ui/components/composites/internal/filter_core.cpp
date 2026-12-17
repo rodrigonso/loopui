@@ -42,10 +42,11 @@ namespace UI::FilterCore
         session->FocusRequested = false;
         if (requestFocus && out.Input.Box)
         {
-            SetKeyboardFocus(out.Input.Box->ID, KeyboardFocusState::Active);
+            SetKeyboardFocus(out.Input.Box->ID);
         }
 
-        if (firstAppearance || out.Input.Changed) session->ReseedPending = true;
+        if ((firstAppearance && params.ReseedOnOpen) || out.Input.Changed) session->ReseedPending = true;
+        out.Nav = { session, out.Input.Keyboard, out.Input.Submitted != 0 };
         for (const KeyboardOp& op : out.Input.Keyboard)
         {
             if (op.Kind == KeyboardOpKind::Tab) out.TabDirection = op.TabDirection;
@@ -53,14 +54,21 @@ namespace UI::FilterCore
         return out;
     }
 
-    bool ApplyPendingCursorReseed(Session* session, ListView::State* list, const ListView::Model& rows, bool defer)
+    bool Navigation::TakeReseed() const
     {
-        if (!session->ReseedPending || defer) return false;
-        if (ListView::SelectFirstRow(list, rows))
+        if (!Source || !Source->ReseedPending) return false;
+        Source->ReseedPending = false;
+        return true;
+    }
+
+    void Navigation::ApplyToList(ListView::State* list, ListView::Params& params, bool deferReseed) const
+    {
+        params.FilterKeyboard = Keyboard;
+        params.Submit = Submitted;
+        if (Source && Source->ReseedPending && !deferReseed && ListView::SelectFirstRow(list, params.Rows))
         {
-            session->ReseedPending = false;
-            return true;
+            Source->ReseedPending = false;
+            params.RevealCursor = true;
         }
-        return false;
     }
 }
