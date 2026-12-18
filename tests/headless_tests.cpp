@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/tasks_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include <stdio.h>
 

@@ -1,5 +1,5 @@
 #include "tests/ui/interaction_app.h"
-#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/runtime/tasks_internal.h"
 #include "loopui/ui/settings.h"
 
 namespace UiTests

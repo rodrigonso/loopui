@@ -1,7 +1,7 @@
 #pragma once
 
 #include "tests/ui/support.h"
-#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/runtime/tasks_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/primitives/container.h"

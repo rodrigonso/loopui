@@ -37,11 +37,11 @@ namespace
     struct InstalledFamilyList
     {
         SArena* Storage = nullptr;
-        Renderer::Typography::FontFamily* Items = nullptr;
+        Typography::FontFamily* Items = nullptr;
         u32 Count = 0;
     };
 
-    void AppendCollectionFamilies(IDWriteFontCollection* collection, SArena* storage, Renderer::Typography::FontFamily* items,
+    void AppendCollectionFamilies(IDWriteFontCollection* collection, SArena* storage, Typography::FontFamily* items,
         u32* count, bool deduplicate)
     {
         if (!collection) return;
@@ -140,9 +140,9 @@ namespace
         if (familyCount > 0)
         {
             result.Storage = SArena_Create({ .Name = "system font list", .Reserve = 64ull << 20, .Flags = SArenaFlag::Untracked });
-            result.Items = SArena_PushArrayRaw<Renderer::Typography::FontFamily>(result.Storage, familyCount);
+            result.Items = SArena_PushArrayRaw<Typography::FontFamily>(result.Storage, familyCount);
             AppendCollectionFamilies(collection, result.Storage, result.Items, &result.Count, false);
-            Renderer::Typography::Internal::SortFamilies(result.Items, result.Count);
+            Typography::Internal::SortFamilies(result.Items, result.Count);
         }
 
         collection->Release();
@@ -186,18 +186,18 @@ namespace
         }
 
         const u32 capacity = system.Count + state.AppCollection->GetFontFamilyCount();
-        state.Merged.Items = capacity ? SArena_PushArrayRaw<Renderer::Typography::FontFamily>(state.Merged.Storage, capacity) : nullptr;
+        state.Merged.Items = capacity ? SArena_PushArrayRaw<Typography::FontFamily>(state.Merged.Storage, capacity) : nullptr;
         state.Merged.Count = system.Count;
-        if (system.Count) memcpy(state.Merged.Items, system.Items, system.Count * sizeof(Renderer::Typography::FontFamily));
+        if (system.Count) memcpy(state.Merged.Items, system.Items, system.Count * sizeof(Typography::FontFamily));
 
         AppendCollectionFamilies(state.AppCollection, state.Merged.Storage, state.Merged.Items, &state.Merged.Count, true);
-        Renderer::Typography::Internal::SortFamilies(state.Merged.Items, state.Merged.Count);
+        Typography::Internal::SortFamilies(state.Merged.Items, state.Merged.Count);
         state.Dirty = false;
         return state.Merged;
     }
 }
 
-void Renderer::Typography::Internal::RefreshInstalledFamilies(void* appCollection)
+void Typography::Internal::RefreshInstalledFamilies(void* appCollection)
 {
     AppFontListState& state = AppFontState();
     auto* next = (IDWriteFontCollection*)appCollection;
@@ -207,7 +207,7 @@ void Renderer::Typography::Internal::RefreshInstalledFamilies(void* appCollectio
     state.Dirty = next != nullptr;
 }
 
-const SChar* Renderer::Typography::FamilyName(FontRole role)
+const SChar* Typography::FamilyName(FontRole role)
 {
     switch (role)
     {
@@ -225,7 +225,7 @@ const SChar* Renderer::Typography::FamilyName(FontRole role)
     return SystemUIFamily();
 }
 
-u32 Renderer::Typography::GetInstalledFamilies(const FontFamily** outFamilies)
+u32 Typography::GetInstalledFamilies(const FontFamily** outFamilies)
 {
     const InstalledFamilyList& families = InstalledFamilies();
     if (outFamilies) *outFamilies = families.Items;

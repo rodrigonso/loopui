@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/platform/icons/icons_internal.h"
+#include "loopui/renderer/icons/icons_internal.h"
 
 namespace UI
 {

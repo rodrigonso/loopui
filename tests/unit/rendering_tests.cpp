@@ -1,9 +1,10 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/path_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/renderer/shader.h"
+#include "loopui/renderer/internal/draw_list.h"
+#include "loopui/renderer/path_internal.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/shader.h"
 #include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include <math.h>
 
 namespace UnitTests
@@ -95,7 +96,8 @@ namespace UnitTests
         using Windowing::Backdrop;
         Windowing::Internal::WindowState window;
         u32 wakes = 0;
-        window.Launch.Events = EventQueue::Create(g_arena, [](void* user) { ++*static_cast<u32*>(user); }, &wakes);
+        auto* queue = EventQueue::Create(g_arena, [](void* user) { ++*static_cast<u32*>(user); }, &wakes);
+        window.Launch.Events = EventQueue::Sink(queue);
         auto apply = [](Backdrop) { return true; };
         window.UpdateBackdrop(Backdrop::Subtle, true, apply);
         window.CompleteBackdrop(window.Metrics.Token.Backdrop, apply);
@@ -108,7 +110,7 @@ namespace UnitTests
         Expect(wakes == 1 && window.Metrics.Token.Backdrop == removal, "request one retry and keep removal pending");
         window.CompleteBackdrop(removal, apply);
         Expect(window.Metrics.Backdrop.Native == Backdrop::Solid, "a later successful presentation completes removal");
-        EventQueue::Destroy(window.Launch.Events);
+        EventQueue::Destroy(queue);
     }
 
     void Renderer_TransparentFrame_InheritsOnlyClippedOpaqueInteriors()

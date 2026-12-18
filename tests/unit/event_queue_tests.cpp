@@ -1,18 +1,60 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
+#include "loopui/runtime/tasks_internal.h"
 #include <thread>
 
 namespace UnitTests
 {
     namespace Queue = EventQueue;
 
+    void Tasks_CancelQueuedTimer_DropsStaleCompletionBeforeSlotReuse()
+    {
+        struct Clock
+        {
+            u64 Now = 0;
+            SEvent Posted = {};
+        } clock;
+        auto* queue = Queue::Create(g_arena, {
+            .User = &clock,
+            .Clock = [](void* user) { return static_cast<Clock*>(user)->Now; },
+            .Wake = [](void* user) { SEventSignal(&static_cast<Clock*>(user)->Posted); },
+            .VirtualTime = true,
+        });
+        Queue::Bind(queue);
+        Tasks::Initialize(g_arena);
+        const auto done = [](void* data) { ++*static_cast<u32*>(data); };
+        u32 canceled = 0, completed = 0;
+        const auto first = Tasks::SubmitPeriodic(nullptr, done, &canceled, 1);
+        clock.Now = 1000;
+        Tasks::Internal::Advance(queue);
+        Expect(SEventWaitFor(&clock.Posted, 5000), "first timer posted its completion");
+        Tasks::Cancel(first);
+        Expect(!Tasks::InFlight(queue), "cancellation releases dispatch capacity before the queue drains");
+
+        const auto next = Tasks::SubmitDelayed(nullptr, done, &completed, 1);
+        Expect(Tasks::IsValid(next), "a replacement timer can be scheduled");
+        Tasks::Cancel(first);
+        clock.Now = 2000;
+        Tasks::Internal::Advance(queue);
+        Expect(SEventWaitFor(&clock.Posted, 5000), "replacement timer posted its completion");
+        Queue::DrainCalls(queue);
+        Expect(!canceled && completed == 1, "only the replacement completion ran");
+        u64 deadline = 0;
+        Tasks::Internal::Waiting(queue, &deadline);
+        Expect(deadline == UINT64_MAX, "the canceled periodic task did not rearm");
+        Tasks::BeginShutdown();
+        Expect(!Tasks::IsValid(Tasks::SubmitDelayed(nullptr, done, &completed, 1)), "virtual timers reject work at shutdown");
+        Tasks::Shutdown();
+        Queue::Destroy(queue);
+    }
+
     void EventQueue_LongStall_CoalescesMovesWithoutDroppingButtonsOrCalls()
     {
         Queue::Queue* queue = Queue::Create(g_arena);
 
-        Queue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
-        for (i32 i = 0; i < 20000; i++) Queue::PostPointerMove(queue, i, i);
-        Queue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        Queue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
+        for (i32 i = 0; i < 20000; i++) Queue::Sink(queue).PointerMove(i, i);
+        Queue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         u32 invoked = 0;
         for (u32 i = 0; i < 1000; i++) Queue::Call(queue, [](void* data) { ++*(u32*)data; }, &invoked);
 
@@ -22,7 +64,7 @@ namespace UnitTests
         Queue::Event event;
         while (Queue::Pop(queue, &event))
         {
-            if (event.IsCall)
+            if (event.Fn)
             {
                 ordered = ordered && buttons == 2;
                 event.Fn(event.Data);
@@ -51,7 +93,7 @@ namespace UnitTests
     void EventQueue_ShortBurst_KeepsEveryMove()
     {
         Queue::Queue* queue = Queue::Create(g_arena);
-        for (i32 i = 0; i < 50; i++) Queue::PostPointerMove(queue, i, 0);
+        for (i32 i = 0; i < 50; i++) Queue::Sink(queue).PointerMove(i, 0);
         u32 moves = 0;
         Queue::Event event;
         while (Queue::Pop(queue, &event)) moves++;

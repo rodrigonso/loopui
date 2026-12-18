@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/platform/renderer/types.h"
+#include "loopui/renderer/types.h"
 #include "loopui/core/types/schar.h"
 
 namespace UI

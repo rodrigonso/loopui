@@ -6,14 +6,14 @@
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/image/image_internal.h"
+#include "loopui/renderer/icons/icons_internal.h"
+#include "loopui/renderer/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input_internal.h"
-#include "loopui/platform/clipboard/clipboard_internal.h"
+#include "loopui/runtime/clipboard_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/runtime/tasks_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -235,10 +235,62 @@ namespace Host
             Renderer::Shutdown();
         }
         Tasks::Shutdown();
+        Image::Shutdown();
         Log::Shutdown();
         SArena* arena = g_process->Arena;
         g_process = nullptr;
         SArena_Release(arena);
+    }
+
+    struct Gestures
+    {
+        u32 Buttons = 0;
+        u32 Contacts = 0;
+        u32 Keys = 0;
+        bool Scrolling = false;
+        bool Magnifying = false;
+        bool Dropping = false;
+
+        bool Held() const { return Buttons || Contacts || Keys || Scrolling || Magnifying || Dropping; }
+        // Passive pointer motion is not an interaction.
+        bool Track(const Input::Event& event);
+    };
+
+    bool Gestures::Track(const Input::Event& event)
+    {
+        using Input::EventKind;
+        using Input::KeyPhase;
+        using Input::GesturePhase;
+        switch (event.Kind)
+        {
+        case EventKind::None: return false;
+        case EventKind::MouseMove: return Buttons != 0;
+        case EventKind::PointerDown: Buttons |= 1u << (u8)event.PointerButton; break;
+        case EventKind::PointerUp: Buttons &= ~(1u << (u8)event.PointerButton); break;
+        case EventKind::TouchDown: ++Contacts; break;
+        case EventKind::TouchUp:
+        case EventKind::TouchCancel: if (Contacts) --Contacts; break;
+        case EventKind::Key:
+            if (event.KeyPhase == KeyPhase::Press) ++Keys;
+            else if (event.KeyPhase == KeyPhase::Release && Keys) --Keys;
+            break;
+        case EventKind::Scroll:
+        case EventKind::Magnify:
+        {
+            bool& active = event.Kind == EventKind::Scroll ? Scrolling : Magnifying;
+            if (event.GesturePhase != GesturePhase::None)
+                active = event.GesturePhase != GesturePhase::Ended && event.GesturePhase != GesturePhase::Cancelled;
+            break;
+        }
+        case EventKind::DropEnter: Dropping = true; break;
+        case EventKind::DropLeave:
+        case EventKind::Drop: Dropping = false; break;
+        case EventKind::InputReset: *this = {}; break;
+        case EventKind::TouchMove:
+        case EventKind::Text:
+        case EventKind::DropMove: break;
+        }
+        return true;
     }
 
     struct Context
@@ -283,8 +335,8 @@ namespace Host
         u64 AutomationActionDelayUs = 0;
         u64 InputRevision = 0;
         u64 UserQuietAtUs = 0;
-        Input::Internal::Gestures NativeGestures = {};
-        Input::Internal::Gestures SyntheticGestures = {};
+        Gestures NativeGestures = {};
+        Gestures SyntheticGestures = {};
         Point32 DriverPosition = {};
         bool HasDriverPosition = false;
         Point32 NativePosition = { -32768, -32768 };
@@ -402,7 +454,7 @@ namespace Host
             EventQueue::Event evt;
             while (EventQueue::Pop(context->Events, &evt))
             {
-                if (evt.IsCall) evt.Fn(evt.Data);
+                if (evt.Fn) evt.Fn(evt.Data);
                 else Deliver(context, evt);
             }
         }
@@ -499,7 +551,7 @@ namespace Host
         if (g_current != context) FileSystem::Internal::Bind(context ? context->Hooks.Files : FileSystem::Internal::Hooks{});
         g_current = context;
         Desktop::Internal::Bind(context ? &context->DesktopState : nullptr);
-        Http::Internal::Bind(context ? &context->Hooks.Http : nullptr);
+        Http::Internal::Bind(context ? EventQueue::Target(context->Events) : Dispatch::Target{}, context ? &context->Hooks.Http : nullptr);
         Clipboard::Internal::Bind(context && !context->Headless ? &context->ClipboardState : nullptr);
         EventQueue::Bind(context ? context->Events : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
@@ -524,7 +576,7 @@ namespace Host
         context->App = *desc.App;
         context->HostServices = desc.Services;
         context->Hooks = desc.Hooks;
-        context->DesktopState = { desc.Services.Window, desc.Events };
+        context->DesktopState = { desc.Services.Window, EventQueue::Target(desc.Events) };
         context->DesktopState.Respond = desc.Hooks.Desktop;
         context->DesktopState.User = desc.Hooks.DesktopUser;
         context->ClipboardState.Window = desc.Services.Window.Value;
@@ -611,13 +663,13 @@ namespace Host
         CloseFrame(context);
         Settings::Internal::Shutdown();
         Tasks::Internal::ReleaseQueue(context->Events);
-        Http::Internal::ReleaseQueue(context->Events);
+        Http::Internal::ReleaseTarget(EventQueue::Target(context->Events));
         Desktop::Internal::Shutdown();
         Crash::NotePhase(Crash::Phase::Shutdown);
         if (context->App.Shutdown) context->App.Shutdown();
         Crash::NotePhase(Crash::Phase::None);
         Tasks::Internal::ReleaseQueue(context->Events);
-        Http::Internal::ReleaseQueue(context->Events);
+        Http::Internal::ReleaseTarget(EventQueue::Target(context->Events));
         Clipboard::Internal::Shutdown();
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         Image::Internal::ReleaseOwnedBy(context);
@@ -899,14 +951,17 @@ namespace Host
         }
         if (instance->Events)
         {
-            if (unloadingModuleBase && unloadingModuleSize)
+            const uintptr_t base = (uintptr_t)unloadingModuleBase;
+            if (base && unloadingModuleSize) UI::Internal::CheckOrphanStatePoolLeaks();
+            EventQueue::Event event;
+            while (EventQueue::Pop(instance->Events, &event))
             {
-                UI::Internal::CheckOrphanStatePoolLeaks();
-                S_FAIL_IF(EventQueue::FindCallInRange(instance->Events, unloadingModuleBase, unloadingModuleSize) != nullptr,
+                const uintptr_t address = (uintptr_t)event.Fn;
+                S_FAIL_IF(base && address >= base && address - base < unloadingModuleSize,
                     S("A queued EventQueue::Call points into the unloading hot-reload module. Stop and join background "
                       "threads in App::Shutdown() before returning."));
+                Input::Internal::Drop::Release(event.Input.DropPayload);
             }
-            EventQueue::Clear(instance->Events);
         }
         instance->Last = {};
     }
@@ -1098,7 +1153,7 @@ namespace Host
             .AppIconResource = config.AppIconResource,
             .AppIconPng = config.AppIconPng,
             .AppIconPngSize = config.AppIconPngSize,
-            .Events = instance->Events,
+            .Events = EventQueue::Sink(instance->Events),
             .OnShutdownRequested = [](void*) { RequestClose(); },
             .OnTextRenderingChanged = [](void*)
             {

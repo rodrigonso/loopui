@@ -1,6 +1,6 @@
 #pragma once
 
-#include "loopui/platform/renderer/types.h"
+#include "loopui/renderer/types.h"
 #include "loopui/ui/frame.h"
 
 namespace UI

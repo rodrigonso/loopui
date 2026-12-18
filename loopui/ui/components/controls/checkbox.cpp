@@ -4,7 +4,7 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 
 namespace UI::Checkbox
 {

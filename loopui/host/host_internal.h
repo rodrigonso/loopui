@@ -6,10 +6,10 @@
 #include "loopui/platform/desktop/desktop_internal.h"
 #include "loopui/host/host.h"
 #include "loopui/host/settings.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/renderer/renderer_internal.h"
 #include "loopui/ui/frame.h"
 
 namespace Host
@@ -53,7 +53,7 @@ namespace Host
 
     struct AppServices
     {
-        Http::Internal::Interceptor Http = {};
+        Http::Internal::Transport Http = {};
         FileSystem::Internal::Hooks Files = {};
         Desktop::Internal::Responder Desktop = nullptr;
         void* DesktopUser = nullptr;

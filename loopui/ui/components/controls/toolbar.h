@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/platform/icons/icons.h"
+#include "loopui/renderer/icons/icons.h"
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/text.h"
 

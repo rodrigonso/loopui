@@ -1,6 +1,6 @@
 #include "tests/ui/support.h"
 #include "harness/cli/gallery/state.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 
 namespace
 {
@@ -1188,7 +1188,7 @@ namespace
         Host::Step(host, 75000);
         const u64 interrupted = pointerX();
         CHECK(start < interrupted && interrupted < end);
-        EventQueue::PostText(Host::GetEvents(host), u'x');
+        EventQueue::Sink(Host::GetEvents(host)).Text(u'x');
         Host::Step(host, 1);
         DO(engine, "assert agent_status.text == \"You\u2019re in control\"");
         Host::Step(host, 75000);

@@ -1,6 +1,6 @@
 #include "tests/ui/interaction_app.h"
-#include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/tasks_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/calendar.h"
 #include "loopui/ui/components/primitives/container.h"

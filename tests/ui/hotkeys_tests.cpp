@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
@@ -128,29 +128,29 @@ namespace UiTests
         DO(app->Engine, "type capture_field a");
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
-        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled);
-        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Repeat, 0);
-        EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Release, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Repeat, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Release, 0);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert capture_field.state.keyboardFocus == active");
 
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
         const Input::Key key = Input::Keys::Character(u'x');
-        EventQueue::PostKey(queue, key, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Key(key, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Applied);
-        EventQueue::PostText(queue, u'x');
-        EventQueue::PostKey(queue, key, Input::KeyPhase::Repeat, 0);
-        EventQueue::PostText(queue, u'x');
-        EventQueue::PostKey(queue, key, Input::KeyPhase::Release, 0);
-        EventQueue::PostText(queue, u'b');
+        EventQueue::Sink(queue).Text(u'x');
+        EventQueue::Sink(queue).Key(key, Input::KeyPhase::Repeat, 0);
+        EventQueue::Sink(queue).Text(u'x');
+        EventQueue::Sink(queue).Key(key, Input::KeyPhase::Release, 0);
+        EventQueue::Sink(queue).Text(u'b');
         DO(app->Engine, "wait");
         DO(app->Engine, "assert capture_field.value == ab");
-        EventQueue::PostText(queue, u'c');
-        EventQueue::PostKey(queue, Input::Keys::Character(u't'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
-        EventQueue::PostText(queue, u'd');
+        EventQueue::Sink(queue).Text(u'c');
+        EventQueue::Sink(queue).Key(Input::Keys::Character(u't'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+        EventQueue::Sink(queue).Text(u'd');
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert capture_field.value == abcd");
         Close(app);
@@ -164,8 +164,8 @@ namespace UiTests
         const u16 primary = Input::GetPrimaryModifier();
         for (u32 i = 0; i < 3; i++)
         {
-            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
-            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+            EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
         DO(app->Engine, "wait --frames 1");
         CHECK(HotkeyBindingApp::s_rawSaves == 3);
@@ -179,8 +179,8 @@ namespace UiTests
 
         for (u32 i = 0; i < 2; i++)
         {
-            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
-            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
+            EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
+            EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert saves.text == 4");
@@ -197,12 +197,12 @@ namespace UiTests
         auto* queue = Host::GetEvents(app->Host);
         for (u32 i = 0; i < 2; ++i)
         {
-            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
-            EventQueue::PostKey(queue, Input::Keys::Character(u'j'), Input::KeyPhase::Release, Input::GetPrimaryModifier());
+            EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+            EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Release, Input::GetPrimaryModifier());
         }
-        EventQueue::PostKey(queue, Input::Keys::Character(u'k'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
-        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
-        EventQueue::PostText(queue, u'x');
+        EventQueue::Sink(queue).Key(Input::Keys::Character(u'k'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
+        EventQueue::Sink(queue).Key(Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u'x');
         DO(app->Engine, "wait --frames 1");
         CHECK(HotkeyBindingApp::s_saves == 1 && HotkeyBindingApp::s_finds == 0);
         DO(app->Engine, "wait --frames 1");

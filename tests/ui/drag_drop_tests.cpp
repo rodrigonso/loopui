@@ -1,6 +1,6 @@
 #include "tests/ui/interaction_app.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/slider.h"
 #include "loopui/ui/components/primitives/container.h"
@@ -118,15 +118,15 @@ namespace UiTests
         Session* app = OpenFor<DragModeApp>();
         DO(app->Engine, "wait");
         auto* queue = Host::GetEvents(app->Host);
-        EventQueue::PostPointerMove(queue, 20, 20);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        EventQueue::Sink(queue).PointerMove(20, 20);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
         DO(app->Engine, "wait --frames 1");
         CHECK(DragModeApp::Result.DragStarted() && DragModeApp::Drag.DragID.IsValid());
         CHECK(DragModeApp::Drag.PressPosition.X == 20 && DragModeApp::Drag.Position.X == 20);
-        EventQueue::PostPointerMove(queue, 40, 20);
+        EventQueue::Sink(queue).PointerMove(40, 20);
         DO(app->Engine, "wait --frames 1");
         CHECK(!DragModeApp::Result.DragStarted() && DragModeApp::Drag.Position.X == 40);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         DO(app->Engine, "wait --frames 1");
         CHECK(DragModeApp::Result.DragEnded() && DragModeApp::Drag.Released && DragModeApp::Result.Activated());
         Close(app);
@@ -137,7 +137,7 @@ namespace UiTests
         auto* app = OpenAttachedFor<DragModeApp>([](void*) {
             const auto& drag = DragModeApp::Drag;
             if (drag.DragID.IsValid() && drag.Position.X > drag.PressPosition.X && !drag.Cancelled)
-                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1 }, 0);
+                EventQueue::Sink(EventQueue::Current()).Scroll({ .Y = 1 }, 0);
         });
         FAILS(app->Engine, "drag source --by 80,0", "interrupted");
         CHECK(DragModeApp::Drag.Cancelled && !DragModeApp::Drag.Released);
@@ -153,10 +153,10 @@ namespace UiTests
         Session* app = OpenFor<App>();
         auto* queue = Host::GetEvents(app->Host);
         auto step = [&] { DO(app->Engine, "wait --frames 1"); };
-        auto move = [&](i32 x, i32 y = 20) { EventQueue::PostPointerMove(queue, x, y); };
-        auto down = [&] { move(20); EventQueue::PostPointerButton(queue, left, true, 0); };
-        auto up = [&] { EventQueue::PostPointerButton(queue, left, false, 0); };
-        auto escape = [&] { EventQueue::PostKey(queue, Input::Keys::Escape, Input::KeyPhase::Press, 0); };
+        auto move = [&](i32 x, i32 y = 20) { EventQueue::Sink(queue).PointerMove(x, y); };
+        auto down = [&] { move(20); EventQueue::Sink(queue).PointerButton(left, true, 0); };
+        auto up = [&] { EventQueue::Sink(queue).PointerButton(left, false, 0); };
+        auto escape = [&] { EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Press, 0); };
         DO(app->Engine, "wait");
         down(); step();
         CHECK(UI::GetActiveID(left) == App::Result.Box->ID && App::Result.MousePressed(left));
@@ -186,7 +186,7 @@ namespace UiTests
         CHECK(App::Result.DragEnded() && App::Result.Activated());
         down(); move(35); step();
         up();
-        EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
         step();
         CHECK(!App::Result.MouseClicked(left) && App::Result.Activated() && (App::Result.Flags & UI::KeyboardPressed));
         down(); move(250); up(); step();
@@ -207,7 +207,7 @@ namespace UiTests
         up(); step();
         CHECK(!App::Result.Activated());
         down(); move(30); step();
-        EventQueue::PostInputReset(queue); step();
+        EventQueue::Sink(queue).InputReset(); step();
         CHECK(App::Drag.Cancelled && !UI::GetActiveID(left).IsValid());
         down(); step();
         App::Disabled = true; step();
@@ -238,7 +238,7 @@ namespace UiTests
         DO(app->Engine, "hover increment --wait");
         DO(app->Engine, "assert increment.state.hot == true");
 
-        EventQueue::PostPointerMove(Host::GetEvents(app->Host), -32768, -32768);
+        EventQueue::Sink(Host::GetEvents(app->Host)).PointerMove(-32768, -32768);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert increment.state.hot == false");
         Close(app);
@@ -317,18 +317,18 @@ namespace UiTests
         DO(app->Engine, "wait");
         Input::DropPayload* payload = Input::Internal::Drop::Create();
         CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
-        EventQueue::PostDropEnter(events, 60, 60, Input::Internal::Drop::Summarize(payload));
+        EventQueue::Sink(events).DropEnter(60, 60, Input::Internal::Drop::Summarize(payload));
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == true");
-        EventQueue::PostDropMove(events, 500, 400);
+        EventQueue::Sink(events).DropMove(500, 400);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert zone.state.dropTarget == false");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
-        EventQueue::PostDropMove(events, 60, 60);
-        EventQueue::PostDrop(events, 60, 60, payload);
+        EventQueue::Sink(events).DropMove(60, 60);
+        EventQueue::Sink(events).Drop(60, 60, payload);
         DO(app->Engine, "wait");
         DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
-        EventQueue::PostDrop(events, 60, 60, Input::Internal::Drop::Create());
+        EventQueue::Sink(events).Drop(60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
 

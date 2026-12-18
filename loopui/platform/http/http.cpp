@@ -1,7 +1,6 @@
 #include "loopui/pch_platform.h"
 
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace Http
 {
@@ -20,7 +19,8 @@ namespace Http
 
         HTTPSystem* g_httpSystem = nullptr;
         u32 g_shuttingDown = 0;
-        const Internal::Interceptor* g_interceptor = nullptr;
+        Dispatch::Target g_target = {};
+        const Internal::Transport* g_transport = nullptr;
 
         bool IsHeaderNameCharacter(SChar c)
         {
@@ -152,7 +152,7 @@ namespace Http
             SLockRelease(&system->Lock);
             if (!slot) return;
 
-            if (invokeCallback && g_interceptor && g_interceptor->Completed) g_interceptor->Completed(g_interceptor->User, slot->Public);
+            if (invokeCallback && g_transport && g_transport->Completed) g_transport->Completed(g_transport->User, slot->Public);
             if (invokeCallback && responseCallback)
             {
                 responseCallback(&slot->Public);
@@ -320,7 +320,7 @@ namespace Http
                 else
                 {
                     slot->EventPosted = 1;
-                    EventQueue::Call(slot->Completions, Complete, (void*)(uintptr_t)requestId.Value);
+                    slot->Completions.Call(Complete, (void*)(uintptr_t)requestId.Value);
                 }
             }
             SLockRelease(&system->Lock);
@@ -341,23 +341,27 @@ namespace Http
             Backend::DestroyDetached(detached);
         }
 
-        void Bind(const Interceptor* interceptor) { g_interceptor = interceptor; }
+        void Bind(Dispatch::Target target, const Transport* transport)
+        {
+            g_target = target;
+            g_transport = transport;
+        }
 
-        Header* CopyHeaders(SArena* arena, const Header* headers, u32 count)
+        static Header* CopyHeaders(SArena* arena, const Header* headers, u32 count)
         {
             Header* copies = count ? SArena_PushArrayRaw<Header>(arena, count) : nullptr;
             for (u32 i = 0; i < count; i++) copies[i] = { CopySChar(arena, headers[i].Name), CopySChar(arena, headers[i].Value) };
             return copies;
         }
 
-        bool Deliver(RequestId id, const Scripted& response)
+        bool Deliver(RequestId id, const Reply& response)
         {
             HTTPSystem* system = g_httpSystem;
             if (!system || IsShuttingDown() || response.BodyLengthBytes > c_maxResponseBodyBytes) return false;
             SLockAcquire(&system->Lock);
             Slot* slot = FindSlotByIdLocked(id);
-            const bool held = slot && slot->Intercepted && slot->CompletionClaimed == 0;
-            if (held)
+            const bool pending = slot && !slot->Native && !slot->CompletionClaimed && !slot->Abandoned;
+            if (pending)
             {
                 if (response.BodyLengthBytes)
                 {
@@ -376,11 +380,11 @@ namespace Http
                 }
             }
             SLockRelease(&system->Lock);
-            if (held) RunContinuation(id);
-            return held;
+            if (pending) RunContinuation(id);
+            return pending;
         }
 
-        void ReleaseQueue(EventQueue::Queue* queue)
+        void ReleaseTarget(Dispatch::Target target)
         {
             HTTPSystem* system = g_httpSystem;
             if (!system || IsShuttingDown()) return;
@@ -393,14 +397,9 @@ namespace Http
             SLockAcquire(&system->Lock);
             for (Slot& slot : system->Slots)
             {
-                if (slot.Public.Id == InvalidRequestId || slot.Completions != queue) continue;
+                if (slot.Public.Id == InvalidRequestId || slot.Completions.User != target.User) continue;
                 slot.Abandoned = 1;
-                if (slot.EventPosted == 1)
-                {
-                    slot.EventPosted = 2;
-                    queued[queuedCount++] = &slot;
-                }
-                else if (slot.CompletionClaimed == 0 && slot.Intercepted)
+                if (slot.EventPosted == 1 || (!slot.CompletionClaimed && !slot.Native))
                 {
                     slot.CompletionClaimed = 1;
                     slot.EventPosted = 2;
@@ -422,7 +421,7 @@ namespace Http
                 SLockAcquire(&system->Lock);
                 for (const Slot& slot : system->Slots)
                 {
-                    if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && slot.Parsing != 0)
+                    if (slot.Public.Id != InvalidRequestId && slot.Completions.User == target.User && slot.Parsing != 0)
                     {
                         parsing = true;
                         break;
@@ -455,16 +454,14 @@ namespace Http
             return InvalidRequestId;
         }
 
-        EventQueue::Queue* completions = EventQueue::Current();
-        S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
-        const Internal::Interceptor* interceptor = g_interceptor && g_interceptor->Intercept ? g_interceptor : nullptr;
-        if (!g_httpSystem || (!interceptor && !Backend::EnsureSession(g_httpSystem->AppName))) return InvalidRequestId;
+        S_FAIL_IF(!g_target.Post, S("Requests are started from a context's frame thread"));
 
         Internal::Slot* slot = AcquireSlot();
         if (!slot) return InvalidRequestId;
         const RequestId requestId = slot->Public.Id;
 
-        slot->Completions = completions;
+        slot->Completions = g_target;
+        slot->RequestMethod = request.Method;
         slot->Public.UserData = request.UserData;
         slot->ParseCallback = request.ParseCallback;
         slot->ResponseCallback = request.ResponseCallback;
@@ -484,24 +481,14 @@ namespace Http
             SArena_EndWrite(slot->Arena, 0);
         }
 
-        if (interceptor)
+        if (g_transport && g_transport->Send && g_transport->Send(g_transport->User, requestId, request)) return requestId;
+        if (!Backend::EnsureSession(g_httpSystem->AppName))
         {
-            Internal::Scripted response;
-            const Internal::Route route = interceptor->Intercept(interceptor->User, requestId, request, &response);
-            if (route != Internal::Route::Live)
-            {
-                slot->Intercepted = true;
-                slot->RequestMethod = request.Method;
-                if (route == Internal::Route::Respond) Internal::Deliver(requestId, response);
-                return requestId;
-            }
-            if (!Backend::EnsureSession(g_httpSystem->AppName))
-            {
-                Internal::ReleaseSlot(slot);
-                return InvalidRequestId;
-            }
+            Internal::ReleaseSlot(slot);
+            return InvalidRequestId;
         }
 
+        slot->Native = true;
         Backend::Start(slot, request);
         return requestId;
     }
@@ -514,14 +501,12 @@ namespace Http
         if (!system || Internal::IsShuttingDown()) return;
 
         Backend::CancelOp op = {};
-        bool held = false;
+        bool finish = false;
         SLockAcquire(&system->Lock);
         Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId);
-        if (slot && slot->CompletionClaimed == 0 && slot->Intercepted)
+        if (slot && !slot->CompletionClaimed && !slot->Native)
         {
-            held = true;
-            slot->Public.Error = Error::Cancelled;
-            Internal::ClaimCompletionLocked(slot);
+            finish = Internal::ClaimCompletionLocked(slot, true, Error::Cancelled);
         }
         else if (slot && slot->CompletionClaimed == 0)
         {
@@ -529,7 +514,7 @@ namespace Http
         }
         SLockRelease(&system->Lock);
 
-        if (held) Internal::RunContinuation(requestId);
+        if (finish) Internal::RunContinuation(requestId);
         else Backend::FinishCancel(op);
     }
 
@@ -544,37 +529,21 @@ namespace Http
         Internal::Slot* slot = FindSlotByResponseLocked(response);
         SLockRelease(&system->Lock);
         if (!slot) return nullptr;
-        if (!slot->Intercepted) return Backend::GetResponseHeader(slot, name);
+        if (slot->Native) return Backend::GetResponseHeader(slot, name);
         for (u32 i = 0; i < slot->ResponseHeaderCount; i++)
             if (!SStr_CompareIgnoreCaseAscii(slot->ResponseHeaders[i].Name, name)) return slot->ResponseHeaders[i].Value;
         return nullptr;
     }
 
-    static bool Held(const Internal::Slot& slot) { return slot.Intercepted && !slot.CompletionClaimed; }
-
-    u32 Internal::HeldRequests(EventQueue::Queue* queue, HeldRequest (&held)[c_maxRequestSlots])
+    u32 Internal::Snapshot(Dispatch::Target target, Activity (&requests)[c_maxRequestSlots])
     {
         HTTPSystem* system = g_httpSystem;
         if (!system) return 0;
         u32 count = 0;
         SLockAcquire(&system->Lock);
         for (const Slot& slot : system->Slots)
-            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && Held(slot))
-                held[count++] = { slot.Public.Id, slot.RequestMethod, slot.Url };
-        SLockRelease(&system->Lock);
-        return count;
-    }
-
-    u32 InFlight(EventQueue::Queue* queue, bool includeHeld)
-    {
-        HTTPSystem* system = g_httpSystem;
-        if (!system) return 0;
-        u32 count = 0;
-        SLockAcquire(&system->Lock);
-        for (const Internal::Slot& slot : system->Slots)
-        {
-            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && (includeHeld || !Held(slot))) count++;
-        }
+            if (slot.Public.Id && slot.Completions.User == target.User && !slot.Abandoned)
+                requests[count++] = { slot.Public.Id, slot.RequestMethod, slot.Url, !slot.Native && !slot.CompletionClaimed };
         SLockRelease(&system->Lock);
         return count;
     }

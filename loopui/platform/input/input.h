@@ -1,10 +1,7 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
-#include "loopui/core/types/sstring.h"
 #include "loopui/platform/input/drop.h"
-
-struct SArena;
 
 namespace Input
 {
@@ -163,15 +160,6 @@ namespace Input
         constexpr Key Character(u32 scalar) { return Key::Character(scalar); }
     }
 
-    struct KeyChord
-    {
-        Key Key = {};
-        u16 Modifiers = 0;
-
-        constexpr bool operator==(const KeyChord& other) const { return Key == other.Key && Modifiers == other.Modifiers; }
-        constexpr bool operator!=(const KeyChord& other) const { return !(*this == other); }
-    };
-
     enum class KeyPhase : u8
     {
         Press,
@@ -297,41 +285,7 @@ namespace Input
         return required != 0 && (modifiers & required) == required;
     }
 
-    constexpr KeyChord PrimaryChord(Key key, u16 extraModifiers = 0) { return { key, (u16)(Modifier::Primary | extraModifiers) }; }
-
-    const SChar* GetKeyDisplayName(Key key);
     const SChar* GetModifierDisplayName(u16 modifier);
     const SChar* GetKeyChordSeparator();
     u32 GetModifierDisplayOrder(const u16** outOrder);
-
-    const SChar* GetKeyCodeStableName(KeyCode code);
-    bool ParseKeyCodeStableName(const SChar* name, KeyCode* outCode);
-
-    inline const SChar* GetKeyChordDisplayName(SArena* arena, KeyChord chord)
-    {
-        if (!IsValidKey(chord.Key)) return LOOPUI_S("None");
-
-        const SChar* keyName = GetKeyDisplayName(chord.Key);
-        if (!keyName) return LOOPUI_S("?");
-
-        constexpr u32 c_capacity = 96;
-        SString result = SString_MakeEmpty(arena, c_capacity);
-        const SChar* separator = GetKeyChordSeparator();
-
-        const u16* modifierOrder = nullptr;
-        const u32 modifierCount = GetModifierDisplayOrder(&modifierOrder);
-        for (u32 i = 0; i < modifierCount; i++)
-        {
-            const u16 modifier = modifierOrder[i];
-            if (!(chord.Modifiers & modifier)) continue;
-            const SChar* modifierName = GetModifierDisplayName(modifier);
-            if (!modifierName) continue;
-            SStringInternal::AppendCounted(result, modifierName, (u32)SStr_Length(modifierName));
-            SStringInternal::AppendCounted(result, separator, (u32)SStr_Length(separator));
-        }
-
-        SStringInternal::AppendCounted(result, keyName, (u32)SStr_Length(keyName));
-        return SString_Cstr(result);
-    }
-
 }

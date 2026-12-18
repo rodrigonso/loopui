@@ -3,7 +3,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 
 namespace UI::Toggle
 {

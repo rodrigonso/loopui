@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/components/composites/collections/filterable_list_view.h"
@@ -121,8 +121,8 @@ namespace UiTests
         auto downTwice = [&]
         {
             auto* queue = Host::GetEvents(app->Host);
-            EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
-            EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Repeat, 0);
+            EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+            EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Repeat, 0);
             DO(engine, "wait --frames 1");
         };
         downTwice();

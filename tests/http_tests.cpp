@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include <stdio.h>
 #include <string.h>
@@ -387,7 +387,7 @@ namespace
             }
             if (SAtomicLoad(&g.ParseEntered) != 0)
             {
-                Http::Internal::ReleaseQueue(EventQueue::Current());
+                Http::Internal::ReleaseTarget(EventQueue::Target(EventQueue::Current()));
                 g.ParseDrainWaited = SAtomicLoad(&g.ParseFinished) != 0;
                 g.ParseDrainChecked = true;
             }

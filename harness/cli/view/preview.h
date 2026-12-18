@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 
 namespace Harness::Cli::ViewApp
 {

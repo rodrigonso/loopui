@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/text_editor.h"
@@ -267,56 +267,56 @@ namespace UiTests
             return QueryNumber(engine, S("query list --fields scroll"), { S("scroll"), S("y") });
         };
 
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 1, 100, 25, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 1, 100, 25, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 1, 102, 26, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 1, 102, 26, 0);
         DO(engine, "wait --frames 2");
         CHECK(TouchGestureApp::RowClicks == 1 && ListScrollY() == 0 && !TouchGestureApp::RowHovered);
 
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 2, 100, 250, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 2, 100, 250, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 190, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 2, 100, 190, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 2, 100, 130, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 2, 100, 130, 0);
         DO(engine, "wait --frames 1");
         const u64 scrollAtLift = ListScrollY();
         CHECK(TouchGestureApp::RowClicks == 1 && scrollAtLift >= 110);
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 2, 100, 130, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 2, 100, 130, 0);
         DO(engine, "wait --frames 10");
         CHECK(ListScrollY() > scrollAtLift + 20);
 
         DO(engine, "wait --frames 40");
 
         const u64 scrollBeforePinch = ListScrollY();
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 10, 100, 150, 0);
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 11, 200, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 10, 100, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 11, 200, 150, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 10, 80, 160, 0);
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 11, 220, 160, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 10, 80, 160, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 11, 220, 160, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 10, 80, 160, 0);
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 11, 220, 160, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 10, 80, 160, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 11, 220, 160, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGestureApp::ListMagnifyCount >= 1 && TouchGestureApp::ListMagnifyTotal > 0.25f);
         CHECK(ListScrollY() == scrollBeforePinch);
 
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 20, 450, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 20, 450, 150, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGestureApp::CanvasPresses == 1);
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 20, 480, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 20, 480, 150, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGestureApp::CanvasDragStarts == 1);
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 20, 480, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 20, 480, 150, 0);
         DO(engine, "wait --frames 1");
 
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 30, 400, 150, 0);
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 31, 500, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 30, 400, 150, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 31, 500, 150, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 30, 380, 120, 0);
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 31, 520, 120, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 30, 380, 120, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 31, 520, 120, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 30, 380, 120, 0);
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 31, 520, 120, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 30, 380, 120, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 31, 520, 120, 0);
         DO(engine, "wait --frames 1");
         CHECK(TouchGestureApp::CanvasScrollCount >= 1 && TouchGestureApp::CanvasMagnifyCount >= 1 && TouchGestureApp::CanvasMagnifyTotal > 0.25f);
         CHECK(!TouchGestureApp::CanvasHovered);
@@ -325,13 +325,13 @@ namespace UiTests
         DO(engine, "wait --frames 2");
         CHECK(TouchGestureApp::CanvasHovered);
 
-        EventQueue::PostTouch(events, Input::EventKind::TouchDown, 40, 100, 40, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchDown, 40, 100, 40, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 180, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 40, 100, 180, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchMove, 40, 100, 290, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchMove, 40, 100, 290, 0);
         DO(engine, "wait --frames 1");
-        EventQueue::PostTouch(events, Input::EventKind::TouchUp, 40, 100, 290, 0);
+        EventQueue::Sink(events).Touch(Input::EventKind::TouchUp, 40, 100, 290, 0);
         const Json::Value* settle = Automation::Result(Automation::Run(engine, S("wait")));
         const Json::Value* framesVal = settle ? Json::Get(settle, S("frames")) : nullptr;
         CHECK(ListScrollY() == 0 && framesVal && Json::AsUInt(framesVal) < 40);

@@ -1,6 +1,6 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/image/image.h"
-#include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/image/codec.h"
+#include "loopui/platform/image/codec_internal.h"
 #include <wincodec.h>
 #include <propvarutil.h>
 

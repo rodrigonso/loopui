@@ -1,5 +1,5 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
@@ -19,22 +19,22 @@ namespace UnitTests
         Windowing::Internal::PointerTracker tracker = {};
         Queue::Event evt = {};
 
-        Expect(tracker.PostMove(queue, 10, 20) && wakes == 1, "first pointer move posts and wakes once");
+        Expect(tracker.PostMove(Queue::Sink(queue), 10, 20) && wakes == 1, "first pointer move posts and wakes once");
         Expect(Queue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::MouseMove && evt.Input.Position.X == 10 && evt.Input.Position.Y == 20,
             "first pointer move queues its coordinates");
 
-        Expect(!tracker.PostMove(queue, 10, 20) && wakes == 1 && Queue::IsEmpty(queue),
+        Expect(!tracker.PostMove(Queue::Sink(queue), 10, 20) && wakes == 1 && Queue::IsEmpty(queue),
             "same-coordinate pointer move is suppressed without waking");
 
-        Expect(tracker.PostMove(queue, 11, 20) && wakes == 2 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
+        Expect(tracker.PostMove(Queue::Sink(queue), 11, 20) && wakes == 2 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
             "changed pointer coordinates post and wake");
 
         tracker.TrackingClientLeave = true;
-        Expect(!tracker.PostLeave(queue, false, true) && !tracker.TrackingClientLeave && wakes == 2 && Queue::IsEmpty(queue),
+        Expect(!tracker.PostLeave(Queue::Sink(queue), false, true) && !tracker.TrackingClientLeave && wakes == 2 && Queue::IsEmpty(queue),
             "leave while captured clears tracking without posting or waking");
 
         tracker.TrackingClientLeave = true;
-        Expect(tracker.PostLeave(queue, false, false) && !tracker.TrackingClientLeave && wakes == 3,
+        Expect(tracker.PostLeave(Queue::Sink(queue), false, false) && !tracker.TrackingClientLeave && wakes == 3,
             "first uncaptured leave posts outside and wakes once");
         Expect(Queue::Pop(queue, &evt) && evt.Input.Kind == Input::EventKind::MouseMove
                 && evt.Input.Position.X == Windowing::Internal::c_pointerOutside
@@ -42,14 +42,14 @@ namespace UnitTests
             "uncaptured leave queues c_pointerOutside");
 
         tracker.TrackingNonClientLeave = true;
-        Expect(!tracker.PostLeave(queue, true, false) && !tracker.TrackingNonClientLeave && wakes == 3 && Queue::IsEmpty(queue),
+        Expect(!tracker.PostLeave(Queue::Sink(queue), true, false) && !tracker.TrackingNonClientLeave && wakes == 3 && Queue::IsEmpty(queue),
             "duplicate leave while already outside clears tracking without posting or waking");
 
-        Expect(tracker.PostMove(queue, 11, 20) && wakes == 4 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
+        Expect(tracker.PostMove(Queue::Sink(queue), 11, 20) && wakes == 4 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
             "re-entering at the prior coordinate after leave posts and wakes");
 
         tracker.Invalidate();
-        Expect(tracker.PostMove(queue, 11, 20) && wakes == 5 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
+        Expect(tracker.PostMove(Queue::Sink(queue), 11, 20) && wakes == 5 && Queue::Pop(queue, &evt) && evt.Input.Position.X == 11,
             "invalidation (touch/DPI) lets the same coordinate post again");
 
         Queue::Destroy(queue);

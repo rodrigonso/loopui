@@ -4,7 +4,7 @@
 #include "harness/cli/studio.h"
 #include "harness/cli/view/activity.h"
 #include "loopui/automation/live_frame_internal.h"
-#include "loopui/platform/event_queue/event_queue.h"
+#include "loopui/runtime/event_queue.h"
 #include <atomic>
 #include <mutex>
 #include <thread>

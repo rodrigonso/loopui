@@ -1,5 +1,5 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/image/image_internal.h"
+#include "loopui/renderer/image_internal.h"
 #include <string.h>
 
 namespace UnitTests
@@ -36,6 +36,7 @@ namespace UnitTests
         Expect(!Image::EncodePng(g_arena, shortRow, &png, &size), "PNG encoding rejects a short row");
         Expect(Image::LoadFromPixels(inputs[1], { .MaxDecodedBytes = 7 }).Error == Image::Error::DecodedDataTooLarge,
             "the pixel limit applies to packed output");
+        Image::Shutdown();
     }
 
     void Image_DiscardAfterUpload_ReportsLostPixelsOnlyOnce()
@@ -70,6 +71,7 @@ namespace UnitTests
 
         Image::Release(&kept);
         Image::Release(&discarded);
+        Image::Shutdown();
     }
 
     void Image_PngRoundTrip_PreservesTopRowAndValidatesOutputs()

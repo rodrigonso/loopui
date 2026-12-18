@@ -85,7 +85,7 @@ See [module lifecycle and CMake targets](writing-an-app.md#hot-reload),
 `loopui_add_shader` embeds [app shaders](ui.md#app-shaders) in the app or its hot-reload
 module. Built-in effects in `loopui/ui/effects/` use the same build step.
 
-For renderer primitives, edit `loopui/platform/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
+For renderer primitives, edit `loopui/renderer/shaders/*.wgsl`. Each `loopui_shader` declaration in
 `CMakeLists.txt` registers one `*_vs` or `*_ps` module, its entry point and
 shared WGSL inputs for both platforms. Only the compiled shaders ship with the app.
 There is no native shader fallback.

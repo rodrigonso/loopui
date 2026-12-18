@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/core/types/sstring.h"
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 
 namespace UI::Avatar
 {

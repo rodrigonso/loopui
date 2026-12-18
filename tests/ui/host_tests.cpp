@@ -1,12 +1,12 @@
 #include "tests/ui/interaction_app.h"
 #include "tests/controls/src/automation.h"
-#include "loopui/platform/clipboard/clipboard.h"
+#include "loopui/runtime/clipboard.h"
 #include "harness/cli/view/activity.h"
 #include "harness/cli/view/preview.h"
 #include "loopui/entry_internal.h"
 #include "loopui/automation/live_frame_internal.h"
-#include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/runtime/tasks_internal.h"
+#include "loopui/renderer/renderer_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include <iterator>
 
@@ -62,9 +62,9 @@ namespace UiTests
         Session* app = Open<0>();
         DO(app->Engine, "click name");
         auto* queue = Host::GetEvents(app->Host);
-        EventQueue::PostText(queue, u'b');
+        EventQueue::Sink(queue).Text(u'b');
         CHECK(EventQueue::Post(queue, { .Kind = Input::EventKind::Text, .CodePoint = u'a' }, true));
-        EventQueue::PostText(queue, u'c');
+        EventQueue::Sink(queue).Text(u'c');
         Host::Step(app->Host, 16667);
         DO(app->Engine, "assert name.value == bac");
         DO(app->Engine, "type d");
@@ -82,9 +82,9 @@ namespace UiTests
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>();
         auto* engine = app->Engine;
         auto* queue = Host::GetEvents(app->Host);
-        EventQueue::PostPointerMove(queue, 10, 10);
+        EventQueue::Sink(queue).PointerMove(10, 10);
         DO(engine, "click name");
-        EventQueue::PostText(queue, u'x');
+        EventQueue::Sink(queue).Text(u'x');
         const auto& busy = FAILS(engine, "type y", "user_active");
         CHECK(Json::AsBool(ErrorDetail(busy, S("userActive"))));
         CHECK(Contains(Json::AsString(ErrorDetail(busy, S("message"))), S("wait --user-idle")));
@@ -104,12 +104,12 @@ namespace UiTests
         DO(engine, "type y");
         DO(engine, "assert name.value == xy");
 
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
         Host::Step(app->Host, 16667);
         Host::Step(app->Host, 600000);
         FAILS(engine, "wait --user-idle --max-frames 0", "user_active");
         FAILS(engine, "click increment", "user_active");
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         const auto& idle = DO(engine, "wait --user-idle");
         CHECK(Json::AsBool(Json::Get(Json::Get(&idle, S("hint")), S("observationRequired"))));
         FAILS(engine, "click increment", "observation_required");
@@ -130,14 +130,14 @@ namespace UiTests
         auto* engine = app->Engine;
         FAILS(engine, "wait --frames 1 --observe name", "attach_unsupported");
         DO(engine, "click name");
-        EventQueue::PostText(Host::GetEvents(app->Host), u'x');
+        EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'x');
         const auto& busy = DO(engine, "wait name --observe name");
         CHECK(Json::IsNull(Json::Get(Automation::Result(busy), S("observed"))));
         CHECK(Json::AsBool(Json::Get(Json::Get(&busy, S("hint")), S("userActive"))));
         FAILS(engine, "wait --user-idle --observe name --max-frames 0", "user_active");
         DO(engine, "wait --user-idle --observe absent");
         FAILS(engine, "type y --observe name", "observation_required");
-        EventQueue::PostText(Host::GetEvents(app->Host), u'z');
+        EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'z');
         const auto& idle = DO(engine, "wait --user-idle --observe name");
         CHECK(!Json::Get(&idle, S("hint")));
         const auto* editor = Json::Get(Automation::Result(idle), S("observed"));
@@ -151,7 +151,7 @@ namespace UiTests
     {
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
             if (UI::IsMouseButtonDown(Input::PointerButton::Left))
-                EventQueue::PostKey(EventQueue::Current(), Input::Keys::Escape, Input::KeyPhase::Press, 0);
+                EventQueue::Sink(EventQueue::Current()).Key(Input::Keys::Escape, Input::KeyPhase::Press, 0);
         });
         FAILS(app->Engine, "click increment --observe count", "interrupted");
         CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
@@ -160,7 +160,7 @@ namespace UiTests
         DO(app->Engine, "assert count.text == 0");
         Host::Step(app->Host, 600000);
         FAILS(app->Engine, "click increment", "user_active");
-        EventQueue::PostInputReset(Host::GetEvents(app->Host));
+        EventQueue::Sink(Host::GetEvents(app->Host)).InputReset();
         DO(app->Engine, "wait --user-idle");
         Close(app);
     }
@@ -180,7 +180,7 @@ namespace UiTests
         CHECK(press.Activity == Host::AutomationActivity::Acting && press.IsPointerDown(Input::PointerButton::Left));
         CHECK(press.HasPointer && press.PointerPosition.X == UI::GetMousePosition().X && press.PointerPosition.Y == UI::GetMousePosition().Y);
 
-        EventQueue::PostPointerMove(Host::GetEvents(app->Host), 2, 2);
+        EventQueue::Sink(Host::GetEvents(app->Host)).PointerMove(2, 2);
         Host::Step(app->Host, 16667);
         const auto idle = Host::GetAutomationState();
         CHECK(idle.Activity == Host::AutomationActivity::Idle && idle.HasPointer && !idle.PointerButtons);
@@ -220,7 +220,7 @@ namespace UiTests
 
         FAILS(engine, "click absent", "missing_target");
         FAILS(engine, "pointer move 1,2", "attach_unsupported");
-        EventQueue::PostText(Host::GetEvents(app->Host), u'x');
+        EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'x');
         FAILS(engine, "click increment", "user_active");
         CHECK(App::Count == 5);
         DO(engine, "wait --user-idle");
@@ -334,7 +334,7 @@ namespace UiTests
             auto& pending = *static_cast<bool*>(user);
             if (!pending) return;
             pending = false;
-            EventQueue::PostText(EventQueue::Current(), u'x');
+            EventQueue::Sink(EventQueue::Current()).Text(u'x');
         }, &intervene);
         Host::SetAutomationActionDelay(600);
         DO(app->Engine, "type name a");
@@ -370,7 +370,7 @@ namespace UiTests
         DO(app->Engine, "assert driver_status.label == Connected");
         DO(app->Engine, "key enter");
         DO(app->Engine, "assert driver_status.label == \"Key press\"");
-        EventQueue::PostText(Host::GetEvents(app->Host), u'x');
+        EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'x');
         Host::Step(app->Host, 1);
         DO(app->Engine, "assert driver_status.label == \"Your turn\"");
         Close(app);
@@ -380,7 +380,7 @@ namespace UiTests
     {
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
             if (SString_Length(UI::TextInput::Text(HarnessInteractionApp<0>::g->Name)) == 64)
-                EventQueue::PostText(EventQueue::Current(), u'!');
+                EventQueue::Sink(EventQueue::Current()).Text(u'!');
         });
         DO(app->Engine, "click name");
         const auto& interrupted = FAILS(app->Engine, "type 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefSTOP", "interrupted");
@@ -393,12 +393,12 @@ namespace UiTests
     void Automation_PassiveMotion_DoesNotRedirectClickOrBlockHumanInput()
     {
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>([](void*) {
-            if (UI::IsMouseButtonDown(Input::PointerButton::Left)) EventQueue::PostPointerMove(EventQueue::Current(), 1, 1);
+            if (UI::IsMouseButtonDown(Input::PointerButton::Left)) EventQueue::Sink(EventQueue::Current()).PointerMove(1, 1);
         });
         DO(app->Engine, "click increment");
         auto* queue = Host::GetEvents(app->Host);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         FAILS(app->Engine, "click increment", "user_active");
         DO(app->Engine, "assert count.text == 1");
         Close(app);

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "loopui/platform/icons/icons.h"
+#include "loopui/renderer/icons/icons.h"
 #include "loopui/ui/animations.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"

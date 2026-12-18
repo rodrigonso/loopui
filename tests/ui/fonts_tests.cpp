@@ -1,7 +1,7 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/renderer/internal/text.h"
-#include "loopui/platform/text/text.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/internal/text.h"
+#include "loopui/renderer/family.h"
 #include "loopui/ui/components/controls/rich_text.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -260,8 +260,8 @@ namespace UiTests
             CHECK(Renderer::GetFontMetricsGeneration() != genBefore);
         }
 
-        const Renderer::Typography::FontFamily* families = nullptr;
-        const u32 familyCount = Renderer::Typography::GetInstalledFamilies(&families);
+        const Typography::FontFamily* families = nullptr;
+        const u32 familyCount = Typography::GetInstalledFamilies(&families);
         CHECK(families != nullptr && familyCount >= c_fontCount);
         for (u32 i = 1; i < familyCount; ++i)
         {
@@ -409,7 +409,7 @@ namespace UiTests
             CHECK(names.Count == 3);
             CHECK(SStr_Compare(names.Data[0], S("Custom Font")) == 0);
             CHECK(SStr_Compare(names.Data[1], S("Consolas")) == 0);
-            CHECK(SStr_Compare(names.Data[2], Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif)) == 0);
+            CHECK(SStr_Compare(names.Data[2], Typography::FamilyName(Typography::FontRole::Serif)) == 0);
             CHECK(Font::GetNames(Font::FamilyOf(request)).Data == names.Data);
 
             const auto sans = Font::GetNames(Font::FamilyOf(S("sans-serif")));
@@ -492,8 +492,8 @@ namespace UiTests
         }
 
         {
-            const SChar* monoName = Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Monospace);
-            const SChar* serifName = Renderer::Typography::FamilyName(Renderer::Typography::FontRole::Serif);
+            const SChar* monoName = Typography::FamilyName(Typography::FontRole::Monospace);
+            const SChar* serifName = Typography::FamilyName(Typography::FontRole::Serif);
             SChar monoChain[128] = {};
             SStr_Format(monoChain, S("NonExistentFontXYZ, %s, monospace"), monoName);
             const Size16 directMono = Renderer::MeasureString(S("Hello 0123"), 10, { Font::FamilyOf(monoName), 16 });

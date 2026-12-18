@@ -8,7 +8,7 @@ namespace FileSystem::Internal
 
     struct Hooks
     {
-        const SChar* Folders = nullptr;
+        const SChar* (*Resolve)(void* user, SArena* arena, Directory directory) = nullptr;
         Observer Observe = nullptr;
         void* User = nullptr;
     };

@@ -103,19 +103,21 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 | `Host::RunHeadless` | `host/host.h` | With no window, renderer or UI, for background processes. A frame dispatches work handed back from other threads and calls `Begin`; `Build` and `End` never run. `LoopUIHeadlessEntry` uses it. |
 | `Host::CreateOffscreen` | `host/host_internal.h` (internal) | In a texture, on a clock that moves only when the caller steps it, with input only from its queue. Internal to the harness and tests. |
 
-Each context has its own `EventQueue::Queue` (`loopui/platform/event_queue/event_queue.h`);
+Each context has its own `EventQueue::Queue` (`loopui/runtime/event_queue.h`);
 hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
 schedule work on a queue through `event_queue.h` with `Call(queue, fn, data)` (which runs
 `fn(data)` in the next frame, before `App::Begin`), and standalone unit tests can create, drain,
 and destroy a queue directly via `EventQueue::Create(arena, wake, user)`, `DrainCalls(queue)`,
-and `Destroy(queue)` without booting a host; backends, the harness, and tests post input
-via `PostPointer*`/`PostKey`/`PostDrop*` in `event_queue_internal.h`. A full queue fails fast.
+and `Destroy(queue)` without booting a host. Window backends receive an `Input::Sink` from
+`EventQueue::Sink(queue)`. Its `PointerMove`, `Key`, `Drop` and other methods post input
+without exposing the queue. A stalled queue coalesces pointer moves, drops excess native
+input with a warning and fails fast rather than lose a callback.
 The queue carries only input and calls: a change to the window's size, scale or theme is not an
 event, because the host reads the environment before every frame, so a window only asks for one.
 `EventQueue::Current()` is the current context's queue; Tasks and HTTP capture it when work starts,
 so each completion runs in a frame of the context that started the work. Internal
-`Tasks::InFlight(queue)` (`tasks_internal.h`) and `Http::InFlight(queue)` (`http_internal.h`)
-count a context's outstanding work for hosts and the harness, and destroying a context drops its
+`Tasks::InFlight(queue)` and `Http::Internal::Snapshot(EventQueue::Target(queue), requests)`
+report a context's outstanding work. Destroying a context drops its
 work without running the completions, so the queue is never touched after it goes. [Services](services.md)
 covers Tasks, HTTP and the other services in full.
 
@@ -123,9 +125,9 @@ App and UI code use `Clipboard::SetText` and
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own
 offscreen.
 
-Drags from other apps come through the queue too: `PostDropEnter`, `PostDropMove` and
-`PostDropLeave` as one moves over the window, and `PostDrop` with a payload made by
-`Input::Internal::Drop::Create` (`platform/input/drop_internal.h`), which the queue then owns. A
+Drags from other apps come through the sink too: `DropEnter`, `DropMove` and
+`DropLeave` as one moves over the window, and `Drop` with a payload made by
+`Input::Internal::Drop::Create` (`platform/input/drop_internal.h`), which the sink then owns. A
 window posts what the OS gives it; under the offscreen host, the harness's `drop` and tests post
 their own.
 

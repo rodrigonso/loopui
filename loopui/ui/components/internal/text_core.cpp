@@ -7,9 +7,9 @@
 #include "loopui/ui/theme.h"
 #include "loopui/core/emoji_internal.h"
 #include "loopui/core/types/ssparseset.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/platform/clipboard/clipboard.h"
+#include "loopui/runtime/clipboard.h"
 
 #include <float.h>
 #include <iterator>

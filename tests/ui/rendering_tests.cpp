@@ -1,11 +1,11 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/internal/image_cache.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/internal/draw_list.h"
+#include "loopui/renderer/internal/image_cache.h"
 #if S_PLATFORM_WINDOWS
-#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
+#include "loopui/renderer/d3d11/d3d11_renderer_internal.h"
 #endif
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/effects.h"
 #include "loopui/ui/settings.h"
@@ -208,6 +208,29 @@ namespace UiTests
             const auto* c = row.Data + x * 4;
             return c[2] == r && c[1] == g && c[0] == b && c[3] == a;
         };
+    }
+
+    void Renderer_CanceledFrame_KeepsGlyphsWithoutPresenting()
+    {
+        RendererTargetApp app;
+        const auto text = SString_Literal(app.Scratch.Arena, S("Atlas"));
+        const Rect32 bounds = { 0, 0, 96, 40 };
+        const auto draw = [&] { Renderer::DrawString(text, bounds, Color(0xffffff), { nullptr, 27 }); };
+        app.Begin({ 96, 40 });
+        draw();
+        Renderer::CancelFrame();
+        CHECK(!Renderer::ReadTarget(app.Target, bounds, app.Scratch.Arena).Data);
+        app.Begin({ 0, 0 });
+        Renderer::CancelFrame();
+        app.Begin({ 96, 40 });
+        draw();
+        CHECK(Renderer::EndFrame());
+        const auto frame = Renderer::ReadTarget(app.Target, bounds, app.Scratch.Arena);
+        bool ink = false;
+        for (u32 y = 0; y < frame.Height && !ink; ++y)
+            for (u32 x = 0; x < frame.Width; ++x)
+                if (frame.Data[y * frame.Stride + x * 4]) ink = true;
+        CHECK(ink);
     }
 
     void Renderer_FrameAlpha_SwitchesClearAndBlendingOnOneTarget()

@@ -91,7 +91,7 @@ namespace Desktop::Internal
         r->Output.Outcome = status;
         r->Output.NativeError = error;
         SAtomicStore(&r->Done, 1);
-        if (r->Events) EventQueue::Wake(r->Events);
+        r->Events.Wake();
         SLockRelease(&r->Lock);
         Release(r);
     }
@@ -105,7 +105,7 @@ namespace Desktop::Internal
         if (SAtomicLoad(&r->Cancelled))
         {
             SAtomicStore(&r->Done, 1);
-            return EventQueue::Wake(r->Events);
+            return r->Events.Wake();
         }
         ++r->References;
         r->ShowWork = { [](void* data)
@@ -154,7 +154,7 @@ namespace Desktop::Internal
         // Post is asynchronous. Hold the completion lock until the native queue has
         // accepted ownership; a failed post must leave the request retryable.
         SLockAcquire(&r->Lock);
-        if (abandon) r->Events = nullptr;
+        if (abandon) r->Events = {};
         bool cancel = !SAtomicLoad(&r->Done) && !SAtomicLoad(&r->Cancelled);
         if (cancel && r->ShowWork.Run)
         {
@@ -180,7 +180,7 @@ namespace Desktop::Internal
         }
     }
 
-    // One delivery per frame, before draining EventQueue. A callback may submit more work,
+    // One delivery per frame, before queued callbacks. A callback may submit more work,
     // but even an immediate offscreen answer must never re-enter the app in the same frame.
     void Dispatch()
     {

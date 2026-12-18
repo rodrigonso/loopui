@@ -150,18 +150,19 @@ set(LOOPUI_CORE_SOURCES
 
 set(LOOPUI_PLATFORM_SOURCES
     loopui/platform/crash/crash.cpp
-    loopui/platform/event_queue/event_queue.cpp
     loopui/platform/filesystem/filesystem.cpp
-    loopui/platform/clipboard/clipboard.cpp
     loopui/platform/desktop/desktop.cpp
     loopui/platform/resources/resources.cpp
     loopui/platform/http/http.cpp
-    loopui/platform/icons/icons.cpp
-    loopui/platform/text/family.cpp
+    loopui/platform/image/codec.cpp
     loopui/platform/input/drop.cpp
     loopui/platform/input/input.cpp
-    loopui/platform/logging/logger.cpp
-    loopui/platform/tasks/tasks.cpp)
+    loopui/platform/logging/logger.cpp)
+
+set(LOOPUI_RUNTIME_SOURCES
+    loopui/runtime/clipboard.cpp
+    loopui/runtime/event_queue.cpp
+    loopui/runtime/tasks.cpp)
 
 set(LOOPUI_HOST_SOURCES
     loopui/host/host.cpp)
@@ -172,18 +173,19 @@ set(LOOPUI_AUTOMATION_SOURCES
     loopui/automation/command.cpp
     loopui/automation/live_frame.cpp)
 
-set(LOOPUI_IMAGE_SOURCES
-    loopui/platform/image/image_internal.cpp)
-
 set(LOOPUI_RENDERER_SOURCES
-    loopui/platform/renderer/commands.cpp
-    loopui/platform/renderer/image.cpp
-    loopui/platform/renderer/shader.cpp
-    loopui/platform/renderer/internal/draw_list.cpp
-    loopui/platform/renderer/internal/glyph_atlas.cpp
-    loopui/platform/renderer/internal/image_cache.cpp
-    loopui/platform/renderer/path.cpp
-    loopui/platform/renderer/text.cpp)
+    loopui/renderer/commands.cpp
+    loopui/renderer/draw_image.cpp
+    loopui/renderer/family.cpp
+    loopui/renderer/frame.cpp
+    loopui/renderer/icons/icons.cpp
+    loopui/renderer/image_registry.cpp
+    loopui/renderer/shader.cpp
+    loopui/renderer/internal/draw_list.cpp
+    loopui/renderer/internal/glyph_atlas.cpp
+    loopui/renderer/internal/image_cache.cpp
+    loopui/renderer/internal/text.cpp
+    loopui/renderer/path.cpp)
 
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
@@ -193,6 +195,8 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/input_router.cpp
     loopui/ui/snapshot.cpp
     loopui/ui/input/actions.cpp
+    loopui/ui/input/drop.cpp
+    loopui/ui/input/keys.cpp
     loopui/ui/layout.cpp
     loopui/ui/animations.cpp
     loopui/ui/settings.cpp
@@ -274,7 +278,7 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/platform/http/winhttp/winhttp_http.cpp
     loopui/platform/resources/win32/win32_resources.cpp
     loopui/platform/image/wic/wic_image.cpp
-    loopui/platform/icons/win32/win32_icons.cpp
+    loopui/renderer/icons/win32/win32_icons.cpp
     loopui/platform/input/win32/win32_input.cpp
     loopui/platform/ipc/win32/win32_ipc.cpp
     loopui/platform/module/win32/win32_module.cpp
@@ -285,8 +289,8 @@ set(LOOPUI_WINDOWS_BACKEND_SOURCES
     loopui/core/memory/win32/win32_memory.cpp
     loopui/platform/logging/win32/win32_logger.cpp
     loopui/platform/text/win32/win32_typography.cpp
-    loopui/platform/renderer/d3d11/d3d11_renderer.cpp
-    loopui/platform/renderer/d3d11/d3d11_text.cpp)
+    loopui/renderer/d3d11/d3d11_renderer.cpp
+    loopui/renderer/d3d11/d3d11_text.cpp)
 
 if(APPLE)
     function(_loopui_select_apple_source output)
@@ -307,7 +311,7 @@ if(APPLE)
         loopui/platform/text/macos/macos_typography.mm
         loopui/platform/text/macos/macos_typography.cpp)
     file(GLOB LOOPUI_METAL_BACKEND_SOURCES CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/metal/*.mm")
+        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/renderer/metal/*.mm")
     if(NOT LOOPUI_METAL_BACKEND_SOURCES)
         message(FATAL_ERROR "LoopUI's macOS backend has no renderer/metal/*.mm sources.")
     endif()
@@ -319,7 +323,7 @@ if(APPLE)
         loopui/platform/desktop/macos/macos_desktop.mm
         loopui/platform/http/nsurlsession/nsurlsession_http.mm
         loopui/platform/resources/macos/macos_resources.mm
-        loopui/platform/icons/macos/macos_icons.cpp
+        loopui/renderer/icons/macos/macos_icons.cpp
         ${LOOPUI_IMAGEIO_SOURCE}
         loopui/platform/input/macos/macos_input.mm
         loopui/platform/ipc/macos/macos_ipc.cpp
@@ -378,7 +382,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 set(LOOPUI_SHADER_ABI_HEADER
-    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/internal/shader_abi.h")
+    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/renderer/internal/shader_abi.h")
 
 option(LOOPUI_BUILD_TESTS "Build the LoopUI tests" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_TESTS)
@@ -442,7 +446,7 @@ function(loopui_fxc source stage name entry)
 endfunction()
 
 function(loopui_shader name stage entry)
-    set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/platform/renderer/shaders")
+    set(_dir "${CMAKE_CURRENT_SOURCE_DIR}/loopui/renderer/shaders")
     set(_stem "${name}_${stage}")
     set(_translated "${LOOPUI_SHADER_OUTPUT_DIR}/${_stem}.${_shader_extension}")
     set(_shared "${_shader_constants}" "${_dir}/clip.wgsl")
@@ -522,7 +526,7 @@ add_library(LoopUI ${_loopui_lib_type}
     ${LOOPUI_PLATFORM_SOURCES}
     ${LOOPUI_HOST_SOURCES}
     ${LOOPUI_AUTOMATION_SOURCES}
-    ${LOOPUI_IMAGE_SOURCES}
+    ${LOOPUI_RUNTIME_SOURCES}
     ${LOOPUI_RENDERER_SOURCES}
     ${LOOPUI_UI_SOURCES})
 add_library(LoopUI::LoopUI ALIAS LoopUI)
@@ -546,6 +550,11 @@ if(PROJECT_IS_TOP_LEVEL AND TARGET loopui_source_checks)
     add_dependencies(LoopUI loopui_source_checks)
 endif()
 target_precompile_headers(LoopUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/loopui/pch.h")
+# Lower layers include only their own prerequisites, never the UI precompiled header.
+set_source_files_properties(${LOOPUI_CORE_SOURCES} ${LOOPUI_PLATFORM_SOURCES}
+    ${LOOPUI_RUNTIME_SOURCES} ${LOOPUI_RENDERER_SOURCES}
+    loopui/core/memory/win32/win32_memory.cpp loopui/core/memory/macos/macos_memory.cpp
+    PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_include_directories(LoopUI PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(LoopUI PUBLIC cxx_std_20)
 target_compile_definitions(LoopUI PUBLIC "$<$<CONFIG:Debug>:_DEBUG>")

@@ -1,6 +1,7 @@
 #include "tests/unit/support.h"
+#include "loopui/ui/input/drop.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
 #include <shlobj.h>
@@ -169,7 +170,7 @@ namespace UnitTests
             "a summary counts what the payload holds");
 
         Queue::Queue* queue = Queue::Create(arena);
-        Queue::PostDrop(queue, 1, 2, payload);
+        Queue::Sink(queue).Drop(1, 2, payload);
         Queue::Destroy(queue);
         Expect(SArena_LiveCount() == live, "a queue releases the drops left in it");
         SArena_Release(arena);

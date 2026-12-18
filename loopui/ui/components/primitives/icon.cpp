@@ -1,5 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/platform/icons/icons_internal.h"
+#include "loopui/renderer/icons/icons_internal.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/internal/component.h"
 

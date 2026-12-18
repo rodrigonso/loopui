@@ -10,7 +10,7 @@
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/macos/macos_input_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/input/sink_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
@@ -98,7 +98,7 @@ namespace
 
     void RequestFrame();
     void RequestShutdownInFrame(void*);
-    EventQueue::Queue* Events();
+    Input::Sink Events();
     void UpdateWindowMetrics(NSWindow* window, bool syncPresentation = false);
     void UpdateMaximizedState(NSWindow* window);
     void SetRenderThreadActive(bool active);
@@ -266,7 +266,7 @@ namespace
     if (([NSEvent pressedMouseButtons] & 7u) == 0)
     {
         InvalidateLastPointerPosition();
-        EventQueue::PostPointerMove(Events(), -32768, -32768);
+        Events().PointerMove(-32768, -32768);
     }
 }
 
@@ -351,7 +351,7 @@ namespace
     Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase, (u64)event.momentumPhase);
     Input::ScrollDelta delta = Input::Internal::TranslateScrollDelta(deltaX, deltaY, precise, phase);
     u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    EventQueue::PostScroll(Events(), delta, modifiers);
+    Events().Scroll(delta, modifiers);
 }
 
 - (void)magnifyWithEvent:(NSEvent*)event
@@ -360,7 +360,7 @@ namespace
     Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase);
     Input::MagnifyDelta delta = { (f32)event.magnification, phase };
     u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    EventQueue::PostMagnify(Events(), delta, modifiers);
+    Events().Magnify(delta, modifiers);
 }
 
 - (void)keyDown:(NSEvent*)event
@@ -376,7 +376,7 @@ namespace
     if (Input::IsValidKey(key))
     {
         const Input::KeyPhase phase = event.isARepeat ? Input::KeyPhase::Repeat : Input::KeyPhase::Press;
-        EventQueue::PostKey(Events(), key, phase, modifiers);
+        Events().Key(key, phase, modifiers);
     }
 
     [self interpretKeyEvents:@[ event ]];
@@ -396,7 +396,7 @@ namespace
 
     const u16 modifiers =
         Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers);
+    Events().Key(key, Input::KeyPhase::Release, modifiers);
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
@@ -404,7 +404,7 @@ namespace
     _dragInside = YES;
     _lastDragPoint = BackingPointForDrag(self, sender);
     g_state->DropFeedback.NotePosted(
-        EventQueue::PostDropEnter(Events(), _lastDragPoint.X, _lastDragPoint.Y, SummarizePasteboard(sender.draggingPasteboard)));
+        Events().DropEnter(_lastDragPoint.X, _lastDragPoint.Y, SummarizePasteboard(sender.draggingPasteboard)));
     return DropOperation(sender, &_dropKinds);
 }
 
@@ -412,7 +412,7 @@ namespace
 {
     const Point32 point = BackingPointForDrag(self, sender);
     if (point.X != _lastDragPoint.X || point.Y != _lastDragPoint.Y)
-        g_state->DropFeedback.NotePosted(EventQueue::PostDropMove(Events(), point.X, point.Y));
+        g_state->DropFeedback.NotePosted(Events().DropMove(point.X, point.Y));
     _lastDragPoint = point;
     return DropOperation(sender, &_dropKinds);
 }
@@ -423,7 +423,7 @@ namespace
     if (!_dragInside) return;
     _dragInside = NO;
     _dropKinds = 0;
-    g_state->DropFeedback.NoteLeft(EventQueue::PostDropLeave(Events()));
+    g_state->DropFeedback.NoteLeft(Events().DropLeave());
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
@@ -433,7 +433,7 @@ namespace
     _dropKinds = 0;
     const Point32 point = BackingPointForDrag(self, sender);
     g_state->DropFeedback.NotePosted(
-        EventQueue::PostDrop(Events(), point.X, point.Y, ReadPasteboard(sender.draggingPasteboard, wantedKinds)));
+        Events().Drop(point.X, point.Y, ReadPasteboard(sender.draggingPasteboard, wantedKinds)));
     return YES;
 }
 
@@ -462,7 +462,7 @@ namespace
         _pressedKeys[event.keyCode] = isDown ? key : Input::Key{};
     }
 
-    EventQueue::PostKey(Events(), key, isDown ? Input::KeyPhase::Press : Input::KeyPhase::Release, modifiers);
+    Events().Key(key, isDown ? Input::KeyPhase::Press : Input::KeyPhase::Release, modifiers);
 }
 
 - (BOOL)hasMarkedText
@@ -574,14 +574,14 @@ namespace
 {
     (void)sender;
     if (SAtomicLoad(&g_state->DestroyScheduled) != 0) return NSTerminateCancel;
-    EventQueue::Call(Events(), RequestShutdownInFrame, nullptr);
+    Events().Target.Call(RequestShutdownInFrame, nullptr);
     return NSTerminateCancel;
 }
 
 - (BOOL)windowShouldClose:(NSWindow*)sender
 {
     (void)sender;
-    EventQueue::Call(Events(), RequestShutdownInFrame, nullptr);
+    Events().Target.Call(RequestShutdownInFrame, nullptr);
     return NO;
 }
 
@@ -658,7 +658,7 @@ namespace
     (void)notification;
     LoopUIContentView* view = ContentView();
     [view resetInputState];
-    EventQueue::PostInputReset(Events());
+    Events().InputReset();
 }
 
 - (void)windowDidDeminiaturize:(NSNotification*)notification
@@ -683,14 +683,14 @@ namespace
 
     LoopUIContentView* ContentView() { return (__bridge LoopUIContentView*)g_state->ContentView; }
 
-    void RequestFrame() { EventQueue::Wake(Events()); }
+    void RequestFrame() { Events().Target.Wake(); }
 
     void RequestShutdownInFrame(void*)
     {
         if (g_state->Launch.OnShutdownRequested) g_state->Launch.OnShutdownRequested(g_state->Launch.User);
     }
 
-    EventQueue::Queue* Events() { return g_state->Launch.Events; }
+    Input::Sink Events() { return g_state->Launch.Events; }
 
     bool SystemDarkOnMain()
     {
@@ -1032,14 +1032,14 @@ namespace
             return;
         g_state->LastPointerPosition = point;
         g_state->HasLastPointerPosition = true;
-        EventQueue::PostPointerMove(Events(), point.X, point.Y, wake);
+        Events().PointerMove(point.X, point.Y, wake);
     }
 
     void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event)
     {
         const u16 modifiers =
             Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-        EventQueue::PostPointerButton(Events(), button, down, modifiers);
+        Events().PointerButton(button, down, modifiers);
     }
 
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber)
@@ -1093,7 +1093,7 @@ namespace
                 codePoint = 0xFFFD;
             }
 
-            EventQueue::PostText(Events(), codePoint);
+            Events().Text(codePoint);
             pushed = true;
             i += consumedUnits;
         }
@@ -1365,7 +1365,7 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 {
     S_FAIL_IF(![NSThread isMainThread], S("macOS Windowing::Run must execute on the process main thread"));
     S_FAIL_IF(!renderThreadMain, S("Windowing needs a render thread entry point"));
-    S_FAIL_IF(!config.Events, S("A window needs an event queue"));
+    S_FAIL_IF(!config.Events.Post, S("A window needs an input sink"));
 
     g_state->Launch = config;
     g_state->RenderThreadMain = renderThreadMain;

@@ -56,6 +56,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** Use `Typography::` instead of `Renderer::Typography::` for native font discovery.
+  For direct includes, use `loopui/runtime/` for `event_queue.h`, `tasks.h` and `clipboard.h`;
+  `loopui/renderer/` for drawing, `family.h`, `icons/icons.h` and `image.h`; and
+  `loopui/ui/input/` for `keys.h` and `drop.h`. Pixel codecs are in `loopui/platform/image/codec.h`.
+  The `loopui/loopui.h` umbrella includes these headers.
 - Gallery's Surface Playground now has Bloom and Pacific wallpapers.
 - Liquid Glass defaults to a stronger tint and less blur. Highlights adapt to the backdrop,
   and larger surfaces blur more detail in the center while keeping the rim sharp.

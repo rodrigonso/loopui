@@ -3,6 +3,7 @@
 // No windows.h or backend system headers here; backends include their own.
 
 #include "loopui/pch_platform.h"
+#include "loopui/renderer/renderer.h"
 
 #include "loopui/ui/theme.h"
 #include "loopui/ui/ui.h"

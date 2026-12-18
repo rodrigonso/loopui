@@ -8,12 +8,12 @@
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/runtime/tasks_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host_internal.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
 #include "loopui/ui/components/controls/calendar.h"
@@ -204,7 +204,10 @@ namespace Automation
             report.Output = Host::GetLastOutput(g->Host);
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::InFlight(events);
-            report.Requests = Http::InFlight(events, false);
+            Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
+            const u32 count = Http::Internal::Snapshot(EventQueue::Target(events), requests);
+            for (u32 i = 0; i < count; ++i)
+                if (!requests[i].AwaitingReply) ++report.Requests;
             report.Timers = Tasks::Internal::Waiting(events, &report.NextTimerUs);
             return report;
         }
@@ -1019,7 +1022,7 @@ namespace Automation
             g->Dragging = false;
             Input::Internal::Drop::Release(g->HeldDrop);
             g->HeldDrop = nullptr;
-            EventQueue::PostDropLeave(Host::GetEvents(g->Host));
+            EventQueue::Sink(Host::GetEvents(g->Host)).DropLeave();
             return Step() && Follow();
         }
 
@@ -2349,20 +2352,20 @@ namespace Automation
             return nullptr;
         }
 
-        Http::Internal::Route AnswerRequest(Engine* engine, HttpRequest* request, Http::Internal::Scripted* response, bool live = true)
+        bool AnswerRequest(Engine* engine, HttpRequest* request, Http::Internal::Reply* response, bool live = true)
         {
             const HttpRule* rule = FindRule(engine, request->Method, request->Url, false);
             if (!rule && !engine->Offline && live)
             {
                 request->Served = S("live");
-                return Http::Internal::Route::Live;
+                return false;
             }
             *response = {};
             if (!rule || rule->Kind == HttpRule::Fail)
             {
                 response->Error = Http::Error::Transport;
                 request->Served = rule ? S("fail") : S("offline");
-                return Http::Internal::Route::Respond;
+                return true;
             }
             response->StatusCode = rule->Status;
             response->Headers = rule->Headers;
@@ -2370,7 +2373,7 @@ namespace Automation
             response->Body = rule->Body;
             response->BodyLengthBytes = rule->BodyLength;
             request->Served = S("route");
-            return Http::Internal::Route::Respond;
+            return true;
         }
 
         void RecordRequest(Engine* engine, const HttpRequest& request)
@@ -2389,14 +2392,16 @@ namespace Automation
             entry.Url = copy;
         }
 
-        Http::Internal::Route InterceptHttp(void* user, Http::RequestId id, const Http::Request& request, Http::Internal::Scripted* response)
+        bool SendHttp(void* user, Http::RequestId id, const Http::Request& request)
         {
             auto* engine = (Engine*)user;
             HttpRequest entry = { id.Value, request.Method, request.Url, S("hold") };
-            const auto route = FindRule(engine, request.Method, request.Url, true) ? Http::Internal::Route::Hold
-                : AnswerRequest(engine, &entry, response);
+            const bool held = FindRule(engine, request.Method, request.Url, true) != nullptr;
+            Http::Internal::Reply response;
+            const bool handled = held || AnswerRequest(engine, &entry, &response);
             RecordRequest(engine, entry);
-            return route;
+            if (handled && !held) S_FAIL_IF(!Http::Internal::Deliver(id, response), S("Could not deliver HTTP response"));
+            return handled;
         }
 
         void CompletedHttp(void* user, const Http::Response& response)
@@ -2482,15 +2487,16 @@ namespace Automation
 
         void ReleaseRequests(const Command& c)
         {
-            Http::Internal::HeldRequest held[Http::Internal::c_maxRequestSlots];
-            const u32 count = Http::Internal::HeldRequests(Host::GetEvents(g->Host), held);
+            Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
+            const u32 count = Http::Internal::Snapshot(EventQueue::Target(Host::GetEvents(g->Host)), requests);
             u32 released = 0;
             for (u32 i = 0; i < count; ++i)
             {
-                const auto& pending = held[i];
+                const auto& pending = requests[i];
+                if (!pending.AwaitingReply) continue;
                 if (c.RequestId && pending.Id.Value != c.RequestId) continue;
                 HttpRequest entry = { pending.Id.Value, pending.Verb, pending.Url };
-                Http::Internal::Scripted response;
+                Http::Internal::Reply response;
                 AnswerRequest(g, &entry, &response, false);
                 if (!Http::Internal::Deliver(pending.Id, response)) continue;
                 ++released;
@@ -2542,9 +2548,10 @@ namespace Automation
             if (!c.Reset) return;
             g->RequestCount = g->RequestsDropped = 0;
             SArena_Reset(g->RequestArena);
-            Http::Internal::HeldRequest held[Http::Internal::c_maxRequestSlots];
-            const u32 count = Http::Internal::HeldRequests(Host::GetEvents(g->Host), held);
-            for (u32 i = 0; i < count; ++i) RecordRequest(g, { held[i].Id.Value, held[i].Verb, held[i].Url, S("hold") });
+            Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
+            const u32 count = Http::Internal::Snapshot(EventQueue::Target(Host::GetEvents(g->Host)), requests);
+            for (u32 i = 0; i < count; ++i)
+                if (requests[i].AwaitingReply) RecordRequest(g, { requests[i].Id.Value, requests[i].Verb, requests[i].Url, S("hold") });
         }
 
         const SChar* ChangeName(FileSystem::Internal::Change change)
@@ -2567,6 +2574,18 @@ namespace Automation
             for (u32 i = 0; inside && i < length; ++i)
                 if (copy[i] == u'\\') copy[i] = u'/';
             return copy;
+        }
+
+        const SChar* SandboxDirectory(void* user, SArena* arena, FileSystem::Directory directory)
+        {
+            static constexpr const SChar* names[] = {
+                S("Home"), S("Desktop"), S("Documents"), S("Downloads"), S("Pictures"),
+                S("Music"), S("Videos"), S("AppData"), S("Cache"), S("Temporary"),
+            };
+            if ((u32)directory >= sizeof(names) / sizeof(names[0])) return nullptr;
+            const SChar* root = static_cast<Engine*>(user)->Folders;
+            const SChar* path = FileSystem::JoinPath(arena, root, names[(u32)directory]);
+            return path && FileSystem::MakeDirectory(root) && FileSystem::MakeDirectory(path) ? path : nullptr;
         }
 
         void ObserveFile(void* user, FileSystem::Internal::Change change, const SChar* path, const SChar* to)
@@ -2920,8 +2939,8 @@ namespace Automation
             if (carries) g->HeldDrop = payload;
             const Point32 physical = Physical(at);
             EventQueue::Queue* events = Host::GetEvents(g->Host);
-            if (!g->Dragging) EventQueue::PostDropEnter(events, physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
-            else EventQueue::PostDropMove(events, physical.X, physical.Y);
+            if (!g->Dragging) EventQueue::Sink(events).DropEnter(physical.X, physical.Y, Input::Internal::Drop::Summarize(g->HeldDrop));
+            else EventQueue::Sink(events).DropMove(physical.X, physical.Y);
             g->Dragging = true;
             if (!Step() || !Follow()) return;
 
@@ -2958,7 +2977,7 @@ namespace Automation
             Input::DropPayload* dropped = g->HeldDrop;
             g->HeldDrop = nullptr;
             g->Dragging = false;
-            EventQueue::PostDrop(events, physical.X, physical.Y, dropped);
+            EventQueue::Sink(events).Drop(physical.X, physical.Y, dropped);
             if (Step()) Follow();
         }
 
@@ -3178,8 +3197,8 @@ namespace Automation
 
     static Host::AppServices Services(Engine* engine, bool enabled)
     {
-        return { .Http = { engine, enabled ? InterceptHttp : nullptr, CompletedHttp },
-            .Files = { engine->Folders[0] ? engine->Folders : nullptr, enabled ? ObserveFile : nullptr, engine },
+        return { .Http = { engine, enabled ? SendHttp : nullptr, CompletedHttp },
+            .Files = { engine->Folders[0] ? SandboxDirectory : nullptr, enabled ? ObserveFile : nullptr, engine },
             .Desktop = engine->Driver ? nullptr : AnswerDesktop, .DesktopUser = engine, .Driver = engine->Driver };
     }
 

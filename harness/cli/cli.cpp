@@ -476,5 +476,5 @@ int main(int argc, char** argv)
     g_scriptArena = SArena_Create();
     SArena* input = SArena_Create();
     const auto arguments = Platform::ReadArguments(input, argc, argv);
-    return Dispatch(input, arguments);
+    return Harness::Cli::Dispatch(input, arguments);
 }

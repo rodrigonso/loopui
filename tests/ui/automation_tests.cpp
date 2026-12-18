@@ -1,5 +1,5 @@
 #include "tests/ui/interaction_app.h"
-#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/renderer/renderer_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/progress.h"
 #include "loopui/ui/components/primitives/spinner.h"

@@ -5,7 +5,7 @@
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/platform/input/input.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 
 namespace UI::RichText
 {

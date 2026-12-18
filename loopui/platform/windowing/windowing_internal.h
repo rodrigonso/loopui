@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/windowing/windowing.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/input/sink_internal.h"
 
 struct SArena;
 
@@ -32,7 +32,7 @@ namespace Windowing
         const SChar* AppIconResource = nullptr;
         const u8* AppIconPng = nullptr;
         u32 AppIconPngSize = 0;
-        EventQueue::Queue* Events = nullptr;
+        Input::Sink Events = {};
         void (*OnShutdownRequested)(void* user) = nullptr;
         // Win32-only: macOS has no ClearType setting-change message.
         void (*OnTextRenderingChanged)(void* user) = nullptr;
@@ -183,7 +183,7 @@ namespace Windowing::Internal
             const bool retry = token && token == Metrics.Token.Backdrop && !RetriedBackdrop;
             if (retry) RetriedBackdrop = true;
             SLockRelease(&MetricsLock);
-            if (retry) EventQueue::Wake(Launch.Events);
+            if (retry) Launch.Events.Target.Wake();
         }
 
     private:
@@ -198,7 +198,7 @@ namespace Windowing::Internal
             if (!NextBackdropToken) NextBackdropToken = 1;
             RetriedBackdrop = false;
             SLockRelease(&MetricsLock);
-            EventQueue::Wake(Launch.Events);
+            Launch.Events.Target.Wake();
         }
     };
 }

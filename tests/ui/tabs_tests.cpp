@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
@@ -335,8 +335,8 @@ namespace UiTests
         CHECK(App::Drag.Active && App::Drag.OutsideBar && App::Drag.StableID == 2);
 
         auto* queue = Host::GetEvents(app->Host);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::GetDragState().DragID.IsValid());
         Pointer(S("up"), x, y + 200);

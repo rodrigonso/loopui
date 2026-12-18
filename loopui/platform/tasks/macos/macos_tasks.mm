@@ -3,11 +3,13 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 
-#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/tasks/dispatch_internal.h"
 
 #if !__has_feature(objc_arc)
 #error "The macOS tasks backend requires Objective-C ARC."
 #endif
+
+static Tasks::Backend::FireFn g_fire = nullptr;
 
 @interface LoopUITaskNative : NSObject
 @property(nonatomic, strong) dispatch_source_t Source;
@@ -48,7 +50,7 @@
         if (!strongSelf) return;
 
         dispatch_source_cancel(strongSelf.Source);
-        Tasks::Internal::Fire(index, generation);
+        g_fire(index, generation);
     });
 
     dispatch_group_t cancellationGroup = _CancellationGroup;
@@ -73,7 +75,7 @@
     const u32 generation = _Generation;
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
     dispatch_group_async(_CancellationGroup, queue, ^{
-        Tasks::Internal::Fire(index, generation);
+        g_fire(index, generation);
     });
 }
 
@@ -91,7 +93,7 @@
 
 namespace Tasks::Backend
 {
-    void Initialize(SArena*, u32) {}
+    void Initialize(SArena*, u32, FireFn fire) { g_fire = fire; }
     void Shutdown() {}
 
     void* Schedule(u32 index, u32 generation, u32 delayMs)

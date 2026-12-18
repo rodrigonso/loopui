@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/crash_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/renderer/renderer_internal.h"
 #include "loopui/ui/effects_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/core/perf_internal.h"

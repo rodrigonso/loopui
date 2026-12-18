@@ -37,7 +37,7 @@ namespace Desktop::Internal
         void* Dialog = nullptr; // Native thread only.
         u32 Cancelled = 0;
         SLock Lock = {};
-        EventQueue::Queue* Events = nullptr;
+        Dispatch::Target Events = {};
         u32 References = 1;
         u32 Done = 0;
     };
@@ -45,7 +45,7 @@ namespace Desktop::Internal
     struct Context
     {
         Windowing::Handle Window = {};
-        EventQueue::Queue* Events = nullptr;
+        Dispatch::Target Events = {};
         bool (*Post)(Windowing::Handle, Windowing::NativeWork*) = Windowing::Post;
         Responder Respond = nullptr;
         void* User = nullptr;

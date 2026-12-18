@@ -63,6 +63,4 @@ namespace Input
     inline constexpr u32 MaxDropUrls = 64;
     inline constexpr u32 MaxDropVirtualFiles = 64;
     inline constexpr u64 MaxDropBytes = 256ull << 20;
-
-    const SChar* FindHtmlImageSource(SArena* arena, const SChar* html);
 }

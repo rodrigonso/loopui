@@ -29,10 +29,6 @@ namespace
     {
         std::string DisplayPath;
         bool InFramework = false;
-        bool InCore = false;
-        bool InPlatform = false;
-        bool InUi = false;
-        bool CanIncludeAutomation = false;
         bool IsPortableLayering = false;
         bool IsHeader = false;
         bool IsWinBackend = false;
@@ -108,11 +104,34 @@ namespace
     {
         return lowerRel == "loopui/win32.h"
             || lowerRel.starts_with("loopui/core/memory/win32/")
-            || (lowerRel.starts_with("loopui/platform/")
+            || ((lowerRel.starts_with("loopui/platform/") || lowerRel.starts_with("loopui/renderer/"))
                 && (Contains(lowerRel, "/win32/")
                     || Contains(lowerRel, "/d3d11/")
                     || Contains(lowerRel, "/winhttp/")
                     || Contains(lowerRel, "/wic/")));
+    }
+
+    enum class Layer { Core, Platform, Runtime, Renderer, Ui, Host, Automation, Entry, Other };
+
+    Layer LayerOf(std::string_view path)
+    {
+        if (path.starts_with("loopui/core/") || path == "loopui/pch_core.h") return Layer::Core;
+        if (path.starts_with("loopui/platform/") || path == "loopui/pch_platform.h"
+            || path == "loopui/win32.h" || path == "loopui/macos.h") return Layer::Platform;
+        if (path.starts_with("loopui/runtime/")) return Layer::Runtime;
+        if (path.starts_with("loopui/renderer/")) return Layer::Renderer;
+        if (path.starts_with("loopui/ui/") || path == "loopui/pch.h") return Layer::Ui;
+        if (path.starts_with("loopui/host/")) return Layer::Host;
+        if (path.starts_with("loopui/automation/")) return Layer::Automation;
+        if (path == "loopui/entry_internal.h") return Layer::Entry;
+        return Layer::Other;
+    }
+
+    bool ForbiddenDependency(Layer from, Layer to)
+    {
+        if (to == Layer::Other) return false;
+        if (from == Layer::Other) return to == Layer::Automation;
+        return from < to || (from == Layer::Renderer && to == Layer::Runtime);
     }
 
     bool IsLayeringExemptBackend(std::string_view lowerRel)
@@ -205,10 +224,10 @@ namespace
     bool IsHeapAllowlisted(std::string_view lowerRel)
     {
         return InList(lowerRel, {
-            "loopui/platform/image/image_internal.cpp",
+            "loopui/platform/image/codec.cpp",
             "loopui/platform/resources/macos/macos_resources.mm",
-            "loopui/platform/renderer/d3d11/d3d11_text.cpp",
-            "loopui/platform/renderer/metal/metal_text.mm" });
+            "loopui/renderer/d3d11/d3d11_text.cpp",
+            "loopui/renderer/metal/metal_text.mm" });
     }
 
     bool IsBannerAllowlisted(std::string_view lowerRel)
@@ -970,7 +989,7 @@ int main(int argc, char** argv)
             : std::string_view(displayPath);
         std::string lowerRel = ToLowerAscii(relView);
 
-        if (lowerRel.starts_with("loopui/platform/")
+        if ((lowerRel.starts_with("loopui/platform/") || lowerRel.starts_with("loopui/renderer/"))
             && !Contains(lowerRel, "/shaders/") && !Contains(lowerRel, "/generated/"))
         {
             std::string parentName = filePath.parent_path().filename().generic_string();
@@ -1000,10 +1019,7 @@ int main(int argc, char** argv)
         FileContext ctx;
         ctx.DisplayPath = std::move(displayPath);
         ctx.InFramework = lowerRel.starts_with("loopui/");
-        ctx.InCore = lowerRel.starts_with("loopui/core/");
-        ctx.InPlatform = lowerRel.starts_with("loopui/platform/");
-        ctx.InUi = lowerRel.starts_with("loopui/ui/");
-        ctx.CanIncludeAutomation = lowerRel.starts_with("loopui/automation/") || lowerRel == "loopui/entry_internal.h";
+        const Layer layer = LayerOf(lowerRel);
         ctx.IsPortableLayering = ctx.InFramework && !IsLayeringExemptBackend(lowerRel);
         ctx.IsHeader = IsHeaderExtension(lowerRel);
         ctx.IsWinBackend = IsWinBackendRel(lowerRel);
@@ -1044,6 +1060,11 @@ int main(int argc, char** argv)
             if (hasInclude)
             {
                 std::string lowerInc = ToLowerAscii(incPath);
+                std::replace(lowerInc.begin(), lowerInc.end(), '\\', '/');
+                if (lowerInc.starts_with("."))
+                    lowerInc = (fs::path(lowerRel).parent_path() / lowerInc).lexically_normal().generic_string();
+                else if (lowerInc.starts_with("loopui/"))
+                    lowerInc = fs::path(lowerInc).lexically_normal().generic_string();
                 if (lowerInc == "loopui.h" || lowerInc.ends_with("/loopui.h"))
                 {
                     violations.push_back({
@@ -1052,27 +1073,11 @@ int main(int argc, char** argv)
                         std::string(TrimAscii(rawLine))
                     });
                 }
-                else if (ctx.InCore && (Contains(lowerInc, "loopui/platform/") || Contains(lowerInc, "loopui/ui/") || Contains(lowerInc, "loopui/host/")))
+                else if (ForbiddenDependency(layer, LayerOf(lowerInc)))
                 {
                     violations.push_back({
                         ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                        "core/ must not include headers from platform/, ui/, or host/",
-                        std::string(TrimAscii(rawLine))
-                    });
-                }
-                else if (ctx.InPlatform && (Contains(lowerInc, "loopui/ui/") || Contains(lowerInc, "loopui/host/")))
-                {
-                    violations.push_back({
-                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                        "platform/ must not include headers from ui/ or host/",
-                        std::string(TrimAscii(rawLine))
-                    });
-                }
-                else if (ctx.InUi && Contains(lowerInc, "loopui/host/"))
-                {
-                    violations.push_back({
-                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                        "ui/ must not include headers from host/",
+                        "cannot include higher or sibling layer header '" + lowerInc + "'",
                         std::string(TrimAscii(rawLine))
                     });
                 }
@@ -1081,14 +1086,6 @@ int main(int argc, char** argv)
                     violations.push_back({
                         ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
                         "framework layers must not depend on application startup",
-                        std::string(TrimAscii(rawLine))
-                    });
-                }
-                else if (!ctx.CanIncludeAutomation && Contains(lowerInc, "loopui/automation/"))
-                {
-                    violations.push_back({
-                        ctx.DisplayPath, lineNo, "LOOPUI001", "LAYERING VIOLATION",
-                        "core/, platform/, ui/ and host/ must not include headers from automation/",
                         std::string(TrimAscii(rawLine))
                     });
                 }

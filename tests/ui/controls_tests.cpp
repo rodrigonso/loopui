@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/controls/button.h"
@@ -198,8 +198,8 @@ namespace UiTests
 
         for (int i = 0; i < 5; ++i) DO(engine, "key arrow-down --wait");
         DO(engine, "assert nf.value == 0");
-        EventQueue::PostKey(queue, Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
-        EventQueue::PostKey(queue, Input::Keys::ArrowUp, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::ArrowUp, Input::KeyPhase::Press, 0);
         DO(engine, "wait --frames 1");
         DO(engine, "assert nf.value == 2");
     }
@@ -209,8 +209,8 @@ namespace UiTests
         DO(engine, "assert tags.status == success");
         DO(engine, "type --in tags __tag_input_field 'alpha;beta,' --wait");
         DO(engine, "assert tags.count == 2");
-        EventQueue::PostText(queue, u'x');
-        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u'x');
+        EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         DO(engine, "wait --frames 1");
         DO(engine, "assert tags.count == 2");
         DO(engine, "key backspace --wait");
