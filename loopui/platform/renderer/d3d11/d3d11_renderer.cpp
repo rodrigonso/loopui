@@ -1150,6 +1150,8 @@ namespace Renderer
                 CountShaderPasses(command);
                 if (pass.Output)
                 {
+                    if (boundTextures[LoopUITextureIndexPrimary] == pass.Output->Texture)
+                        BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
                     auto* output = static_cast<ID3D11RenderTargetView*>(pass.Output->Attachment);
                     const auto size = pass.Output->Size;
                     const D3D11_VIEWPORT local = { 0, 0, (f32)size.Width, (f32)size.Height, 0, 1 };

@@ -107,6 +107,7 @@ namespace Renderer
     {
         DrawCommandKind Kind = DrawCommandKind::Quads;
         QuadMode Mode = QuadMode::Standard;
+        bool AdaptiveGlyphs = false;
         u32 Start = 0;
         u32 Count = 0;
         union
@@ -158,6 +159,7 @@ namespace Renderer
 
         TextAntialiasing Antialiasing = TextAntialiasing::Grayscale;
         Internal::OpaqueFillRange OpaqueFill = {};
+        Internal::BackdropScope* Backdrop = nullptr;
     };
 
     struct FrameState
@@ -407,7 +409,7 @@ namespace Renderer
         return true;
     }
 
-    inline void DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode)
+    inline DrawCommand* DrawListBatchQuad(DrawList* dl, TextureHandle texture, TextureHandle glyphTexture, QuadMode mode)
     {
         DrawCommand* command = SArray_Last(&dl->Commands);
         const bool joins = command && command->Kind == DrawCommandKind::Quads && command->Mode == mode
@@ -425,6 +427,7 @@ namespace Renderer
         if (glyphTexture && !command->GlyphTexture)
             command->GlyphTexture = DrawListRetainTexture(*dl, glyphTexture);
         ++command->Count;
+        return command;
     }
 
     inline DrawInstance* DrawListPushQuad(TextureHandle texture, u32 clipIndex, QuadMode mode = QuadMode::Standard)
@@ -449,6 +452,13 @@ namespace Renderer
     TextAntialiasing DrawListTextAntialiasing(bool translationOnly, Rect32 scissor);
     void DrawListResolveRunAntialiasing(u32 start);
 
+    inline u32 AlternateGlyphColor(const Internal::BackdropScope& backdrop, u32 color)
+    {
+        for (const auto& ink : backdrop.Colors)
+            if ((color >> 8) == (PackColor(ink.Normal) >> 8)) return PackColor(ink.Alternate);
+        return 0;
+    }
+
     inline void DrawListPushGlyph(const GlyphAtlas::Entry& glyph, f32 x, f32 y, u32 color, TextAntialiasing antialiasing, bool cull)
     {
         const f32 width = (f32)glyph.Width, height = (f32)glyph.Height;
@@ -459,7 +469,10 @@ namespace Renderer
         const ShadingType monochrome = antialiasing == TextAntialiasing::Grayscale ? ShadingType::GlyphGrayscale : ShadingType::GlyphClearType;
         DrawList* dl = &g_frameState->DrawList;
         const u32 clipIndex = DrawListResolveClip(x, y, width, height);
-        DrawListBatchQuad(dl, nullptr, glyph.PageHandle, QuadMode::Standard);
+        const auto* backdrop = dl->Backdrop;
+        const u32 alternate = backdrop && !glyph.IsColor ? AlternateGlyphColor(*backdrop, color) : 0;
+        auto* batch = DrawListBatchQuad(dl, alternate ? backdrop->Source->Texture : nullptr, glyph.PageHandle, QuadMode::Standard);
+        if (alternate) batch->AdaptiveGlyphs = true;
         constexpr f32 c_atlasScale = 1.0f / (f32)GlyphAtlas::c_pageDimension;
         SArray_Push(&dl->Instances, DrawInstance{
                                         .PosX = x,
@@ -471,8 +484,8 @@ namespace Renderer
                                         .TexW = width * c_atlasScale,
                                         .TexH = height * c_atlasScale,
                                         .Color = color,
-                                        .Color2 = 0,
-                                        .CornerRadii = {},
+                                        .Color2 = alternate,
+                                        .CornerRadii = { alternate ? backdrop->Threshold : 0.0f, alternate && backdrop->Invert ? 1.0f : 0.0f },
                                         .BorderThickness = 0.0f,
                                         .Flags = (u32)(glyph.IsColor ? ShadingType::ColorGlyph : monochrome),
                                         .ClipIndex = clipIndex,

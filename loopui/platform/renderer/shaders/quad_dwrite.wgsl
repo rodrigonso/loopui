@@ -16,7 +16,7 @@ struct DualSource {
 }
 
 fn glyph_enhance(mask: vec3f, color: vec3f, enhanced: f32) -> vec3f {
-    let contrast = enhanced * saturate(dot(color, vec3f(0.30, 0.59, 0.11) * -4.0) + 3.0);
+    let contrast = enhanced * saturate(3.0 - 4.0 * luma(color));
     return mask * (contrast + 1.0) / (mask * contrast + 1.0);
 }
 
@@ -37,19 +37,21 @@ fn loopui_quad_fragment(p: QuadFragment) -> DualSource {
     let clip = clip_coverage(p.position.xy, p.mask);
     if kind == ShadingTypeGlyphGrayscale {
         let mask = textureSample(glyphs, point_clamp, p.uv).a;
-        let gray = glyph_gray_coverage(mask, p.color.rgb);
-        let color = glyph_grayscale(gray, p.color, clip);
+        let ink = glyph_color(p);
+        let gray = glyph_gray_coverage(mask, ink.rgb);
+        let color = glyph_grayscale(gray, ink, clip);
         return DualSource(color, color.aaaa);
     }
     if kind == ShadingTypeGlyphClearType {
         let glyph = textureSample(glyphs, point_clamp, p.uv);
         let mask = select(glyph.rgb, glyph.bgr, text.geometry == 2u);
-        let corrected = glyph_correct(glyph_enhance(mask, p.color.rgb, text.contrast), p.color.rgb);
-        let gray = glyph_gray_coverage(glyph.a, p.color.rgb);
+        let ink = glyph_color(p);
+        let corrected = glyph_correct(glyph_enhance(mask, ink.rgb, text.contrast), ink.rgb);
+        let gray = glyph_gray_coverage(glyph.a, ink.rgb);
         // Attenuate the destination separately for each subpixel.
-        let weights = mix(vec3f(gray), corrected, saturate(text.level)) * (p.color.a * clip);
+        let weights = mix(vec3f(gray), corrected, saturate(text.level)) * (ink.a * clip);
         let alpha = max(weights.r, max(weights.g, weights.b));
-        return DualSource(vec4f(p.color.rgb * weights, alpha), vec4f(weights, alpha));
+        return DualSource(vec4f(ink.rgb * weights, alpha), vec4f(weights, alpha));
     }
     var result: vec4f;
     if kind == ShadingTypeColorGlyph {

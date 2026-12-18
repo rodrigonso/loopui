@@ -35,6 +35,12 @@ fn coverage(d: f32) -> f32 {
     return 1.0 - smoothstep(-0.5, 0.5, d);
 }
 
+fn glyph_color(p: QuadFragment) -> vec4f {
+    if p.color2.a == 0.0 { return p.color; }
+    let dark = backdrop_luma(image) < p.radii.x;
+    return vec4f(select(p.color.rgb, p.color2.rgb, dark != (p.radii.y > 0.0)), p.color.a);
+}
+
 fn glyph_grayscale(mask: f32, color: vec4f, clip: f32) -> vec4f {
     let alpha = mask * color.a * clip;
     return vec4f(color.rgb * alpha, alpha);

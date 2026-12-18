@@ -348,6 +348,9 @@ toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 - **Follow the preference:** call `.SurfaceBackground()` each build. It replaces the
   fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
   colour or default tint.
+- **Use a particular glass style:** `.SurfaceBackground(UI::LiquidGlassStyle::Clear())`
+  uses the same Clear material as Gallery, including glass-specific shadow treatment,
+  without changing the app's surface preference.
 - **Use a fixed effect:** set `.BackdropShader(UI::Effects::LiquidGlass())` or
   `.BackdropShader(UI::Effects::Frost())`. Both use theme defaults. To use the app
   preset, pass `UI::Effects::GetLiquidGlassPreset()` or `UI::Effects::GetFrostPreset()`
@@ -369,19 +372,43 @@ In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
 Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
 
-Liquid Glass defaults to 32% tint. The theme tint strengthens where the backdrop
-would reduce text contrast, without changing the preset. Set `TintColor` for a
-fixed tint or `TintOpacity` to zero for no tint.
+Regular Liquid Glass defaults to 32% tint. With the theme tint, the material narrows the
+rim and compresses the backdrop's brightness range without desaturating it. This
+helps text stand out over bright, dark and colorful content. Set `TintColor` for
+a fixed tint or `TintOpacity` to zero for an untinted lens. Both opt out of the
+theme's brightness correction and rim softening.
 
-`Refraction` (0–1, default 0.6) scales the bend linearly. The bend peaks near the
-rim, with slight color separation at steep angles. `Highlight` (0–2, default 0.4)
-controls the contour, sheen and reflections. Highlights pick up local color and
-widen over bright details.
+Compact glass controls (shorter side up to 64 logical pixels) use the same fixed
+backdrop samples for the surface, labels and monochrome icons. Light
+theme glass switches to a dark surface with light text on very dark content.
+Dark theme glass stays dark. The white-tinted Clear preset chooses text contrast
+from the transmitted brightness without changing its tint. This affects glyphs
+using the theme's `Text`, `TextSecondary` and `TextMuted` colors, not color glyphs,
+other ink colors or content inside an opaque child or another backdrop.
 
-With refraction enabled, the rim stays sharp as the interior blur increases. As the
-shorter side grows from 64 to 256 logical pixels, the default interior sigma rises
-smoothly from 1.2 to 3.6. The increase is capped at `min(5, 2 × BlurSigma)`.
-Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for a clear lens.
+`Refraction` (0–1, default 0.6) scales the bend linearly. On Regular glass the bend
+peaks near the rim, with slight color separation at steep angles. `Highlight` (0–2, default 0.4)
+controls the contour, sheen and reflections. The theme and Clear presets concentrate
+reflections in the outer logical pixel and pick up color from the backdrop.
+
+With refraction enabled, the default interior sigma rises smoothly from 4 to 12 as
+the shorter side grows from 64 to 192 logical pixels. The increase is capped at
+`min(8, 2 × BlurSigma)`. The theme lens bends light more strongly as it thickens.
+Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for an unblurred lens.
+
+`UI::LiquidGlassStyle::Clear()` selects `LiquidGlassVariant::Clear` with 0.9
+refraction and a light white tint. Its curved edge reflects detail from farther
+inside the pane, turning smoothly around corners. The bend fades to zero within
+20 logical pixels or 30% of the shorter side, whichever is smaller. Its base
+opacity is 8% and blur sigma is 1.5. Compact controls scatter more light: the
+tint strengthens and sigma rises to 3. Large panes retain more detail. For a
+completely untinted, unblurred lens use `{ .TintOpacity = 0, .BlurSigma = 0 }`
+instead.
+
+On `.SurfaceBackground()` glass, the theme's `Raised` and `Floating` shadows grow
+from 45% to full size over the same range. Regular glass softens dark-theme shadows;
+Clear retains only a faint shadow in either theme. Neither adds a shadow, alters
+custom shadows or changes the shadow of a fixed `.BackdropShader()`.
 
 Values must be finite and nonnegative; opacities and noise cannot exceed 1.
 Invalid presets return `false` without changing the current settings.
