@@ -57,8 +57,6 @@ namespace Renderer
             u32 PhysicalFontCount = 0;
             RasterScratch GrayScratch = {};
             RasterScratch ColorScratch = {};
-            void* StagingBuffers[c_maxFramesInFlight] = {};
-            u32 StagingUsed = 0;
             SArray<void*> RegisteredFonts = {};
         };
         static_assert(std::is_trivially_destructible_v<TextState>);
@@ -1220,17 +1218,8 @@ namespace Renderer
             }
             SArray_ReleaseOwned(&g_textState->RegisteredFonts);
             [owner.RegisteredFontData removeAllObjects];
-            for (u32 index = 0; index < c_maxFramesInFlight; ++index)
-            {
-                MetalReleaseObject(&g_textState->StagingBuffers[index]);
-            }
             g_textState = nullptr;
         }
-    }
-
-    void PrepareTextFrame()
-    {
-        g_textState->StagingUsed = 0;
     }
 
     bool RegisterFontData(const void* fontData, u32 fontDataSize)
@@ -1388,31 +1377,24 @@ namespace Renderer
 
                 id<MTLBuffer> staging = nil;
                 u32 offset = 0;
-                if (byteCount <= c_stagingBufferBytes)
+                auto& buffers = owner->FrameBuffers[g_rendererState->FrameResourceIndex];
+                if (byteCount <= c_stagingBufferBytes - buffers.GlyphBytesUsed)
                 {
-                    void** slot = &g_textState->StagingBuffers[g_rendererState->FrameResourceIndex];
-                    if (!*slot)
+                    if (!buffers.GlyphStaging)
                     {
-                        id<MTLBuffer> created = [owner.Device newBufferWithLength:c_stagingBufferBytes
-                                                                          options:MTLResourceStorageModeShared];
-                        if (!created) return false;
-                        created.label = @"LoopUI glyph atlas staging";
-                        *slot = MetalRetainObject(created);
+                        buffers.GlyphStaging = [owner.Device newBufferWithLength:c_stagingBufferBytes options:MTLResourceStorageModeShared];
+                        if (!buffers.GlyphStaging) return false;
+                        buffers.GlyphStaging.label = @"LoopUI glyph atlas staging";
                     }
-                    if (g_textState->StagingUsed + byteCount <= c_stagingBufferBytes)
-                    {
-                        staging = (__bridge id<MTLBuffer>)*slot;
-                        offset = g_textState->StagingUsed;
-                        g_textState->StagingUsed += byteCount;
-                    }
+                    staging = buffers.GlyphStaging;
+                    offset = buffers.GlyphBytesUsed;
+                    buffers.GlyphBytesUsed += byteCount;
                 }
-
-                if (!staging)
+                else
                 {
                     staging = [owner.Device newBufferWithLength:byteCount options:MTLResourceStorageModeShared];
                     if (!staging) return false;
                     staging.label = @"LoopUI glyph atlas staging (oversize)";
-                    offset = 0;
                 }
 
                 u8* destination = (u8*)staging.contents + offset;

@@ -12,6 +12,8 @@ namespace UnitTests
     void DrawBuffer_Resize_PreservesHeadroomAndAvoidsOverflow()
     {
         using Renderer::DrawBufferCapacity;
+        Expect(!DrawBufferCapacity(0, 0, 128, false, 0) && !DrawBufferCapacity(0, 0, 128, true, 512),
+            "an idle frame slot stays unallocated even when another slot saw a peak");
         const u32 grown = DrawBufferCapacity(0, 513, 128, false, 0);
         Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false, 20) == grown, "draw buffers keep spare capacity until shrink");
         Expect(DrawBufferCapacity(grown, 20, 128, true, 20) == 128, "shrink keeps the initial draw buffer allocation");

@@ -8,19 +8,18 @@ namespace Renderer
         template <typename T> void ResetDrawArray(DrawArray<T>& array)
         {
             array.Clear();
-            if (g_frameState->ShrinkTriggered)
+            if (g_frameState->Shrink == ShrinkAction::Trim)
             {
                 // Metal's in-flight buffers consume the completed window on different frames.
                 array.ShrinkPeak = array.Peak;
                 SArray_ShrinkOwned(&array, array.NextCapacity(array.Capacity, true));
             }
-            if (g_frameState->ShrinkTriggered || g_frameState->ShrinkReset) array.Peak = 0;
+            if (g_frameState->Shrink != ShrinkAction::None) array.Peak = 0;
         }
 
         void DrawListReset(Size32 viewportSize)
         {
             DrawList& dl = g_frameState->DrawList;
-            ReleaseRetainedTextures();
             ResetDrawArray(dl.Instances);
             ResetDrawArray(dl.Clips);
             ResetDrawArray(dl.ShaderSlots);
@@ -137,29 +136,22 @@ namespace Renderer
             return true;
         }
 
-        void UpdateShrinkTracker(u32 frameWidth, u32 frameHeight)
+        ShrinkAction UpdateShrinkTracker(u32 frameWidth, u32 frameHeight)
         {
             FrameState* fs = g_frameState;
-            fs->ShrinkTriggered = false;
-            fs->ShrinkReset = false;
-
             if (frameWidth > fs->ShrinkMaxWidth || frameHeight > fs->ShrinkMaxHeight)
             {
                 fs->ShrinkMaxWidth = max(frameWidth, fs->ShrinkMaxWidth);
                 fs->ShrinkMaxHeight = max(frameHeight, fs->ShrinkMaxHeight);
                 fs->ShrinkStableFrames = 0;
-                fs->ShrinkReset = true;
-                return;
+                return ShrinkAction::Reset;
             }
 
-            fs->ShrinkStableFrames++;
-            if (fs->ShrinkStableFrames >= FrameState::c_shrinkCooldownFrames)
-            {
-                fs->ShrinkTriggered = true;
-                fs->ShrinkMaxWidth = frameWidth;
-                fs->ShrinkMaxHeight = frameHeight;
-                fs->ShrinkStableFrames = 0;
-            }
+            if (++fs->ShrinkStableFrames < FrameState::c_shrinkCooldownFrames) return ShrinkAction::None;
+            fs->ShrinkMaxWidth = frameWidth;
+            fs->ShrinkMaxHeight = frameHeight;
+            fs->ShrinkStableFrames = 0;
+            return ShrinkAction::Trim;
         }
     }
 
@@ -218,16 +210,6 @@ namespace Renderer
             auto& glyph = instances.Data[i];
             if (glyph.Flags == (u32)ShadingType::GlyphClearType) glyph.Flags = (u32)ShadingType::GlyphGrayscale;
         }
-    }
-
-    void ReleaseRetainedTextures()
-    {
-        DrawList& dl = g_frameState->DrawList;
-        for (u32 i = 0; i < dl.RetainedTextures.Count; i++)
-        {
-            Backend::ReleaseTexture(&dl.RetainedTextures.Data[i]);
-        }
-        dl.RetainedTextures.Clear();
     }
 
     void DrawListPushClip(Rect32f rect, Corners radii)
@@ -376,6 +358,7 @@ namespace Renderer
 
     u32 DrawBufferCapacity(u32 current, u32 required, u32 minimum, bool shrinkPending, u32 peak)
     {
+        if (!current && !required) return 0;
         const u32 demand = LoopUI::Max(required, peak);
         if (shrinkPending && current > (u64)demand * 3) return LoopUI::Max(demand * 2, minimum);
         u32 result = LoopUI::Max(current, minimum);
@@ -406,16 +389,18 @@ namespace Renderer
 
         void EndRecording()
         {
-            if (!g_frameState) return;
+            if (!g_frameState || !g_frameState->Recording) return;
             g_frameState->Recording = false;
-            ReleaseRetainedTextures();
+            auto& textures = g_frameState->DrawList.RetainedTextures;
+            for (u32 i = 0; i < textures.Count; ++i) Backend::ReleaseTexture(&textures.Data[i]);
+            textures.Clear();
             SArena_Reset(g_frameState->PathScratchArena);
         }
 
         void ShutdownFrameState()
         {
             if (!g_frameState) return;
-            ReleaseRetainedTextures();
+            EndRecording();
             DrawList& dl = g_frameState->DrawList;
             SArray_ReleaseOwned(&dl.Instances);
             SArray_ReleaseOwned(&dl.Clips);
@@ -431,6 +416,7 @@ namespace Renderer
 
         void BeginRecording(Size32 viewportSize, f32 scale, FrameBackground background)
         {
+            S_FAIL_IF(g_frameState->Recording, S("A frame is already being recorded"));
             SArena_Reset(g_frameState->FrameArena);
             g_frameState->FrameCounter++;
             g_frameState->CurrentFrameSize = viewportSize;
@@ -442,7 +428,7 @@ namespace Renderer
             g_frameState->ClearColor[1] = clear.G / 255.0f * a;
             g_frameState->ClearColor[2] = clear.B / 255.0f * a;
             g_frameState->ClearColor[3] = a;
-            UpdateShrinkTracker(viewportSize.Width, viewportSize.Height);
+            g_frameState->Shrink = UpdateShrinkTracker(viewportSize.Width, viewportSize.Height);
 
             DrawListReset(viewportSize);
             g_frameState->Recording = true;

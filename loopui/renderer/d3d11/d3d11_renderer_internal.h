@@ -64,7 +64,6 @@ namespace Renderer
 
     struct DeviceResources
     {
-        IDXGIFactory7* DXGIFactory = nullptr;
         ID3D11Device* Device = nullptr;
         ID3D11DeviceContext* Context = nullptr;
 
@@ -93,8 +92,7 @@ namespace Renderer
         ID3D11ShaderResourceView* SRV = nullptr;
         IPresentationBuffer* PresentationBuffer = nullptr;
         HANDLE AvailableEvent = nullptr;
-        u32 AllocatedWidth = 0;
-        u32 AllocatedHeight = 0;
+        Size32 AllocatedSize = {};
     };
 
     struct TextRenderingState
@@ -129,6 +127,20 @@ namespace Renderer
         Size32 AllocatedSize = {};
     };
 
+    struct DrawBuffer
+    {
+        ID3D11Buffer* Buffer = nullptr;
+        ID3D11ShaderResourceView* SRV = nullptr;
+        u32 Capacity = 0;
+
+        void Release()
+        {
+            S_RELEASE_AND_NULL(SRV);
+            S_RELEASE_AND_NULL(Buffer);
+            Capacity = 0;
+        }
+    };
+
     struct QuadPipeline
     {
         ID3D11VertexShader* VS = nullptr;
@@ -139,15 +151,10 @@ namespace Renderer
         ID3D11InputLayout* InputLayout = nullptr;
         ID3D11Buffer* VertexBuffer = nullptr;
         ID3D11Buffer* IndexBuffer = nullptr;
-        ID3D11Buffer* InstanceBuffer = nullptr;
-        u32 InstanceBufferCapacity = 0;
-        ID3D11Buffer* ClipBuffer = nullptr;
-        ID3D11ShaderResourceView* ClipBufferSRV = nullptr;
-        u32 ClipBufferCapacity = 0;
+        DrawBuffer Instances;
+        DrawBuffer Clips;
+        DrawBuffer ShaderSlots;
         ID3D11Buffer* ConstantBuffer = nullptr;
-        ID3D11Buffer* ShaderSlots = nullptr;
-        ID3D11ShaderResourceView* ShaderSlotsSRV = nullptr;
-        u32 ShaderSlotCapacity = 0;
         ID3D11BlendState* BlendState = nullptr;
         ID3D11BlendState* AlphaBlendState = nullptr;
         ID3D11BlendState* OpaqueBlendState = nullptr;
@@ -177,10 +184,8 @@ namespace Renderer
         ID3D11VertexShader* VS = nullptr;
         ID3D11PixelShader* PS = nullptr;
         ID3D11InputLayout* InputLayout = nullptr;
-        ID3D11Buffer* VertexBuffer = nullptr;
-        ID3D11Buffer* IndexBuffer = nullptr;
-        u32 VertexBufferCapacity = 0;
-        u32 IndexBufferCapacity = 0;
+        DrawBuffer Vertices;
+        DrawBuffer Indices;
     };
 
     struct RendererState
@@ -208,8 +213,6 @@ namespace Renderer
         FrameTimings Timings = {};
     };
     inline RendererState* g_rendererState = nullptr;
-
-    void SubmitFramePasses(u32 viewportW, u32 viewportH);
 
     void ReleaseColorGlyphResources();
 }

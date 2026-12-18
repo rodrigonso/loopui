@@ -314,6 +314,12 @@ shutdown. A zero-sized or unavailable target still closes its recording without 
 atlas batch. Cancellation never presents; Metal still commits pending atlas uploads because
 the next frame can reuse those glyphs.
 
+`renderer/internal/draw_list.h` replays commands in paint order, resolves the source texture
+for copies and backdrop captures, and counts draws and shader passes. Both backends use the
+same recent peak to size their upload buffers. D3D11 owns each dynamic buffer with its view
+and capacity. Metal keeps draw and glyph staging buffers together per in-flight frame and
+trims each set when its slot is reused. Pipeline binding and synchronization stay native.
+
 ## Image rendering
 
 `UI::Image` handles layout, fit, alignment and fallback content. `Renderer::DrawImage` in

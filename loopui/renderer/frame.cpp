@@ -31,7 +31,7 @@ namespace Renderer
 
     void BeginFrame(Target* target, Size32 size, f32 scale, FrameBackground background)
     {
-        S_FAIL_IF(!g_frameState || g_frameState->Recording, S("A frame is already being recorded or graphics is not initialized"));
+        S_FAIL_IF(!g_frameState, S("Graphics is not initialized"));
         Internal::BeginRecording(size, scale, background);
         // A zero-sized or unavailable surface still records a frame, but never opens an atlas batch.
         g_frameState->TargetReady = Backend::Prepare(target, size, background);

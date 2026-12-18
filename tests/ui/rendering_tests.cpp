@@ -333,7 +333,7 @@ namespace UiTests
         RendererTargetApp app;
         PathBuilder line(app.Scratch.Arena, 2);
         line.MoveTo(1, 4).LineTo(8, 4);
-        const auto stroke = PathStyle{}.Stroke(Color(0xffffff), 1);
+        const auto stroke = PathStyle{}.Stroke(Color(0xffffff), 2);
         auto render = [&](u32 lines)
         {
             app.Begin({ 672, 16 });
@@ -348,8 +348,8 @@ namespace UiTests
         CHECK(vertices > list.PathVertices.Minimum && indices > list.PathIndices.Minimum);
 #if S_PLATFORM_WINDOWS
         const auto& pipeline = g_rendererState->PathPipeline;
-        const u32 gpuVertices = pipeline.VertexBufferCapacity;
-        const u32 gpuIndices = pipeline.IndexBufferCapacity;
+        const u32 gpuVertices = pipeline.Vertices.Capacity;
+        const u32 gpuIndices = pipeline.Indices.Capacity;
 #endif
         for (u32 cycle = 0; cycle < 3; ++cycle)
         {
@@ -357,15 +357,17 @@ namespace UiTests
                 render(i == 1 ? 1024 : 1 + cycle);
             CHECK(list.PathVertices.Capacity == vertices && list.PathIndices.Capacity == indices);
 #if S_PLATFORM_WINDOWS
-            CHECK(pipeline.VertexBufferCapacity == gpuVertices && pipeline.IndexBufferCapacity == gpuIndices);
+            CHECK(pipeline.Vertices.Capacity == gpuVertices && pipeline.Indices.Capacity == gpuIndices);
 #endif
         }
 
-        for (u32 i = 0; i < FrameState::c_shrinkCooldownFrames; ++i) render(1);
+        for (u32 i = 0; i < FrameState::c_shrinkCooldownFrames; ++i) render(0);
         CHECK(list.PathVertices.Capacity == list.PathVertices.Minimum && list.PathIndices.Capacity == list.PathIndices.Minimum);
 #if S_PLATFORM_WINDOWS
-        CHECK(pipeline.VertexBufferCapacity == list.PathVertices.Minimum && pipeline.IndexBufferCapacity == list.PathIndices.Minimum);
+        CHECK(pipeline.Vertices.Capacity == list.PathVertices.Minimum && pipeline.Indices.Capacity == list.PathIndices.Minimum);
 #endif
+        render(1);
+        CHECK(MatchRow(app.ReadRow(4, 9))(4, 255, 255, 255));
     }
 
     void Renderer_CutoutShadow_SkipsInteriorAndPreservesClippedEdges()

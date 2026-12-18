@@ -174,6 +174,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- The renderer now trims oversized path buffers after sustained low demand even when
+  subsequent frames draw no paths.
 - The event queue now holds all 65,536 events before rejecting input and grows in place
   without retaining old buffers.
 - Step indicators follow the theme's corner radius, including square corners. Stepper and

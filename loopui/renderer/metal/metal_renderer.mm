@@ -283,6 +283,7 @@ namespace Renderer
         template <typename T>
         void UploadDrawBuffer(const DrawArray<T>& data, bool shrink, id<MTLBuffer> __strong& buffer, NSString* label)
         {
+            if (!data.Count && !shrink) return;
             const u32 capacity = (u32)(buffer.length / sizeof(T));
             const u32 next = data.NextCapacity(capacity, shrink);
             if (next != capacity)
@@ -307,16 +308,11 @@ namespace Renderer
             return texture;
         }
 
-        void ApplyShrinkSignals()
+        void CommitFrame(id<MTLCommandBuffer> commandBuffer)
         {
-            if (!g_frameState->ShrinkTriggered && !g_frameState->ShrinkReset) return;
-
-            const bool pending = g_frameState->ShrinkTriggered;
-            for (auto& buffers : MetalOwner()->DrawBuffers)
-            {
-                buffers.ShrinkQuads = pending;
-                buffers.ShrinkPaths = pending;
-            }
+            [commandBuffer commit];
+            auto& index = g_rendererState->FrameResourceIndex;
+            index = (index + 1) % c_maxFramesInFlight;
         }
 
         void FinishFrame(LoopUIMetalOwner* owner)
@@ -444,25 +440,8 @@ namespace Renderer
     {
         @autoreleasepool
         {
-            LoopUIMetalOwner* owner = MetalOwner();
             ReleaseTextResources();
             for (Target& target : g_rendererState->Targets) ReleaseTarget(&target);
-
-            owner.RenderEncoder = nil;
-            owner.CommandBuffer = nil;
-            owner.Target = nil;
-            owner.PathPipeline = nil;
-            for (auto& pipeline : owner->QuadPipelines) pipeline = nil;
-            owner.FlatAlphaPipeline = nil;
-            owner.RingPipeline = nil;
-            owner.QuadVertexBuffer = nil;
-            owner.QuadIndexBuffer = nil;
-            owner.WhiteTexture = nil;
-            for (auto& sampler : owner->Samplers) sampler = nil;
-            owner.Library = nil;
-            owner.CommandQueue = nil;
-            owner.Device = nil;
-
             MetalReleaseObject(&g_rendererState->OwnerHandle);
             g_rendererState = nullptr;
         }
@@ -509,10 +488,14 @@ namespace Renderer
             g_rendererState->RenderPassStarted = false;
             target->HasCompletedFrame = false;
 
+            LoopUIMetalOwner* owner = MetalOwner();
+            if (g_frameState->Shrink != ShrinkAction::None)
+            {
+                for (auto& buffers : owner->FrameBuffers) buffers.ShrinkPending = g_frameState->Shrink == ShrinkAction::Trim;
+            }
             if (size.Width == 0 || size.Height == 0) return false;
 
             const f64 ticksToMs = 1000.0 / (f64)Time::GetHighResTickFrequency();
-            LoopUIMetalOwner* owner = MetalOwner();
             if (g_rendererState->FrameSemaphoreAcquired)
             {
                 g_rendererState->FrameSemaphoreAcquired = false;
@@ -544,9 +527,7 @@ namespace Renderer
                 owner.Target = EnsureTargetTexture(target, size.Width, size.Height);
             }
 
-            MTLCommandBufferDescriptor* commandDescriptor = [[MTLCommandBufferDescriptor alloc] init];
-            commandDescriptor.retainedReferences = YES;
-            owner.CommandBuffer = [owner.CommandQueue commandBufferWithDescriptor:commandDescriptor];
+            owner.CommandBuffer = [owner.CommandQueue commandBuffer];
             if (!owner.CommandBuffer)
             {
                 if (target->ActiveSurfaceIndex < c_surfaceRingCount)
@@ -560,15 +541,14 @@ namespace Renderer
             }
             owner.CommandBuffer.label = @"LoopUI frame";
 
-            ApplyShrinkSignals();
-            PrepareTextFrame();
-
-            g_rendererState->FrameResourceIndex = (u32)(g_rendererState->SubmittedFrameCount % c_maxFramesInFlight);
+            owner->FrameBuffers[g_rendererState->FrameResourceIndex].GlyphBytesUsed = 0;
             g_rendererState->CurrentTarget = target;
             g_rendererState->FrameWorkStartTick = target->NativeWindow ? Time::GetHighResTicks() : 0;
             return true;
         }
     }
+
+    static void SubmitFramePasses(LoopUIMetalOwner* owner, Size32 size);
 
     bool Backend::Submit(Windowing::FrameToken token)
     {
@@ -599,8 +579,7 @@ namespace Renderer
 
             [owner.UploadEncoder endEncoding];
             owner.UploadEncoder = nil;
-            CountFrameDraws();
-            SubmitFramePasses(size.Width, size.Height);
+            SubmitFramePasses(owner, size);
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
             MetalEndRenderEncoder();
 
@@ -629,7 +608,7 @@ namespace Renderer
                 }
                 dispatch_semaphore_signal(semaphore);
             }];
-            [commandBuffer commit];
+            CommitFrame(commandBuffer);
             if (resizeSync == Windowing::Internal::ResizeSync::Matching) [commandBuffer waitUntilCompleted];
             if (isWindowTarget) Windowing::NotifyFrameSubmitted(token);
             if (target->NativeWindow && g_rendererState->FrameWorkStartTick != 0)
@@ -639,7 +618,6 @@ namespace Renderer
                 RecordFrameWorkMs(cpuMs + owner->GpuTimeMs.load(std::memory_order_relaxed));
                 Windowing::Internal::NoteFrameCommitted();
             }
-            g_rendererState->SubmittedFrameCount++;
             target->CompletedSurfaceIndex = target->ActiveSurfaceIndex;
             target->HasCompletedFrame = true;
             FinishFrame(owner);
@@ -664,8 +642,7 @@ namespace Renderer
                     if (slot) SAtomicStore(&slot->GpuBusy, 0);
                     dispatch_semaphore_signal(semaphore);
                 }];
-                [owner.CommandBuffer commit];
-                g_rendererState->SubmittedFrameCount++;
+                CommitFrame(owner.CommandBuffer);
             }
             else
             {
@@ -738,31 +715,24 @@ namespace Renderer
         if (g_rendererState) GlyphAtlas::OnRasterizationParamsChanged();
     }
 
-    void SubmitFramePasses(u32 viewportWidth, u32 viewportHeight)
+    static void SubmitFramePasses(LoopUIMetalOwner* owner, Size32 size)
     {
         const DrawList& drawList = g_frameState->DrawList;
-        if (drawList.Commands.Count == 0) return;
+        auto& buffers = owner->FrameBuffers[g_rendererState->FrameResourceIndex];
+        const bool shrink = buffers.ShrinkPending;
+        if (!drawList.Commands.Count && !shrink) return;
+        buffers.ShrinkPending = false;
+        UploadDrawBuffer(drawList.Instances, shrink, buffers.Instances, @"LoopUI quad instances");
+        if (drawList.Commands.Count || buffers.Clips) UploadDrawBuffer(drawList.Clips, shrink, buffers.Clips, @"LoopUI clips");
+        UploadDrawBuffer(drawList.ShaderSlots, shrink, buffers.ShaderSlots, @"LoopUI shader parameters");
+        UploadDrawBuffer(drawList.PathVertices, shrink, buffers.PathVertices, @"LoopUI path vertices");
+        UploadDrawBuffer(drawList.PathIndices, shrink, buffers.PathIndices, @"LoopUI path indices");
+        if (!drawList.Commands.Count) return;
 
-        LoopUIMetalOwner* owner = MetalOwner();
-        auto& buffers = owner->DrawBuffers[g_rendererState->FrameResourceIndex];
-        UploadDrawBuffer(drawList.Instances, buffers.ShrinkQuads, buffers.Instances, @"LoopUI quad instances");
-        UploadDrawBuffer(drawList.Clips, buffers.ShrinkQuads, buffers.Clips, @"LoopUI clips");
-        if (drawList.ShaderSlots.Count || (buffers.ShrinkQuads && buffers.ShaderSlots))
-            UploadDrawBuffer(drawList.ShaderSlots, buffers.ShrinkQuads, buffers.ShaderSlots, @"LoopUI shader parameters");
-        buffers.ShrinkQuads = false;
+        if (drawList.PathIndices.Count && !owner.PathPipeline)
+            owner.PathPipeline = CreateRenderPipeline(DrawCommandKind::Paths, @"LoopUI paths", @"loopui_path_fragment");
 
-        if (drawList.PathIndices.Count > 0)
-        {
-            if (!owner.PathPipeline)
-            {
-                owner.PathPipeline = CreateRenderPipeline(DrawCommandKind::Paths, @"LoopUI paths", @"loopui_path_fragment");
-            }
-            UploadDrawBuffer(drawList.PathVertices, buffers.ShrinkPaths, buffers.PathVertices, @"LoopUI path vertices");
-            UploadDrawBuffer(drawList.PathIndices, buffers.ShrinkPaths, buffers.PathIndices, @"LoopUI path indices");
-            buffers.ShrinkPaths = false;
-        }
-
-        const LoopUIViewport viewport = { (f32)viewportWidth, (f32)viewportHeight, 0.0f, 0.0f };
+        const LoopUIViewport viewport = { (f32)size.Width, (f32)size.Height, 0.0f, 0.0f };
 
         id<MTLRenderCommandEncoder> encoder = nil;
         id<MTLRenderPipelineState> bound = nil;
@@ -809,76 +779,57 @@ namespace Renderer
             boundTextures[slot] = texture;
         };
 
-        auto DrawQuads = [&](id<MTLRenderCommandEncoder> current, u32 start, u32 count)
+        auto DrawPaths = [&](const DrawCommand& command)
         {
-            [current setVertexBuffer:buffers.Instances offset:start * sizeof(DrawInstance) atIndex:LoopUIBufferIndexInstances];
-            [current drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                indexCount:sizeof(LoopUIQuadIndices) / sizeof(LoopUIQuadIndices[0])
-                                 indexType:MTLIndexTypeUInt16
-                               indexBuffer:owner.QuadIndexBuffer
-                         indexBufferOffset:0
-                             instanceCount:count];
+            [BindPipeline(owner.PathPipeline) drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                                                          indexCount:command.Count
+                                                           indexType:MTLIndexTypeUInt32
+                                                         indexBuffer:buffers.PathIndices
+                                                   indexBufferOffset:command.Start * sizeof(u32)];
         };
 
-        for (u32 commandIndex = 0; commandIndex < drawList.Commands.Count; ++commandIndex)
+        auto DrawQuads = [&](const DrawCommand& command, TextureHandle texture, const ShaderPass* pass)
         {
-            const DrawCommand& command = drawList.Commands.Data[commandIndex];
-            switch (command.Kind)
+            const auto* output = pass ? pass->Output : nullptr;
+            if (output)
             {
-            case DrawCommandKind::Quads:
+                if (pass->Backdrop && !g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
+                MetalEndRenderEncoder();
+                MetalEnsureRenderEncoder(MetalObject(output->Texture));
+            }
+            const auto format = output ? output->Format : ShaderFormat::BGRA8;
+            id<MTLRenderCommandEncoder> current = nil;
+            if (pass && pass->Program)
+            {
+                current = BindPipeline(MetalObject(GetShaderPipeline(*pass->Program, format)));
+                for (u32 i = 0; i < pass->InputCount; ++i)
+                    [current setFragmentTexture:MetalObject(pass->Inputs[i]) atIndex:LoopUITextureIndexShader + i];
+            }
+            else
             {
                 id<MTLRenderPipelineState> pipeline = nil;
                 switch (command.Mode)
                 {
                 case QuadMode::Standard:
-                case QuadMode::Opaque: pipeline = QuadPipeline(owner); break;
+                case QuadMode::Opaque: pipeline = QuadPipeline(owner, format); break;
                 case QuadMode::FlatAlpha: pipeline = owner.FlatAlphaPipeline; break;
                 case QuadMode::Ring: pipeline = owner.RingPipeline; break;
                 }
-                id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
-                BindTexture(current, LoopUITextureIndexPrimary, command.Texture);
+                current = BindPipeline(pipeline);
+                BindTexture(current, LoopUITextureIndexPrimary, texture);
                 BindTexture(current, LoopUITextureIndexGlyph, command.GlyphTexture);
-                DrawQuads(current, command.Start, command.Count);
-                break;
             }
+            [current setVertexBuffer:buffers.Instances offset:command.Start * sizeof(DrawInstance) atIndex:LoopUIBufferIndexInstances];
+            [current drawIndexedPrimitives:MTLPrimitiveTypeTriangle
+                                indexCount:sizeof(LoopUIQuadIndices) / sizeof(LoopUIQuadIndices[0])
+                                 indexType:MTLIndexTypeUInt16
+                               indexBuffer:owner.QuadIndexBuffer
+                         indexBufferOffset:0
+                             instanceCount:command.Count];
+            if (output) MetalEndRenderEncoder();
+        };
 
-            case DrawCommandKind::Paths:
-                [BindPipeline(owner.PathPipeline) drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                                              indexCount:command.Count
-                                                               indexType:MTLIndexTypeUInt32
-                                                             indexBuffer:buffers.PathIndices
-                                                       indexBufferOffset:command.Start * sizeof(u32)];
-                break;
-
-            case DrawCommandKind::Shader:
-            {
-                const auto& pass = *command.Pass;
-                CountShaderPasses(command);
-                if (pass.Output)
-                {
-                    if (pass.Backdrop && !g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
-                    MetalEndRenderEncoder();
-                    MetalEnsureRenderEncoder(MetalObject(pass.Output->Texture));
-                }
-                const auto format = pass.Output ? pass.Output->Format : ShaderFormat::BGRA8;
-                id<MTLRenderPipelineState> pipeline = pass.Program ? MetalObject(GetShaderPipeline(*pass.Program, format))
-                                                                  : QuadPipeline(owner, format);
-                id<MTLRenderCommandEncoder> current = BindPipeline(pipeline);
-                if (pass.Program)
-                {
-                    for (u32 i = 0; i < pass.InputCount; ++i)
-                        [current setFragmentTexture:MetalObject(pass.Inputs[i]) atIndex:LoopUITextureIndexShader + i];
-                }
-                else
-                {
-                    BindTexture(current, LoopUITextureIndexPrimary, pass.Backdrop ? (__bridge TextureHandle)owner.Target : pass.Inputs[0]);
-                }
-                DrawQuads(current, command.Start, command.Count);
-                if (pass.Output) MetalEndRenderEncoder();
-                break;
-            }
-            }
-        }
+        ReplayDrawList(drawList, (__bridge TextureHandle)owner.Target, DrawQuads, DrawPaths);
     }
 
     void* Backend::CreateShaderPipeline(const Internal::ShaderProgram& program, ShaderFormat format)

@@ -31,15 +31,16 @@ namespace Renderer
 {
     inline constexpr u32 c_maxFramesInFlight = 3;
 
-    struct MetalDrawBuffers
+    struct MetalFrameBuffers
     {
         __strong id<MTLBuffer> Instances = nil;
         __strong id<MTLBuffer> Clips = nil;
         __strong id<MTLBuffer> ShaderSlots = nil;
         __strong id<MTLBuffer> PathVertices = nil;
         __strong id<MTLBuffer> PathIndices = nil;
-        bool ShrinkQuads = false;
-        bool ShrinkPaths = false;
+        __strong id<MTLBuffer> GlyphStaging = nil;
+        u32 GlyphBytesUsed = 0;
+        bool ShrinkPending = false;
     };
 }
 
@@ -47,7 +48,7 @@ namespace Renderer
 {
   @public
     std::atomic<float> GpuTimeMs;
-    Renderer::MetalDrawBuffers DrawBuffers[Renderer::c_maxFramesInFlight];
+    Renderer::MetalFrameBuffers FrameBuffers[Renderer::c_maxFramesInFlight];
     __strong id<MTLSamplerState> Samplers[LoopUISamplerCount];
     __strong id<MTLRenderPipelineState> QuadPipelines[(u8)Renderer::ShaderFormat::Count];
 }
@@ -108,7 +109,6 @@ namespace Renderer
         Target Targets[c_maxTargets] = {};
         Target* CurrentTarget = nullptr;
 
-        u64 SubmittedFrameCount = 0;
         Color LayerBackground = {};
         bool FrameSemaphoreAcquired = false;
         bool RenderPassStarted = false;
@@ -140,9 +140,6 @@ namespace Renderer
         (void)object;
     }
 
-    void SubmitFramePasses(u32 viewportWidth, u32 viewportHeight);
-
     void InitializeTextResources(SArena* permanentArena);
     void ReleaseTextResources();
-    void PrepareTextFrame();
 }

@@ -142,6 +142,8 @@ namespace Renderer
         }
     };
 
+    enum class ShrinkAction : u8 { None, Reset, Trim };
+
     struct DrawList
     {
         DrawArray<DrawInstance> Instances{ 1024 };
@@ -194,8 +196,7 @@ namespace Renderer
         u32 ShrinkMaxWidth = 0;
         u32 ShrinkMaxHeight = 0;
         u32 ShrinkStableFrames = 0;
-        u8 ShrinkTriggered : 1 = false;
-        u8 ShrinkReset : 1 = false;
+        ShrinkAction Shrink = ShrinkAction::None;
     };
 
     static_assert(std::is_trivially_destructible_v<FrameState>);
@@ -215,18 +216,8 @@ namespace Renderer
         return out[0] > 0 || out[1] > 0 || out[2] > 0 || out[3] > 0;
     }
 
-    inline void CountFrameDraws()
+    inline void CountShaderPasses(const DrawList& list, const DrawCommand& command)
     {
-        if (!Perf::IsEnabled()) return;
-        const DrawList& list = g_frameState->DrawList;
-        Perf::Count(Perf::Counter::DrawCalls, list.Commands.Count);
-        Perf::Count(Perf::Counter::DrawInstances, list.Instances.Count);
-        Perf::Count(Perf::Counter::DrawPathTriangles, list.PathIndices.Count / 3);
-    }
-
-    inline void CountShaderPasses(const DrawCommand& command)
-    {
-        if (!Perf::IsEnabled()) return;
         const auto& pass = *command.Pass;
         if (!pass.Program)
         {
@@ -234,11 +225,41 @@ namespace Renderer
             return;
         }
         u64 pixels = 0;
-        const auto* quads = g_frameState->DrawList.Instances.Data + command.Start;
+        const auto* quads = list.Instances.Data + command.Start;
         for (u32 i = 0; i < command.Count; ++i)
             pixels += pass.Output ? pass.Output->PixelCount() : (u64)ceilf(quads[i].SizeW) * (u64)ceilf(quads[i].SizeH);
         Perf::Count(Perf::Counter::ShaderPasses, command.Count);
         Perf::Count(Perf::Counter::ShaderPixels, pixels);
+    }
+
+    template <typename Quads, typename Paths>
+    void ReplayDrawList(const DrawList& list, TextureHandle backdrop, const Quads& drawQuads, const Paths& drawPaths)
+    {
+        const bool count = Perf::IsEnabled();
+        if (count)
+        {
+            Perf::Count(Perf::Counter::DrawCalls, list.Commands.Count);
+            Perf::Count(Perf::Counter::DrawInstances, list.Instances.Count);
+            Perf::Count(Perf::Counter::DrawPathTriangles, list.PathIndices.Count / 3);
+        }
+        for (u32 i = 0; i < list.Commands.Count; ++i)
+        {
+            const auto& command = list.Commands.Data[i];
+            switch (command.Kind)
+            {
+            case DrawCommandKind::Paths: drawPaths(command); break;
+            case DrawCommandKind::Quads: drawQuads(command, command.Texture, nullptr); break;
+            case DrawCommandKind::Shader:
+            {
+                if (count) CountShaderPasses(list, command);
+                const auto& pass = *command.Pass;
+                // Copies use the ordinary quad texture slot. Programs bind their own inputs.
+                const auto texture = pass.Program ? nullptr : (pass.Backdrop ? backdrop : pass.Inputs[0]);
+                drawQuads(command, texture, &pass);
+                break;
+            }
+            }
+        }
     }
 
     namespace Backend
@@ -530,7 +551,6 @@ namespace Renderer
     u32 DrawListNarrowClip(Rect32f rect);
     bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad);
     void DrawListAppendPath(u32 firstVertex, u32 indexCount);
-    void ReleaseRetainedTextures();
 
     namespace Internal
     {
