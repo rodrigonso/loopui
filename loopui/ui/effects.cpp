@@ -51,10 +51,15 @@ namespace UI::Effects
                 return Renderer::ShaderSource().AtScale(Scale).WithFormat(c_format);
             }
 
+            Renderer::Shader Pass(Renderer::Shader shader) const
+            {
+                return shader.AtScale(Scale).WithFormat(c_format);
+            }
+
             Renderer::ShaderInput Apply(Renderer::ShaderInput input, u32 first, u32 end) const
             {
                 for (u32 i = first; i < end; ++i)
-                    input = Shaders::LoopUIBlur({ .offset = Offset(i), .source = input }).AtScale(Scale).WithFormat(c_format);
+                    input = Pass(Shaders::LoopUIBlur({ .offset = Offset(i), .source = input }));
                 return input;
             }
         };
@@ -77,15 +82,16 @@ namespace UI::Effects
             }
         }
 
-        constexpr f32 c_minPrefilterScale = 1.0f / 8;
+        constexpr f32 c_minStandardScale = 0.25f;
+        constexpr f32 c_minPrefilterScale = 0.125f;
 
         BlurPlan PlanGlassBlur(f32 physicalSigma, bool wideFilter)
         {
             constexpr f32 targetSigma = 1.25f;
             constexpr f32 wideSigma = 1.5f;
             if (physicalSigma <= targetSigma) return PlanKawase(physicalSigma * physicalSigma, 1);
-            const bool wide = wideFilter && physicalSigma > 4 * wideSigma;
-            const f32 minScale = wide ? 0.5f * c_minPrefilterScale : 0.25f;
+            const bool wide = wideFilter && physicalSigma > wideSigma / c_minStandardScale;
+            const f32 minScale = wide ? 0.5f * c_minPrefilterScale : c_minStandardScale;
             const f32 target = wide ? wideSigma : targetSigma;
             const f32 scale = fmaxf(minScale, target / physicalSigma);
             const f32 sigma = fmaxf(target, physicalSigma * minScale);
@@ -107,11 +113,11 @@ namespace UI::Effects
             if (plan.Scale < c_minPrefilterScale) glass.sharp = glass.sharp.AtScale(0.5f);
             auto source = needsDetail ? glass.sharp : plan.Capture();
             if (needsDetail && plan.Scale < 1)
-                source = Shaders::LoopUIDownsample({ .source = source }).AtScale(plan.Scale).WithFormat(BlurPlan::c_format);
-            if (plan.Scale < 0.25f && plan.Scale >= c_minPrefilterScale)
+                source = plan.Pass(Shaders::LoopUIDownsample({ .source = source }));
+            if (plan.Scale < c_minStandardScale && plan.Scale >= c_minPrefilterScale)
             {
                 glass.soft = source;
-                glass.diffuse = Shaders::LoopUIWideBlur({ .source = source }).AtScale(plan.Scale).WithFormat(BlurPlan::c_format);
+                glass.diffuse = plan.Pass(Shaders::LoopUIWideBlur({ .source = source }));
                 return;
             }
             const u32 split = glass.travel == 0 ? plan.Passes : plan.Passes / 2;
@@ -134,17 +140,26 @@ namespace UI::Effects
                 .sharp = sharp, .soft = sharp, .diffuse = sharp,
             };
             const f32 transmission = 1 - tint.A;
-            const f32 doublePass = transmission * transmission;
+            const f32 transmissionSquared = transmission * transmission;
+            const bool adaptive = contrast && thickness == 0;
             f32 interiorSigma = style.BlurSigma;
-            const bool clear = style.Variant == LiquidGlassVariant::Clear;
-            if (clear)
+            if (style.Variant == LiquidGlassVariant::Clear)
             {
-                glass.tint[3] += compact * (transmission - doublePass * doublePass);
+                glass.tint[3] += compact * (transmission - transmissionSquared * transmissionSquared);
                 glass.clearGain = 1 + tint.A * (1.5f - 0.6f * compact);
                 glass.travel = style.Refraction;
-                const f32 ambient = Settings::IsEffectiveThemeDark() ? 0.0f : 1.0f;
+                const bool dark = Settings::IsEffectiveThemeDark();
+                const f32 ambient = dark ? 0.0f : 1.0f;
                 glass.ambient = ambient + (0.2f - ambient) * compact;
                 if (style.Refraction > 0) interiorSigma *= 1 + compact;
+                BlurGlass(glass, interiorSigma, false);
+                if (adaptive && style.TintColor && tint.R == 1 && tint.G == 1 && tint.B == 1)
+                {
+                    constexpr f32 cutoff = 0.46f;
+                    const f32 opacity = glass.tint[3];
+                    const f32 threshold = opacity >= cutoff ? 0.0f : (cutoff - opacity) / (glass.clearGain * (1 - opacity));
+                    *contrast = GlyphContrast{ glass.diffuse, threshold, dark };
+                }
             }
             else
             {
@@ -154,27 +169,17 @@ namespace UI::Effects
                 if (textContrast != 0)
                 {
                     const f32 neutral = 1 - (max(tint.R, max(tint.G, tint.B)) - min(tint.R, min(tint.G, tint.B)));
-                    glass.diffusion = neutral * (1 - doublePass);
+                    glass.diffusion = neutral * (1 - transmissionSquared);
                     if (textContrast > 0) glass.diffusion += 0.2f * glass.diffusion * (1 - glass.diffusion);
                     glass.travel *= 1 - glass.diffusion * (1 - thickness);
                     glass.ambient = max(textContrast, 0.0f) * 0.29f * compact;
                 }
-            }
-            BlurGlass(glass, interiorSigma, !clear && glass.travel > 0);
-            if (contrast && thickness == 0)
-            {
-                if (textContrast < 0 && glass.diffusion > 0.3f)
+                BlurGlass(glass, interiorSigma, glass.travel > 0);
+                if (adaptive && textContrast < 0 && glass.diffusion > 0.3f)
                 {
                     glass.darkTint = Theme::GetBuiltInDark().Colors[(u8)Theme::ColorToken::SurfaceRaised].Luminance() / 255.0f;
                     glass.darkThreshold = 0.22f;
                     *contrast = GlyphContrast{ glass.diffuse, glass.darkThreshold, false };
-                }
-                else if (clear && style.TintColor && tint.R == 1 && tint.G == 1 && tint.B == 1)
-                {
-                    constexpr f32 cutoff = 0.46f;
-                    const f32 opacity = glass.tint[3];
-                    const f32 threshold = opacity >= cutoff ? 0.0f : (cutoff - opacity) / (glass.clearGain * (1 - opacity));
-                    *contrast = GlyphContrast{ glass.diffuse, threshold, Settings::IsEffectiveThemeDark() };
                 }
             }
             return Shaders::LoopUILiquidGlass(glass);
@@ -227,13 +232,13 @@ namespace UI::Effects
         const f32 sigma = style.BlurSigma * Renderer::GetFrameScale() * scale;
         const auto plan = PlanKawase(sigma * sigma, scale);
         const u32 finalPass = plan.Passes - 1;
-        const auto composed = Shaders::LoopUIFrost({
+        const auto composed = plan.Pass(Shaders::LoopUIFrost({
             .tint = { tint.R, tint.G, tint.B, tint.A },
             .opacity = fminf(1, fmaxf(0, style.ResolvedLuminosityOpacity())),
             .saturation = style.SaturationBoost,
             .offset = plan.Offset(finalPass),
             .source = plan.Apply(plan.Capture(), 0, finalPass),
-        }).AtScale(plan.Scale).WithFormat(BlurPlan::c_format);
+        }));
         if (style.NoiseStrength == 0) return composed;
         return Shaders::LoopUIGrain({ .strength = style.NoiseStrength, .source = composed });
     }

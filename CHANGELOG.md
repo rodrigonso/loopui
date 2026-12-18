@@ -62,10 +62,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Regular Liquid Glass defaults to 32% tint, blur sigma 4 and 0.4 highlight strength.
   Larger panels gain blur and refraction. Dark-theme shadows are lighter, and
   compact controls adapt text and icon contrast to the backdrop.
-- Clear glass keeps larger panes sharper than compact controls, bends the scene
-  around corners and retains local color in a thin inner highlight.
-- Liquid Glass reduces backdrop capture size for blurred Clear panes and wide
-  Regular blurs. Adaptive text and icons reuse the backdrop without a separate pass.
+- Clear glass keeps larger panes sharper than compact controls and limits refraction
+  and highlights to the rim, preserving local color around corners.
+- Blurred Clear panes and wide Regular blurs use smaller backdrop captures.
+  Adaptive text and icons reuse the capture without a separate pass.
 - Frost and Liquid Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
   to halve blur texture memory without reducing resolution.
 - **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces
