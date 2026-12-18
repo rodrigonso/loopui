@@ -1,4 +1,5 @@
 #include "tests/unit/support.h"
+#include "loopui/core/types/arena_internal.h"
 #include "loopui/renderer/image_internal.h"
 #include <string.h>
 
@@ -37,6 +38,32 @@ namespace UnitTests
         Expect(Image::LoadFromPixels(inputs[1], { .MaxDecodedBytes = 7 }).Error == Image::Error::DecodedDataTooLarge,
             "the pixel limit applies to packed output");
         Image::Shutdown();
+    }
+
+    void Image_RegistryGrowth_CommitsOnDemandAndPreservesHandles()
+    {
+        const u32 live = SArena_LiveCount();
+        Image::Initialize(g_arena);
+        const byte pixel[] = { 10, 20, 30, 255 };
+        const Image::PixelView input = { 1, 1, 4, pixel };
+        const auto first = Image::LoadFromPixels(input).Image;
+        const auto pinned = Image::Internal::AcquirePixels(first);
+        const i64 small = SArena_TotalCommitted();
+        for (u32 i = 1; i < Image::Internal::c_maxImageCount; ++i)
+            Expect(Image::LoadFromPixels(input).Succeeded(), "the registry accepts images up to its limit");
+        Expect(SArena_TotalCommitted() > small, "a single image doesn't commit the entire registry");
+        Expect(Image::LoadFromPixels(input).Error == Image::Error::CapacityExceeded, "the full registry rejects another image");
+        Expect(Image::GetInfo(first).Status == Image::Status::Ready && pinned.Data && !memcmp(pinned.Data, pixel, sizeof(pixel)),
+            "growth preserves the first handle and its pinned pixels");
+        if (pinned.Data) Image::Internal::FinishUpload(first, Image::Error::None);
+
+        auto released = first;
+        Image::Release(&released);
+        const auto replacement = Image::LoadFromPixels(input);
+        Expect(replacement.Succeeded() && Image::GetInfo(first).Status == Image::Status::Invalid,
+            "the full registry reuses a released slot without reviving its old handle");
+        Image::Shutdown();
+        Expect(SArena_LiveCount() == live, "shutdown releases registry storage");
     }
 
     void Image_OwnerReleasedDuringUploads_KeepsPixelsUntilLastUpload()

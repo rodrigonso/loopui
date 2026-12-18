@@ -10,6 +10,9 @@ namespace Image
 
     namespace
     {
+        constexpr u32 c_recordsPerBatch = 64;
+        static_assert(c_maxImageCount % c_recordsPerBatch == 0);
+
         struct ImageRecord
         {
             byte* EncodedBytes = nullptr;
@@ -29,6 +32,7 @@ namespace Image
 
         struct ImageSystem
         {
+            SArena* Storage = nullptr;
             ImageRecord* Records = nullptr;
             u32 FreeList[Internal::c_maxImageCount] = {};
             u32 FreeCount = 0;
@@ -105,7 +109,16 @@ namespace Image
                 index = system.FreeList[--system.FreeCount];
                 record.Generation = system.Records[index].Generation;
             }
-            else index = system.NextIndex++;
+            else
+            {
+                index = system.NextIndex++;
+                if (index % c_recordsPerBatch == 0)
+                {
+                    // A pinned record can be read outside the lock, so growth must never move it.
+                    const size_t bytes = sizeof(ImageRecord) * index;
+                    S_FAIL_IF(!SArena_Extend(system.Storage, system.Records, bytes, bytes + sizeof(ImageRecord) * c_recordsPerBatch));
+                }
+            }
             record.Owner = tls_owner;
             record.Live = true;
             system.Records[index] = record;
@@ -139,7 +152,8 @@ namespace Image
     {
         if (g_imageSystem) return;
         g_imageSystem = SArena_Push<ImageSystem>(permanentArena);
-        g_imageSystem->Records = SArena_PushArrayRaw<ImageRecord>(permanentArena, c_maxImageCount);
+        g_imageSystem->Storage = SArena_Create({ .Name = "image records", .Reserve = sizeof(ImageRecord) * c_maxImageCount });
+        g_imageSystem->Records = SArena_PushArrayRaw<ImageRecord>(g_imageSystem->Storage, 0);
     }
 
     void Shutdown()
@@ -151,6 +165,7 @@ namespace Image
             S_FAIL_IF(record->PinCount, S("Image is still pinned at shutdown"));
             if (record->Live) ReleaseRecord(i);
         }
+        SArena_Release(g_imageSystem->Storage);
         g_imageSystem = nullptr;
         tls_owner = nullptr;
     }

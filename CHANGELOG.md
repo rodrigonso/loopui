@@ -61,6 +61,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `loopui/renderer/` for drawing, `family.h`, `icons/icons.h` and `image.h`; and
   `loopui/ui/input/` for `keys.h` and `drop.h`. Pixel codecs are in `loopui/platform/image/codec.h`.
   The `loopui/loopui.h` umbrella includes these headers.
+- Image records now grow in place as images are loaded instead of committing memory for all
+  4,096 slots at startup.
 - Gallery's Surface Playground now has Bloom and Pacific wallpapers.
 - Liquid Glass defaults to a stronger tint and less blur. Highlights adapt to the backdrop,
   and larger surfaces blur more detail in the center while keeping the rim sharp.
