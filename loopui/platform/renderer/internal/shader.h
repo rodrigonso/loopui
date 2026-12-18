@@ -4,7 +4,8 @@
 
 namespace Renderer
 {
-    void RecordShader(Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop);
+    void RecordShader(Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop,
+        Internal::BackdropScope* scope = nullptr);
     void* GetShaderPipeline(const Internal::ShaderProgram& program, ShaderFormat format = ShaderFormat::BGRA8);
     void ClearShaderResources();
     void TrimShaderResources();

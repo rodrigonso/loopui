@@ -15,6 +15,34 @@
 | `LoopUIControlsTests` (`tests/controls/tests`) | `loopui test Controls`: the CLI building the `Controls` test app and driving it through every component in both themes, popups and dialogs at full and reduced motion, and layout/collection stress budgets (nested cards and million-row virtualized collections on the Stress page), each test in a fresh app that must quit cleanly. See [Tests](harness.md#tests). |
 | `LoopUITemplateTests` (`templates/app/tests`) | The app template [`loopui new`](harness.md#making-an-app) copies, built as `LoopUITemplateApp` and run through its own tests, so a framework change that breaks new apps fails here. |
 
+### Liquid Glass comparison (macOS 26+)
+
+Run `./tests/glass/run.sh` on an Apple Silicon Mac with a 2× display and the
+macOS 26 or newer SDK. The script builds Release and briefly activates **Glass
+Study**. It captures only that app's own window via ScreenCaptureKit. The
+comparison is opt-in, not part of CTest or the normal build.
+
+Open `build/glass/index.html` for matched AppKit, LoopUI and amplified difference
+images, expandable crops and per-surface scores. `build/glass/scores.csv` has
+the same measurements. **Use `./tests/glass/run.sh --reuse` while tuning** to
+rebuild LoopUI against the same local native captures. A fresh run replaces
+the references; `reference.txt` records the OS version and capture time.
+
+- The real `NSToolbar` zoom group and `.glass` button sit above the document.
+  The other controls and sidebar-, popover- and sheet-sized samples use
+  `NSGlassEffectView`, not system sheets or popovers. The capsule and clear
+  panel compare AppKit Clear with Gallery's Clear preset; the rest use Regular
+  and LoopUI's theme glass. These are resting states, not interaction tests.
+- In each theme the harness shows the Gallery photo, ruled color bands, charcoal
+  and paper. It captures the bare backdrop including unscored window chrome,
+  then adds the controls. LoopUI renders its own controls over the bare image
+  at the same coordinates. Geometry mismatches and missing effects fail the run.
+- Compare mean absolute sRGB channel differences separately for the body,
+  inner 2-point rim and outer 6-point shadow band. The body masks out the
+  central label/icon area. Signed body bias shows which side is brighter.
+  The full difference image includes typography and icons. Scores are diagnostic,
+  not a percentage match or a cross-OS pass threshold.
+
 ### Test conventions
 
 All four native runners accept `--only <substring>`. Matching is case-insensitive, and a

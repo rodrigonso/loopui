@@ -30,16 +30,31 @@ namespace Renderer
         u32 InputCount;
         SizedShaderBuilder Build = nullptr;
 
-        const ShaderNode* Resolve(const DrawInstance& quad) const
+        const ShaderNode* Resolve(const DrawInstance& quad, Opt<GlyphContrast>* contrast) const
         {
             if (!Build) return this;
             const f32 dpi = g_frameState->DpiScale;
-            const auto shader = Build(Params, quad.SizeW / dpi, quad.SizeH / dpi);
+            const auto shader = Build(Params, quad.SizeW / dpi, quad.SizeH / dpi, contrast);
             S_FAIL_IF(!shader || shader.Frame != g_frameState->FrameCounter || shader.Animated || shader.Node->Build,
                 S("A size-dependent shader must resolve to a static shader in the current frame"));
             return shader.Node;
         }
     };
+
+    Internal::BackdropScope* Internal::PushBackdropScope(BackdropScope& scope)
+    {
+        auto& active = g_frameState->DrawList.Backdrop;
+        auto* previous = active;
+        active = scope.Source ? &scope : nullptr;
+        return previous;
+    }
+
+    void Internal::PopBackdropScope(BackdropScope* previous)
+    {
+        auto& active = g_frameState->DrawList.Backdrop;
+        if (active) active->Source->Busy = false;
+        active = previous;
+    }
 
     SArena* Internal::ShaderArena()
     {
@@ -285,12 +300,12 @@ namespace Renderer
                 return true;
             }
 
-            Step* Visit(Shader shader, u32 depth)
+            Step* Visit(Shader shader, u32 depth, Opt<Internal::GlyphContrast>* contrast = nullptr)
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
                 const auto output = shader.Output();
                 if (auto* existing = Find(shader.Node, output)) return existing;
-                const auto* node = shader.Node->Resolve(Quad);
+                const auto* node = shader.Node->Resolve(Quad, contrast);
                 auto* step = SArena_Push<Step>(g_frameState->FrameArena, shader.Node, output, node);
                 step->Pass.Program = &node->Code;
                 step->Pass.InputCount = node->InputCount;
@@ -334,26 +349,44 @@ namespace Renderer
             bounds[3] = (fminf(ceilf(quad.PosY + quad.SizeH), (f32)frame.Height) - 0.5f) / extent.Height;
         }
 
-        void DrawSurface(Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop)
+        void DrawSurface(Shader shader, Rect32 rect, const ShaderContext& context, bool backdrop, Internal::BackdropScope* scope = nullptr)
         {
             const Rect32f destination = { (f32)rect.Left, (f32)rect.Top, (f32)rect.Right, (f32)rect.Bottom };
             DrawInstance quad = {};
             if (!PrepareSurfaceQuad(quad, destination, Color(255, 255, 255), backdrop && ShouldSnapToPixelGrid())) return;
-            RecordShader(shader, quad, context, nullptr, backdrop);
+            RecordShader(shader, quad, context, nullptr, backdrop, scope);
         }
     }
 
     void DrawShader(Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, false); }
     void DrawBackdropShader(Shader shader, Rect32 rect, const ShaderContext& context) { DrawSurface(shader, rect, context, true); }
 
-    void RecordShader(Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop)
+    void Internal::DrawScopedBackdrop(Shader shader, Rect32 rect, const ShaderContext& context, BackdropScope* scope)
+    {
+        DrawSurface(shader, rect, context, true, scope);
+    }
+
+    void RecordShader(Shader shader, const DrawInstance& quad, const ShaderContext& context, TextureHandle image, bool backdrop,
+        Internal::BackdropScope* scope)
     {
         S_FAIL_IF(!shader || !g_frameState->Recording || shader.Frame != g_frameState->FrameCounter, S("Shader must be built in the current frame"));
         const Size32 extent = backdrop ? Backend::BackdropSize() : Size32{};
         if (backdrop && !extent.Width) return;
         Plan plan(quad, image, backdrop);
-        Step* last = plan.Visit(shader, 0);
+        Opt<Internal::GlyphContrast> contrast;
+        Step* last = plan.Visit(shader, 0, scope ? &contrast : nullptr);
         if (!last) return;
+        Step* inkSource = nullptr;
+        if (contrast)
+        {
+            const auto& source = contrast->Source;
+            if (source.Type == ShaderInput::Kind::Pass) inkSource = plan.Find(source.Pass.Node, source.Pass.Output());
+            else if (source.Type == ShaderInput::Kind::Source) inkSource = plan.Find(nullptr, source.Capture);
+            S_FAIL_IF(!inkSource, S("Glyph contrast must use an existing backdrop input"));
+            ++inkSource->Uses;
+            scope->Threshold = contrast->Threshold;
+            scope->Invert = contrast->Invert;
+        }
         last->Pass.Batchable = !backdrop && plan.Steps.Count == 1 && last->Output.Scale == 1;
 
         DrawInstance output = quad;
@@ -383,6 +416,7 @@ namespace Renderer
             step->BindInputs();
             Emit(step->Pass, instance);
         }
+        if (inkSource) scope->Source = inkSource->Pass.Output;
         if (last->Pass.Output)
         {
             auto* blit = SArena_Push<ShaderPass>(g_frameState->FrameArena);

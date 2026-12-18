@@ -10,6 +10,8 @@
 #include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
 
+namespace Renderer::Internal { struct BackdropScope; }
+
 namespace UI::Internal
 {
     struct Context;
@@ -38,7 +40,8 @@ namespace UI::Internal
     void DeferArenaRelease(SArena*& arena);
     void ApplyFocusedBorder(Element& element, bool active);
     Renderer::ShaderContext ShaderInputs(Renderer::Shader shader, const Element* element);
-    void DrawElementShader(const Element* element, Renderer::Shader shader, bool backdrop);
+    void DrawElementShader(const Element* element, Renderer::Shader shader, Renderer::Internal::BackdropScope* backdrop = nullptr);
+    Theme::ElevationShadow EffectiveShadow(const ElementStyle& style, Rect32 rect);
 
     struct SnapshotField
     {

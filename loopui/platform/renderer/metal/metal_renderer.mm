@@ -146,6 +146,13 @@ namespace Renderer
             return pipeline;
         }
 
+        id<MTLRenderPipelineState> ContrastPipeline(LoopUIMetalOwner* owner)
+        {
+            if (!owner.ContrastPipeline)
+                owner.ContrastPipeline = CreateRenderPipeline(DrawCommandKind::Quads, @"LoopUI adaptive glyphs", @"loopui_quad_contrast");
+            return owner.ContrastPipeline;
+        }
+
         id<MTLSamplerState> CreateSampler(MTLSamplerAddressMode addressMode, bool linear)
         {
             MTLSamplerDescriptor* descriptor = [[MTLSamplerDescriptor alloc] init];
@@ -465,6 +472,7 @@ namespace Renderer
             owner.PathPipeline = nil;
             for (auto& pipeline : owner->QuadPipelines) pipeline = nil;
             owner.FlatAlphaPipeline = nil;
+            owner.ContrastPipeline = nil;
             owner.RingPipeline = nil;
             owner.QuadVertexBuffer = nil;
             owner.QuadIndexBuffer = nil;
@@ -865,7 +873,7 @@ namespace Renderer
                 id<MTLRenderPipelineState> pipeline = nil;
                 switch (command.Mode)
                 {
-                case QuadMode::Standard:
+                case QuadMode::Standard: pipeline = command.AdaptiveGlyphs ? ContrastPipeline(owner) : QuadPipeline(owner); break;
                 case QuadMode::Opaque: pipeline = QuadPipeline(owner); break;
                 case QuadMode::FlatAlpha: pipeline = owner.FlatAlphaPipeline; break;
                 case QuadMode::Ring: pipeline = owner.RingPipeline; break;

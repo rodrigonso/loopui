@@ -313,7 +313,7 @@ namespace Harness::Cli::GalleryApp
             {
                 glass = UI::Effects::GetLiquidGlassPreset();
                 PresetRow(S("glass_tools"), glass, {
-                    { S("clear_glass"), S("Clear"), { .TintOpacity = 0, .Refraction = 0.4145f, .BlurSigma = 0, .Highlight = 0.75f } },
+                    { S("clear_glass"), S("Clear"), UI::LiquidGlassStyle::Clear() },
                     { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
                     { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
                 });

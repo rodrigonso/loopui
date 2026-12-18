@@ -44,6 +44,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   while retaining per-element settings, clipping and blend order.
 - [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable
   app-wide in Gallery's **Custom shaders → Surface Playground**.
+- `.SurfaceBackground(UI::LiquidGlassStyle::Clear())` applies Gallery's Clear glass
+  to a single surface without changing the app preference.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
 - [Live window automation](docs/harness.md#driving-a-live-window): discover opted-in windows
@@ -57,12 +59,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 ### Changed
 
 - Gallery's Surface Playground has a larger preview over Bloom, Pacific or the Photo Studio image.
-- Liquid Glass defaults to 32% tint, 1.2 blur sigma and 0.4 highlight strength. Refraction
-  peaks near the curved rim, with subtle color separation at steep bends. A thin outer
-  contour, directional highlights and wider reflections follow the backdrop. The center
-  retains more color and detail while the theme tint adapts to preserve text contrast.
-- Liquid Glass scales blur textures continuously with blur radius and display scale
-  and skips rim lighting across the flat interior.
+- Regular Liquid Glass defaults to 32% tint, blur sigma 4 and 0.4 highlight strength.
+  Larger panels gain blur and refraction. Dark-theme shadows are lighter, and
+  compact controls adapt text and icon contrast to the backdrop.
+- Clear glass keeps larger panes sharper than compact controls and limits refraction
+  and highlights to the rim, preserving local color around corners.
+- Blurred Clear panes and wide Regular blurs use smaller backdrop captures.
+  Adaptive text and icons reuse the capture without a separate pass.
 - Frost and Liquid Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
   to halve blur texture memory without reducing resolution.
 - **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces

@@ -100,6 +100,10 @@ if(TARGET loopui_arch)
     endif()
 endif()
 
+if(APPLE)
+    add_subdirectory(glass EXCLUDE_FROM_ALL)
+endif()
+
 add_subdirectory(controls)
 loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctest-controls
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)

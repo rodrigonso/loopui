@@ -571,18 +571,23 @@ namespace
             CHECK(card(S("x")) == x && card(S("y")) == y);
         } },
         { "CustomShaders_LiquidGlass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
+            const auto checkTextureReuse = [engine] {
+                DO(engine, "perf --reset");
+                DO(engine, "wait --frames 2");
+                DO(engine, "perf shader.surfaceCreates == 0");
+                DO(engine, "perf shader.surfaceReuses > 0");
+            };
             OpenPage(engine, PageId::CustomShaders);
             DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
             DO(engine, "click --in scene_background --text Pacific --wait");
             DO(engine, "click prism --wait");
             DO(engine, "assert highlight.value == 1.5");
-            DO(engine, "perf --reset");
-            DO(engine, "wait --frames 2");
-            DO(engine, "perf shader.surfaceCreates == 0");
-            DO(engine, "perf shader.surfaceReuses > 0");
+            checkTextureReuse();
             DO(engine, "drag scene_canvas --by 140,-40 --wait");
             DO(engine, "click clear_glass --wait");
-            DO(engine, "assert blur_sigma.value == 0");
+            CHECK(UI::Effects::GetLiquidGlassPreset() == UI::LiquidGlassStyle::Clear());
+            DO(engine, "assert blur_sigma.value > 0");
+            checkTextureReuse();
             MaybeCapture(engine, S("15_glass_clear.png"));
             DO(engine, "prefer theme light");
             NarrowViewport(engine, S("glass_tools"));
