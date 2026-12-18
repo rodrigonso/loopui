@@ -165,7 +165,9 @@ set(LOOPUI_RUNTIME_SOURCES
     loopui/runtime/tasks.cpp)
 
 set(LOOPUI_HOST_SOURCES
-    loopui/host/host.cpp)
+    loopui/host/debug_overlay.cpp
+    loopui/host/host.cpp
+    loopui/host/settings.cpp)
 
 set(LOOPUI_AUTOMATION_SOURCES
     loopui/automation/app.cpp

@@ -5,7 +5,6 @@
 #include "loopui/host/app.h"
 #include "loopui/platform/desktop/desktop_internal.h"
 #include "loopui/host/host.h"
-#include "loopui/host/settings.h"
 #include "loopui/runtime/event_queue_internal.h"
 #include "loopui/platform/http/http_internal.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
@@ -119,16 +118,6 @@ namespace Host::Internal
     inline constexpr const char* c_frameMemory =
         "frame memory that has been reset. Memory from UI::GetArena(), and the frame arena App::Initialize is given, lasts until the "
         "next frame begins: a pointer or an SString was kept from an earlier frame. Keep what must last in the permanent arena.";
-}
-
-namespace Host::Settings::Internal
-{
-    struct State;
-    State* Create(SArena* permanentArena, const SChar* appDataDirectory);
-    void Bind(State* settings);
-    void CompleteInitialization();
-    void SaveSections(bool deferred);
-    void Shutdown();
 }
 
 namespace Host

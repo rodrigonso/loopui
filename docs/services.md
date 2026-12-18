@@ -18,9 +18,11 @@ queue itself and `EventQueue::Call`, which hands any other thread's work back th
 ## HTTP
 
 See `loopui docs api HTTP --raw` for `Http::Request`, `Http::Response`, `Http::Error`, and call
-signatures. Every started request completes exactly once (`ParseCallback` on a pool thread, then
-`ResponseCallback` on the context's thread in a later frame); both run on failure as well as
-success, so check `response->Succeeded()` first.
+signatures. A native request runs `ParseCallback` on a worker, then `ResponseCallback` on the
+context's thread in a later frame. Both run on failure as well as success, so check
+`response->Succeeded()` first. `Cancel` delivers `Error::Cancelled` once if the request is
+still pending; it cannot replace a result already claimed. Destroying the context instead
+suppresses outstanding callbacks and waits for any parse already in progress.
 
 **Lifetime.** `Body` (`BodyLengthBytes` long, not terminated), `response->Arena`, everything a
 parse callback allocated in it and every string `GetResponseHeader` returns are freed when

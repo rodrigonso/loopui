@@ -134,40 +134,22 @@ namespace Http
             return path;
         }
 
-        SChar* BuildRequestHeaders(SArena* arena, const Header* headers, u32 headerCount, DWORD* outLength)
+        SChar* BuildRequestHeaders(SArena* arena, const Internal::PreparedRequest& request)
         {
-            if (headerCount == 0)
+            if (!request.HeaderCount) return nullptr;
+            SChar* block = SArena_PushArrayRaw<SChar>(arena, request.HeaderChars + 1);
+            SChar* out = block;
+            for (u32 i = 0; i < request.HeaderCount; i++)
             {
-                *outLength = 0;
-                return nullptr;
+                const Header& header = request.Headers[i];
+                for (const SChar* p = header.Name; *p; ++p) *out++ = *p;
+                *out++ = u':';
+                *out++ = u' ';
+                for (const SChar* p = header.Value; *p; ++p) *out++ = *p;
+                *out++ = u'\r';
+                *out++ = u'\n';
             }
-
-            u64 totalLength = 0;
-            for (u32 i = 0; i < headerCount; i++)
-            {
-                totalLength += SStr_Length(headers[i].Name) + 2 + SStr_Length(headers[i].Value) + 2;
-            }
-            S_FAIL_IF(totalLength > UINT32_MAX);
-
-            SChar* block = SArena_PushArrayRaw<SChar>(arena, (size_t)totalLength + 1);
-            S_FAIL_IF(block == nullptr);
-
-            u32 offset = 0;
-            for (u32 i = 0; i < headerCount; i++)
-            {
-                const u32 nameLength = SStr_Length(headers[i].Name);
-                const u32 valueLength = SStr_Length(headers[i].Value);
-                SStr_CopyRaw(block + offset, headers[i].Name, nameLength);
-                offset += nameLength;
-                block[offset++] = u':';
-                block[offset++] = u' ';
-                SStr_CopyRaw(block + offset, headers[i].Value, valueLength);
-                offset += valueLength;
-                block[offset++] = u'\r';
-                block[offset++] = u'\n';
-            }
-            block[offset] = u'\0';
-            *outLength = offset;
+            *out = 0;
             return block;
         }
 
@@ -223,7 +205,7 @@ namespace Http
             }
             NativeSlot& native = g_native[slot->Index];
             if (native.RequestHandle != requestHandle || native.RequestHandleClosed || native.CloseRequested
-                || slot->CompletionClaimed != 0)
+                || !slot->Pending())
             {
                 slot = nullptr;
             }
@@ -270,40 +252,31 @@ namespace Http
             }
         }
 
-        bool ClaimCompletion(Internal::Slot* slot, bool setError, Error error = Error::None, u32 nativeCode = 0, bool deferQueue = false)
+        void ClaimCompletion(Internal::Slot* slot, Error error = Error::None, u32 nativeCode = 0)
         {
             SLock* lock = Internal::SystemLock();
             SLockAcquire(lock);
             const RequestId requestId = slot->Public.Id;
-            const bool claimed = Internal::ClaimCompletionLocked(slot, setError, error, S("win32"), (i64)nativeCode);
+            const bool claimed = Internal::ClaimCompletionLocked(slot, error, S("win32"), nativeCode);
+            const bool queue = claimed && !g_native[slot->Index].CallbackDepth;
             SLockRelease(lock);
-
-            if (claimed && !deferQueue) QueueContinuation(requestId);
-            return claimed;
+            if (queue) QueueContinuation(requestId);
         }
 
-        bool IsCompletionClaimed(const Internal::Slot* slot) { return SAtomicLoad(&slot->CompletionClaimed) != 0; }
-
-        bool OnSendRequestComplete(Internal::Slot* slot, HINTERNET requestHandle)
+        void OnSendRequestComplete(Internal::Slot* slot, HINTERNET requestHandle)
         {
-            if (IsCompletionClaimed(slot)) return false;
             if (!::WinHttpReceiveResponse(requestHandle, nullptr))
-            {
-                return ClaimCompletion(slot, true, Error::Transport, ::GetLastError(), true);
-            }
-            return false;
+                ClaimCompletion(slot, Error::Transport, ::GetLastError());
         }
 
-        bool OnHeadersAvailable(Internal::Slot* slot, HINTERNET requestHandle)
+        void OnHeadersAvailable(Internal::Slot* slot, HINTERNET requestHandle)
         {
-            if (IsCompletionClaimed(slot)) return false;
-
             DWORD statusCode = 0;
             DWORD size = sizeof(statusCode);
             if (!::WinHttpQueryHeaders(requestHandle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                     WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &size, WINHTTP_NO_HEADER_INDEX))
             {
-                return ClaimCompletion(slot, true, Error::InvalidResponse, ::GetLastError(), true);
+                return ClaimCompletion(slot, Error::InvalidResponse, ::GetLastError());
             }
 
             SLock* lock = Internal::SystemLock();
@@ -311,52 +284,31 @@ namespace Http
             Internal::SetHttpStatusLocked(slot, statusCode);
             SLockRelease(lock);
 
-            if (IsCompletionClaimed(slot)) return false;
             if (!::WinHttpQueryDataAvailable(requestHandle, nullptr))
-            {
-                return ClaimCompletion(slot, true, Error::Transport, ::GetLastError(), true);
-            }
-            return false;
+                ClaimCompletion(slot, Error::Transport, ::GetLastError());
         }
 
-        bool OnDataAvailable(Internal::Slot* slot, HINTERNET requestHandle, const DWORD* availableBytes)
+        void OnDataAvailable(Internal::Slot* slot, HINTERNET requestHandle, const DWORD* availableBytes)
         {
-            if (IsCompletionClaimed(slot)) return false;
-            if (!availableBytes)
-            {
-                return ClaimCompletion(slot, true, Error::InvalidResponse, 0, true);
-            }
+            if (!availableBytes) return ClaimCompletion(slot, Error::InvalidResponse);
 
             const DWORD bytesAvailable = *availableBytes;
-            if (bytesAvailable == 0)
-            {
-                return ClaimCompletion(slot, false, Error::None, 0, true);
-            }
+            if (!bytesAvailable) return ClaimCompletion(slot);
 
             const u64 bodyRoom = Internal::c_maxResponseBodyBytes - slot->Public.BodyLengthBytes;
-            if (bytesAvailable > bodyRoom)
-            {
-                return ClaimCompletion(slot, true, Error::InvalidResponse, ERROR_FILE_TOO_LARGE, true);
-            }
+            if (bytesAvailable > bodyRoom) return ClaimCompletion(slot, Error::InvalidResponse, ERROR_FILE_TOO_LARGE);
 
             const SArenaTail tail = SArena_BeginWrite(slot->Arena, bytesAvailable);
             const u64 room = tail.Available < bodyRoom ? tail.Available : bodyRoom;
             const DWORD readBytes = room < 0xFFFFFFFFu ? (DWORD)room : 0xFFFFFFFFu;
 
             if (!::WinHttpReadData(requestHandle, tail.Data, readBytes, nullptr))
-            {
-                return ClaimCompletion(slot, true, Error::Transport, ::GetLastError(), true);
-            }
-            return false;
+                ClaimCompletion(slot, Error::Transport, ::GetLastError());
         }
 
-        bool OnReadComplete(Internal::Slot* slot, HINTERNET requestHandle, u32 bytesRead)
+        void OnReadComplete(Internal::Slot* slot, HINTERNET requestHandle, u32 bytesRead)
         {
-            if (IsCompletionClaimed(slot)) return false;
-            if (bytesRead == 0)
-            {
-                return ClaimCompletion(slot, false, Error::None, 0, true);
-            }
+            if (!bytesRead) return ClaimCompletion(slot);
 
             if (!slot->Public.Body)
             {
@@ -366,22 +318,12 @@ namespace Http
             SArena_EndWrite(slot->Arena, bytesRead);
 
             if (!::WinHttpQueryDataAvailable(requestHandle, nullptr))
-            {
-                return ClaimCompletion(slot, true, Error::Transport, ::GetLastError(), true);
-            }
-            return false;
-        }
-
-        bool OnRequestError(Internal::Slot* slot, const WINHTTP_ASYNC_RESULT* result)
-        {
-            const u32 nativeCode = result ? result->dwError : 0;
-            return ClaimCompletion(slot, true, Error::Transport, nativeCode, true);
+                ClaimCompletion(slot, Error::Transport, ::GetLastError());
         }
 
         void OnHandleClosing(HINTERNET handle)
         {
             RequestId requestIdToComplete = InvalidRequestId;
-            Internal::Slot* slotToRelease = nullptr;
 
             if (!Internal::IsShuttingDown())
             {
@@ -393,18 +335,13 @@ namespace Http
                     NativeSlot& native = g_native[slot->Index];
                     native.RequestHandle = nullptr;
                     native.RequestHandleClosed = true;
-                    if ((slot->Abandoned != 0 || native.CloseRequested || slot->Public.Error == Error::Cancelled)
-                        && Internal::ClaimCompletionLocked(slot, true, Error::Cancelled))
-                    {
-                        if (slot->Abandoned != 0) slotToRelease = slot;
-                        else requestIdToComplete = slot->Public.Id;
-                    }
+                    if (native.CloseRequested && Internal::ClaimCompletionLocked(slot, Error::Cancelled))
+                        requestIdToComplete = slot->Public.Id;
                 }
                 SLockRelease(lock);
             }
 
-            if (slotToRelease) Internal::ReleaseSlot(slotToRelease);
-            else if (requestIdToComplete != InvalidRequestId) QueueContinuation(requestIdToComplete);
+            if (requestIdToComplete) QueueContinuation(requestIdToComplete);
             DropOutstanding();
         }
 
@@ -422,35 +359,39 @@ namespace Http
             Internal::Slot* slot = AcquireSlotForCallback(requestId, requestHandle);
             if (!slot) return;
 
-            bool claimedCompletion = false;
             switch (status)
             {
             case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
-                claimedCompletion = OnSendRequestComplete(slot, requestHandle);
+                OnSendRequestComplete(slot, requestHandle);
                 break;
             case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
-                claimedCompletion = OnHeadersAvailable(slot, requestHandle);
+                OnHeadersAvailable(slot, requestHandle);
                 break;
             case WINHTTP_CALLBACK_STATUS_DATA_AVAILABLE:
-                claimedCompletion = OnDataAvailable(slot, requestHandle, (const DWORD*)statusInformation);
+                OnDataAvailable(slot, requestHandle, (const DWORD*)statusInformation);
                 break;
             case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
-                claimedCompletion = OnReadComplete(slot, requestHandle, statusInformationLength);
+                OnReadComplete(slot, requestHandle, statusInformationLength);
                 break;
             case WINHTTP_CALLBACK_STATUS_REQUEST_ERROR:
-                claimedCompletion = OnRequestError(slot, (const WINHTTP_ASYNC_RESULT*)statusInformation);
+            {
+                const auto* result = (const WINHTTP_ASYNC_RESULT*)statusInformation;
+                ClaimCompletion(slot, Error::Transport, result ? result->dwError : 0);
                 break;
+            }
             }
 
             SLock* lock = Internal::SystemLock();
             SLockAcquire(lock);
             NativeSlot& native = g_native[slot->Index];
-            if (native.CallbackDepth > 0) native.CallbackDepth--;
+            // A nested callback can finish the request. Only the last callback may hand the slot back.
+            --native.CallbackDepth;
+            const bool queue = !native.CallbackDepth && slot->State == Internal::Stage::Claimed;
             HINTERNET handleToClose = native.CloseRequested ? TakeRequestHandleForCloseLocked(&native) : nullptr;
             SLockRelease(lock);
 
             if (handleToClose) ::WinHttpCloseHandle(handleToClose);
-            if (claimedCompletion) QueueContinuation(requestId);
+            if (queue) QueueContinuation(requestId);
         }
     }
 
@@ -470,41 +411,24 @@ namespace Http
             return CrackUrl(url, &cracked);
         }
 
-        bool EnsureSession(const SChar* appName)
+        void EnsureSessionLocked(const SChar* userAgent)
         {
-            if (Internal::IsShuttingDown()) return false;
-            SLock* lock = Internal::SystemLock();
-            SLockAcquire(lock);
-            if (!g_session && !Internal::IsShuttingDown())
-            {
-                g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-                S_FAIL_IF(!g_drained);
+            if (g_session) return;
+            g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            S_FAIL_IF(!g_drained);
 
-                SChar userAgent[160] = {};
-                SStr_Format(userAgent, S("%s/1.0"), appName);
+            // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
+            g_session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+            S_FAIL_IF(!g_session);
 
-                // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
-                HINTERNET session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
-                    WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
-                S_FAIL_IF(session == nullptr);
-
-                for (u32 i = 0; i < ARRAYSIZE(c_sessionOptions); i++)
-                {
-                    S_FAIL_IF(!::WinHttpSetOption(session, c_sessionOptions[i].Option, (void*)&c_sessionOptions[i].Value,
-                        sizeof(c_sessionOptions[i].Value)));
-                }
-
-                WINHTTP_STATUS_CALLBACK previous =
-                    ::WinHttpSetStatusCallback(session, WinHTTPCallback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
-                S_FAIL_IF(previous == WINHTTP_INVALID_STATUS_CALLBACK);
-                g_session = session;
-            }
-            const bool ready = g_session != nullptr && !Internal::IsShuttingDown();
-            SLockRelease(lock);
-            return ready;
+            for (const auto& option : c_sessionOptions)
+                S_FAIL_IF(!::WinHttpSetOption(g_session, option.Option, (void*)&option.Value, sizeof(option.Value)));
+            const auto previous = ::WinHttpSetStatusCallback(g_session, WinHTTPCallback, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
+            S_FAIL_IF(previous == WINHTTP_INVALID_STATUS_CALLBACK);
         }
 
-        void Start(Internal::Slot* slot, const Request& request)
+        void Start(Internal::Slot* slot, const Internal::PreparedRequest& request)
         {
             NativeSlot& native = g_native[slot->Index];
             native = {};
@@ -512,62 +436,55 @@ namespace Http
             CrackedUrl crackedUrl = {};
             if (!CrackUrl(slot->Url, &crackedUrl))
             {
-                ClaimCompletion(slot, true, Error::Transport, ERROR_WINHTTP_INVALID_URL);
+                ClaimCompletion(slot, Error::Transport, ERROR_WINHTTP_INVALID_URL);
                 return;
             }
 
-            SChar* host = Internal::CopyString(slot->Arena, (const SChar*)crackedUrl.Components.lpszHostName,
-                crackedUrl.Components.dwHostNameLength);
+            const u32 hostLength = crackedUrl.Components.dwHostNameLength;
+            SChar* host = SArena_PushArrayRaw<SChar>(slot->Arena, hostLength + 1);
+            SStr_CopyCounted(host, hostLength + 1, (const SChar*)crackedUrl.Components.lpszHostName, hostLength);
             SChar* path = BuildRequestPath(slot->Arena, crackedUrl.Components);
-
-            DWORD headerLength = 0;
-            SChar* headers = BuildRequestHeaders(slot->Arena, request.Headers, request.HeaderCount, &headerLength);
+            SChar* headers = BuildRequestHeaders(slot->Arena, request);
+            byte* body = request.BodyLengthBytes ? SArena_PushCopy(slot->Arena, (const byte*)request.Body, request.BodyLengthBytes) : nullptr;
+            request.ReserveResponse(slot->Arena);
 
             HoldOutstanding();
             native.ConnectionHandle = ::WinHttpConnect(g_session, ToWide(host), crackedUrl.Components.nPort, 0);
             if (!native.ConnectionHandle)
             {
+                const DWORD error = ::GetLastError();
                 DropOutstanding();
-                ClaimCompletion(slot, true, Error::Transport, ::GetLastError());
+                ClaimCompletion(slot, Error::Transport, error);
                 return;
             }
 
-            const SChar* method = Internal::MethodName(request.Method);
             const DWORD requestFlags = crackedUrl.Secure ? WINHTTP_FLAG_SECURE : 0;
             HoldOutstanding();
-            native.RequestHandle = ::WinHttpOpenRequest(native.ConnectionHandle, ToWide(method), ToWide(path), nullptr,
+            native.RequestHandle = ::WinHttpOpenRequest(native.ConnectionHandle, ToWide(request.Verb), ToWide(path), nullptr,
                 WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, requestFlags);
             if (!native.RequestHandle)
             {
+                const DWORD error = ::GetLastError();
                 DropOutstanding();
-                ClaimCompletion(slot, true, Error::Transport, ::GetLastError());
+                ClaimCompletion(slot, Error::Transport, error);
                 return;
             }
 
-            for (u32 i = 0; i < ARRAYSIZE(c_requestOptions); i++)
+            for (const auto& option : c_requestOptions)
             {
-                if (!::WinHttpSetOption(native.RequestHandle, c_requestOptions[i].Option, (void*)&c_requestOptions[i].Value,
-                        sizeof(c_requestOptions[i].Value)))
-                {
-                    ClaimCompletion(slot, true, Error::Transport, ::GetLastError());
-                    return;
-                }
+                if (!::WinHttpSetOption(native.RequestHandle, option.Option, (void*)&option.Value, sizeof(option.Value)))
+                    return ClaimCompletion(slot, Error::Transport, ::GetLastError());
             }
 
             const BOOL sent = ::WinHttpSendRequest(native.RequestHandle, headers ? ToWide(headers) : WINHTTP_NO_ADDITIONAL_HEADERS,
-                headerLength, slot->RequestBody, slot->RequestBodyLength, slot->RequestBodyLength, (DWORD_PTR)slot->Public.Id.Value);
-            if (!sent)
-            {
-                ClaimCompletion(slot, true, Error::Transport, ::GetLastError());
-            }
+                request.HeaderChars, body, request.BodyLengthBytes, request.BodyLengthBytes, (DWORD_PTR)slot->Public.Id.Value);
+            if (!sent) ClaimCompletion(slot, Error::Transport, ::GetLastError());
         }
 
         CancelOp PrepareCancelLocked(Internal::Slot* slot)
         {
             CancelOp op = {};
             NativeSlot& native = g_native[slot->Index];
-            slot->Public.Error = Error::Cancelled;
-            slot->Public.Platform = {};
             native.CloseRequested = true;
 
             if (HINTERNET requestHandle = TakeRequestHandleForCloseLocked(&native))
@@ -577,23 +494,16 @@ namespace Http
             else if (!native.RequestHandleClosed && !native.RequestHandle)
             {
                 // No request handle to produce HANDLE_CLOSING: complete cancellation directly.
-                Internal::ClaimCompletionLocked(slot, true, Error::Cancelled);
+                Internal::ClaimCompletionLocked(slot);
                 op.Id = slot->Public.Id;
-                op.FinishNow = true;
             }
             return op;
         }
 
         void FinishCancel(CancelOp op)
         {
-            if (op.Handle)
-            {
-                ::WinHttpCloseHandle((HINTERNET)op.Handle);
-            }
-            else if (op.FinishNow)
-            {
-                QueueContinuation(op.Id);
-            }
+            if (op.Handle) ::WinHttpCloseHandle((HINTERNET)op.Handle);
+            if (op.Id) QueueContinuation(op.Id);
         }
 
         DetachedNative DetachSlotLocked(u32 slotIndex)

@@ -114,6 +114,12 @@ task slot, cancellation and completion path as native timers. Automation supplie
 and resolves sandbox directories through service hooks; the platform does not interpret routes,
 holds or sandbox folder names.
 
+`platform/http/http.cpp` validates requests, prepares the method, header sizes and user agent,
+and owns completion delivery. WinHTTP and NSURLSession retain the request data they need and
+report the result once. A claimed result can be parsed before it is queued for the frame thread.
+Releasing a context drops queued replies, waits for active parsers, and prevents any later native
+completion from reaching that context.
+
 `loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
 It runs `HEADLESS` apps directly through `Host::RunHeadless`. For other apps it passes the
 arguments and the static config factory (or a request for hot loading) to `entry_internal.h`.
@@ -250,11 +256,14 @@ Wait -> Frame(time, delta, environment, target)
                    +-> Drain the context's EventQueue
 ```
 
-The window and headless hosts wait between frames (`host/host.cpp`). A frame is due at once
+The window and headless hosts share startup, the `Host::Step` loop and shutdown in
+`host/host.cpp`. The headless path stops after dispatch and `App::Begin`, without a renderer.
+`host/settings.cpp` owns section persistence, and `host/debug_overlay.cpp` owns the optional
+diagnostics UI. A frame is due at once
 when the last one asked for another, when something is posted to the queue, or when a frame
-scheduled with `UI::RequestFrameAfter` comes due. A frame reached through an actual wait
-gets zero delta, so idle time does not advance delta-driven animation; logical `now` still
-advances, which lets timers and debounce deadlines expire. Deltas are clamped to 100 ms. The
+scheduled with `UI::RequestFrameAfter` comes due. After an idle wait, headless frames get
+zero delta and windowed frames get at most 16,667 microseconds. Logical `now` still
+advances, which lets timers and debounce deadlines expire. All deltas are clamped to 100 ms. The
 completed frame's UI data stays readable until the next frame begins.
 
 The host reads the window metrics before each frame. `UI::Environment::Backdrop` records

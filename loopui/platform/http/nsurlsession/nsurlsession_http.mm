@@ -22,14 +22,14 @@ namespace Http
 @interface LoopUIHTTPSession : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic, strong) NSURLSession* Session;
 @property(nonatomic, strong) NSOperationQueue* CallbackQueue;
-- (instancetype)initWithAppName:(NSString*)appName;
+- (instancetype)initWithUserAgent:(NSString*)userAgent;
 - (void)enqueue:(void (^)(void))block;
 - (Http::RequestId)requestIdForTask:(NSURLSessionTask*)task;
 @end
 
 @implementation LoopUIHTTPSession
 
-- (instancetype)initWithAppName:(NSString*)appName
+- (instancetype)initWithUserAgent:(NSString*)userAgent
 {
     self = [super init];
     if (!self) return nil;
@@ -46,10 +46,7 @@ namespace Http
     configuration.HTTPMaximumConnectionsPerHost = Http::Internal::c_maxRequestSlots;
     configuration.URLCache = nil;
     configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
-    if (appName.length > 0)
-    {
-        configuration.HTTPAdditionalHeaders = @{ @"User-Agent" : [appName stringByAppendingString:@"/1.0"] };
-    }
+    configuration.HTTPAdditionalHeaders = @{ @"User-Agent" : userAgent };
 
     _Session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:_CallbackQueue];
     return _Session ? self : nil;
@@ -115,18 +112,10 @@ namespace Http
         constexpr size_t c_maxResponseHeaderBytes = 1 * c_megabyte;
         constexpr size_t c_parserArenaHeadroomBytes = 16 * c_megabyte;
 
-        struct StoredHeader
-        {
-            SChar* Name;
-            SChar* Value;
-        };
-
         struct NativeSlot
         {
             void* NativeTask;
-            u32 ResponseStarted;
-            StoredHeader* ResponseHeaders;
-            u32 ResponseHeaderCount;
+            bool ResponseStarted;
         };
 
         void* g_nativeSession = nullptr;
@@ -198,7 +187,7 @@ namespace Http
         Internal::Slot* FindSlotForTaskLocked(RequestId requestId, NSURLSessionTask* task)
         {
             Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId);
-            if (!slot) return nullptr;
+            if (!slot || !slot->Pending() || Internal::IsShuttingDown()) return nullptr;
             void* nativeTask = g_native[slot->Index].NativeTask;
             if (!nativeTask) return nullptr;
             return (__bridge NSURLSessionTask*)nativeTask == task ? slot : nullptr;
@@ -210,9 +199,9 @@ namespace Http
             const size_t headerStart = used;
             NSDictionary* fields = response.allHeaderFields;
             const NSUInteger count = fields.count;
-            if (count > UINT32_MAX || count > SIZE_MAX / sizeof(StoredHeader)) return false;
+            if (count > UINT32_MAX || count > SIZE_MAX / sizeof(Header)) return false;
 
-            if (count > 0 && !TryAddAllocation(&used, count * sizeof(StoredHeader), alignof(StoredHeader)))
+            if (count > 0 && !TryAddAllocation(&used, count * sizeof(Header), alignof(Header)))
             {
                 return false;
             }
@@ -258,8 +247,7 @@ namespace Http
             if (count == 0) return;
 
             S_FAIL_IF(count > UINT32_MAX);
-            StoredHeader* headers = SArena_PushArrayRaw<StoredHeader>(slot->Arena, count);
-            S_FAIL_IF(headers == nullptr);
+            Header* headers = SArena_PushArrayRaw<Header>(slot->Arena, count);
 
             u32 written = 0;
             for (id key in fields)
@@ -274,13 +262,13 @@ namespace Http
                 written++;
             }
 
-            g_native[slot->Index].ResponseHeaders = headers;
-            g_native[slot->Index].ResponseHeaderCount = written;
+            slot->ResponseHeaders = headers;
+            slot->ResponseHeaderCount = written;
         }
 
         void SetDataLengthErrorLocked(Internal::Slot* slot)
         {
-            Internal::ClaimCompletionLocked(slot, true, Error::InvalidResponse, CopyNSString(slot->Arena, NSURLErrorDomain),
+            Internal::ClaimCompletionLocked(slot, Error::InvalidResponse, CopyNSString(slot->Arena, NSURLErrorDomain),
                 (i64)NSURLErrorDataLengthExceedsMaximum);
         }
 
@@ -295,7 +283,7 @@ namespace Http
             {
                 kind = Error::InvalidResponse;
             }
-            Internal::ClaimCompletionLocked(slot, true, kind, CopyNSString(slot->Arena, error.domain), (i64)error.code);
+            Internal::ClaimCompletionLocked(slot, kind, CopyNSString(slot->Arena, error.domain), (i64)error.code);
         }
 
         void QueueContinuation(RequestId requestId)
@@ -322,10 +310,10 @@ namespace Http
                     bool claimed = false;
                     SLockAcquire(lock);
                     Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId);
-                    if (slot && slot->CompletionClaimed == 0 && !Internal::IsShuttingDown())
+                    if (slot && slot->Pending() && !Internal::IsShuttingDown())
                     {
                         const SChar* domainCopy = domain ? CopyNSString(slot->Arena, domain) : nullptr;
-                        claimed = Internal::ClaimCompletionLocked(slot, true, error, domainCopy, code);
+                        claimed = Internal::ClaimCompletionLocked(slot, error, domainCopy, code);
                     }
                     SLockRelease(lock);
                     if (claimed) Internal::RunContinuation(requestId);
@@ -345,16 +333,16 @@ namespace Http
                 SLock* lock = Internal::SystemLock();
                 SLockAcquire(lock);
                 Internal::Slot* slot = FindSlotForTaskLocked(requestId, task);
-                if (slot && slot->CompletionClaimed == 0 && !Internal::IsShuttingDown())
+                if (slot)
                 {
                     NativeSlot& native = g_native[slot->Index];
                     NSHTTPURLResponse* httpResponse =
                         [response isKindOfClass:[NSHTTPURLResponse class]] ? (NSHTTPURLResponse*)response : nil;
                     const NSInteger statusCode = httpResponse ? httpResponse.statusCode : -1;
 
-                    if (!httpResponse || statusCode < 0 || (u64)statusCode > UINT32_MAX || native.ResponseStarted != 0)
+                    if (!httpResponse || statusCode < 0 || (u64)statusCode > UINT32_MAX || native.ResponseStarted)
                     {
-                        Internal::ClaimCompletionLocked(slot, true, Error::InvalidResponse);
+                        Internal::ClaimCompletionLocked(slot, Error::InvalidResponse);
                         complete = true;
                     }
                     else if (!ResponseHeadersFit(slot, httpResponse))
@@ -364,7 +352,7 @@ namespace Http
                     }
                     else
                     {
-                        native.ResponseStarted = 1;
+                        native.ResponseStarted = true;
                         Internal::SetHttpStatusLocked(slot, (u32)statusCode);
                         CopyResponseHeaders(slot, httpResponse);
 
@@ -401,12 +389,12 @@ namespace Http
                 SLock* lock = Internal::SystemLock();
                 SLockAcquire(lock);
                 Internal::Slot* slot = FindSlotForTaskLocked(requestId, task);
-                if (slot && slot->CompletionClaimed == 0 && !Internal::IsShuttingDown())
+                if (slot)
                 {
                     const NSUInteger length = data.length;
-                    if (g_native[slot->Index].ResponseStarted == 0)
+                    if (!g_native[slot->Index].ResponseStarted)
                     {
-                        Internal::ClaimCompletionLocked(slot, true, Error::InvalidResponse);
+                        Internal::ClaimCompletionLocked(slot, Error::InvalidResponse);
                         complete = true;
                     }
                     else if (!ResponseChunkFits(slot, length))
@@ -416,13 +404,8 @@ namespace Http
                     }
                     else if (length > 0)
                     {
-                        void* chunk = SArena_AllocRaw(slot->Arena, length, alignof(byte));
-                        S_FAIL_IF(chunk == nullptr);
-                        memcpy(chunk, data.bytes, length);
-                        if (!slot->Public.Body)
-                        {
-                            slot->Public.Body = (const u8*)chunk;
-                        }
+                        const auto* chunk = SArena_PushCopy(slot->Arena, (const u8*)data.bytes, length);
+                        if (!slot->Public.Body) slot->Public.Body = chunk;
                         slot->Public.BodyLengthBytes += (u64)length;
                     }
                 }
@@ -446,20 +429,10 @@ namespace Http
                 SLock* lock = Internal::SystemLock();
                 SLockAcquire(lock);
                 Internal::Slot* slot = FindSlotForTaskLocked(requestId, task);
-                if (slot && slot->CompletionClaimed == 0 && !Internal::IsShuttingDown())
+                if (slot)
                 {
-                    if (error)
-                    {
-                        ApplyNativeErrorLocked(slot, error);
-                    }
-                    else if (g_native[slot->Index].ResponseStarted == 0)
-                    {
-                        Internal::ClaimCompletionLocked(slot, true, Error::InvalidResponse);
-                    }
-                    else
-                    {
-                        Internal::ClaimCompletionLocked(slot, false);
-                    }
+                    if (error) ApplyNativeErrorLocked(slot, error);
+                    else Internal::ClaimCompletionLocked(slot, g_native[slot->Index].ResponseStarted ? Error::None : Error::InvalidResponse);
                     complete = true;
                 }
                 SLockRelease(lock);
@@ -468,7 +441,7 @@ namespace Http
             }
         }
 
-        NSMutableURLRequest* BuildNativeRequest(Internal::Slot* slot, const Request& request)
+        NSMutableURLRequest* BuildNativeRequest(Internal::Slot* slot, const Internal::PreparedRequest& request)
         {
             NSString* urlString = NSStringFromSChar(slot->Url);
             NSURL* url = [NSURL URLWithString:urlString];
@@ -477,7 +450,7 @@ namespace Http
             NSMutableURLRequest* nativeRequest = [NSMutableURLRequest requestWithURL:url
                                                                          cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                                      timeoutInterval:(NSTimeInterval)Internal::c_timeoutMs / 1000.0];
-            nativeRequest.HTTPMethod = NSStringFromSChar(Internal::MethodName(request.Method));
+            nativeRequest.HTTPMethod = NSStringFromSChar(request.Verb);
 
             for (u32 i = 0; i < request.HeaderCount; i++)
             {
@@ -485,10 +458,7 @@ namespace Http
                 [nativeRequest addValue:NSStringFromSChar(header.Value) forHTTPHeaderField:NSStringFromSChar(header.Name)];
             }
 
-            if (slot->RequestBodyLength > 0)
-            {
-                nativeRequest.HTTPBody = [NSData dataWithBytes:slot->RequestBody length:slot->RequestBodyLength];
-            }
+            if (request.BodyLengthBytes) nativeRequest.HTTPBody = [NSData dataWithBytes:request.Body length:request.BodyLengthBytes];
             return nativeRequest;
         }
     }
@@ -530,37 +500,24 @@ namespace Http
             }
         }
 
-        bool EnsureSession(const SChar* appName)
+        void EnsureSessionLocked(const SChar* userAgent)
         {
-            if (Internal::IsShuttingDown()) return false;
-
-            SLock* lock = Internal::SystemLock();
-            SLockAcquire(lock);
-            if (!g_nativeSession && !Internal::IsShuttingDown())
+            if (g_nativeSession) return;
+            g_sessionInvalid = dispatch_semaphore_create(0);
+            @autoreleasepool
             {
-                g_sessionInvalid = dispatch_semaphore_create(0);
-                @autoreleasepool
-                {
-                    LoopUIHTTPSession* session = [[LoopUIHTTPSession alloc] initWithAppName:NSStringFromSChar(appName)];
-                    S_FAIL_IF(session == nil);
-                    g_nativeSession = (__bridge_retained void*)session;
-                }
+                LoopUIHTTPSession* session = [[LoopUIHTTPSession alloc] initWithUserAgent:NSStringFromSChar(userAgent)];
+                S_FAIL_IF(session == nil);
+                g_nativeSession = (__bridge_retained void*)session;
             }
-            const bool ready = g_nativeSession != nullptr && !Internal::IsShuttingDown();
-            SLockRelease(lock);
-            return ready;
         }
 
-        void Start(Internal::Slot* slot, const Request& request)
+        void Start(Internal::Slot* slot, const Internal::PreparedRequest& request)
         {
             g_native[slot->Index] = {};
+            request.ReserveResponse(slot->Arena);
             const RequestId requestId = slot->Public.Id;
             LoopUIHTTPSession* session = NativeSession();
-            if (!session)
-            {
-                QueueSyntheticCompletion(requestId, Error::Transport, NSURLErrorDomain, NSURLErrorUnknown);
-                return;
-            }
 
             @autoreleasepool
             {
@@ -585,7 +542,7 @@ namespace Http
                     SLock* lock = Internal::SystemLock();
                     SLockAcquire(lock);
                     Internal::Slot* current = Internal::FindSlotByIdLocked(requestId);
-                    if (current && current->CompletionClaimed == 0)
+                    if (current && current->Pending())
                     {
                         g_native[current->Index].NativeTask = (__bridge_retained void*)task;
                         installed = true;
@@ -606,15 +563,13 @@ namespace Http
         CancelOp PrepareCancelLocked(Internal::Slot* slot)
         {
             CancelOp op = {};
-            Internal::ClaimCompletionLocked(slot, true, Error::Cancelled);
-            slot->Public.Platform = {};
+            Internal::ClaimCompletionLocked(slot);
             if (void* nativeTask = g_native[slot->Index].NativeTask)
             {
                 NSURLSessionDataTask* task = (__bridge NSURLSessionDataTask*)nativeTask;
                 op.Handle = (__bridge_retained void*)task;
             }
             op.Id = slot->Public.Id;
-            op.FinishNow = true;
             return op;
         }
 
@@ -625,10 +580,7 @@ namespace Http
                 NSURLSessionDataTask* task = (__bridge_transfer NSURLSessionDataTask*)op.Handle;
                 [task cancel];
             }
-            if (op.FinishNow)
-            {
-                QueueContinuation(op.Id);
-            }
+            if (op.Id) QueueContinuation(op.Id);
         }
 
         DetachedNative DetachSlotLocked(u32 slotIndex)
@@ -649,23 +601,7 @@ namespace Http
 
         const SChar* GetResponseHeader(Internal::Slot* slot, const SChar* name)
         {
-            const SChar* result = nullptr;
-            SLock* lock = Internal::SystemLock();
-            SLockAcquire(lock);
-            if (slot->Public.Id != InvalidRequestId)
-            {
-                const NativeSlot& native = g_native[slot->Index];
-                for (u32 i = 0; i < native.ResponseHeaderCount; i++)
-                {
-                    if (SStr_CompareIgnoreCaseAscii(native.ResponseHeaders[i].Name, name) == 0)
-                    {
-                        result = native.ResponseHeaders[i].Value;
-                        break;
-                    }
-                }
-            }
-            SLockRelease(lock);
-            return result;
+            return slot->FindResponseHeader(name);
         }
 
         bool Shutdown()

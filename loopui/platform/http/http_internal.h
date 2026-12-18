@@ -30,6 +30,23 @@ namespace Http::Internal
     // The URL, headers and body a request copies; past this, Start returns InvalidRequestId.
     inline constexpr size_t c_maxRequestBytes = 32ull * 1024 * 1024;
 
+    // Valid only during Start. Each native API retains or copies what it needs.
+    struct PreparedRequest
+    {
+        const SChar* Verb;
+        const Header* Headers;
+        u32 HeaderCount;
+        u32 HeaderChars;
+        const void* Body;
+        u32 BodyLengthBytes;
+        u32 PreallocateResponseBytes;
+
+        void ReserveResponse(SArena* arena) const;
+    };
+
+    // Protected by SystemLock. A target can go away at any stage, including during parsing.
+    enum class Stage : u8 { Pending, Claimed, Parsing, Queued, Finishing };
+
     struct Slot
     {
         Response Public;
@@ -37,9 +54,7 @@ namespace Http::Internal
         ParseFn ParseCallback;
         ResponseFn ResponseCallback;
         Dispatch::Target Completions;
-        SChar* Url;
-        void* RequestBody;
-        u32 RequestBodyLength;
+        const SChar* Url;
         u32 Index;
 
         bool Native;
@@ -47,29 +62,25 @@ namespace Http::Internal
         Header* ResponseHeaders;
         u32 ResponseHeaderCount;
 
-        u32 CompletionClaimed;
-        u32 EventPosted; // 0 = not posted, 1 = queued, 2 = completed or abandoned
-        u32 Abandoned;
-        u32 Parsing;
+        Stage State;
+        bool Abandoned;
+
+        bool Pending() const { return Public.Id && State == Stage::Pending; }
+        bool AwaitingReply() const { return !Native && Pending() && !Abandoned; }
+        const SChar* FindResponseHeader(const SChar* name) const;
     };
 
     const SChar* MethodName(Method method);
     const SChar* ErrorName(Error error);
-    void LogFailure(const Response& response, const SChar* url, const char* nativeDescription = nullptr);
 
     SLock* SystemLock();
     bool IsShuttingDown();
     Slot* Slots();
     Slot* FindSlotByIdLocked(RequestId requestId);
 
-    SChar* CopyString(SArena* arena, const SChar* source, u32 length);
-    SChar* CopySChar(SArena* arena, const SChar* source);
-
     void SetHttpStatusLocked(Slot* slot, u32 statusCode);
-    bool ClaimCompletionLocked(Slot* slot, bool setError = false, Error error = Error::None, const SChar* domain = nullptr,
-        i64 nativeCode = 0);
+    bool ClaimCompletionLocked(Slot* slot, Error error = Error::None, const SChar* domain = nullptr, i64 nativeCode = 0);
     void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
-    void ReleaseSlot(Slot* slot);
     void ReleaseTarget(Dispatch::Target target);
 
     struct Reply
@@ -109,7 +120,6 @@ namespace Http::Backend
     {
         void* Handle = nullptr;
         RequestId Id = InvalidRequestId;
-        bool FinishNow = false;
     };
 
     struct DetachedNative
@@ -120,8 +130,8 @@ namespace Http::Backend
 
     void Initialize();
     bool ValidateUrl(const SChar* url);
-    bool EnsureSession(const SChar* appName);
-    void Start(Internal::Slot* slot, const Request& request);
+    void EnsureSessionLocked(const SChar* userAgent);
+    void Start(Internal::Slot* slot, const Internal::PreparedRequest& request);
 
     CancelOp PrepareCancelLocked(Internal::Slot* slot);
     void FinishCancel(CancelOp op);
