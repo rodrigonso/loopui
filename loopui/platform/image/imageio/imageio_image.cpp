@@ -341,7 +341,7 @@ namespace Image
             ::CGColorSpaceRelease(colorSpace);
             if (!context)
             {
-                FreeBuffer((void**)&pixels);
+                FreeBuffer(pixels);
                 if (unmanagedImage) ::CGImageRelease(unmanagedImage);
                 ::CGImageRelease(image);
                 SetFailure(Image::Error::DecodeFailed, c_coreGraphicsDomain, (i64)ImageIOCode::BitmapContextCreationFailed, outError,
@@ -359,7 +359,7 @@ namespace Image
 
             if (!ApplyOrientation(&pixels, &width, &height, &stride, byteCount, orientation))
             {
-                FreeBuffer((void**)&pixels);
+                FreeBuffer(pixels);
                 SetFailure(Image::Error::OutOfMemory, c_posixDomain, ENOMEM, outError, outPlatform);
                 return false;
             }

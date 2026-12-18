@@ -79,7 +79,7 @@ namespace
         ++g.Polls;
         if (!g.LingersSubmitted)
         {
-            g.SelfFreed = SAtomicLoad(&g.SelfReturned) && Tasks::InFlight(EventQueue::Current()) == 0;
+            g.SelfFreed = SAtomicLoad(&g.SelfReturned) && Tasks::Internal::Snapshot(EventQueue::Current()).InFlight == 0;
             if (!g.SelfFreed && g.Polls < 2000) return;
             g.Canceled.Handle = Tasks::Submit(Lingers, nullptr, &g.Canceled);
             g.Abandoned.Handle = Tasks::Submit(Lingers, nullptr, &g.Abandoned);

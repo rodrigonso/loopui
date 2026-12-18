@@ -44,108 +44,80 @@ namespace Image
 
         bool IsShuttingDown() { return g_imageSystem && SAtomicLoad(&g_imageSystem->ShuttingDown) != 0; }
 
-        Image::LoadResult MakeError(Image::Error error, Image::PlatformError platformError = {})
+        LoadResult MakeError(Error error, PlatformError platformError = {})
         {
-            Image::LoadResult result = {};
-            result.Error = error;
-            result.Platform = platformError;
-            return result;
-        }
-
-        ImageRecord* RecordAt(u32 index)
-        {
-            if (!g_imageSystem || index >= g_imageSystem->NextIndex) return nullptr;
-            return &g_imageSystem->Records[index];
+            return { .Error = error, .Platform = platformError };
         }
 
         ImageRecord* LookupRecord(Image::Handle image, bool allowPendingRelease = false)
         {
-            if (!Image::IsValid(image)) return nullptr;
-            ImageRecord* record = RecordAt(image.Index);
-            if (!record || !record->Live || record->Generation != image.Generation) return nullptr;
+            if (image.Index >= g_imageSystem->NextIndex) return nullptr;
+            ImageRecord* record = &g_imageSystem->Records[image.Index];
+            if (!record->Live || record->Generation != image.Generation) return nullptr;
             if (!allowPendingRelease && record->PendingRelease) return nullptr;
             return record;
         }
 
-        bool AllocateRecord(u32* outIndex, ImageRecord** outRecord)
+        void ReleaseRecord(u32 index)
         {
-            u32 index = 0;
-            if (g_imageSystem->FreeCount > 0)
+            ImageRecord& record = g_imageSystem->Records[index];
+            if (record.PinCount)
             {
-                index = g_imageSystem->FreeList[--g_imageSystem->FreeCount];
-            }
-            else
-            {
-                if (g_imageSystem->NextIndex >= Internal::c_maxImageCount) return false;
-                index = g_imageSystem->NextIndex++;
-                g_imageSystem->Records[index] = {};
+                record.PendingRelease = true;
+                return;
             }
 
-            *outIndex = index;
-            *outRecord = &g_imageSystem->Records[index];
-            return true;
-        }
-
-        void FinalizeRecord(u32 index, ImageRecord* record)
-        {
-            FreeBuffer((void**)&record->EncodedBytes);
-            FreeBuffer((void**)&record->Buffer.Data);
-
-            u32 nextGeneration = record->Generation + 1;
-            if (nextGeneration == 0) nextGeneration = 1;
-            *record = {};
-            record->Generation = nextGeneration;
+            FreeBuffer(record.EncodedBytes);
+            FreeBuffer(record.Buffer.Data);
+            const u32 next = record.Generation + 1;
+            record = { .Generation = next ? next : 1 };
             g_imageSystem->FreeList[g_imageSystem->FreeCount++] = index;
         }
 
-        Image::LoadResult StoreImage(byte* encodedBytes, u32 encodedByteCount, Pixels* decoded,
-            const Image::PixelOptions& options, const Image::DecodeOptions& decode = {})
+        void Unpin(u32 index)
         {
-            SLockAcquire(&g_imageSystem->Lock);
-            if (IsShuttingDown())
+            ImageRecord& record = g_imageSystem->Records[index];
+            if (--record.PinCount) return;
+            if (record.PendingRelease) ReleaseRecord(index);
+            else if (record.Error == Error::None && record.DiscardPixels)
             {
-                SLockRelease(&g_imageSystem->Lock);
-                FreeBuffer((void**)&encodedBytes);
-                FreeBuffer((void**)&decoded->Data);
-                return MakeError(Image::Error::NotInitialized);
+                FreeBuffer(record.Buffer.Data);
+                record.Buffer.Stride = 0;
+            }
+        }
+
+        LoadResult StoreImage(ImageRecord record)
+        {
+            ImageSystem& system = *g_imageSystem;
+            SLockAcquire(&system.Lock);
+            const bool shutdown = IsShuttingDown();
+            if (shutdown || (!system.FreeCount && system.NextIndex == c_maxImageCount))
+            {
+                SLockRelease(&system.Lock);
+                FreeBuffer(record.EncodedBytes);
+                FreeBuffer(record.Buffer.Data);
+                return MakeError(shutdown ? Error::NotInitialized : Error::CapacityExceeded);
             }
 
-            u32 index = 0;
-            ImageRecord* record = nullptr;
-            if (!AllocateRecord(&index, &record))
+            u32 index;
+            if (system.FreeCount)
             {
-                SLockRelease(&g_imageSystem->Lock);
-                FreeBuffer((void**)&encodedBytes);
-                FreeBuffer((void**)&decoded->Data);
-                return MakeError(Image::Error::CapacityExceeded);
+                index = system.FreeList[--system.FreeCount];
+                record.Generation = system.Records[index].Generation;
             }
-
-            record->EncodedBytes = encodedBytes;
-            record->EncodedByteCount = encodedByteCount;
-            record->Buffer = *decoded;
-            record->Decode = decode;
-            record->GenerateMipmaps = options.GenerateMipmaps;
-            record->DiscardPixels = options.DiscardPixels;
-            record->Error = Image::Error::None;
-            record->Platform = {};
-            record->PinCount = 0;
-            record->Owner = tls_owner;
-            record->Live = true;
-            record->PendingRelease = false;
-
-            Image::LoadResult result = {};
-            result.Image = { index, record->Generation };
-            SLockRelease(&g_imageSystem->Lock);
-
-            decoded->Data = nullptr;
-            return result;
+            else index = system.NextIndex++;
+            record.Owner = tls_owner;
+            record.Live = true;
+            system.Records[index] = record;
+            SLockRelease(&system.Lock);
+            return { .Image = { index, record.Generation } };
         }
 
         Image::LoadResult LoadOwnedEncoded(byte* encodedBytes, u32 encodedByteCount, const Image::LoadOptions& options)
         {
             if (!g_imageSystem || IsShuttingDown())
             {
-                FreeBuffer((void**)&encodedBytes);
+                FreeBuffer(encodedBytes);
                 return MakeError(Image::Error::NotInitialized);
             }
 
@@ -154,12 +126,12 @@ namespace Image
             Image::PlatformError platformError = {};
             if (!Internal::DecodeEncodedImage(encodedBytes, encodedByteCount, options.Decode, &decoded, &error, &platformError))
             {
-                FreeBuffer((void**)&encodedBytes);
+                FreeBuffer(encodedBytes);
                 return MakeError(error, platformError);
             }
 
-            return StoreImage(encodedBytes, encodedByteCount, &decoded,
-                { .GenerateMipmaps = options.GenerateMipmaps, .DiscardPixels = true }, options.Decode);
+            return StoreImage({ .EncodedBytes = encodedBytes, .EncodedByteCount = encodedByteCount, .Buffer = decoded,
+                .Decode = options.Decode, .GenerateMipmaps = options.GenerateMipmaps, .DiscardPixels = true });
         }
     }
 
@@ -177,7 +149,7 @@ namespace Image
         {
             ImageRecord* record = &g_imageSystem->Records[i];
             S_FAIL_IF(record->PinCount, S("Image is still pinned at shutdown"));
-            if (record->Live) FinalizeRecord(i, record);
+            if (record->Live) ReleaseRecord(i);
         }
         g_imageSystem = nullptr;
         tls_owner = nullptr;
@@ -266,7 +238,7 @@ namespace Image
 
         if (FileSystem::ReadInto(path, ownedBytes, byteCount) != byteCount)
         {
-            FreeBuffer((void**)&ownedBytes);
+            FreeBuffer(ownedBytes);
             return MakeError(Image::Error::FileReadFailed);
         }
 
@@ -283,7 +255,7 @@ namespace Image
         Pixels decoded = { pixels.Width, pixels.Height, stride, AllocateBuffer((u64)stride * pixels.Height) };
         if (!decoded.Data) return MakeError(Error::OutOfMemory);
         CopyPixels(pixels, decoded.Data);
-        return StoreImage(nullptr, 0, &decoded, options);
+        return StoreImage({ .Buffer = decoded, .GenerateMipmaps = options.GenerateMipmaps, .DiscardPixels = options.DiscardPixels });
     }
 
     Info GetInfo(Handle image)
@@ -314,18 +286,7 @@ namespace Image
         if (!g_imageSystem || !Image::IsValid(handle)) return;
 
         SLockAcquire(&g_imageSystem->Lock);
-        ImageRecord* record = LookupRecord(handle);
-        if (record)
-        {
-            if (record->PinCount > 0)
-            {
-                record->PendingRelease = true;
-            }
-            else
-            {
-                FinalizeRecord(handle.Index, record);
-            }
-        }
+        if (LookupRecord(handle)) ReleaseRecord(handle.Index);
         SLockRelease(&g_imageSystem->Lock);
     }
 
@@ -347,10 +308,8 @@ namespace Image
             SLockAcquire(&g_imageSystem->Lock);
             for (u32 i = 0; i < g_imageSystem->NextIndex; i++)
             {
-                ImageRecord* record = RecordAt(i);
-                if (!record || !record->Live || record->Owner != owner) continue;
-                if (record->PinCount > 0) record->PendingRelease = true;
-                else FinalizeRecord(i, record);
+                const ImageRecord& record = g_imageSystem->Records[i];
+                if (record.Live && record.Owner == owner) ReleaseRecord(i);
             }
             SLockRelease(&g_imageSystem->Lock);
         }
@@ -393,19 +352,18 @@ namespace Image
                 if (!ok || decoded.Width != record->Buffer.Width || decoded.Height != record->Buffer.Height
                     || record->PendingRelease)
                 {
-                    FreeBuffer((void**)&decoded.Data);
+                    FreeBuffer(decoded.Data);
                     if (!record->PendingRelease)
                     {
                         record->Error = ok ? Image::Error::DecodeFailed : error;
                         record->Platform = platform;
                     }
-                    record->PinCount--;
-                    if (record->PendingRelease && !record->PinCount) FinalizeRecord(image.Index, record);
+                    Unpin(image.Index);
                     SLockRelease(&g_imageSystem->Lock);
                     return {};
                 }
 
-                if (record->Buffer.Data) FreeBuffer((void**)&decoded.Data);
+                if (record->Buffer.Data) FreeBuffer(decoded.Data);
                 else record->Buffer = decoded;
             }
 
@@ -422,16 +380,7 @@ namespace Image
             S_FAIL_IF(!record || !record->PinCount, S("Image upload finished without a matching pixel acquisition"));
             record->Error = error;
             record->Platform = platform;
-            record->PinCount--;
-            if (!record->PinCount)
-            {
-                if (record->PendingRelease) FinalizeRecord(image.Index, record);
-                else if (error == Image::Error::None && record->DiscardPixels)
-                {
-                    FreeBuffer((void**)&record->Buffer.Data);
-                    record->Buffer.Stride = 0;
-                }
-            }
+            Unpin(image.Index);
             SLockRelease(&g_imageSystem->Lock);
         }
     }

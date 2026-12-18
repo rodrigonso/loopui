@@ -10,13 +10,15 @@ namespace EventQueue
     struct Queue
     {
         u32 Head = 0;
-        u32 Tail = 0;
+        u32 Count = 0;
         u32 Capacity = 0;
         Event* Events = nullptr;
         SArena* Storage = nullptr;
         bool DroppedInput = false;
         SLock Lock = {};
         QueueDesc Desc = {};
+
+        Event& At(u32 offset) { return Events[(Head + offset) % Capacity]; }
     };
 
     namespace
@@ -25,21 +27,14 @@ namespace EventQueue
         constexpr u32 c_maxCapacity = 65536;
         Queue* g_current = nullptr;
 
-        u32 Advance(const Queue* queue, u32 index) { return (index + 1) % queue->Capacity; }
-
-        u32 Count(const Queue* queue) { return (queue->Tail + queue->Capacity - queue->Head) % queue->Capacity; }
-
         bool Grow(Queue* queue)
         {
-            if (queue->Capacity >= c_maxCapacity) return false;
-            const u32 capacity = queue->Capacity * 2;
-            Event* events = SArena_PushArrayRaw<Event>(queue->Storage, capacity);
-            const u32 count = Count(queue);
-            for (u32 i = 0; i < count; i++) events[i] = queue->Events[(queue->Head + i) % queue->Capacity];
-            queue->Events = events;
-            queue->Capacity = capacity;
-            queue->Head = 0;
-            queue->Tail = count;
+            if (queue->Capacity == c_maxCapacity) return false;
+            const size_t bytes = sizeof(Event) * queue->Capacity;
+            S_FAIL_IF(!SArena_Extend(queue->Storage, queue->Events, bytes, 2 * bytes));
+            // The ring is full. Only the prefix before Head wrapped around.
+            memcpy(queue->Events + queue->Capacity, queue->Events, sizeof(Event) * queue->Head);
+            queue->Capacity *= 2;
             return true;
         }
 
@@ -49,25 +44,16 @@ namespace EventQueue
             stamped.Input.TimestampUs = Now(queue);
 
             SLockAcquire(&queue->Lock);
-            bool posted = true;
-            const u32 last = (queue->Tail + queue->Capacity - 1) % queue->Capacity;
-            if (stamped.Input.Kind == Input::EventKind::MouseMove && Count(queue) >= queue->Capacity / 2
-                && stamped.Automated == queue->Events[last].Automated && queue->Events[last].Input.Kind == Input::EventKind::MouseMove)
+            if (stamped.Input.Kind == Input::EventKind::MouseMove && queue->Count >= queue->Capacity / 2)
             {
-                queue->Events[last] = stamped;
+                const Event& last = queue->At(queue->Count - 1);
+                if (last.Automated == stamped.Automated && last.Input.Kind == Input::EventKind::MouseMove) --queue->Count;
             }
-            else if (Advance(queue, queue->Tail) != queue->Head || Grow(queue))
-            {
-                queue->Events[queue->Tail] = stamped;
-                queue->Tail = Advance(queue, queue->Tail);
-            }
-            else
-            {
-                posted = false;
-            }
+            const bool posted = queue->Count < queue->Capacity || Grow(queue);
+            if (posted) queue->At(queue->Count++) = stamped;
             SLockRelease(&queue->Lock);
 
-            if (posted && wake && queue->Desc.Wake) queue->Desc.Wake(queue->Desc.User);
+            if (posted && wake) Wake(queue);
             return posted;
         }
 
@@ -99,8 +85,7 @@ namespace EventQueue
     {
         S_FAIL_IF(!desc.Clock, S("An event queue needs a clock"));
         Queue* queue = SArena_Push<Queue>(arena);
-        // Doubling to the largest capacity uses less than twice its size.
-        queue->Storage = SArena_Create({ .Name = "event queue", .Reserve = 2 * sizeof(Event) * c_maxCapacity });
+        queue->Storage = SArena_Create({ .Name = "event queue", .Reserve = sizeof(Event) * c_maxCapacity });
         queue->Capacity = c_initialCapacity;
         queue->Events = SArena_PushArrayRaw<Event>(queue->Storage, queue->Capacity);
         queue->Desc = desc;
@@ -111,7 +96,7 @@ namespace EventQueue
     {
         if (!queue) return;
         if (g_current == queue) g_current = nullptr;
-        for (u32 i = queue->Head; i != queue->Tail; i = Advance(queue, i)) Input::Internal::Drop::Release(queue->Events[i].Input.DropPayload);
+        for (u32 i = 0; i < queue->Count; ++i) Input::Internal::Drop::Release(queue->At(i).Input.DropPayload);
         SArena_Release(queue->Storage);
         *queue = {};
     }
@@ -132,11 +117,12 @@ namespace EventQueue
     bool Pop(Queue* queue, Event* outEvent)
     {
         SLockAcquire(&queue->Lock);
-        const bool queued = queue->Head != queue->Tail;
+        const bool queued = queue->Count != 0;
         if (queued)
         {
             *outEvent = queue->Events[queue->Head];
-            queue->Head = Advance(queue, queue->Head);
+            queue->Head = (queue->Head + 1) % queue->Capacity;
+            --queue->Count;
         }
         else
         {
@@ -149,7 +135,7 @@ namespace EventQueue
     bool IsEmpty(Queue* queue)
     {
         SLockAcquire(&queue->Lock);
-        const bool empty = queue->Head == queue->Tail;
+        const bool empty = queue->Count == 0;
         SLockRelease(&queue->Lock);
         return empty;
     }

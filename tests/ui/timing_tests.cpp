@@ -192,18 +192,19 @@ namespace UiTests
         EventQueue::Queue* events = Host::GetEvents(app->Host);
         DO(app->Engine, "clock set 2026-01-15T09:30");
         DO(app->Engine, "click delay");
-        CHECK(Tasks::Internal::Waiting(events, nullptr) == 1 && Tasks::InFlight(events) == 0);
+        const auto delayed = Tasks::Internal::Snapshot(events);
+        CHECK(delayed.Waiting == 1 && delayed.InFlight == 0);
 
         DO(app->Engine, "wait --frames 240");
         DO(app->Engine, "assert done.text == 0");
         CHECK(FramesTaken(DO(app->Engine, "wait done.text == 1")) <= 5);
         CHECK(StartsWith(ClockNow(app->Engine), S("2026-01-15T09:30:05")));
-        CHECK(Tasks::Internal::Waiting(events, nullptr) == 0);
+        CHECK(Tasks::Internal::Snapshot(events).Waiting == 0);
 
         DO(app->Engine, "click delay");
         DO(app->Engine, "click cancel_delay");
         CHECK(FramesTaken(DO(app->Engine, "wait")) <= 2);
-        CHECK(Tasks::Internal::Waiting(events, nullptr) == 0);
+        CHECK(Tasks::Internal::Snapshot(events).Waiting == 0);
         DO(app->Engine, "assert done.text == 1");
 
         DO(app->Engine, "click periodic");
@@ -212,8 +213,8 @@ namespace UiTests
         DO(app->Engine, "click stop_periodic");
         DO(app->Engine, "wait");
         CHECK(StartsWith(ClockNow(app->Engine), S("2026-01-15T09:30:0")));
-        u64 next = 0;
-        CHECK(Tasks::Internal::Waiting(events, &next) == 0 && next == UINT64_MAX);
+        const auto stopped = Tasks::Internal::Snapshot(events);
+        CHECK(stopped.Waiting == 0 && stopped.NextDueUs == UINT64_MAX);
         Close(app);
     }
 

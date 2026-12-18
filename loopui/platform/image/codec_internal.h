@@ -14,7 +14,7 @@ namespace Image::Internal
     }
 
     u8* AllocateBuffer(u64 byteCount);
-    void FreeBuffer(void** buffer);
+    void FreeBuffer(u8*& buffer);
 
     bool ValidateDimensions(u32 width, u32 height, u64 maxDecodedBytes, u32* outStride, u32* outByteCount,
         Image::Error* outError);

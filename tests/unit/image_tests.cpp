@@ -39,6 +39,30 @@ namespace UnitTests
         Image::Shutdown();
     }
 
+    void Image_OwnerReleasedDuringUploads_KeepsPixelsUntilLastUpload()
+    {
+        Image::Initialize(g_arena);
+        byte pixel[] = { 10, 20, 30, 255 };
+        const Image::PixelView input = { 1, 1, 4, pixel };
+        Image::Internal::BindContext(pixel);
+        const auto image = Image::LoadFromPixels(input).Image;
+        Image::Internal::BindContext(nullptr);
+        const auto first = Image::Internal::AcquirePixels(image);
+        const auto second = Image::Internal::AcquirePixels(image);
+        Image::Internal::ReleaseOwnedBy(pixel);
+        Expect(Image::GetInfo(image).Status == Image::Status::Invalid && !Image::Internal::AcquirePixels(image).Data,
+            "releasing the owner prevents new uploads");
+        if (first.Data) Image::Internal::FinishUpload(image, Image::Error::None);
+        Expect(second.Data && !memcmp(second.Data, pixel, sizeof(pixel)), "the second upload still owns its view");
+        if (second.Data) Image::Internal::FinishUpload(image, Image::Error::UploadFailed);
+
+        auto replacement = Image::LoadFromPixels(input).Image;
+        Expect(Image::GetInfo(replacement).Status == Image::Status::Ready && Image::GetInfo(image).Status == Image::Status::Invalid,
+            "a replacement image inherits neither the failed upload nor the stale handle");
+        Image::Release(&replacement);
+        Image::Shutdown();
+    }
+
     void Image_DiscardAfterUpload_ReportsLostPixelsOnlyOnce()
     {
         Image::Initialize(g_arena);

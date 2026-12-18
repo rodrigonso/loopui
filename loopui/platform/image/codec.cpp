@@ -8,11 +8,10 @@ namespace Image
 
     namespace Internal
     {
-        void FreeBuffer(void** buffer)
+        void FreeBuffer(u8*& buffer)
         {
-            if (!buffer || !*buffer) return;
-            free(*buffer);
-            *buffer = nullptr;
+            free(buffer);
+            buffer = nullptr;
         }
 
         byte* AllocateBuffer(u64 byteCount)
@@ -105,7 +104,7 @@ namespace Image
                 }
             }
 
-            FreeBuffer((void**)pixels);
+            FreeBuffer(*pixels);
             *pixels = destination;
             *width = destinationWidth;
             *height = destinationHeight;
@@ -189,7 +188,7 @@ namespace Image
         Error error = Error::None;
         if (!DecodeEncodedImage((const byte*)encodedBytes, encodedByteCount, options, &decoded, &error, nullptr)) return false;
         *outPixels = CopyToArena(arena, decoded);
-        FreeBuffer((void**)&decoded.Data);
+        FreeBuffer(decoded.Data);
         return outPixels->Data != nullptr;
     }
 }

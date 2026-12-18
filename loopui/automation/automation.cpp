@@ -192,10 +192,8 @@ namespace Automation
         {
             Host::FrameOutput Output = {};
             bool Events = false;
-            u32 Tasks = 0;
+            Tasks::Internal::Activity Tasks = {};
             u32 Requests = 0;
-            u32 Timers = 0;
-            u64 NextTimerUs = UINT64_MAX;
         };
         Report Current()
         {
@@ -203,12 +201,11 @@ namespace Automation
             EventQueue::Queue* events = Host::GetEvents(g->Host);
             report.Output = Host::GetLastOutput(g->Host);
             report.Events = !EventQueue::IsEmpty(events);
-            report.Tasks = Tasks::InFlight(events);
+            report.Tasks = Tasks::Internal::Snapshot(events);
             Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
             const u32 count = Http::Internal::Snapshot(EventQueue::Target(events), requests);
             for (u32 i = 0; i < count; ++i)
                 if (!requests[i].AwaitingReply) ++report.Requests;
-            report.Timers = Tasks::Internal::Waiting(events, &report.NextTimerUs);
             return report;
         }
 
@@ -1374,9 +1371,9 @@ namespace Automation
                 if (present) Json::ArrayPush(g->Arena, &reasons, Text(name));
             };
             reason(report.Events, S("events"));
-            reason(report.Tasks, S("tasks"));
+            reason(report.Tasks.InFlight, S("tasks"));
             reason(report.Requests, S("requests"));
-            reason(report.Timers, S("timers"));
+            reason(report.Tasks.Waiting, S("timers"));
             return reasons;
         }
 
@@ -1440,7 +1437,7 @@ namespace Automation
             {
                 const Report report = Current();
                 const u32 blocking = report.Output.Reasons & ~FrameReason::Decorative;
-                const bool background = report.Tasks || report.Requests;
+                const bool background = report.Tasks.InFlight || report.Requests;
                 const bool idle = !blocking && !report.Events;
                 bool matches = false;
                 if (wait.UserIdle) matches = !UserActive();
@@ -1449,7 +1446,7 @@ namespace Automation
                     matches = MatchesCondition(wait);
                     if (g->Error) return false;
                 }
-                else matches = idle && !background && !report.Timers;
+                else matches = idle && !background && !report.Tasks.Waiting;
                 if (matches || frames == wait.MaxFrames || Time::GetTickCountUs() >= deadline)
                     return ReportWait(wait, mode, report, frames, matches);
                 u64 deltaUs = DefaultFrameDeltaUs;
@@ -1463,7 +1460,8 @@ namespace Automation
                     if (background) SThreadSleep(16);
                     // Nothing moves until a delayed task is due, so skip straight to it.
                     const u64 nowUs = EventQueue::Now(Host::GetEvents(g->Host));
-                    if (idle && report.NextTimerUs != UINT64_MAX && report.NextTimerUs > nowUs + deltaUs) deltaUs = report.NextTimerUs - nowUs;
+                    const u64 next = report.Tasks.NextDueUs;
+                    if (idle && next != UINT64_MAX && next > nowUs + deltaUs) deltaUs = next - nowUs;
                 }
                 if (!Step(deltaUs)) return false;
                 ++frames;

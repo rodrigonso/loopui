@@ -48,8 +48,8 @@ namespace UiTests
         Host::BindContext(Host::GetContext(b->Host));
         CHECK(Host::GetAppData<int>() == &dataB);
         DO(a->Engine, "click submit_slow_task");
-        CHECK(Tasks::InFlight(Host::GetEvents(a->Host)) == 1);
-        CHECK(Tasks::InFlight(Host::GetEvents(b->Host)) == 0);
+        CHECK(Tasks::Internal::Snapshot(Host::GetEvents(a->Host)).InFlight == 1);
+        CHECK(Tasks::Internal::Snapshot(Host::GetEvents(b->Host)).InFlight == 0);
         DO(b->Engine, "wait --timeout-ms 1000");
         Close(a);
         DO(b->Engine, "click submit_task");

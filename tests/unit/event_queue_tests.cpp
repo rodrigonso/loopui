@@ -25,11 +25,13 @@ namespace UnitTests
         const auto done = [](void* data) { ++*static_cast<u32*>(data); };
         u32 canceled = 0, completed = 0;
         const auto first = Tasks::SubmitPeriodic(nullptr, done, &canceled, 1);
+        const auto waiting = Tasks::Internal::Snapshot(queue);
+        Expect(!waiting.InFlight && !waiting.Waiting && waiting.NextDueUs == 1000, "periodic timers set a deadline without blocking idle");
         clock.Now = 1000;
         Tasks::Internal::Advance(queue);
         Expect(SEventWaitFor(&clock.Posted, 5000), "first timer posted its completion");
         Tasks::Cancel(first);
-        Expect(!Tasks::InFlight(queue), "cancellation releases dispatch capacity before the queue drains");
+        Expect(!Tasks::Internal::Snapshot(queue).InFlight, "cancellation releases dispatch capacity before the queue drains");
 
         const auto next = Tasks::SubmitDelayed(nullptr, done, &completed, 1);
         Expect(Tasks::IsValid(next), "a replacement timer can be scheduled");
@@ -39,9 +41,7 @@ namespace UnitTests
         Expect(SEventWaitFor(&clock.Posted, 5000), "replacement timer posted its completion");
         Queue::DrainCalls(queue);
         Expect(!canceled && completed == 1, "only the replacement completion ran");
-        u64 deadline = 0;
-        Tasks::Internal::Waiting(queue, &deadline);
-        Expect(deadline == UINT64_MAX, "the canceled periodic task did not rearm");
+        Expect(Tasks::Internal::Snapshot(queue).NextDueUs == UINT64_MAX, "the canceled periodic task did not rearm");
         Tasks::BeginShutdown();
         Expect(!Tasks::IsValid(Tasks::SubmitDelayed(nullptr, done, &completed, 1)), "virtual timers reject work at shutdown");
         Tasks::Shutdown();
@@ -87,6 +87,25 @@ namespace UnitTests
         Expect(ordered, "a long stall keeps events in order");
         Expect(lastX == 19999, "the last pointer move is kept");
         Expect(moves == 127, "moves are merged once the queue is half full");
+        Queue::Destroy(queue);
+    }
+
+    void EventQueue_WrappedGrowth_PreservesOrderAndUsesFullCapacity()
+    {
+        auto* queue = Queue::Create(g_arena);
+        Queue::Event event;
+        const auto post = [queue](u32 value) { return Queue::Post(queue, { .Kind = Input::EventKind::Text, .CodePoint = value }); };
+        for (u32 i = 0; i < 200; ++i) post(i);
+        for (u32 i = 0; i < 100; ++i) Queue::Pop(queue, &event);
+
+        constexpr u32 end = 100 + 65536;
+        u32 next = 200;
+        while (next < end && post(next)) ++next;
+        Expect(next == end && !post(end), "all 65536 slots are usable before rejecting input");
+        Expect(Queue::Pop(queue, &event) && event.Input.CodePoint == 100 && post(end), "popping one event restores capacity");
+        u32 expected = 101;
+        while (Queue::Pop(queue, &event) && event.Input.CodePoint == expected) ++expected;
+        Expect(expected == end + 1 && Queue::IsEmpty(queue), "wrapped events survive growth and refill in FIFO order");
         Queue::Destroy(queue);
     }
 

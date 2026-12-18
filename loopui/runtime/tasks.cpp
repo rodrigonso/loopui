@@ -28,15 +28,15 @@ namespace Tasks
 
         struct Entry
         {
-            Fn Work;
-            CompletionFn Completion;
-            void* Context;
-            EventQueue::Queue* Completions;
-            void* Native;
-            u64 DueUs;
-            u32 PeriodMs;
-            u32 Generation;
-            EntryState State;
+            Fn Work = nullptr;
+            CompletionFn Completion = nullptr;
+            void* Context = nullptr;
+            EventQueue::Queue* Completions = nullptr;
+            void* Native = nullptr;
+            u64 DueUs = 0;
+            u32 PeriodMs = 0;
+            u32 Generation = 0;
+            EntryState State = ES_Free;
         };
 
         struct TaskSystem
@@ -48,8 +48,7 @@ namespace Tasks
         };
 
         TaskSystem* g_taskSystem = nullptr;
-        thread_local u32 tls_currentEntryIndex = UINT32_MAX;
-        thread_local u32 tls_currentGeneration = 0;
+        thread_local Handle tls_current = InvalidHandle;
         thread_local bool tls_canceledItself = false;
 
         bool IsShuttingDown(TaskSystem* system) { return !system || SAtomicLoad(&system->ShuttingDown) != 0; }
@@ -86,9 +85,7 @@ namespace Tasks
         {
             Entry& entry = system->Entries[index];
             void* native = DetachLocked(system, entry);
-            const u32 generation = entry.Generation + 1;
-            entry = {};
-            entry.Generation = generation;
+            entry = { .Generation = entry.Generation + 1 };
             return native;
         }
 
@@ -136,7 +133,7 @@ namespace Tasks
         Handle SubmitTask(Fn work, CompletionFn done, void* context, u32 delayMs, u32 periodMs)
         {
             TaskSystem* system = g_taskSystem;
-            if (!system || IsShuttingDown(system)) return InvalidHandle;
+            if (IsShuttingDown(system)) return InvalidHandle;
             EventQueue::Queue* completions = EventQueue::Current();
             S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
 
@@ -157,13 +154,10 @@ namespace Tasks
                 return InvalidHandle;
             }
 
-            Entry* entry = &system->Entries[index];
-            const u32 generation = entry->Generation;
-            entry->Work = work;
-            entry->Completion = done;
-            entry->Context = context;
-            entry->Completions = completions;
-            entry->PeriodMs = periodMs;
+            Entry& entry = system->Entries[index];
+            const Handle handle = { index, entry.Generation };
+            entry = { .Work = work, .Completion = done, .Context = context, .Completions = completions,
+                .PeriodMs = periodMs, .Generation = handle.Generation };
             if (!ScheduleLocked(system, index, delayMs))
             {
                 FreeEntryLocked(system, index);
@@ -172,16 +166,13 @@ namespace Tasks
             }
 
             SLockRelease(&system->Lock);
-            return { index, generation };
+            return handle;
         }
 
         void CancelTask(Handle handle, bool draining)
         {
             TaskSystem* system = g_taskSystem;
             if (!system || handle.Index >= c_maxEntries) return;
-
-            void* native = nullptr;
-            bool selfCancel = false;
 
             SLockAcquire(&system->Lock);
             Entry* entry = &system->Entries[handle.Index];
@@ -199,8 +190,8 @@ namespace Tasks
             }
 
             entry->State = ES_Canceled;
-            native = Backend::Retain(entry->Native);
-            selfCancel = tls_currentEntryIndex == handle.Index && tls_currentGeneration == handle.Generation;
+            void* native = Backend::Retain(entry->Native);
+            const bool selfCancel = tls_current.Index == handle.Index && tls_current.Generation == handle.Generation;
             if (selfCancel) tls_canceledItself = true;
             SLockRelease(&system->Lock);
 
@@ -218,7 +209,6 @@ namespace Tasks
             // Queued completions carry the generation, so cancellation can reclaim the slot now.
             void* nativeToRelease = nullptr;
             SLockAcquire(&system->Lock);
-            entry = &system->Entries[handle.Index];
             if (entry->Generation == handle.Generation && entry->State == ES_Canceled)
             {
                 nativeToRelease = FreeEntryLocked(system, handle.Index);
@@ -228,19 +218,25 @@ namespace Tasks
         }
     }
 
-    u32 InFlight(EventQueue::Queue* queue)
+    Internal::Activity Internal::Snapshot(EventQueue::Queue* queue)
     {
+        Activity activity;
         TaskSystem* system = g_taskSystem;
-        if (!system) return 0;
-        u32 count = 0;
+        if (!system || !queue) return activity;
+        const bool virtualTime = EventQueue::HasVirtualTime(queue);
         SLockAcquire(&system->Lock);
         for (const Entry& entry : system->Entries)
         {
-            if (entry.Completions != queue || !entry.Native) continue;
-            if (!entry.PeriodMs || EventQueue::HasVirtualTime(queue)) ++count;
+            if (entry.Completions != queue) continue;
+            if (entry.State == ES_Waiting)
+            {
+                if (!entry.PeriodMs) ++activity.Waiting;
+                if (entry.DueUs < activity.NextDueUs) activity.NextDueUs = entry.DueUs;
+            }
+            else if (entry.Native && (!entry.PeriodMs || virtualTime)) ++activity.InFlight;
         }
         SLockRelease(&system->Lock);
-        return count;
+        return activity;
     }
 
     void Internal::ReleaseQueue(EventQueue::Queue* queue)
@@ -310,33 +306,26 @@ namespace Tasks
         TaskSystem* system = g_taskSystem;
         if (!system || index >= c_maxEntries) return;
 
-        Fn work = nullptr;
-        void* context = nullptr;
-        EventQueue::Queue* completions = nullptr;
-
         SLockAcquire(&system->Lock);
         Entry* entry = &system->Entries[index];
-        if (entry->Generation == generation && entry->State == ES_Armed && !IsShuttingDown(system))
+        if (entry->Generation != generation || entry->State != ES_Armed || IsShuttingDown(system))
         {
-            entry->State = ES_Running;
-            work = entry->Work;
-            context = entry->Context;
-            completions = entry->Completions;
+            SLockRelease(&system->Lock);
+            return;
         }
+        entry->State = ES_Running;
+        const Fn work = entry->Work;
+        void* context = entry->Context;
+        EventQueue::Queue* completions = entry->Completions;
         SLockRelease(&system->Lock);
-
-        if (!completions) return;
 
         bool canceledItself = false;
         if (work)
         {
-            tls_currentEntryIndex = index;
-            tls_currentGeneration = generation;
-            tls_canceledItself = false;
+            tls_current = { index, generation };
             work(context);
             canceledItself = tls_canceledItself;
-            tls_currentEntryIndex = UINT32_MAX;
-            tls_currentGeneration = 0;
+            tls_current = InvalidHandle;
             tls_canceledItself = false;
         }
 
@@ -344,7 +333,6 @@ namespace Tasks
         void* nativeToRelease = nullptr;
 
         SLockAcquire(&system->Lock);
-        entry = &system->Entries[index];
         if (entry->Generation == generation)
         {
             if (!IsShuttingDown(system) && entry->State == ES_Running)
@@ -374,13 +362,11 @@ namespace Tasks
     bool IsCanceled()
     {
         TaskSystem* system = g_taskSystem;
-        const u32 index = tls_currentEntryIndex;
-        if (!system || index >= c_maxEntries) return false;
+        if (!system || !IsValid(tls_current)) return false;
 
-        bool canceled = false;
         SLockAcquire(&system->Lock);
-        const Entry* entry = &system->Entries[index];
-        canceled = entry->Generation == tls_currentGeneration && entry->State == ES_Canceled;
+        const Entry& entry = system->Entries[tls_current.Index];
+        const bool canceled = entry.Generation == tls_current.Generation && entry.State == ES_Canceled;
         SLockRelease(&system->Lock);
         return canceled;
     }
@@ -400,25 +386,5 @@ namespace Tasks
         }
         SLockRelease(&system->Lock);
         if (failed) Log::Warn(S("Tasks: could not dispatch a timer; retrying next frame"));
-    }
-
-    u32 Internal::Waiting(EventQueue::Queue* queue, u64* nextDueUs)
-    {
-        u32 count = 0;
-        u64 next = UINT64_MAX;
-        TaskSystem* system = g_taskSystem;
-        if (system)
-        {
-            SLockAcquire(&system->Lock);
-            for (const Entry& entry : system->Entries)
-            {
-                if (entry.State != ES_Waiting || entry.Completions != queue) continue;
-                if (!entry.PeriodMs) ++count;
-                if (entry.DueUs < next) next = entry.DueUs;
-            }
-            SLockRelease(&system->Lock);
-        }
-        if (nextDueUs) *nextDueUs = next;
-        return count;
     }
 }

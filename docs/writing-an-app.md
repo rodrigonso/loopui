@@ -116,8 +116,9 @@ The queue carries only input and calls: a change to the window's size, scale or 
 event, because the host reads the environment before every frame, so a window only asks for one.
 `EventQueue::Current()` is the current context's queue; Tasks and HTTP capture it when work starts,
 so each completion runs in a frame of the context that started the work. Internal
-`Tasks::InFlight(queue)` and `Http::Internal::Snapshot(EventQueue::Target(queue), requests)`
-report a context's outstanding work. Destroying a context drops its
+`Tasks::Internal::Snapshot(queue)` and `Http::Internal::Snapshot(EventQueue::Target(queue), requests)`
+report a context's outstanding work. The task snapshot includes waiting one-shot timers and the
+next virtual deadline, including periodic timers. Destroying a context drops its
 work without running the completions, so the queue is never touched after it goes. [Services](services.md)
 covers Tasks, HTTP and the other services in full.
 
