@@ -69,33 +69,49 @@ namespace UI::Effects
             }
         }
 
-        struct GlassInputs
+        f32 InteriorSigma(f32 base, f32 shortSide)
         {
-            Renderer::ShaderInput Sharp, Soft, Diffuse;
-        };
+            constexpr f32 start = 64, end = 256;
+            const f32 t = fminf(1, fmaxf(0, (shortSide - start) / (end - start)));
+            const f32 increase = fminf(5.0f, 2.5f * base);
+            return base + increase * t * t * (3.0f - 2.0f * t);
+        }
 
-        GlassInputs BuildGlassInputs(const LiquidGlassStyle& style)
+        Renderer::Shader BuildGlass(const LiquidGlassStyle& style, SurfaceTint tint, f32 interiorSigma)
         {
+            constexpr f32 maxTravel = 1.607214f;
             const auto sharp = Renderer::ShaderSource();
-            if (style.BlurSigma == 0) return { sharp, sharp, sharp };
+            Shaders::LoopUILiquidGlassParams glass = {
+                .travel = maxTravel * style.Refraction,
+                .highlight = style.Highlight,
+                .reflection = 0.55f * fminf(style.Highlight, 1.0f),
+                .tintBalance = tint.A * fminf(style.BlurSigma / 8.0f, 1.0f),
+                .tint = { tint.R, tint.G, tint.B, tint.A },
+                .sharp = sharp, .soft = sharp, .diffuse = sharp,
+            };
+            if (interiorSigma == 0) return Shaders::LoopUILiquidGlass(glass);
 
-            const f32 sigma = style.BlurSigma * Renderer::GetFrameScale();
+            const f32 sigma = interiorSigma * Renderer::GetFrameScale();
             const f32 scale = sigma >= 8 ? 0.25f : sigma >= 4 ? 0.5f : 1.0f;
             const auto plan = PlanBlur(sigma, scale);
             if (style.Refraction == 0)
             {
-                const auto diffuse = plan.Apply(plan.Capture(), 0, plan.Passes);
-                return { diffuse, diffuse, diffuse };
+                glass.diffuse = plan.Apply(plan.Capture(), 0, plan.Passes);
+                glass.sharp = glass.soft = glass.diffuse;
             }
+            else
+            {
+                auto source = sharp;
+                if (scale == 0.25f)
+                    source = Shaders::LoopUIBlur({ .offset = -0.25f, .source = sharp })
+                        .AtScale(scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
 
-            auto source = sharp;
-            if (scale == 0.25f)
-                source = Shaders::LoopUIBlur({ .offset = -0.25f, .source = sharp })
-                    .AtScale(scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
-
-            const u32 halfway = plan.Passes / 2;
-            const auto soft = plan.Apply(source, 0, halfway);
-            return { sharp, soft, plan.Apply(soft, halfway, plan.Passes) };
+                const u32 halfway = plan.Passes / 2;
+                glass.blendFocus = 1;
+                glass.soft = plan.Apply(source, 0, halfway);
+                glass.diffuse = plan.Apply(glass.soft, halfway, plan.Passes);
+            }
+            return Shaders::LoopUILiquidGlass(glass);
         }
     }
 
@@ -152,18 +168,9 @@ namespace UI::Effects
         const auto tint = ResolveTint(style.TintColor, style.TintOpacity);
         if (tint.A >= 1) return tint.Solid();
 
-        constexpr f32 maxTravel = 1.607214f;
-        const auto inputs = BuildGlassInputs(style);
-        return Shaders::LoopUILiquidGlass({
-            .travel = maxTravel * style.Refraction,
-            .highlight = style.Highlight,
-            .reflection = 0.55f * fminf(style.Highlight, 1.0f),
-            .diffusion = tint.A * fminf(style.BlurSigma / 8.0f, 1.0f),
-            .blendFocus = style.BlurSigma > 0 && style.Refraction > 0,
-            .tint = { tint.R, tint.G, tint.B, tint.A },
-            .sharp = inputs.Sharp,
-            .soft = inputs.Soft,
-            .diffuse = inputs.Diffuse,
+        if (style.BlurSigma == 0 || style.Refraction == 0) return BuildGlass(style, tint, style.BlurSigma);
+        return Renderer::Internal::MakeSizedShader([style, tint](f32 width, f32 height) {
+            return BuildGlass(style, tint, InteriorSigma(style.BlurSigma, fminf(width, height)));
         });
     }
 }

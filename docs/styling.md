@@ -368,9 +368,15 @@ In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
 Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
 
-Liquid Glass defaults to 35% tint and a blur sigma of 2. `Refraction` (0–1, default 0.60)
-scales the edge bend linearly; `Highlight` (0–2, default 0.40) controls sheen and reflections.
-Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for a clear lens.
+Liquid Glass defaults to 50% tint. `Refraction` (0–1, default 0.6) scales the edge bend
+linearly. `Highlight` (0–2, default 0.3) controls sheen and reflections, which soften over
+dark backdrops.
+
+With refraction enabled, the rim stays sharp as the interior blur increases. As the shorter
+side grows from 64 to 256 logical pixels, the default sigma rises smoothly from 0.6 to 2.1.
+The increase is capped at `min(5, 2.5 × BlurSigma)`. Set `Refraction` to zero for uniform
+blur at the base sigma or `BlurSigma` to zero for a clear lens.
+
 Values must be finite and nonnegative; opacities and noise cannot exceed 1.
 Invalid presets return `false` without changing the current settings.
 
