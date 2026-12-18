@@ -20,6 +20,7 @@ namespace Renderer
     {
         BGRA8,
         RGBA16Float,
+        RGB10A2,
         Count,
     };
 

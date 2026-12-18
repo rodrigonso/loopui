@@ -530,28 +530,25 @@ namespace
         } },
         { "ThemeStudio_SurfacePlayground_KeepsPositionAcrossPresets", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
-            DO(engine, "assert scene_photo.data.ready == true");
+            DO(engine, "assert scene_bloom");
             const auto card = [&](const SChar* dim) { return QueryBorderDim(engine, S("studio_card"), dim); };
             const u64 x = card(S("x")), y = card(S("y"));
             DO(engine, "drag scene_canvas --by 150,-36 --wait");
             DO(engine, "click --in seg_surface --text Frost --wait");
-            DO(engine, "click --in scene_background --text Spectrum --wait");
-            DO(engine, "assert scene_spectrum");
+            DO(engine, "click --in scene_background --text Pacific --wait");
+            DO(engine, "assert scene_pacific");
             DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
             CHECK(card(S("x")) == x + 150 && card(S("y")) == y - 36);
+            MaybeCapture(engine, S("03_playground_pacific.png"));
             DO(engine, "drag scene_canvas --by -30,16 --wait");
             CHECK(card(S("x")) == x + 120 && card(S("y")) == y - 20);
-            DO(engine, "click --in scene_background --text Grid --wait");
-            DO(engine, "assert scene_grid");
             DO(engine, "click --in scene_shape --text Circle --wait");
             CHECK(card(S("width")) == card(S("height")));
-            MaybeCapture(engine, S("03_playground_grid.png"));
-            DO(engine, "click --in scene_background --text Spectrum --wait");
-            DO(engine, "assert scene_spectrum");
             DO(engine, "click --in scene_shape --text Pill --wait");
             DO(engine, "assert studio_card.geometry.border.height < 100");
             DO(engine, "prefer scale 1.25");
-            DO(engine, "click --in scene_background --text Photo --wait");
+            DO(engine, "click --in scene_background --text Bloom --wait");
+            DO(engine, "assert scene_bloom");
             MaybeCapture(engine, S("03_playground_pill.png"));
             DO(engine, "click --in seg_surface --text Frost --wait");
             MaybeCapture(engine, S("03_playground_pill_frost.png"));
@@ -563,8 +560,7 @@ namespace
         { "ThemeStudio_LiquidGlass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
-            DO(engine, "click --in scene_background --text Spectrum --wait");
-            DO(engine, "assert lettering");
+            DO(engine, "click --in scene_background --text Pacific --wait");
             DO(engine, "click prism --wait");
             DO(engine, "assert highlight.value == 1.5");
             DO(engine, "perf --reset");
@@ -573,12 +569,12 @@ namespace
             DO(engine, "perf shader.surfaceReuses > 0");
             DO(engine, "drag scene_canvas --by 140,-40 --wait");
             DO(engine, "click clear_glass --wait");
-            DO(engine, "assert blur_radius.value == 0");
+            DO(engine, "assert blur_sigma.value == 0");
             MaybeCapture(engine, S("03_glass_clear.png"));
             DO(engine, "prefer theme light");
             NarrowViewport(engine, S("glass_tools"));
             DO(engine, "click frost --wait");
-            DO(engine, "assert blur_radius.value == 22");
+            DO(engine, "assert blur_sigma.value > 8");
             ScrollTo(engine, S("scene_canvas"));
             MaybeCapture(engine, S("03_glass_narrow.png"));
         } },
@@ -604,11 +600,13 @@ namespace
             DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
             DO(engine, "assert luminosity missing");
             DO(engine, "click refraction --wait");
+            DO(engine, "key end --wait");
+            DO(engine, "assert refraction.value == 1");
             DO(engine, "key home --wait");
-            DO(engine, "assert tint_opacity.value > 0.44");
+            const auto tint = UI::Effects::GetLiquidGlassPreset().TintOpacity;
             ScrollTo(engine, S("seg_theme"));
             DO(engine, "click --in seg_theme --text Light --wait");
-            DO(engine, "assert tint_opacity.value < 0.41");
+            CHECK(UI::Effects::GetLiquidGlassPreset().TintOpacity == tint);
             DO(engine, "assert refraction.value == 0");
             DO(engine, "click --in seg_surface --text Frost --wait");
             DO(engine, "assert tint_opacity.value == 1");
@@ -620,14 +618,14 @@ namespace
             DO(engine, "click btn_reset_theme --wait");
             DO(engine, "assert tint_opacity missing");
             DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
-            DO(engine, "assert refraction.value == 24");
+            CHECK(UI::Effects::GetLiquidGlassPreset() == UI::LiquidGlassStyle{});
         } },
         { "ThemeStudio_SurfacePlayground_RespectsMotionPreference", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert scene_play.behavior.disabled == true");
             DO(engine, "prefer motion full --wait");
             DO(engine, "click scene_play --wait");
-            const auto backdropX = [&] { return QueryBorderDim(engine, S("scene_backdrop"), S("x")); };
+            const auto backdropX = [&] { return QueryBorderDim(engine, S("scene_bloom"), S("x")); };
             const u64 start = backdropX();
             DO(engine, "wait --frames 20");
             CHECK(backdropX() != start);

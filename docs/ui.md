@@ -799,7 +799,9 @@ Backdrop effects, captures and intermediate passes stay separate.
   `clamp`, `repeat` or `mirror`. Return straight RGBA in `[0, 1]` or `discard;`.
 - **Passes:** `.AtScale(0.5f)` halves both destination dimensions, not the inputs.
   `.WithFormat(Renderer::ShaderFormat::RGBA16Float)` increases intermediate precision
-  from `BGRA8`. Apply either to the shader or `Renderer::ShaderSource()` independently.
+  from `BGRA8`. For opaque passes, `RGB10A2` gives 10 bits per color channel and only
+  2 bits of alpha at the same cost as `BGRA8`, falling back to `RGBA16Float` on
+  unsupported devices. Apply either setting to the shader or `Renderer::ShaderSource()` independently.
   Chains allow 64 levels. Textures scale down to fit GPU limits and 128 MiB each.
 
 In render callbacks, use `Renderer::DrawShader`, `Renderer::DrawBackdropShader` or

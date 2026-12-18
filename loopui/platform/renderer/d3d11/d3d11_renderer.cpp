@@ -639,6 +639,12 @@ namespace Renderer
             S_FAIL_IF_FAILED(D3D11CreateDevice(dxgiAdapter4, D3D_DRIVER_TYPE_UNKNOWN, 0, deviceCreationFlags, c_d3dFeatureLevels,
                 ARRAYSIZE(c_d3dFeatureLevels), D3D11_SDK_VERSION, &deviceResources->Device, &levelResult, &deviceResources->Context));
             S_RELEASE_AND_NULL(dxgiAdapter4);
+
+            constexpr UINT required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE
+                                    | D3D11_FORMAT_SUPPORT_RENDER_TARGET | D3D11_FORMAT_SUPPORT_BLENDABLE;
+            UINT support = 0;
+            g_frameState->SupportsRGB10A2 = SUCCEEDED(deviceResources->Device->CheckFormatSupport(DXGI_FORMAT_R10G10B10A2_UNORM, &support))
+                                         && (support & required) == required;
         }
 
         void EnsureGpuTimingQueries(DeviceResources* deviceResources)
@@ -1203,6 +1209,7 @@ namespace Renderer
         auto* device = g_rendererState->DeviceResources.Device;
         auto desc = Make2DTextureDesc(surface.Size.Width, surface.Size.Height, false);
         if (surface.Format == ShaderFormat::RGBA16Float) desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        if (surface.Format == ShaderFormat::RGB10A2) desc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
         ID3D11Texture2D* texture = nullptr;
         ID3D11ShaderResourceView* srv = nullptr;
         ID3D11RenderTargetView* rtv = nullptr;

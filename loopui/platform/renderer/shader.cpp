@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/perf_internal.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/platform/renderer/renderer_internal.h"
 #include "loopui/platform/renderer/shader.h"
 #include "loopui/platform/renderer/internal/image_cache.h"
 #include "loopui/platform/renderer/internal/shader.h"
@@ -24,16 +24,40 @@ namespace Renderer
     struct Internal::ShaderNode
     {
         ShaderProgram Code;
-        const u8* Params;
+        const void* Params;
         u32 ParamBytes;
         const ShaderInput* Inputs;
         u32 InputCount;
+        SizedShaderBuilder Build = nullptr;
+
+        const ShaderNode* Resolve(const DrawInstance& quad) const
+        {
+            if (!Build) return this;
+            const f32 dpi = g_frameState->DpiScale;
+            const auto shader = Build(Params, quad.SizeW / dpi, quad.SizeH / dpi);
+            S_FAIL_IF(!shader || shader.Frame != g_frameState->FrameCounter || shader.Animated || shader.Node->Build,
+                S("A size-dependent shader must resolve to a static shader in the current frame"));
+            return shader.Node;
+        }
     };
+
+    SArena* Internal::ShaderArena()
+    {
+        S_FAIL_IF(!g_frameState || !g_frameState->Recording, S("Create shaders during the frame that draws them"));
+        return g_frameState->FrameArena;
+    }
+
+    Shader Internal::MakeSizedShader(SizedShaderBuilder build, const void* frameData)
+    {
+        auto* node = SArena_Push<ShaderNode>(ShaderArena());
+        node->Params = frameData;
+        node->Build = build;
+        return { node, g_frameState->FrameCounter };
+    }
 
     Shader Internal::MakeShader(ShaderProgram program, const void* params, u32 bytes, const ShaderInput* inputs, u32 count)
     {
-        auto* frame = g_frameState;
-        S_FAIL_IF(!frame || !frame->Recording, S("Create shaders during the frame that draws them"));
+        auto* arena = ShaderArena();
         S_FAIL_IF(!program.Data || !program.Size || (bytes && !params) || (count && !inputs));
         S_FAIL_IF(bytes % sizeof(LoopUIShaderSlot) || bytes > ShaderPass::c_maxParamSlots * sizeof(LoopUIShaderSlot),
             S("Invalid per-instance shader uniform size"));
@@ -45,17 +69,16 @@ namespace Renderer
             if (input.Type == ShaderInput::Kind::Pass)
             {
                 S_FAIL_IF(!input.Pass, S("Missing shader texture input"));
-                S_FAIL_IF(input.Pass.Frame != frame->FrameCounter, S("Shader inputs cannot outlive their frame"));
+                S_FAIL_IF(input.Pass.Frame != g_frameState->FrameCounter, S("Shader inputs cannot outlive their frame"));
                 animated |= input.Pass.Animated;
             }
             else if (input.Type == ShaderInput::Kind::Image)
                 S_FAIL_IF(!Image::IsValid(input.Texture), S("Missing shader texture input"));
         }
-        auto* arena = frame->FrameArena;
         const auto* values = bytes ? SArena_PushCopy(arena, static_cast<const u8*>(params), bytes) : nullptr;
         const auto* textures = count ? SArena_PushCopy(arena, inputs, count) : nullptr;
         const auto* node = SArena_Push<ShaderNode>(arena, ShaderNode{ program, values, bytes, textures, count });
-        return { node, frame->FrameCounter, animated };
+        return { node, g_frameState->FrameCounter, animated };
     }
 
     Size32 ShaderSurface::FitSize(f32 width, f32 height, u32 limit, ShaderOutput& output)
@@ -140,13 +163,15 @@ namespace Renderer
 
         struct Step
         {
+            const Internal::ShaderNode* Source;
             const Internal::ShaderNode* Node;
             ShaderOutput Output;
             u32 Uses = 0;
             Step* Dependencies[ShaderPass::c_maxInputs] = {};
             ShaderPass Pass = {};
 
-            Step(const Internal::ShaderNode* node, ShaderOutput output) : Node(node), Output(output)
+            Step(const Internal::ShaderNode* source, ShaderOutput output, const Internal::ShaderNode* node = nullptr)
+                : Source(source), Node(node), Output(output)
             {
                 S_FAIL_IF(!isfinite(output.Scale) || output.Scale <= 0, S("Invalid shader resolution scale"));
                 S_FAIL_IF(output.Format >= ShaderFormat::Count, S("Invalid shader texture format"));
@@ -197,11 +222,12 @@ namespace Renderer
             static constexpr u32 c_inlineSteps = 4;
             Step* InlineSteps[c_inlineSteps];
             SArray<Step*> Steps = { InlineSteps, 0, c_inlineSteps, g_frameState->FrameArena, nullptr };
+            const DrawInstance& Quad;
             TextureHandle Image;
             bool Backdrop;
             bool DirectImage;
 
-            Plan(const DrawInstance& quad, TextureHandle image, bool backdrop) : Image(image), Backdrop(backdrop)
+            Plan(const DrawInstance& quad, TextureHandle image, bool backdrop) : Quad(quad), Image(image), Backdrop(backdrop)
             {
                 DirectImage = image && (quad.Flags & LoopUIDrawFlagImageLinear)
                     && quad.TexX == 0 && quad.TexY == 0 && quad.TexW == 1 && quad.TexH == 1;
@@ -212,7 +238,7 @@ namespace Renderer
                 for (u32 i = 0; i < Steps.Count; ++i)
                 {
                     auto* other = Steps.Data[i];
-                    if (other->Node == node && other->Output == output) return other;
+                    if (other->Source == node && other->Output == output) return other;
                 }
                 return nullptr;
             }
@@ -262,10 +288,10 @@ namespace Renderer
             Step* Visit(Shader shader, u32 depth)
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
-                const auto* node = shader.Node;
                 const auto output = shader.Output();
-                if (auto* existing = Find(node, output)) return existing;
-                auto* step = SArena_Push<Step>(g_frameState->FrameArena, node, output);
+                if (auto* existing = Find(shader.Node, output)) return existing;
+                const auto* node = shader.Node->Resolve(Quad);
+                auto* step = SArena_Push<Step>(g_frameState->FrameArena, shader.Node, output, node);
                 step->Pass.Program = &node->Code;
                 step->Pass.InputCount = node->InputCount;
                 for (u32 i = 0; i < node->InputCount; ++i)
@@ -344,6 +370,8 @@ namespace Renderer
             if (step != last || step->Output.Scale != 1)
             {
                 if (!textureLimit) textureLimit = Backend::MaxImageTextureDimension();
+                if (step->Output.Format == ShaderFormat::RGB10A2 && !g_frameState->SupportsRGB10A2)
+                    step->Output.Format = ShaderFormat::RGBA16Float;
                 const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
                 step->Pass.Output = AcquireSurface(size, step->Output.Format);
             }

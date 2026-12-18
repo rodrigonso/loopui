@@ -2,11 +2,11 @@
 #include "harness/cli/gallery/state.h"
 #include "st_mary_lake.h"
 #include "loopui_shaders/Aurora.h"
-#include "loopui_shaders/Grid.h"
+#include "loopui_shaders/Bloom.h"
 #include "loopui_shaders/Hologram.h"
+#include "loopui_shaders/Pacific.h"
 #include "loopui_shaders/Photo.h"
 #include "loopui_shaders/RetroCrt.h"
-#include "loopui_shaders/Spectrum.h"
 #include "loopui_shaders/Sunset.h"
 #include <initializer_list>
 
@@ -226,21 +226,10 @@ namespace Harness::Cli::GalleryApp
             }
             const i32 margin = UI::Sp(80);
             const i32 pan = (i32)roundf(margin * sinf(preview.Phase * TWO_PI));
-            UI::BeginContainer(S("scene_backdrop"), UI::ElementOptions{}.Position(UI::Position::Absolute)
-                .Inset(UI::Inset(0, -margin - pan, 0, -margin + pan))
-                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
-            if (preview.Background == 0)
-                UI::Image(S("scene_photo"), SamplePhoto(), UI::ImageOptions{}
-                    .Width(UI::SizeFill()).Height(UI::SizeFill()).Fit(UI::ImageFit::Cover));
-            else if (preview.Background == 1)
-            {
-                UI::Shader(S("scene_spectrum"), Shaders::Spectrum(), Cover());
-                UI::Text(S("lettering"), Label(S("Spectrum")), UI::TextOptions{}.FontSize(UI::Sp(86))
-                    .FontWeight(Renderer::FontWeight::Black).FontColor(Color(255, 255, 255)));
-            }
-            else
-                UI::Shader(S("scene_grid"), Shaders::Grid(), Cover());
-            UI::EndContainer();
+            const auto wallpaper = UI::ElementOptions{}.Position(UI::Position::Absolute)
+                .Inset(UI::Inset(0, -margin - pan, 0, -margin + pan));
+            if (preview.Background == 0) UI::Shader(S("scene_bloom"), Shaders::Bloom(), wallpaper);
+            else UI::Shader(S("scene_pacific"), Shaders::Pacific(), wallpaper);
         }
 
         void SceneSurface(Playground& preview, const UI::Element& canvas)
@@ -272,9 +261,9 @@ namespace Harness::Cli::GalleryApp
                 .BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::Floating)));
             if (preview.Background == 0)
             {
-                UI::Text(S("scene_label"), Label(S("GLACIER NATIONAL PARK")), UI::TextOptions{}
+                UI::Text(S("scene_label"), Label(S("NOW PLAYING")), UI::TextOptions{}
                     .FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::Medium));
-                UI::Text(S("scene_title"), Label(S("St. Mary Lake")), UI::TextOptions{}
+                UI::Text(S("scene_title"), Label(S("Blue Hour")), UI::TextOptions{}
                     .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
             }
             UI::EndContainer();
@@ -286,12 +275,10 @@ namespace Harness::Cli::GalleryApp
             if (Slider(id, name, value, 0, 1)) field = value;
         }
 
-        template <typename Style>
-        void PresetTint(Style& style)
+        void PresetTintColor(Opt<Color>& color)
         {
-            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), style.TintColor,
+            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), color,
                 UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised));
-            OpacitySlider(S("tint_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity());
         }
 
         void Aurora()
@@ -422,7 +409,7 @@ namespace Harness::Cli::GalleryApp
         UI::EndContainer();
 
         UI::BeginContainer(S("scene_tools"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-        const SChar* backgrounds[] = { S("Photo"), S("Spectrum"), S("Grid") };
+        const SChar* backgrounds[] = { S("Bloom"), S("Pacific") };
         const SChar* shapes[] = { S("Card"), S("Pill"), S("Circle") };
         const i32 background = Segmented(S("scene_background"), backgrounds, preview.Background);
         const i32 shape = Segmented(S("scene_shape"), shapes, preview.Shape);
@@ -436,9 +423,9 @@ namespace Harness::Cli::GalleryApp
         auto glass = UI::Effects::GetLiquidGlassPreset();
         if (appearance == UI::SurfaceAppearance::LiquidGlass)
             PresetRow(S("glass_tools"), glass, {
-                { S("clear_glass"), S("Clear"), { .TintOpacity = 0, .Refraction = 14, .BlurRadius = 0, .Highlight = 0.75f } },
-                { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 42, .BlurRadius = 2, .Highlight = 1.5f } },
-                { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 12, .BlurRadius = 22, .Highlight = 0.6f } },
+                { S("clear_glass"), S("Clear"), { .TintOpacity = 0, .Refraction = 0.4145f, .BlurSigma = 0, .Highlight = 0.75f } },
+                { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
+                { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
             });
         const bool reset = appearance != UI::SurfaceAppearance::Solid && Button(S("reset_effect"), S("Reset effect"));
         UI::EndContainer();
@@ -448,7 +435,8 @@ namespace Harness::Cli::GalleryApp
         if (appearance == UI::SurfaceAppearance::Frost)
         {
             auto frost = reset ? UI::FrostStyle{} : UI::Effects::GetFrostPreset();
-            PresetTint(frost);
+            PresetTintColor(frost.TintColor);
+            OpacitySlider(S("tint_opacity"), S("Tint opacity"), frost.TintOpacity, frost.ResolvedTintOpacity());
             OpacitySlider(S("luminosity"), S("Luminosity opacity"), frost.LuminosityOpacity, frost.ResolvedLuminosityOpacity());
             Slider(S("blur_sigma"), S("Blur sigma"), frost.BlurSigma, 0, 60, 1, 0);
             Slider(S("saturation_boost"), S("Saturation"), frost.SaturationBoost, 0, 2);
@@ -458,9 +446,10 @@ namespace Harness::Cli::GalleryApp
         else
         {
             if (reset) glass = {};
-            PresetTint(glass);
-            Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 60, 1, 0);
-            Slider(S("blur_radius"), S("Blur radius"), glass.BlurRadius, 0, 28, 1, 0);
+            PresetTintColor(glass.TintColor);
+            Slider(S("tint_opacity"), S("Tint opacity"), glass.TintOpacity, 0, 1);
+            Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 1);
+            Slider(S("blur_sigma"), S("Blur sigma"), glass.BlurSigma, 0, 12, 0.1f, 1);
             Slider(S("highlight"), S("Highlight"), glass.Highlight, 0, 2);
             UI::Effects::SetLiquidGlassPreset(glass);
         }

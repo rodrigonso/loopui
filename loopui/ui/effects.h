@@ -32,12 +32,11 @@ namespace UI
     struct LiquidGlassStyle
     {
         Opt<Color> TintColor = {};
-        Opt<f32> TintOpacity = {};
-        f32 Refraction = 24.0f;
-        f32 BlurRadius = 10.0f;
-        f32 Highlight = 0.04f;
+        f32 TintOpacity = 0.50f;
+        f32 Refraction = 0.60f;
+        f32 BlurSigma = 0.60f;
+        f32 Highlight = 0.30f;
 
-        f32 ResolvedTintOpacity() const;
         constexpr bool operator==(const LiquidGlassStyle&) const = default;
     };
 
