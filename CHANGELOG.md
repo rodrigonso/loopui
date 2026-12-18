@@ -42,8 +42,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,
   while retaining per-element settings, clipping and blend order.
-- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
-  the Gallery's **Theme Studio → Surface Playground**.
+- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable
+  app-wide in Gallery's **Custom shaders → Surface Playground**.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
 - [Live window automation](docs/harness.md#driving-a-live-window): discover opted-in windows
@@ -56,9 +56,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
-- Gallery's Surface Playground now has Bloom and Pacific wallpapers.
-- Liquid Glass defaults to a stronger tint and less blur. Highlights adapt to the backdrop,
-  and larger surfaces blur more detail in the center while keeping the rim sharp.
+- Gallery's Surface Playground has a larger preview over Bloom, Pacific or the Photo Studio image.
+- Liquid Glass defaults to 32% tint, 1.2 blur sigma and 0.4 highlight strength. Refraction
+  peaks near the curved rim, with subtle color separation at steep bends. A thin outer
+  contour, directional highlights and wider reflections follow the backdrop. The center
+  retains more color and detail while the theme tint adapts to preserve text contrast.
+- Liquid Glass scales blur textures continuously with blur radius and display scale
+  and skips rim lighting across the flat interior.
 - Frost and Liquid Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
   to halve blur texture memory without reducing resolution.
 - **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces
