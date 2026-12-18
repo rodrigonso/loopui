@@ -464,8 +464,13 @@ namespace UiTests
         for (const auto row : { full, app.ReadRow(12, 128) })
         {
             if (!row.Data) return;
-            for (u32 x = 12; x < 124; x += 4)
-                CHECK(row.Data[x * 4] > row.Data[(x - 4) * 4]);
+            // At full refraction, four pixels can span less than one 8-bit gradient level.
+            const auto value = [&](u32 x) { return row.Data[x * 4]; };
+            for (u32 x = 12; x <= 120; x += 4)
+            {
+                CHECK(value(x) >= value(x - 4));
+                if (x >= 16) CHECK(value(x) > value(x - 8));
+            }
         }
     }
 
