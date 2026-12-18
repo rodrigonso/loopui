@@ -370,6 +370,8 @@ namespace Renderer
             if (step != last || step->Output.Scale != 1)
             {
                 if (!textureLimit) textureLimit = Backend::MaxImageTextureDimension();
+                if (step->Output.Format == ShaderFormat::RGB10A2 && !g_frameState->SupportsRGB10A2)
+                    step->Output.Format = ShaderFormat::RGBA16Float;
                 const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
                 step->Pass.Output = AcquireSurface(size, step->Output.Format);
             }

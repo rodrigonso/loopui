@@ -109,6 +109,7 @@ namespace Renderer
 
         MTLPixelFormat ShaderPixelFormat(ShaderFormat format)
         {
+            if (format == ShaderFormat::RGB10A2) return MTLPixelFormatRGB10A2Unorm;
             return format == ShaderFormat::RGBA16Float ? MTLPixelFormatRGBA16Float : MTLPixelFormatBGRA8Unorm;
         }
 
@@ -426,6 +427,7 @@ namespace Renderer
             LoopUIMetalOwner* owner = [[LoopUIMetalOwner alloc] init];
             owner.Device = MTLCreateSystemDefaultDevice();
             if (!owner.Device) FailMetal("MTLCreateSystemDefaultDevice");
+            g_frameState->SupportsRGB10A2 = [owner.Device supportsFamily:MTLGPUFamilyApple7] || [owner.Device supportsFamily:MTLGPUFamilyMac2];
 
             owner.CommandQueue = [owner.Device newCommandQueue];
             if (!owner.CommandQueue) FailMetal("command queue creation");

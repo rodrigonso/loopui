@@ -32,20 +32,22 @@ namespace UI::Effects
 
         struct BlurPlan
         {
+            // Blur passes read only RGB and write opaque pixels, so two alpha bits suffice.
+            static constexpr auto c_format = Renderer::ShaderFormat::RGB10A2;
+
             u32 Passes;
             f32 Spacing;
             f32 Scale;
 
             Renderer::ShaderInput Capture() const
             {
-                return Renderer::ShaderSource().AtScale(Scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
+                return Renderer::ShaderSource().AtScale(Scale).WithFormat(c_format);
             }
 
             Renderer::ShaderInput Apply(Renderer::ShaderInput input, u32 first, u32 end) const
             {
-                constexpr auto format = Renderer::ShaderFormat::RGBA16Float;
                 for (u32 i = first; i < end; ++i)
-                    input = Shaders::LoopUIBlur({ .offset = i * Spacing, .source = input }).AtScale(Scale).WithFormat(format);
+                    input = Shaders::LoopUIBlur({ .offset = i * Spacing, .source = input }).AtScale(Scale).WithFormat(c_format);
                 return input;
             }
         };
@@ -104,7 +106,7 @@ namespace UI::Effects
                 auto source = sharp;
                 if (scale == 0.25f)
                     source = Shaders::LoopUIBlur({ .offset = -0.25f, .source = sharp })
-                        .AtScale(scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
+                        .AtScale(scale).WithFormat(BlurPlan::c_format);
 
                 const u32 halfway = plan.Passes / 2;
                 glass.blendFocus = 1;
@@ -157,7 +159,7 @@ namespace UI::Effects
             .saturation = style.SaturationBoost,
             .offset = finalPass * plan.Spacing,
             .source = plan.Apply(plan.Capture(), 0, finalPass),
-        }).AtScale(plan.Scale).WithFormat(Renderer::ShaderFormat::RGBA16Float);
+        }).AtScale(plan.Scale).WithFormat(BlurPlan::c_format);
         if (style.NoiseStrength == 0) return composed;
         return Shaders::LoopUIGrain({ .strength = style.NoiseStrength, .source = composed });
     }

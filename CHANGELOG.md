@@ -59,6 +59,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Gallery's Surface Playground now has Bloom and Pacific wallpapers.
 - Liquid Glass defaults to a stronger tint and less blur. Highlights adapt to the backdrop,
   and larger surfaces blur more detail in the center while keeping the rim sharp.
+- Frost and Liquid Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
+  to halve blur texture memory without reducing resolution.
 - **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces
   `BlurRadius` with `BlurSigma` and `ResolvedTintOpacity()` with plain `TintOpacity`.
   `Refraction` is linear (0 to 1) and `Highlight` ranges from 0 to 2.

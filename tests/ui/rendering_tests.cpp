@@ -525,6 +525,49 @@ namespace UiTests
         }
     }
 
+    void Renderer_PackedBlur_PreservesFrostAndGlassDetailAgainstFloatFallback()
+    {
+        RendererTargetApp app;
+        const bool supported = Renderer::g_frameState->SupportsRGB10A2;
+        const auto render = [&](UI::SurfaceAppearance appearance, bool packed)
+        {
+            app.Begin({ 576, 320 }, 2);
+            Renderer::FillGradient({ 0, 0, 144, 160 }, { Color(0x010101), Color(0x282832), 0.f }, 0, 0, 0, 0);
+            for (i32 x = 144; x < 288; x += 7)
+                Renderer::FillRect({ x, 0, x + 2, 160 }, Color(0xffac56));
+
+            const bool frost = appearance == UI::SurfaceAppearance::Frost;
+            const auto shader = frost ? UntintedFrost() : UI::Effects::LiquidGlass();
+            const auto& list = Renderer::Internal::CurrentDrawList();
+            const auto start = list.Commands.Count;
+            Renderer::g_frameState->SupportsRGB10A2 = packed;
+            Renderer::DrawBackdropShader(shader, { 0, 0, 288, 160 });
+            Renderer::g_frameState->SupportsRGB10A2 = supported;
+            CHECK(list.Commands.Count > start + 2);
+            const auto format = packed ? Renderer::ShaderFormat::RGB10A2 : Renderer::ShaderFormat::RGBA16Float;
+            for (u32 i = start; i + 1 < list.Commands.Count; ++i)
+            {
+                const auto* pass = list.Commands.Data[i].Pass;
+                if (!CHECK(pass && pass->Output)) break;
+                CHECK(pass->Output->Format == (pass->Backdrop && !frost ? Renderer::ShaderFormat::BGRA8 : format));
+                CHECK(pass->Output->Size.Width == (frost ? 144u : 576u));
+                CHECK(pass->Output->Size.Height == (frost ? 80u : 320u));
+            }
+            Renderer::EndFrame();
+            return app.ReadRow(160, 576);
+        };
+
+        for (auto appearance : { UI::SurfaceAppearance::Frost, UI::SurfaceAppearance::LiquidGlass })
+        {
+            const auto reference = render(appearance, false);
+            if (!supported || !reference.Data) continue;
+            const auto packed = render(appearance, true);
+            if (!packed.Data) continue;
+            for (u32 i = 0; i < packed.Width * 4; ++i)
+                if (!CHECK(abs(packed.Data[i] - reference.Data[i]) <= 1)) break;
+        }
+    }
+
     void Renderer_LiquidGlass_HighlightsAndReflectionsFollowTheRim()
     {
         RendererTargetApp app;

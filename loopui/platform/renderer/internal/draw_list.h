@@ -169,6 +169,7 @@ namespace Renderer
         f32 DpiScale = 1.0f;
         u32 FrameCounter = 0;
         bool Recording = false;
+        bool SupportsRGB10A2 = false;
         Size32 CurrentFrameSize = {};
         f32 ClearColor[4] = {};
 
