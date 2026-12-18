@@ -356,8 +356,9 @@ toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 ### Custom surface presets
 
 Presets apply to the current UI context. Setting one redraws surfaces but doesn't
-select or save the effect. Pass `{}` to reset. Preview on **Bloom** or **Pacific**
-in **Gallery → Theme Studio → Surface Playground**.
+select or save the effect. Pass `{}` to reset. In **Gallery → Tools → Custom shaders →
+Surface Playground**, select **Frost** or **Liquid Glass** and drag the surface over
+**Bloom**, **Pacific** or the **Photo Studio** image. Changes apply across Gallery.
 
 ```cpp
 UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
@@ -368,14 +369,19 @@ In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
 Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
 
-Liquid Glass defaults to 50% tint. `Refraction` (0–1, default 0.6) scales the edge bend
-linearly. `Highlight` (0–2, default 0.3) controls sheen and reflections, which soften over
-dark backdrops.
+Liquid Glass defaults to 32% tint. The theme tint strengthens where the backdrop
+would reduce text contrast, without changing the preset. Set `TintColor` for a
+fixed tint or `TintOpacity` to zero for no tint.
 
-With refraction enabled, the rim stays sharp as the interior blur increases. As the shorter
-side grows from 64 to 256 logical pixels, the default sigma rises smoothly from 0.6 to 2.1.
-The increase is capped at `min(5, 2.5 × BlurSigma)`. Set `Refraction` to zero for uniform
-blur at the base sigma or `BlurSigma` to zero for a clear lens.
+`Refraction` (0–1, default 0.6) scales the bend linearly. The bend peaks near the
+rim, with slight color separation at steep angles. `Highlight` (0–2, default 0.4)
+controls the contour, sheen and reflections. Highlights pick up local color and
+widen over bright details.
+
+With refraction enabled, the rim stays sharp as the interior blur increases. As the
+shorter side grows from 64 to 256 logical pixels, the default interior sigma rises
+smoothly from 1.2 to 3.6. The increase is capped at `min(5, 2 × BlurSigma)`.
+Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for a clear lens.
 
 Values must be finite and nonnegative; opacities and noise cannot exceed 1.
 Invalid presets return `false` without changing the current settings.
