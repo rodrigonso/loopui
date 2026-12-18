@@ -42,7 +42,9 @@ namespace Renderer::GlyphAtlas
             u16 PhysicalSize64;
             u8 PhaseX;
             u8 PhaseY;
-            u8 Kind;
+            EntryKind Kind;
+
+            bool operator==(const SlotKey&) const = default;
         };
 
         u64 HashKey(const SlotKey& key)
@@ -50,12 +52,6 @@ namespace Renderer::GlyphAtlas
             const u64 packed = (u64)key.PhysicalSize64 | ((u64)key.PhaseX << 16) | ((u64)key.PhaseY << 24) | ((u64)key.Kind << 32);
             u64 hash = Hash64Value(key.FontId ^ packed);
             return Hash64Value(key.ContentId, hash);
-        }
-
-        bool KeysEqual(const SlotKey& a, const SlotKey& b)
-        {
-            return a.FontId == b.FontId && a.ContentId == b.ContentId && a.PhysicalSize64 == b.PhysicalSize64 && a.PhaseX == b.PhaseX
-                   && a.PhaseY == b.PhaseY && a.Kind == b.Kind;
         }
 
         enum class SlotState : u8
@@ -66,30 +62,18 @@ namespace Renderer::GlyphAtlas
             Tombstone,
         };
 
-        struct Slot
+        struct CachedRaster
         {
-            SlotKey Key;
             Entry Placed;
-            u32 LastUsedFrame;
+            u32 PlotGeneration;
             u16 PlotIndex;
-            u16 PlotGeneration;
             SlotState State;
         };
 
-        enum class GlyphPhaseState : u8
+        struct Slot
         {
-            Empty,
-            Resident,
-            Missing,
-        };
-
-        struct GlyphPhase
-        {
-            Entry Placed;
-            u32 LastUsedFrame;
-            u16 PlotIndex;
-            u16 PlotGeneration;
-            GlyphPhaseState State;
+            SlotKey Key;
+            CachedRaster Value;
         };
 
         struct GlyphRecord
@@ -97,7 +81,7 @@ namespace Renderer::GlyphAtlas
             u64 FontId;
             u16 GlyphIndex;
             u16 PhysicalSize64;
-            GlyphPhase Phases[c_subpixelPhaseCountX * c_subpixelPhaseCountY];
+            CachedRaster Phases[c_subpixelPhaseCountX * c_subpixelPhaseCountY];
         };
 
         struct MetricsSlot
@@ -117,11 +101,18 @@ namespace Renderer::GlyphAtlas
         {
             u16 PageIndex;
             u16 OriginX, OriginY;
-            u16 Width, Height;
+            u16 Size;
             u16 CursorX, CursorY, RowHeight;
-            u16 Generation;
+            u32 Generation;
             u32 LastUsedFrame;
-            u8 InUse : 1;
+
+            bool InUse() const { return CursorX != 0; }
+
+            void Reset()
+            {
+                ++Generation;
+                CursorX = CursorY = RowHeight = 0;
+            }
         };
 
         enum class Phase : u8
@@ -171,12 +162,20 @@ namespace Renderer::GlyphAtlas
             u32 GlyphRecordGeneration;
             Phase CurrentPhase;
 
-            u8 AllocFailedLastFrame : 1;
+            bool NeedsEviction[2];
             u8 OversizeWarned : 1;
-            u8 Initialized : 1;
         };
 
         AtlasState* g_atlas = nullptr;
+
+        void ReleasePages()
+        {
+            for (u32 i = 0; i < g_atlas->PageCount; ++i) Backend::DestroyPage(&g_atlas->Pages[i].Handle);
+            g_atlas->PageCount = 0;
+            g_atlas->PlotCount = 0;
+            for (u32& count : g_atlas->PageCountByFormat) count = 0;
+            for (bool& pending : g_atlas->NeedsEviction) pending = false;
+        }
 
         u64 HashGlyphRecord(u64 fontId, u16 glyphIndex, u16 physicalSize64)
         {
@@ -228,64 +227,44 @@ namespace Renderer::GlyphAtlas
             return SArena_PushArray<T>(arena, capacity);
         }
 
-        bool SlotIsStale(const Slot& slot)
+        bool IsStale(const CachedRaster& value)
         {
-            if (slot.State != SlotState::Resident) return false;
-            if (slot.Placed.Width == 0) return false;
-            return slot.PlotGeneration != g_atlas->Plots[slot.PlotIndex].Generation;
+            return value.State == SlotState::Resident && value.Placed.Width
+                   && value.PlotGeneration != g_atlas->Plots[value.PlotIndex].Generation;
         }
 
         void RetireSlot(Slot* slot)
         {
-            slot->State = SlotState::Tombstone;
+            slot->Value.State = SlotState::Tombstone;
             g_atlas->LiveCount--;
             g_atlas->TombstoneCount++;
         }
 
-        Slot* LookupSlot(const SlotKey& key, u64 hash)
+        Slot* FindOrClaimSlot(const SlotKey& key)
         {
-            u32 mask = g_atlas->SlotCapacity - 1;
-            u32 index = (u32)hash & mask;
-
+            const u32 mask = g_atlas->SlotCapacity - 1;
+            u32 index = (u32)HashKey(key) & mask;
+            Slot* available = nullptr;
             for (u32 probe = 0; probe < g_atlas->SlotCapacity; probe++)
             {
                 Slot* slot = &g_atlas->Slots[index];
-                if (slot->State == SlotState::Empty) return nullptr;
-
-                if (slot->State != SlotState::Tombstone && KeysEqual(slot->Key, key))
+                if (slot->Value.State == SlotState::Empty)
                 {
-                    if (SlotIsStale(*slot))
-                    {
-                        RetireSlot(slot);
-                        return nullptr;
-                    }
-                    return slot;
+                    if (!available) available = slot;
+                    break;
                 }
-
+                if (slot->Value.State == SlotState::Tombstone)
+                {
+                    if (!available) available = slot;
+                }
+                else if (slot->Key == key) return slot;
                 index = (index + 1) & mask;
             }
-            return nullptr;
-        }
-
-        Slot* ClaimSlot(const SlotKey& key, u64 hash)
-        {
-            u32 mask = g_atlas->SlotCapacity - 1;
-            u32 index = (u32)hash & mask;
-
-            for (u32 probe = 0; probe < g_atlas->SlotCapacity; probe++)
-            {
-                Slot* slot = &g_atlas->Slots[index];
-                if (slot->State == SlotState::Empty || slot->State == SlotState::Tombstone)
-                {
-                    if (slot->State == SlotState::Tombstone) g_atlas->TombstoneCount--;
-                    *slot = {};
-                    slot->Key = key;
-                    g_atlas->LiveCount++;
-                    return slot;
-                }
-                index = (index + 1) & mask;
-            }
-            return nullptr;
+            if (!available) return nullptr;
+            if (available->Value.State == SlotState::Tombstone) --g_atlas->TombstoneCount;
+            *available = { key, {} };
+            ++g_atlas->LiveCount;
+            return available;
         }
 
         void RehashSlots(u32 newCapacity)
@@ -304,10 +283,10 @@ namespace Renderer::GlyphAtlas
             for (u32 i = 0; i < oldCapacity; i++)
             {
                 Slot& old = oldSlots[i];
-                if (old.State != SlotState::Resident && old.State != SlotState::Missing) continue;
+                if (old.Value.State != SlotState::Resident && old.Value.State != SlotState::Missing) continue;
 
                 u32 index = (u32)HashKey(old.Key) & mask;
-                while (newSlots[index].State != SlotState::Empty) index = (index + 1) & mask;
+                while (newSlots[index].Value.State != SlotState::Empty) index = (index + 1) & mask;
                 newSlots[index] = old;
                 liveCount++;
             }
@@ -329,7 +308,7 @@ namespace Renderer::GlyphAtlas
             {
                 MetricsSlot* slot = &g_atlas->MetricsSlots[index];
                 if (!slot->Occupied) return nullptr;
-                if (KeysEqual(slot->Key, key)) return slot;
+                if (slot->Key == key) return slot;
                 index = (index + 1) & mask;
             }
             return nullptr;
@@ -422,41 +401,9 @@ namespace Renderer::GlyphAtlas
                     g_atlas->MetricsCount++;
                     return;
                 }
-                if (KeysEqual(slot->Key, key)) return;
+                if (slot->Key == key) return;
                 index = (index + 1) & mask;
             }
-        }
-
-        bool PlotFits(const Plot& plot, u16 width, u16 height)
-        {
-            if (plot.CursorX + width <= plot.Width && plot.CursorY + height <= plot.Height)
-            {
-                return true;
-            }
-            return plot.CursorY + plot.RowHeight + height <= plot.Height && width <= plot.Width;
-        }
-
-        void PlotPlace(Plot* plot, u16 width, u16 height, u16* outX, u16* outY)
-        {
-            if (plot->CursorX + width > plot->Width)
-            {
-                plot->CursorY = (u16)(plot->CursorY + plot->RowHeight);
-                plot->CursorX = 0;
-                plot->RowHeight = 0;
-            }
-
-            *outX = (u16)(plot->OriginX + plot->CursorX);
-            *outY = (u16)(plot->OriginY + plot->CursorY);
-
-            plot->CursorX = (u16)(plot->CursorX + width);
-            plot->RowHeight = max(plot->RowHeight, height);
-        }
-
-        void ResetPlot(Plot* plot)
-        {
-            plot->CursorX = 0;
-            plot->CursorY = 0;
-            plot->RowHeight = 0;
         }
 
         bool CreatePage(TexelFormat format, bool oversize)
@@ -491,60 +438,36 @@ namespace Renderer::GlyphAtlas
                     plot->PageIndex = (u16)pageIndex;
                     plot->OriginX = (u16)(column * plotSize);
                     plot->OriginY = (u16)(row * plotSize);
-                    plot->Width = plotSize;
-                    plot->Height = plotSize;
+                    plot->Size = plotSize;
                     plot->Generation = 1;
                 }
             }
             return true;
         }
 
-        bool AllocateRect(TexelFormat format, u16 width, u16 height, u16* outPlotIndex, u16* outX, u16* outY)
+        Plot* FindPlot(TexelFormat format, u16 width, u16 height)
         {
-            u16 paddedWidth = (u16)(width + c_rectGutter);
-            u16 paddedHeight = (u16)(height + c_rectGutter);
-
-            if (paddedWidth > c_pageDimension || paddedHeight > c_pageDimension)
+            Plot* freePlot = nullptr;
+            for (u32 i = 0; i < g_atlas->PlotCount; ++i)
             {
-                if (!g_atlas->OversizeWarned)
+                Plot& plot = g_atlas->Plots[i];
+                if (g_atlas->Pages[plot.PageIndex].Format != format || width > plot.Size || height > plot.Size) continue;
+                if (!plot.InUse())
                 {
-                    Log::Warn("GlyphAtlas: glyph %ux%u exceeds a %u page and cannot be cached", (u32)width, (u32)height,
-                        (u32)c_pageDimension);
-                    g_atlas->OversizeWarned = true;
+                    if (!freePlot) freePlot = &plot;
+                    continue;
                 }
-                return false;
+                const bool wrap = plot.CursorX + width > plot.Size;
+                if (plot.CursorY + (wrap ? plot.RowHeight : 0) + height <= plot.Size) return &plot;
             }
-
-            bool oversize = paddedWidth > c_plotDimension || paddedHeight > c_plotDimension;
-
-            for (u32 attempt = 0; attempt < 2; attempt++)
+            if (freePlot) return freePlot;
+            const u32 first = g_atlas->PlotCount;
+            if (!CreatePage(format, width > c_plotDimension || height > c_plotDimension))
             {
-                for (u32 i = 0; i < g_atlas->PlotCount; i++)
-                {
-                    Plot* plot = &g_atlas->Plots[i];
-                    if (g_atlas->Pages[plot->PageIndex].Format != format) continue;
-                    if (plot->Width < paddedWidth || plot->Height < paddedHeight) continue;
-                    if (attempt == 0 && !plot->InUse) continue;
-                    if (!PlotFits(*plot, paddedWidth, paddedHeight)) continue;
-
-                    plot->InUse = true;
-                    PlotPlace(plot, paddedWidth, paddedHeight, outX, outY);
-                    *outPlotIndex = (u16)i;
-                    return true;
-                }
-
-                bool freePlotExists = false;
-                for (u32 i = 0; i < g_atlas->PlotCount && !freePlotExists; i++)
-                {
-                    const Plot& plot = g_atlas->Plots[i];
-                    freePlotExists = !plot.InUse && g_atlas->Pages[plot.PageIndex].Format == format && plot.Width >= paddedWidth
-                                     && plot.Height >= paddedHeight;
-                }
-
-                if (!freePlotExists && !CreatePage(format, oversize)) return false;
+                g_atlas->NeedsEviction[FormatIndex(format)] = true;
+                return nullptr;
             }
-
-            return false;
+            return &g_atlas->Plots[first];
         }
 
         void EvictOldestPlots()
@@ -553,29 +476,21 @@ namespace Renderer::GlyphAtlas
 
             for (u32 evicted = 0; evicted < c_maxEvictionsPerFrame; evicted++)
             {
-                u32 oldestIndex = c_maxPlots;
-                u32 oldestFrame = 0xFFFFFFFFu;
-
+                Plot* oldest = nullptr;
+                u32 oldestAge = 0;
                 for (u32 i = 0; i < g_atlas->PlotCount; i++)
                 {
                     Plot& plot = g_atlas->Plots[i];
-                    if (!plot.InUse) continue;
-                    if (plot.LastUsedFrame + c_plotEvictionGraceFrames > g_atlas->FrameIndex) continue;
-
-                    if (plot.LastUsedFrame < oldestFrame)
-                    {
-                        oldestFrame = plot.LastUsedFrame;
-                        oldestIndex = i;
-                    }
+                    if (!plot.InUse() || !g_atlas->NeedsEviction[FormatIndex(g_atlas->Pages[plot.PageIndex].Format)]) continue;
+                    const u32 age = g_atlas->FrameIndex - plot.LastUsedFrame;
+                    if (age < c_plotEvictionGraceFrames || age <= oldestAge) continue;
+                    oldestAge = age;
+                    oldest = &plot;
                 }
-
-                if (oldestIndex == c_maxPlots) return;
-
-                Plot& plot = g_atlas->Plots[oldestIndex];
-                plot.Generation++;
-                ResetPlot(&plot);
-                plot.InUse = false;
+                if (!oldest) break;
+                oldest->Reset();
             }
+            for (bool& pending : g_atlas->NeedsEviction) pending = false;
         }
 
         void SweepStaleSlots()
@@ -585,132 +500,48 @@ namespace Renderer::GlyphAtlas
             for (u32 i = 0; i < g_atlas->SlotCapacity; i++)
             {
                 Slot* slot = &g_atlas->Slots[i];
-                if (slot->State != SlotState::Resident) continue;
-                if (SlotIsStale(*slot)) RetireSlot(slot);
+                if (IsStale(slot->Value)) RetireSlot(slot);
             }
         }
 
-        bool PlaceRaster(Slot* slot, const Raster& raster, TexelFormat format)
+        bool PlaceRaster(CachedRaster& value, const Raster& raster, TexelFormat format)
         {
-            slot->Placed = {};
-            slot->Placed.OffsetX = raster.OffsetX;
-            slot->Placed.OffsetY = raster.OffsetY;
-            slot->Placed.IsColor = raster.IsColor;
-            slot->State = SlotState::Resident;
-            slot->LastUsedFrame = g_atlas->FrameIndex;
-
-            if (raster.Width == 0 || raster.Height == 0) return true;
-
-            u16 plotIndex = 0;
-            u16 x = 0;
-            u16 y = 0;
-            if (!AllocateRect(format, raster.Width, raster.Height, &plotIndex, &x, &y))
+            if (!raster.Width || !raster.Height) return true;
+            if (raster.Width + c_rectGutter > c_pageDimension || raster.Height + c_rectGutter > c_pageDimension)
             {
-                g_atlas->AllocFailedLastFrame = true;
-                RetireSlot(slot);
+                if (!g_atlas->OversizeWarned)
+                {
+                    Log::Warn("GlyphAtlas: glyph %ux%u exceeds a %u page and cannot be cached", (u32)raster.Width, (u32)raster.Height,
+                        (u32)c_pageDimension);
+                    g_atlas->OversizeWarned = true;
+                }
                 return false;
             }
 
-            Plot& plot = g_atlas->Plots[plotIndex];
-            Page& page = g_atlas->Pages[plot.PageIndex];
-
-            if (!Backend::UploadPage(page.Handle, x, y, raster.Width, raster.Height, raster.Pixels, (u32)raster.Width * TexelSize(format)))
+            const u16 width = (u16)(raster.Width + c_rectGutter);
+            const u16 height = (u16)(raster.Height + c_rectGutter);
+            Plot* plot = FindPlot(format, width, height);
+            if (!plot) return false;
+            const bool wrap = plot->CursorX + width > plot->Size;
+            const u16 x = wrap ? 0 : plot->CursorX;
+            const u16 y = (u16)(plot->CursorY + (wrap ? plot->RowHeight : 0));
+            const Page& page = g_atlas->Pages[plot->PageIndex];
+            const u16 pageX = (u16)(plot->OriginX + x);
+            const u16 pageY = (u16)(plot->OriginY + y);
+            if (!Backend::UploadPage(page.Handle, pageX, pageY, raster.Width, raster.Height, raster.Pixels, raster.Width * TexelSize(format)))
             {
                 Log::Error("GlyphAtlas: page upload failed; glyph dropped this frame");
-                RetireSlot(slot);
                 return false;
             }
 
-            slot->PlotIndex = plotIndex;
-            slot->PlotGeneration = plot.Generation;
-            slot->Placed.PageHandle = page.Handle;
-            slot->Placed.X = x;
-            slot->Placed.Y = y;
-            slot->Placed.Width = raster.Width;
-            slot->Placed.Height = raster.Height;
-
-            plot.LastUsedFrame = g_atlas->FrameIndex;
+            plot->CursorX = (u16)(x + width);
+            plot->CursorY = y;
+            plot->RowHeight = wrap ? height : max(plot->RowHeight, height);
+            plot->LastUsedFrame = g_atlas->FrameIndex;
+            value.PlotIndex = (u16)(plot - g_atlas->Plots);
+            value.PlotGeneration = plot->Generation;
+            value.Placed = { page.Handle, pageX, pageY, raster.Width, raster.Height, raster.OffsetX, raster.OffsetY, raster.IsColor };
             return true;
-        }
-
-        void TouchSlot(Slot* slot)
-        {
-            if (slot->LastUsedFrame == g_atlas->FrameIndex) return;
-            slot->LastUsedFrame = g_atlas->FrameIndex;
-            if (slot->Placed.Width != 0)
-            {
-                Plot& plot = g_atlas->Plots[slot->PlotIndex];
-                if (plot.LastUsedFrame < g_atlas->FrameIndex) plot.LastUsedFrame = g_atlas->FrameIndex;
-            }
-        }
-
-        bool GlyphPhaseIsStale(const GlyphPhase& phase)
-        {
-            if (phase.State != GlyphPhaseState::Resident || phase.Placed.Width == 0)
-            {
-                return false;
-            }
-            return phase.PlotGeneration != g_atlas->Plots[phase.PlotIndex].Generation;
-        }
-
-        void TouchGlyphPhase(GlyphPhase* phase)
-        {
-            if (phase->LastUsedFrame == g_atlas->FrameIndex) return;
-            phase->LastUsedFrame = g_atlas->FrameIndex;
-            if (phase->Placed.Width != 0)
-            {
-                Plot& plot = g_atlas->Plots[phase->PlotIndex];
-                if (plot.LastUsedFrame < g_atlas->FrameIndex) plot.LastUsedFrame = g_atlas->FrameIndex;
-            }
-        }
-
-        bool PlaceGlyphPhase(GlyphPhase* phase, const Raster& raster)
-        {
-            *phase = {};
-            phase->Placed.Width = raster.Width;
-            phase->Placed.Height = raster.Height;
-            phase->Placed.OffsetX = raster.OffsetX;
-            phase->Placed.OffsetY = raster.OffsetY;
-            phase->State = GlyphPhaseState::Resident;
-            phase->LastUsedFrame = g_atlas->FrameIndex;
-
-            if (raster.Width == 0 || raster.Height == 0) return true;
-
-            u16 plotIndex = 0;
-            u16 x = 0;
-            u16 y = 0;
-            if (!AllocateRect(g_atlas->MonochromeFormat, raster.Width, raster.Height, &plotIndex, &x, &y))
-            {
-                phase->State = GlyphPhaseState::Empty;
-                g_atlas->AllocFailedLastFrame = true;
-                return false;
-            }
-
-            Plot& plot = g_atlas->Plots[plotIndex];
-            Page& page = g_atlas->Pages[plot.PageIndex];
-            if (!Backend::UploadPage(page.Handle, x, y, raster.Width, raster.Height, raster.Pixels,
-                    (u32)raster.Width * TexelSize(g_atlas->MonochromeFormat)))
-            {
-                Log::Error("GlyphAtlas: page upload failed; glyph dropped this frame");
-                phase->State = GlyphPhaseState::Empty;
-                return false;
-            }
-
-            phase->Placed.PageHandle = page.Handle;
-            phase->Placed.X = x;
-            phase->Placed.Y = y;
-            phase->PlotIndex = plotIndex;
-            phase->PlotGeneration = plot.Generation;
-            plot.LastUsedFrame = g_atlas->FrameIndex;
-            return true;
-        }
-
-        Metrics MetricsFromRaster(const Raster& raster)
-        {
-            Metrics metrics = {};
-            metrics.Width = raster.Width;
-            metrics.Height = raster.Height;
-            return metrics;
         }
 
         SArena* RasterScratchArena()
@@ -721,6 +552,45 @@ namespace Renderer::GlyphAtlas
                 g_atlas->OutOfFrameArena = SArena_Create({ .Name = "glyph atlas", .Reserve = 64ull << 20 });
             }
             return g_atlas->OutOfFrameArena;
+        }
+
+        const Entry* AcquireRaster(CachedRaster& value, TexelFormat format, auto rasterize)
+        {
+            if (value.State == SlotState::Missing) return nullptr;
+            if (value.State == SlotState::Resident && !IsStale(value))
+            {
+                if (!value.Placed.Width) return nullptr;
+                g_atlas->Plots[value.PlotIndex].LastUsedFrame = g_atlas->FrameIndex;
+                return &value.Placed;
+            }
+
+            value = {};
+            const SArenaTemp temp = SArena_BeginTemp(RasterScratchArena());
+            Raster raster = {};
+            Perf::Count(Perf::Counter::GlyphsRasterized);
+            // Missing glyphs stay cached. Allocation and upload failures can be retried.
+            if (!rasterize(temp.Arena, &raster)) value.State = SlotState::Missing;
+            else if (PlaceRaster(value, raster, format)) value.State = SlotState::Resident;
+            SArena_EndTemp(temp);
+            return value.Placed.Width ? &value.Placed : nullptr;
+        }
+
+        const Entry* AcquireSlot(const SlotKey& key, TexelFormat format, auto rasterize)
+        {
+            Slot* slot = FindOrClaimSlot(key);
+            if (!slot)
+            {
+                g_atlas->NeedsEviction[FormatIndex(format)] = true;
+                return nullptr;
+            }
+            const Entry* entry = AcquireRaster(slot->Value, format, rasterize);
+            if (slot->Value.State == SlotState::Empty) RetireSlot(slot);
+            return entry;
+        }
+
+        SlotKey SymbolKey(const SChar* name, u16 physicalSize64)
+        {
+            return { 0, Hash64Chars(name, (u32)SStr_Length(name)), physicalSize64, 0, 0, EntryKind::Symbol };
         }
 
         u8 QuantizePhase(f32 physicalPosition, u32 phaseCount, i32* outAnchor)
@@ -741,7 +611,7 @@ namespace Renderer::GlyphAtlas
     void Initialize(SArena* permanentArena)
     {
         S_FAIL_IF(!permanentArena);
-        if (g_atlas && g_atlas->Initialized) return;
+        if (g_atlas) return;
 
         g_atlas = SArena_Push<AtlasState>(permanentArena);
         g_atlas->PermanentArena = permanentArena;
@@ -760,30 +630,19 @@ namespace Renderer::GlyphAtlas
         g_atlas->MetricsGeneration = 1;
         g_atlas->GlyphRecordGeneration = 1;
         g_atlas->CurrentPhase = Phase::Idle;
-        g_atlas->Initialized = true;
     }
 
     void Shutdown()
     {
         if (!g_atlas) return;
-        for (u32 i = 0; i < g_atlas->PageCount; i++)
-        {
-            Backend::DestroyPage(&g_atlas->Pages[i].Handle);
-        }
-        g_atlas->PageCount = 0;
-        g_atlas->PlotCount = 0;
+        ReleasePages();
         SArena_Release(g_atlas->OutOfFrameArena);
-        g_atlas->OutOfFrameArena = nullptr;
         for (u32 i = 0; i < 2; i++)
         {
             SArena_Release(g_atlas->SlotArenas[i]);
-            g_atlas->SlotArenas[i] = nullptr;
             SArena_Release(g_atlas->MetricsArenas[i]);
-            g_atlas->MetricsArenas[i] = nullptr;
             SArena_Release(g_atlas->GlyphRecordMapArenas[i]);
-            g_atlas->GlyphRecordMapArenas[i] = nullptr;
         }
-        g_atlas->Initialized = false;
         g_atlas = nullptr;
     }
 
@@ -791,15 +650,7 @@ namespace Renderer::GlyphAtlas
     {
         if (!g_atlas) return;
 
-        for (u32 i = 0; i < g_atlas->PageCount; i++)
-        {
-            Backend::DestroyPage(&g_atlas->Pages[i].Handle);
-        }
-        memset(g_atlas->Pages, 0, sizeof(g_atlas->Pages));
-        memset(g_atlas->Plots, 0, sizeof(g_atlas->Plots));
-        memset(g_atlas->PageCountByFormat, 0, sizeof(g_atlas->PageCountByFormat));
-        g_atlas->PageCount = 0;
-        g_atlas->PlotCount = 0;
+        ReleasePages();
 
         memset(g_atlas->Slots, 0, g_atlas->SlotCapacity * sizeof(Slot));
         g_atlas->LiveCount = 0;
@@ -815,12 +666,7 @@ namespace Renderer::GlyphAtlas
     {
         if (!g_atlas) return;
 
-        for (u32 i = 0; i < g_atlas->PlotCount; i++)
-        {
-            g_atlas->Plots[i].Generation++;
-            ResetPlot(&g_atlas->Plots[i]);
-            g_atlas->Plots[i].InUse = false;
-        }
+        for (u32 i = 0; i < g_atlas->PlotCount; ++i) g_atlas->Plots[i].Reset();
     }
 
     void InvalidateMetrics()
@@ -844,14 +690,17 @@ namespace Renderer::GlyphAtlas
             g_atlas->GlyphRecordGeneration++;
         }
 
-        bool tableUnderPressure = (g_atlas->LiveCount + g_atlas->TombstoneCount) * 4 >= g_atlas->SlotCapacity * 3;
-        bool tombstoneHeavy = g_atlas->TombstoneCount > g_atlas->SlotCapacity / 8;
-
-        if (tableUnderPressure && g_atlas->SlotCapacity < c_maxSlotCapacity)
+        if (g_atlas->NeedsEviction[0] || g_atlas->NeedsEviction[1])
+        {
+            EvictOldestPlots();
+            SweepStaleSlots();
+        }
+        const bool tableUnderPressure = (g_atlas->LiveCount + g_atlas->TombstoneCount) * 4 >= g_atlas->SlotCapacity * 3;
+        if (g_atlas->LiveCount * 4 >= g_atlas->SlotCapacity * 3 && g_atlas->SlotCapacity < c_maxSlotCapacity)
         {
             RehashSlots(g_atlas->SlotCapacity * 2);
         }
-        else if (tombstoneHeavy)
+        else if (g_atlas->TombstoneCount > g_atlas->SlotCapacity / 8 || (tableUnderPressure && g_atlas->TombstoneCount))
         {
             RehashSlots(g_atlas->SlotCapacity);
         }
@@ -859,13 +708,6 @@ namespace Renderer::GlyphAtlas
         if (MetricsUnderPressure() && g_atlas->MetricsCapacity < c_maxMetricsCapacity)
         {
             RehashMetrics(g_atlas->MetricsCapacity * 2);
-        }
-
-        if (g_atlas->AllocFailedLastFrame)
-        {
-            SweepStaleSlots();
-            EvictOldestPlots();
-            g_atlas->AllocFailedLastFrame = false;
         }
 
         g_atlas->CurrentPhase = Phase::Recording;
@@ -907,57 +749,11 @@ namespace Renderer::GlyphAtlas
             return AcquireGlyph(recordId, fontHandle, placement);
         }
 
-        SlotKey key = {};
-        key.FontId = fontId;
-        key.ContentId = (u64)glyphIndex;
-        key.PhysicalSize64 = physicalSize64;
-        key.PhaseX = placement.PhaseX;
-        key.PhaseY = placement.PhaseY;
-        key.Kind = (u8)EntryKind::Monochrome;
-
-        u64 hash = HashKey(key);
-        Slot* slot = LookupSlot(key, hash);
-        if (slot)
+        const SlotKey key = { fontId, glyphIndex, physicalSize64, placement.PhaseX, placement.PhaseY, EntryKind::Monochrome };
+        return AcquireSlot(key, g_atlas->MonochromeFormat, [&](SArena* arena, Raster* raster)
         {
-            if (slot->State == SlotState::Missing) return nullptr;
-            TouchSlot(slot);
-            return slot->Placed.Width != 0 ? &slot->Placed : nullptr;
-        }
-
-        const SArenaTemp temp = SArena_BeginTemp(RasterScratchArena());
-
-        GlyphRequest request = {};
-        request.FontId = fontId;
-        request.FontHandle = fontHandle;
-        request.GlyphIndex = glyphIndex;
-        request.PhysicalSize64 = physicalSize64;
-        request.PhaseX = placement.PhaseX;
-        request.PhaseY = placement.PhaseY;
-
-        Raster raster = {};
-        Perf::Count(Perf::Counter::GlyphsRasterized);
-        bool rasterized = Backend::RasterizeGlyph(request, temp.Arena, &raster);
-
-        slot = ClaimSlot(key, hash);
-        if (!slot)
-        {
-            g_atlas->AllocFailedLastFrame = true;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        if (!rasterized)
-        {
-            slot->State = SlotState::Missing;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        bool placed = PlaceRaster(slot, raster, g_atlas->MonochromeFormat);
-        SArena_EndTemp(temp);
-
-        if (!placed || slot->Placed.Width == 0) return nullptr;
-        return &slot->Placed;
+            return Backend::RasterizeGlyph({ fontId, fontHandle, glyphIndex, physicalSize64, placement.PhaseX, placement.PhaseY }, arena, raster);
+        });
     }
 
     GlyphRecordId ResolveGlyphRecord(u64 fontId, u16 glyphIndex, u16 physicalSize64)
@@ -1013,51 +809,11 @@ namespace Renderer::GlyphAtlas
             return nullptr;
         }
 
-        GlyphPhase* phase = &record->Phases[GlyphPhaseIndex(placement)];
-        if (phase->State == GlyphPhaseState::Resident)
+        return AcquireRaster(record->Phases[GlyphPhaseIndex(placement)], g_atlas->MonochromeFormat, [&](SArena* arena, Raster* raster)
         {
-            if (phase->LastUsedFrame == g_atlas->FrameIndex)
-            {
-                return phase->Placed.Width != 0 && phase->Placed.Height != 0 ? &phase->Placed : nullptr;
-            }
-            if (GlyphPhaseIsStale(*phase))
-            {
-                phase->State = GlyphPhaseState::Empty;
-            }
-            else
-            {
-                TouchGlyphPhase(phase);
-                return phase->Placed.Width != 0 && phase->Placed.Height != 0 ? &phase->Placed : nullptr;
-            }
-        }
-        if (phase->State == GlyphPhaseState::Missing) return nullptr;
-
-        const SArenaTemp temp = SArena_BeginTemp(RasterScratchArena());
-        GlyphRequest request = {};
-        request.FontId = record->FontId;
-        request.FontHandle = fontHandle;
-        request.GlyphIndex = record->GlyphIndex;
-        request.PhysicalSize64 = record->PhysicalSize64;
-        request.PhaseX = placement.PhaseX;
-        request.PhaseY = placement.PhaseY;
-
-        Raster raster = {};
-        Perf::Count(Perf::Counter::GlyphsRasterized);
-        bool rasterized = Backend::RasterizeGlyph(request, temp.Arena, &raster);
-        if (!rasterized)
-        {
-            phase->State = GlyphPhaseState::Missing;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        bool placed = PlaceGlyphPhase(phase, raster);
-        SArena_EndTemp(temp);
-        if (!placed || phase->Placed.Width == 0 || phase->Placed.Height == 0)
-        {
-            return nullptr;
-        }
-        return &phase->Placed;
+            return Backend::RasterizeGlyph({ record->FontId, fontHandle, record->GlyphIndex, record->PhysicalSize64,
+                placement.PhaseX, placement.PhaseY }, arena, raster);
+        });
     }
 
     const Entry* AcquireCluster(u64 fontId, const void* fontHandle, const SChar* units, u32 unitCount, u16 physicalSize64,
@@ -1065,120 +821,33 @@ namespace Renderer::GlyphAtlas
     {
         if (!g_atlas || !units || unitCount == 0) return nullptr;
 
-        SlotKey key = {};
-        key.FontId = fontId;
-        key.ContentId = Hash64Value(unitCount, Hash64Chars(units, unitCount));
-        key.PhysicalSize64 = physicalSize64;
-        key.PhaseX = placement.PhaseX;
-        key.PhaseY = placement.PhaseY;
-        key.Kind = (u8)EntryKind::ColorCluster;
-
-        u64 hash = HashKey(key);
-        Slot* slot = LookupSlot(key, hash);
-        if (slot)
+        const SlotKey key = { fontId, Hash64Value(unitCount, Hash64Chars(units, unitCount)), physicalSize64,
+            placement.PhaseX, placement.PhaseY, EntryKind::ColorCluster };
+        return AcquireSlot(key, TexelFormat::BGRA8, [&](SArena* arena, Raster* raster)
         {
-            if (slot->State == SlotState::Missing) return nullptr;
-            TouchSlot(slot);
-            return slot->Placed.Width != 0 ? &slot->Placed : nullptr;
-        }
-
-        const SArenaTemp temp = SArena_BeginTemp(RasterScratchArena());
-
-        ClusterRequest request = {};
-        request.FontId = fontId;
-        request.FontHandle = fontHandle;
-        request.Units = units;
-        request.UnitCount = unitCount;
-        request.PhysicalSize64 = physicalSize64;
-        request.PhaseX = placement.PhaseX;
-        request.PhaseY = placement.PhaseY;
-
-        Raster raster = {};
-        Perf::Count(Perf::Counter::GlyphsRasterized);
-        bool rasterized = Backend::RasterizeCluster(request, temp.Arena, &raster);
-
-        slot = ClaimSlot(key, hash);
-        if (!slot)
-        {
-            g_atlas->AllocFailedLastFrame = true;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        if (!rasterized)
-        {
-            slot->State = SlotState::Missing;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        bool placed = PlaceRaster(slot, raster, TexelFormat::BGRA8);
-        SArena_EndTemp(temp);
-
-        if (!placed || slot->Placed.Width == 0) return nullptr;
-        return &slot->Placed;
+            return Backend::RasterizeCluster({ fontId, fontHandle, units, unitCount, physicalSize64,
+                placement.PhaseX, placement.PhaseY }, arena, raster);
+        });
     }
 
     const Entry* AcquireSymbol(const SChar* name, u16 physicalSize64)
     {
         if (!g_atlas || !name) return nullptr;
 
-        SlotKey key = {};
-        key.ContentId = Hash64Chars(name, (u32)SStr_Length(name));
-        key.PhysicalSize64 = physicalSize64;
-        key.Kind = (u8)EntryKind::Symbol;
-
-        u64 hash = HashKey(key);
-        Slot* slot = LookupSlot(key, hash);
-        if (slot)
+        const auto key = SymbolKey(name, physicalSize64);
+        return AcquireSlot(key, g_atlas->MonochromeFormat, [&](SArena* arena, Raster* raster)
         {
-            if (slot->State == SlotState::Missing) return nullptr;
-            TouchSlot(slot);
-            return slot->Placed.Width != 0 ? &slot->Placed : nullptr;
-        }
-
-        const SArenaTemp temp = SArena_BeginTemp(RasterScratchArena());
-
-        SymbolRequest request = {};
-        request.Name = name;
-        request.PhysicalSize64 = physicalSize64;
-
-        Raster raster = {};
-        Perf::Count(Perf::Counter::GlyphsRasterized);
-        bool rasterized = Backend::RasterizeSymbol(request, temp.Arena, &raster);
-
-        slot = ClaimSlot(key, hash);
-        if (!slot)
-        {
-            g_atlas->AllocFailedLastFrame = true;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        if (!rasterized)
-        {
-            slot->State = SlotState::Missing;
-            SArena_EndTemp(temp);
-            return nullptr;
-        }
-
-        StoreMetrics(key, MetricsFromRaster(raster));
-        bool placed = PlaceRaster(slot, raster, g_atlas->MonochromeFormat);
-        SArena_EndTemp(temp);
-
-        if (!placed || slot->Placed.Width == 0) return nullptr;
-        return &slot->Placed;
+            if (!Backend::RasterizeSymbol({ name, physicalSize64 }, arena, raster)) return false;
+            StoreMetrics(key, { raster->Width, raster->Height });
+            return true;
+        });
     }
 
     bool GetSymbolMetrics(const SChar* name, u16 physicalSize64, Metrics* outMetrics)
     {
         if (!g_atlas || !name || !outMetrics) return false;
 
-        SlotKey key = {};
-        key.ContentId = Hash64Chars(name, (u32)SStr_Length(name));
-        key.PhysicalSize64 = physicalSize64;
-        key.Kind = (u8)EntryKind::Symbol;
-
+        const auto key = SymbolKey(name, physicalSize64);
         MetricsSlot* metrics = LookupMetrics(key);
         if (!metrics)
         {

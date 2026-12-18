@@ -43,7 +43,6 @@ namespace
         void* BackdropView = nullptr; // Owned by the content view's superview, main thread only.
         bool InLiveResize = false;
         Windowing::Internal::SurfaceFrame PendingResize = {};
-        void* ResizeReadySemaphore = nullptr;
         Opt<Color> LayerBackground = {}; // Main thread only.
         RegionRegistry DragAreas = {};
         u32 CurrentCursor = (u32)Windowing::Cursor::Arrow;
@@ -86,8 +85,6 @@ namespace
         void* ReadySemaphore = nullptr;
     };
 
-    constexpr u32 c_resizeSyncTimeoutMs = 50;
-
     State* g_state = nullptr;
     dispatch_group_t g_sheets = nullptr; // Main thread only.
 
@@ -102,7 +99,6 @@ namespace
     void UpdateWindowMetrics(NSWindow* window, bool syncPresentation = false);
     void UpdateMaximizedState(NSWindow* window);
     void SetRenderThreadActive(bool active);
-    void WaitForResizeFrame(u32 targetGeneration);
     void AppearanceChanged();
     void ReducedMotionChanged();
     bool SetSystemBackdrop(Windowing::Backdrop backdrop);
@@ -847,18 +843,8 @@ namespace
 
     void SetRenderThreadActive(bool active)
     {
-        dispatch_semaphore_t ready = nullptr;
-        SLockAcquire(&g_state->MetricsLock);
-        g_state->RenderThreadActive = active;
-        if (!active && g_state->WaitingForResize)
-        {
-            g_state->WaitingForResize = false;
-            SyncResizeBypassLocked();
-            ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
-        }
-        SLockRelease(&g_state->MetricsLock);
+        g_state->SetRenderThreadActive(active);
         if (!active) WakeDisplayPacing();
-        if (ready) dispatch_semaphore_signal(ready);
     }
 
     void PresentOnMain(CALayer* layer, Windowing::Internal::SurfaceFrame frame)
@@ -867,7 +853,7 @@ namespace
         // A queued surface can arrive after a live resize has already presented a newer frame.
         const bool opaque = background.A == 255;
         if (opaque != (g_state->Metrics.Backdrop.ForFrame() == Windowing::Backdrop::Solid)) return;
-        if (frame.BackdropToken && !frame.Surface) return g_state->RetryBackdrop(frame.BackdropToken);
+        if (frame.Token.Backdrop && !frame.Surface) return g_state->RetryBackdrop(frame.Token.Backdrop);
         const bool changed = g_state->LayerBackground != background;
         if (!frame.Surface && !changed) return;
 
@@ -890,43 +876,24 @@ namespace
             g_state->LayerBackground = background;
         }
         if (frame.Surface) layer.contents = (__bridge id)frame.Surface;
-        if (frame.BackdropToken) g_state->CompleteBackdrop(frame.BackdropToken, SetSystemBackdrop);
+        if (frame.Token.Backdrop) g_state->CompleteBackdrop(frame.Token.Backdrop, SetSystemBackdrop);
         [CATransaction commit];
     }
 
-    void WaitForResizeFrame(u32 targetGeneration)
+    void WaitForResizeFrame()
     {
-        dispatch_semaphore_t ready = (__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore;
-        CALayer* layer = (__bridge CALayer*)g_state->ContentLayer;
-        if (!ready || !layer) return;
-
-        while (dispatch_semaphore_wait(ready, DISPATCH_TIME_NOW) == 0) {}
-
-        SLockAcquire(&g_state->MetricsLock);
-        if (!g_state->RenderThreadActive || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0)
-        {
-            SLockRelease(&g_state->MetricsLock);
-            return;
-        }
-        g_state->WaitingForResize = true;
-        g_state->WaitingGeneration = targetGeneration;
-        SyncResizeBypassLocked();
-        SLockRelease(&g_state->MetricsLock);
         WakeDisplayPacing();
-
-        const long timedOut = dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, (i64)c_resizeSyncTimeoutMs * NSEC_PER_MSEC));
+        g_state->WaitForResize();
 
         SLockAcquire(&g_state->MetricsLock);
         const auto frame = g_state->PendingResize;
         g_state->PendingResize = {};
-        g_state->WaitingForResize = false;
         SyncResizeBypassLocked();
         SLockRelease(&g_state->MetricsLock);
 
         if (frame.Surface)
         {
-            if (timedOut != 0) dispatch_semaphore_wait(ready, DISPATCH_TIME_FOREVER);
-            PresentOnMain(layer, frame);
+            PresentOnMain((__bridge CALayer*)g_state->ContentLayer, frame);
             CFRelease(frame.Surface);
         }
     }
@@ -961,20 +928,19 @@ namespace
         const bool updateAppBar = !liveResize || scaleChanged || metrics.AppBar.MinimumHeight == 0;
         const auto appBar = updateAppBar ? MeasureAppBarMetrics(window, view) : metrics.AppBar;
 
-        u32 generation = 0;
+        const bool resized = sizeChanged || scaleChanged;
         SLockAcquire(&g_state->MetricsLock);
         metrics.ClientSize = size;
         metrics.Scale = scale;
         metrics.AppBar = appBar;
-        if (sizeChanged || scaleChanged) generation = ++metrics.Token.Resize;
+        if (resized) ++metrics.Token.Resize;
+        const bool wait = resized && syncPresentation && g_state->ContentLayer && g_state->BeginResizeWaitLocked();
+        if (wait) SyncResizeBypassLocked();
         SLockRelease(&g_state->MetricsLock);
 
         if (!liveResize) UpdateMaximizedState(window);
-        if (sizeChanged || scaleChanged)
-        {
-            RequestFrame();
-            if (syncPresentation) WaitForResizeFrame(generation);
-        }
+        if (resized) RequestFrame();
+        if (wait) WaitForResizeFrame();
     }
 
     NSCursor* CursorForKind(Windowing::Cursor cursor)
@@ -1340,7 +1306,6 @@ void Windowing::Initialize(SArena* permanentArena)
 
     g_state = SArena_Push<State>(permanentArena);
     g_state->Metrics.AppBar.ControlsAreNative = true;
-    g_state->ResizeReadySemaphore = (__bridge_retained void*)dispatch_semaphore_create(0);
     [NSApplication sharedApplication];
     SAtomicStore(&g_state->SystemDark, SystemDarkOnMain() ? 1u : 0u);
     SAtomicStore(&g_state->ReducedMotion, ReducedMotionOnMain() ? 1u : 0u);
@@ -1476,7 +1441,7 @@ Windowing::FrameMetrics Windowing::GetFrameMetrics() { return g_state->ReadMetri
 
 void Windowing::NotifyFrameSubmitted(FrameToken token)
 {
-    if (g_state->MarkResizePresented(token.Resize)) dispatch_semaphore_signal((__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore);
+    g_state->MarkResizePresented(token.Resize);
 }
 
 void Windowing::ShowAndFocus(Handle window)
@@ -1579,17 +1544,11 @@ void Windowing::Internal::RetryBackdrop(u32 token)
     if (g_state && !SAtomicLoad(&g_state->DestroyScheduled)) g_state->RetryBackdrop(token);
 }
 
-Windowing::Internal::ResizeSync Windowing::Internal::CheckResizeSync(Handle window, Size32 renderedSize)
+Windowing::Internal::ResizeSync Windowing::Internal::CheckResizeSync(Handle window, const SurfaceFrame& frame)
 {
     if (!g_state || window != Windowing::GetMainWindow()) return ResizeSync::None;
     SLockAcquire(&g_state->MetricsLock);
-    ResizeSync state = ResizeSync::None;
-    if (g_state->WaitingForResize)
-    {
-        const auto size = g_state->Metrics.ClientSize;
-        const bool sameSize = size.Width == renderedSize.Width && size.Height == renderedSize.Height;
-        state = sameSize ? ResizeSync::Matching : ResizeSync::Stale;
-    }
+    const auto state = g_state->CheckResizeLocked(frame.Token, frame.Size);
     SLockRelease(&g_state->MetricsLock);
     return state;
 }
@@ -1606,20 +1565,14 @@ void Windowing::Internal::PresentSurface(Handle window, SurfaceFrame frame, Resi
     if (sync == ResizeSync::Matching)
     {
         SLockAcquire(&g_state->MetricsLock);
-        const auto size = g_state->Metrics.ClientSize;
-        const bool handOff = g_state->WaitingForResize && !g_state->PendingResize.Surface
-            && size.Width == frame.Size.Width && size.Height == frame.Size.Height;
+        const bool handOff = g_state->CheckResizeLocked(frame.Token, frame.Size) == ResizeSync::Matching;
         if (handOff)
         {
             g_state->PendingResize = frame;
-            g_state->WaitingForResize = false;
+            g_state->SignalResizeLocked();
         }
         SLockRelease(&g_state->MetricsLock);
-        if (handOff)
-        {
-            dispatch_semaphore_signal((__bridge dispatch_semaphore_t)g_state->ResizeReadySemaphore);
-            return;
-        }
+        if (handOff) return;
     }
 
     OnMainThreadAsync(^{
@@ -1627,7 +1580,8 @@ void Windowing::Internal::PresentSurface(Handle window, SurfaceFrame frame, Resi
         const u32 layerWidth = (u32)std::max(1.0, round(layer.bounds.size.width * scale));
         const u32 layerHeight = (u32)std::max(1.0, round(layer.bounds.size.height * scale));
         auto current = frame;
-        if (layerWidth != frame.Size.Width || layerHeight != frame.Size.Height) current.Surface = nullptr;
+        if (g_state->Metrics.Token.Resize != frame.Token.Resize || layerWidth != frame.Size.Width || layerHeight != frame.Size.Height)
+            current.Surface = nullptr;
         PresentOnMain(layer, current);
         CFRelease(frame.Surface);
     });

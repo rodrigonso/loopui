@@ -41,37 +41,15 @@ namespace Renderer
         IDWriteFontCollection1* AppFontCollection = nullptr;
         SArray<IDWriteFontFile*> AppFontFiles = {};
 
-        static constexpr u32 c_maxCachedFontFallbacks = 16;
         struct CachedFontFallback
         {
             Font::Family Chain;
             IDWriteFontFallback* Fallback;
             u32 LastUsedFrame;
         };
-        CachedFontFallback FontFallbackCache[c_maxCachedFontFallbacks] = {};
+        CachedFontFallback FontFallbackCache[16] = {};
         u8 FontFallbackCount = 0;
-    };
 
-    inline void ReleaseFontFallbackCache(ProcessResources* processResources)
-    {
-        if (!processResources) return;
-        for (u32 i = 0; i < processResources->FontFallbackCount; i++)
-        {
-            S_RELEASE_AND_NULL(processResources->FontFallbackCache[i].Fallback);
-        }
-        processResources->FontFallbackCount = 0;
-    }
-
-    struct DeviceResources
-    {
-        ID3D11Device* Device = nullptr;
-        ID3D11DeviceContext* Context = nullptr;
-
-        IPresentationFactory* PresentationFactory = nullptr;
-        IDCompositionDevice* DCompDevice = nullptr;
-        IPresentationManager* PresentationManager = nullptr;
-
-        static constexpr u32 c_maxCachedFontMetrics = 48;
         struct CachedFontMetrics
         {
             Font::Family FontFamily;
@@ -81,8 +59,25 @@ namespace Renderer
             FontMetrics Metrics;
             u32 LastUsedFrame;
         };
-        CachedFontMetrics FontMetricsCache[c_maxCachedFontMetrics];
+        CachedFontMetrics FontMetricsCache[48] = {};
         u8 FontMetricsCount = 0;
+
+        void ClearFontCaches()
+        {
+            for (u32 i = 0; i < FontFallbackCount; ++i) S_RELEASE_AND_NULL(FontFallbackCache[i].Fallback);
+            FontFallbackCount = 0;
+            FontMetricsCount = 0;
+        }
+    };
+
+    struct DeviceResources
+    {
+        ID3D11Device* Device = nullptr;
+        ID3D11DeviceContext* Context = nullptr;
+
+        IPresentationFactory* PresentationFactory = nullptr;
+        IDCompositionDevice* DCompDevice = nullptr;
+        IPresentationManager* PresentationManager = nullptr;
     };
 
     struct ColorBuffer

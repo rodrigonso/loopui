@@ -14,7 +14,6 @@ namespace Renderer
         static_assert(sizeof(SChar) == sizeof(UniChar));
 
         constexpr u32 c_maxCachedFonts = 64;
-        constexpr u32 c_maxPhysicalFonts = 64;
         constexpr u32 c_initialScratchDimension = 128;
 
         constexpr u32 c_stagingBufferBytes = 1u << 20;
@@ -27,7 +26,7 @@ namespace Renderer
             u16 FontWeight = 0;
             u8 FontStyle = FontStyle_None;
             u8 FontFeatures = FontFeature_None;
-            void* FontHandle = nullptr;
+            CTFontRef FontHandle = nullptr;
             u64 FontId = 0;
             FontMetrics Metrics = {};
             bool IsColor = false;
@@ -37,7 +36,30 @@ namespace Renderer
         {
             u64 FontId = 0;
             u16 PhysicalSize64 = 0;
-            void* FontHandle = nullptr;
+            CTFontRef FontHandle = nullptr;
+        };
+
+        template <typename Entry> struct FontCache
+        {
+            Entry Entries[c_maxCachedFonts] = {};
+            u32 Count = 0;
+            u32 Next = 0;
+
+            Entry* Store(Entry entry)
+            {
+                auto& slot = Entries[Next];
+                if (Count == c_maxCachedFonts) CFRelease(slot.FontHandle);
+                else ++Count;
+                slot = entry;
+                Next = (Next + 1) % c_maxCachedFonts;
+                return &slot;
+            }
+
+            void Clear()
+            {
+                for (u32 i = 0; i < Count; ++i) CFRelease(Entries[i].FontHandle);
+                Count = Next = 0;
+            }
         };
 
         struct RasterScratch
@@ -51,10 +73,8 @@ namespace Renderer
 
         struct TextState
         {
-            FontCacheEntry Fonts[c_maxCachedFonts] = {};
-            u32 FontCount = 0;
-            PhysicalFontEntry PhysicalFonts[c_maxPhysicalFonts] = {};
-            u32 PhysicalFontCount = 0;
+            FontCache<FontCacheEntry> Fonts;
+            FontCache<PhysicalFontEntry> PhysicalFonts;
             RasterScratch GrayScratch = {};
             RasterScratch ColorScratch = {};
             SArray<void*> RegisteredFonts = {};
@@ -169,33 +189,10 @@ namespace Renderer
             }
         }
 
-        void ReleaseFontEntry(FontCacheEntry* entry)
-        {
-            if (entry->FontHandle)
-            {
-                CFRelease((CTFontRef)entry->FontHandle);
-                entry->FontHandle = nullptr;
-            }
-            *entry = {};
-        }
-
         void ClearFontCaches()
         {
-            if (!g_textState) return;
-            for (u32 index = 0; index < g_textState->FontCount; ++index)
-            {
-                ReleaseFontEntry(&g_textState->Fonts[index]);
-            }
-            g_textState->FontCount = 0;
-            for (u32 index = 0; index < g_textState->PhysicalFontCount; ++index)
-            {
-                if (g_textState->PhysicalFonts[index].FontHandle)
-                {
-                    CFRelease((CTFontRef)g_textState->PhysicalFonts[index].FontHandle);
-                    g_textState->PhysicalFonts[index].FontHandle = nullptr;
-                }
-            }
-            g_textState->PhysicalFontCount = 0;
+            g_textState->Fonts.Clear();
+            g_textState->PhysicalFonts.Clear();
         }
 
         void ReleaseRasterScratch(RasterScratch* scratch)
@@ -279,41 +276,22 @@ namespace Renderer
             return pixels;
         }
 
-        CTFontRef GetPhysicalFont(CTFontRef logicalFont, u64 fontId, u16 physicalSize64, bool* outOwned)
+        CTFontRef GetPhysicalFont(CTFontRef logicalFont, u64 fontId, u16 physicalSize64)
         {
-            *outOwned = false;
-            if (!logicalFont) return nullptr;
+            if (!logicalFont || !g_textState) return nullptr;
             const CGFloat physicalSize = (CGFloat)physicalSize64 / 64.0;
             if (fabs(CTFontGetSize(logicalFont) - physicalSize) < 0.001) return logicalFont;
 
-            if (g_textState && fontId != 0)
+            auto& cache = g_textState->PhysicalFonts;
+            for (u32 i = 0; i < cache.Count; ++i)
             {
-                for (u32 index = 0; index < g_textState->PhysicalFontCount; ++index)
-                {
-                    const PhysicalFontEntry& entry = g_textState->PhysicalFonts[index];
-                    if (entry.FontId == fontId && entry.PhysicalSize64 == physicalSize64)
-                    {
-                        return (CTFontRef)entry.FontHandle;
-                    }
-                }
+                const auto& entry = cache.Entries[i];
+                if (fontId && entry.FontId == fontId && entry.PhysicalSize64 == physicalSize64) return entry.FontHandle;
             }
 
             CTFontRef created = CTFontCreateCopyWithAttributes(logicalFont, physicalSize, nullptr, nullptr);
             if (!created) return nullptr;
-            if (!g_textState || fontId == 0)
-            {
-                *outOwned = true;
-                return created;
-            }
-
-            if (g_textState->PhysicalFontCount >= c_maxPhysicalFonts)
-            {
-                if (g_textState->PhysicalFonts[0].FontHandle) CFRelease((CTFontRef)g_textState->PhysicalFonts[0].FontHandle);
-                memmove(&g_textState->PhysicalFonts[0], &g_textState->PhysicalFonts[1],
-                    sizeof(PhysicalFontEntry) * (c_maxPhysicalFonts - 1));
-                g_textState->PhysicalFontCount = c_maxPhysicalFonts - 1;
-            }
-            g_textState->PhysicalFonts[g_textState->PhysicalFontCount++] = { fontId, physicalSize64, (void*)created };
+            cache.Store({ fontId, physicalSize64, created });
             return created;
         }
 
@@ -522,9 +500,10 @@ namespace Renderer
             const u16 resolvedWeight = resolved.ResolvedWeight();
             const u8 resolvedFeatures = resolved.ResolvedFeatures();
 
-            for (u32 index = 0; index < g_textState->FontCount; ++index)
+            auto& cache = g_textState->Fonts;
+            for (u32 index = 0; index < cache.Count; ++index)
             {
-                FontCacheEntry* entry = &g_textState->Fonts[index];
+                FontCacheEntry* entry = &cache.Entries[index];
                 if (entry->Size == resolved.Size && entry->FontWeight == resolvedWeight && entry->FontStyle == resolved.Style
                     && entry->FontFeatures == resolvedFeatures && entry->Family == resolved.Family)
                 {
@@ -532,30 +511,10 @@ namespace Renderer
                 }
             }
 
-            u32 slot = g_textState->FontCount;
-            if (slot >= c_maxCachedFonts)
-            {
-                ReleaseFontEntry(&g_textState->Fonts[0]);
-                memmove(&g_textState->Fonts[0], &g_textState->Fonts[1], sizeof(FontCacheEntry) * (c_maxCachedFonts - 1));
-                slot = c_maxCachedFonts - 1;
-                g_textState->FontCount = slot;
-            }
-
             CTFontRef ctFont = CreateFont(resolved);
             if (!ctFont) S_FAIL(S("CoreText could not create a font"));
-
-            FontCacheEntry* entry = &g_textState->Fonts[g_textState->FontCount++];
-            *entry = {};
-            entry->Family = resolved.Family;
-            entry->Size = resolved.Size;
-            entry->FontWeight = resolvedWeight;
-            entry->FontStyle = resolved.Style;
-            entry->FontFeatures = resolvedFeatures;
-            entry->FontHandle = (void*)ctFont;
-            entry->FontId = HashFont(ctFont);
-            entry->Metrics = MetricsOfFont(ctFont);
-            entry->IsColor = IsColorFont(ctFont);
-            return entry;
+            return cache.Store({ resolved.Family, resolved.Size, resolvedWeight, resolved.Style, resolvedFeatures, ctFont,
+                HashFont(ctFont), MetricsOfFont(ctFont), IsColorFont(ctFont) });
         }
 
         u16 PhysicalSize64ForLogicalSize(f32 logicalSize)
@@ -664,12 +623,8 @@ namespace Renderer
             if (!baseFont || !baseFont->FontHandle) return nullptr;
 
             CoreTextShapedOwner* owner = new CoreTextShapedOwner();
-            owner->BaseFont = (CTFontRef)CFRetain((CTFontRef)baseFont->FontHandle);
-            if (outBaseFont)
-            {
-                *outBaseFont = *baseFont;
-                outBaseFont->FontHandle = (void*)owner->BaseFont;
-            }
+            owner->BaseFont = (CTFontRef)CFRetain(baseFont->FontHandle);
+            if (outBaseFont) *outBaseFont = *baseFont;
             owner->String = CFStringCreateWithCharacters(kCFAllocatorDefault, (const UniChar*)request.Text, request.Length);
             if (!owner->String)
             {
@@ -802,7 +757,7 @@ namespace Renderer
         bool PopulateCoreTextShape(const Text::ShapeRequest& request, CFStringRef string, CTLineRef line,
             const FontCacheEntry* baseFontEntry, SArena* arena, Text::ShapedText* outText)
         {
-            CTFontRef baseFont = baseFontEntry ? (CTFontRef)baseFontEntry->FontHandle : nullptr;
+            CTFontRef baseFont = baseFontEntry ? baseFontEntry->FontHandle : nullptr;
             if (!string || !line || !baseFont || !arena || !outText) return false;
 
             CFArrayRef nativeRuns = CTLineGetGlyphRuns(line);
@@ -1429,8 +1384,7 @@ namespace Renderer
             CTFontRef logicalFont = (CTFontRef)request.FontHandle;
             if (!logicalFont || !arena || !outRaster) return false;
 
-            bool ownedFont = false;
-            CTFontRef font = GetPhysicalFont(logicalFont, request.FontId, request.PhysicalSize64, &ownedFont);
+            CTFontRef font = GetPhysicalFont(logicalFont, request.FontId, request.PhysicalSize64);
             if (!font) return false;
 
             CGGlyph glyph = (CGGlyph)request.GlyphIndex;
@@ -1440,7 +1394,6 @@ namespace Renderer
             if (box.Width > GlyphAtlas::c_pageDimension || box.Height > GlyphAtlas::c_pageDimension
                 || !EnsureRasterScratch(&g_textState->GrayScratch, box.Width, box.Height, false))
             {
-                if (ownedFont) CFRelease(font);
                 return false;
             }
 
@@ -1449,7 +1402,6 @@ namespace Renderer
             const CGPoint position = { (CGFloat)(-box.Left + box.PhaseX),
                 (CGFloat)((i32)(scratch.Height - box.Height) + box.BottomOffset - box.PhaseY) };
             CTFontDrawGlyphs(font, &glyph, &position, 1, scratch.Context);
-            if (ownedFont) CFRelease(font);
 
             *outRaster = {};
             outRaster->Pixels = CopyScratchRows(scratch, arena, box.Width, box.Height);
@@ -1467,8 +1419,7 @@ namespace Renderer
                 || !outRaster)
                 return false;
 
-            bool ownedFont = false;
-            CTFontRef physicalFont = GetPhysicalFont(logicalFont, request.FontId, request.PhysicalSize64, &ownedFont);
+            CTFontRef physicalFont = GetPhysicalFont(logicalFont, request.FontId, request.PhysicalSize64);
             if (!physicalFont) return false;
 
             CFStringRef string = CFStringCreateWithCharacters(kCFAllocatorDefault, (const UniChar*)request.Units, request.UnitCount);
@@ -1508,7 +1459,6 @@ namespace Renderer
             CFRelease(attributed);
             CFRelease(attributes);
             CFRelease(string);
-            if (ownedFont) CFRelease(physicalFont);
             if (!pixels) return false;
 
             *outRaster = {};

@@ -58,7 +58,6 @@ namespace
         bool DestroyPending = false;
         bool OleInitialized = false;
         bool PostShowInitialized = false;
-        HANDLE ResizePresentedEvent = nullptr;
         HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
         u32 CurrentCursor = 0;
@@ -80,7 +79,6 @@ namespace
     };
 
     State* g_state = nullptr;
-    constexpr u32 c_resizeSyncTimeoutMs = 50;
     HWND CreateMainWindow();
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -89,48 +87,6 @@ namespace
     Input::Sink Events() { return g_state->Launch.Events; }
 
     void RequestFrame() { Events().Target.Wake(); }
-
-    void SetRenderThreadActive(bool active)
-    {
-        SLockAcquire(&g_state->MetricsLock);
-        g_state->RenderThreadActive = active;
-        const bool shouldSignal = !active && g_state->WaitingForResize;
-        SLockRelease(&g_state->MetricsLock);
-
-        if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
-    }
-
-    void WaitForPresentedGeneration(u32 targetGeneration)
-    {
-        if (!g_state->ResizePresentedEvent) return;
-
-        const u64 deadlineMs = ::GetTickCount64() + c_resizeSyncTimeoutMs;
-        for (;;)
-        {
-            SLockAcquire(&g_state->MetricsLock);
-            const u64 nowMs = ::GetTickCount64();
-            if (!g_state->RenderThreadActive || g_state->PresentedGeneration == 0
-                || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0 || nowMs >= deadlineMs)
-            {
-                g_state->WaitingForResize = false;
-                SLockRelease(&g_state->MetricsLock);
-                return;
-            }
-            g_state->WaitingForResize = true;
-            g_state->WaitingGeneration = targetGeneration;
-            ::ResetEvent(g_state->ResizePresentedEvent);
-            SLockRelease(&g_state->MetricsLock);
-
-            ::WaitForSingleObject(g_state->ResizePresentedEvent, (DWORD)(deadlineMs - nowMs));
-        }
-    }
-
-    void CloseResizeEvent()
-    {
-        if (!g_state->ResizePresentedEvent) return;
-        ::CloseHandle(g_state->ResizePresentedEvent);
-        g_state->ResizePresentedEvent = nullptr;
-    }
 
     void RequestShutdown(void*)
     {
@@ -393,9 +349,9 @@ namespace
 
     DWORD WINAPI RenderThreadProc(LPVOID)
     {
-        SetRenderThreadActive(true);
+        g_state->SetRenderThreadActive(true);
         g_state->RenderThreadMain(g_state->RenderThreadUser);
-        SetRenderThreadActive(false);
+        g_state->SetRenderThreadActive(false);
         return 0;
     }
 
@@ -459,7 +415,7 @@ f32 Windowing::Internal::GetScaleFactor() { return (f32)SAtomicLoad(&g_state->DP
 
 void Windowing::NotifyFrameSubmitted(FrameToken token)
 {
-    if (g_state->MarkResizePresented(token.Resize) && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+    g_state->MarkResizePresented(token.Resize);
     Windowing::Internal::NotifyDirectManipulationFramePresented(g_state->MainWindow.Value);
     if (!token.Backdrop) return;
 
@@ -539,7 +495,7 @@ static bool NotifyOwner(HWND window, UINT message)
 void Windowing::Destroy(Handle window)
 {
     if (!window.IsValid()) return;
-    SetRenderThreadActive(false);
+    g_state->SetRenderThreadActive(false);
     NotifyOwner((HWND)window.Value, c_msgDestroyWindow);
 }
 
@@ -585,8 +541,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
     InitializeCursors();
 
-    g_state->ResizePresentedEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-
     HWND mainWindow = CreateMainWindow();
     g_state->OleInitialized = SUCCEEDED(::OleInitialize(nullptr));
     HANDLE renderThread = mainWindow ? ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0) : nullptr;
@@ -594,7 +548,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     {
         if (mainWindow) ::DestroyWindow(mainWindow);
         if (g_state->OleInitialized) ::OleUninitialize();
-        CloseResizeEvent();
         return 1;
     }
 
@@ -611,7 +564,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
     ::WaitForSingleObject(renderThread, 5000);
     ::CloseHandle(renderThread);
-    CloseResizeEvent();
     if (g_state->OleInitialized)
     {
         ::OleUninitialize();
@@ -959,13 +911,15 @@ namespace
 
             auto& metrics = g_state->Metrics;
             if (!restoredFromMinimized && metrics.ClientSize.Width == size.Width && metrics.ClientSize.Height == size.Height) return 0;
+            const bool visible = size.Width && size.Height && ::IsWindowVisible(hwnd);
             SLockAcquire(&g_state->MetricsLock);
             metrics.ClientSize = size;
-            const u32 generation = ++metrics.Token.Resize;
+            ++metrics.Token.Resize;
+            const bool wait = visible && g_state->PresentedGeneration && g_state->BeginResizeWaitLocked();
             SLockRelease(&g_state->MetricsLock);
 
             RequestFrame();
-            if (size.Width && size.Height && ::IsWindowVisible(hwnd)) WaitForPresentedGeneration(generation);
+            if (wait) g_state->WaitForResize();
             return 0;
         }
         case WM_MOVE:

@@ -559,7 +559,7 @@ namespace Renderer
 
             S_RELEASE_AND_NULL(processResources->AppFontCollection);
             processResources->AppFontCollection = collection;
-            ReleaseFontFallbackCache(processResources);
+            processResources->ClearFontCaches();
             Typography::Internal::RefreshInstalledFamilies(collection);
             return true;
         }
@@ -597,7 +597,6 @@ namespace Renderer
             S_RELEASE_AND_NULL(deviceResources->DCompDevice);
             S_RELEASE_AND_NULL(deviceResources->Context);
             S_RELEASE_AND_NULL(deviceResources->Device);
-            deviceResources->FontMetricsCount = 0;
         }
 
         void InitializeDeviceResources(DeviceResources* deviceResources)
@@ -683,7 +682,6 @@ namespace Renderer
             return false;
         }
 
-        g_rendererState->DeviceResources.FontMetricsCount = 0;
         Text::OnFontsChanged();
         return true;
     }
@@ -697,7 +695,7 @@ namespace Renderer
             if (target.InUse) ReleaseTargetResources(&target);
         }
         ReleaseDeviceResources(&g_rendererState->DeviceResources);
-        ReleaseFontFallbackCache(&g_rendererState->ProcessResources);
+        g_rendererState->ProcessResources.ClearFontCaches();
         Typography::Internal::RefreshInstalledFamilies(nullptr);
         S_RELEASE_AND_NULL(g_rendererState->ProcessResources.AppFontCollection);
         for (u32 i = 0; i < g_rendererState->ProcessResources.AppFontFiles.Count; i++)

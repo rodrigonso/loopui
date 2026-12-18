@@ -568,8 +568,11 @@ namespace Renderer
             const Windowing::Handle window = { target->NativeWindow };
             const bool isWindowTarget = window.IsValid() && target->ActiveSurfaceIndex < c_surfaceRingCount;
             SurfaceSlot* activeSlot = isWindowTarget ? &target->Surfaces[target->ActiveSurfaceIndex] : nullptr;
+            const Windowing::Internal::SurfaceFrame frame = {
+                activeSlot ? activeSlot->Surface : nullptr, size, g_rendererState->LayerBackground, token
+            };
             const Windowing::Internal::ResizeSync resizeSync =
-                isWindowTarget ? Windowing::Internal::CheckResizeSync(window, size) : Windowing::Internal::ResizeSync::None;
+                isWindowTarget ? Windowing::Internal::CheckResizeSync(window, frame) : Windowing::Internal::ResizeSync::None;
 
             if (resizeSync == Windowing::Internal::ResizeSync::Stale)
             {
@@ -583,9 +586,6 @@ namespace Renderer
             if (!g_rendererState->RenderPassStarted) MetalEnsureRenderEncoder();
             MetalEndRenderEncoder();
 
-            const Windowing::Internal::SurfaceFrame frame = {
-                activeSlot ? activeSlot->Surface : nullptr, size, g_rendererState->LayerBackground, token.Backdrop
-            };
             __weak LoopUIMetalOwner* weakOwner = owner;
             [commandBuffer addCompletedHandler:^(id<MTLCommandBuffer> completed) {
                 LoopUIMetalOwner* strongOwner = weakOwner;
@@ -599,10 +599,10 @@ namespace Renderer
                 if (activeSlot)
                 {
                     if (completed.status == MTLCommandBufferStatusCompleted) Windowing::Internal::PresentSurface(window, frame, resizeSync);
-                    else if (frame.BackdropToken)
+                    else if (frame.Token.Backdrop)
                     {
                         Log::Warn("Metal renderer: backdrop frame failed (error %lld)", (long long)completed.error.code);
-                        Windowing::Internal::RetryBackdrop(frame.BackdropToken);
+                        Windowing::Internal::RetryBackdrop(frame.Token.Backdrop);
                     }
                     SAtomicStore(&activeSlot->GpuBusy, 0);
                 }

@@ -2,6 +2,7 @@
 #include "loopui/renderer/renderer_internal.h"
 #include "loopui/renderer/internal/draw_list.h"
 #include "loopui/renderer/internal/image_cache.h"
+#include "loopui/renderer/internal/text.h"
 #if S_PLATFORM_WINDOWS
 #include "loopui/renderer/d3d11/d3d11_renderer_internal.h"
 #endif
@@ -231,6 +232,58 @@ namespace UiTests
             for (u32 x = 0; x < frame.Width; ++x)
                 if (frame.Data[y * frame.Stride + x * 4]) ink = true;
         CHECK(ink);
+    }
+
+    void GlyphCache_FontChurnAndPlotReset_RefreshesLiveGlyphs()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        Text::ShapedText shape = {};
+        if (!CHECK(Text::ShapeOwned({ S("W"), 1, { nullptr, 16 } }, app.Scratch.Arena, &shape))) return;
+        app.Begin({ 128, 128 });
+        const auto& run = shape.Runs[0];
+        auto acquire = [&](u16 size)
+        {
+            return GlyphAtlas::AcquireGlyph(run.FontId, run.FontHandle, shape.Glyphs[0].GlyphIndex, (u16)(size * 64), {});
+        };
+        for (u16 size = 12; size < 84; ++size)
+        {
+            MeasureFontMetrics({ nullptr, size });
+            CHECK(acquire(size));
+        }
+
+        GlyphAtlas::OnRasterizationParamsChanged();
+        const auto* first = acquire(84);
+        const auto* second = acquire(12);
+        CHECK(first && second && (first->PageHandle != second->PageHandle || first->X != second->X || first->Y != second->Y));
+        CHECK(EndFrame());
+        Text::Release(&shape);
+    }
+
+    void GlyphCache_PagePressure_RetriesAfterEvictionGrace()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        Text::ShapedText shape = {};
+        if (!CHECK(Text::ShapeOwned({ S("W"), 1, { nullptr, 16 } }, app.Scratch.Arena, &shape))) return;
+        const auto& run = shape.Runs[0];
+        auto acquire = [&](u16 size)
+        {
+            return GlyphAtlas::AcquireGlyph(run.FontId, run.FontHandle, shape.Glyphs[0].GlyphIndex, (u16)(size * 64), {});
+        };
+
+        app.Begin({ 64, 64 });
+        u16 size = 820;
+        while (size < 900 && acquire(size)) ++size;
+        CHECK(size > 820 && size < 900);
+        CHECK(EndFrame());
+        for (u32 age = 1; age <= GlyphAtlas::c_plotEvictionGraceFrames; ++age)
+        {
+            app.Begin({ 64, 64 });
+            CHECK((acquire(size) != nullptr) == (age == GlyphAtlas::c_plotEvictionGraceFrames));
+            CHECK(EndFrame());
+        }
+        Text::Release(&shape);
     }
 
     void Renderer_FrameAlpha_SwitchesClearAndBlendingOnOneTarget()

@@ -226,7 +226,11 @@ framed. Other threads reach a context only through its event queue.
 - **Window host** (`host/host.cpp`): the platform thread (`win32_windowing.cpp`,
   `macos_windowing.mm`) owns the window and its message pump, and posts input into the context's
   queue. A render thread of the host's own creates the context and runs every frame, so a modal
-  resize or move loop on the platform thread never stalls drawing. A drag from another app is
+  resize or move loop on the platform thread never stalls drawing. The window thread can wait
+  up to 50 ms for a resize. It arms the wait while publishing the new size, before waking the
+  renderer. Submission or shutdown signals the same event on both platforms. AppKit can also
+  take a completed Metal surface directly if its resize token and pixel dimensions match.
+  A drag from another app is
   asked about on the platform thread, which answers with what the UI found in its last frame
   (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
   move; a drop's data is read there while the OS lends it, and posted with the drop.
@@ -357,6 +361,15 @@ same bindings as app shaders. It doesn't access the UI context directly, and the
 doesn't need to know the preference.
 
 ## Text rendering
+
+DirectWrite metrics and fallback chains belong to the font collection, not the GPU device.
+Core Text keeps bounded caches for logical and physical fonts. Shaped text retains its own
+font references so eviction cannot invalidate a live run.
+
+Glyphs, color clusters and symbols use the same atlas placement and upload path. A plot
+generation invalidates all placements in that plot. Under page pressure, reclamation runs
+between frames and skips recently used plots and unaffected texture formats. Failed uploads
+can be retried; a glyph the backend cannot rasterize is cached as missing.
 
 On Windows, text and font icons follow the monitor's DirectWrite gamma, contrast, ClearType
 level and RGB/BGR geometry. Offscreen targets, non-translation transforms, flat pixel geometry

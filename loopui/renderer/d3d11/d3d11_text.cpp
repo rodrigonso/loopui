@@ -526,24 +526,16 @@ namespace Renderer
             return addedMappings;
         }
 
-        template <typename Entry>
-        u32 SelectLruSlot(const Entry* entries, u8* count, u32 capacity, bool* evicted = nullptr)
+        template <typename Entry, size_t N>
+        Entry& SelectLruSlot(Entry (&entries)[N], u8& count)
         {
-            if (*count < capacity)
-            {
-                if (evicted) *evicted = false;
-                return (*count)++;
-            }
-            u32 slot = 0;
-            u32 oldest = UINT32_MAX;
-            for (u32 i = 0; i < capacity; i++)
-            {
-                if (entries[i].LastUsedFrame > oldest) continue;
-                oldest = entries[i].LastUsedFrame;
-                slot = i;
-            }
-            if (evicted) *evicted = true;
-            return slot;
+            static_assert(N && N <= UINT8_MAX);
+            if (count < N) return entries[count++];
+            const u32 now = CurrentFrameStamp();
+            Entry* oldest = &entries[0];
+            for (auto& entry : entries)
+                if (now - entry.LastUsedFrame >= now - oldest->LastUsedFrame) oldest = &entry;
+            return *oldest;
         }
 
         IDWriteFontFallback* BuildFontFallback(ProcessResources* resources, const Font::Family* chains, u32 chainCount)
@@ -584,12 +576,9 @@ namespace Renderer
 
             IDWriteFontFallback* fallback = BuildFontFallback(resources, &chain, 1);
 
-            bool evicted = false;
-            const u32 slot = SelectLruSlot(resources->FontFallbackCache, &resources->FontFallbackCount,
-                ProcessResources::c_maxCachedFontFallbacks, &evicted);
-            if (evicted) S_RELEASE_AND_NULL(resources->FontFallbackCache[slot].Fallback);
-
-            resources->FontFallbackCache[slot] = { chain, fallback, stamp };
+            auto& slot = SelectLruSlot(resources->FontFallbackCache, resources->FontFallbackCount);
+            S_RELEASE_AND_NULL(slot.Fallback);
+            slot = { chain, fallback, stamp };
             return fallback;
         }
 
@@ -629,51 +618,42 @@ namespace Renderer
             }
         }
 
-        FontMetrics CreateCachedFontMetrics(const FontSpec& resolved)
-        {
-            DeviceResources* dr = &g_rendererState->DeviceResources;
-            const u32 slot = SelectLruSlot(dr->FontMetricsCache, &dr->FontMetricsCount, DeviceResources::c_maxCachedFontMetrics);
-
-            const FamilyMatch family = ResolveFontFamily(&g_rendererState->ProcessResources, resolved.Family, true);
-            IDWriteFontFamily* fontFamilyObj = nullptr;
-            S_FAIL_IF_FAILED(family.Collection->GetFontFamily(family.Index, &fontFamilyObj));
-
-            IDWriteFont* font = nullptr;
-            S_FAIL_IF_FAILED(fontFamilyObj->GetFirstMatchingFont(DWriteWeightOf(resolved), DWRITE_FONT_STRETCH_NORMAL,
-                DWriteStyleOf(resolved), &font));
-            fontFamilyObj->Release();
-
-            IDWriteFontFace* baseFontFace = nullptr;
-            S_FAIL_IF_FAILED(font->CreateFontFace(&baseFontFace));
-            font->Release();
-
-            FontMetrics metrics = FaceMetricsOf(baseFontFace, (f32)resolved.Size);
-            baseFontFace->Release();
-
-            dr->FontMetricsCache[slot] = {
-                resolved.Family, resolved.Size, resolved.ResolvedWeight(), resolved.Style, metrics, CurrentFrameStamp()
-            };
-            return metrics;
-        }
-
         FontMetrics GetCachedFontMetrics(FontSpec font)
         {
             const FontSpec resolved = Text::ResolveFont(font);
-            const u16 resolvedWeight = resolved.ResolvedWeight();
-            DeviceResources* dr = &g_rendererState->DeviceResources;
-
-            for (u32 i = 0; i < dr->FontMetricsCount; i++)
+            const u16 weight = resolved.ResolvedWeight();
+            auto& resources = g_rendererState->ProcessResources;
+            const u32 stamp = CurrentFrameStamp();
+            for (u32 i = 0; i < resources.FontMetricsCount; ++i)
             {
-                DeviceResources::CachedFontMetrics& cached = dr->FontMetricsCache[i];
-                if (cached.FontSize == resolved.Size && cached.FontWeight == resolvedWeight && cached.FontStyle == resolved.Style
+                auto& cached = resources.FontMetricsCache[i];
+                if (cached.FontSize == resolved.Size && cached.FontWeight == weight && cached.FontStyle == resolved.Style
                     && cached.FontFamily == resolved.Family)
                 {
-                    cached.LastUsedFrame = CurrentFrameStamp();
+                    cached.LastUsedFrame = stamp;
                     return cached.Metrics;
                 }
             }
 
-            return CreateCachedFontMetrics(resolved);
+            const FamilyMatch family = ResolveFontFamily(&resources, resolved.Family, true);
+            IDWriteFontFamily* fontFamilyObj = nullptr;
+            S_FAIL_IF_FAILED(family.Collection->GetFontFamily(family.Index, &fontFamilyObj));
+
+            IDWriteFont* match = nullptr;
+            S_FAIL_IF_FAILED(fontFamilyObj->GetFirstMatchingFont(DWriteWeightOf(resolved), DWRITE_FONT_STRETCH_NORMAL,
+                DWriteStyleOf(resolved), &match));
+            fontFamilyObj->Release();
+
+            IDWriteFontFace* baseFontFace = nullptr;
+            S_FAIL_IF_FAILED(match->CreateFontFace(&baseFontFace));
+            match->Release();
+
+            FontMetrics metrics = FaceMetricsOf(baseFontFace, (f32)resolved.Size);
+            baseFontFace->Release();
+
+            SelectLruSlot(resources.FontMetricsCache, resources.FontMetricsCount) =
+                { resolved.Family, resolved.Size, weight, resolved.Style, metrics, stamp };
+            return metrics;
         }
 
         bool ApplyLayoutFontStyle(IDWriteTextLayout* layout, DWRITE_TEXT_RANGE range, const FontSpec& font)

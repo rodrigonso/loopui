@@ -110,13 +110,15 @@ namespace Windowing::Internal
 {
     bool BackdropsAllowed();
 
+    enum class ResizeSync : u8 { None, Stale, Matching };
+
     struct WindowState
     {
         LaunchConfig Launch = {};
         SLock MetricsLock = {};
         FrameMetrics Metrics = {};
         u32 PresentedGeneration = 0;
-        u32 WaitingGeneration = 0;
+        SEvent ResizeReady = {};
         bool WaitingForResize = false;
         bool RenderThreadActive = false;
 
@@ -128,14 +130,52 @@ namespace Windowing::Internal
             return snapshot;
         }
 
-        bool MarkResizePresented(u32 generation)
+        // Arm under MetricsLock while publishing the new size, before waking the renderer.
+        bool BeginResizeWaitLocked()
+        {
+            if (!RenderThreadActive || (i32)(PresentedGeneration - Metrics.Token.Resize) >= 0) return false;
+            ResizeReady = {};
+            WaitingForResize = true;
+            return true;
+        }
+
+        ResizeSync CheckResizeLocked(FrameToken token, Size32 size) const
+        {
+            if (!WaitingForResize) return ResizeSync::None;
+            return token.Resize == Metrics.Token.Resize && size.Width == Metrics.ClientSize.Width && size.Height == Metrics.ClientSize.Height
+                ? ResizeSync::Matching : ResizeSync::Stale;
+        }
+
+        void WaitForResize()
+        {
+            constexpr u32 c_timeoutMs = 50;
+            if (SEventWaitFor(&ResizeReady, c_timeoutMs)) return;
+            SLockAcquire(&MetricsLock);
+            WaitingForResize = false;
+            SLockRelease(&MetricsLock);
+        }
+
+        void SignalResizeLocked()
+        {
+            if (!WaitingForResize) return;
+            WaitingForResize = false;
+            SEventSignal(&ResizeReady);
+        }
+
+        void SetRenderThreadActive(bool active)
+        {
+            SLockAcquire(&MetricsLock);
+            RenderThreadActive = active;
+            if (!active) SignalResizeLocked();
+            SLockRelease(&MetricsLock);
+        }
+
+        void MarkResizePresented(u32 generation)
         {
             SLockAcquire(&MetricsLock);
             if ((i32)(generation - PresentedGeneration) > 0) PresentedGeneration = generation;
-            const bool ready = WaitingForResize && (i32)(PresentedGeneration - WaitingGeneration) >= 0;
-            if (ready) WaitingForResize = false;
+            if ((i32)(PresentedGeneration - Metrics.Token.Resize) >= 0) SignalResizeLocked();
             SLockRelease(&MetricsLock);
-            return ready;
         }
 
         // Only the window thread changes native materials. Never hold MetricsLock across native calls.

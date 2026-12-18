@@ -174,6 +174,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- On macOS, a late frame from an earlier resize can no longer replace a newer surface
+  just because the window returned to the same pixel dimensions.
+- Glyph atlas pressure no longer evicts plots of an unrelated texture format.
 - The renderer now trims oversized path buffers after sustained low demand even when
   subsequent frames draw no paths.
 - The event queue now holds all 65,536 events before rejecting input and grows in place
