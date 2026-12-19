@@ -5,6 +5,8 @@
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/host/host_internal.h"
+#include "loopui/host/settings.h"
+#include "loopui/runtime/tasks.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
@@ -261,6 +263,20 @@ namespace
     }
 
     template <auto trigger>
+    int DieFromWorker(const SChar* directory)
+    {
+        Host::Config config = {};
+        config.AppName = S("LoopUICrashTests");
+        config.AppDataDirectory = directory;
+        config.Initialize = [](SArena*, SArena*, const SChar*)
+        {
+            std::thread(trigger).join();
+            Host::RequestShutdown();
+        };
+        return Host::RunHeadless(config);
+    }
+
+    template <auto trigger>
     int Die(const SChar* directory)
     {
         Host::InitializeProcess({ S("LoopUICrashTests"), nullptr, directory, false });
@@ -293,6 +309,18 @@ namespace
             .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
         { .Name = "Crash_WorkerFault_ReportsFailingThread", .How = "worker", .Trigger = Die<[] { std::thread(WriteThroughNull).join(); }>,
             .Kind = S("access_violation"), .Detail = S("write of 0x0"), .Function = S("WriteThroughNull") },
+        { .Name = "Tasks_WorkerSubmission_RequiresFrameThread", .How = "task_thread",
+            .Trigger = DieFromWorker<[] { Tasks::Submit(nullptr, nullptr, nullptr); }>,
+            .Kind = S("fail"), .MessageHas = S("Tasks are submitted from a context's frame thread") },
+        { .Name = "Http_WorkerSubmission_RequiresFrameThread", .How = "http_thread",
+            .Trigger = DieFromWorker<[] { Http::Start({ .Url = S("http://127.0.0.1/") }); }>,
+            .Kind = S("fail"), .MessageHas = S("Requests are started from a context's frame thread") },
+        { .Name = "Host_WorkerAppData_RequiresFrameThread", .How = "host_thread",
+            .Trigger = DieFromWorker<[] { Host::GetAppData(); }>,
+            .Kind = S("fail"), .MessageHas = S("No host context is current") },
+        { .Name = "Settings_WorkerSave_RequiresFrameThread", .How = "settings_thread",
+            .Trigger = DieFromWorker<Host::Settings::Save>,
+            .Kind = S("fail"), .MessageHas = S("Settings require a context's frame thread") },
         { .Name = "Crash_StackOverflow_NamesRecursiveFunction", .How = "overflow", .Trigger = Die<[] { Recurse(0); }>,
             .Kind = S("stack_overflow"), .Function = S("Recurse") },
         { .Name = "Crash_BuildFailure_ReportsFrameAndLastCommand", .How = "notes", .Trigger = Die<Noted>,

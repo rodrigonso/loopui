@@ -180,14 +180,10 @@ namespace Http
 
         Internal::Slot* FindSlotForRequestHandleLocked(HINTERNET requestHandle)
         {
-            Internal::Slot* slots = Internal::Slots();
-            if (!slots) return nullptr;
             for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
             {
-                if (slots[i].Public.Id != InvalidRequestId && g_native[i].RequestHandle == requestHandle)
-                {
-                    return &slots[i];
-                }
+                auto* slot = Internal::SlotAt(i);
+                if (slot->Public.Id && g_native[i].RequestHandle == requestHandle) return slot;
             }
             return nullptr;
         }
@@ -386,7 +382,7 @@ namespace Http
             NativeSlot& native = g_native[slot->Index];
             // A nested callback can finish the request. Only the last callback may hand the slot back.
             --native.CallbackDepth;
-            const bool queue = !native.CallbackDepth && slot->State == Internal::Stage::Claimed;
+            const bool queue = !native.CallbackDepth && slot->Claimed;
             HINTERNET handleToClose = native.CloseRequested ? TakeRequestHandleForCloseLocked(&native) : nullptr;
             SLockRelease(lock);
 
@@ -586,10 +582,9 @@ namespace Http
             HINTERNET session = g_session;
             if (session)
             {
-                Internal::Slot* slots = Internal::Slots();
                 for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
                 {
-                    if (slots[i].Public.Id == InvalidRequestId) continue;
+                    if (!Internal::SlotAt(i)->Public.Id) continue;
                     NativeSlot& native = g_native[i];
                     native.CloseRequested = true;
                     if (HINTERNET req = TakeRequestHandleForCloseLocked(&native)) handles[handleCount++] = req;

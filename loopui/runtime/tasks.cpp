@@ -3,6 +3,7 @@
 #include "loopui/platform/tasks/dispatch_internal.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/runtime/event_queue_internal.h"
+#include "loopui/runtime/context_internal.h"
 
 // Portable task slot table, state machine, completion delivery, and virtual-time timers.
 // Platform backends only schedule, disarm, wait on, and release opaque native dispatch handles.
@@ -36,6 +37,7 @@ namespace Tasks
             u64 DueUs = 0;
             u32 PeriodMs = 0;
             u32 Generation = 0;
+            u32 CancelWaiters = 0;
             EntryState State = ES_Free;
         };
 
@@ -49,7 +51,6 @@ namespace Tasks
 
         TaskSystem* g_taskSystem = nullptr;
         thread_local Handle tls_current = InvalidHandle;
-        thread_local bool tls_canceledItself = false;
 
         bool IsShuttingDown(TaskSystem* system) { return !system || SAtomicLoad(&system->ShuttingDown) != 0; }
 
@@ -134,8 +135,9 @@ namespace Tasks
         {
             TaskSystem* system = g_taskSystem;
             if (IsShuttingDown(system)) return InvalidHandle;
-            EventQueue::Queue* completions = EventQueue::Current();
+            auto* completions = EventQueue::Current();
             S_FAIL_IF(!completions, S("Tasks are submitted from a context's frame thread"));
+            if (EventQueue::IsClosing(completions)) return InvalidHandle;
 
             SLockAcquire(&system->Lock);
             if (IsShuttingDown(system))
@@ -168,53 +170,38 @@ namespace Tasks
             SLockRelease(&system->Lock);
             return handle;
         }
+    }
 
-        void CancelTask(Handle handle, bool draining)
+    void Internal::CancelQueue(EventQueue::Queue* queue)
+    {
+        TaskSystem* system = g_taskSystem;
+        if (!system) return;
+        SLockAcquire(&system->Lock);
+        for (Entry& entry : system->Entries)
         {
-            TaskSystem* system = g_taskSystem;
-            if (!system || handle.Index >= c_maxEntries) return;
+            if (entry.State != ES_Free && (!queue || entry.Completions == queue)) entry.State = ES_Canceled;
+        }
+        SLockRelease(&system->Lock);
+    }
 
-            SLockAcquire(&system->Lock);
-            Entry* entry = &system->Entries[handle.Index];
-            if (entry->Generation != handle.Generation || entry->State == ES_Free || (entry->State == ES_Canceled && !draining))
-            {
-                SLockRelease(&system->Lock);
-                return;
-            }
-
-            if (entry->State == ES_Waiting)
-            {
-                FreeEntryLocked(system, handle.Index);
-                SLockRelease(&system->Lock);
-                return;
-            }
-
-            entry->State = ES_Canceled;
-            void* native = Backend::Retain(entry->Native);
-            const bool selfCancel = tls_current.Index == handle.Index && tls_current.Generation == handle.Generation;
-            if (selfCancel) tls_canceledItself = true;
-            SLockRelease(&system->Lock);
-
-            Backend::Disarm(native);
-            if (selfCancel)
-            {
-                Backend::Release(native);
-                return;
-            }
-
-            // Also during shutdown: App::Shutdown frees what a task reads once Cancel returns.
-            Backend::Wait(native);
-            Backend::Release(native);
-
-            // Queued completions carry the generation, so cancellation can reclaim the slot now.
-            void* nativeToRelease = nullptr;
-            SLockAcquire(&system->Lock);
-            if (entry->Generation == handle.Generation && entry->State == ES_Canceled)
-            {
-                nativeToRelease = FreeEntryLocked(system, handle.Index);
-            }
-            SLockRelease(&system->Lock);
-            Backend::Release(nativeToRelease);
+    void Internal::Drain(EventQueue::Queue* queue)
+    {
+        TaskSystem* system = g_taskSystem;
+        if (!system) return;
+        Handle handles[c_maxEntries];
+        u32 count = 0;
+        SLockAcquire(&system->Lock);
+        for (u32 index = 0; index < c_maxEntries; ++index)
+        {
+            const Entry& entry = system->Entries[index];
+            if (entry.State == ES_Canceled && (!queue || entry.Completions == queue))
+                handles[count++] = { index, entry.Generation };
+        }
+        SLockRelease(&system->Lock);
+        for (u32 i = 0; i < count; ++i)
+        {
+            Runtime::NoteShutdown("task slot", handles[i].Index);
+            Cancel(handles[i]);
         }
     }
 
@@ -239,21 +226,6 @@ namespace Tasks
         return activity;
     }
 
-    void Internal::ReleaseQueue(EventQueue::Queue* queue)
-    {
-        TaskSystem* system = g_taskSystem;
-        if (!system) return;
-        for (u32 index = 0; index < c_maxEntries; ++index)
-        {
-            SLockAcquire(&system->Lock);
-            const Entry& entry = system->Entries[index];
-            const bool owned = entry.State != ES_Free && entry.Completions == queue;
-            const Handle handle = { index, entry.Generation };
-            SLockRelease(&system->Lock);
-            if (owned) CancelTask(handle, true);
-        }
-    }
-
     static void Fire(u32 index, u32 generation);
 
     void Initialize(SArena* permanentArena)
@@ -266,8 +238,7 @@ namespace Tasks
     void BeginShutdown()
     {
         TaskSystem* system = g_taskSystem;
-        if (!system) return;
-        SAtomicStore(&system->ShuttingDown, 1);
+        if (system && !SAtomicExchange(&system->ShuttingDown, 1)) Internal::CancelQueue(nullptr);
     }
 
     void Shutdown()
@@ -276,27 +247,7 @@ namespace Tasks
         if (!system) return;
 
         BeginShutdown();
-
-        void* natives[c_maxEntries] = {};
-        u32 nativeCount = 0;
-
-        SLockAcquire(&system->Lock);
-        for (u32 i = 0; i < c_maxEntries; i++)
-        {
-            Entry* entry = &system->Entries[i];
-            if (entry->State != ES_Free) entry->State = ES_Canceled;
-            if (entry->Native)
-            {
-                natives[nativeCount++] = entry->Native;
-                entry->Native = nullptr;
-            }
-        }
-        SLockRelease(&system->Lock);
-
-        for (u32 i = 0; i < nativeCount; i++) Backend::Disarm(natives[i]);
-        for (u32 i = 0; i < nativeCount; i++) Backend::Wait(natives[i]);
-        for (u32 i = 0; i < nativeCount; i++) Backend::Release(natives[i]);
-
+        Internal::Drain(nullptr);
         Backend::Shutdown();
         g_taskSystem = nullptr;
     }
@@ -319,14 +270,11 @@ namespace Tasks
         EventQueue::Queue* completions = entry->Completions;
         SLockRelease(&system->Lock);
 
-        bool canceledItself = false;
         if (work)
         {
             tls_current = { index, generation };
             work(context);
-            canceledItself = tls_canceledItself;
             tls_current = InvalidHandle;
-            tls_canceledItself = false;
         }
 
         bool postCompletion = false;
@@ -340,7 +288,7 @@ namespace Tasks
                 entry->State = ES_Pending;
                 postCompletion = true;
             }
-            else if (entry->State == ES_Canceled && canceledItself)
+            else if (entry->State == ES_Canceled && !entry->CancelWaiters)
             {
                 nativeToRelease = FreeEntryLocked(system, index);
             }
@@ -357,7 +305,43 @@ namespace Tasks
 
     Handle SubmitPeriodic(Fn work, CompletionFn done, void* context, u32 periodMs) { return SubmitTask(work, done, context, periodMs, periodMs); }
 
-    void Cancel(Handle h) { CancelTask(h, false); }
+    void Cancel(Handle handle)
+    {
+        TaskSystem* system = g_taskSystem;
+        if (!system || handle.Index >= c_maxEntries) return;
+
+        SLockAcquire(&system->Lock);
+        Entry& entry = system->Entries[handle.Index];
+        if (entry.Generation != handle.Generation || entry.State == ES_Free)
+        {
+            SLockRelease(&system->Lock);
+            return;
+        }
+        if (!entry.Native)
+        {
+            FreeEntryLocked(system, handle.Index);
+            SLockRelease(&system->Lock);
+            return;
+        }
+
+        entry.State = ES_Canceled;
+        if (tls_current.Index == handle.Index && tls_current.Generation == handle.Generation)
+        {
+            SLockRelease(&system->Lock);
+            return;
+        }
+
+        ++entry.CancelWaiters;
+        void* native = entry.Native;
+        SLockRelease(&system->Lock);
+        Backend::Disarm(native);
+        Backend::Wait(native);
+
+        SLockAcquire(&system->Lock);
+        void* release = --entry.CancelWaiters == 0 ? FreeEntryLocked(system, handle.Index) : nullptr;
+        SLockRelease(&system->Lock);
+        Backend::Release(release);
+    }
 
     bool IsCanceled()
     {

@@ -614,10 +614,9 @@ namespace Http
             LoopUIHTTPSession* nativeSession = NativeSession();
             if (nativeSession)
             {
-                Internal::Slot* slots = Internal::Slots();
                 for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
                 {
-                    if (slots[i].Public.Id != InvalidRequestId && g_native[i].NativeTask)
+                    if (Internal::SlotAt(i)->Public.Id && g_native[i].NativeTask)
                     {
                         tasks[taskCount++] = (__bridge NSURLSessionDataTask*)g_native[i].NativeTask;
                     }

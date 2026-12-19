@@ -1,11 +1,49 @@
 #include "tests/unit/support.h"
 #include "loopui/runtime/event_queue_internal.h"
+#include "loopui/runtime/context_internal.h"
 #include "loopui/runtime/tasks_internal.h"
 #include <thread>
 
 namespace UnitTests
 {
     namespace Queue = EventQueue;
+
+    void Tasks_SelfCanceledWork_ExternalCancelWaitsForReturn()
+    {
+        struct State
+        {
+            Tasks::Handle Task;
+            SEvent Published;
+            SEvent Canceled;
+            SEvent OwnerReturned;
+            u32 Finished = 0;
+        } state = {};
+        auto* queue = Queue::Create(g_arena);
+        Runtime::Context context = { .Events = queue };
+        Runtime::Bind(&context);
+        Tasks::Initialize(g_arena);
+        state.Task = Tasks::Submit([](void* data)
+        {
+            auto& worker = *static_cast<State*>(data);
+            SEventWait(&worker.Published);
+            Tasks::Cancel(worker.Task);
+            SEventSignal(&worker.Canceled);
+            SEventWaitFor(&worker.OwnerReturned, 50);
+            SAtomicStore(&worker.Finished, 1);
+        }, nullptr, &state);
+        SEventSignal(&state.Published);
+        if (Expect(Tasks::IsValid(state.Task) && SEventWaitFor(&state.Canceled, 5000), "worker canceled itself"))
+        {
+            Tasks::Cancel(state.Task);
+            Expect(SAtomicLoad(&state.Finished) != 0, "owner waited for the self-canceled worker to return");
+            Expect(!Tasks::Internal::Snapshot(queue).InFlight, "the worker's slot was reclaimed");
+        }
+        SEventSignal(&state.OwnerReturned);
+        Tasks::Shutdown();
+        Expect(Queue::IsEmpty(queue), "self-canceled work posts no completion");
+        Runtime::Bind(nullptr);
+        Queue::Destroy(queue);
+    }
 
     void Tasks_CancelQueuedTimer_DropsStaleCompletionBeforeSlotReuse()
     {
@@ -20,7 +58,8 @@ namespace UnitTests
             .Wake = [](void* user) { SEventSignal(&static_cast<Clock*>(user)->Posted); },
             .VirtualTime = true,
         });
-        Queue::Bind(queue);
+        Runtime::Context context = { .Events = queue };
+        Runtime::Bind(&context);
         Tasks::Initialize(g_arena);
         const auto done = [](void* data) { ++*static_cast<u32*>(data); };
         u32 canceled = 0, completed = 0;
@@ -45,6 +84,7 @@ namespace UnitTests
         Tasks::BeginShutdown();
         Expect(!Tasks::IsValid(Tasks::SubmitDelayed(nullptr, done, &completed, 1)), "virtual timers reject work at shutdown");
         Tasks::Shutdown();
+        Runtime::Bind(nullptr);
         Queue::Destroy(queue);
     }
 
@@ -138,9 +178,22 @@ namespace UnitTests
             u32 Order[4] = {};
             u32 Count = 0;
             bool AllOnMain = true;
+            bool WorkerReadClock = false;
         } state = {};
-        Queue::Queue* queue = Queue::Create(arena, [](void* user) { SEventSignal((SEvent*)user); }, &state.Wake);
+        auto* queue = Queue::Create(arena, {
+            .User = &state,
+            .Clock = [](void* user) -> u64
+            {
+                auto* dispatch = static_cast<DispatchState*>(user);
+                if (SCurrentThreadId() != dispatch->MainThread) dispatch->WorkerReadClock = true;
+                return 1234;
+            },
+            .Wake = [](void* user) { SEventSignal(&static_cast<DispatchState*>(user)->Wake); },
+            .VirtualTime = true,
+        });
         state.Queue = queue;
+        Runtime::Context context = { .Events = queue };
+        Runtime::Bind(&context);
 
         struct Item
         {
@@ -160,12 +213,16 @@ namespace UnitTests
         };
         Item nested = { &state, 3 };
         Item items[] = { { &state, 1 }, { &state, 2, &nested }, { &state, 4 } };
+        bool workerBound = false;
         std::thread worker([&]
         {
+            workerBound = Queue::Current() != nullptr;
             for (Item& item : items) Queue::Call(queue, Item::Run, &item);
         });
         worker.join();
 
+        Expect(!workerBound && Queue::Current() == queue, "only the frame thread has an implicit queue");
+        Expect(!state.WorkerReadClock, "posting callbacks does not read the virtual input clock");
         Expect(SEventWaitFor(&state.Wake, 1000), "background Call signals the standalone wake callback");
         Expect(Queue::DrainCalls(queue) == 4, "DrainCalls runs queued and re-entrant Call callbacks");
         Expect(state.AllOnMain, "DrainCalls runs callbacks on the draining thread");
@@ -173,7 +230,11 @@ namespace UnitTests
             "DrainCalls preserves FIFO order");
         Expect(Queue::DrainCalls(queue) == 0, "second DrainCalls returns zero when empty");
         Expect(Queue::DrainCalls(nullptr) == 0, "DrainCalls tolerates nullptr");
+        Queue::Sink(queue).Text(u'a');
+        Queue::Event input;
+        Expect(Queue::Pop(queue, &input) && input.Input.TimestampUs == 1234, "input retains its virtual timestamp");
 
+        Runtime::Bind(nullptr);
         Queue::Destroy(queue);
         SArena_Release(arena);
         Expect(SArena_LiveCount() == live, "standalone queue leaves no arena behind");

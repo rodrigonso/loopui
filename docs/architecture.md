@@ -24,7 +24,7 @@
 │   │   ├── text/                       #     System font roles and installed font discovery
 │   │   ├── image/                      #     Pixel codecs + WIC/ImageIO backends
 │   │   └── http/                       #     Async HTTP API + WinHTTP/NSURLSession
-│   ├── runtime/                        #   Event queues, task scheduler and contextual clipboard
+│   ├── runtime/                        #   Context binding, event queues and async services
 │   ├── renderer/                       #   Frame lifecycle, drawing, images, fonts, icons and shaders
 │   │   ├── internal/                   #     Draw list, glyph atlas, text and texture cache
 │   │   ├── d3d11/                      #     Windows graphics backend
@@ -70,7 +70,7 @@ and `ui/input/` sit below `ui/components/`.
 |---|---|---|
 | `core/` | Pure leaf foundations everything else builds on (types, arenas, virtual memory, crash checks/notes, strings, sync, time, JSON) | Virtual memory & crash trap isolated behind `core/memory/` |
 | `platform/` | One subdirectory per OS capability, each a portable contract plus its backends | Isolated to the backend directories |
-| `runtime/` | Queue storage and delivery, task cancellation and rearming, virtual timers, offscreen clipboard | None |
+| `runtime/` | Context binding, queue delivery, tasks and timers, HTTP requests, desktop requests and offscreen clipboard | None |
 | `renderer/` | Drawing API, frame coordination, image handles, glyphs, font families, icons and shaders | Graphics and icon backends only |
 | `ui/` | The immediate-mode toolkit, presentation settings, themes, actions, and components | None |
 | `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay | None |
@@ -114,11 +114,20 @@ task slot, cancellation and completion path as native timers. Automation supplie
 and resolves sandbox directories through service hooks; the platform does not interpret routes,
 holds or sandbox folder names.
 
-`platform/http/http.cpp` validates requests, prepares the method, header sizes and user agent,
-and owns completion delivery. WinHTTP and NSURLSession retain the request data they need and
+`runtime/context.cpp` binds the frame thread's queue, clipboard and service hooks together.
+`runtime/desktop.cpp` copies and queues requests and delivers results; the platform presents and
+dismisses native dialogs. `runtime/http.cpp` validates requests, prepares the method, header sizes
+and user agent, and owns parsing and completion delivery. `platform/http/http.cpp` shares transfer
+state between the native transports. WinHTTP and NSURLSession retain the request data they need and
 report the result once. A claimed result can be parsed before it is queued for the frame thread.
 Releasing a context drops queued replies, waits for active parsers, and prevents any later native
 completion from reaching that context.
+
+The host closes a context's queue to new calls, signals cancellation across services, then joins
+workers and parsers before `App::Shutdown`. A reload closes only that context. Process shutdown
+signals every queue and also tears down shared backends. A reporter logs the current phase and,
+when available, the task slot or HTTP request ID after two seconds. This warning does not
+interrupt cleanup or terminate the process.
 
 `loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
 It runs `HEADLESS` apps directly through `Host::RunHeadless`. For other apps it passes the

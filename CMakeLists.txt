@@ -161,7 +161,10 @@ set(LOOPUI_PLATFORM_SOURCES
 
 set(LOOPUI_RUNTIME_SOURCES
     loopui/runtime/clipboard.cpp
+    loopui/runtime/context.cpp
+    loopui/runtime/desktop.cpp
     loopui/runtime/event_queue.cpp
+    loopui/runtime/http.cpp
     loopui/runtime/tasks.cpp)
 
 set(LOOPUI_HOST_SOURCES

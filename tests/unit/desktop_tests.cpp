@@ -1,13 +1,14 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/desktop/desktop_internal.h"
+#include "loopui/runtime/desktop_internal.h"
 
 namespace UnitTests
 {
     void Desktop_OversizedInputsAndFullQueue_RejectRequestsWithinBudget()
     {
         namespace Service = Desktop::Internal;
-        Service::Context context = {};
-        Service::Bind(&context);
+        Runtime::Context runtime = {};
+        auto& context = runtime.Desktop;
+        Runtime::Bind(&runtime);
         const auto scratch = SArena_BeginScratch();
         const u32 length = Service::MaxInputBytes / sizeof(SChar);
         auto* large = SArena_PushArray<SChar>(scratch.Arena, length + 1);
@@ -31,14 +32,16 @@ namespace UnitTests
         }
         Expect(!Desktop::OpenFile({}, nullptr).IsValid(), "full queue rejects a request");
         Service::Shutdown();
+        Runtime::Bind(nullptr);
     }
 
     void Desktop_CancellationPostFails_AllowsRetryWithoutLeakingReferences()
     {
         namespace Service = Desktop::Internal;
-        Service::Context context = {};
+        Runtime::Context runtime = {};
+        auto& context = runtime.Desktop;
         Windowing::NativeWork* pending = nullptr;
-        context.Window = { &pending };
+        runtime.Window = { &pending };
         context.Post = [](Windowing::Handle owner, Windowing::NativeWork* work)
         {
             auto** slot = (Windowing::NativeWork**)owner.Value;
@@ -46,7 +49,7 @@ namespace UnitTests
             *slot = work;
             return true;
         };
-        Service::Bind(&context);
+        Runtime::Bind(&runtime);
         Desktop::Status outcome = Desktop::Status::Failed;
         auto id = Desktop::OpenFile({}, [](const Desktop::Result& r) { *(Desktop::Status*)r.UserData = r.Outcome; }, &outcome);
         Service::PresentNext();
@@ -60,5 +63,6 @@ namespace UnitTests
         Expect(outcome == Desktop::Status::Cancelled, "cancelled callback delivered");
         pending->Run(pending->Data);
         Service::Shutdown();
+        Runtime::Bind(nullptr);
     }
 }

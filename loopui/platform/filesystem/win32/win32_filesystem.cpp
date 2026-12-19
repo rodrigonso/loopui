@@ -41,7 +41,9 @@ bool FileSystem::Internal::NativeMakeDirectory(const SChar* path)
 {
     if (!path) return false;
     if (::CreateDirectoryW(ToWide(path), nullptr)) return true;
-    return ::GetLastError() == ERROR_ALREADY_EXISTS;
+    if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    const DWORD attributes = ::GetFileAttributesW(ToWide(path));
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
 bool FileSystem::Internal::NativeRemoveFile(const SChar* path)

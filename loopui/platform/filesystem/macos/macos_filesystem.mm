@@ -116,34 +116,19 @@ u32 FileSystem::Internal::RootLength(const SChar* path, u32) { return path[0] ==
 
 bool FileSystem::Internal::NativeMakeDirectory(const SChar* path)
 {
-    if (!path) return false;
-
-    @autoreleasepool
-    {
-        NSString* native = MacOS::String(path);
-        if (!native) return false;
-
-        NSError* error = nil;
-        return [[NSFileManager defaultManager] createDirectoryAtPath:native withIntermediateDirectories:YES attributes:nil error:&error]
-               == YES;
-    }
+    NativePath native = {};
+    if (!ToNativePath(path, &native)) return false;
+    if (::mkdir(native.Bytes, 0777) == 0) return true;
+    if (errno != EEXIST) return false;
+    struct stat info = {};
+    return ::stat(native.Bytes, &info) == 0 && S_ISDIR(info.st_mode);
 }
 
 bool FileSystem::Internal::NativeRemoveFile(const SChar* path)
 {
-    if (!path) return false;
-
-    @autoreleasepool
-    {
-        NSString* native = MacOS::String(path);
-        if (!native) return false;
-
-        NSFileManager* manager = [NSFileManager defaultManager];
-        if (![manager fileExistsAtPath:native]) return true;
-
-        NSError* error = nil;
-        return [manager removeItemAtPath:native error:&error] == YES;
-    }
+    NativePath native = {};
+    if (!ToNativePath(path, &native)) return false;
+    return ::unlink(native.Bytes) == 0 || errno == ENOENT;
 }
 
 bool FileSystem::Internal::NativeRenameFile(const SChar* from, const SChar* to)

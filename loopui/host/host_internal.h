@@ -3,12 +3,10 @@
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/host/app.h"
-#include "loopui/platform/desktop/desktop_internal.h"
 #include "loopui/host/host.h"
-#include "loopui/runtime/event_queue_internal.h"
-#include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/renderer/renderer_internal.h"
+#include "loopui/runtime/context_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/frame.h"
 
 namespace Host
@@ -32,7 +30,6 @@ namespace Host
     {
         void* UserData = nullptr;
         void (*WindowCommand)(void* userData, UI::WindowCommand command) = nullptr;
-        Windowing::Handle Window = {};
     };
 
     // Owned by the live grant and read by the host on the frame thread.
@@ -52,10 +49,7 @@ namespace Host
 
     struct AppServices
     {
-        Http::Internal::Transport Http = {};
-        FileSystem::Internal::Hooks Files = {};
-        Desktop::Internal::Responder Desktop = nullptr;
-        void* DesktopUser = nullptr;
+        Runtime::Services Runtime = {};
         const AutomationDriver* Driver = nullptr;
     };
 
@@ -64,6 +58,7 @@ namespace Host
         const Config* App = nullptr;
         const SChar* AppDataDirectory = nullptr;
         EventQueue::Queue* Events = nullptr;
+        Windowing::Handle Window = {};
         Services Services = {};
         AppServices Hooks = {};
         UI::Environment Environment = {};
@@ -143,7 +138,6 @@ namespace Host
     void DestroyApp(Instance* instance, const void* unloadingModuleBase = nullptr, u64 unloadingModuleSize = 0);
     void CreateApp(Instance* instance, const Config* app, const SChar* appDataDirectory, const AppServices& hooks);
 
-    void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user);
     void SetAppServices(Instance* instance, const AppServices& hooks);
 
     struct AutomationDecision

@@ -28,8 +28,11 @@ namespace EventQueue
     // Destroy it once nothing posts to it any more.
     Queue* Create(SArena* arena, const QueueDesc& desc);
 
-    void Bind(Queue* queue);
     bool HasVirtualTime(Queue* queue);
+
+    void OpenCalls(Queue* queue);
+    void CloseCalls(Queue* queue);
+    bool IsClosing(Queue* queue);
 
     void Wake(Queue* queue);
 

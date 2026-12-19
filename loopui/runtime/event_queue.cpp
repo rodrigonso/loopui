@@ -15,6 +15,7 @@ namespace EventQueue
         Event* Events = nullptr;
         SArena* Storage = nullptr;
         bool DroppedInput = false;
+        u32 Closing = 0;
         SLock Lock = {};
         QueueDesc Desc = {};
 
@@ -25,7 +26,6 @@ namespace EventQueue
     {
         constexpr u32 c_initialCapacity = 256;
         constexpr u32 c_maxCapacity = 65536;
-        Queue* g_current = nullptr;
 
         bool Grow(Queue* queue)
         {
@@ -41,7 +41,7 @@ namespace EventQueue
         bool Enqueue(Queue* queue, const Event& event, bool wake = true)
         {
             Event stamped = event;
-            stamped.Input.TimestampUs = Now(queue);
+            if (!event.Fn) stamped.Input.TimestampUs = Now(queue);
 
             SLockAcquire(&queue->Lock);
             if (stamped.Input.Kind == Input::EventKind::MouseMove && queue->Count >= queue->Capacity / 2)
@@ -95,15 +95,21 @@ namespace EventQueue
     void Destroy(Queue* queue)
     {
         if (!queue) return;
-        if (g_current == queue) g_current = nullptr;
+        S_FAIL_IF(Current() == queue, S("Unbind a context before destroying its queue"));
         for (u32 i = 0; i < queue->Count; ++i) Input::Internal::Drop::Release(queue->At(i).Input.DropPayload);
         SArena_Release(queue->Storage);
         *queue = {};
     }
 
-    void Bind(Queue* queue) { g_current = queue; }
+    void OpenCalls(Queue* queue) { SAtomicStore(&queue->Closing, 0); }
 
-    Queue* Current() { return g_current; }
+    void CloseCalls(Queue* queue)
+    {
+        const bool closing = SAtomicExchange(&queue->Closing, 1) != 0;
+        S_FAIL_IF(closing, S("The context is already shutting down"));
+    }
+
+    bool IsClosing(Queue* queue) { return queue && SAtomicLoad(&queue->Closing) != 0; }
 
     u64 Now(Queue* queue) { return queue->Desc.Clock(queue->Desc.User); }
 
@@ -165,12 +171,17 @@ namespace EventQueue
     void Call(Queue* queue, void (*fn)(void* data), void* data)
     {
         S_FAIL_IF(!queue || !fn, S("EventQueue::Call needs a queue and a callback"));
+        if (IsClosing(queue))
+        {
+            S_FAIL_IF(Current() == queue, S("EventQueue::Call cannot schedule work during shutdown"));
+            return;
+        }
         Produce(queue, { .Fn = fn, .Data = data });
     }
 
     u32 DrainCalls(Queue* queue)
     {
-        if (!queue) return 0;
+        if (!queue || IsClosing(queue)) return 0;
         u32 count = 0;
         Event evt;
         while (Pop(queue, &evt))

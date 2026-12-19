@@ -27,5 +27,6 @@ namespace Tasks::Internal
     Activity Snapshot(EventQueue::Queue* queue);
     // Starts the queue's delayed and periodic tasks that are due on its virtual clock. Each frame.
     void Advance(EventQueue::Queue* queue);
-    void ReleaseQueue(EventQueue::Queue* queue);
+    void CancelQueue(EventQueue::Queue* queue);
+    void Drain(EventQueue::Queue* queue);
 }
