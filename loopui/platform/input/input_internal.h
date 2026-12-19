@@ -3,20 +3,6 @@
 
 namespace Input::Internal
 {
-    struct Gestures
-    {
-        u32 Buttons = 0;
-        u32 Contacts = 0;
-        u32 Keys = 0;
-        bool Scrolling = false;
-        bool Magnifying = false;
-        bool Dropping = false;
-
-        bool Held() const { return Buttons || Contacts || Keys || Scrolling || Magnifying || Dropping; }
-        // Passive pointer motion is not an interaction.
-        bool Track(const Event& event);
-    };
-
     constexpr u32 KeyCodeCharacter(KeyCode code)
     {
         if (code == KeyCode::Space) return u' ';

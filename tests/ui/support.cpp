@@ -1,6 +1,6 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/composites/pickers/color_picker.h"
 #include "loopui/ui/components/primitives/text.h"
 
@@ -200,11 +200,11 @@ namespace UiTests
         auto* queue = Host::GetEvents(app->Host);
         const i32 x = (i32)(QueryBorderDim(app->Engine, id, S("x")) + QueryBorderDim(app->Engine, id, S("width")) / 2);
         const i32 y = (i32)(QueryBorderDim(app->Engine, id, S("y")) + QueryBorderDim(app->Engine, id, S("height")) / 2);
-        EventQueue::PostPointerMove(queue, x, y);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, true, 0);
-        EventQueue::PostPointerMove(queue, x + dx, y + dy);
-        if (returnToOrigin) EventQueue::PostPointerMove(queue, x, y);
-        EventQueue::PostPointerButton(queue, Input::PointerButton::Left, false, 0);
+        EventQueue::Sink(queue).PointerMove(x, y);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
+        EventQueue::Sink(queue).PointerMove(x + dx, y + dy);
+        if (returnToOrigin) EventQueue::Sink(queue).PointerMove(x, y);
+        EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         DO(app->Engine, "wait --frames 1");
     }
 }

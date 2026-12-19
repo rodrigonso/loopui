@@ -191,7 +191,7 @@ if [ -n "$non_objc_commands" ] &&
     fail "ARC leaked into a C++ compile command"
 fi
 
-set -- "$repo_root"/loopui/platform/renderer/shaders/*_[cpv]s.wgsl
+set -- "$repo_root"/loopui/renderer/shaders/*_[cpv]s.wgsl
 [ -f "$1" ] || fail "no WGSL shader modules found"
 metal_sources=$#
 if printf '%s\n' "$commands" | grep -F 'cargo build' >/dev/null; then

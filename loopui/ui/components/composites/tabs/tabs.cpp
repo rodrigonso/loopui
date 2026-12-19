@@ -10,7 +10,7 @@
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 
 namespace UI::Tabs
 {

@@ -1,5 +1,6 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/image/image_internal.h"
+#include "loopui/core/types/arena_internal.h"
+#include "loopui/renderer/image_internal.h"
 #include <string.h>
 
 namespace UnitTests
@@ -36,6 +37,57 @@ namespace UnitTests
         Expect(!Image::EncodePng(g_arena, shortRow, &png, &size), "PNG encoding rejects a short row");
         Expect(Image::LoadFromPixels(inputs[1], { .MaxDecodedBytes = 7 }).Error == Image::Error::DecodedDataTooLarge,
             "the pixel limit applies to packed output");
+        Image::Shutdown();
+    }
+
+    void Image_RegistryGrowth_CommitsOnDemandAndPreservesHandles()
+    {
+        const u32 live = SArena_LiveCount();
+        Image::Initialize(g_arena);
+        const byte pixel[] = { 10, 20, 30, 255 };
+        const Image::PixelView input = { 1, 1, 4, pixel };
+        const auto first = Image::LoadFromPixels(input).Image;
+        const auto pinned = Image::Internal::AcquirePixels(first);
+        const i64 small = SArena_TotalCommitted();
+        for (u32 i = 1; i < Image::Internal::c_maxImageCount; ++i)
+            Expect(Image::LoadFromPixels(input).Succeeded(), "the registry accepts images up to its limit");
+        Expect(SArena_TotalCommitted() > small, "a single image doesn't commit the entire registry");
+        Expect(Image::LoadFromPixels(input).Error == Image::Error::CapacityExceeded, "the full registry rejects another image");
+        Expect(Image::GetInfo(first).Status == Image::Status::Ready && pinned.Data && !memcmp(pinned.Data, pixel, sizeof(pixel)),
+            "growth preserves the first handle and its pinned pixels");
+        if (pinned.Data) Image::Internal::FinishUpload(first, Image::Error::None);
+
+        auto released = first;
+        Image::Release(&released);
+        const auto replacement = Image::LoadFromPixels(input);
+        Expect(replacement.Succeeded() && Image::GetInfo(first).Status == Image::Status::Invalid,
+            "the full registry reuses a released slot without reviving its old handle");
+        Image::Shutdown();
+        Expect(SArena_LiveCount() == live, "shutdown releases registry storage");
+    }
+
+    void Image_OwnerReleasedDuringUploads_KeepsPixelsUntilLastUpload()
+    {
+        Image::Initialize(g_arena);
+        byte pixel[] = { 10, 20, 30, 255 };
+        const Image::PixelView input = { 1, 1, 4, pixel };
+        Image::Internal::BindContext(pixel);
+        const auto image = Image::LoadFromPixels(input).Image;
+        Image::Internal::BindContext(nullptr);
+        const auto first = Image::Internal::AcquirePixels(image);
+        const auto second = Image::Internal::AcquirePixels(image);
+        Image::Internal::ReleaseOwnedBy(pixel);
+        Expect(Image::GetInfo(image).Status == Image::Status::Invalid && !Image::Internal::AcquirePixels(image).Data,
+            "releasing the owner prevents new uploads");
+        if (first.Data) Image::Internal::FinishUpload(image, Image::Error::None);
+        Expect(second.Data && !memcmp(second.Data, pixel, sizeof(pixel)), "the second upload still owns its view");
+        if (second.Data) Image::Internal::FinishUpload(image, Image::Error::UploadFailed);
+
+        auto replacement = Image::LoadFromPixels(input).Image;
+        Expect(Image::GetInfo(replacement).Status == Image::Status::Ready && Image::GetInfo(image).Status == Image::Status::Invalid,
+            "a replacement image inherits neither the failed upload nor the stale handle");
+        Image::Release(&replacement);
+        Image::Shutdown();
     }
 
     void Image_DiscardAfterUpload_ReportsLostPixelsOnlyOnce()
@@ -70,6 +122,7 @@ namespace UnitTests
 
         Image::Release(&kept);
         Image::Release(&discarded);
+        Image::Shutdown();
     }
 
     void Image_PngRoundTrip_PreservesTopRowAndValidatesOutputs()

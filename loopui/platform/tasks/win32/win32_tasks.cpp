@@ -1,5 +1,5 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/platform/tasks/dispatch_internal.h"
 #include "loopui/core/types/synchronization.h"
 
 namespace Tasks::Backend
@@ -20,6 +20,7 @@ namespace Tasks::Backend
             Win32Item Work;
         };
 
+        FireFn g_fire = nullptr;
         Win32Slot* g_slots = nullptr;
         u32 g_maxEntries = 0;
 
@@ -36,18 +37,19 @@ namespace Tasks::Backend
         void CALLBACK TimerCallback(PTP_CALLBACK_INSTANCE, PVOID context, PTP_TIMER)
         {
             const Win32Item* item = (const Win32Item*)context;
-            Internal::Fire(item->Index, SAtomicLoad(&item->Generation));
+            g_fire(item->Index, SAtomicLoad(&item->Generation));
         }
 
         void CALLBACK WorkCallback(PTP_CALLBACK_INSTANCE, PVOID context, PTP_WORK)
         {
             const Win32Item* item = (const Win32Item*)context;
-            Internal::Fire(item->Index, SAtomicLoad(&item->Generation));
+            g_fire(item->Index, SAtomicLoad(&item->Generation));
         }
     }
 
-    void Initialize(SArena* permanentArena, u32 maxEntries)
+    void Initialize(SArena* permanentArena, u32 maxEntries, FireFn fire)
     {
+        g_fire = fire;
         g_slots = SArena_PushArray<Win32Slot>(permanentArena, maxEntries);
         g_maxEntries = maxEntries;
         for (u32 i = 0; i < maxEntries; i++)

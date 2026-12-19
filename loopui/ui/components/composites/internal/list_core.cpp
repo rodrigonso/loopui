@@ -4,7 +4,7 @@
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 
 #include <string.h>
 

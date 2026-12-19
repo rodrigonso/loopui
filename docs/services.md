@@ -18,9 +18,11 @@ queue itself and `EventQueue::Call`, which hands any other thread's work back th
 ## HTTP
 
 See `loopui docs api HTTP --raw` for `Http::Request`, `Http::Response`, `Http::Error`, and call
-signatures. Every started request completes exactly once (`ParseCallback` on a pool thread, then
-`ResponseCallback` on the context's thread in a later frame); both run on failure as well as
-success, so check `response->Succeeded()` first.
+signatures. A native request runs `ParseCallback` on a worker, then `ResponseCallback` on the
+context's thread in a later frame. Both run on failure as well as success, so check
+`response->Succeeded()` first. `Cancel` delivers `Error::Cancelled` once if the request is
+still pending; it cannot replace a result already claimed. Destroying the context instead
+suppresses outstanding callbacks and waits for any parse already in progress.
 
 **Lifetime.** `Body` (`BodyLengthBytes` long, not terminated), `response->Arena`, everything a
 parse callback allocated in it and every string `GetResponseHeader` returns are freed when
@@ -110,7 +112,7 @@ reliably.
 ## Background tasks
 
 See `loopui docs api Tasks --raw` for `Tasks::Submit`, `SubmitDelayed`, `SubmitPeriodic`,
-`Cancel`, `IsCanceled`, and `InFlight`. `work(context)` runs on a pool thread; `done(context)`
+`Cancel` and `IsCanceled`. `work(context)` runs on a pool thread; `done(context)`
 runs afterwards on the context's thread, in a frame. Either may be null. A delayed task waits
 `delayMs` before it starts. A periodic task runs every `periodMs`, but the next run is scheduled
 only after `done` returns, so a run and a completion never overlap. Under the harness, delays and
@@ -131,7 +133,8 @@ or in one when nothing else is happening.
   the app waits for `work` in progress: check `IsCanceled()` in a long one. A completion that
   hasn't run by then never runs, and calling `Cancel` inside `App::Shutdown()` on an already
   drained handle is a harmless no-op.
-- Up to 64 tasks are outstanding at once. A full table, or a process that is shutting down,
+- Up to 64 tasks can be dispatched at once. The harness can schedule up to 64 virtual timers
+  without occupying dispatch slots until they are due. A full table, or a process that is shutting down,
   returns `Tasks::InvalidHandle`; check it with `Tasks::IsValid(handle)`.
 
 ```cpp

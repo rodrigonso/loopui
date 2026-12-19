@@ -14,7 +14,7 @@
 
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/input/sink_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/platform/windowing/win32/win32_windowing_internal.h"
 
@@ -58,7 +58,6 @@ namespace
         bool DestroyPending = false;
         bool OleInitialized = false;
         bool PostShowInitialized = false;
-        HANDLE ResizePresentedEvent = nullptr;
         HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
         u32 CurrentCursor = 0;
@@ -80,57 +79,14 @@ namespace
     };
 
     State* g_state = nullptr;
-    constexpr u32 c_resizeSyncTimeoutMs = 50;
     HWND CreateMainWindow();
     LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
     HCURSOR g_Cursors[(u8)Windowing::Cursor::Count] = {};
 
-    EventQueue::Queue* Events() { return g_state->Launch.Events; }
+    Input::Sink Events() { return g_state->Launch.Events; }
 
-    void RequestFrame() { EventQueue::Wake(Events()); }
-
-    void SetRenderThreadActive(bool active)
-    {
-        SLockAcquire(&g_state->MetricsLock);
-        g_state->RenderThreadActive = active;
-        const bool shouldSignal = !active && g_state->WaitingForResize;
-        SLockRelease(&g_state->MetricsLock);
-
-        if (shouldSignal && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
-    }
-
-    void WaitForPresentedGeneration(u32 targetGeneration)
-    {
-        if (!g_state->ResizePresentedEvent) return;
-
-        const u64 deadlineMs = ::GetTickCount64() + c_resizeSyncTimeoutMs;
-        for (;;)
-        {
-            SLockAcquire(&g_state->MetricsLock);
-            const u64 nowMs = ::GetTickCount64();
-            if (!g_state->RenderThreadActive || g_state->PresentedGeneration == 0
-                || (i32)(g_state->PresentedGeneration - targetGeneration) >= 0 || nowMs >= deadlineMs)
-            {
-                g_state->WaitingForResize = false;
-                SLockRelease(&g_state->MetricsLock);
-                return;
-            }
-            g_state->WaitingForResize = true;
-            g_state->WaitingGeneration = targetGeneration;
-            ::ResetEvent(g_state->ResizePresentedEvent);
-            SLockRelease(&g_state->MetricsLock);
-
-            ::WaitForSingleObject(g_state->ResizePresentedEvent, (DWORD)(deadlineMs - nowMs));
-        }
-    }
-
-    void CloseResizeEvent()
-    {
-        if (!g_state->ResizePresentedEvent) return;
-        ::CloseHandle(g_state->ResizePresentedEvent);
-        g_state->ResizePresentedEvent = nullptr;
-    }
+    void RequestFrame() { Events().Target.Wake(); }
 
     void RequestShutdown(void*)
     {
@@ -288,7 +244,7 @@ namespace
         ReleaseOwnCapture(hwnd);
         Windowing::Internal::StopDirectManipulation();
 
-        EventQueue::PostInputReset(Events());
+        Events().InputReset();
     }
 
     bool ForwardTouchPointer(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -323,7 +279,7 @@ namespace
         // Touch suppresses hover and overwrites UI's pointer position, so the next mouse move
         // must be delivered even if it lands on the pre-touch coordinate.
         g_state->Pointer.Invalidate();
-        EventQueue::PostTouch(Events(), kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
+        Events().Touch(kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
         return true;
     }
 
@@ -393,9 +349,9 @@ namespace
 
     DWORD WINAPI RenderThreadProc(LPVOID)
     {
-        SetRenderThreadActive(true);
+        g_state->SetRenderThreadActive(true);
         g_state->RenderThreadMain(g_state->RenderThreadUser);
-        SetRenderThreadActive(false);
+        g_state->SetRenderThreadActive(false);
         return 0;
     }
 
@@ -415,17 +371,17 @@ namespace
     }
 }
 
-bool Windowing::Internal::PointerTracker::PostMove(EventQueue::Queue* events, i32 x, i32 y)
+bool Windowing::Internal::PointerTracker::PostMove(Input::Sink events, i32 x, i32 y)
 {
     if (!events) return false;
     if (HasLastPosition && LastPosition.X == x && LastPosition.Y == y) return false;
     LastPosition = { x, y };
     HasLastPosition = true;
-    EventQueue::PostPointerMove(events, x, y);
+    events.PointerMove(x, y);
     return true;
 }
 
-bool Windowing::Internal::PointerTracker::PostLeave(EventQueue::Queue* events, bool isNonClient, bool hasCapture)
+bool Windowing::Internal::PointerTracker::PostLeave(Input::Sink events, bool isNonClient, bool hasCapture)
 {
     if (isNonClient) TrackingNonClientLeave = false;
     else TrackingClientLeave = false;
@@ -435,11 +391,11 @@ bool Windowing::Internal::PointerTracker::PostLeave(EventQueue::Queue* events, b
 
 void Windowing::Internal::PointerTracker::Invalidate() { HasLastPosition = false; }
 
-bool Windowing::Internal::PostPointerMove(EventQueue::Queue* events, i32 x, i32 y)
+bool Windowing::Internal::PostPointerMove(Input::Sink events, i32 x, i32 y)
 {
     if (g_state) return g_state->Pointer.PostMove(events, x, y);
     if (!events) return false;
-    EventQueue::PostPointerMove(events, x, y);
+    events.PointerMove(x, y);
     return true;
 }
 
@@ -459,7 +415,7 @@ f32 Windowing::Internal::GetScaleFactor() { return (f32)SAtomicLoad(&g_state->DP
 
 void Windowing::NotifyFrameSubmitted(FrameToken token)
 {
-    if (g_state->MarkResizePresented(token.Resize) && g_state->ResizePresentedEvent) ::SetEvent(g_state->ResizePresentedEvent);
+    g_state->MarkResizePresented(token.Resize);
     Windowing::Internal::NotifyDirectManipulationFramePresented(g_state->MainWindow.Value);
     if (!token.Backdrop) return;
 
@@ -539,7 +495,7 @@ static bool NotifyOwner(HWND window, UINT message)
 void Windowing::Destroy(Handle window)
 {
     if (!window.IsValid()) return;
-    SetRenderThreadActive(false);
+    g_state->SetRenderThreadActive(false);
     NotifyOwner((HWND)window.Value, c_msgDestroyWindow);
 }
 
@@ -578,14 +534,12 @@ bool Windowing::Post(Handle window, NativeWork* work)
 
 int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user)
 {
-    S_FAIL_IF(!config.Events, S("A window needs an event queue"));
+    S_FAIL_IF(!config.Events.Post, S("A window needs an input sink"));
     g_state->Launch = config;
     g_state->RenderThreadMain = renderThreadMain;
     g_state->RenderThreadUser = user;
 
     InitializeCursors();
-
-    g_state->ResizePresentedEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
 
     HWND mainWindow = CreateMainWindow();
     g_state->OleInitialized = SUCCEEDED(::OleInitialize(nullptr));
@@ -594,7 +548,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     {
         if (mainWindow) ::DestroyWindow(mainWindow);
         if (g_state->OleInitialized) ::OleUninitialize();
-        CloseResizeEvent();
         return 1;
     }
 
@@ -611,7 +564,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
 
     ::WaitForSingleObject(renderThread, 5000);
     ::CloseHandle(renderThread);
-    CloseResizeEvent();
     if (g_state->OleInitialized)
     {
         ::OleUninitialize();
@@ -690,7 +642,7 @@ namespace
             if ((buttonState & supportedButtons) == 0) ReleaseOwnCapture(hwnd);
         }
 
-        EventQueue::PostPointerButton(Events(), button, isDown, Input::Internal::QueryNativeModifiers());
+        Events().PointerButton(button, isDown, Input::Internal::QueryNativeModifiers());
     }
 
     void FinishDestroy(HWND hwnd)
@@ -741,7 +693,7 @@ namespace
         {
             // Capture taken away while a button is held (a system dialog, another window) means no
             // button-up will come: reset, so no press or drag is left stuck.
-            if (!g_state->ReleasingCapture && (HWND)lParam != hwnd) EventQueue::PostInputReset(Events());
+            if (!g_state->ReleasingCapture && (HWND)lParam != hwnd) Events().InputReset();
             return 0;
         }
         case WM_NCCALCSIZE:
@@ -840,7 +792,7 @@ namespace
         }
         case WM_CLOSE:
         {
-            EventQueue::Call(Events(), RequestShutdown, nullptr);
+            Events().Target.Call(RequestShutdown, nullptr);
             return 0;
         }
         case c_msgWork:
@@ -959,13 +911,15 @@ namespace
 
             auto& metrics = g_state->Metrics;
             if (!restoredFromMinimized && metrics.ClientSize.Width == size.Width && metrics.ClientSize.Height == size.Height) return 0;
+            const bool visible = size.Width && size.Height && ::IsWindowVisible(hwnd);
             SLockAcquire(&g_state->MetricsLock);
             metrics.ClientSize = size;
-            const u32 generation = ++metrics.Token.Resize;
+            ++metrics.Token.Resize;
+            const bool wait = visible && g_state->PresentedGeneration && g_state->BeginResizeWaitLocked();
             SLockRelease(&g_state->MetricsLock);
 
             RequestFrame();
-            if (size.Width && size.Height && ::IsWindowVisible(hwnd)) WaitForPresentedGeneration(generation);
+            if (wait) g_state->WaitForResize();
             return 0;
         }
         case WM_MOVE:
@@ -1041,7 +995,7 @@ namespace
             ::ScreenToClient(hwnd, &pt);
             g_state->Pointer.PostMove(Events(), (i32)pt.x, (i32)pt.y);
             Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), uMsg == WM_MOUSEHWHEEL);
-            EventQueue::PostScroll(Events(), delta, Input::Internal::QueryNativeModifiers());
+            Events().Scroll(delta, Input::Internal::QueryNativeModifiers());
             return 0;
         }
         case WM_POINTERDOWN:
@@ -1072,7 +1026,7 @@ namespace
                 RememberPressedKey(nativeKey, key);
             }
 
-            EventQueue::PostKey(Events(), key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
+            Events().Key(key, wasKeyDown ? Input::KeyPhase::Repeat : Input::KeyPhase::Press, modifiers);
             if (uMsg == WM_SYSKEYDOWN) break;
             return 0;
         }
@@ -1087,7 +1041,7 @@ namespace
             ForgetPressedKey(nativeKey);
             if (!Input::IsValidKey(key)) break;
 
-            EventQueue::PostKey(Events(), key, Input::KeyPhase::Release, modifiers);
+            Events().Key(key, Input::KeyPhase::Release, modifiers);
             if (uMsg == WM_SYSKEYUP) break;
             return 0;
         }
@@ -1108,14 +1062,14 @@ namespace
 
                 if (SChar_IsLowSurrogate(unit))
                 {
-                    EventQueue::PostText(Events(), SChar_DecodeSurrogatePair(lead, unit));
+                    Events().Text(SChar_DecodeSurrogatePair(lead, unit));
                     return 0;
                 }
             }
 
             if (unit == u' ' && (Input::Internal::QueryNativeModifiers() & (Input::Modifier::Control | Input::Modifier::Alt)) == Input::Modifier::Control)
                 return 0;
-            EventQueue::PostText(Events(), (u32)unit);
+            Events().Text((u32)unit);
             return 0;
         }
         case WM_INPUTLANGCHANGE:
@@ -1138,7 +1092,7 @@ namespace
         }
         case WM_DISPLAYCHANGE:
         {
-            EventQueue::Call(Events(), TextRenderingChanged, nullptr);
+            Events().Target.Call(TextRenderingChanged, nullptr);
             break;
         }
         case WM_DWMCOMPOSITIONCHANGED:
@@ -1161,7 +1115,7 @@ namespace
             }
             if (IsTextRenderingSettingChange(wParam))
             {
-                EventQueue::Call(Events(), TextRenderingChanged, nullptr);
+                Events().Target.Call(TextRenderingChanged, nullptr);
             }
             break;
         }

@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/renderer_internal.h"
+#include "loopui/renderer/renderer_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/file_drop_zone.h"
 #include "loopui/ui/components/controls/form_field.h"

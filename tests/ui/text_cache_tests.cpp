@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/internal/text.h"
+#include "loopui/renderer/internal/text.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"

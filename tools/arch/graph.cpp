@@ -168,6 +168,20 @@ namespace LoopUIArch
                     }
                     return { { "core", "core" }, { "core/" + stem, stem } };
                 }
+                if (layer == "runtime") return { { layer, layer }, { layer + "/" + stem, stem } };
+                if (layer == "renderer" && parts.size() >= 3)
+                {
+                    if (IsBackendDirName(parts[2]))
+                        return { { layer, layer }, { layer + "/" + parts[2], parts[2] + " [backend]" } };
+                    if (parts.size() > 3)
+                    {
+                        const std::string parent = layer + "/" + parts[2];
+                        const bool backend = IsBackendDirName(parts[3]);
+                        const std::string leaf = backend ? parts[3] : stem;
+                        return { { layer, layer }, { parent, parts[2] }, { parent + "/" + leaf, backend ? leaf + " [backend]" : leaf } };
+                    }
+                    return { { layer, layer }, { layer + "/" + stem, stem } };
+                }
                 if (layer == "platform" && parts.size() >= 3)
                 {
                     const std::string& cap = parts[2];
@@ -185,27 +199,7 @@ namespace LoopUIArch
                         chain.emplace_back("platform/" + cap + "/" + backendDir, backendDir + " [backend]");
                     }
                     else
-                    {
-                        if (cap == "renderer" && (stem == "types" || stem == "path" || stem == "text"))
-                        {
-                            chain.emplace_back("platform/renderer/" + stem, stem);
-                        }
-                        else if (cap == "renderer" && parts.size() >= 4 && parts[3] == "internal")
-                        {
-                            chain.emplace_back("platform/renderer/internal", "internal");
-                            std::string subNs = CleanSubNs(ns, "Renderer");
-                            std::string leafLbl = (!subNs.empty() && subNs != "PathInternal") ? subNs : stem;
-                            chain.emplace_back("platform/renderer/internal/" + leafLbl, leafLbl);
-                        }
-                        else
-                        {
-                            std::string subNs = (cap == "renderer") ? CleanSubNs(ns, "Renderer") : std::string{};
-                            if (!subNs.empty() && subNs != "PathInternal")
-                                chain.emplace_back("platform/" + cap + "/" + subNs, subNs);
-                            else
-                                chain.emplace_back("platform/" + cap + "/contract", cap + " (contract)");
-                        }
-                    }
+                        chain.emplace_back("platform/" + cap + "/contract", cap + " (contract)");
                     return chain;
                 }
                 if (layer == "win32.h" || layer == "macos.h")
@@ -1634,6 +1628,7 @@ namespace LoopUIArch
         layers.Push(StringArrayJson({ "automation" }));
         layers.Push(StringArrayJson({ "host" }));
         layers.Push(StringArrayJson({ "ui" }));
+        layers.Push(StringArrayJson({ "runtime", "renderer" }));
         layers.Push(StringArrayJson({ "platform" }));
         layers.Push(StringArrayJson({ "core" }));
 
@@ -1645,6 +1640,8 @@ namespace LoopUIArch
             e.Set("reason", JsonValue::String(reason));
             forbidEdges.Push(std::move(e));
         };
+        addForbid("runtime/*", "renderer/*", "Runtime must not depend on rendering");
+        addForbid("renderer/*", "runtime/*", "Rendering must not depend on runtime");
         addForbid("ui/core/*", "ui/components/*", "UI core must not depend on components");
         addForbid("ui/input/*", "ui/components/*", "UI input must not depend on components");
         addForbid("ui/input/*", "ui/core/ui", "UI input actions must not depend on UI element context");
@@ -1657,11 +1654,11 @@ namespace LoopUIArch
         addForbid("ui/components/primitives/*", "ui/components/controls/*", "Primitives must not depend on controls");
         addForbid("ui/components/primitives/*", "ui/components/composites/*", "Primitives must not depend on composites");
         addForbid("ui/components/controls/*", "ui/components/composites/*", "Controls must not depend on composites");
-        addForbid("ui/*", "platform/renderer/internal/*", "UI must not depend on renderer internals");
-        addForbid("host/*", "platform/renderer/internal/*", "Host must not depend on renderer internals");
-        addForbid("automation/*", "platform/renderer/internal/*", "Automation must not depend on renderer internals");
-        addForbid("harness/*", "platform/renderer/internal/*", "Harness must not depend on renderer internals");
-        addForbid("apps/*", "platform/renderer/internal/*", "Apps must not depend on renderer internals");
+        addForbid("ui/*", "renderer/internal/*", "UI must not depend on renderer internals");
+        addForbid("host/*", "renderer/internal/*", "Host must not depend on renderer internals");
+        addForbid("automation/*", "renderer/internal/*", "Automation must not depend on renderer internals");
+        addForbid("harness/*", "renderer/internal/*", "Harness must not depend on renderer internals");
+        addForbid("apps/*", "renderer/internal/*", "Apps must not depend on renderer internals");
         addForbid("host/*", "ui/components/internal/*", "Host must not depend on component internals");
         addForbid("host/*", "ui/components/composites/internal/*", "Host must not depend on composite internals");
         addForbid("automation/*", "ui/components/internal/*", "Automation must not depend on component internals");
@@ -1702,7 +1699,7 @@ namespace LoopUIArch
             if (IsBackendPath(rel))
                 return false;
             static constexpr std::string_view kFrameworkInfra[] = {
-                "loopui/pch.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
+                "loopui/pch.h", "loopui/pch_core.h", "loopui/pch_platform.h", "loopui/win32.h", "loopui/macos.h",
                 "loopui/layering_assertions.h",
             };
             for (std::string_view ex : kFrameworkInfra)
@@ -2172,7 +2169,7 @@ namespace LoopUIArch
         int ApiHeaderCategory(std::string_view rel)
         {
             if (rel.starts_with("loopui/core/")) return 0;
-            if (rel.starts_with("loopui/platform/")) return 1;
+            if (rel.starts_with("loopui/platform/") || rel.starts_with("loopui/runtime/") || rel.starts_with("loopui/renderer/")) return 1;
             if (rel.starts_with("loopui/host/")) return 2;
             if (rel.starts_with("loopui/ui/") && !rel.starts_with("loopui/ui/components/"))
                 return 2;

@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/platform/text/text.h"
 
-namespace Renderer::Typography::Internal
+namespace Typography::Internal
 {
     inline void SortFamilies(FontFamily* items, u32 count)
     {

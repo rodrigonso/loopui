@@ -10,7 +10,7 @@
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/renderer.h"
 #include "loopui/platform/input/input.h"
 
 namespace UI::TextEditor

@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
-#include "loopui/platform/input/input.h"
+#include "loopui/ui/input/keys.h"
 
 struct SArena;
 

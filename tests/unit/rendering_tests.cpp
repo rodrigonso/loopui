@@ -1,9 +1,10 @@
 #include "tests/unit/support.h"
-#include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/path_internal.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/renderer/shader.h"
+#include "loopui/renderer/internal/draw_list.h"
+#include "loopui/renderer/path_internal.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/shader.h"
 #include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include <math.h>
 
 namespace UnitTests
@@ -11,6 +12,8 @@ namespace UnitTests
     void DrawBuffer_Resize_PreservesHeadroomAndAvoidsOverflow()
     {
         using Renderer::DrawBufferCapacity;
+        Expect(!DrawBufferCapacity(0, 0, 128, false, 0) && !DrawBufferCapacity(0, 0, 128, true, 512),
+            "an idle frame slot stays unallocated even when another slot saw a peak");
         const u32 grown = DrawBufferCapacity(0, 513, 128, false, 0);
         Expect(grown >= 513 && DrawBufferCapacity(grown, 20, 128, false, 20) == grown, "draw buffers keep spare capacity until shrink");
         Expect(DrawBufferCapacity(grown, 20, 128, true, 20) == 128, "shrink keeps the initial draw buffer allocation");
@@ -20,6 +23,32 @@ namespace UnitTests
         Expect(DrawBufferCapacity(4096, 6663, 2048, true, 20) >= 6663, "the current frame can grow beyond a quiet window");
         Expect(DrawBufferCapacity(UINT32_MAX, UINT32_MAX / 2, 128, true, 20) == UINT32_MAX,
             "large draw counts do not wrap the shrink threshold");
+    }
+
+    void Window_ResizeWait_RejectsStaleFramesAndWakesOnShutdown()
+    {
+        using Windowing::Internal::ResizeSync;
+        Windowing::Internal::WindowState window;
+        const Size32 size = { 640, 480 };
+        window.Metrics.ClientSize = size;
+        window.Metrics.Token.Resize = 3;
+        Expect(!window.BeginResizeWaitLocked(), "startup does not block on an inactive renderer");
+        window.SetRenderThreadActive(true);
+        Expect(window.BeginResizeWaitLocked(), "wait for the newly published size");
+        window.MarkResizePresented(2);
+        Expect(window.CheckResizeLocked({ 1 }, size) == ResizeSync::Stale, "an earlier frame can have the same pixel size");
+        Expect(window.CheckResizeLocked({ 3 }, { 320, 240 }) == ResizeSync::Stale, "a mismatched surface cannot complete the resize");
+        Expect(window.CheckResizeLocked({ 3 }, size) == ResizeSync::Matching, "the requested frame can be handed off");
+        window.MarkResizePresented(3);
+        Expect(SEventWaitFor(&window.ResizeReady, 0), "submission wakes the window thread");
+        window.MarkResizePresented(1);
+        Expect(!window.BeginResizeWaitLocked(), "late submission cannot roll back the presented generation");
+
+        ++window.Metrics.Token.Resize;
+        Expect(window.BeginResizeWaitLocked(), "the next resize waits independently");
+        window.SetRenderThreadActive(false);
+        Expect(SEventWaitFor(&window.ResizeReady, 0) && window.CheckResizeLocked({ 4 }, size) == ResizeSync::None,
+            "shutdown wakes the waiter and closes the surface handoff");
     }
 
     void Window_BackdropFallback_PreservesRequestAndRestoresMaterial()
@@ -95,7 +124,8 @@ namespace UnitTests
         using Windowing::Backdrop;
         Windowing::Internal::WindowState window;
         u32 wakes = 0;
-        window.Launch.Events = EventQueue::Create(g_arena, [](void* user) { ++*static_cast<u32*>(user); }, &wakes);
+        auto* queue = EventQueue::Create(g_arena, [](void* user) { ++*static_cast<u32*>(user); }, &wakes);
+        window.Launch.Events = EventQueue::Sink(queue);
         auto apply = [](Backdrop) { return true; };
         window.UpdateBackdrop(Backdrop::Subtle, true, apply);
         window.CompleteBackdrop(window.Metrics.Token.Backdrop, apply);
@@ -108,7 +138,7 @@ namespace UnitTests
         Expect(wakes == 1 && window.Metrics.Token.Backdrop == removal, "request one retry and keep removal pending");
         window.CompleteBackdrop(removal, apply);
         Expect(window.Metrics.Backdrop.Native == Backdrop::Solid, "a later successful presentation completes removal");
-        EventQueue::Destroy(window.Launch.Events);
+        EventQueue::Destroy(queue);
     }
 
     void Renderer_TransparentFrame_InheritsOnlyClippedOpaqueInteriors()

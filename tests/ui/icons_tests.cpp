@@ -1,6 +1,6 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/icons/icons_internal.h"
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/icons/icons_internal.h"
+#include "loopui/renderer/image.h"
 #include "loopui/ui/components/controls/checkbox.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/pickers/combo_box.h"

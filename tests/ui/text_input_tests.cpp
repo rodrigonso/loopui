@@ -1,6 +1,6 @@
 #include "tests/ui/interaction_app.h"
-#include "loopui/platform/clipboard/clipboard.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/clipboard.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -36,32 +36,32 @@ namespace UiTests
         DO(app->Engine, "type name abc");
         DO(app->Engine, "wait --frames 1");
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
-        for (u32 i = 0; i < 3; i++) EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 3; i++) EventQueue::Sink(queue).Key(Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.caret == 0");
 
         DO(app->Engine, "key end --wait");
-        EventQueue::PostText(queue, u'x');
-        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        EventQueue::PostText(queue, u'y');
+        EventQueue::Sink(queue).Text(u'x');
+        EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u'y');
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == abcy");
 
-        for (u32 i = 0; i < 2; i++) EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 2; i++) EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == ab");
         DO(app->Engine, "assert name.state.keyboardFocus == active");
 
-        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        EventQueue::PostKey(queue, Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        for (u32 i = 0; i < 300; ++i) EventQueue::PostKey(queue, Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
-        EventQueue::PostText(queue, u'q');
+        EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
+        for (u32 i = 0; i < 300; ++i) EventQueue::Sink(queue).Key(Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u'q');
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == q");
-        EventQueue::PostText(queue, 0x1f600);
-        EventQueue::PostKey(queue, Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
-        EventQueue::PostText(queue, u'x');
-        EventQueue::PostKey(queue, Input::Keys::Delete, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(0x1f600);
+        EventQueue::Sink(queue).Key(Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u'x');
+        EventQueue::Sink(queue).Key(Input::Keys::Delete, Input::KeyPhase::Press, 0);
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == qx");
         DO(app->Engine, "key backspace --wait");
@@ -73,19 +73,19 @@ namespace UiTests
         DO(app->Engine, "assert name.value == q7=");
 
         DO(app->Engine, "wait --frames 130");
-        EventQueue::PostText(queue, u'h');
-        EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
-        EventQueue::PostText(queue, u' ');
-        EventQueue::PostText(queue, u'i');
+        EventQueue::Sink(queue).Text(u'h');
+        EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u' ');
+        EventQueue::Sink(queue).Text(u'i');
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "assert name.value == \"q7=h i\"");
         DO(app->Engine, "key --action edit.undo --wait");
         DO(app->Engine, "assert name.value == q7=");
 
-        EventQueue::PostText(queue, u'a');
-        EventQueue::PostText(queue, u'b');
-        EventQueue::PostKey(queue, Input::Keys::Tab, Input::KeyPhase::Press, 0);
-        EventQueue::PostText(queue, u'c');
+        EventQueue::Sink(queue).Text(u'a');
+        EventQueue::Sink(queue).Text(u'b');
+        EventQueue::Sink(queue).Key(Input::Keys::Tab, Input::KeyPhase::Press, 0);
+        EventQueue::Sink(queue).Text(u'c');
         DO(app->Engine, "wait");
         DO(app->Engine, "assert name.value == q7=ab");
         DO(app->Engine, "assert copy.value == c");
@@ -101,8 +101,8 @@ namespace UiTests
         {
             for (u32 i = 0; i < count; ++i)
             {
-                EventQueue::PostKey(queue, Input::Keys::Space, Input::KeyPhase::Press, 0);
-                EventQueue::PostText(queue, u' ');
+                EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
+                EventQueue::Sink(queue).Text(u' ');
             }
             DO(app->Engine, "wait --frames 1");
             return UI::GetArena()->Used;

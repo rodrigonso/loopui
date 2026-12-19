@@ -1,6 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/platform/http/http.h"
+#include "loopui/platform/http/http_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -218,6 +218,29 @@ namespace UiTests
         DO(app->Engine, "assert state.text == failed");
         const Json::Value& unanswered = DO(app->Engine, "http requests --url *save");
         CHECK(IsText(Item(unanswered, 0, S("error")), S("transport")));
+        Close(app);
+    }
+
+    void Harness_HttpTargetReleased_DropsQueuedAndHeldRepliesBeforeReuse()
+    {
+        Session* app = OpenFor<HttpApp>();
+        DO(app->Engine, "http hold *");
+        const auto start = []()
+        {
+            HttpApp::Start(Http::Method::Get, S("https://api.example.test/held"));
+            return HttpApp::g->Pending;
+        };
+        const auto queued = start();
+        const auto held = start();
+        CHECK(Http::Internal::Deliver(queued, { .StatusCode = 201 }));
+        Http::Internal::ReleaseTarget(EventQueue::Target(Host::GetEvents(app->Host)));
+        CHECK(!Http::Internal::Deliver(held, { .StatusCode = 202 }));
+        const auto replacement = start();
+        CHECK(Http::Internal::Deliver(replacement, { .StatusCode = 203 }));
+        Http::Cancel(replacement);
+        CHECK(!Http::Internal::Deliver(replacement, { .StatusCode = 204 }));
+        Host::Step(app->Host, 16667);
+        CHECK(HttpApp::g->Responses == 1 && HttpApp::g->Status == 203);
         Close(app);
     }
 

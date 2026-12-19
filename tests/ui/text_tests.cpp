@@ -1,6 +1,6 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/text/text.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/family.h"
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/card.h"

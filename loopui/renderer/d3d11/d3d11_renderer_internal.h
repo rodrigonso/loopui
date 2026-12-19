@@ -1,0 +1,213 @@
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <d3d11_3.h>
+#include <dxgi1_6.h>
+#include <dwrite_3.h>
+#include <d2d1_3.h>
+#include <dwmapi.h>
+#include <dcomp.h>
+#include <Presentation.h>
+
+#include "loopui/core/types/arena.h"
+#include "loopui/core/types/sarray.h"
+#include "loopui/win32.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/types.h"
+#include "loopui/renderer/path_internal.h"
+#include "loopui/renderer/internal/shader_abi.h"
+#include "loopui/renderer/internal/draw_list.h"
+#include "loopui/renderer/internal/image_cache.h"
+#include "loopui/renderer/family.h"
+
+namespace Renderer
+{
+    inline constexpr u32 c_maxTargets = 8;
+    inline constexpr u32 c_presentationBuffersPerWindow = 2;
+    inline constexpr u32 c_presentationBufferBucketPixels = 256;
+    inline constexpr u32 c_presentationBufferHeadroomPixels = 64;
+
+    struct ProcessResources
+    {
+        IDWriteFactory3* DWriteFactory = nullptr;
+        IDWriteFactory5* DWriteFactory5 = nullptr;
+        IDWriteInMemoryFontFileLoader* InMemoryFontFileLoader = nullptr;
+        IDWriteFontCollection* SystemFontCollection = nullptr;
+        IDWriteFontCollection1* AppFontCollection = nullptr;
+        SArray<IDWriteFontFile*> AppFontFiles = {};
+
+        struct CachedFontFallback
+        {
+            Font::Family Chain;
+            IDWriteFontFallback* Fallback;
+            u32 LastUsedFrame;
+        };
+        CachedFontFallback FontFallbackCache[16] = {};
+        u8 FontFallbackCount = 0;
+
+        struct CachedFontMetrics
+        {
+            Font::Family FontFamily;
+            u16 FontSize;
+            u16 FontWeight;
+            u8 FontStyle;
+            FontMetrics Metrics;
+            u32 LastUsedFrame;
+        };
+        CachedFontMetrics FontMetricsCache[48] = {};
+        u8 FontMetricsCount = 0;
+
+        void ClearFontCaches()
+        {
+            for (u32 i = 0; i < FontFallbackCount; ++i) S_RELEASE_AND_NULL(FontFallbackCache[i].Fallback);
+            FontFallbackCount = 0;
+            FontMetricsCount = 0;
+        }
+    };
+
+    struct DeviceResources
+    {
+        ID3D11Device* Device = nullptr;
+        ID3D11DeviceContext* Context = nullptr;
+
+        IPresentationFactory* PresentationFactory = nullptr;
+        IDCompositionDevice* DCompDevice = nullptr;
+        IPresentationManager* PresentationManager = nullptr;
+    };
+
+    struct ColorBuffer
+    {
+        ID3D11Texture2D* Texture = nullptr;
+        ID3D11RenderTargetView* RTV = nullptr;
+        ID3D11ShaderResourceView* SRV = nullptr;
+        IPresentationBuffer* PresentationBuffer = nullptr;
+        HANDLE AvailableEvent = nullptr;
+        Size32 AllocatedSize = {};
+    };
+
+    struct TextRenderingState
+    {
+        HMONITOR Monitor = nullptr;
+        IDWriteRenderingParams3* RenderingParams = nullptr;
+        f32 GammaRatios[4] = {};
+        f32 ClearTypeEnhancedContrast = 0.0f;
+        f32 GrayscaleEnhancedContrast = 0.0f;
+        f32 ClearTypeLevel = 0.0f;
+        DWRITE_PIXEL_GEOMETRY PixelGeometry = DWRITE_PIXEL_GEOMETRY_FLAT;
+        u32 Generation = 0;
+        u8 Dirty : 1 = true;
+    };
+
+    struct Target
+    {
+        bool InUse = false;
+        HWND NativeWindow = nullptr;
+
+        ColorBuffer Buffers[c_presentationBuffersPerWindow] = {};
+        ColorBuffer* Current = nullptr;
+        ColorBuffer* Completed = nullptr;
+        IPresentationSurface* PresentationSurface = nullptr;
+        DXGI_ALPHA_MODE SurfaceAlpha = DXGI_ALPHA_MODE_UNSPECIFIED;
+        IDCompositionTarget* DCompTarget = nullptr;
+        HANDLE DCompSurfaceHandle = nullptr;
+
+        TextRenderingState TextRendering = {};
+
+        Size32 CompletedSize = {};
+        Size32 AllocatedSize = {};
+    };
+
+    struct DrawBuffer
+    {
+        ID3D11Buffer* Buffer = nullptr;
+        ID3D11ShaderResourceView* SRV = nullptr;
+        u32 Capacity = 0;
+
+        void Release()
+        {
+            S_RELEASE_AND_NULL(SRV);
+            S_RELEASE_AND_NULL(Buffer);
+            Capacity = 0;
+        }
+    };
+
+    struct QuadPipeline
+    {
+        ID3D11VertexShader* VS = nullptr;
+        ID3D11PixelShader* PS = nullptr;
+        ID3D11PixelShader* AlphaPS = nullptr;
+        ID3D11PixelShader* FlatPS = nullptr;
+        ID3D11PixelShader* RingPS = nullptr;
+        ID3D11InputLayout* InputLayout = nullptr;
+        ID3D11Buffer* VertexBuffer = nullptr;
+        ID3D11Buffer* IndexBuffer = nullptr;
+        DrawBuffer Instances;
+        DrawBuffer Clips;
+        DrawBuffer ShaderSlots;
+        ID3D11Buffer* ConstantBuffer = nullptr;
+        ID3D11BlendState* BlendState = nullptr;
+        ID3D11BlendState* AlphaBlendState = nullptr;
+        ID3D11BlendState* OpaqueBlendState = nullptr;
+        ID3D11RasterizerState* RasterizerState = nullptr;
+        ID3D11SamplerState* Samplers[LoopUISamplerCount] = {};
+        ID3D11Texture2D* WhiteTexture = nullptr;
+        ID3D11ShaderResourceView* WhiteTextureSRV = nullptr;
+    };
+
+    struct ColorGlyphResources
+    {
+        ID2D1Factory1* Factory = nullptr;
+        ID2D1Device* Device = nullptr;
+        ID2D1DeviceContext4* Context = nullptr;
+        ID2D1SolidColorBrush* Brush = nullptr;
+        ID3D11Texture2D* ScratchTexture = nullptr;
+        ID2D1Bitmap1* ScratchTarget = nullptr;
+        u32 ScratchWidth = 0;
+        u32 ScratchHeight = 0;
+        ID3D11Texture2D* StagingTexture = nullptr;
+        u32 StagingWidth = 0;
+        u32 StagingHeight = 0;
+    };
+
+    struct PathPipeline
+    {
+        ID3D11VertexShader* VS = nullptr;
+        ID3D11PixelShader* PS = nullptr;
+        ID3D11InputLayout* InputLayout = nullptr;
+        DrawBuffer Vertices;
+        DrawBuffer Indices;
+    };
+
+    struct RendererState
+    {
+        ProcessResources ProcessResources = {};
+        DeviceResources DeviceResources = {};
+        Target Targets[c_maxTargets] = {};
+        Target* CurrentTarget = nullptr;
+
+        QuadPipeline Pipeline = {};
+        PathPipeline PathPipeline = {};
+        ColorGlyphResources ColorGlyph = {};
+
+        static constexpr u32 c_gpuTimingFrames = 3;
+        struct GpuTimingFrame
+        {
+            ID3D11Query* Disjoint = nullptr;
+            ID3D11Query* TimestampBegin = nullptr;
+            ID3D11Query* TimestampEnd = nullptr;
+            bool Issued = false;
+        };
+        GpuTimingFrame GpuTiming[c_gpuTimingFrames] = {};
+        u32 GpuTimingWriteIndex = 0;
+        bool GpuTimingEnabled = false;
+        FrameTimings Timings = {};
+    };
+    inline RendererState* g_rendererState = nullptr;
+
+    void ReleaseColorGlyphResources();
+}

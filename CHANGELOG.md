@@ -60,6 +60,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** Use `Typography::` instead of `Renderer::Typography::` for native font discovery.
+  For direct includes, use `loopui/runtime/` for `event_queue.h`, `tasks.h` and `clipboard.h`;
+  `loopui/renderer/` for drawing, `family.h`, `icons/icons.h` and `image.h`; and
+  `loopui/ui/input/` for `keys.h` and `drop.h`. Pixel codecs are in `loopui/platform/image/codec.h`.
+  The `loopui/loopui.h` umbrella includes these headers.
+- Image records now grow in place as images are loaded instead of committing memory for all
+  4,096 slots at startup.
 - Gallery's Surface Playground has a larger preview over Bloom, Pacific or the Photo Studio image.
 - Frost adapts blur resolution to the radius and display scale. Broad blurs use fewer
   passes and smaller textures, and a zero blur radius keeps the backdrop sharp.
@@ -180,6 +187,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- On macOS, a late frame from an earlier resize can no longer replace a newer surface
+  just because the window returned to the same pixel dimensions.
+- Glyph atlas pressure no longer evicts plots of an unrelated texture format.
+- The renderer now trims oversized path buffers after sustained low demand even when
+  subsequent frames draw no paths.
+- The event queue now holds all 65,536 events before rejecting input and grows in place
+  without retaining old buffers.
 - Horizontal trackpad and wheel scrolling on macOS now follows the same direction as native
   AppKit scroll views.
 - Step indicators follow the theme's corner radius, including square corners. Stepper and

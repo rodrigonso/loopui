@@ -1,6 +1,6 @@
 #include "loopui/pch_platform.h"
-#include "loopui/platform/image/image.h"
-#include "loopui/platform/image/image_internal.h"
+#include "loopui/platform/image/codec.h"
+#include "loopui/platform/image/codec_internal.h"
 #include <wincodec.h>
 #include <propvarutil.h>
 
@@ -316,7 +316,7 @@ namespace Image
             hr = converter->CopyPixels(nullptr, stride, byteCount, pixels);
             if (FAILED(hr))
             {
-                FreeBuffer((void**)&pixels);
+                FreeBuffer(pixels);
                 *outError = Image::Error::DecodeFailed;
                 *outNativeError = hr;
                 return false;
@@ -327,7 +327,7 @@ namespace Image
             u16 orientation = options.ApplyOrientation ? ReadExifOrientation(frame.Get()) : 1;
             if (!ApplyOrientation(&pixels, &orientedWidth, &orientedHeight, &stride, byteCount, orientation))
             {
-                FreeBuffer((void**)&pixels);
+                FreeBuffer(pixels);
                 *outError = Image::Error::OutOfMemory;
                 *outNativeError = E_OUTOFMEMORY;
                 return false;

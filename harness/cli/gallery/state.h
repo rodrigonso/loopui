@@ -1,7 +1,7 @@
 #pragma once
 #include "loopui/loopui.h"
 #include "loopui/host/host.h"
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 
 namespace Harness::Cli::GalleryApp
 {

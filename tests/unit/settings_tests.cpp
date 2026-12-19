@@ -1,6 +1,6 @@
 #include "tests/unit/support.h"
 #include "loopui/core/json.h"
-#include "loopui/host/host_internal.h"
+#include "loopui/host/settings_internal.h"
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
 #else

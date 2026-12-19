@@ -84,7 +84,7 @@ $commandText = $commands -join "`n"
 if ($commandText -match 'cargo\.exe') {
     throw 'Windows shader builds must not depend on Cargo.'
 }
-$modules = @(Get-ChildItem -Path "$repoRoot\loopui\platform\renderer\shaders\*_[cpv]s.wgsl" -File)
+$modules = @(Get-ChildItem -Path "$repoRoot\loopui\renderer\shaders\*_[cpv]s.wgsl" -File)
 $translations = @($commands | Where-Object { $_ -match 'loopshader\.exe.*\.wgsl.*--target hlsl.*generated[\\/]shaders[\\/].*\.hlsl' })
 if (!$modules.Count -or $translations.Count -ne $modules.Count) {
     throw "Expected one HLSL translation per shader module, found $($translations.Count) for $($modules.Count) modules."

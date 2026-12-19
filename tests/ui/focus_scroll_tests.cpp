@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/composites/fields/number_field.h"
@@ -103,7 +103,7 @@ namespace UiTests
         using App = FocusQueuedKeysApp;
         Session* app = OpenFor<App>();
         auto* queue = Host::GetEvents(app->Host);
-        auto press = [&](Input::Key key, u16 mods = 0) { EventQueue::PostKey(queue, key, Input::KeyPhase::Press, mods); };
+        auto press = [&](Input::Key key, u16 mods = 0) { EventQueue::Sink(queue).Key(key, Input::KeyPhase::Press, mods); };
 
         press(Input::Keys::Tab);
         press(Input::Keys::Enter);
@@ -113,7 +113,7 @@ namespace UiTests
         DO(app->Engine, "assert second.state.keyboardFocus == hot");
 
         press(Input::Keys::Space);
-        EventQueue::PostText(queue, u' ');
+        EventQueue::Sink(queue).Text(u' ');
         press(Input::Keys::Tab);
         press(Input::Keys::Tab);
         DO(app->Engine, "wait");
@@ -397,7 +397,7 @@ namespace UiTests
             if (state.Posted) ++state.FramesAfterInput;
             else if (state.Armed && UI::GetMousePosition().X < 10)
             {
-                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1, .Phase = Input::GesturePhase::Momentum }, 0);
+                EventQueue::Sink(EventQueue::Current()).Scroll({ .Y = 1, .Phase = Input::GesturePhase::Momentum }, 0);
                 state.Posted = true;
             }
         }, &probe);
@@ -408,7 +408,7 @@ namespace UiTests
         CHECK(probe.FramesAfterInput == 1);
         Host::Step(app->Host, 600000);
         FAILS(app->Engine, "wait --user-idle --max-frames 0", "user_active");
-        EventQueue::PostScroll(Host::GetEvents(app->Host), { .Phase = Input::GesturePhase::Ended }, 0);
+        EventQueue::Sink(Host::GetEvents(app->Host)).Scroll({ .Phase = Input::GesturePhase::Ended }, 0);
         DO(app->Engine, "wait --user-idle");
         Close(app);
     }

@@ -13,10 +13,10 @@
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
-#include "loopui/platform/image/image_internal.h"
+#include "loopui/renderer/image_internal.h"
 #include "loopui/platform/ipc/ipc_internal.h"
 #include "loopui/platform/module/module_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include "loopui/host/host_internal.h"
 #include <stdio.h>

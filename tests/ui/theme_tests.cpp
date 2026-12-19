@@ -1,5 +1,5 @@
 #include "tests/ui/interaction_app.h"
-#include "loopui/platform/tasks/tasks_internal.h"
+#include "loopui/runtime/tasks_internal.h"
 #include "loopui/ui/settings.h"
 
 namespace UiTests
@@ -57,7 +57,7 @@ namespace UiTests
         Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
         Settings::SetSurfaceAppearance(UI::SurfaceAppearance::Frost);
         Settings::SetWindowBackdrop(UI::WindowBackdrop::Frosted);
-        CHECK(Tasks::InFlight(Host::GetEvents(app->Host)) == 1);
+        CHECK(Tasks::Internal::Snapshot(Host::GetEvents(app->Host)).InFlight == 1);
         DO(app->Engine, "wait");
         const auto* writes = Automation::Result(DO(app->Engine, "files changes"));
         CHECK(Json::IsArray(writes) && writes->ArrayValue.Count == 2);

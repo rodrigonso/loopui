@@ -138,6 +138,26 @@ _test_case(platform_includes_host "loopui/platform/http/bad.cpp"
     "#include \"loopui/host/host.h\"\n"
     "bad.cpp(1): error LOOPUI001:")
 
+_test_case(platform_includes_runtime "loopui/platform/input/bad.cpp"
+    "#include \"../../runtime/event_queue.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(platform_includes_renderer "loopui/platform/image/bad.cpp"
+    "#include \"loopui/platform/../renderer/image.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(runtime_includes_renderer "loopui/runtime/bad.cpp"
+    "#include \"loopui/renderer/renderer.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
+_test_case(renderer_includes_runtime "loopui/renderer/metal/metal_bad.mm"
+    "#include \"loopui/runtime/tasks.h\"\n"
+    "metal_bad.mm(1): error LOOPUI001:")
+
+_test_case(renderer_includes_ui_pch "loopui/renderer/bad.cpp"
+    "#include \"loopui/pch.h\"\n"
+    "bad.cpp(1): error LOOPUI001:")
+
 _test_case(ui_includes_host "loopui/ui/bad.cpp"
     "#include \"loopui/host/host.h\"\n"
     "bad.cpp(1): error LOOPUI001:")

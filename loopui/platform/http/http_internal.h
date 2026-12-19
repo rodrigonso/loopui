@@ -2,10 +2,7 @@
 #include "loopui/platform/http/http.h"
 #include "loopui/core/types/synchronization.h"
 
-namespace EventQueue
-{
-    struct Queue;
-}
+#include "loopui/platform/dispatch/dispatch_internal.h"
 
 namespace Http
 {
@@ -13,7 +10,6 @@ namespace Http
     // Cancels every request and waits, at most a couple of seconds, until the platform can no
     // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
     void Shutdown();
-    u32 InFlight(EventQueue::Queue* queue, bool includeHeld = true);
 }
 
 // Shared portable HTTP core (implemented in http.cpp) and the thin backend hooks implemented by
@@ -34,50 +30,60 @@ namespace Http::Internal
     // The URL, headers and body a request copies; past this, Start returns InvalidRequestId.
     inline constexpr size_t c_maxRequestBytes = 32ull * 1024 * 1024;
 
+    // Valid only during Start. Each native API retains or copies what it needs.
+    struct PreparedRequest
+    {
+        const SChar* Verb;
+        const Header* Headers;
+        u32 HeaderCount;
+        u32 HeaderChars;
+        const void* Body;
+        u32 BodyLengthBytes;
+        u32 PreallocateResponseBytes;
+
+        void ReserveResponse(SArena* arena) const;
+    };
+
+    // Protected by SystemLock. A target can go away at any stage, including during parsing.
+    enum class Stage : u8 { Pending, Claimed, Parsing, Queued, Finishing };
+
     struct Slot
     {
         Response Public;
         SArena* Arena;
         ParseFn ParseCallback;
         ResponseFn ResponseCallback;
-        EventQueue::Queue* Completions;
-        SChar* Url;
-        void* RequestBody;
-        u32 RequestBodyLength;
+        Dispatch::Target Completions;
+        const SChar* Url;
         u32 Index;
 
-        bool Intercepted;
+        bool Native;
         Method RequestMethod;
         Header* ResponseHeaders;
         u32 ResponseHeaderCount;
 
-        u32 CompletionClaimed;
-        u32 EventPosted; // 0 = not posted, 1 = queued on EventQueue, 2 = completed or abandoned
-        u32 Abandoned;
-        u32 Parsing;
+        Stage State;
+        bool Abandoned;
+
+        bool Pending() const { return Public.Id && State == Stage::Pending; }
+        bool AwaitingReply() const { return !Native && Pending() && !Abandoned; }
+        const SChar* FindResponseHeader(const SChar* name) const;
     };
 
     const SChar* MethodName(Method method);
     const SChar* ErrorName(Error error);
-    void LogFailure(const Response& response, const SChar* url, const char* nativeDescription = nullptr);
 
     SLock* SystemLock();
     bool IsShuttingDown();
     Slot* Slots();
     Slot* FindSlotByIdLocked(RequestId requestId);
 
-    SChar* CopyString(SArena* arena, const SChar* source, u32 length);
-    SChar* CopySChar(SArena* arena, const SChar* source);
-    Header* CopyHeaders(SArena* arena, const Header* headers, u32 count);
-
     void SetHttpStatusLocked(Slot* slot, u32 statusCode);
-    bool ClaimCompletionLocked(Slot* slot, bool setError = false, Error error = Error::None, const SChar* domain = nullptr,
-        i64 nativeCode = 0);
+    bool ClaimCompletionLocked(Slot* slot, Error error = Error::None, const SChar* domain = nullptr, i64 nativeCode = 0);
     void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
-    void ReleaseSlot(Slot* slot);
-    void ReleaseQueue(EventQueue::Queue* queue);
+    void ReleaseTarget(Dispatch::Target target);
 
-    struct Scripted
+    struct Reply
     {
         u32 StatusCode = 0;
         Http::Error Error = Http::Error::None;
@@ -87,26 +93,25 @@ namespace Http::Internal
         u64 BodyLengthBytes = 0;
     };
 
-    enum class Route : u8 { Live, Respond, Hold };
-
-    // Lets the automation engine answer a context's requests. Both run on the context's frame thread.
-    struct Interceptor
+    struct Transport
     {
         void* User = nullptr;
-        Route (*Intercept)(void* user, RequestId id, const Request& request, Scripted* response) = nullptr;
+        // Return false to use the native transport, or true to deliver a reply now or later.
+        bool (*Send)(void* user, RequestId id, const Request& request) = nullptr;
         void (*Completed)(void* user, const Response& response) = nullptr;
     };
 
-    struct HeldRequest
+    struct Activity
     {
         RequestId Id;
         Method Verb;
         const SChar* Url;
+        bool AwaitingReply;
     };
-    u32 HeldRequests(EventQueue::Queue* queue, HeldRequest (&held)[c_maxRequestSlots]);
-    void Bind(const Interceptor* interceptor);
-    // Answers a held request.
-    bool Deliver(RequestId id, const Scripted& response);
+    // On the frame thread. URLs are borrowed until the target next drains completions.
+    u32 Snapshot(Dispatch::Target target, Activity (&requests)[c_maxRequestSlots]);
+    void Bind(Dispatch::Target target, const Transport* transport);
+    bool Deliver(RequestId id, const Reply& response);
 }
 
 namespace Http::Backend
@@ -115,7 +120,6 @@ namespace Http::Backend
     {
         void* Handle = nullptr;
         RequestId Id = InvalidRequestId;
-        bool FinishNow = false;
     };
 
     struct DetachedNative
@@ -126,8 +130,8 @@ namespace Http::Backend
 
     void Initialize();
     bool ValidateUrl(const SChar* url);
-    bool EnsureSession(const SChar* appName);
-    void Start(Internal::Slot* slot, const Request& request);
+    void EnsureSessionLocked(const SChar* userAgent);
+    void Start(Internal::Slot* slot, const Internal::PreparedRequest& request);
 
     CancelOp PrepareCancelLocked(Internal::Slot* slot);
     void FinishCancel(CancelOp op);

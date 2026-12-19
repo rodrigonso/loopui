@@ -7,9 +7,9 @@ param(
     [string]$MarkdownPath = '',
     [string]$FontPath = '',
     [switch]$EmitMacOS,
-    [string]$IconIdsOutPath = (Join-Path $PSScriptRoot '..\..\loopui\platform\icons\generated\icon_ids.inc'),
-    [string]$FluentCodepointsOutPath = (Join-Path $PSScriptRoot '..\..\loopui\platform\icons\win32\generated\fluent_codepoints.inc'),
-    [string]$SymbolOutPath = (Join-Path $PSScriptRoot '..\..\loopui\platform\icons\macos\macos_icon_symbols.h'),
+    [string]$IconIdsOutPath = (Join-Path $PSScriptRoot '..\..\loopui\renderer\icons\generated\icon_ids.inc'),
+    [string]$FluentCodepointsOutPath = (Join-Path $PSScriptRoot '..\..\loopui\renderer\icons\win32\generated\fluent_codepoints.inc'),
+    [string]$SymbolOutPath = (Join-Path $PSScriptRoot '..\..\loopui\renderer\icons\macos\macos_icon_symbols.h'),
     [int]$MinimumFluentIconCount = 1533,
     [string]$SourceUrl = 'https://raw.githubusercontent.com/MicrosoftDocs/windows-dev-docs/docs/hub/apps/design/iconography/segoe-fluent-icons-font.md'
 )
@@ -261,7 +261,7 @@ if ($EmitMacOS) {
     $symbols = New-GeneratedText 'tools/icons/icon_catalog.txt' 'pwsh -File tools/icons/gen_icon_catalog.ps1 -EmitMacOS'
     $null = $symbols.Insert(0, @'
 #pragma once
-#include "loopui/platform/icons/icons.h"
+#include "loopui/renderer/icons/icons.h"
 #include "loopui/core/types/schar.h"
 
 '@)

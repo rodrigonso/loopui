@@ -1,11 +1,12 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/renderer/renderer_internal.h"
-#include "loopui/platform/renderer/internal/draw_list.h"
-#include "loopui/platform/renderer/internal/image_cache.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/internal/draw_list.h"
+#include "loopui/renderer/internal/image_cache.h"
+#include "loopui/renderer/internal/text.h"
 #if S_PLATFORM_WINDOWS
-#include "loopui/platform/renderer/d3d11/d3d11_renderer_internal.h"
+#include "loopui/renderer/d3d11/d3d11_renderer_internal.h"
 #endif
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -234,6 +235,81 @@ namespace UiTests
         };
     }
 
+    void Renderer_CanceledFrame_KeepsGlyphsWithoutPresenting()
+    {
+        RendererTargetApp app;
+        const auto text = SString_Literal(app.Scratch.Arena, S("Atlas"));
+        const Rect32 bounds = { 0, 0, 96, 40 };
+        const auto draw = [&] { Renderer::DrawString(text, bounds, Color(0xffffff), { nullptr, 27 }); };
+        app.Begin({ 96, 40 });
+        draw();
+        Renderer::CancelFrame();
+        CHECK(!Renderer::ReadTarget(app.Target, bounds, app.Scratch.Arena).Data);
+        app.Begin({ 0, 0 });
+        Renderer::CancelFrame();
+        app.Begin({ 96, 40 });
+        draw();
+        CHECK(Renderer::EndFrame());
+        const auto frame = Renderer::ReadTarget(app.Target, bounds, app.Scratch.Arena);
+        bool ink = false;
+        for (u32 y = 0; y < frame.Height && !ink; ++y)
+            for (u32 x = 0; x < frame.Width; ++x)
+                if (frame.Data[y * frame.Stride + x * 4]) ink = true;
+        CHECK(ink);
+    }
+
+    void GlyphCache_FontChurnAndPlotReset_RefreshesLiveGlyphs()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        Text::ShapedText shape = {};
+        if (!CHECK(Text::ShapeOwned({ S("W"), 1, { nullptr, 16 } }, app.Scratch.Arena, &shape))) return;
+        app.Begin({ 128, 128 });
+        const auto& run = shape.Runs[0];
+        auto acquire = [&](u16 size)
+        {
+            return GlyphAtlas::AcquireGlyph(run.FontId, run.FontHandle, shape.Glyphs[0].GlyphIndex, (u16)(size * 64), {});
+        };
+        for (u16 size = 12; size < 84; ++size)
+        {
+            MeasureFontMetrics({ nullptr, size });
+            CHECK(acquire(size));
+        }
+
+        GlyphAtlas::OnRasterizationParamsChanged();
+        const auto* first = acquire(84);
+        const auto* second = acquire(12);
+        CHECK(first && second && (first->PageHandle != second->PageHandle || first->X != second->X || first->Y != second->Y));
+        CHECK(EndFrame());
+        Text::Release(&shape);
+    }
+
+    void GlyphCache_PagePressure_RetriesAfterEvictionGrace()
+    {
+        using namespace Renderer;
+        RendererTargetApp app;
+        Text::ShapedText shape = {};
+        if (!CHECK(Text::ShapeOwned({ S("W"), 1, { nullptr, 16 } }, app.Scratch.Arena, &shape))) return;
+        const auto& run = shape.Runs[0];
+        auto acquire = [&](u16 size)
+        {
+            return GlyphAtlas::AcquireGlyph(run.FontId, run.FontHandle, shape.Glyphs[0].GlyphIndex, (u16)(size * 64), {});
+        };
+
+        app.Begin({ 64, 64 });
+        u16 size = 820;
+        while (size < 900 && acquire(size)) ++size;
+        CHECK(size > 820 && size < 900);
+        CHECK(EndFrame());
+        for (u32 age = 1; age <= GlyphAtlas::c_plotEvictionGraceFrames; ++age)
+        {
+            app.Begin({ 64, 64 });
+            CHECK((acquire(size) != nullptr) == (age == GlyphAtlas::c_plotEvictionGraceFrames));
+            CHECK(EndFrame());
+        }
+        Text::Release(&shape);
+    }
+
     void Renderer_FrameAlpha_SwitchesClearAndBlendingOnOneTarget()
     {
         RendererTargetApp app;
@@ -334,7 +410,7 @@ namespace UiTests
         RendererTargetApp app;
         PathBuilder line(app.Scratch.Arena, 2);
         line.MoveTo(1, 4).LineTo(8, 4);
-        const auto stroke = PathStyle{}.Stroke(Color(0xffffff), 1);
+        const auto stroke = PathStyle{}.Stroke(Color(0xffffff), 2);
         auto render = [&](u32 lines)
         {
             app.Begin({ 672, 16 });
@@ -349,8 +425,8 @@ namespace UiTests
         CHECK(vertices > list.PathVertices.Minimum && indices > list.PathIndices.Minimum);
 #if S_PLATFORM_WINDOWS
         const auto& pipeline = g_rendererState->PathPipeline;
-        const u32 gpuVertices = pipeline.VertexBufferCapacity;
-        const u32 gpuIndices = pipeline.IndexBufferCapacity;
+        const u32 gpuVertices = pipeline.Vertices.Capacity;
+        const u32 gpuIndices = pipeline.Indices.Capacity;
 #endif
         for (u32 cycle = 0; cycle < 3; ++cycle)
         {
@@ -358,15 +434,17 @@ namespace UiTests
                 render(i == 1 ? 1024 : 1 + cycle);
             CHECK(list.PathVertices.Capacity == vertices && list.PathIndices.Capacity == indices);
 #if S_PLATFORM_WINDOWS
-            CHECK(pipeline.VertexBufferCapacity == gpuVertices && pipeline.IndexBufferCapacity == gpuIndices);
+            CHECK(pipeline.Vertices.Capacity == gpuVertices && pipeline.Indices.Capacity == gpuIndices);
 #endif
         }
 
-        for (u32 i = 0; i < FrameState::c_shrinkCooldownFrames; ++i) render(1);
+        for (u32 i = 0; i < FrameState::c_shrinkCooldownFrames; ++i) render(0);
         CHECK(list.PathVertices.Capacity == list.PathVertices.Minimum && list.PathIndices.Capacity == list.PathIndices.Minimum);
 #if S_PLATFORM_WINDOWS
-        CHECK(pipeline.VertexBufferCapacity == list.PathVertices.Minimum && pipeline.IndexBufferCapacity == list.PathIndices.Minimum);
+        CHECK(pipeline.Vertices.Capacity == list.PathVertices.Minimum && pipeline.Indices.Capacity == list.PathIndices.Minimum);
 #endif
+        render(1);
+        CHECK(MatchRow(app.ReadRow(4, 9))(4, 255, 255, 255));
     }
 
     void Renderer_CutoutShadow_SkipsInteriorAndPreservesClippedEdges()

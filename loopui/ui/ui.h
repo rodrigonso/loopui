@@ -1,6 +1,6 @@
 #pragma once
 
-#include "loopui/platform/renderer/types.h"
+#include "loopui/renderer/types.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/core/types/schar.h"
 #include "loopui/ui/input/actions.h"
@@ -35,33 +35,32 @@ namespace UI
         Json::Value (*Capture)(const void*, SArena*);
     };
 
-    template <typename TResult>
-    inline const ElementType ElementTypeOf = { TResult::TypeName,
-        __is_empty(typename TResult::Data) ? 0 : sizeof(typename TResult::Data),
-        __is_empty(typename TResult::Data) ? 1 : alignof(typename TResult::Data),
-        [](void* data)
+    namespace Internal
+    {
+        template <typename TResult>
+        constexpr ElementType MakeElementType()
         {
             using Data = typename TResult::Data;
             static_assert(__is_trivially_copyable(Data), "Element data must be trivially copyable");
-            if constexpr (!__is_empty(Data))
-            {
-                const Data initial = {};
-                memcpy(data, &initial, sizeof(Data));
-            }
-        },
-        [](const void* data, SArena* arena)
-        {
-            if constexpr (__is_empty(typename TResult::Data))
-            {
-                const typename TResult::Data empty = {};
-                return TResult::CaptureData(empty, arena);
-            }
-            else
-            {
-                return TResult::CaptureData(*static_cast<const typename TResult::Data*>(data), arena);
-            }
-        },
-    };
+            return { TResult::TypeName, __is_empty(Data) ? 0 : sizeof(Data), __is_empty(Data) ? 1 : alignof(Data),
+                [](void* data)
+                {
+                    if constexpr (!__is_empty(Data))
+                    {
+                        const Data initial = {};
+                        memcpy(data, &initial, sizeof(Data));
+                    }
+                },
+                [](const void* data, SArena* arena)
+                {
+                    if constexpr (__is_empty(Data)) return TResult::CaptureData(Data{}, arena);
+                    else return TResult::CaptureData(*static_cast<const Data*>(data), arena);
+                } };
+        }
+    }
+
+    template <typename TResult>
+    inline constexpr ElementType ElementTypeOf = Internal::MakeElementType<TResult>();
 
     namespace Internal
     {

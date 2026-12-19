@@ -150,7 +150,7 @@ namespace LoopShader
             result.code = metal ? WriteMsl(validated) : WriteHlsl(validated);
             const std::string symbol = "g_loopui_shader_" + name;
             result.header =
-                "#pragma once\n#include <cstring>\n#include \"loopui/platform/renderer/shader.h\"\n#include \"" + name + ".data.h\"\n\n"
+                "#pragma once\n#include <cstring>\n#include \"loopui/renderer/shader.h\"\n#include \"" + name + ".data.h\"\n\n"
                 "namespace Shaders\n{\nstruct " + name + "Params\n{\n" + fields +
                 "};\ninline Renderer::Shader " + name + "(const " + name + "Params&" + (fields.empty() ? "" : " p") + " = {})\n{\n";
             const auto bytes = uniforms.bytes;

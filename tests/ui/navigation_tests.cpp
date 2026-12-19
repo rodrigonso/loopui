@@ -1,5 +1,5 @@
 #include "tests/ui/support.h"
-#include "loopui/platform/image/image.h"
+#include "loopui/renderer/image.h"
 #include "loopui/ui/components/controls/avatar.h"
 #include "loopui/ui/components/controls/breadcrumb.h"
 #include "loopui/ui/components/controls/button.h"

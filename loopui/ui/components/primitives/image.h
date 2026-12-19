@@ -1,7 +1,7 @@
 #pragma once
-#include "loopui/platform/image/image.h"
-#include "loopui/platform/icons/icons.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/image.h"
+#include "loopui/renderer/icons/icons.h"
+#include "loopui/renderer/renderer.h"
 #include "loopui/ui/ui.h"
 
 namespace UI

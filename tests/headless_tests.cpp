@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/platform/tasks/tasks_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/tasks_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include <stdio.h>
 
@@ -79,7 +79,7 @@ namespace
         ++g.Polls;
         if (!g.LingersSubmitted)
         {
-            g.SelfFreed = SAtomicLoad(&g.SelfReturned) && Tasks::InFlight(EventQueue::Current()) == 0;
+            g.SelfFreed = SAtomicLoad(&g.SelfReturned) && Tasks::Internal::Snapshot(EventQueue::Current()).InFlight == 0;
             if (!g.SelfFreed && g.Polls < 2000) return;
             g.Canceled.Handle = Tasks::Submit(Lingers, nullptr, &g.Canceled);
             g.Abandoned.Handle = Tasks::Submit(Lingers, nullptr, &g.Abandoned);

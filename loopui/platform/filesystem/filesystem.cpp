@@ -15,25 +15,6 @@ namespace
         SLockRelease(&g_lock);
         return true;
     }
-
-    const SChar* SandboxName(FileSystem::Directory directory)
-    {
-        using FileSystem::Directory;
-        switch (directory)
-        {
-        case Directory::Home: return S("Home");
-        case Directory::Desktop: return S("Desktop");
-        case Directory::Documents: return S("Documents");
-        case Directory::Downloads: return S("Downloads");
-        case Directory::Pictures: return S("Pictures");
-        case Directory::Music: return S("Music");
-        case Directory::Videos: return S("Videos");
-        case Directory::AppData: return S("AppData");
-        case Directory::Cache: return S("Cache");
-        case Directory::Temporary: return S("Temporary");
-        }
-        return nullptr;
-    }
 }
 
 void FileSystem::Internal::Bind(const Hooks& hooks)
@@ -46,14 +27,11 @@ void FileSystem::Internal::Bind(const Hooks& hooks)
 const SChar* FileSystem::GetDirectory(SArena* arena, Directory directory)
 {
     if (!arena) return nullptr;
-    SChar root[MaxPathLength];
     SLockAcquire(&g_lock);
-    const bool redirected = g_hooks.Folders != nullptr;
-    if (redirected) SStr_Copy(root, g_hooks.Folders);
+    const bool redirected = g_hooks.Resolve != nullptr;
+    const SChar* path = redirected ? g_hooks.Resolve(g_hooks.User, arena, directory) : nullptr;
     SLockRelease(&g_lock);
-    if (!redirected) return Internal::NativeGetDirectory(arena, directory);
-    const SChar* path = JoinPath(arena, root, SandboxName(directory));
-    return path && Internal::NativeMakeDirectory(root) && Internal::NativeMakeDirectory(path) ? path : nullptr;
+    return redirected ? path : Internal::NativeGetDirectory(arena, directory);
 }
 
 bool FileSystem::MakeDirectory(const SChar* path) { return Internal::NativeMakeDirectory(path); }

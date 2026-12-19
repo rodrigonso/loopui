@@ -1,7 +1,6 @@
 #include "loopui/pch_platform.h"
 
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
 
 namespace Http
 {
@@ -11,16 +10,16 @@ namespace Http
         {
             SArena* Arena;
             Internal::Slot Slots[Internal::c_maxRequestSlots];
-            SChar AppName[128];
+            SChar UserAgent[160];
             u32 NextRequestId;
-            u32 SlotsInUse;
             SLock Lock;
             SEvent ParseDone;
         };
 
         HTTPSystem* g_httpSystem = nullptr;
         u32 g_shuttingDown = 0;
-        const Internal::Interceptor* g_interceptor = nullptr;
+        Dispatch::Target g_target = {};
+        const Internal::Transport* g_transport = nullptr;
 
         bool IsHeaderNameCharacter(SChar c)
         {
@@ -29,51 +28,42 @@ namespace Http
                    || c == u'`' || c == u'|' || c == u'~';
         }
 
-        bool ValidateRequest(const Request& request)
+        bool PrepareRequest(const Request& request, Internal::PreparedRequest* prepared)
         {
-            if (!request.Url || request.Url[0] == u'\0') return false;
-            if (!Internal::MethodName(request.Method)) return false;
+            const SChar* verb = Internal::MethodName(request.Method);
+            if (!verb || !request.Url || !request.Url[0]) return false;
             if (request.HeaderCount > 0 && !request.Headers) return false;
             if (request.BodyLengthBytes > 0 && !request.Body) return false;
             if (request.Method == Method::Get && request.BodyLengthBytes > 0) return false;
             if (request.PreallocateResponseBytes > Internal::c_maxResponseBodyBytes) return false;
 
-            u64 requestBytes = ((u64)SStr_Length(request.Url) + 1) * sizeof(SChar) + request.BodyLengthBytes;
+            const u64 requestBytes = ((u64)SStr_Length(request.Url) + 1) * sizeof(SChar) + request.BodyLengthBytes;
             if (requestBytes > Internal::c_maxRequestBytes) return false;
 
+            u64 headerChars = 0;
             for (u32 i = 0; i < request.HeaderCount; i++)
             {
                 const Header& header = request.Headers[i];
                 if (!header.Name || !header.Value || header.Name[0] == u'\0') return false;
 
-                for (const SChar* p = header.Name; *p; p++)
-                {
-                    if (!IsHeaderNameCharacter(*p)) return false;
-                }
-                for (const SChar* p = header.Value; *p; p++)
-                {
-                    if (*p == u'\r' || *p == u'\n') return false;
-                }
-
-                const u64 headerBytes = ((u64)SStr_Length(header.Name) + SStr_Length(header.Value) + 4) * sizeof(SChar);
-                if (headerBytes > Internal::c_maxRequestBytes - requestBytes) return false;
-                requestBytes += headerBytes;
+                const SChar* name = header.Name;
+                const SChar* value = header.Value;
+                for (; *name; ++name) if (!IsHeaderNameCharacter(*name)) return false;
+                for (; *value; ++value) if (*value == u'\r' || *value == u'\n') return false;
+                headerChars += (name - header.Name) + (value - header.Value) + 4; // ": " and CRLF
+                if (headerChars > (Internal::c_maxRequestBytes - requestBytes) / sizeof(SChar)) return false;
             }
 
+            if (!Backend::ValidateUrl(request.Url)) return false;
+            *prepared = { verb, request.Headers, request.HeaderCount, (u32)headerChars,
+                request.Body, request.BodyLengthBytes, request.PreallocateResponseBytes };
             return true;
         }
 
         Internal::Slot* FindSlotByResponseLocked(Response* response)
         {
-            HTTPSystem* system = g_httpSystem;
-            for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
-            {
-                Internal::Slot* slot = &system->Slots[i];
-                if (slot->Public.Id != InvalidRequestId && &slot->Public == response)
-                {
-                    return slot;
-                }
-            }
+            for (auto& slot : g_httpSystem->Slots)
+                if (slot.Public.Id && &slot.Public == response) return &slot;
             return nullptr;
         }
 
@@ -88,27 +78,18 @@ namespace Http
             }
         }
 
-        Internal::Slot* AcquireSlot()
+        Internal::Slot* AcquireSlot(const Request& request)
         {
             HTTPSystem* system = g_httpSystem;
-            if (!system || Internal::IsShuttingDown()) return nullptr;
+            if (Internal::IsShuttingDown()) return nullptr;
 
             SLockAcquire(&system->Lock);
-            if (system->SlotsInUse >= Internal::c_maxRequestSlots || Internal::IsShuttingDown())
-            {
-                SLockRelease(&system->Lock);
-                return nullptr;
-            }
-
             for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
             {
                 Internal::Slot* slot = &system->Slots[i];
                 if (slot->Public.Id != InvalidRequestId) continue;
+                if (Internal::IsShuttingDown()) break;
 
-                SArena* preservedArena = slot->Arena;
-                memset(slot, 0, sizeof(*slot));
-                slot->Arena = preservedArena;
-                slot->Index = i;
                 if (!slot->Arena)
                 {
                     slot->Arena = SArena_Create({ .Name = "http request",
@@ -116,9 +97,15 @@ namespace Http
                         .Trim = SArenaTrim::Decommit });
                 }
 
+                slot->Index = i;
                 slot->Public.Id = NextRequestIdLocked(system);
                 slot->Public.Arena = slot->Arena;
-                system->SlotsInUse++;
+                slot->Public.UserData = request.UserData;
+                slot->Completions = g_target;
+                slot->RequestMethod = request.Method;
+                slot->ParseCallback = request.ParseCallback;
+                slot->ResponseCallback = request.ResponseCallback;
+                slot->Url = SArena_PushCopy(slot->Arena, request.Url, (size_t)SStr_Length(request.Url) + 1);
                 SLockRelease(&system->Lock);
                 return slot;
             }
@@ -127,43 +114,53 @@ namespace Http
             return nullptr;
         }
 
+        void ReleaseSlot(Internal::Slot* slot)
+        {
+            HTTPSystem* system = g_httpSystem;
+            SLockAcquire(&system->Lock);
+            const auto detached = Backend::DetachSlotLocked(slot->Index);
+            SArena* arena = slot->Arena;
+            SArena_Reset(arena);
+            *slot = {};
+            slot->Arena = arena;
+            SLockRelease(&system->Lock);
+            Backend::DestroyDetached(detached);
+        }
+
         void Complete(void* data)
         {
             const RequestId requestId((u32)(uintptr_t)data);
             HTTPSystem* system = g_httpSystem;
             if (!system) return;
 
-            Internal::Slot* slot = nullptr;
-            ResponseFn responseCallback = nullptr;
-            bool invokeCallback = false;
-
             SLockAcquire(&system->Lock);
-            slot = Internal::FindSlotByIdLocked(requestId);
-            if (slot && slot->CompletionClaimed != 0 && slot->EventPosted == 1)
+            auto* slot = Internal::FindSlotByIdLocked(requestId);
+            if (!slot || slot->State != Internal::Stage::Queued)
             {
-                slot->EventPosted = 2;
-                responseCallback = slot->ResponseCallback;
-                invokeCallback = !Internal::IsShuttingDown();
+                SLockRelease(&system->Lock);
+                return;
             }
-            else
-            {
-                slot = nullptr;
-            }
+            slot->State = Internal::Stage::Finishing;
             SLockRelease(&system->Lock);
-            if (!slot) return;
 
-            if (invokeCallback && g_interceptor && g_interceptor->Completed) g_interceptor->Completed(g_interceptor->User, slot->Public);
-            if (invokeCallback && responseCallback)
+            if (!Internal::IsShuttingDown())
             {
-                responseCallback(&slot->Public);
+                if (g_transport && g_transport->Completed) g_transport->Completed(g_transport->User, slot->Public);
+                if (slot->ResponseCallback) slot->ResponseCallback(&slot->Public);
             }
-
-            Internal::ReleaseSlot(slot);
+            ReleaseSlot(slot);
         }
     }
 
     namespace Internal
     {
+        void PreparedRequest::ReserveResponse(SArena* arena) const
+        {
+            if (!PreallocateResponseBytes) return;
+            SArena_BeginWrite(arena, PreallocateResponseBytes);
+            SArena_EndWrite(arena, 0);
+        }
+
         const SChar* MethodName(Method method)
         {
             switch (method)
@@ -193,7 +190,7 @@ namespace Http
         // Logs a failed request by its URL up to the query or fragment, which often carry keys and
         // tokens, and never logs the body. A server's error status is the app's to judge, so it is
         // only Info; a request that got no usable answer is a warning.
-        void LogFailure(const Response& response, const SChar* url, const char* nativeDescription)
+        static void LogFailure(const Response& response, const SChar* url, const char* nativeDescription)
         {
             if (response.Error == Error::None || response.Error == Error::Cancelled) return;
 
@@ -229,50 +226,28 @@ namespace Http
         {
             HTTPSystem* system = g_httpSystem;
             if (!system || !requestId.IsValid()) return nullptr;
-            for (u32 i = 0; i < c_maxRequestSlots; i++)
-            {
-                if (system->Slots[i].Public.Id == requestId) return &system->Slots[i];
-            }
+            for (Slot& slot : system->Slots)
+                if (slot.Public.Id == requestId) return &slot;
             return nullptr;
-        }
-
-        SChar* CopyString(SArena* arena, const SChar* source, u32 length)
-        {
-            SChar* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)length + 1);
-            S_FAIL_IF(copy == nullptr);
-            SStr_CopyCounted(copy, length + 1, source, length);
-            return copy;
-        }
-
-        SChar* CopySChar(SArena* arena, const SChar* source)
-        {
-            const u32 length = SStr_Length(source);
-            S_FAIL_IF(length == UINT32_MAX);
-            return CopyString(arena, source, length);
         }
 
         void SetHttpStatusLocked(Slot* slot, u32 statusCode)
         {
-            if (slot->Public.Id != InvalidRequestId && slot->CompletionClaimed == 0)
-            {
-                slot->Public.StatusCode = statusCode;
-                if (statusCode < 200 || statusCode >= 300)
-                {
-                    slot->Public.Error = Error::HttpStatus;
-                }
-            }
+            if (!slot->Pending() || slot->Public.Error == Error::Cancelled) return;
+            slot->Public.StatusCode = statusCode;
+            if (statusCode < 200 || statusCode >= 300) slot->Public.Error = Error::HttpStatus;
         }
 
-        bool ClaimCompletionLocked(Slot* slot, bool setError, Error error, const SChar* domain, i64 nativeCode)
+        bool ClaimCompletionLocked(Slot* slot, Error error, const SChar* domain, i64 nativeCode)
         {
-            if (slot->Public.Id == InvalidRequestId || slot->CompletionClaimed != 0) return false;
-            if (setError && slot->Public.Error != Error::Cancelled)
+            if (!slot->Pending()) return false;
+            if (error != Error::None && slot->Public.Error != Error::Cancelled)
             {
                 slot->Public.Error = error;
                 slot->Public.Platform.Domain = nativeCode != 0 ? domain : nullptr;
                 slot->Public.Platform.Code = nativeCode;
             }
-            slot->CompletionClaimed = 1;
+            slot->State = Stage::Claimed;
             // A read that ended in an error or a cancel leaves its write open; nothing more comes.
             if (SArena_IsWriting(slot->Arena)) SArena_EndWrite(slot->Arena, 0);
             return true;
@@ -283,154 +258,128 @@ namespace Http
             HTTPSystem* system = g_httpSystem;
             if (!system || IsShuttingDown()) return;
 
-            ParseFn parseCallback = nullptr;
-            Slot* slot = nullptr;
-            bool logFailure = false;
-
             SLockAcquire(&system->Lock);
-            slot = FindSlotByIdLocked(requestId);
-            if (slot && slot->CompletionClaimed != 0 && slot->EventPosted == 0 && slot->Abandoned == 0)
+            Slot* slot = FindSlotByIdLocked(requestId);
+            if (!slot || slot->State != Stage::Claimed || IsShuttingDown())
             {
-                logFailure = slot->Public.Error != Error::None;
-                parseCallback = slot->ParseCallback;
-                if (parseCallback) slot->Parsing = 1;
-            }
-            SLockRelease(&system->Lock);
-            if (!slot || IsShuttingDown()) return;
-
-            if (logFailure) LogFailure(slot->Public, slot->Url, nativeErrorDescription);
-
-            if (parseCallback)
-            {
-                parseCallback(&slot->Public);
-                SLockAcquire(&system->Lock);
-                slot = FindSlotByIdLocked(requestId);
-                if (slot) slot->Parsing = 0;
                 SLockRelease(&system->Lock);
+                return;
+            }
+
+            if (!slot->Abandoned && (slot->ParseCallback || slot->Public.Error != Error::None))
+            {
+                // ReleaseTarget waits for this stage before the app can free its callback data.
+                slot->State = Stage::Parsing;
+                SLockRelease(&system->Lock);
+                LogFailure(slot->Public, slot->Url, nativeErrorDescription);
+                if (slot->ParseCallback) slot->ParseCallback(&slot->Public);
+                SLockAcquire(&system->Lock);
                 SEventSignal(&system->ParseDone);
             }
-            if (IsShuttingDown()) return;
 
-            bool release = false;
-            SLockAcquire(&system->Lock);
-            slot = FindSlotByIdLocked(requestId);
-            if (slot && slot->CompletionClaimed != 0 && slot->EventPosted == 0 && !IsShuttingDown())
+            const bool release = slot->Abandoned || IsShuttingDown();
+            slot->State = release ? Stage::Finishing : Stage::Queued;
+            if (!release)
             {
-                if (slot->Abandoned != 0) release = true;
-                else
-                {
-                    slot->EventPosted = 1;
-                    EventQueue::Call(slot->Completions, Complete, (void*)(uintptr_t)requestId.Value);
-                }
+                slot->Completions.Call(Complete, (void*)(uintptr_t)requestId.Value);
             }
             SLockRelease(&system->Lock);
-
             if (release) ReleaseSlot(slot);
         }
 
-        void ReleaseSlot(Slot* slot)
+        void Bind(Dispatch::Target target, const Transport* transport)
         {
-            HTTPSystem* system = g_httpSystem;
-            SLockAcquire(&system->Lock);
-            const Backend::DetachedNative detached = Backend::DetachSlotLocked(slot->Index);
-            slot->Public.Id = InvalidRequestId;
-            SArena_Reset(slot->Arena);
-            if (system->SlotsInUse > 0) system->SlotsInUse--;
-            SLockRelease(&system->Lock);
-
-            Backend::DestroyDetached(detached);
+            g_target = target;
+            g_transport = transport;
         }
 
-        void Bind(const Interceptor* interceptor) { g_interceptor = interceptor; }
-
-        Header* CopyHeaders(SArena* arena, const Header* headers, u32 count)
+        static Header* CopyHeaders(SArena* arena, const Header* headers, u32 count)
         {
             Header* copies = count ? SArena_PushArrayRaw<Header>(arena, count) : nullptr;
-            for (u32 i = 0; i < count; i++) copies[i] = { CopySChar(arena, headers[i].Name), CopySChar(arena, headers[i].Value) };
+            for (u32 i = 0; i < count; i++)
+            {
+                const Header& header = headers[i];
+                copies[i] = { SArena_PushCopy(arena, header.Name, (size_t)SStr_Length(header.Name) + 1),
+                    SArena_PushCopy(arena, header.Value, (size_t)SStr_Length(header.Value) + 1) };
+            }
             return copies;
         }
 
-        bool Deliver(RequestId id, const Scripted& response)
+        bool Deliver(RequestId id, const Reply& response)
         {
             HTTPSystem* system = g_httpSystem;
             if (!system || IsShuttingDown() || response.BodyLengthBytes > c_maxResponseBodyBytes) return false;
             SLockAcquire(&system->Lock);
             Slot* slot = FindSlotByIdLocked(id);
-            const bool held = slot && slot->Intercepted && slot->CompletionClaimed == 0;
-            if (held)
+            const bool pending = slot && slot->AwaitingReply();
+            if (pending)
             {
                 if (response.BodyLengthBytes)
                 {
-                    void* body = SArena_AllocRaw(slot->Arena, (size_t)response.BodyLengthBytes, alignof(u8));
-                    memcpy(body, response.Body, (size_t)response.BodyLengthBytes);
-                    slot->Public.Body = (const u8*)body;
+                    slot->Public.Body = SArena_PushCopy(slot->Arena, (const u8*)response.Body, response.BodyLengthBytes);
                     slot->Public.BodyLengthBytes = response.BodyLengthBytes;
                 }
                 slot->ResponseHeaders = CopyHeaders(slot->Arena, response.Headers, response.HeaderCount);
                 slot->ResponseHeaderCount = response.HeaderCount;
-                if (response.Error != Error::None) ClaimCompletionLocked(slot, true, response.Error);
-                else
-                {
-                    SetHttpStatusLocked(slot, response.StatusCode);
-                    ClaimCompletionLocked(slot);
-                }
+                if (response.Error == Error::None) SetHttpStatusLocked(slot, response.StatusCode);
+                ClaimCompletionLocked(slot, response.Error);
             }
             SLockRelease(&system->Lock);
-            if (held) RunContinuation(id);
-            return held;
+            if (pending) RunContinuation(id);
+            return pending;
         }
 
-        void ReleaseQueue(EventQueue::Queue* queue)
+        static Backend::CancelOp CancelNativeLocked(Slot* slot)
+        {
+            slot->Public.Error = Error::Cancelled;
+            slot->Public.Platform = {};
+            return Backend::PrepareCancelLocked(slot);
+        }
+
+        void ReleaseTarget(Dispatch::Target target)
         {
             HTTPSystem* system = g_httpSystem;
             if (!system || IsShuttingDown()) return;
 
-            Slot* queued[c_maxRequestSlots] = {};
+            Slot* release[c_maxRequestSlots] = {};
             Backend::CancelOp cancels[c_maxRequestSlots] = {};
-            u32 queuedCount = 0;
+            u32 releaseCount = 0;
             u32 cancelCount = 0;
+            bool parsing = false;
 
             SLockAcquire(&system->Lock);
             for (Slot& slot : system->Slots)
             {
-                if (slot.Public.Id == InvalidRequestId || slot.Completions != queue) continue;
-                slot.Abandoned = 1;
-                if (slot.EventPosted == 1)
+                if (!slot.Public.Id || slot.Completions.User != target.User) continue;
+                if (slot.State == Stage::Parsing) parsing = true;
+                if (slot.Abandoned) continue;
+                slot.Abandoned = true;
+                if (slot.State == Stage::Queued || (slot.Pending() && !slot.Native))
                 {
-                    slot.EventPosted = 2;
-                    queued[queuedCount++] = &slot;
+                    slot.State = Stage::Finishing;
+                    release[releaseCount++] = &slot;
                 }
-                else if (slot.CompletionClaimed == 0 && slot.Intercepted)
-                {
-                    slot.CompletionClaimed = 1;
-                    slot.EventPosted = 2;
-                    queued[queuedCount++] = &slot;
-                }
-                else if (slot.CompletionClaimed == 0)
-                {
-                    cancels[cancelCount++] = Backend::PrepareCancelLocked(&slot);
-                }
+                else if (slot.Pending()) cancels[cancelCount++] = CancelNativeLocked(&slot);
             }
             SLockRelease(&system->Lock);
 
             for (u32 i = 0; i < cancelCount; i++) Backend::FinishCancel(cancels[i]);
-            for (u32 i = 0; i < queuedCount; i++) ReleaseSlot(queued[i]);
+            for (u32 i = 0; i < releaseCount; i++) ReleaseSlot(release[i]);
 
-            for (;;)
+            while (parsing)
             {
-                bool parsing = false;
+                SEventWait(&system->ParseDone);
+                parsing = false;
                 SLockAcquire(&system->Lock);
                 for (const Slot& slot : system->Slots)
                 {
-                    if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && slot.Parsing != 0)
+                    if (slot.Completions.User == target.User && slot.State == Stage::Parsing)
                     {
                         parsing = true;
                         break;
                     }
                 }
                 SLockRelease(&system->Lock);
-                if (!parsing) break;
-                SEventWaitFor(&system->ParseDone, 1);
             }
         }
     }
@@ -442,7 +391,9 @@ namespace Http
         HTTPSystem* system = SArena_Push<HTTPSystem>(arena);
         system->Arena = arena;
         system->NextRequestId = 1;
-        SStr_Copy(system->AppName, appName && appName[0] ? appName : S("LoopUI"));
+        SChar name[128];
+        SStr_Copy(name, appName && appName[0] ? appName : S("LoopUI"));
+        SStr_Format(system->UserAgent, S("%s/1.0"), name);
         SAtomicStore(&g_shuttingDown, 0);
         g_httpSystem = system;
         Backend::Initialize();
@@ -450,59 +401,22 @@ namespace Http
 
     RequestId Start(const Request& request)
     {
-        if (!ValidateRequest(request) || !Backend::ValidateUrl(request.Url))
-        {
-            return InvalidRequestId;
-        }
+        Internal::PreparedRequest prepared;
+        if (!PrepareRequest(request, &prepared)) return InvalidRequestId;
 
-        EventQueue::Queue* completions = EventQueue::Current();
-        S_FAIL_IF(!completions, S("Requests are started from a context's frame thread"));
-        const Internal::Interceptor* interceptor = g_interceptor && g_interceptor->Intercept ? g_interceptor : nullptr;
-        if (!g_httpSystem || (!interceptor && !Backend::EnsureSession(g_httpSystem->AppName))) return InvalidRequestId;
+        S_FAIL_IF(!g_target.Post, S("Requests are started from a context's frame thread"));
 
-        Internal::Slot* slot = AcquireSlot();
+        Internal::Slot* slot = AcquireSlot(request);
         if (!slot) return InvalidRequestId;
         const RequestId requestId = slot->Public.Id;
 
-        slot->Completions = completions;
-        slot->Public.UserData = request.UserData;
-        slot->ParseCallback = request.ParseCallback;
-        slot->ResponseCallback = request.ResponseCallback;
-        slot->Url = Internal::CopySChar(slot->Arena, request.Url);
-
-        if (request.BodyLengthBytes > 0)
-        {
-            slot->RequestBody = SArena_AllocRaw(slot->Arena, request.BodyLengthBytes, alignof(byte));
-            S_FAIL_IF(slot->RequestBody == nullptr);
-            memcpy(slot->RequestBody, request.Body, request.BodyLengthBytes);
-            slot->RequestBodyLength = request.BodyLengthBytes;
-        }
-
-        if (request.PreallocateResponseBytes > 0)
-        {
-            SArena_BeginWrite(slot->Arena, request.PreallocateResponseBytes);
-            SArena_EndWrite(slot->Arena, 0);
-        }
-
-        if (interceptor)
-        {
-            Internal::Scripted response;
-            const Internal::Route route = interceptor->Intercept(interceptor->User, requestId, request, &response);
-            if (route != Internal::Route::Live)
-            {
-                slot->Intercepted = true;
-                slot->RequestMethod = request.Method;
-                if (route == Internal::Route::Respond) Internal::Deliver(requestId, response);
-                return requestId;
-            }
-            if (!Backend::EnsureSession(g_httpSystem->AppName))
-            {
-                Internal::ReleaseSlot(slot);
-                return InvalidRequestId;
-            }
-        }
-
-        Backend::Start(slot, request);
+        if (g_transport && g_transport->Send && g_transport->Send(g_transport->User, requestId, request)) return requestId;
+        if (Internal::IsShuttingDown()) return InvalidRequestId;
+        SLockAcquire(&g_httpSystem->Lock);
+        Backend::EnsureSessionLocked(g_httpSystem->UserAgent);
+        slot->Native = true;
+        SLockRelease(&g_httpSystem->Lock);
+        Backend::Start(slot, prepared);
         return requestId;
     }
 
@@ -514,23 +428,27 @@ namespace Http
         if (!system || Internal::IsShuttingDown()) return;
 
         Backend::CancelOp op = {};
-        bool held = false;
         SLockAcquire(&system->Lock);
         Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId);
-        if (slot && slot->CompletionClaimed == 0 && slot->Intercepted)
+        if (!slot || !slot->Pending() || slot->Abandoned || slot->Public.Error == Error::Cancelled)
         {
-            held = true;
-            slot->Public.Error = Error::Cancelled;
-            Internal::ClaimCompletionLocked(slot);
+            SLockRelease(&system->Lock);
+            return;
         }
-        else if (slot && slot->CompletionClaimed == 0)
-        {
-            op = Backend::PrepareCancelLocked(slot);
-        }
+        const bool native = slot->Native;
+        if (native) op = Internal::CancelNativeLocked(slot);
+        else Internal::ClaimCompletionLocked(slot, Error::Cancelled);
         SLockRelease(&system->Lock);
 
-        if (held) Internal::RunContinuation(requestId);
-        else Backend::FinishCancel(op);
+        if (native) Backend::FinishCancel(op);
+        else Internal::RunContinuation(requestId);
+    }
+
+    const SChar* Internal::Slot::FindResponseHeader(const SChar* name) const
+    {
+        for (u32 i = 0; i < ResponseHeaderCount; ++i)
+            if (!SStr_CompareIgnoreCaseAscii(ResponseHeaders[i].Name, name)) return ResponseHeaders[i].Value;
+        return nullptr;
     }
 
     const SChar* GetResponseHeader(Response* response, const SChar* name)
@@ -544,37 +462,18 @@ namespace Http
         Internal::Slot* slot = FindSlotByResponseLocked(response);
         SLockRelease(&system->Lock);
         if (!slot) return nullptr;
-        if (!slot->Intercepted) return Backend::GetResponseHeader(slot, name);
-        for (u32 i = 0; i < slot->ResponseHeaderCount; i++)
-            if (!SStr_CompareIgnoreCaseAscii(slot->ResponseHeaders[i].Name, name)) return slot->ResponseHeaders[i].Value;
-        return nullptr;
+        return slot->Native ? Backend::GetResponseHeader(slot, name) : slot->FindResponseHeader(name);
     }
 
-    static bool Held(const Internal::Slot& slot) { return slot.Intercepted && !slot.CompletionClaimed; }
-
-    u32 Internal::HeldRequests(EventQueue::Queue* queue, HeldRequest (&held)[c_maxRequestSlots])
+    u32 Internal::Snapshot(Dispatch::Target target, Activity (&requests)[c_maxRequestSlots])
     {
         HTTPSystem* system = g_httpSystem;
         if (!system) return 0;
         u32 count = 0;
         SLockAcquire(&system->Lock);
         for (const Slot& slot : system->Slots)
-            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && Held(slot))
-                held[count++] = { slot.Public.Id, slot.RequestMethod, slot.Url };
-        SLockRelease(&system->Lock);
-        return count;
-    }
-
-    u32 InFlight(EventQueue::Queue* queue, bool includeHeld)
-    {
-        HTTPSystem* system = g_httpSystem;
-        if (!system) return 0;
-        u32 count = 0;
-        SLockAcquire(&system->Lock);
-        for (const Internal::Slot& slot : system->Slots)
-        {
-            if (slot.Public.Id != InvalidRequestId && slot.Completions == queue && (includeHeld || !Held(slot))) count++;
-        }
+            if (slot.Public.Id && slot.Completions.User == target.User && !slot.Abandoned)
+                requests[count++] = { slot.Public.Id, slot.RequestMethod, slot.Url, slot.AwaitingReply() };
         SLockRelease(&system->Lock);
         return count;
     }

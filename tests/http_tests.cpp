@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/platform/http/http_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include <stdio.h>
 #include <string.h>
@@ -228,7 +228,11 @@ namespace
         if (response->Error != Http::Error::Cancelled || (uintptr_t)response->UserData != expectedTag) g.CancelsAllCancelled = false;
     }
 
-    void MethodParse(Http::Response* response) { response->Parsed.Data = response->UserData; }
+    void MethodParse(Http::Response* response)
+    {
+        const SChar* reply = Http::GetResponseHeader(response, S("x-reply"));
+        if (reply && !SStr_Compare(reply, S("accepted"))) response->Parsed.Data = response->UserData;
+    }
 
     void MethodArrived(Http::Response* response)
     {
@@ -271,24 +275,20 @@ namespace
             g.MethodValidationChecked = true;
             SChar url[64];
             SStr_Format(url, S("http://127.0.0.1:%u/invalid"), (u32)g.Port);
-            Http::Request badGet = {};
-            badGet.Method = Http::Method::Get;
-            badGet.Url = url;
-            badGet.Body = "x";
-            badGet.BodyLengthBytes = 1;
-            if (Http::RequestId id = Http::Start(badGet); id != Http::InvalidRequestId)
+            const auto expectRejected = [](const Http::Request& request)
             {
-                g.MethodsOk = false;
-                Http::Cancel(id);
-            }
-            Http::Request badMethod = {};
-            badMethod.Method = (Http::Method)99;
-            badMethod.Url = url;
-            if (Http::RequestId id = Http::Start(badMethod); id != Http::InvalidRequestId)
-            {
-                g.MethodsOk = false;
-                Http::Cancel(id);
-            }
+                if (const auto id = Http::Start(request))
+                {
+                    g.MethodsOk = false;
+                    Http::Cancel(id);
+                }
+            };
+            expectRejected({ .Url = url, .Body = "x", .BodyLengthBytes = 1 });
+            expectRejected({ .Method = (Http::Method)99, .Url = url });
+            const Http::Header badName = { S("Invalid Name"), S("x") };
+            const Http::Header badValue = { S("X-Test"), S("one\r\ntwo") };
+            expectRejected({ .Url = url, .Headers = &badName, .HeaderCount = 1 });
+            expectRejected({ .Url = url, .Headers = &badValue, .HeaderCount = 1 });
         }
         if (g.BodyChecked && g.MethodIndex < c_methodCaseCount)
         {
@@ -297,11 +297,15 @@ namespace
             {
                 SChar url[64];
                 SStr_Format(url, S("http://127.0.0.1:%u/method"), (u32)g.Port);
+                const Http::Header headers[] = { { S("X-First"), S("first-value") }, { S("X-Second"), S("second-value") } };
                 Http::Request req = {};
                 req.Method = testCase.Method;
                 req.Url = url;
+                req.Headers = headers;
+                req.HeaderCount = 2;
                 req.Body = testCase.Body;
                 req.BodyLengthBytes = testCase.Body ? (u32)strlen(testCase.Body) : 0;
+                req.PreallocateResponseBytes = 4096;
                 req.UserData = (void*)(uintptr_t)(0x100u + g.MethodIndex);
                 req.ParseCallback = MethodParse;
                 req.ResponseCallback = MethodArrived;
@@ -318,13 +322,15 @@ namespace
                 if (s != c_noSocket)
                 {
                     g.MethodServed = true;
-                    char head[256] = {};
+                    char head[1024] = {};
                     char body[128] = {};
                     ReadRequest(s, head, sizeof(head), body, sizeof(body));
                     if (strncmp(head, testCase.Prefix, strlen(testCase.Prefix)) != 0
+                        || !strstr(head, "first-value\r\n") || !strstr(head, "second-value\r\n")
+                        || !strstr(head, "LoopUIHttpTests/1.0")
                         || strcmp(body, testCase.Body ? testCase.Body : "") != 0)
                         g.MethodsOk = false;
-                    const char* resp = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    const char* resp = "HTTP/1.1 200 OK\r\nX-Reply: accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                     SendAll(s, resp, strlen(resp));
                     CloseSocket(s);
                 }
@@ -350,6 +356,7 @@ namespace
                     ReadRequest(s);
                     if (g.CancelSocketsCount < c_cancelRounds) g.CancelSockets[g.CancelSocketsCount++] = s;
                     else CloseSocket(s);
+                    Http::Cancel(g.CancelId);
                     Http::Cancel(g.CancelId);
                     g.CancelId = Http::InvalidRequestId;
                 }
@@ -387,7 +394,7 @@ namespace
             }
             if (SAtomicLoad(&g.ParseEntered) != 0)
             {
-                Http::Internal::ReleaseQueue(EventQueue::Current());
+                Http::Internal::ReleaseTarget(EventQueue::Target(EventQueue::Current()));
                 g.ParseDrainWaited = SAtomicLoad(&g.ParseFinished) != 0;
                 g.ParseDrainChecked = true;
             }
@@ -435,7 +442,7 @@ int RunHttpTests(const SChar* dataDir)
         c_methodCaseCount, g.MethodsOk);
     printf("%s Http: %u cancelled requests complete and release slots (started %u, completed %u, cancelled %d)\n",
         cancelPassed ? "pass" : "FAIL", c_cancelRounds, g.CancelsStarted, g.CancelsCompleted, g.CancelsAllCancelled);
-    printf("%s Http: ReleaseQueue drains in-flight ParseCallback (checked %d, waited %d, responded %d)\n",
+    printf("%s Http: ReleaseTarget drains in-flight ParseCallback (checked %d, waited %d, responded %d)\n",
         parseDrainPassed ? "pass" : "FAIL", g.ParseDrainChecked, g.ParseDrainWaited, g.ParseDrainResponded);
     printf("%s Http: shutdown with a request in flight (result %d, started %d, connected %d, responded %d)\n",
         shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Hang != Http::InvalidRequestId, g.Held != c_noSocket, g.HangResponded);

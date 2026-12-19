@@ -1,6 +1,6 @@
 #include "tests/ui/interaction_app.h"
-#include "loopui/platform/clipboard/clipboard.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/clipboard.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/components/composites/collections/list_view.h"

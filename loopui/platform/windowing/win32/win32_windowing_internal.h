@@ -1,5 +1,5 @@
 #pragma once
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/platform/input/sink_internal.h"
 #include "loopui/platform/input/drop.h"
 
 namespace Windowing::Internal
@@ -14,21 +14,21 @@ namespace Windowing::Internal
         bool TrackingClientLeave = false;
         bool TrackingNonClientLeave = false;
 
-        bool PostMove(EventQueue::Queue* events, i32 x, i32 y);
-        bool PostLeave(EventQueue::Queue* events, bool isNonClient, bool hasCapture);
+        bool PostMove(Input::Sink events, i32 x, i32 y);
+        bool PostLeave(Input::Sink events, bool isNonClient, bool hasCapture);
         void Invalidate();
     };
 
-    bool PostPointerMove(EventQueue::Queue* events, i32 x, i32 y);
+    bool PostPointerMove(Input::Sink events, i32 x, i32 y);
     f32 GetScaleFactor();
 
-    bool RegisterDropTarget(void* window, EventQueue::Queue* events);
+    bool RegisterDropTarget(void* window, Input::Sink events);
     void RevokeDropTarget(void* window);
 
     Input::DropSummary SummarizeDropData(void* dataObject);
     Input::DropPayload* ReadDropData(void* dataObject, u32 wantedKinds = Input::DropKind::All);
 
-    bool InitializeDirectManipulation(void* window, EventQueue::Queue* events, u32 updateMsg, uintptr_t timerId);
+    bool InitializeDirectManipulation(void* window, Input::Sink events, u32 updateMsg, uintptr_t timerId);
     void ShutdownDirectManipulation(void* window);
     void ResizeDirectManipulation(u32 width, u32 height);
     bool HandleDirectManipulationHitTest(void* window, u32 pointerId);

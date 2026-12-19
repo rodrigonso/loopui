@@ -4,9 +4,9 @@
 #include "loopui/core/json.h"
 #include "loopui/host/host.h"
 #include "loopui/host/host_internal.h"
-#include "loopui/platform/event_queue/event_queue_internal.h"
+#include "loopui/runtime/event_queue_internal.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
-#include "loopui/platform/renderer/internal/draw_list.h"
+#include "loopui/renderer/internal/draw_list.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -82,7 +82,7 @@ namespace
             }
             if (g_clickedAt && UI::GetFrameTimeUs() >= g_clickedAt + 100000) UI::Text(S("done"), SString_Literal(frame, S("Done")));
             if (UI::Button::Build(S("interrupt"), SString_Literal(frame, S("Interrupt"))).MousePressed(Input::PointerButton::Left))
-                EventQueue::PostScroll(EventQueue::Current(), { .Y = 1 }, 0);
+                EventQueue::Sink(EventQueue::Current()).Scroll({ .Y = 1 }, 0);
             if (g_authorizations == 2) UI::Text(S("approved_once"), SString_Literal(frame, S("Approved once")));
             if (g_driven && driver.Connected && !UI::IsAutomated()) UI::Text(S("driven"), SString_Literal(frame, S("Attached")));
             if (g_sharedBetweenCommands) UI::Text(S("shared"), SString_Literal(frame, S("Sharing")));
@@ -300,7 +300,11 @@ namespace
         config.Initialize = [](SArena*, SArena*, const SChar* directory)
         {
             // Redirect discovery for this child only, before the transport thread starts.
-            FileSystem::Internal::Bind({ .Folders = directory });
+            static const SChar* root = directory;
+            FileSystem::Internal::Bind({ .Resolve = [](void*, SArena* arena, FileSystem::Directory) -> const SChar*
+            {
+                return SArena_PushCopy(arena, root, SStr_Length(root) + 1);
+            } });
             SChar windows[c_path], name[48];
             Automation::WindowRegistrationName(name, SCurrentProcessId());
             if (!Expect(Automation::WindowDirectory(windows, c_path) && FileSystem::JoinPath(windows, name, registration, c_path),

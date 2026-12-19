@@ -3,8 +3,8 @@
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/theme.h"
 #include "loopui/ui/theme_internal.h"
-#include "loopui/platform/icons/icons.h"
-#include "loopui/platform/renderer/renderer.h"
+#include "loopui/renderer/icons/icons.h"
+#include "loopui/renderer/renderer.h"
 
 namespace UI
 {

@@ -1,7 +1,7 @@
 #pragma once
 
 // Public umbrella header for LoopUI applications.
-// Includes the entire portable public API (core, platform services, UI, components, and host)
+// Includes the entire portable public API
 // without exposing internal headers or native OS headers.
 
 // Core
@@ -20,24 +20,30 @@
 #include "loopui/core/utils.h"
 
 // Platform services
-#include "loopui/platform/clipboard/clipboard.h"
 #include "loopui/platform/desktop/desktop.h"
-#include "loopui/platform/event_queue/event_queue.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
+#include "loopui/platform/image/codec.h"
 #include "loopui/platform/resources/resources.h"
-#include "loopui/platform/icons/icons.h"
-#include "loopui/platform/image/image.h"
 #include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/logging/logger.h"
-#include "loopui/platform/renderer/types.h"
-#include "loopui/platform/renderer/path.h"
-#include "loopui/platform/renderer/renderer.h"
-#include "loopui/platform/renderer/shader.h"
-#include "loopui/platform/tasks/tasks.h"
 #include "loopui/platform/text/text.h"
 #include "loopui/platform/windowing/windowing.h"
+
+// Runtime
+#include "loopui/runtime/clipboard.h"
+#include "loopui/runtime/event_queue.h"
+#include "loopui/runtime/tasks.h"
+
+// Renderer
+#include "loopui/renderer/family.h"
+#include "loopui/renderer/icons/icons.h"
+#include "loopui/renderer/image.h"
+#include "loopui/renderer/types.h"
+#include "loopui/renderer/path.h"
+#include "loopui/renderer/renderer.h"
+#include "loopui/renderer/shader.h"
 
 // UI foundation
 #include "loopui/ui/animations.h"
@@ -48,6 +54,8 @@
 #include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/input/actions.h"
+#include "loopui/ui/input/keys.h"
+#include "loopui/ui/input/drop.h"
 #include "loopui/ui/components/component.h"
 
 // UI components — primitives

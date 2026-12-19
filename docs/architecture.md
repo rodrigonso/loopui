@@ -12,20 +12,23 @@
 │   │   ├── filesystem/                 #     File access
 │   │   ├── logging/                    #     Log levels, file, and platform sink
 │   │   ├── crash/                      #     Crash handler, faults, and the crash report
-│   │   ├── event_queue/                #     Thread-safe per-context event & callback queue
-│   │   ├── input/                      #     Keys, chords, bindings and drop events
-│   │   ├── clipboard/                  #     System text clipboard or per-context offscreen storage
+│   │   ├── dispatch/                   #     Callback and wake target contract
+│   │   ├── input/                      #     Native input translation, event sink and drop payloads
+│   │   ├── clipboard/                  #     System text clipboard
 │   │   ├── desktop/                    #     Owner-bound native dialogs and external actions
 │   │   ├── resources/                  #     Packaged app files and native lookup
 │   │   ├── windowing/                  #     Window contract and native message loop
 │   │   ├── ipc/                        #     Private local endpoints and shared memory, for automation
 │   │   ├── module/                     #     Dynamic libraries, for hot reload
-│   │   ├── tasks/                      #     Asynchronous and periodic work
-│   │   ├── text/                       #     Encoding and typography
-│   │   ├── icons/                      #     Semantic icons and generated mappings
-│   │   ├── image/                      #     Image registry + WIC/ImageIO backends
-│   │   ├── http/                       #     Async HTTP API + WinHTTP/NSURLSession
-│   │   └── renderer/                   #     Drawing API + d3d11/ and metal/
+│   │   ├── tasks/                      #     Native worker and timer dispatch
+│   │   ├── text/                       #     System font roles and installed font discovery
+│   │   ├── image/                      #     Pixel codecs + WIC/ImageIO backends
+│   │   └── http/                       #     Async HTTP API + WinHTTP/NSURLSession
+│   ├── runtime/                        #   Event queues, task scheduler and contextual clipboard
+│   ├── renderer/                       #   Frame lifecycle, drawing, images, fonts, icons and shaders
+│   │   ├── internal/                   #     Draw list, glyph atlas, text and texture cache
+│   │   ├── d3d11/                      #     Windows graphics backend
+│   │   └── metal/                      #     macOS graphics backend
 │   ├── ui/                             #   UI, presentation settings, themes, input actions, components
 │   ├── host/                           #   Application hosts, frame loop, config.json persistence, debug overlay
 │   ├── automation/                     #   Automation engine, its command language and server, hot-reload loader
@@ -41,14 +44,34 @@
 └── CMakePresets.json                   # Windows and macOS Debug/Release presets
 ```
 
-## Five layers, strictly downward
+## Dependency direction
 
-Dependencies flow strictly downward: `apps / entry / harness / tests` → `automation/` → `host/` → `ui/` → `platform/` → `core/` (with root `ui/` files — grouped as `ui/core` in `loopui_arch` — and `ui/input/` strictly below `ui/components/`).
+Dependencies point down. Runtime and renderer are peers: neither depends on the other.
+The host binds them together. Within UI, `ui/core` (root `ui/` files in `loopui_arch`)
+and `ui/input/` sit below `ui/components/`.
+
+```
+    apps / entry / harness / tests
+                 |
+             automation
+                 |
+                host
+                 |
+                 ui
+              /      \
+          runtime   renderer
+              \      /
+              platform
+                 |
+                core
+```
 
 | Layer | Contains | OS dependency |
 |---|---|---|
 | `core/` | Pure leaf foundations everything else builds on (types, arenas, virtual memory, crash checks/notes, strings, sync, time, JSON) | Virtual memory & crash trap isolated behind `core/memory/` |
 | `platform/` | One subdirectory per OS capability, each a portable contract plus its backends | Isolated to the backend directories |
+| `runtime/` | Queue storage and delivery, task cancellation and rearming, virtual timers, offscreen clipboard | None |
+| `renderer/` | Drawing API, frame coordination, image handles, glyphs, font families, icons and shaders | Graphics and icon backends only |
 | `ui/` | The immediate-mode toolkit, presentation settings, themes, actions, and components | None |
 | `host/` | Window, headless, and offscreen hosts, frame loop, `config.json` persistence, debug overlay | None |
 | `automation/` | The engine that drives a host as a person would, its command language, the server the `loopui` CLI talks to, and the hot-reload loader | None |
@@ -64,15 +87,15 @@ implementations in named backend subdirectories:
 
 | | |
 |---|---|
-| **Portable** — may **not** include native OS or backend headers | All of `core/` (except `core/memory/win32|macos`), `ui/`, `host/`, `automation/`, `entry_internal.h`, and every capability contract directly under `platform/` |
+| **Portable** — may **not** include native OS or backend headers | `core/` (except its memory backends), platform contracts, `runtime/`, shared `renderer/` code, `ui/`, `host/`, `automation/` and `entry_internal.h` |
 | **Backends** — may include native APIs | `win32/` and `macos/` directories, renderer `d3d11/` and `metal/`, HTTP `winhttp/` and `nsurlsession/`, image `wic/` and `imageio/`, plus `loopui/win32.h` and `loopui/macos.h` |
 
 Backend files are named `<platform>_<module>` after the directory they live in —
 `win32_windowing.cpp`, `d3d11_text.cpp`, `winhttp_http.cpp` — so a file's backend is obvious from
 its name alone, not just its path. They compile as **`LoopUIWin32`** and **`LoopUIMacOS`**,
 object libraries whose objects are folded into the static library. Being separate targets lets
-them carry their own precompiled headers, which is why backend translation units never include
-`windows.h` themselves. `LoopUIMacOS` owns the Objective-C++ sources and enables ARC only for
+them carry their own precompiled headers. The core memory backends opt out and include the
+OS headers directly. `LoopUIMacOS` owns the Objective-C++ sources and enables ARC only for
 that language. PCH reliance is limited to compiled target sources: backend *headers* still include
 their prerequisites explicitly, because a header must compile on its own terms.
 
@@ -83,6 +106,19 @@ it, so one that reads higher-layer state back could not be reimplemented for ano
 without dragging those layers along. Values a backend needs are pushed in through its own contract
 — `Windowing::SetAppearance`, `Renderer::SetDefaultFont`, or callbacks on `Windowing::LaunchConfig` —
 or passed per frame, as the clear colour is.
+
+The host passes `Input::Sink` to windowing and `Dispatch::Target` to services that post work
+or wake a frame. Neither exposes queue storage. Native task dispatch calls the runtime's
+fire callback. Virtual timers wait for the queue clock before dispatch, then use the same
+task slot, cancellation and completion path as native timers. Automation supplies HTTP replies
+and resolves sandbox directories through service hooks; the platform does not interpret routes,
+holds or sandbox folder names.
+
+`platform/http/http.cpp` validates requests, prepares the method, header sizes and user agent,
+and owns completion delivery. WinHTTP and NSURLSession retain the request data they need and
+report the result once. A claimed result can be parsed before it is queued for the frame thread.
+Releasing a context drops queued replies, waits for active parsers, and prevents any later native
+completion from reaching that context.
 
 `loopui/entry.cpp` supplies `wWinMain` or `main` and is linked separately from the library.
 It runs `HEADLESS` apps directly through `Host::RunHeadless`. For other apps it passes the
@@ -97,11 +133,12 @@ exception to the portable-header rule.
 | Check | Catches |
 |---|---|
 | `tools/check/main.cpp` (`loopui_source_checks`) — in the build, whenever a source or header changes | Runs both layering and AI-slop/convention checks in one native pass: portable files including platform/backend headers or `platform/` including `ui/` (`LOOPUI001`), STL containers/utilities in `loopui/` (`LOOPUI010`), raw heap allocations (`LOOPUI011`), `wchar_t`/`L"..."` in portable code (`LOOPUI012`), C++ exceptions (`LOOPUI013`), failure-path bypasses (`LOOPUI020`), stray debug prints (`LOOPUI021`), `TODO`/stub markers (`LOOPUI030`), banner/emoji clutter (`LOOPUI031`), `#if 0` dead code and `using namespace std` in headers (`LOOPUI032`), backend file naming (`LOOPUI040`), and `SString_FromCStr` on literals (`LOOPUI041`). |
-| `loopui/pch_platform.h` — precompiled for `LoopUIWin32` | The same rule by construction: the backend PCH omits the UI headers, so `UI::` does not resolve in a backend even without an include. |
+| `pch_core.h`, `pch_platform.h` and CMake PCH selection | Core, platform, runtime and renderer sources never inherit the UI PCH. Native backends use the platform PCH, which does not import runtime or renderer headers. |
 | `LoopUIHeaderChecks` — one generated TU per portable header | Both self-containment and transitive OS-header leakage: auto-discovers every portable header under `loopui/` (`CONFIGURE_DEPENDS`) and compiles each one *alone* with no PCH, `LOOPUI_NO_SHORT_NAMES`, and `loopui/layering_assertions.h`. Built when LoopUI is the top-level project; an app that adds LoopUI as a subdirectory opts in with `LOOPUI_BUILD_HEADER_CHECKS=ON`. |
 
 If you hit `LOOPUI001`, either move the code into a backend directory or add the operation to the
-owning portable contract. Backends and `core/compiler.h` are exempt by design. Every new portable
+owning portable contract. Native backends may include OS headers, but must still obey the
+layer order. Every new portable
 header under `loopui/` is picked up automatically by `LoopUIHeaderChecks` and must compile with
 nothing included before it.
 
@@ -189,7 +226,11 @@ framed. Other threads reach a context only through its event queue.
 - **Window host** (`host/host.cpp`): the platform thread (`win32_windowing.cpp`,
   `macos_windowing.mm`) owns the window and its message pump, and posts input into the context's
   queue. A render thread of the host's own creates the context and runs every frame, so a modal
-  resize or move loop on the platform thread never stalls drawing. A drag from another app is
+  resize or move loop on the platform thread never stalls drawing. The window thread can wait
+  up to 50 ms for a resize. It arms the wait while publishing the new size, before waking the
+  renderer. Submission or shutdown signals the same event on both platforms. AppKit can also
+  take a completed Metal surface directly if its resize token and pixel dimensions match.
+  A drag from another app is
   asked about on the platform thread, which answers with what the UI found in its last frame
   (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
   move; a drop's data is read there while the OS lends it, and posted with the drop.
@@ -219,11 +260,14 @@ Wait -> Frame(time, delta, environment, target)
                    +-> Drain the context's EventQueue
 ```
 
-The window and headless hosts wait between frames (`host/host.cpp`). A frame is due at once
+The window and headless hosts share startup, the `Host::Step` loop and shutdown in
+`host/host.cpp`. The headless path stops after dispatch and `App::Begin`, without a renderer.
+`host/settings.cpp` owns section persistence, and `host/debug_overlay.cpp` owns the optional
+diagnostics UI. A frame is due at once
 when the last one asked for another, when something is posted to the queue, or when a frame
-scheduled with `UI::RequestFrameAfter` comes due. A frame reached through an actual wait
-gets zero delta, so idle time does not advance delta-driven animation; logical `now` still
-advances, which lets timers and debounce deadlines expire. Deltas are clamped to 100 ms. The
+scheduled with `UI::RequestFrameAfter` comes due. After an idle wait, headless frames get
+zero delta and windowed frames get at most 16,667 microseconds. Logical `now` still
+advances, which lets timers and debounce deadlines expire. All deltas are clamped to 100 ms. The
 completed frame's UI data stays readable until the next frame begins.
 
 The host reads the window metrics before each frame. `UI::Environment::Backdrop` records
@@ -266,14 +310,29 @@ Host clock domains are intentionally separate:
   and headless hosts, the stepped clock for the offscreen host.
 - `Time::GetLocalDateTime()` remains the real civil clock.
 
+## Renderer lifecycle
+
+`renderer/frame.cpp` opens and closes recording, manages the glyph atlas and collects
+released resources. Backends prepare a target, submit or discard its work, and drain before
+shutdown. A zero-sized or unavailable target still closes its recording without opening an
+atlas batch. Cancellation never presents; Metal still commits pending atlas uploads because
+the next frame can reuse those glyphs.
+
+`renderer/internal/draw_list.h` replays commands in paint order, resolves the source texture
+for copies and backdrop captures, and counts draws and shader passes. Both backends use the
+same recent peak to size their upload buffers. D3D11 owns each dynamic buffer with its view
+and capacity. Metal keeps draw and glyph staging buffers together per in-flight frame and
+trims each set when its slot is reused. Pipeline binding and synchronization stay native.
+
 ## Image rendering
 
 `UI::Image` handles layout, fit, alignment and fallback content. `Renderer::DrawImage` in
-`renderer/image.cpp` prepares fractional geometry, clipping, texture coordinates and tint for
+`renderer/draw_image.cpp` prepares fractional geometry, clipping, texture coordinates and tint for
 the existing quad batch. Each backend's quad shader isolates image sampling and tinting before
 applying shared clip coverage.
 
-The image system owns source bytes and pins pixels during upload. `internal/image_cache.cpp`
+`platform/image/codec.h` supports encoding and decoding without a renderer. The registry in
+`renderer/image_registry.cpp` owns source bytes and pins pixels during upload. `renderer/internal/image_cache.cpp`
 owns GPU textures by handle generation, including failure and device-loss handling. Backends
 allocate textures and upload pixels separately, except that immutable D3D11 textures take
 their initial data at allocation. Draw commands retain their texture even if the image slot
@@ -307,6 +366,15 @@ children finish painting. The glass and glyph shaders share `contrast.wgsl` so
 they use the same luminance threshold without a separate contrast pass.
 
 ## Text rendering
+
+DirectWrite metrics and fallback chains belong to the font collection, not the GPU device.
+Core Text keeps bounded caches for logical and physical fonts. Shaped text retains its own
+font references so eviction cannot invalidate a live run.
+
+Glyphs, color clusters and symbols use the same atlas placement and upload path. A plot
+generation invalidates all placements in that plot. Under page pressure, reclamation runs
+between frames and skips recently used plots and unaffected texture formats. Failed uploads
+can be retried; a glyph the backend cannot rasterize is cached as missing.
 
 On Windows, text and font icons follow the monitor's DirectWrite gamma, contrast, ClearType
 level and RGB/BGR geometry. Offscreen targets, non-translation transforms, flat pixel geometry
