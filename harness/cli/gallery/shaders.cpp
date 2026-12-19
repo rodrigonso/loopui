@@ -299,33 +299,29 @@ namespace Harness::Cli::GalleryApp
             if (Slider(id, name, value, 0, 1)) field = value;
         }
 
-        void PresetTintColor(Opt<Color>& color)
+        template <typename T>
+        void BeginSurfaceSliders(const SChar* id, T& style, std::initializer_list<Preset<T>> presets)
         {
-            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), color,
+            UI::BeginContainer(S("effect_tools"), WrapRowOptions());
+            PresetRow(id, style, presets);
+            if (Button(S("reset_effect"), S("Reset effect"))) style = {};
+            UI::EndContainer();
+
+            BeginSliders();
+            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), style.TintColor,
                 UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised));
         }
 
         void SurfaceControls(UI::SurfaceAppearance appearance)
         {
-            UI::BeginContainer(S("effect_tools"), WrapRowOptions());
-            UI::LiquidGlassStyle glass;
-            if (appearance == UI::SurfaceAppearance::LiquidGlass)
-            {
-                glass = UI::Effects::GetLiquidGlassPreset();
-                PresetRow(S("glass_tools"), glass, {
-                    { S("clear_glass"), S("Clear"), UI::LiquidGlassStyle::Clear() },
-                    { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
-                    { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
-                });
-            }
-            const bool reset = Button(S("reset_effect"), S("Reset effect"));
-            UI::EndContainer();
-
-            BeginSliders();
             if (appearance == UI::SurfaceAppearance::Frost)
             {
-                auto frost = reset ? UI::FrostStyle{} : UI::Effects::GetFrostPreset();
-                PresetTintColor(frost.TintColor);
+                auto frost = UI::Effects::GetFrostPreset();
+                BeginSurfaceSliders(S("frost_tools"), frost, {
+                    { S("light_frost"), S("Light"), UI::FrostStyle::Light() },
+                    { S("regular_frost"), S("Regular"), UI::FrostStyle::Regular() },
+                    { S("heavy_frost"), S("Heavy"), UI::FrostStyle::Heavy() },
+                });
                 OpacitySlider(S("tint_opacity"), S("Tint opacity"), frost.TintOpacity, frost.ResolvedTintOpacity());
                 OpacitySlider(S("luminosity"), S("Luminosity opacity"), frost.LuminosityOpacity, frost.ResolvedLuminosityOpacity());
                 Slider(S("blur_sigma"), S("Blur sigma"), frost.BlurSigma, 0, 60, 1, 0);
@@ -335,8 +331,12 @@ namespace Harness::Cli::GalleryApp
             }
             else
             {
-                if (reset) glass = {};
-                PresetTintColor(glass.TintColor);
+                auto glass = UI::Effects::GetLiquidGlassPreset();
+                BeginSurfaceSliders(S("glass_tools"), glass, {
+                    { S("clear_glass"), S("Clear"), UI::LiquidGlassStyle::Clear() },
+                    { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
+                    { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
+                });
                 Slider(S("tint_opacity"), S("Tint opacity"), glass.TintOpacity, 0, 1);
                 Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 1);
                 Slider(S("blur_sigma"), S("Blur sigma"), glass.BlurSigma, 0, 12, 0.1f, 1);

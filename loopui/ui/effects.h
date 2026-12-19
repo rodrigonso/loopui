@@ -24,6 +24,18 @@ namespace UI
         f32 SaturationBoost = 1.0f;
         f32 NoiseStrength = 0.02f;
 
+        static constexpr FrostStyle Light()
+        {
+            return { .LuminosityOpacity = 0.60f, .BlurSigma = 12.0f, .NoiseStrength = 0.01f };
+        }
+
+        static constexpr FrostStyle Regular() { return {}; }
+
+        static constexpr FrostStyle Heavy()
+        {
+            return { .LuminosityOpacity = 0.92f, .BlurSigma = 48.0f, .NoiseStrength = 0.03f };
+        }
+
         f32 ResolvedTintOpacity() const;
         f32 ResolvedLuminosityOpacity() const;
         constexpr bool operator==(const FrostStyle&) const = default;

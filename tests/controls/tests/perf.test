@@ -24,7 +24,7 @@ assert dialog.style.backdropShader == true
 perf --reset
 wait --frames 2
 perf shader.snapshots == 2
-perf shader.passes == 16
+perf shader.passes <= 8
 perf shader.surfaceCreates == 0
 perf shader.surfaceReuses > 0
 key escape --wait

@@ -2,7 +2,8 @@ struct Frost {
     tint: vec4f,
     opacity: f32,
     saturation: f32,
-    offset: f32,
+    radius: f32,
+    wide: u32,
 }
 
 fn lum(c: vec3f) -> f32 {
@@ -20,7 +21,14 @@ fn set_lum(rgb: vec3f, value: f32) -> vec3f {
 }
 
 fn shade(ctx: ShaderContext, p: Frost, source: texture_2d<f32>) -> vec4f {
-    let blurred = kawase(ctx, source, p.offset);
+    var blurred: vec3f;
+    if p.wide != 0u {
+        blurred = wide_blur(ctx, source);
+    } else if p.radius == 0.0 {
+        blurred = textureSampleLevel(source, linear_clamp, ctx.uv, 0.0).rgb;
+    } else {
+        blurred = kawase(ctx, source, p.radius);
+    }
     let boosted = saturate(mix(vec3f(lum(blurred)), blurred, p.saturation));
     let layer = mix(boosted, set_lum(boosted, lum(p.tint.rgb)), p.opacity);
     let color = mix(layer, set_lum(p.tint.rgb, lum(layer)), p.tint.a);
