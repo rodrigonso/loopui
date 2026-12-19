@@ -2,6 +2,7 @@
 #include "loopui/ui/effects_internal.h"
 #include "loopui/ui/settings.h"
 #include "loopui/renderer/renderer_internal.h"
+#include "loopui/renderer/shader_internal.h"
 #include "loopui_shaders/LoopUIBlur.h"
 #include "loopui_shaders/LoopUIDownsample.h"
 #include "loopui_shaders/LoopUIFrost.h"

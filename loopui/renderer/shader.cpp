@@ -1,7 +1,7 @@
 #include "loopui/pch_platform.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/renderer/renderer_internal.h"
-#include "loopui/renderer/shader.h"
+#include "loopui/renderer/shader_internal.h"
 #include "loopui/renderer/internal/image_cache.h"
 #include "loopui/renderer/internal/shader.h"
 
