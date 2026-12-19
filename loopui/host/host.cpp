@@ -18,7 +18,7 @@
 #include "loopui/runtime/desktop_internal.h"
 #include "loopui/runtime/http_internal.h"
 #include "loopui/runtime/tasks_internal.h"
-#include "loopui/ui/effects.h"
+#include "loopui/ui/materials.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
@@ -343,12 +343,12 @@ namespace Host
 
         Renderer::FrameBackground WindowBackground(const FrameInput& input, bool windowed)
         {
-            const auto preset = windowed ? input.BackdropPreset : UI::Settings::GetWindowBackdrop();
+            const auto preset = windowed ? input.WindowPreset : UI::Settings::GetWindowMaterial();
             const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
-            if (preset == UI::WindowBackdrop::Solid) return { background };
+            if (preset == UI::WindowMaterial::Solid) return { background };
 
-            const auto style = UI::Effects::GetWindowBackdropPreset(preset);
-            if (input.Environment.Backdrop == UI::WindowBackdrop::Solid) return { style.FallbackColor.Or(background) };
+            const auto style = UI::Materials::GetWindowPreset(preset);
+            if (input.Environment.WindowMaterial == UI::WindowMaterial::Solid) return { style.FallbackColor.Or(background) };
             return { style.TintColor.Or(background).WithOpacity(style.ResolvedTintOpacity(preset)), Renderer::AlphaMode::Premultiplied };
         }
 
@@ -611,7 +611,7 @@ namespace Host
 
         Crash::NotePhase(Crash::Phase::End);
         if (context->App.End) context->App.End();
-        output.Appearance = { UI::Settings::IsEffectiveThemeDark(), UI::Settings::GetWindowBackdrop() };
+        output.Appearance = { UI::Settings::IsEffectiveThemeDark(), UI::Settings::GetWindowMaterial() };
         UI::Theme::Internal::EndFrame();
         if (Icons::Internal::EndFrame()) UI::RequestNextFrame(UI::FrameReason::Layout);
         Crash::NotePhase(Crash::Phase::None);
@@ -717,7 +717,7 @@ namespace Host
             environment.Viewport = metrics.ClientSize;
             environment.Scale = metrics.Scale;
             environment.AppBar = metrics.AppBar;
-            environment.Backdrop = metrics.Backdrop.ForFrame();
+            environment.WindowMaterial = metrics.Backdrop.ForFrame();
             environment.DoubleClickTimeMs = Input::GetDoubleClickTimeMs();
             environment.DragThreshold = Input::GetDragThreshold();
             environment.SystemDark = Windowing::IsSystemThemeDark();
@@ -933,7 +933,7 @@ namespace Host
             const auto metrics = Windowing::GetFrameMetrics();
             input.Token = metrics.Token;
             instance->FrameBackdrop = metrics.Backdrop;
-            input.BackdropPreset = instance->FrameBackdrop.PresetForFrame();
+            input.WindowPreset = instance->FrameBackdrop.PresetForFrame();
             instance->Environment = ReadWindowEnvironment(instance, metrics);
         }
         input.TimeUs = instance->TimeUs;

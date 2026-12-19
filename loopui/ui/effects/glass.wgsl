@@ -1,4 +1,4 @@
-struct LiquidGlass {
+struct Glass {
     travel: f32,
     highlight: f32,
     blurSigma: f32,
@@ -99,7 +99,7 @@ fn lens(uv: vec2f, surface: Surface, travel: f32) -> Lens {
     return Lens(uv + surface.widthUV * bend * travel, clarity);
 }
 
-fn transmission(ctx: ShaderContext, optics: Lens, normal: vec3f, footprint: vec2f, settings: LiquidGlass, base: vec3f,
+fn transmission(ctx: ShaderContext, optics: Lens, normal: vec3f, footprint: vec2f, settings: Glass, base: vec3f,
                 sharp: texture_2d<f32>, soft: texture_2d<f32>) -> vec3f {
     let t = optics.clarity * (1.0 - settings.diffusion);
     if t == 0.0 { return base; }
@@ -123,7 +123,7 @@ fn transmission(ctx: ShaderContext, optics: Lens, normal: vec3f, footprint: vec2
     return mix(mix(base, middle, t), mix(middle, detail, t), t);
 }
 
-fn material(color: vec3f, clarity: f32, settings: LiquidGlass) -> vec3f {
+fn material(color: vec3f, clarity: f32, settings: Glass) -> vec3f {
     let tint = settings.tint;
     if tint.a == 0.0 { return color; }
     let brightness = luma(color);
@@ -180,7 +180,7 @@ fn lensLighting(ctx: ShaderContext, surface: Surface, glass: vec3f, rim: RimLigh
     return mix(focused, highlight, intensity * inverseSqrt(1.0 + intensity * intensity));
 }
 
-fn lighting(ctx: ShaderContext, surface: Surface, glass: vec3f, rim: RimLight, settings: LiquidGlass) -> vec3f {
+fn lighting(ctx: ShaderContext, surface: Surface, glass: vec3f, rim: RimLight, settings: Glass) -> vec3f {
     let scatter = smoothstep(0.0, 0.3, settings.diffusion);
     var lensColor = glass;
     if scatter < 1.0 {
@@ -213,11 +213,11 @@ fn clearLens(uv: vec2f, shape: Contour, travel: f32, reach: f32) -> Lens {
     return Lens(uv - normal * bend / shape.size, t);
 }
 
-fn clearTint(color: vec3f, settings: LiquidGlass) -> vec3f {
+fn clearTint(color: vec3f, settings: Glass) -> vec3f {
     return saturate(mix(color * settings.clearGain, settings.tint.rgb, settings.tint.a));
 }
 
-fn clearHighlight(glass: vec3f, settings: LiquidGlass, lip: f32) -> vec3f {
+fn clearHighlight(glass: vec3f, settings: Glass, lip: f32) -> vec3f {
     let level = luma(glass);
     let chroma = glass - level;
     let dark = 0.15 + 0.42 * level + 2.3 * chroma;
@@ -226,7 +226,7 @@ fn clearHighlight(glass: vec3f, settings: LiquidGlass, lip: f32) -> vec3f {
     return saturate(glass + reflection * settings.highlight * lip);
 }
 
-fn clearGlass(ctx: ShaderContext, shape: Contour, settings: LiquidGlass,
+fn clearGlass(ctx: ShaderContext, shape: Contour, settings: Glass,
               soft: texture_2d<f32>, diffuse: texture_2d<f32>) -> vec3f {
     let reach = min(20.0, min(shape.size.x, shape.size.y) * ClearReachFraction);
     let lip = saturate((0.8 - shape.inset) * ctx.scale + 0.5);
@@ -248,7 +248,7 @@ fn clearGlass(ctx: ShaderContext, shape: Contour, settings: LiquidGlass,
     return glass;
 }
 
-fn regularGlass(ctx: ShaderContext, shape: Contour, params: LiquidGlass,
+fn regularGlass(ctx: ShaderContext, shape: Contour, params: Glass,
                 sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>) -> vec3f {
     var settings = params;
     if params.darkThreshold > 0.0 {
@@ -288,7 +288,7 @@ fn regularGlass(ctx: ShaderContext, shape: Contour, params: LiquidGlass,
     return glass;
 }
 
-fn shade(ctx: ShaderContext, params: LiquidGlass,
+fn shade(ctx: ShaderContext, params: Glass,
          sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>) -> vec4f {
     let shape = panelContour(ctx);
     // Early returns here trigger FXC X4000.

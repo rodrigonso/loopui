@@ -274,7 +274,7 @@ file, `config.json` in the app's data directory, where each subsystem owns a nam
   Nothing saves on its own: call it when a setting changes. Calls made while a
   `Load` is running are ignored, so loading can use the same setters as the UI. A section's `Save`
   owns its whole object: a key inside it that `Save` doesn't write is dropped from the file.
-- Window backdrop and surface appearance changes collect the sections on the frame thread
+- Window and surface material changes collect the sections on the frame thread
   but write the file in the background. While a write is in progress, only the latest pending
   snapshot is kept. Shutdown finishes the last save. An explicit `Save` supersedes queued writes.
 - Sections in the file that nothing has registered yet are kept as they were, so a save made

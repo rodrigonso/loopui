@@ -32,7 +32,7 @@ with a command-line harness that lets an agent or a script build, drive and test
   out with CSS's flexbox names, defaults and edge orders.
 - **Components that cover a real app.** Buttons, text fields and editors, menus, dialogs and
   sheets, tabs, lists, tables and trees of up to a million rows, pickers, toasts, split views and
-  more, with light and dark themes, accents, motion and Solid, Frost or Liquid Glass surfaces.
+  more, with light and dark themes, accents, motion and Solid, Frost or Glass surfaces.
 - **Built-in services.** Async HTTP (WinHTTP and NSURLSession), background tasks, JSON, files,
   settings and logging.
 - **Predictable memory.** Arena allocation throughout, with frame arenas for per-frame work.

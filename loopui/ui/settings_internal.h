@@ -10,8 +10,8 @@ namespace UI::Settings::Internal
         MotionPreference Motion = MotionPreference::System;
         ComponentSize DefaultComponentSize = ComponentSize::Medium;
         bool ShadowsEnabled = true;
-        SurfaceAppearance Surface = SurfaceAppearance::Solid;
-        WindowBackdrop Backdrop = WindowBackdrop::Solid;
+        SurfaceMaterial Surface = SurfaceMaterial::Solid;
+        WindowMaterial Window = WindowMaterial::Solid;
     };
 
     void Bind(State* settings);

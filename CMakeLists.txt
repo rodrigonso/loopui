@@ -195,7 +195,7 @@ set(LOOPUI_RENDERER_SOURCES
 set(LOOPUI_UI_SOURCES
     loopui/ui/frame.cpp
     loopui/ui/ui.cpp
-    loopui/ui/effects.cpp
+    loopui/ui/materials.cpp
     loopui/ui/focus.cpp
     loopui/ui/input_router.cpp
     loopui/ui/snapshot.cpp
@@ -665,7 +665,7 @@ loopui_add_shader(LoopUI LoopUIDownsample loopui/ui/effects/downsample.wgsl MODU
 loopui_add_shader(LoopUI LoopUIWideBlur loopui/ui/effects/wide_blur.wgsl MODULES loopui/ui/effects/kawase.wgsl)
 loopui_add_shader(LoopUI LoopUIFrost loopui/ui/effects/frost.wgsl MODULES loopui/ui/effects/kawase.wgsl)
 loopui_add_shader(LoopUI LoopUIGrain loopui/ui/effects/grain.wgsl)
-loopui_add_shader(LoopUI LoopUILiquidGlass loopui/ui/effects/liquid_glass.wgsl MODULES loopui/renderer/shaders/contrast.wgsl)
+loopui_add_shader(LoopUI LoopUIGlass loopui/ui/effects/glass.wgsl MODULES loopui/renderer/shaders/contrast.wgsl)
 loopui_add_shader(LoopUI LoopUISolid loopui/ui/effects/solid.wgsl)
 
 add_subdirectory(harness)

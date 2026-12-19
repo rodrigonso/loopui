@@ -14,8 +14,8 @@ namespace Harness::Cli::GalleryApp
             bool List = false;
             UI::ComboBox::State* Theme = nullptr;
             UI::ComboBox::State* Size = nullptr;
-            UI::ComboBox::State* Backdrop = nullptr;
-            UI::ComboBox::State* Surface = nullptr;
+            UI::ComboBox::State* WindowMaterial = nullptr;
+            UI::ComboBox::State* SurfaceMaterial = nullptr;
             UI::ColorPicker::State* Accent = nullptr;
             UI::ColorPicker::State* CustomAccentPicker = nullptr;
             Color CustomColor = Color(0x63, 0x66, 0xF1);
@@ -32,8 +32,8 @@ namespace Harness::Cli::GalleryApp
             g->Ribbon = image.Image;
             g->Theme = UI::ComboBox::MakeState();
             g->Size = UI::ComboBox::MakeState();
-            g->Backdrop = UI::ComboBox::MakeState();
-            g->Surface = UI::ComboBox::MakeState();
+            g->WindowMaterial = UI::ComboBox::MakeState();
+            g->SurfaceMaterial = UI::ComboBox::MakeState();
             g->Accent = UI::ColorPicker::MakeState();
             g->CustomAccentPicker = UI::ColorPicker::MakeState();
         }
@@ -226,11 +226,12 @@ namespace Harness::Cli::GalleryApp
             if (picked >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)picked);
         }
 
-        void BackdropPicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
+        void WindowMaterialPicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
         {
-            const SChar* choices[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
-            const i32 picked = SettingChoice(id, choices, (i32)UI::Settings::GetWindowBackdrop(), combo);
-            if (picked >= 0) UI::Settings::SetWindowBackdrop((UI::WindowBackdrop)picked);
+            const SChar* choices[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frost") };
+            static_assert(std::size(choices) == (u32)UI::WindowMaterial::Count);
+            const i32 picked = SettingChoice(id, choices, (i32)UI::Settings::GetWindowMaterial(), combo);
+            if (picked >= 0) UI::Settings::SetWindowMaterial((UI::WindowMaterial)picked);
         }
 
         void AccentPicker()
@@ -366,14 +367,14 @@ namespace Harness::Cli::GalleryApp
                 UI::EndContainer();
 
                 UI::BeginContainer(S("backdrop_row"), WrapRowOptions());
-                SectionLabel(S("backdrop_lbl"), S("WINDOW BACKDROP"));
-                BackdropPicker(S("seg_backdrop"));
-                const auto backdrop = UI::Settings::GetWindowBackdrop();
-                if (backdrop != UI::WindowBackdrop::Solid && UI::Button::Build(S("reset_backdrop"), Label(S("Reset backdrop")),
+                SectionLabel(S("backdrop_lbl"), S("WINDOW MATERIAL"));
+                WindowMaterialPicker(S("seg_backdrop"));
+                const auto material = UI::Settings::GetWindowMaterial();
+                if (material != UI::WindowMaterial::Solid && UI::Button::Build(S("reset_backdrop"), Label(S("Reset material")),
                         UI::Button::Options{}.Small().Ghost()).Activated())
-                    UI::Effects::SetWindowBackdropPreset(backdrop, {});
+                    UI::Materials::SetWindowPreset(material, {});
                 UI::EndContainer();
-                if (backdrop != UI::WindowBackdrop::Solid) BuildBackdropControls(backdrop);
+                if (material != UI::WindowMaterial::Solid) BuildWindowMaterialControls(material);
             }
             UI::EndContainer();
 
@@ -383,17 +384,11 @@ namespace Harness::Cli::GalleryApp
                     .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
                 UI::BeginContainer(S("surf_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    BuildSurfacePicker(S("seg_surface"));
+                    BuildSurfaceMaterialPicker(S("seg_surface"));
                     SurfaceToggles(S("tog_corners"), S("tog_shadows"));
                     if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset all")), UI::Button::Options{}.Small().Ghost()).Activated())
                     {
-                        constexpr UI::WindowBackdrop materials[] = {
-                            UI::WindowBackdrop::Subtle, UI::WindowBackdrop::Layered, UI::WindowBackdrop::Frosted
-                        };
-                        for (auto material : materials)
-                            UI::Effects::SetWindowBackdropPreset(material, {});
-                        UI::Effects::SetFrostPreset({});
-                        UI::Effects::SetLiquidGlassPreset({});
+                        UI::Materials::ResetPresets();
                         UI::Settings::ResetToDefaults();
                     }
                 }
@@ -454,18 +449,19 @@ namespace Harness::Cli::GalleryApp
             Image::Release(&g->Ribbon);
             UI::ComboBox::ReleaseState(g->Theme);
             UI::ComboBox::ReleaseState(g->Size);
-            UI::ComboBox::ReleaseState(g->Backdrop);
-            UI::ComboBox::ReleaseState(g->Surface);
+            UI::ComboBox::ReleaseState(g->WindowMaterial);
+            UI::ComboBox::ReleaseState(g->SurfaceMaterial);
             UI::ColorPicker::ReleaseState(g->Accent);
             UI::ColorPicker::ReleaseState(g->CustomAccentPicker);
         }
     }
 
-    void BuildSurfacePicker(const SChar* id, UI::ComboBox::State* combo)
+    void BuildSurfaceMaterialPicker(const SChar* id, UI::ComboBox::State* combo)
     {
-        const SChar* choices[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
-        const i32 picked = Overview::SettingChoice(id, choices, (i32)UI::Settings::GetSurfaceAppearance(), combo);
-        if (picked >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)picked);
+        const SChar* choices[] = { S("Solid"), S("Frost"), S("Glass") };
+        static_assert(std::size(choices) == (u32)UI::SurfaceMaterial::Count);
+        const i32 picked = Overview::SettingChoice(id, choices, (i32)UI::Settings::GetSurfaceMaterial(), combo);
+        if (picked >= 0) UI::Settings::SetSurfaceMaterial((UI::SurfaceMaterial)picked);
     }
 
     void BuildSettingsForm(bool narrow)
@@ -483,8 +479,8 @@ namespace Harness::Cli::GalleryApp
         row(S("accent_row"), S("Accent color"), Overview::AccentPicker);
 
         UI::Divider(S("sp_div"), UI::DividerOptions{}.Margin(UI::Margin(UI::Sp(4), 0)));
-        row(S("backdrop_row"), S("Window backdrop"), [] { Overview::BackdropPicker(S("sp_backdrop"), Overview::g->Backdrop); });
-        row(S("surface_row"), S("Surface appearance"), [] { BuildSurfacePicker(S("sp_surface"), Overview::g->Surface); });
+        row(S("backdrop_row"), S("Window material"), [] { Overview::WindowMaterialPicker(S("sp_backdrop"), Overview::g->WindowMaterial); });
+        row(S("surface_row"), S("Surface material"), [] { BuildSurfaceMaterialPicker(S("sp_surface"), Overview::g->SurfaceMaterial); });
         row(S("radius_row"), S("Roundness (%)"), [] { Overview::RoundnessSlider(S("sp_roundness")); });
         Overview::SurfaceToggles(S("sp_corners"), S("sp_shadows"), UI::Toggle::Options{}.Width(UI::SizeFill())
             .LabelSide(UI::Toggle::LabelSide::Left).Label(UI::TextOptions{}.Width(UI::SizeFill())));

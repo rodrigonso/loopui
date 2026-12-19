@@ -40,8 +40,7 @@ namespace App
                 .Width(UI::SizePixels(sample.Width)).Height(UI::SizePixels(sample.Height)).BorderRadius(UI::BorderRadius(sample.Radius))
                 .Row().JustifyContent(UI::JustifyContent::Center).AlignItems(UI::AlignItems::Center)
                 .BoxShadow(UI::Theme::Shadow(compact ? UI::Theme::Elevation::Raised : UI::Theme::Elevation::Floating));
-            if (sample.Clear) options.SurfaceBackground(UI::LiquidGlassStyle::Clear());
-            else options.SurfaceBackground();
+            options.Material(sample.Clear ? UI::MaterialVariant::Light : UI::MaterialVariant::Regular);
             UI::BeginContainer(sample.Id, options);
             if (!SString_IsEmpty(sample.Label))
             {
@@ -80,7 +79,7 @@ namespace App
         const auto loaded = Image::LoadFromFile(FileSystem::JoinPath(scratch, data, S("background.png")));
         S_FAIL_IF(!loaded.Succeeded(), S("Cannot load the reference backdrop"));
         background = loaded.Image;
-        UI::Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
+        UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
     }
 
     void Begin() {}

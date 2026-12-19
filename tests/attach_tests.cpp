@@ -12,7 +12,7 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
-#include "loopui/ui/effects.h"
+#include "loopui/ui/materials.h"
 #include <iterator>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
@@ -140,11 +140,11 @@ namespace
 #endif
     }
 
-    void CheckBackdropText(bool clearType, UI::WindowBackdrop backdrop)
+    void CheckBackdropText(bool clearType, UI::WindowMaterial backdrop)
     {
         using Renderer::ShadingType;
         const ShadingType normal = clearType ? ShadingType::GlyphClearType : ShadingType::GlyphGrayscale;
-        const ShadingType bare = backdrop == UI::WindowBackdrop::Solid ? normal : ShadingType::GlyphGrayscale;
+        const ShadingType bare = backdrop == UI::WindowMaterial::Solid ? normal : ShadingType::GlyphGrayscale;
         const auto& instances = Renderer::Internal::CurrentDrawList().Instances;
         u32 glyphs = 0;
         for (u32 i = 0; i < instances.Count; ++i)
@@ -159,10 +159,10 @@ namespace
 
     int Window_BackdropChanges_ClearOnlyWhenNativeMaterialIsActive()
     {
-        using UI::WindowBackdrop;
-        static constexpr WindowBackdrop modes[] = {
-            WindowBackdrop::Solid, WindowBackdrop::Subtle, WindowBackdrop::Solid, WindowBackdrop::Layered, WindowBackdrop::Solid,
-            WindowBackdrop::Frosted, WindowBackdrop::Subtle, WindowBackdrop::Layered, WindowBackdrop::Solid
+        using UI::WindowMaterial;
+        static constexpr WindowMaterial modes[] = {
+            WindowMaterial::Solid, WindowMaterial::Subtle, WindowMaterial::Solid, WindowMaterial::Layered, WindowMaterial::Solid,
+            WindowMaterial::Frost, WindowMaterial::Subtle, WindowMaterial::Layered, WindowMaterial::Solid
         };
         struct Run
         {
@@ -176,27 +176,27 @@ namespace
         LoopTest::TempDir dir(S("backdrops"));
         if (!Expect(dir.Ready, "backdrop test directory")) return 1;
         Host::Config config = {};
-        config.AppName = S("WindowBackdrops");
+        config.AppName = S("WindowMaterials");
         config.AppDataDirectory = dir.Path;
         config.Initialize = [](SArena*, SArena*, const SChar*)
         {
-            const UI::WindowBackdropStyle style = {
+            const UI::WindowMaterialStyle style = {
                 .TintColor = Color(255, 0, 80, 12), .TintOpacity = 0.4f, .FallbackColor = Color(0x274869)
             };
-            Expect(UI::Effects::SetWindowBackdropPreset(WindowBackdrop::Frosted, style), "set the Frosted preset");
+            Expect(UI::Materials::SetWindowPreset(WindowMaterial::Frost, style), "set the Frost preset");
         };
         config.Build = []
         {
             auto& test = *Host::GetAppData<Run>();
             const auto applied = Host::GetFrameBackdrop(test.Host);
             if (applied.Requested == modes[test.Index] && applied.Transition != Windowing::BackdropTransition::None
-                && UI::GetEnvironment().Backdrop == WindowBackdrop::Solid)
+                && UI::GetEnvironment().WindowMaterial == WindowMaterial::Solid)
             {
                 test.SawHandoff = true;
-                Expect(applied.Native != WindowBackdrop::Solid, "the native material stays behind the opaque handoff frame");
+                Expect(applied.Native != WindowMaterial::Solid, "the native material stays behind the opaque handoff frame");
             }
             UI::AppBar::Options bar;
-            if (UI::Settings::GetWindowBackdrop() == WindowBackdrop::Layered) bar.BackgroundColor(Color(0x123456));
+            if (UI::Settings::GetWindowMaterial() == WindowMaterial::Layered) bar.BackgroundColor(Color(0x123456));
             UI::AppBar::Begin(S("bar"), bar);
             UI::AppBar::End();
             const auto label = SString_Literal(UI::GetArena(), S("A"));
@@ -210,10 +210,10 @@ namespace
         config.End = []
         {
             auto& test = *Host::GetAppData<Run>();
-            const WindowBackdrop requested = modes[test.Index];
+            const WindowMaterial requested = modes[test.Index];
             const auto applied = Host::GetFrameBackdrop(test.Host);
             const auto& frame = UI::GetEnvironment();
-            if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.Backdrop != applied.Native) return;
+            if (applied.Requested != requested || applied.Transition != Windowing::BackdropTransition::None || frame.WindowMaterial != applied.Native) return;
 #if S_PLATFORM_WINDOWS
             DWM_SYSTEMBACKDROP_TYPE material = {};
             const HWND hwnd = (HWND)Host::GetNativeWindowHandle();
@@ -227,17 +227,17 @@ namespace
 #endif
             if (test.Native && test.Index)
             {
-                const bool needsHandoff = requested == WindowBackdrop::Solid || modes[test.Index - 1] == WindowBackdrop::Solid;
+                const bool needsHandoff = requested == WindowMaterial::Solid || modes[test.Index - 1] == WindowMaterial::Solid;
                 Expect(test.SawHandoff == needsHandoff, "only switches to or from Solid need an opaque frame");
             }
             test.SawHandoff = false;
-            const WindowBackdrop expectedMode = test.Native ? requested : WindowBackdrop::Solid;
-            Expect(UI::Settings::GetWindowBackdrop() == requested, "preference survives native fallback");
-            Expect(frame.Backdrop == expectedMode, "frame uses the material allowed by the system");
+            const WindowMaterial expectedMode = test.Native ? requested : WindowMaterial::Solid;
+            Expect(UI::Settings::GetWindowMaterial() == requested, "preference survives native fallback");
+            Expect(frame.WindowMaterial == expectedMode, "frame uses the material allowed by the system");
             if (test.Index == 0)
             {
                 test.ClearType = MonitorSupportsClearType();
-                printf("Window backdrops: %s, %s\n", test.Native ? "native materials" : "solid fallback", test.ClearType ? "ClearType" : "grayscale");
+                printf("Window materials: %s, %s\n", test.Native ? "native materials" : "solid fallback", test.ClearType ? "ClearType" : "grayscale");
             }
             CheckBackdropText(test.ClearType, expectedMode);
             const auto scratch = SArena_BeginScratch();
@@ -251,27 +251,27 @@ namespace
                 };
                 const Color bar = pixel(0);
                 const Color body = pixel(pixels.Height - 1);
-                if (expectedMode == WindowBackdrop::Frosted)
+                if (expectedMode == WindowMaterial::Frost)
                     Expect(body == Color(102, 0, 32, 102), "the native tint is premultiplied once");
-                else if (requested == WindowBackdrop::Frosted)
+                else if (requested == WindowMaterial::Frost)
                     Expect(body == Color(0x274869), "opaque fallback color");
 #if S_PLATFORM_MACOS
-                else if (expectedMode == WindowBackdrop::Subtle || expectedMode == WindowBackdrop::Layered)
+                else if (expectedMode == WindowMaterial::Subtle || expectedMode == WindowMaterial::Layered)
                 {
                     const bool dark = UI::Settings::IsEffectiveThemeDark();
-                    const f32 opacity = expectedMode == WindowBackdrop::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
+                    const f32 opacity = expectedMode == WindowMaterial::Subtle ? (dark ? 0.50f : 0.60f) : (dark ? 0.25f : 0.30f);
                     Expect(body.A == Color().WithOpacity(opacity).A, "the window clear applies the preset's theme tint");
                 }
 #endif
-                else Expect(body.A == (expectedMode == WindowBackdrop::Solid ? 255 : 0), "window clear matches native material");
+                else Expect(body.A == (expectedMode == WindowMaterial::Solid ? 255 : 0), "window clear matches native material");
 
-                if (requested == WindowBackdrop::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
-                else if (expectedMode != WindowBackdrop::Solid) Expect(bar == body, "default app bar reveals the tinted material");
+                if (requested == WindowMaterial::Layered) Expect(bar == Color(0x123456), "explicit app bar fill wins");
+                else if (expectedMode != WindowMaterial::Solid) Expect(bar == body, "default app bar reveals the tinted material");
                 else Expect(bar.A == 255, "solid app bar stays opaque");
             }
             SArena_EndScratch(scratch);
             if (++test.Index == std::size(modes)) Host::RequestShutdown();
-            else UI::Settings::SetWindowBackdrop(modes[test.Index]);
+            else UI::Settings::SetWindowMaterial(modes[test.Index]);
         };
         Host::WindowHooks hooks = {};
         hooks.User = &run;

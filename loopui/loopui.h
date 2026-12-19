@@ -50,7 +50,7 @@
 #include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
 #include "loopui/ui/theme.h"
-#include "loopui/ui/effects.h"
+#include "loopui/ui/materials.h"
 #include "loopui/ui/settings.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/input/actions.h"

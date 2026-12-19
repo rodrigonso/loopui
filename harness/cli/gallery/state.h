@@ -242,8 +242,8 @@ namespace Harness::Cli::GalleryApp
 
     void BuildSettingsForm(bool narrow);
     const SChar* PageName(PageId id);
-    void BuildBackdropControls(UI::WindowBackdrop backdrop);
-    void BuildSurfacePicker(const SChar* id, UI::ComboBox::State* combo = nullptr);
+    void BuildWindowMaterialControls(UI::WindowMaterial material);
+    void BuildSurfaceMaterialPicker(const SChar* id, UI::ComboBox::State* combo = nullptr);
     void OnAutomationAction(const Host::AutomationAction& action);
     Host::Config CreateConfig();
 }

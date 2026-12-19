@@ -34,8 +34,9 @@ are included by `loopui/loopui.h`.
     rows share `UI::GetControlMetrics(size).Height` (`24`/`28`/`32` design px), so controls align cleanly.
 11. **Motion uses `UI::Motion` tokens** and lands immediately under reduced motion. Only loading
     indicators loop, and they hold still under reduced motion.
-12. **Windows are opaque.** Floating surfaces follow the app's
-    [surface appearance](#motion--surface-appearance) preference. Other components can opt in.
+12. **Windows are opaque by default.** Floating surfaces follow the user's
+    [surface material](#floating-surfaces) preference independently of the
+    [window material](#window-materials). Other components can opt in.
 
 ## Component defaults
 
@@ -265,7 +266,7 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   preferences, not definitions. If the saved theme is missing when initialization ends,
   Settings selects and saves `Theme::System`.
 
-## Motion & surface appearance
+## Motion & surface material
 
 - **`UI::Motion` durations (ms):** `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
   100, `Expand` 120. Floating layers enter from `Motion::EnterScale` (0.96).
@@ -286,39 +287,39 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
   reduced motion transitions, hover fades and smooth scrolling land immediately, `Progress`
   returns 1 and `Phase` returns `heldPhase` (default 0).
 
-### Window backdrops
+### Window materials
 
-In Gallery, choose **Theme Studio → Window Backdrop** to adjust tint color, tint opacity
-and fallback color for each non-solid material. **Reset backdrop** clears only that
-material's edits. Switch materials on any page from **Settings → Window backdrop** using the gear
+In Gallery, choose **Theme Studio → Window Material** to adjust tint color, tint opacity
+and fallback color for each non-solid material. **Reset material** clears only that
+material's edits. Switch materials on any page from **Settings → Window material** using the gear
 at the bottom of the Gallery sidebar.
 The selection persists across launches; preset edits last only for the session.
 
 ```cpp
-UI::Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
+UI::Settings::SetWindowMaterial(UI::WindowMaterial::Subtle);
 ```
 
-`UI::Settings::GetWindowBackdrop()` returns the saved preference. `UI::GetEnvironment().Backdrop`
+`UI::Settings::GetWindowMaterial()` returns the saved preference. `UI::GetEnvironment().WindowMaterial`
 reports the material active for the current frame. Native changes are asynchronous. Offscreen
 windows, unsupported systems and accessibility settings that disable transparency use `Solid`
 without changing the preference. `UI::Settings::ResetToDefaults()` restores `Solid`.
 
-| `UI::WindowBackdrop` | Windows 11 (build 22621+) | macOS |
+| `UI::WindowMaterial` | Windows 11 (build 22621+) | macOS |
 |---|---|---|
 | `Solid` (default) | Theme `Background` | Theme `Background` |
 | `Subtle` | Mica | Popover with 60% tint in light themes, 50% in dark |
 | `Layered` | Mica Alt | Popover with 30% tint in light themes, 25% in dark |
-| `Frosted` | Desktop Acrylic | Popover without tint |
+| `Frost` | Desktop Acrylic | Popover without tint |
 
 On macOS, all three presets share the same native blur and stay translucent when the window loses focus.
 The material shows through unpainted areas. `UI::AppBar` omits its default `Surface` fill
 while a material is active. An explicit `.BackgroundColor(...)` still wins. The OS composites
 the material behind the app, so readbacks and in-app effects see only the app's pixels.
 
-Give `Subtle`, `Layered` or `Frosted` its own `UI::WindowBackdropStyle` in `App::Initialize` or at runtime:
+Give `Subtle`, `Layered` or `Frost` its own `UI::WindowMaterialStyle` in `App::Initialize` or at runtime:
 
 ```cpp
-UI::Effects::SetWindowBackdropPreset(UI::WindowBackdrop::Frosted, {
+UI::Materials::SetWindowPreset(UI::WindowMaterial::Frost, {
     .TintColor = Color(0x18243a),
     .TintOpacity = 0.35f,
     .FallbackColor = Color(0x15151a),
@@ -331,7 +332,7 @@ returns the current value. Tint does not change the native blur. `FallbackColor`
 when the material is unavailable, including offscreen. Both colors use RGB only and default
 to the theme's `Background`. Selecting `Solid` always uses the theme background.
 
-`UI::Effects::GetWindowBackdropPreset(material)` reads the current app's preset. Changes
+`UI::Materials::GetWindowPreset(material)` reads the current app's preset. Changes
 request a redraw without selecting or saving the material. Pass `{}` to reset a preset.
 Invalid materials or opacities return `false` and leave the preset unchanged.
 
@@ -341,35 +342,66 @@ opaque background and enough padding to keep the glyphs clear of rounded edges.
 
 ### Floating surfaces
 
-Independently of the window backdrop, `UI::Settings::SetSurfaceAppearance` saves `UI::SurfaceAppearance::Solid` (default),
-`Frost` or `LiquidGlass` and redraws dialogs, sheets, popovers, menus, tooltips and
-toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
+Independently of the window material, `UI::Settings::SetSurfaceMaterial` saves `UI::SurfaceMaterial::Solid` (default),
+`Frost` or `Glass` and redraws dialogs, sheets, popovers, menus, tooltips and
+toasts. Read the preference with `UI::Settings::GetSurfaceMaterial()`.
 
-- **Follow the preference:** call `.SurfaceBackground()` each build. It replaces the
-  fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
-  colour or default tint.
-- **Style one surface:** `.SurfaceBackground(UI::FrostStyle::Light())` or
-  `.SurfaceBackground(UI::LiquidGlassStyle::Clear())` overrides the preference without
-  changing it or either app preset. Frost keeps the normal theme shadow; Clear uses
-  the glass-specific shadow treatment.
-- **Use a fixed effect:** set `.BackdropShader(UI::Effects::LiquidGlass())` or
-  `.BackdropShader(UI::Effects::Frost())`. Both use theme defaults. To use the app
-  preset, pass `UI::Effects::GetLiquidGlassPreset()` or `UI::Effects::GetFrostPreset()`
-  to the effect. An explicit `.BackgroundColor(...)` draws over the shader.
+Call `.Material()` each build to follow that preference. Pass a `UI::MaterialVariant`
+to choose how strongly the surface separates from the content behind it:
+
+```cpp
+UI::BeginContainer(S("player"), UI::ElementOptions{}.Material(UI::MaterialVariant::Light));
+// ...
+UI::EndContainer();
+```
+
+| Variant | Solid | Frost | Glass |
+|---|---|---|---|
+| `Default` (omitted) | `SurfaceRaised` | App default | App default |
+| `Light` | `SurfaceRaised` | Light diffusion | Clear lens |
+| `Regular` | `SurfaceRaised` | Regular diffusion | Regular lens |
+| `Heavy` | `SurfaceRaised` | Heavy diffusion | Stronger tint and blur |
+
+`Default` and `Regular` start alike but have independent presets. A material replaces
+the fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
+color or default tint. An explicit `.BackgroundColor(...)` after `.Material(...)`
+draws over it.
+
+To **override the preference** on one element without changing settings:
+
+- `.Material(UI::SurfaceMaterial::Glass)` uses the app's default Glass preset.
+- `.Material(UI::SurfaceMaterial::Frost, UI::MaterialVariant::Light)` always uses the
+  app's Light Frost preset. `.Material(UI::SurfaceMaterial::Solid)` removes the shader.
+- `.Material(UI::GlassStyle{ .Refraction = 0.8f })` or `.Material(UI::FrostStyle::Light())`
+  uses the exact style, bypassing app presets.
+
+For a **raw shader**, use `.BackdropShader(UI::Materials::Glass())` or
+`.BackdropShader(UI::Materials::Frost())`. These use built-in defaults, not app presets.
+Pass `UI::Materials::GetGlassPreset(variant)` or `UI::Materials::GetFrostPreset(variant)`
+to the shader factory to use a preset instead.
 
 ### Custom surface presets
 
-Presets apply to the current UI context. Setting one redraws surfaces but doesn't
-select or save the effect. Pass `{}` to reset. In **Gallery → Tools → Custom shaders →
-Surface Playground**, select **Frost** or **Liquid Glass** and drag the surface over
-**Bloom**, **Pacific** or the **Photo Studio** image. Changes apply across Gallery.
+Presets apply to the current UI context. Setting one replaces the entire style for
+that material and variant, requests a redraw and leaves saved preferences alone.
+Start with the current preset to change just one parameter:
 
 ```cpp
-UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
-UI::Effects::SetLiquidGlassPreset({ .Refraction = 0.5f, .BlurSigma = 0 });
+auto glass = UI::Materials::GetGlassPreset(UI::MaterialVariant::Light);
+glass.Refraction = 0.8f;
+UI::Materials::SetGlassPreset(UI::MaterialVariant::Light, glass);
+UI::Materials::SetFrostPreset(UI::MaterialVariant::Default, { .TintOpacity = 0.15f, .BlurSigma = 18 });
 ```
 
-In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
+`UI::Materials::ResetSurfacePreset(material, variant)` restores one built-in preset.
+`UI::Materials::ResetPresets()` restores all window and surface presets. Reapplying
+an unchanged preset or resetting an already default preset doesn't request a frame.
+In **Gallery → Tools → Custom shaders → Surface Playground**, select **Frost** or
+**Glass**, pick a variant and drag the surface over **Bloom**, **Pacific** or the
+**Photo Studio** image. Switch materials to compare the same variant. **Reset preset**
+affects only the selected pair.
+
+In [`UI::FrostStyle` and `UI::GlassStyle`](../loopui/ui/materials.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
 Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
 
@@ -380,7 +412,8 @@ Light uses 12 and lets more backdrop brightness through; Heavy uses 48 and bring
 the brightness closer to the theme tint. All three follow the theme tint by default.
 Set `BlurSigma = 0` to keep the backdrop sharp while applying tint, saturation and grain.
 
-Regular Liquid Glass defaults to 32% tint. With the theme tint, the material narrows the
+Regular Glass defaults to 32% tint and a blur sigma of 4. Heavy Glass uses 56% tint,
+a blur sigma of 10 and less refraction. With the theme tint, the material narrows the
 rim and compresses the backdrop's brightness range without desaturating it. This
 helps text stand out over bright, dark and colorful content. Set `TintColor` for
 a fixed tint or `TintOpacity` to zero for an untinted lens. Both opt out of the
@@ -389,14 +422,14 @@ theme's brightness correction and rim softening.
 Compact glass controls (shorter side up to 64 logical pixels) use the same fixed
 backdrop samples for the surface, labels and monochrome icons. Light
 theme glass switches to a dark surface with light text on very dark content.
-Dark theme glass stays dark. The white-tinted Clear preset chooses text contrast
+Dark theme glass stays dark. The white-tinted Light preset chooses text contrast
 from the transmitted brightness without changing its tint. This affects glyphs
 using the theme's `Text`, `TextSecondary` and `TextMuted` colors, not color glyphs,
 other ink colors or content inside an opaque child or another backdrop.
 
 `Refraction` (0–1, default 0.6) scales the bend linearly. On Regular glass the bend
 peaks near the rim, with slight color separation at steep angles. `Highlight` (0–2, default 0.4)
-controls the contour, sheen and reflections. The theme and Clear presets concentrate
+controls the contour, sheen and reflections. The built-in Glass presets concentrate
 reflections in the outer logical pixel and pick up color from the backdrop.
 
 With refraction enabled, the default interior sigma rises smoothly from 4 to 12 as
@@ -404,7 +437,7 @@ the shorter side grows from 64 to 192 logical pixels. The increase is capped at
 `min(8, 2 × BlurSigma)`. The theme lens bends light more strongly as it thickens.
 Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for an unblurred lens.
 
-`UI::LiquidGlassStyle::Clear()` selects `LiquidGlassVariant::Clear` with 0.9
+`UI::GlassStyle::Light()` selects `UI::GlassOptics::Clear` with 0.9
 refraction and a light white tint. Its curved edge reflects detail from farther
 inside the pane, turning smoothly around corners. The bend fades to zero within
 20 logical pixels or 30% of the shorter side, whichever is smaller. Its base
@@ -413,9 +446,9 @@ tint strengthens and sigma rises to 3. Large panes retain more detail. For a
 completely untinted, unblurred lens use `{ .TintOpacity = 0, .BlurSigma = 0 }`
 instead.
 
-On `.SurfaceBackground()` glass, the theme's `Raised` and `Floating` shadows grow
-from 45% to full size over the same range. Regular glass softens dark-theme shadows;
-Clear retains only a faint shadow in either theme. Neither adds a shadow, alters
+On `.Material()` glass, the theme's `Raised` and `Floating` shadows grow
+from 45% to full size over the same range. Regular and Heavy soften dark-theme shadows;
+Light retains only a faint shadow in either theme. Glass never adds a shadow, alters
 custom shadows or changes the shadow of a fixed `.BackdropShader()`.
 
 Values must be finite and nonnegative; opacities and noise cannot exceed 1.

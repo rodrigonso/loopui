@@ -1,24 +1,67 @@
 #include "loopui/pch.h"
-#include "loopui/ui/effects_internal.h"
+#include "loopui/ui/materials_internal.h"
 #include "loopui/ui/settings.h"
 #include "loopui/renderer/renderer_internal.h"
 #include "loopui/renderer/shader_internal.h"
 #include "loopui_shaders/LoopUIBlur.h"
 #include "loopui_shaders/LoopUIDownsample.h"
 #include "loopui_shaders/LoopUIFrost.h"
+#include "loopui_shaders/LoopUIGlass.h"
 #include "loopui_shaders/LoopUIGrain.h"
-#include "loopui_shaders/LoopUILiquidGlass.h"
 #include "loopui_shaders/LoopUISolid.h"
 #include "loopui_shaders/LoopUIWideBlur.h"
 #include <float.h>
 #include <iterator>
 
-namespace UI::Effects
+namespace UI::Materials
 {
     namespace
     {
+        constexpr Internal::Presets c_defaults = {};
+
         bool ValidAmount(f32 value, f32 limit = FLT_MAX) { return value >= 0 && value <= limit; }
         bool ValidOpacity(Opt<f32> value) { return !value || ValidAmount(*value, 1); }
+
+        bool ValidateStyle(const FrostStyle& style)
+        {
+            if (ValidOpacity(style.TintOpacity) && ValidOpacity(style.LuminosityOpacity)
+                && ValidAmount(style.NoiseStrength, 1) && ValidAmount(style.BlurSigma) && ValidAmount(style.SaturationBoost))
+                return true;
+            Log::Error(S("Frost: expected nonnegative blur and saturation, and opacities and noise in [0, 1]"));
+            return false;
+        }
+
+        bool ValidateStyle(const GlassStyle& style)
+        {
+            if (style.Optics != GlassOptics::Regular && style.Optics != GlassOptics::Clear)
+            {
+                Log::Error(S("Glass: expected Regular or Clear optics"));
+                return false;
+            }
+            if (ValidAmount(style.TintOpacity, 1) && ValidAmount(style.Refraction, 1)
+                && ValidAmount(style.BlurSigma) && ValidAmount(style.Highlight, 2))
+                return true;
+            Log::Error(S("Glass: expected tint opacity and refraction in [0, 1], highlight in [0, 2] and nonnegative blur sigma"));
+            return false;
+        }
+
+        template <typename T>
+        void UpdatePreset(T& current, const T& value)
+        {
+            if (current == value) return;
+            current = value;
+            RequestNextFrame(FrameReason::Window);
+        }
+
+        WindowMaterialStyle* FindWindowPreset(WindowMaterial material)
+        {
+            if (material == WindowMaterial::Solid || material >= WindowMaterial::Count)
+            {
+                Log::Error(S("Window material presets require Subtle, Layered or Frost"));
+                return nullptr;
+            }
+            return &Internal::CurrentPresets().Windows[(u8)material];
+        }
 
         struct SurfaceTint
         {
@@ -133,7 +176,7 @@ namespace UI::Effects
             return { 2, fminf(0.5f, variance - 1), scale, 0.5f + delta };
         }
 
-        void BlurGlass(Shaders::LoopUILiquidGlassParams& glass, f32 sigma, bool needsDetail)
+        void BlurGlass(Shaders::LoopUIGlassParams& glass, f32 sigma, bool needsDetail)
         {
             if (sigma == 0) return;
             const auto mode = needsDetail && glass.diffusion >= 0.3f ? BlurMode::DiffuseGlass : BlurMode::Glass;
@@ -149,12 +192,12 @@ namespace UI::Effects
 
         using GlyphContrast = Renderer::Internal::GlyphContrast;
 
-        Renderer::Shader BuildGlass(const LiquidGlassStyle& style, SurfaceTint tint, f32 textContrast,
+        Renderer::Shader BuildGlass(const GlassStyle& style, SurfaceTint tint, f32 textContrast,
             f32 thickness, Opt<GlyphContrast>* contrast)
         {
             const f32 compact = (1 - thickness) * (1 - thickness);
             const auto sharp = Renderer::ShaderSource();
-            Shaders::LoopUILiquidGlassParams glass = {
+            Shaders::LoopUIGlassParams glass = {
                 .highlight = style.Highlight,
                 .blurSigma = style.BlurSigma,
                 .tint = { tint.R, tint.G, tint.B, tint.A },
@@ -164,7 +207,7 @@ namespace UI::Effects
             const f32 transmissionSquared = transmission * transmission;
             const bool adaptive = contrast && thickness == 0;
             f32 interiorSigma = style.BlurSigma;
-            if (style.Variant == LiquidGlassVariant::Clear)
+            if (style.Optics == GlassOptics::Clear)
             {
                 glass.tint[3] += compact * (transmission - transmissionSquared * transmissionSquared);
                 glass.clearGain = 1 + tint.A * (1.5f - 0.6f * compact);
@@ -203,7 +246,7 @@ namespace UI::Effects
                     *contrast = GlyphContrast{ glass.diffuse, glass.darkThreshold, false };
                 }
             }
-            return Shaders::LoopUILiquidGlass(glass);
+            return Shaders::LoopUIGlass(glass);
         }
     }
 
@@ -214,39 +257,83 @@ namespace UI::Effects
         return t * t * (3 - 2 * t);
     }
 
-    bool Internal::ValidatePreset(const WindowBackdropStyle& style)
+    Internal::SurfacePresets* Internal::FindSurfacePresets(MaterialVariant variant)
     {
-        if (ValidOpacity(style.TintOpacity)) return true;
-        Log::Error(S("Window backdrop: expected tint opacity in [0, 1]"));
-        return false;
+        if (variant >= MaterialVariant::Count)
+        {
+            Log::Error(S("Invalid material variant"));
+            return nullptr;
+        }
+        return &CurrentPresets().Surfaces[(u8)variant];
     }
 
-    bool Internal::ValidatePreset(const FrostStyle& style)
+    WindowMaterialStyle GetWindowPreset(WindowMaterial material)
     {
-        if (!ValidOpacity(style.TintOpacity) || !ValidOpacity(style.LuminosityOpacity)
-            || !ValidAmount(style.NoiseStrength, 1) || !ValidAmount(style.BlurSigma) || !ValidAmount(style.SaturationBoost))
+        const auto* preset = FindWindowPreset(material);
+        return preset ? *preset : WindowMaterialStyle{};
+    }
+
+    bool SetWindowPreset(WindowMaterial material, const WindowMaterialStyle& style)
+    {
+        auto* preset = FindWindowPreset(material);
+        if (!preset) return false;
+        if (!ValidOpacity(style.TintOpacity))
         {
-            Log::Error(S("Frost: expected nonnegative blur and saturation, and opacities and noise in [0, 1]"));
+            Log::Error(S("Window material: expected tint opacity in [0, 1]"));
+            return false;
+        }
+        UpdatePreset(*preset, style);
+        return true;
+    }
+
+    FrostStyle GetFrostPreset(MaterialVariant variant)
+    {
+        const auto* presets = Internal::FindSurfacePresets(variant);
+        return presets ? presets->Frost : FrostStyle{};
+    }
+
+    GlassStyle GetGlassPreset(MaterialVariant variant)
+    {
+        const auto* presets = Internal::FindSurfacePresets(variant);
+        return presets ? presets->Glass : GlassStyle{};
+    }
+
+    bool SetFrostPreset(MaterialVariant variant, const FrostStyle& style)
+    {
+        auto* presets = Internal::FindSurfacePresets(variant);
+        if (!presets || !ValidateStyle(style)) return false;
+        UpdatePreset(presets->Frost, style);
+        return true;
+    }
+
+    bool SetGlassPreset(MaterialVariant variant, const GlassStyle& style)
+    {
+        auto* presets = Internal::FindSurfacePresets(variant);
+        if (!presets || !ValidateStyle(style)) return false;
+        UpdatePreset(presets->Glass, style);
+        return true;
+    }
+
+    bool ResetSurfacePreset(SurfaceMaterial material, MaterialVariant variant)
+    {
+        auto* presets = Internal::FindSurfacePresets(variant);
+        if (!presets) return false;
+        const auto& original = c_defaults.Surfaces[(u8)variant];
+        if (material == SurfaceMaterial::Frost) UpdatePreset(presets->Frost, original.Frost);
+        else if (material == SurfaceMaterial::Glass) UpdatePreset(presets->Glass, original.Glass);
+        else
+        {
+            Log::Error(S("Surface presets require Frost or Glass"));
             return false;
         }
         return true;
     }
 
-    bool Internal::ValidatePreset(const LiquidGlassStyle& style)
-    {
-        if ((style.Variant != LiquidGlassVariant::Regular && style.Variant != LiquidGlassVariant::Clear)
-            || !ValidAmount(style.TintOpacity, 1) || !ValidAmount(style.Refraction, 1)
-            || !ValidAmount(style.BlurSigma) || !ValidAmount(style.Highlight, 2))
-        {
-            Log::Error(S("Liquid Glass: expected Regular or Clear, tint opacity and refraction in [0, 1], highlight in [0, 2] and nonnegative blur sigma"));
-            return false;
-        }
-        return true;
-    }
+    void ResetPresets() { UpdatePreset(Internal::CurrentPresets(), c_defaults); }
 
     Renderer::Shader Frost(const FrostStyle& style)
     {
-        if (!Internal::ValidatePreset(style)) return {};
+        if (!ValidateStyle(style)) return {};
         const SurfaceTint tint(ResolveTint(style.TintColor), style.ResolvedTintOpacity());
         if (tint.A >= 1) return tint.Solid();
 
@@ -264,14 +351,14 @@ namespace UI::Effects
         return Shaders::LoopUIGrain({ .strength = style.NoiseStrength, .source = composed });
     }
 
-    Renderer::Shader LiquidGlass(const LiquidGlassStyle& style)
+    Renderer::Shader Glass(const GlassStyle& style)
     {
-        if (!Internal::ValidatePreset(style)) return {};
+        if (!ValidateStyle(style)) return {};
         const Color color = ResolveTint(style.TintColor);
         const SurfaceTint tint(color, style.TintOpacity);
         if (tint.A >= 1) return tint.Solid();
 
-        const f32 textContrast = style.Variant == LiquidGlassVariant::Clear || style.TintColor || tint.A == 0 ? 0 :
+        const f32 textContrast = style.Optics == GlassOptics::Clear || style.TintColor || tint.A == 0 ? 0 :
             (Theme::GetColor(Theme::ColorToken::Text).Luminance() - color.Luminance()) / 255.0f;
         return Renderer::Internal::MakeSizedShader([style, tint, textContrast](f32 width, f32 height, Opt<GlyphContrast>* contrast) {
             return BuildGlass(style, tint, textContrast, Internal::GlassThickness(width, height), contrast);
@@ -281,11 +368,11 @@ namespace UI::Effects
 
 namespace UI
 {
-    f32 WindowBackdropStyle::ResolvedTintOpacity(WindowBackdrop backdrop) const
+    f32 WindowMaterialStyle::ResolvedTintOpacity(WindowMaterial material) const
     {
         if (TintOpacity) return *TintOpacity;
-        if (S_PLATFORM_MACOS && backdrop == WindowBackdrop::Subtle) return Settings::IsEffectiveThemeDark() ? 0.50f : 0.60f;
-        if (S_PLATFORM_MACOS && backdrop == WindowBackdrop::Layered) return Settings::IsEffectiveThemeDark() ? 0.25f : 0.30f;
+        if (S_PLATFORM_MACOS && material == WindowMaterial::Subtle) return Settings::IsEffectiveThemeDark() ? 0.50f : 0.60f;
+        if (S_PLATFORM_MACOS && material == WindowMaterial::Layered) return Settings::IsEffectiveThemeDark() ? 0.25f : 0.30f;
         return 0;
     }
 

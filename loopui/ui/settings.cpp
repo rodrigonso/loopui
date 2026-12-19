@@ -9,8 +9,9 @@ namespace UI::Settings
         Internal::State* g_settings = nullptr;
 
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
+        // Persistent identifiers are independent of API and display names.
         constexpr const SChar* c_surfaceNames[] = { S("Solid"), S("Frost"), S("LiquidGlass") };
-        constexpr const SChar* c_backdropNames[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
+        constexpr const SChar* c_windowNames[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };
 
         template <typename E, u32 N> const SChar* EnumName(const SChar* const (&names)[N], E value, E fallback)
@@ -33,7 +34,7 @@ namespace UI::Settings
         }
 
         template <typename E, u32 N>
-        void LoadAppearance(const Json::Value* section, const SChar* key, const SChar* const (&names)[N], E& setting)
+        void LoadMaterial(const Json::Value* section, const SChar* key, const SChar* const (&names)[N], E& setting)
         {
             const auto* value = Json::Get(section, key);
             if (!value || EnumFromName(names, Json::AsString(value), setting)) return;
@@ -42,7 +43,7 @@ namespace UI::Settings
             UI::Internal::RequestSaveSettings();
         }
 
-        template <typename E> void SetAppearancePreference(E& setting, E value, const SChar* name)
+        template <typename E> void SetMaterialPreference(E& setting, E value, const SChar* name)
         {
             if (value >= E::Count)
             {
@@ -110,9 +111,9 @@ namespace UI::Settings
             Json::MakeString(arena, EnumName(c_componentSizeNames, g_settings->DefaultComponentSize, ComponentSize::Medium)));
         Json::ObjectSet(arena, &root, S("shadows"), Json::MakeBool(g_settings->ShadowsEnabled));
         Json::ObjectSet(arena, &root, S("surfaceAppearance"),
-            Json::MakeString(arena, EnumName(c_surfaceNames, g_settings->Surface, SurfaceAppearance::Solid)));
+            Json::MakeString(arena, EnumName(c_surfaceNames, g_settings->Surface, SurfaceMaterial::Solid)));
         Json::ObjectSet(arena, &root, S("windowBackdrop"),
-            Json::MakeString(arena, EnumName(c_backdropNames, g_settings->Backdrop, WindowBackdrop::Solid)));
+            Json::MakeString(arena, EnumName(c_windowNames, g_settings->Window, WindowMaterial::Solid)));
         return root;
     }
 
@@ -165,8 +166,8 @@ namespace UI::Settings
         }
         EnumFromName(c_componentSizeNames, Json::AsString(Json::Get(section, S("uiSize"))), g_settings->DefaultComponentSize);
         g_settings->ShadowsEnabled = Json::AsBool(Json::Get(section, S("shadows")), g_settings->ShadowsEnabled);
-        LoadAppearance(section, S("surfaceAppearance"), c_surfaceNames, g_settings->Surface);
-        LoadAppearance(section, S("windowBackdrop"), c_backdropNames, g_settings->Backdrop);
+        LoadMaterial(section, S("surfaceAppearance"), c_surfaceNames, g_settings->Surface);
+        LoadMaterial(section, S("windowBackdrop"), c_windowNames, g_settings->Window);
     }
 
     void Internal::Bind(State* settings)
@@ -351,18 +352,18 @@ namespace UI::Settings
 
     bool IsShadowsEnabled() { return g_settings && g_settings->ShadowsEnabled; }
 
-    SurfaceAppearance GetSurfaceAppearance() { return g_settings ? g_settings->Surface : SurfaceAppearance::Solid; }
+    SurfaceMaterial GetSurfaceMaterial() { return g_settings ? g_settings->Surface : SurfaceMaterial::Solid; }
 
-    void SetSurfaceAppearance(SurfaceAppearance appearance)
+    void SetSurfaceMaterial(SurfaceMaterial material)
     {
-        SetAppearancePreference(g_settings->Surface, appearance, S("surface appearance"));
+        SetMaterialPreference(g_settings->Surface, material, S("surface material"));
     }
 
-    WindowBackdrop GetWindowBackdrop() { return g_settings ? g_settings->Backdrop : WindowBackdrop::Solid; }
+    WindowMaterial GetWindowMaterial() { return g_settings ? g_settings->Window : WindowMaterial::Solid; }
 
-    void SetWindowBackdrop(WindowBackdrop backdrop)
+    void SetWindowMaterial(WindowMaterial material)
     {
-        SetAppearancePreference(g_settings->Backdrop, backdrop, S("window backdrop"));
+        SetMaterialPreference(g_settings->Window, material, S("window material"));
     }
 
     bool IsEffectiveThemeDark() { return Theme::Internal::IsActiveDark(); }

@@ -292,10 +292,10 @@ namespace
         case Backdrop::Solid: return DWMSBT_NONE;
         case Backdrop::Subtle: return DWMSBT_MAINWINDOW;
         case Backdrop::Layered: return DWMSBT_TABBEDWINDOW;
-        case Backdrop::Frosted: return DWMSBT_TRANSIENTWINDOW;
+        case Backdrop::Frost: return DWMSBT_TRANSIENTWINDOW;
         case Backdrop::Count: break;
         }
-        S_FAIL(S("Invalid window backdrop"));
+        S_FAIL(S("Invalid window material"));
     }
 
     bool SetSystemBackdrop(Windowing::Backdrop backdrop)
@@ -364,7 +364,7 @@ void Windowing::NotifyFrameSubmitted(FrameToken token)
     const HRESULT hr = DwmFlush();
     if (FAILED(hr))
     {
-        Log::Warn(S("Windowing: could not synchronize the window backdrop (0x%08X); keeping solid"), (u32)hr);
+        Log::Warn(S("Windowing: could not synchronize the window material (0x%08X); keeping solid"), (u32)hr);
         return g_state->RetryBackdrop(token.Backdrop);
     }
     if (!::PostMessageW((HWND)g_state->MainWindow.Value, c_msgBackdropPresented, token.Backdrop, 0))
@@ -402,7 +402,7 @@ bool Windowing::Internal::BackdropsAllowed()
 
 void Windowing::SetAppearance(Appearance appearance)
 {
-    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window backdrop"));
+    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window material"));
     HWND hwnd = (HWND)g_state->MainWindow.Value;
     if (hwnd && !::PostMessageW(hwnd, c_msgSetAppearance, (WPARAM)appearance.Backdrop, appearance.Dark))
         Log::Warn(S("Windowing: could not post appearance change (error %u)"), (u32)::GetLastError());

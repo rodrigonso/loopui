@@ -57,16 +57,16 @@ namespace App
                 const i32 pickedSize = Segmented(S("size"), sizes, (i32)UI::Settings::GetDefaultComponentSize());
                 if (pickedSize >= 0) UI::Settings::SetDefaultComponentSize((UI::ComponentSize)pickedSize);
 
-                const SChar* surfaces[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
-                const i32 pickedSurface = Segmented(S("surface"), surfaces, (i32)UI::Settings::GetSurfaceAppearance());
-                if (pickedSurface >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)pickedSurface);
+                const SChar* surfaces[] = { S("Solid"), S("Frost"), S("Glass") };
+                const i32 pickedSurface = Segmented(S("surface"), surfaces, (i32)UI::Settings::GetSurfaceMaterial());
+                if (pickedSurface >= 0) UI::Settings::SetSurfaceMaterial((UI::SurfaceMaterial)pickedSurface);
 
                 UI::BeginContainer(S("window"), RowOptions().Width(UI::SizeFit()));
                 {
                     UI::Text(S("label"), Label(S("Window")), Controls::SecondaryText());
-                    constexpr const SChar* backdrops[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
-                    const i32 picked = Segmented(S("backdrop"), backdrops, (i32)UI::Settings::GetWindowBackdrop());
-                    if (picked >= 0) UI::Settings::SetWindowBackdrop((UI::WindowBackdrop)picked);
+                    constexpr const SChar* backdrops[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frost") };
+                    const i32 picked = Segmented(S("backdrop"), backdrops, (i32)UI::Settings::GetWindowMaterial());
+                    if (picked >= 0) UI::Settings::SetWindowMaterial((UI::WindowMaterial)picked);
                 }
                 UI::EndContainer();
 
