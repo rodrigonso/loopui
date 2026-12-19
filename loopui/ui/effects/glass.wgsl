@@ -223,7 +223,9 @@ fn clearHighlight(glass: vec3f, settings: Glass, lip: f32) -> vec3f {
     let dark = 0.15 + 0.42 * level + 2.3 * chroma;
     let light = 0.95 * (1.0 - level) + 0.3 * chroma;
     let reflection = mix(dark, light, settings.ambient);
-    return saturate(glass + reflection * settings.highlight * lip);
+    // As the reflection runs out of headroom, shade the lip without changing its hue.
+    let rim = mix(reflection, -0.32 * glass, smoothstep(0.72, 0.96, level));
+    return saturate(glass + rim * settings.highlight * lip);
 }
 
 fn clearGlass(ctx: ShaderContext, shape: Contour, settings: Glass,
@@ -249,12 +251,11 @@ fn clearGlass(ctx: ShaderContext, shape: Contour, settings: Glass,
 }
 
 fn regularGlass(ctx: ShaderContext, shape: Contour, params: Glass,
-                sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>) -> vec3f {
+                sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>, ink: texture_2d<f32>) -> vec3f {
     var settings = params;
-    if params.darkThreshold > 0.0 {
-        if backdrop_luma(diffuse) < params.darkThreshold {
-            settings.tint = vec4f(vec3f(params.darkTint), params.tint.a);
-        }
+    if params.darkTint > 0.0 {
+        let weight = light_ink_weight(ink, params.darkThreshold);
+        settings.tint = vec4f(mix(params.tint.rgb, vec3f(params.darkTint), weight), params.tint.a);
     }
     let surface = geometry(shape, settings.diffusion);
     let optics = lens(ctx.uv, surface, settings.travel);
@@ -289,14 +290,14 @@ fn regularGlass(ctx: ShaderContext, shape: Contour, params: Glass,
 }
 
 fn shade(ctx: ShaderContext, params: Glass,
-         sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>) -> vec4f {
+         sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>, ink: texture_2d<f32>) -> vec4f {
     let shape = panelContour(ctx);
     // Early returns here trigger FXC X4000.
     var color: vec3f;
     if params.clearGain > 0.0 {
         color = clearGlass(ctx, shape, params, soft, diffuse);
     } else {
-        color = regularGlass(ctx, shape, params, sharp, soft, diffuse);
+        color = regularGlass(ctx, shape, params, sharp, soft, diffuse, ink);
     }
     return vec4f(color, 1.0);
 }

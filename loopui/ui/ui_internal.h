@@ -4,14 +4,13 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/renderer/types_internal.h"
 #include "loopui/ui/frame_internal.h"
 #include "loopui/ui/input/actions_internal.h"
 #include "loopui/ui/materials_internal.h"
 #include "loopui/ui/settings_internal.h"
 #include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
-
-namespace Renderer::Internal { struct BackdropScope; }
 
 namespace UI::Internal
 {
@@ -116,6 +115,7 @@ namespace UI::Internal
         Size32 WindowSize = {};
         f32 Scale = 1.0f;
         SArray<Renderer::Shader> Backdrops = {};
+        Renderer::Internal::BackdropFrame BackdropFrame = {};
     };
     struct EventQueue { Event* First = nullptr; Event* Last = nullptr; u32 Count = 0; };
     struct ElementDataPool { const ElementType* Type = nullptr; SPool* Slots = nullptr; ElementDataPool* Next = nullptr; };

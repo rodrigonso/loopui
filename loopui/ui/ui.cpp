@@ -1,6 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/crash_internal.h"
 #include "loopui/renderer/renderer_internal.h"
+#include "loopui/ui/animations.h"
 #include "loopui/ui/materials_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/core/perf_internal.h"
@@ -88,17 +89,21 @@ namespace UI
 
             const f32 thickness = Materials::Internal::GlassThickness((f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top));
             const f32 depth = 0.45f + 0.55f * thickness;
+            const bool clear = *style.GlassShadow == GlassOptics::Clear;
             const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
-            const f32 opacity = depth * (*style.GlassShadow == GlassOptics::Clear ? 0.06f : regularOpacity);
-            const auto scale = [depth, opacity](Renderer::ShadowStyle shadow) {
-                shadow.ShadowColor.A = (u8)roundf(shadow.ShadowColor.A * opacity);
+            const f32 opacity = depth * (clear ? 0.06f : regularOpacity);
+            // Keep a faint ambient edge without exceeding the theme's own shadow.
+            const f32 ambientFloor = clear ? 8.0f : 0.0f;
+            const auto scale = [depth, opacity](Renderer::ShadowStyle shadow, f32 minAlpha = 0) {
+                const f32 alpha = shadow.ShadowColor.A;
+                shadow.ShadowColor.A = (u8)roundf(max(alpha * opacity, min(alpha, minAlpha)));
                 shadow.BlurRadius *= depth;
                 shadow.OffsetX *= depth;
                 shadow.OffsetY *= depth;
                 shadow.Spread *= depth;
                 return shadow;
             };
-            return { scale(style.Shadow->Key), scale(style.Shadow->Ambient) };
+            return { scale(style.Shadow->Key), scale(style.Shadow->Ambient, ambientFloor) };
         }
 
         void DrainDeferredCleanups(Context* ctx)
@@ -376,7 +381,8 @@ namespace UI
 
         void SetBackdropInk(Renderer::Internal::BackdropScope& scope)
         {
-            const auto& alternate = Settings::IsEffectiveThemeDark() ? Theme::GetBuiltInLight() : Theme::GetBuiltInDark();
+            scope.Invert = Settings::IsEffectiveThemeDark();
+            const auto& alternate = scope.Invert ? Theme::GetBuiltInLight() : Theme::GetBuiltInDark();
             const auto ink = [&](Theme::ColorToken token) -> Renderer::Internal::BackdropScope::Ink {
                 return { Theme::GetColor(token), alternate.Colors[(u8)token] };
             };
@@ -817,6 +823,7 @@ namespace UI
         Context* previous = g_Context;
         g_Context = ctx;
         ctx->FrameDataActive = ctx->FrameComplete = false;
+        Renderer::Internal::TrimBackdropHistory(ctx->FrameContext->BackdropFrame, true);
         DrainDeferredCleanups(ctx);
         CheckStatePoolLeaks(ctx->StatePools);
         SSparseSet_ForEach(&ctx->ElementPool, [](u64, Element& element) { ReleaseElementData(element); });
@@ -1027,15 +1034,20 @@ namespace UI
 
         Crash::NotePhase(Crash::Phase::Render);
         const u64 renderStart = Time::GetHighResTicks();
+        auto& backdrop = ctx->FrameContext->BackdropFrame;
+        backdrop = { GetFrameDeltaMs() / Motion::GlassContrast, IsFrameRequested() };
         if (ctx->RootElement)
         {
             RenderElement(ctx->RootElement, Renderer::Internal::TracksOpaqueFills());
             if (Element* focusTarget = Internal::ResolveKeyboardFocusOverlayTarget())
                 RenderKeyboardFocusOverlay(focusTarget);
         }
+        Renderer::Internal::TrimBackdropHistory(backdrop);
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
-        if (layout.NeedsAnotherFrame) UI::RequestNextFrame(UI::FrameReason::Animation);
+        // A continuously playing decorative backdrop must not block settling.
+        if (layout.NeedsAnotherFrame || (backdrop.Animating && !IsFrameRequested()))
+            RequestNextFrame(FrameReason::Animation);
 
         const f32 measureMs = (f32)((arrangeStart - measureStart) * ticksToMs);
         const f32 arrangeMs = (f32)((renderStart - arrangeStart) * ticksToMs);
@@ -1072,7 +1084,12 @@ namespace UI
         const auto rect = backdrop ? element->Geometry.BorderRect : element->Geometry.ContentRect;
         const auto context = ShaderInputs(shader, element);
         Renderer::PushSurfaceClip(rect, context.CornerRadii, backdrop != nullptr);
-        if (backdrop) Renderer::Internal::DrawScopedBackdrop(shader, rect, context, element->Style.BackgroundColor.A == 255 ? nullptr : backdrop);
+        if (backdrop)
+        {
+            if (!IsMotionReduced()) backdrop->Frame = &g_Context->FrameContext->BackdropFrame;
+            backdrop->Element = element->ID.Value;
+            Renderer::Internal::DrawScopedBackdrop(shader, rect, context, element->Style.BackgroundColor.A == 255 ? nullptr : backdrop);
+        }
         else Renderer::DrawShader(shader, rect, context);
         Renderer::PopClipRect();
     }

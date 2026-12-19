@@ -223,7 +223,7 @@ namespace Harness::Cli::GalleryApp
         {
             UI::BeginContainer(S("scene_tools"), WrapRowOptions());
             BuildSurfaceMaterialPicker(S("seg_surface"));
-            const SChar* backgrounds[] = { S("Bloom"), S("Pacific"), S("Photo") };
+            const SChar* backgrounds[] = { S("Bloom"), S("Pacific"), S("Photo"), S("Split") };
             const SChar* shapes[] = { S("Card"), S("Pill"), S("Circle") };
             const i32 background = Segmented(S("scene_background"), backgrounds, preview.Background);
             const i32 shape = Segmented(S("scene_shape"), shapes, preview.Shape);
@@ -248,14 +248,22 @@ namespace Harness::Cli::GalleryApp
                 preview.Phase = fmodf(preview.Phase + UI::GetFrameDeltaMs() * 0.0001f, 1.0f);
                 UI::RequestNextFrame(UI::FrameReason::Decorative);
             }
-            const i32 margin = UI::Sp(80);
+            const i32 margin = UI::Sp(preview.Background == 3 ? 160 : 80);
             const i32 pan = (i32)roundf(margin * sinf(preview.Phase * TWO_PI));
             const auto inset = UI::Inset(0, -margin - pan, 0, -margin + pan);
-            const auto wallpaper = UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(inset);
+            auto wallpaper = UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(inset);
             if (preview.Background == 0) UI::Shader(S("scene_bloom"), Shaders::Bloom(), wallpaper);
             else if (preview.Background == 1) UI::Shader(S("scene_pacific"), Shaders::Pacific(), wallpaper);
-            else UI::Image(S("scene_photo"), CurrentPhoto(), UI::ImageOptions{}
+            else if (preview.Background == 2) UI::Image(S("scene_photo"), CurrentPhoto(), UI::ImageOptions{}
                 .Position(UI::Position::Absolute).Inset(inset).Fit(UI::ImageFit::Cover));
+            else
+            {
+                UI::BeginContainer(S("scene_split"), wallpaper.Row());
+                auto half = UI::ElementOptions{}.Width(UI::SizePercent(50)).Height(UI::SizeFill());
+                UI::MakeElement(S("bright"), half.BackgroundColor(Color(0xf6f7ff)));
+                UI::MakeElement(S("dark"), half.BackgroundColor(Color(0x10111a)));
+                UI::EndContainer();
+            }
         }
 
         void SceneSurface(Playground& preview, const UI::Element& canvas)
@@ -263,7 +271,7 @@ namespace Harness::Cli::GalleryApp
             const bool card = preview.Shape == 0;
             const bool pill = preview.Shape == 1;
             const u16 width = UI::Sp(card ? 360 : pill ? 292 : 224);
-            const u16 height = UI::Sp(card ? 200 : pill ? 94 : 224);
+            const u16 height = pill ? min(UI::Sp(56), (u16)64) : UI::Sp(card ? 200 : 224);
             const u16 radius = card ? UI::PanelCornerRadius() : height / 2;
             const auto rect = canvas.Geometry.ContentRect;
             const auto drag = UI::GetDragState(canvas.ID);
@@ -280,12 +288,19 @@ namespace Harness::Cli::GalleryApp
             UI::BeginContainer(S("scene_position"), Cover(preview.Offset)
                 .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
             UI::BeginContainer(S("studio_card"), UI::ElementOptions{}.Width(UI::SizePixels(width))
-                .MaxWidth(UI::SizePercent(96)).Height(UI::SizePixels(height)).Column().Gap(UI::Sp(8))
+                .MaxWidth(UI::SizePercent(96)).Height(UI::SizePixels(height))
+                .FlexDirection(pill ? UI::FlexDirection::Row : UI::FlexDirection::Column).Gap(UI::Sp(8))
                 .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center)
                 .Material(preview.Variant).BorderRadius(UI::BorderRadius(radius))
                 .Border(UI::Border(1)).BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
                 .BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::Floating)));
-            if (preview.Background == 0)
+            if (pill)
+            {
+                UI::Icon(S("scene_icon"), UI::IconId::Search, UI::IconOptions{}.FontSize(UI::Sp(20)));
+                UI::Text(S("scene_title"), Label(S("Search music")), UI::TextOptions{}
+                    .FontSize(UI::Em(UI::Theme::Type::Body)).FontWeight(Renderer::FontWeight::Medium));
+            }
+            else if (preview.Background == 0)
             {
                 UI::Text(S("scene_label"), Label(S("NOW PLAYING")), UI::TextOptions{}
                     .FontSize(UI::Em(UI::Theme::Type::Caption)).FontWeight(Renderer::FontWeight::Medium));
@@ -459,7 +474,7 @@ namespace Harness::Cli::GalleryApp
             StoryHeader(S("Explore image filters, interactive materials and animated scenes built with WGSL."));
             Example(S("surface_playground"), S("Surface Playground"), UI::Settings::IsMotionReduced()
                 ? S("Drag the surface to compare materials. Choose Full motion in Theme Studio to enable Play.")
-                : S("Drag the surface or press Play to move the background. Edits apply to the selected variant."), SurfacePlayground);
+                : S("Drag the surface or press Play. Try Glass, Light, Pill and Split to see the label and icon change contrast."), SurfacePlayground);
             UI::Divider(S("photo_divider"));
             Example(S("photo_studio"), S("Photo Studio"),
                 S("Drag the divider to compare the original on the left with your edits on the right."), PhotoStudio);

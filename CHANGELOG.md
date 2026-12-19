@@ -60,6 +60,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Compact Glass controls ease text and monochrome icons between light and dark
+  over 80 ms without flickering near the brightness cutoff. Try the Pill on the
+  Split background in Gallery's Surface Playground.
 - **Breaking:** `.Material()` replaces `.SurfaceBackground()`. Use `UI::SurfaceMaterial` and
   `UI::WindowMaterial` instead of `SurfaceAppearance` and `WindowBackdrop`, including the matching
   `UI::Settings` getters and setters. `LiquidGlass` is now `Glass` and `Frosted` is `Frost`.
@@ -198,6 +201,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Clear Glass pills stay visible on bright backgrounds. The rim darkens on bright
+  content and theme shadows retain a faint ambient edge without increasing the glass tint.
 - `TextEditor` updates logical lines and layout incrementally for local edits (#139).
   Unwrapped editors use the line index directly instead of storing separate visual rows
   and shape only visible or requested lines before first paint (#140).

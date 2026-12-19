@@ -802,6 +802,61 @@ namespace UiTests
         }
     }
 
+    struct RendererClearGlassPillsApp
+    {
+        static void Build()
+        {
+            const auto pill = [](const SChar* id, Color background, UI::Theme::Elevation elevation) {
+                UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(64))
+                    .Padding(UI::Padding(12)).BackgroundColor(background));
+                UI::BeginContainer(S("pill"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill())
+                    .BorderRadius(UI::BorderRadius(20)).Material(UI::GlassStyle::Light()).BoxShadow(UI::Theme::Shadow(elevation))
+                    .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
+                UI::Text(S("label"), SString_Literal(UI::GetArena(), S("H")), UI::TextOptions{}.FontSize(21));
+                UI::EndContainer();
+                UI::EndContainer();
+            };
+            UI::BeginContainer(S("row"), UI::ElementOptions{}.Row());
+            pill(S("white"), Color(0xffffff), UI::Theme::Elevation::Raised);
+            pill(S("black"), Color(0x000000), UI::Theme::Elevation::Raised);
+            pill(S("gray"), Color(0x808080), UI::Theme::Elevation::Floating);
+            pill(S("yellow"), Color(0xffee99), UI::Theme::Elevation::Floating);
+            UI::EndContainer();
+        }
+    };
+
+    void Renderer_ClearGlassPills_KeepEdgesAndLabelsDistinctAcrossBackdrops()
+    {
+        Session* app = OpenFor<RendererClearGlassPillsApp>({ 480, 64 });
+        for (const auto* theme : { S("prefer theme light --wait"), S("prefer theme dark --wait") })
+        {
+            Do(app->Engine, theme, __LINE__);
+            const auto scratch = SArena_BeginScratch();
+            const auto frame = Host::ReadFrame(app->Host, { 0, 0, 480, 64 }, scratch.Arena);
+            if (CHECK(frame.Data && frame.Width == 480 && frame.Height == 64))
+            {
+                constexpr u32 white = 60, black = 180, gray = 300, yellow = 420;
+                const auto red = [&](u32 x, u32 y) -> int { return frame.Data[y * frame.Stride + x * 4 + 2]; };
+                const auto rimContrast = [&](u32 x) { return red(x, 12) - red(x, 14); };
+                CHECK(rimContrast(white) < -20 && rimContrast(yellow) < -15);
+                CHECK(rimContrast(black) > 15 && rimContrast(gray) > 15);
+                CHECK(red(white, 14) == 255 && red(black, 14) < 90);
+                CHECK(red(white, 53) < 253 && red(yellow, 53) < 253);
+
+                int darkest = 255, brightest = 0;
+                for (u32 y = 22; y < 42; ++y)
+                    for (u32 x = 0; x < 20; ++x)
+                    {
+                        darkest = min(darkest, red(white - 10 + x, y));
+                        brightest = max(brightest, red(black - 10 + x, y));
+                    }
+                CHECK(darkest < 60 && brightest > 200);
+            }
+            SArena_EndScratch(scratch);
+        }
+        Close(app);
+    }
+
     void Renderer_Glass_ClearHighlightRetainsRefractedColor()
     {
         RendererTargetApp app;
@@ -1395,8 +1450,38 @@ namespace UiTests
         Close(app);
     }
 
-    struct RendererGlassContrastApp
+    struct RendererMaterialContrastApp
     {
+        static inline Color Background;
+
+        static void Initialize(SArena*, SArena*, const SChar*) { Background = Color(0x202020); }
+
+        struct Range { u8 Low = 255, High = 0; };
+        static Range CellRange(const Image::Pixels& frame, u32 cell, u32 channel = 0)
+        {
+            Range result;
+            for (u32 y = 6; y < 34; ++y)
+                for (u32 x = cell * 48 + 6; x < cell * 48 + 42; ++x)
+                {
+                    const auto value = frame.Data[y * frame.Stride + x * 4 + channel];
+                    if (value < result.Low) result.Low = value;
+                    if (value > result.High) result.High = value;
+                }
+            return result;
+        }
+
+        struct Ink { u8 Label, Icon; };
+        static Ink ReadInk(Session* app)
+        {
+            const auto scratch = SArena_BeginScratch();
+            const auto frame = Host::ReadFrame(app->Host, { 0, 0, 240, 40 }, scratch.Arena);
+            Ink ink = {};
+            if (CHECK(frame.Data && frame.Width == 240 && frame.Height == 40))
+                ink = { CellRange(frame, 0).High, CellRange(frame, 4).High };
+            SArena_EndScratch(scratch);
+            return ink;
+        }
+
         static void Build()
         {
             const auto cell = UI::ElementOptions{}.Width(UI::SizePixels(48)).Height(UI::SizePixels(40))
@@ -1408,7 +1493,7 @@ namespace UiTests
                 UI::EndContainer();
             };
             const auto paper = UI::ElementOptions{}.BackgroundColor(Color(0xffffff)).WithDefaults(cell);
-            UI::BeginContainer(S("backdrop"), UI::ElementOptions{}.Row().BackgroundColor(Color(0x202020)));
+            UI::BeginContainer(S("backdrop"), UI::ElementOptions{}.Row().BackgroundColor(Background));
             UI::BeginContainer(S("bar"), UI::ElementOptions{}.Row().Width(UI::SizePixels(240)).Height(UI::SizePixels(40))
                 .Material().FontSize(21));
             textCell(S("label"), cell);
@@ -1427,7 +1512,8 @@ namespace UiTests
 
     void Renderer_Glass_CompactControlSharesContrastWithTextAndIcons()
     {
-        Session* app = OpenFor<RendererGlassContrastApp>({ 240, 40 });
+        using App = RendererMaterialContrastApp;
+        Session* app = OpenFor<App>({ 240, 40 });
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
         DO(app->Engine, "prefer theme light --wait");
         DO(app->Engine, "prefer scale 2 --wait");
@@ -1446,26 +1532,82 @@ namespace UiTests
         const auto frame = Host::ReadFrame(app->Host, { 0, 0, 240, 40 }, scratch.Arena);
         if (CHECK(frame.Data && frame.Width == 240 && frame.Height == 40))
         {
-            struct Range { u8 Low = 255, High = 0; };
-            const auto range = [&](u32 cell, u32 channel) {
-                Range result;
-                for (u32 y = 6; y < 34; ++y)
-                    for (u32 x = cell * 48 + 6; x < cell * 48 + 42; ++x)
-                    {
-                        const auto value = frame.Data[y * frame.Stride + x * 4 + channel];
-                        if (value < result.Low) result.Low = value;
-                        if (value > result.High) result.High = value;
-                    }
-                return result;
-            };
-            const auto text = range(0, 0);
+            const auto text = App::CellRange(frame, 0);
+            const auto opaque = App::CellRange(frame, 2);
+            const auto nested = App::CellRange(frame, 3);
             CHECK(text.Low < 60 && text.High > 200);
-            CHECK(range(1, 2).High > 200 && range(1, 0).High < 60);
-            CHECK(range(2, 0).Low < 60 && range(2, 0).High == 255);
-            CHECK(range(3, 0).Low < 60 && range(3, 0).High > 200);
-            CHECK(range(4, 0).High > 180);
+            CHECK(App::CellRange(frame, 1, 2).High > 200 && App::CellRange(frame, 1).High < 60);
+            CHECK(opaque.Low < 60 && opaque.High == 255);
+            CHECK(nested.Low < 60 && nested.High > 200);
+            CHECK(App::CellRange(frame, 4).High > 180);
         }
         SArena_EndScratch(scratch);
+        Close(app);
+    }
+
+    void Renderer_Glass_BackdropChange_EasesInkAndResistsThresholdJitter()
+    {
+        using App = RendererMaterialContrastApp;
+        Session* app = OpenFor<App>({ 240, 40 }, false);
+        auto* engine = app->Engine;
+        auto& background = App::Background;
+        background = Color(0xffffff);
+        UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
+        CHECK(UI::Materials::SetGlassPreset(UI::MaterialVariant::Default, UI::GlassStyle::Light()));
+        DO(engine, "prefer theme light --wait");
+        background = Color(0x000000);
+        DO(engine, "wait --frames 1");
+        const auto start = App::ReadInk(app);
+        CHECK(start.Label < 100 && start.Icon < 100);
+        DO(engine, "wait --frames 1 --delta-us 40000");
+        const auto mid = App::ReadInk(app);
+        CHECK(mid.Label > 165 && mid.Label < 215);
+        CHECK(mid.Icon > 160 && mid.Icon < 215);
+        DO(engine, "wait --frames 1 --delta-us 40000");
+        const auto end = App::ReadInk(app);
+        CHECK(end.Label > 230 && end.Icon > 220);
+
+        // The Light preset's nominal cutoff is around 59/255. Keep the previous
+        // choice on both sides of it until the backdrop leaves the dead band.
+        DO(engine, "perf --reset");
+        background = Color(0x3d3d3d);
+        DO(engine, "wait --frames 7");
+        DO(engine, "perf shader.surfaceCreates == 0");
+        CHECK(App::ReadInk(app).Label > 230);
+        background = Color(0x505050);
+        DO(engine, "wait --frames 1");
+        DO(engine, "wait --max-frames 6");
+        CHECK(App::ReadInk(app).Label < 160);
+        background = Color(0x383838);
+        DO(engine, "wait --frames 7");
+        CHECK(App::ReadInk(app).Label < 160);
+        background = Color(0x000000);
+        DO(engine, "prefer motion reduced");
+        const auto reduced = App::ReadInk(app);
+        CHECK(reduced.Label > 230 && reduced.Icon > 220);
+        Close(app);
+    }
+
+    void Renderer_Frost_ReplacingGlass_StopsContrastAnimationAndKeepsThemeInk()
+    {
+        using App = RendererMaterialContrastApp;
+        Session* app = OpenFor<App>({ 240, 40 }, false);
+        auto* engine = app->Engine;
+        UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
+        CHECK(UI::Materials::SetGlassPreset(UI::MaterialVariant::Default, UI::GlassStyle::Light()));
+        CHECK(UI::Materials::SetFrostPreset(UI::MaterialVariant::Default, UI::FrostStyle::Light()));
+        DO(engine, "prefer theme dark --wait");
+        DO(engine, "perf --reset");
+        App::Background = Color(0xffffff);
+        DO(engine, "wait --frames 1");
+        DO(engine, "perf requested.animation == 1");
+
+        UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Frost);
+        DO(engine, "perf --reset");
+        DO(engine, "wait --frames 2");
+        DO(engine, "perf requested.animation == 0");
+        const auto ink = App::ReadInk(app);
+        CHECK(ink.Label > 230 && ink.Icon > 220);
         Close(app);
     }
 

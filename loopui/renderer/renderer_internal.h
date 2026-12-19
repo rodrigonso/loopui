@@ -12,6 +12,7 @@ namespace Renderer
         void DrawScopedBackdrop(Shader shader, Rect32 rect, const ShaderContext& context, BackdropScope* scope);
         BackdropScope* PushBackdropScope(BackdropScope& scope);
         void PopBackdropScope(BackdropScope* previous);
+        void TrimBackdropHistory(const BackdropFrame& frame, bool releaseAll = false);
         bool TracksOpaqueFills();
         void PushOpaqueFillScope(OpaqueFillRange& previous);
         void PopOpaqueFillScope(const OpaqueFillRange& previous);

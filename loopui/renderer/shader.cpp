@@ -30,7 +30,7 @@ namespace Renderer
         u32 InputCount;
         SizedShaderBuilder Build = nullptr;
 
-        const ShaderNode* Resolve(const DrawInstance& quad, Opt<GlyphContrast>* contrast) const
+        const ShaderNode* Resolve(const DrawInstance& quad, GlyphContrast* contrast) const
         {
             if (!Build) return this;
             const f32 dpi = g_frameState->DpiScale;
@@ -52,7 +52,7 @@ namespace Renderer
     void Internal::PopBackdropScope(BackdropScope* previous)
     {
         auto& active = g_frameState->DrawList.Backdrop;
-        if (active) active->Source->Busy = false;
+        if (active && !active->Frame) active->Source->Busy = false;
         active = previous;
     }
 
@@ -136,6 +136,85 @@ namespace Renderer
         SArray<Pipeline> g_pipelines;
         SArray<ShaderSurface*> g_surfaces;
 
+        // The contrast decision stays on the GPU. Extend the frame budget only when
+        // the recorded backdrop changes, without reading pixels back or polling at rest.
+        struct BackdropSignature
+        {
+            u32 Instances = 0, Clips = 0, Vertices = 0, Indices = 0, Commands = 0;
+            u64 Hash = 0;
+
+            u64 Update()
+            {
+                if (!Commands) Hash = Hash64Bytes(g_frameState->ClearColor, sizeof(g_frameState->ClearColor));
+                const auto& dl = g_frameState->DrawList;
+                const auto append = [&](const auto& array, u32& start) {
+                    if (start < array.Count)
+                        Hash = Hash64Bytes(array.Data + start, (array.Count - start) * sizeof(*array.Data), Hash);
+                    start = array.Count;
+                };
+                append(dl.Instances, Instances);
+                append(dl.Clips, Clips);
+                append(dl.PathVertices, Vertices);
+                append(dl.PathIndices, Indices);
+                for (; Commands < dl.Commands.Count; ++Commands)
+                {
+                    const auto& cmd = dl.Commands.Data[Commands];
+                    if (cmd.Kind == DrawCommandKind::Quads && !cmd.AdaptiveGlyphs)
+                        Hash = Hash64Value((uintptr_t)cmd.Texture, Hash);
+                    if (cmd.Kind != DrawCommandKind::Shader) continue;
+                    // Only external image identities matter, not recycled pass textures.
+                    for (u32 i = 0; i < cmd.Pass->InputCount; ++i)
+                        if (cmd.Pass->ImageInputs & (1u << i)) Hash = Hash64Value((uintptr_t)cmd.Pass->Inputs[i], Hash);
+                    if (!cmd.Pass->Program || cmd.Pass->Feedback) continue;
+                    Hash = Hash64Value(cmd.Pass->Program->Key, Hash);
+                    for (u32 i = 0; i < cmd.Count; ++i)
+                    {
+                        const auto offset = dl.Instances.Data[cmd.Start + i].ShaderOffset;
+                        Hash = Hash64Bytes(dl.ShaderSlots.Data + offset, cmd.Pass->UniformSlots * sizeof(LoopUIShaderSlot), Hash);
+                    }
+                }
+                return Hash;
+            }
+        };
+        BackdropSignature g_backdrop;
+
+        struct InkHistory
+        {
+            Internal::BackdropFrame* Frame;
+            u64 Element;
+            ShaderSurface* Surface = nullptr;
+            u64 Signature = 0;
+            f32 Remaining = 0;
+
+            void BindPrevious(ShaderPass& pass) const
+            {
+                // On first paint the shader samples only the backdrop.
+                if (!Surface) return;
+                pass.Inputs[1] = Surface->Texture;
+                Surface->Frame = g_frameState->FrameCounter;
+                Surface->Busy = false;
+            }
+
+            void Store(ShaderSurface* output, f32 threshold)
+            {
+                // Skip hashing during continuous motion. Recheck once the scene can settle.
+                const u64 signature = Frame->FramePending ? 0 : Hash64Bytes(&threshold, sizeof(threshold), g_backdrop.Update());
+                Remaining = Surface && Signature != signature ? 1.0f : fmaxf(0, Remaining - Frame->Advance);
+                Frame->Animating |= Remaining > 0;
+                Surface = output;
+                Signature = signature;
+            }
+        };
+        SArray<InkHistory> g_ink;
+
+        InkHistory* FindInk(const Internal::BackdropScope& scope)
+        {
+            for (u32 i = 0; i < g_ink.Count; ++i)
+                if (g_ink.Data[i].Frame == scope.Frame && g_ink.Data[i].Element == scope.Element)
+                    return &g_ink.Data[i];
+            return nullptr;
+        }
+
         ShaderSurface* AcquireSurface(Size32 size, ShaderFormat format)
         {
             if (!g_surfaces.Arena) g_surfaces = SArray_Make<ShaderSurface*>(g_frameState->PermanentArena, 4);
@@ -199,6 +278,7 @@ namespace Renderer
                     Step* dep = Dependencies[i];
                     if (!dep)
                     {
+                        Pass.ImageInputs |= (u8)(1u << i);
                         DrawListRetainTexture(g_frameState->DrawList, Pass.Inputs[i]);
                         continue;
                     }
@@ -273,6 +353,18 @@ namespace Renderer
                 return step;
             }
 
+            Step* RetainContrast(const ShaderInput& source, bool feedback)
+            {
+                Step* step = nullptr;
+                if (source.Type == ShaderInput::Kind::Pass) step = Find(source.Pass.Node, source.Pass.Output());
+                else if (source.Type == ShaderInput::Kind::Source) step = Find(nullptr, source.Capture);
+                S_FAIL_IF(!step, S("Glyph contrast must use an existing backdrop input"));
+                S_FAIL_IF(feedback && step->Pass.InputCount != 2, S("Expected backdrop and history inputs"));
+                step->Pass.Feedback = feedback;
+                ++step->Uses;
+                return step;
+            }
+
             bool ResolveInput(Step& step, u32 index, u32 depth)
             {
                 const auto& input = step.Node->Inputs[index];
@@ -300,7 +392,7 @@ namespace Renderer
                 return true;
             }
 
-            Step* Visit(Shader shader, u32 depth, Opt<Internal::GlyphContrast>* contrast = nullptr)
+            Step* Visit(Shader shader, u32 depth, Internal::GlyphContrast* contrast = nullptr)
             {
                 S_FAIL_IF(depth >= 64, S("Shader chain exceeds 64 levels"));
                 const auto output = shader.Output();
@@ -373,19 +465,17 @@ namespace Renderer
         const Size32 extent = backdrop ? Backend::BackdropSize() : Size32{};
         if (backdrop && !extent.Width) return;
         Plan plan(quad, image, backdrop);
-        Opt<Internal::GlyphContrast> contrast;
+        Internal::GlyphContrast contrast = {};
+        auto* frame = scope ? scope->Frame : nullptr;
+        auto* history = frame && shader.Node->Build ? FindInk(*scope) : nullptr;
+        if (frame) contrast.Advance = history ? frame->Advance : -1;
         Step* last = plan.Visit(shader, 0, scope ? &contrast : nullptr);
         if (!last) return;
-        Step* inkSource = nullptr;
-        if (contrast)
+        Step* inkSource = contrast.Source ? plan.RetainContrast(*contrast.Source, frame != nullptr) : nullptr;
+        if (inkSource && frame && !history)
         {
-            const auto& source = contrast->Source;
-            if (source.Type == ShaderInput::Kind::Pass) inkSource = plan.Find(source.Pass.Node, source.Pass.Output());
-            else if (source.Type == ShaderInput::Kind::Source) inkSource = plan.Find(nullptr, source.Capture);
-            S_FAIL_IF(!inkSource, S("Glyph contrast must use an existing backdrop input"));
-            ++inkSource->Uses;
-            scope->Threshold = contrast->Threshold;
-            scope->Invert = contrast->Invert;
+            if (!g_ink.Arena) g_ink = SArray_Make<InkHistory>(g_frameState->PermanentArena, 4);
+            history = SArray_Push(&g_ink, InkHistory{ frame, scope->Element });
         }
         last->Pass.Batchable = !backdrop && plan.Steps.Count == 1 && last->Output.Scale == 1;
 
@@ -405,7 +495,7 @@ namespace Renderer
                 if (!textureLimit) textureLimit = Backend::MaxImageTextureDimension();
                 if (step->Output.Format == ShaderFormat::RGB10A2 && !g_frameState->SupportsRGB10A2)
                     step->Output.Format = ShaderFormat::RGBA16Float;
-                const auto size = ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
+                const auto size = step->Pass.Feedback ? Size32{ 1, 1 } : ShaderSurface::FitSize(quad.SizeW, quad.SizeH, textureLimit, step->Output);
                 step->Pass.Output = AcquireSurface(size, step->Output.Format);
             }
             auto instance = step->Node ? output : quad;
@@ -414,9 +504,15 @@ namespace Renderer
             // A direct batch already retains its input textures for the frame.
             if (step->Pass.Batchable && DrawListTryBatchShader(step->Pass, instance)) continue;
             step->BindInputs();
+            if (step->Pass.Feedback) history->BindPrevious(step->Pass);
             Emit(step->Pass, instance);
         }
-        if (inkSource) scope->Source = inkSource->Pass.Output;
+        if (inkSource)
+        {
+            scope->Source = inkSource->Pass.Output;
+            scope->Threshold = contrast.SampleThreshold();
+            if (history) history->Store(scope->Source, contrast.Threshold);
+        }
         if (last->Pass.Output)
         {
             auto* blit = SArena_Push<ShaderPass>(g_frameState->FrameArena);
@@ -446,13 +542,25 @@ namespace Renderer
         return handle;
     }
 
+    void Internal::TrimBackdropHistory(const BackdropFrame& frame, bool releaseAll)
+    {
+        for (u32 i = g_ink.Count; i-- > 0;)
+        {
+            auto& ink = g_ink.Data[i];
+            if (ink.Frame != &frame || (!releaseAll && ink.Surface->Frame == g_frameState->FrameCounter)) continue;
+            ink.Surface->Busy = false;
+            SArray_SwapRemove(&g_ink, i);
+        }
+    }
+
     void TrimShaderResources()
     {
+        g_backdrop = {};
         const u32 frame = g_frameState->FrameCounter;
         for (u32 i = 0; i < g_surfaces.Count; ++i)
         {
             auto& surface = *g_surfaces.Data[i];
-            if (frame - surface.Frame > 1) ReleaseSurface(surface);
+            if (!surface.Busy && frame - surface.Frame > 1) ReleaseSurface(surface);
         }
         for (u32 i = g_pipelines.Count; i-- > 0;)
         {
@@ -468,6 +576,7 @@ namespace Renderer
         for (u32 i = 0; i < g_surfaces.Count; ++i) ReleaseSurface(*g_surfaces.Data[i]);
         for (u32 i = 0; i < g_pipelines.Count; ++i) Backend::ReleaseShaderPipeline(g_pipelines.Data[i].Handle);
         g_surfaces = {};
+        g_ink = {};
         g_pipelines = {};
     }
 }
