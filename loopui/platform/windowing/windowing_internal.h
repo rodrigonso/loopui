@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/types/synchronization.h"
+#include "loopui/core/utils.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/input/sink_internal.h"
 
@@ -91,7 +92,6 @@ namespace Windowing
     void ToggleMaximize(Handle window, bool isCurrentlyMaximized);
     bool IsMaximized(Handle window);
     void Close(Handle window);
-    void Destroy(Handle window);
 
     bool IsSystemThemeDark();
     bool IsReducedMotion();
@@ -102,7 +102,6 @@ namespace Windowing
     void SetAppBarDragAreas(const Rect32* areas, u32 count);
 
     void SetCursor(Cursor cursor);
-    Cursor GetCursor();
     void SetDropAccepted(u32 acceptedKinds, u32 eventsRead);
 }
 
@@ -110,17 +109,82 @@ namespace Windowing::Internal
 {
     bool BackdropsAllowed();
 
+    constexpr i32 c_pointerOutside = -32768;
+
+    struct PointerTracker
+    {
+        Point32 Last = {};
+        bool Valid = false;
+
+        void Invalidate() { Valid = false; }
+
+        bool PostMove(Input::Sink events, Point32 point, bool wake = true)
+        {
+            if (Valid && Last.X == point.X && Last.Y == point.Y) return false;
+            Last = point;
+            Valid = events.PointerMove(point.X, point.Y, wake);
+            return Valid;
+        }
+
+        bool PostLeave(Input::Sink events, bool captured)
+        {
+            return !captured && PostMove(events, { c_pointerOutside, c_pointerOutside });
+        }
+
+        void PostButton(Input::Sink events, Point32 point, Input::PointerButton button, bool down, u16 modifiers)
+        {
+            PostMove(events, point, false);
+            events.PointerButton(button, down, modifiers);
+        }
+    };
+
+    struct DragAreas
+    {
+        static constexpr u32 Capacity = 16;
+        Rect32 Regions[Capacity] = {};
+        u32 Count = 0;
+        SLock Lock = {};
+
+        void Set(const Rect32* areas, u32 count)
+        {
+            SLockAcquire(&Lock);
+            Count = areas ? LoopUI::Min(count, Capacity) : 0;
+            for (u32 i = 0; i < Count; ++i) Regions[i] = areas[i];
+            SLockRelease(&Lock);
+        }
+
+        bool Contains(Point32 point)
+        {
+            SLockAcquire(&Lock);
+            bool found = false;
+            for (u32 i = 0; i < Count && !found; ++i) found = PointInRect(point, Regions[i]);
+            SLockRelease(&Lock);
+            return found;
+        }
+    };
+
     enum class ResizeSync : u8 { None, Stale, Matching };
 
     struct WindowState
     {
         LaunchConfig Launch = {};
+        PointerTracker Pointer = {};
+        DragAreas AppBarDragAreas = {};
+        u32 CurrentCursor = (u32)Cursor::Arrow;
         SLock MetricsLock = {};
         FrameMetrics Metrics = {};
         u32 PresentedGeneration = 0;
         SEvent ResizeReady = {};
         bool WaitingForResize = false;
         bool RenderThreadActive = false;
+
+        bool ChangeCursor(Cursor cursor)
+        {
+            if (cursor >= Cursor::Count) cursor = Cursor::Arrow;
+            return SAtomicExchange(&CurrentCursor, (u32)cursor) != (u32)cursor;
+        }
+
+        Cursor GetCursor() const { return (Cursor)SAtomicLoad(&CurrentCursor); }
 
         FrameMetrics ReadMetrics()
         {

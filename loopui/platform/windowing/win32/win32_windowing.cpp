@@ -20,9 +20,7 @@
 
 namespace
 {
-    constexpr u32 c_maxAppBarDragAreas = 16;
     constexpr u32 c_maxPressedNativeKeys = 64;
-    constexpr u32 c_maxTouchContacts = 8;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
     constexpr UINT c_msgDestroyWindow = WM_APP;
     constexpr UINT c_msgSetAppearance = WM_APP + 1;
@@ -31,14 +29,8 @@ namespace
     constexpr UINT c_msgUpdateDirectManipulation = WM_APP + 4;
     constexpr UINT c_msgWork = WM_APP + 5;
     constexpr UINT c_msgBackdropPresented = WM_APP + 6;
+    constexpr UINT c_msgUpdateCursor = WM_APP + 7;
     constexpr uintptr_t c_directManipulationTimerId = 1;
-
-    struct RegionRegistry
-    {
-        SLock Lock = {};
-        Rect32 Regions[c_maxAppBarDragAreas] = {};
-        u32 Count = 0;
-    };
 
     struct PressedNativeKey
     {
@@ -60,8 +52,8 @@ namespace
         bool PostShowInitialized = false;
         HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
-        u32 CurrentCursor = 0;
-        RegionRegistry AppBarDragAreas = {};
+        bool TrackingClientLeave = false;
+        bool TrackingNonClientLeave = false;
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
@@ -71,9 +63,7 @@ namespace
         // Written by the window thread on a settings change, read by the render thread.
         u32 SystemThemeDark = 1;
         u32 ReducedMotion = 0;
-        u32 ActiveTouchIds[c_maxTouchContacts] = {};
-        u32 ActiveTouchCount = 0;
-        Windowing::Internal::PointerTracker Pointer = {};
+        Windowing::Internal::TouchContacts Touch = {};
         void (*RenderThreadMain)(void* user) = nullptr;
         void* RenderThreadUser = nullptr;
     };
@@ -116,33 +106,6 @@ namespace
         BOOL animate = TRUE;
         if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0)) return false;
         return !animate;
-    }
-
-    void RegistrySet(RegionRegistry* registry, const Rect32* areas, u32 count)
-    {
-        const u32 clamped = areas ? min(count, c_maxAppBarDragAreas) : 0;
-        SLockAcquire(&registry->Lock);
-        for (u32 i = 0; i < clamped; i++) registry->Regions[i] = areas[i];
-        registry->Count = clamped;
-        SLockRelease(&registry->Lock);
-    }
-
-    bool RegistryContains(RegionRegistry* registry, Point32 point)
-    {
-        SLockAcquire(&registry->Lock);
-        const u32 count = registry->Count;
-        bool found = false;
-        for (u32 i = 0; i < count; i++)
-        {
-            const Rect32& region = registry->Regions[i];
-            if (point.X >= region.Left && point.X < region.Right && point.Y >= region.Top && point.Y < region.Bottom)
-            {
-                found = true;
-                break;
-            }
-        }
-        SLockRelease(&registry->Lock);
-        return found;
     }
 
     bool IsTextRenderingSettingChange(WPARAM action)
@@ -238,7 +201,8 @@ namespace
 
         g_state->HasInputFocus = false;
         g_state->PendingHighSurrogate = 0;
-        g_state->ActiveTouchCount = 0;
+        g_state->Touch = {};
+        g_state->Pointer.Invalidate();
         ClearPressedKeys();
 
         ReleaseOwnCapture(hwnd);
@@ -247,24 +211,23 @@ namespace
         Events().InputReset();
     }
 
+    bool IsTouchPointer(u32 pointerId)
+    {
+        POINTER_INPUT_TYPE type = PT_POINTER;
+        return ::GetPointerType(pointerId, &type) && type == PT_TOUCH;
+    }
+
     bool ForwardTouchPointer(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
     {
         const u32 pointerId = (u32)GET_POINTERID_WPARAM(wParam);
-        u32 idx = g_state->ActiveTouchCount;
-        for (u32 i = 0; i < g_state->ActiveTouchCount; i++)
-            if (g_state->ActiveTouchIds[i] == pointerId) { idx = i; break; }
+        if (uMsg == WM_POINTERDOWN && !IsTouchPointer(pointerId)) return false;
 
-        if (idx == g_state->ActiveTouchCount)
-        {
-            if (uMsg != WM_POINTERDOWN) return false;
-            POINTER_INPUT_TYPE pointerType = PT_POINTER;
-            if (!::GetPointerType(pointerId, &pointerType) || pointerType != PT_TOUCH) return false;
-            if (g_state->ActiveTouchCount < c_maxTouchContacts) g_state->ActiveTouchIds[g_state->ActiveTouchCount++] = pointerId;
-        }
-        else if (uMsg == WM_POINTERUP || uMsg == WM_POINTERCAPTURECHANGED)
-        {
-            g_state->ActiveTouchIds[idx] = g_state->ActiveTouchIds[--g_state->ActiveTouchCount];
-        }
+        const Input::EventKind kind = uMsg == WM_POINTERDOWN   ? Input::EventKind::TouchDown
+                                    : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
+                                    : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
+                                                               : Input::EventKind::TouchCancel;
+        // Consume the whole ignored touch sequence so Windows can't promote part of it to mouse input.
+        if (!g_state->Touch.Track(pointerId, kind)) return uMsg == WM_POINTERDOWN || IsTouchPointer(pointerId);
 
         POINT pt = { 0, 0 };
         if (uMsg != WM_POINTERCAPTURECHANGED)
@@ -272,10 +235,6 @@ namespace
             pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
         }
-        const Input::EventKind kind = uMsg == WM_POINTERDOWN   ? Input::EventKind::TouchDown
-                                    : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
-                                    : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
-                                                               : Input::EventKind::TouchCancel;
         // Touch suppresses hover and overwrites UI's pointer position, so the next mouse move
         // must be delivered even if it lands on the pre-touch coordinate.
         g_state->Pointer.Invalidate();
@@ -285,7 +244,7 @@ namespace
 
     void EnsureLeaveTracking(HWND hwnd, bool isNonClient, i32 x = 0, i32 y = 0)
     {
-        bool& tracking = isNonClient ? g_state->Pointer.TrackingNonClientLeave : g_state->Pointer.TrackingClientLeave;
+        bool& tracking = isNonClient ? g_state->TrackingNonClientLeave : g_state->TrackingClientLeave;
         if (tracking) return;
 
         if (!isNonClient && ::GetCapture() == hwnd)
@@ -347,11 +306,19 @@ namespace
         return SUCCEEDED(hr);
     }
 
+    // The frame thread never waits for the window thread. If its posted-message queue
+    // is full, a cross-thread notification still reaches the owner's modal message loop.
+    bool NotifyOwner(HWND window, UINT message)
+    {
+        return ::PostMessageW(window, message, 0, 0) || ::SendNotifyMessageW(window, message, 0, 0);
+    }
+
     DWORD WINAPI RenderThreadProc(LPVOID)
     {
         g_state->SetRenderThreadActive(true);
         g_state->RenderThreadMain(g_state->RenderThreadUser);
         g_state->SetRenderThreadActive(false);
+        S_FAIL_IF(!NotifyOwner((HWND)g_state->MainWindow.Value, c_msgDestroyWindow), S("Could not request window destruction"));
         return 0;
     }
 
@@ -371,33 +338,7 @@ namespace
     }
 }
 
-bool Windowing::Internal::PointerTracker::PostMove(Input::Sink events, i32 x, i32 y)
-{
-    if (!events) return false;
-    if (HasLastPosition && LastPosition.X == x && LastPosition.Y == y) return false;
-    LastPosition = { x, y };
-    HasLastPosition = true;
-    events.PointerMove(x, y);
-    return true;
-}
-
-bool Windowing::Internal::PointerTracker::PostLeave(Input::Sink events, bool isNonClient, bool hasCapture)
-{
-    if (isNonClient) TrackingNonClientLeave = false;
-    else TrackingClientLeave = false;
-    if (hasCapture) return false;
-    return PostMove(events, c_pointerOutside, c_pointerOutside);
-}
-
-void Windowing::Internal::PointerTracker::Invalidate() { HasLastPosition = false; }
-
-bool Windowing::Internal::PostPointerMove(Input::Sink events, i32 x, i32 y)
-{
-    if (g_state) return g_state->Pointer.PostMove(events, x, y);
-    if (!events) return false;
-    events.PointerMove(x, y);
-    return true;
-}
+void Windowing::Internal::PostPointerMove(Point32 point) { g_state->Pointer.PostMove(Events(), point); }
 
 void Windowing::Initialize(SArena* permanentArena)
 {
@@ -485,20 +426,6 @@ void Windowing::Close(Handle window)
     ::PostMessageW((HWND)window.Value, WM_SYSCOMMAND, SC_CLOSE, 0);
 }
 
-// The frame thread never waits for the window thread. If its posted-message queue
-// is full, a cross-thread notification still reaches the owner's modal message loop.
-static bool NotifyOwner(HWND window, UINT message)
-{
-    return ::PostMessageW(window, message, 0, 0) || ::SendNotifyMessageW(window, message, 0, 0);
-}
-
-void Windowing::Destroy(Handle window)
-{
-    if (!window.IsValid()) return;
-    g_state->SetRenderThreadActive(false);
-    NotifyOwner((HWND)window.Value, c_msgDestroyWindow);
-}
-
 bool Windowing::IsMaximized(Handle window)
 {
     if (!window.IsValid()) return false;
@@ -511,11 +438,13 @@ void Windowing::ShowAndFocus(Handle window)
     ::PostMessageW((HWND)window.Value, c_msgShowAndFocus, 0, 0);
 }
 
-void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { RegistrySet(&g_state->AppBarDragAreas, areas, count); }
+void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { g_state->AppBarDragAreas.Set(areas, count); }
 
-void Windowing::SetCursor(Cursor cursor) { SAtomicStore(&g_state->CurrentCursor, (u32)cursor); }
-
-Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
+void Windowing::SetCursor(Cursor cursor)
+{
+    if (g_state->ChangeCursor(cursor) && !NotifyOwner((HWND)g_state->MainWindow.Value, c_msgUpdateCursor))
+        Log::Warn(S("Windowing: could not post cursor change (error %u)"), (u32)::GetLastError());
+}
 
 bool Windowing::Post(Handle window, NativeWork* work)
 {
@@ -534,6 +463,7 @@ bool Windowing::Post(Handle window, NativeWork* work)
 
 int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user)
 {
+    S_FAIL_IF(!renderThreadMain, S("Windowing needs a render thread entry point"));
     S_FAIL_IF(!config.Events.Post, S("A window needs an input sink"));
     g_state->Launch = config;
     g_state->RenderThreadMain = renderThreadMain;
@@ -542,11 +472,12 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     InitializeCursors();
 
     HWND mainWindow = CreateMainWindow();
+    if (!mainWindow) return 1;
     g_state->OleInitialized = SUCCEEDED(::OleInitialize(nullptr));
-    HANDLE renderThread = mainWindow ? ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0) : nullptr;
+    HANDLE renderThread = ::CreateThread(0, 0, &RenderThreadProc, 0, 0, 0);
     if (!renderThread)
     {
-        if (mainWindow) ::DestroyWindow(mainWindow);
+        ::DestroyWindow(mainWindow);
         if (g_state->OleInitialized) ::OleUninitialize();
         return 1;
     }
@@ -556,13 +487,21 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     ::SetThreadDescription(renderThread, ToWide(threadDesc));
 
     MSG msg = {};
-    while (::GetMessageW(&msg, 0, 0, 0) > 0)
+    for (;;)
     {
+        const BOOL result = ::GetMessageW(&msg, nullptr, 0, 0);
+        S_FAIL_IF(result == -1, S("Window message loop failed"));
+        if (!result)
+        {
+            if (!::IsWindow(mainWindow)) break;
+            Events().Target.Call(RequestShutdown, nullptr);
+            continue;
+        }
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
     }
 
-    ::WaitForSingleObject(renderThread, 5000);
+    S_FAIL_IF(::WaitForSingleObject(renderThread, INFINITE) != WAIT_OBJECT_0, S("Could not join the render thread"));
     ::CloseHandle(renderThread);
     if (g_state->OleInitialized)
     {
@@ -630,7 +569,7 @@ namespace
         return hwnd;
     }
 
-    void PushPointerButtonEvent(HWND hwnd, Input::PointerButton button, bool isDown, WPARAM buttonState)
+    void PushPointerButtonEvent(HWND hwnd, Input::PointerButton button, bool isDown, WPARAM buttonState, LPARAM position)
     {
         if (isDown)
         {
@@ -642,7 +581,8 @@ namespace
             if ((buttonState & supportedButtons) == 0) ReleaseOwnCapture(hwnd);
         }
 
-        Events().PointerButton(button, isDown, Input::Internal::QueryNativeModifiers());
+        g_state->Pointer.PostButton(Events(), { GET_X_LPARAM(position), GET_Y_LPARAM(position) }, button, isDown,
+            Input::Internal::QueryNativeModifiers());
     }
 
     void FinishDestroy(HWND hwnd)
@@ -749,26 +689,21 @@ namespace
             }
 
             Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::Internal::GetScaleFactor());
-            if (RegistryContains(&g_state->AppBarDragAreas, logicalPoint))
-            {
-                return HTCAPTION;
-            }
-
-            return HTCLIENT;
+            return g_state->AppBarDragAreas.Contains(logicalPoint) ? HTCAPTION : HTCLIENT;
+        }
+        case c_msgUpdateCursor:
+        {
+            POINT point;
+            if (::GetCursorPos(&point) && ::WindowFromPoint(point) == hwnd
+                && ::SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(point.x, point.y)) == HTCLIENT)
+                ::SetCursor(g_Cursors[(u8)g_state->GetCursor()]);
+            return 0;
         }
         case WM_SETCURSOR:
         {
             if (LOWORD(lParam) == HTCLIENT)
             {
-                u8 cursorIndex = (u8)Windowing::GetCursor();
-                if (cursorIndex < (u8)Windowing::Cursor::Count)
-                {
-                    ::SetCursor(g_Cursors[cursorIndex]);
-                }
-                else
-                {
-                    ::SetCursor(g_Cursors[0]);
-                }
+                ::SetCursor(g_Cursors[(u8)g_state->GetCursor()]);
                 return TRUE;
             }
             break;
@@ -778,7 +713,7 @@ namespace
             EnsureLeaveTracking(hwnd, true);
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
-            g_state->Pointer.PostMove(Events(), (i32)pt.x, (i32)pt.y);
+            Windowing::Internal::PostPointerMove({ pt.x, pt.y });
             return 0;
         }
         case WM_NCMOUSELEAVE:
@@ -787,7 +722,9 @@ namespace
             // The pointer left the window (or moved between its client and frame, when the next move
             // puts it back). Report it far outside, so nothing stays hovered, unless a held button
             // keeps it captured for a drag.
-            g_state->Pointer.PostLeave(Events(), uMsg == WM_NCMOUSELEAVE, ::GetCapture() == hwnd);
+            if (uMsg == WM_NCMOUSELEAVE) g_state->TrackingNonClientLeave = false;
+            else g_state->TrackingClientLeave = false;
+            g_state->Pointer.PostLeave(Events(), ::GetCapture() == hwnd);
             return 0;
         }
         case WM_CLOSE:
@@ -937,55 +874,31 @@ namespace
             const i32 x = GET_X_LPARAM(lParam);
             const i32 y = GET_Y_LPARAM(lParam);
             EnsureLeaveTracking(hwnd, false, x, y);
-            g_state->Pointer.PostMove(Events(), x, y);
+            Windowing::Internal::PostPointerMove({ x, y });
             return 0;
         }
         case WM_LBUTTONDOWN:
         case WM_LBUTTONDBLCLK:
-        {
-            PushPointerButtonEvent(hwnd, Input::PointerButton::Left, true, wParam);
-            return 0;
-        }
         case WM_LBUTTONUP:
-        {
-            PushPointerButtonEvent(hwnd, Input::PointerButton::Left, false, wParam);
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Left, uMsg != WM_LBUTTONUP, wParam, lParam);
             return 0;
-        }
         case WM_RBUTTONDOWN:
         case WM_RBUTTONDBLCLK:
-        {
-            PushPointerButtonEvent(hwnd, Input::PointerButton::Right, true, wParam);
-            return 0;
-        }
         case WM_RBUTTONUP:
-        {
-            PushPointerButtonEvent(hwnd, Input::PointerButton::Right, false, wParam);
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Right, uMsg != WM_RBUTTONUP, wParam, lParam);
             return 0;
-        }
         case WM_MBUTTONDOWN:
         case WM_MBUTTONDBLCLK:
-        {
-            PushPointerButtonEvent(hwnd, Input::PointerButton::Middle, true, wParam);
-            return 0;
-        }
         case WM_MBUTTONUP:
-        {
-            PushPointerButtonEvent(hwnd, Input::PointerButton::Middle, false, wParam);
+            PushPointerButtonEvent(hwnd, Input::PointerButton::Middle, uMsg != WM_MBUTTONUP, wParam, lParam);
             return 0;
-        }
         case WM_XBUTTONDOWN:
         case WM_XBUTTONDBLCLK:
-        {
-            const WORD nativeButton = GET_XBUTTON_WPARAM(wParam);
-            const Input::PointerButton button = nativeButton == XBUTTON1 ? Input::PointerButton::Back : Input::PointerButton::Forward;
-            PushPointerButtonEvent(hwnd, button, true, wParam);
-            return TRUE;
-        }
         case WM_XBUTTONUP:
         {
             const WORD nativeButton = GET_XBUTTON_WPARAM(wParam);
             const Input::PointerButton button = nativeButton == XBUTTON1 ? Input::PointerButton::Back : Input::PointerButton::Forward;
-            PushPointerButtonEvent(hwnd, button, false, wParam);
+            PushPointerButtonEvent(hwnd, button, uMsg != WM_XBUTTONUP, wParam, lParam);
             return TRUE;
         }
         case WM_MOUSEWHEEL:
@@ -993,7 +906,7 @@ namespace
         {
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
-            g_state->Pointer.PostMove(Events(), (i32)pt.x, (i32)pt.y);
+            g_state->Pointer.PostMove(Events(), { pt.x, pt.y }, false);
             Input::ScrollDelta delta = Input::Internal::TranslateWheelDelta(GET_WHEEL_DELTA_WPARAM(wParam), uMsg == WM_MOUSEHWHEEL);
             Events().Scroll(delta, Input::Internal::QueryNativeModifiers());
             return 0;

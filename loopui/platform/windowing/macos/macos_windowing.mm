@@ -24,15 +24,6 @@ bool Windowing::Internal::BackdropsAllowed()
 
 namespace
 {
-    constexpr u32 c_maxAppBarDragAreas = 16;
-
-    struct RegionRegistry
-    {
-        Rect32 Regions[c_maxAppBarDragAreas] = {};
-        u32 Count = 0;
-        SLock Lock = {};
-    };
-
     struct State : Windowing::Internal::WindowState
     {
         void (*RenderThreadMain)(void* user) = nullptr;
@@ -44,8 +35,6 @@ namespace
         bool InLiveResize = false;
         Windowing::Internal::SurfaceFrame PendingResize = {};
         Opt<Color> LayerBackground = {}; // Main thread only.
-        RegionRegistry DragAreas = {};
-        u32 CurrentCursor = (u32)Windowing::Cursor::Arrow;
         u32 SystemDark = 1;
         u32 ReducedMotion = 0;
         u32 Maximized = 0;
@@ -53,8 +42,6 @@ namespace
         u32 WindowVisible = 1;
         u32 ResizeBypass = 0;
         u32 DisplayLinkStop = 0;
-        Point32 LastPointerPosition = {};
-        bool HasLastPointerPosition = false;
         Input::Internal::Drop::Feedback DropFeedback = {};
     };
 
@@ -98,7 +85,6 @@ namespace
     Input::Sink Events();
     void UpdateWindowMetrics(NSWindow* window, bool syncPresentation = false);
     void UpdateMaximizedState(NSWindow* window);
-    void SetRenderThreadActive(bool active);
     void AppearanceChanged();
     void ReducedMotionChanged();
     bool SetSystemBackdrop(Windowing::Backdrop backdrop);
@@ -107,15 +93,12 @@ namespace
     LoopUIContentView* ContentView();
     NSCursor* CursorForKind(Windowing::Cursor cursor);
     f32 BackingScaleForView(NSView* view);
-    Point32 BackingPointForEvent(NSView* view, NSEvent* event);
+    Point32 BackingPoint(NSView* view, NSPoint location);
     bool PushText(NSString* text);
-    void InvalidateLastPointerPosition();
     void PushMouseMove(NSView* view, NSEvent* event, bool wake = true);
-    void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event);
+    void PushMouseButton(NSView* view, NSEvent* event, Input::PointerButton button, bool down);
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber);
-    bool IsRegisteredDragPoint(Point32 point);
-    Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info);
-    NSDragOperation DropOperation(id<NSDraggingInfo> info, u32* outKinds);
+    NSDragOperation DropOperation(id<NSDraggingInfo> info);
     Input::DropSummary SummarizePasteboard(NSPasteboard* pasteboard);
     Input::DropPayload* ReadPasteboard(NSPasteboard* pasteboard, u32 wantedKinds);
 
@@ -154,7 +137,6 @@ namespace
     NSTrackingArea* _trackingArea;
     BOOL _dragInside;
     Point32 _lastDragPoint;
-    u32 _dropKinds;
     Input::Key _pressedKeys[128];
 }
 
@@ -247,23 +229,19 @@ namespace
 - (void)cursorUpdate:(NSEvent*)event
 {
     (void)event;
-    [CursorForKind(Windowing::GetCursor()) set];
+    [CursorForKind(g_state->GetCursor()) set];
 }
 
 - (void)mouseEntered:(NSEvent*)event
 {
     PushMouseMove(self, event);
-    [CursorForKind(Windowing::GetCursor()) set];
+    [CursorForKind(g_state->GetCursor()) set];
 }
 
 - (void)mouseExited:(NSEvent*)event
 {
     (void)event;
-    if (([NSEvent pressedMouseButtons] & 7u) == 0)
-    {
-        InvalidateLastPointerPosition();
-        Events().PointerMove(-32768, -32768);
-    }
+    g_state->Pointer.PostLeave(Events(), ([NSEvent pressedMouseButtons] & 7u) != 0);
 }
 
 - (void)mouseMoved:(NSEvent*)event
@@ -289,53 +267,38 @@ namespace
 - (void)mouseDown:(NSEvent*)event
 {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if (IsRegisteredDragPoint({ (i32)point.x, (i32)point.y }))
+    if (g_state->AppBarDragAreas.Contains({ (i32)point.x, (i32)point.y }))
     {
         [self.window performWindowDragWithEvent:event];
         return;
     }
 
-    [self.window makeFirstResponder:self];
-    PushMouseMove(self, event, false);
-    PushMouseButton(Input::PointerButton::Left, true, event);
+    PushMouseButton(self, event, Input::PointerButton::Left, true);
 }
 
 - (void)mouseUp:(NSEvent*)event
 {
-    PushMouseMove(self, event, false);
-    PushMouseButton(Input::PointerButton::Left, false, event);
+    PushMouseButton(self, event, Input::PointerButton::Left, false);
 }
 
 - (void)rightMouseDown:(NSEvent*)event
 {
-    [self.window makeFirstResponder:self];
-    PushMouseMove(self, event, false);
-    PushMouseButton(Input::PointerButton::Right, true, event);
+    PushMouseButton(self, event, Input::PointerButton::Right, true);
 }
 
 - (void)rightMouseUp:(NSEvent*)event
 {
-    PushMouseMove(self, event, false);
-    PushMouseButton(Input::PointerButton::Right, false, event);
+    PushMouseButton(self, event, Input::PointerButton::Right, false);
 }
 
 - (void)otherMouseDown:(NSEvent*)event
 {
-    Input::PointerButton button = PointerButtonFromOtherButtonNumber(event.buttonNumber);
-    if (button == Input::PointerButton::None) return;
-
-    [self.window makeFirstResponder:self];
-    PushMouseMove(self, event, false);
-    PushMouseButton(button, true, event);
+    PushMouseButton(self, event, PointerButtonFromOtherButtonNumber(event.buttonNumber), true);
 }
 
 - (void)otherMouseUp:(NSEvent*)event
 {
-    Input::PointerButton button = PointerButtonFromOtherButtonNumber(event.buttonNumber);
-    if (button == Input::PointerButton::None) return;
-
-    PushMouseMove(self, event, false);
-    PushMouseButton(button, false, event);
+    PushMouseButton(self, event, PointerButtonFromOtherButtonNumber(event.buttonNumber), false);
 }
 
 - (void)scrollWheel:(NSEvent*)event
@@ -346,8 +309,7 @@ namespace
     f64 deltaY = precise ? event.scrollingDeltaY : event.deltaY;
     Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase, (u64)event.momentumPhase);
     Input::ScrollDelta delta = Input::Internal::TranslateScrollDelta(deltaX, deltaY, precise, phase);
-    u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    Events().Scroll(delta, modifiers);
+    Events().Scroll(delta, Input::Internal::TranslateModifierFlags(event.modifierFlags));
 }
 
 - (void)magnifyWithEvent:(NSEvent*)event
@@ -355,8 +317,7 @@ namespace
     PushMouseMove(self, event, false);
     Input::GesturePhase phase = Input::Internal::TranslateEventPhase((u64)event.phase);
     Input::MagnifyDelta delta = { (f32)event.magnification, phase };
-    u16 modifiers = Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    Events().Magnify(delta, modifiers);
+    Events().Magnify(delta, Input::Internal::TranslateModifierFlags(event.modifierFlags));
 }
 
 - (void)keyDown:(NSEvent*)event
@@ -364,15 +325,12 @@ namespace
     Input::Key key = {};
     if (event.isARepeat && event.keyCode < 128) key = _pressedKeys[event.keyCode];
     if (!Input::IsValidKey(key)) key = Input::Internal::TranslateEventKey(event);
-    const u16 modifiers =
-        Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-
     if (event.keyCode < 128 && !event.isARepeat) _pressedKeys[event.keyCode] = key;
 
     if (Input::IsValidKey(key))
     {
         const Input::KeyPhase phase = event.isARepeat ? Input::KeyPhase::Repeat : Input::KeyPhase::Press;
-        Events().Key(key, phase, modifiers);
+        Events().Key(key, phase, Input::Internal::TranslateModifierFlags(event.modifierFlags));
     }
 
     [self interpretKeyEvents:@[ event ]];
@@ -390,27 +348,25 @@ namespace
     if (!Input::IsValidKey(key)) key = Input::Internal::TranslateKeyCode((u16)event.keyCode);
     if (!Input::IsValidKey(key)) return;
 
-    const u16 modifiers =
-        Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    Events().Key(key, Input::KeyPhase::Release, modifiers);
+    Events().Key(key, Input::KeyPhase::Release, Input::Internal::TranslateModifierFlags(event.modifierFlags));
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender
 {
     _dragInside = YES;
-    _lastDragPoint = BackingPointForDrag(self, sender);
+    _lastDragPoint = BackingPoint(self, sender.draggingLocation);
     g_state->DropFeedback.NotePosted(
         Events().DropEnter(_lastDragPoint.X, _lastDragPoint.Y, SummarizePasteboard(sender.draggingPasteboard)));
-    return DropOperation(sender, &_dropKinds);
+    return DropOperation(sender);
 }
 
 - (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender
 {
-    const Point32 point = BackingPointForDrag(self, sender);
+    const Point32 point = BackingPoint(self, sender.draggingLocation);
     if (point.X != _lastDragPoint.X || point.Y != _lastDragPoint.Y)
         g_state->DropFeedback.NotePosted(Events().DropMove(point.X, point.Y));
     _lastDragPoint = point;
-    return DropOperation(sender, &_dropKinds);
+    return DropOperation(sender);
 }
 
 - (void)draggingExited:(id<NSDraggingInfo>)sender
@@ -418,19 +374,15 @@ namespace
     (void)sender;
     if (!_dragInside) return;
     _dragInside = NO;
-    _dropKinds = 0;
     g_state->DropFeedback.NoteLeft(Events().DropLeave());
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender
 {
     _dragInside = NO;
-    const u32 wantedKinds = _dropKinds ? _dropKinds : g_state->DropFeedback.Kinds();
-    _dropKinds = 0;
-    const Point32 point = BackingPointForDrag(self, sender);
-    g_state->DropFeedback.NotePosted(
-        Events().Drop(point.X, point.Y, ReadPasteboard(sender.draggingPasteboard, wantedKinds)));
-    return YES;
+    const Point32 point = BackingPoint(self, sender.draggingLocation);
+    auto* payload = ReadPasteboard(sender.draggingPasteboard, g_state->DropFeedback.Kinds());
+    return g_state->DropFeedback.PostDrop(Events(), point, payload);
 }
 
 - (void)draggingEnded:(id<NSDraggingInfo>)sender
@@ -441,24 +393,19 @@ namespace
 - (void)resetInputState
 {
     for (Input::Key& key : _pressedKeys) key = {};
-    InvalidateLastPointerPosition();
+    g_state->Pointer.Invalidate();
 }
 
 - (void)flagsChanged:(NSEvent*)event
 {
-    Input::Key key = Input::Internal::TranslateKeyCode((u16)event.keyCode);
-    if (!Input::IsValidKey(key)) return;
-
-    const u16 modifiers =
-        Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-    bool isDown = true;
-    if (event.keyCode < 128)
-    {
-        isDown = _pressedKeys[event.keyCode] != key;
-        _pressedKeys[event.keyCode] = isDown ? key : Input::Key{};
-    }
-
-    Events().Key(key, isDown ? Input::KeyPhase::Press : Input::KeyPhase::Release, modifiers);
+    const auto key = Input::Internal::TranslateKeyCode(event.keyCode);
+    if (!Input::IsValidKey(key) || event.keyCode >= 128) return;
+    const auto flags = event.modifierFlags;
+    const bool down = Input::Internal::ModifierDown(key.AsKeyCode(), flags);
+    auto& held = _pressedKeys[event.keyCode];
+    if (down == (held == key)) return;
+    held = down ? key : Input::Key{};
+    Events().Key(key, down ? Input::KeyPhase::Press : Input::KeyPhase::Release, Input::Internal::TranslateModifierFlags(flags));
 }
 
 - (BOOL)hasMarkedText
@@ -841,12 +788,6 @@ namespace
         return nullptr;
     }
 
-    void SetRenderThreadActive(bool active)
-    {
-        g_state->SetRenderThreadActive(active);
-        if (!active) WakeDisplayPacing();
-    }
-
     void PresentOnMain(CALayer* layer, Windowing::Internal::SurfaceFrame frame)
     {
         const Color background = frame.Background;
@@ -925,6 +866,7 @@ namespace
         auto& metrics = g_state->Metrics;
         const bool sizeChanged = metrics.ClientSize.Width != size.Width || metrics.ClientSize.Height != size.Height;
         const bool scaleChanged = metrics.Scale != scale;
+        if (scaleChanged) g_state->Pointer.Invalidate();
         const bool updateAppBar = !liveResize || scaleChanged || metrics.AppBar.MinimumHeight == 0;
         const auto appBar = updateAppBar ? MeasureAppBarMetrics(window, view) : metrics.AppBar;
 
@@ -979,9 +921,9 @@ namespace
         return window ? (f32)std::max<CGFloat>(1.0, window.backingScaleFactor) : 1.0f;
     }
 
-    Point32 BackingPointForEvent(NSView* view, NSEvent* event)
+    Point32 BackingPoint(NSView* view, NSPoint location)
     {
-        NSPoint point = [view convertPoint:event.locationInWindow fromView:nil];
+        NSPoint point = [view convertPoint:location fromView:nil];
         f32 scale = BackingScaleForView(view);
         return {
             (i32)std::lround(point.x * scale),
@@ -989,23 +931,17 @@ namespace
         };
     }
 
-    void InvalidateLastPointerPosition() { g_state->HasLastPointerPosition = false; }
-
     void PushMouseMove(NSView* view, NSEvent* event, bool wake)
     {
-        const Point32 point = BackingPointForEvent(view, event);
-        if (g_state->HasLastPointerPosition && g_state->LastPointerPosition.X == point.X && g_state->LastPointerPosition.Y == point.Y)
-            return;
-        g_state->LastPointerPosition = point;
-        g_state->HasLastPointerPosition = true;
-        Events().PointerMove(point.X, point.Y, wake);
+        g_state->Pointer.PostMove(Events(), BackingPoint(view, event.locationInWindow), wake);
     }
 
-    void PushMouseButton(Input::PointerButton button, bool down, NSEvent* event)
+    void PushMouseButton(NSView* view, NSEvent* event, Input::PointerButton button, bool down)
     {
-        const u16 modifiers =
-            Input::Internal::TranslateModifierFlags((u64)(event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask));
-        Events().PointerButton(button, down, modifiers);
+        if (button == Input::PointerButton::None) return;
+        if (down) [view.window makeFirstResponder:view];
+        g_state->Pointer.PostButton(Events(), BackingPoint(view, event.locationInWindow), button, down,
+            Input::Internal::TranslateModifierFlags(event.modifierFlags));
     }
 
     Input::PointerButton PointerButtonFromOtherButtonNumber(NSInteger buttonNumber)
@@ -1066,21 +1002,9 @@ namespace
         return pushed;
     }
 
-    Point32 BackingPointForDrag(NSView* view, id<NSDraggingInfo> info)
+    NSDragOperation DropOperation(id<NSDraggingInfo> info)
     {
-        NSPoint point = [view convertPoint:info.draggingLocation fromView:nil];
-        f32 scale = BackingScaleForView(view);
-        return {
-            (i32)std::lround(point.x * scale),
-            (i32)std::lround(point.y * scale),
-        };
-    }
-
-    NSDragOperation DropOperation(id<NSDraggingInfo> info, u32* outKinds)
-    {
-        const u32 kinds = g_state->DropFeedback.AwaitKinds();
-        *outKinds = kinds;
-        if (!kinds) return NSDragOperationNone;
+        if (!g_state->DropFeedback.AwaitKinds()) return NSDragOperationNone;
         const NSDragOperation allowed = info.draggingSourceOperationMask;
         if (allowed & NSDragOperationCopy) return NSDragOperationCopy;
         if (allowed & NSDragOperationLink) return NSDragOperationLink;
@@ -1168,23 +1092,6 @@ namespace
         return payload;
     }
 
-    bool IsRegisteredDragPoint(Point32 point)
-    {
-        bool found = false;
-        SLockAcquire(&g_state->DragAreas.Lock);
-        for (u32 i = 0; i < g_state->DragAreas.Count; i++)
-        {
-            const Rect32& region = g_state->DragAreas.Regions[i];
-            if (point.X >= region.Left && point.X < region.Right && point.Y >= region.Top && point.Y < region.Bottom)
-            {
-                found = true;
-                break;
-            }
-        }
-        SLockRelease(&g_state->DragAreas.Lock);
-        return found;
-    }
-
     void StopApplicationRunLoop()
     {
         [NSApp stop:nil];
@@ -1221,7 +1128,7 @@ namespace
 
     void ScheduleDestroy()
     {
-        if (!SAtomicCompareExchange(&g_state->DestroyScheduled, 0, 1)) return;
+        SAtomicStore(&g_state->DestroyScheduled, 1);
         WakeDisplayPacing();
         OnMainThreadAsync(^{
             // Ending a sheet can deliver its completion after the dismissal animation.
@@ -1234,11 +1141,11 @@ namespace
     void* RenderThreadMain(void*)
     {
         pthread_setname_np("LoopUI Render Thread");
-        SetRenderThreadActive(true);
+        g_state->SetRenderThreadActive(true);
         @autoreleasepool
         {
             g_state->RenderThreadMain(g_state->RenderThreadUser);
-            SetRenderThreadActive(false);
+            g_state->SetRenderThreadActive(false);
             ScheduleDestroy();
         }
         return nullptr;
@@ -1335,7 +1242,6 @@ int Windowing::Run(const LaunchConfig& config, void (*renderThreadMain)(void* us
     g_state->Launch = config;
     g_state->RenderThreadMain = renderThreadMain;
     g_state->RenderThreadUser = user;
-    g_state->HasLastPointerPosition = false;
     SAtomicStore(&g_state->DestroyScheduled, 0);
     SAtomicStore(&g_state->WindowVisible, 1);
     SAtomicStore(&g_state->ResizeBypass, 0);
@@ -1489,13 +1395,6 @@ void Windowing::Close(Handle window)
     });
 }
 
-void Windowing::Destroy(Handle window)
-{
-    if (!window.IsValid()) return;
-    SetRenderThreadActive(false);
-    ScheduleDestroy();
-}
-
 bool Windowing::IsSystemThemeDark() { return SAtomicLoad(&g_state->SystemDark) != 0; }
 
 bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) != 0; }
@@ -1509,20 +1408,11 @@ void Windowing::SetAppearance(Appearance appearance)
     });
 }
 
-void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count)
-{
-    const u32 clamped = areas ? min(count, c_maxAppBarDragAreas) : 0;
-    SLockAcquire(&g_state->DragAreas.Lock);
-    g_state->DragAreas.Count = clamped;
-    for (u32 i = 0; i < clamped; i++) g_state->DragAreas.Regions[i] = areas[i];
-    SLockRelease(&g_state->DragAreas.Lock);
-}
+void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { g_state->AppBarDragAreas.Set(areas, count); }
 
 void Windowing::SetCursor(Cursor cursor)
 {
-    if (cursor >= Cursor::Count) cursor = Cursor::Arrow;
-    u32 previous = SAtomicExchange(&g_state->CurrentCursor, (u32)cursor);
-    if (previous == (u32)cursor) return;
+    if (!g_state->ChangeCursor(cursor)) return;
 
     OnMainThreadAsync(^{
         LoopUIContentView* view = ContentView();
@@ -1530,12 +1420,10 @@ void Windowing::SetCursor(Cursor cursor)
         NSPoint point = [view convertPoint:view.window.mouseLocationOutsideOfEventStream fromView:nil];
         if (NSPointInRect(point, view.bounds))
         {
-            [CursorForKind(Windowing::GetCursor()) set];
+            [CursorForKind(g_state->GetCursor()) set];
         }
     });
 }
-
-Windowing::Cursor Windowing::GetCursor() { return (Cursor)SAtomicLoad(&g_state->CurrentCursor); }
 
 void Windowing::SetDropAccepted(u32 acceptedKinds, u32 eventsRead) { g_state->DropFeedback.Answer(acceptedKinds, eventsRead); }
 

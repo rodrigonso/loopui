@@ -387,7 +387,8 @@ rest is left out and `Truncated` is set.
 Escape cancels a drag, and leaving the window ends it, as the OS has it; the state clears either
 way. The OS's drop feedback follows the UI: the window answers with what the UI found in its last
 frame, a copy, or a link where the other app allows only that, never a move, which would have a
-file manager delete what it moved.
+file manager delete what it moved. The window reports a failed drop if it cannot read any
+accepted data or the input queue has no room for the drop.
 
 | Platform | Reads |
 |---|---|

@@ -11,9 +11,9 @@ namespace Input
         return key.IsCharacter() || Internal::KeyCodeCharacter(key.AsKeyCode()) != 0;
     }
 
-    void Sink::PointerMove(i32 x, i32 y, bool wake) const
+    bool Sink::PointerMove(i32 x, i32 y, bool wake) const
     {
-        Send({ .Kind = Input::EventKind::MouseMove, .Position = { x, y } }, wake);
+        return Send({ .Kind = Input::EventKind::MouseMove, .Position = { x, y } }, wake);
     }
 
     void Sink::PointerButton(Input::PointerButton button, bool isDown, u16 modifiers) const

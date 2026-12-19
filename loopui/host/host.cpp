@@ -828,7 +828,6 @@ namespace Host
             instance->Environment = ReadWindowEnvironment(instance, Windowing::GetFrameMetrics());
             RunLiveFrames(instance);
             Renderer::DestroyTarget(instance->Target);
-            Windowing::Destroy(instance->Window);
         }
     }
 

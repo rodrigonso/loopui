@@ -136,6 +136,27 @@ namespace UnitTests
         SArena_Release(arena);
     }
 
+    void Drop_NativeFeedback_RejectsEmptyAndUnqueuedPayloads()
+    {
+        Drop::Feedback feedback;
+        auto* queue = Queue::Create(g_arena);
+        const auto events = Queue::Sink(queue);
+        Expect(!feedback.PostDrop(events, {}, Drop::Create()), "an unreadable drop ends the drag without claiming success");
+        auto* payload = Drop::Create();
+        Drop::SetText(payload, S("ok"), 2);
+        Expect(feedback.PostDrop(events, {}, payload), "a queued payload reports success");
+        Queue::Destroy(queue);
+
+        const Input::Sink rejecting = { .Post = [](void*, const Input::Event& event, bool)
+        {
+            Drop::Release(event.DropPayload);
+            return false;
+        } };
+        payload = Drop::Create();
+        Drop::SetText(payload, S("no"), 2);
+        Expect(!feedback.PostDrop(rejecting, {}, payload) && feedback.Posted == 2, "a rejected drop neither succeeds nor waits for feedback");
+    }
+
     void Drop_MixedPayload_EnforcesLimitsAndReleasesQueuedData()
     {
         SArena* arena = SArena_Create({ .Name = "drop payloads" });

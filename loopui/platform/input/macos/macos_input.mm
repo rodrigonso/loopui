@@ -1,6 +1,7 @@
 #include "loopui/pch_platform.h"
 
 #import <AppKit/AppKit.h>
+#include <IOKit/hidsystem/IOLLEvent.h>
 
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/input_internal.h"
@@ -177,6 +178,27 @@ u16 Input::Internal::TranslateModifierFlags(u64 nativeFlags)
     if (nativeFlags & NSEventModifierFlagOption) result |= Modifier::Alt;
     if (nativeFlags & NSEventModifierFlagCommand) result |= Modifier::Super;
     return result;
+}
+
+bool Input::Internal::ModifierDown(KeyCode key, u64 nativeFlags)
+{
+    auto down = [nativeFlags](u64 side, u64 other, u64 combined)
+    {
+        return (nativeFlags & (side | other)) ? (nativeFlags & side) != 0 : (nativeFlags & combined) != 0;
+    };
+    switch (key)
+    {
+    case KeyCode::ShiftLeft:    return down(NX_DEVICELSHIFTKEYMASK, NX_DEVICERSHIFTKEYMASK, NSEventModifierFlagShift);
+    case KeyCode::ShiftRight:   return down(NX_DEVICERSHIFTKEYMASK, NX_DEVICELSHIFTKEYMASK, NSEventModifierFlagShift);
+    case KeyCode::ControlLeft:  return down(NX_DEVICELCTLKEYMASK, NX_DEVICERCTLKEYMASK, NSEventModifierFlagControl);
+    case KeyCode::ControlRight: return down(NX_DEVICERCTLKEYMASK, NX_DEVICELCTLKEYMASK, NSEventModifierFlagControl);
+    case KeyCode::AltLeft:      return down(NX_DEVICELALTKEYMASK, NX_DEVICERALTKEYMASK, NSEventModifierFlagOption);
+    case KeyCode::AltRight:     return down(NX_DEVICERALTKEYMASK, NX_DEVICELALTKEYMASK, NSEventModifierFlagOption);
+    case KeyCode::SuperLeft:    return down(NX_DEVICELCMDKEYMASK, NX_DEVICERCMDKEYMASK, NSEventModifierFlagCommand);
+    case KeyCode::SuperRight:   return down(NX_DEVICERCMDKEYMASK, NX_DEVICELCMDKEYMASK, NSEventModifierFlagCommand);
+    case KeyCode::CapsLock:     return (nativeFlags & NSEventModifierFlagCapsLock) != 0;
+    default:                    return false;
+    }
 }
 
 Input::GesturePhase Input::Internal::TranslateEventPhase(u64 phase, u64 momentumPhase)
