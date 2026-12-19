@@ -190,6 +190,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- On macOS, offscreen apps launched by `loopui start` and `loopui test` no longer appear in
+  the Dock or Cmd+Tab switcher or take focus.
 - `Tasks::Cancel` waits for running work even if the worker already cancelled itself. App shutdown
   also waits for active HTTP parsers, even when parsing outlasts the native transport timeout.
 - Workers no longer inherit the frame thread's host context, settings, event queue or HTTP target.
