@@ -2124,6 +2124,13 @@ namespace Automation
             Set(&text, S("requests"), count(Counter::TextRequests));
             Set(&text, S("shaped"), count(Counter::TextShaped));
             Set(&text, S("cacheResets"), count(Counter::TextCacheResets));
+            Set(&text, S("indexed"), count(Counter::TextIndexed));
+            Set(&text, S("paragraphs"), count(Counter::TextParagraphs));
+            Set(&text, S("widthProbes"), count(Counter::TextWidthProbes));
+            Set(&text, S("widthUnits"), count(Counter::TextWidthUnits));
+            Set(&text, S("runHits"), count(Counter::TextRunHits));
+            Set(&text, S("runMisses"), count(Counter::TextRunMisses));
+            Set(&text, S("runEvictions"), count(Counter::TextRunEvictions));
             Set(&report, S("text"), text);
 
             auto glyphs = Object();

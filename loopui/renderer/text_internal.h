@@ -107,7 +107,9 @@ namespace Renderer::Text
         u8 HasRtl : 1;
     };
 
-    bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText);
+    enum class ShapeCacheMode : u8 { Shared, LookupOnly };
+    bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText, ShapeCacheMode mode = ShapeCacheMode::Shared);
+    bool MeasureTransientWidth(const ShapeRequest& request, f32& width);
     void Release(ShapedText* text);
     void DrawRange(ShapedText* shaped, const SChar* characters, u32 start, u32 length, Rect32 rect, Color color,
         TextAlign align = TextAlign::MiddleLeft, TextOverflow overflow = TextOverflow::Visible,

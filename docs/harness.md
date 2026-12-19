@@ -621,6 +621,11 @@ background tasks is not.
 | `states.created`, `states.released`, `states.change` | Component states allocated via `MakeState`, released via `ReleaseState`, and their net change (`created - released`) since the reset. |
 | `layout.computed`, `layout.cached` | Elements whose size was worked out, and measurements taken from the frame's cache instead, including a size reused when an element is offered exactly the size it already measured to. |
 | `text.requests`, `text.shaped` | Strings laid out, and those that missed the shaping cache and were shaped. |
+| `text.indexed` | UTF-16 units indexed for logical lines in retained text. A local edit indexes the inserted text, not the unchanged prefix or suffix. |
+| `text.paragraphs` | Logical paragraphs covered by a layout update, including implicit rows in unwrapped editors. |
+| `text.widthProbes`, `text.widthUnits` | Paragraph slots inspected and UTF-16 units examined for offscreen horizontal seeks, including duplicate comparisons. Already measured or empty slots cost a probe but no units. |
+| `text.runHits`, `text.runMisses` | Editor paragraphs found or missing in the retained shape cache when preparing a range of rows. A wrapped paragraph counts once per range. |
+| `text.runEvictions` | Retained editor runs displaced by demand for other paragraphs. Edits and document resets do not count as evictions. |
 | `text.cacheResets` | Times the shaping cache filled up and was emptied. |
 | `glyphs.rasterized` | Glyphs drawn into the glyph atlas. |
 | `draw.calls`, `draw.instances`, `draw.pathTriangles` | Draw commands, instances and path triangles recorded. |

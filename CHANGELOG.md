@@ -63,6 +63,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `UI::Settings` getters and setters. `LiquidGlass` is now `Glass` and `Frosted` is `Frost`.
   Saved preferences retain their existing file format. `UI::Materials` replaces `UI::Effects`
   (`loopui/ui/materials.h`); surface preset setters now take the variant first.
+- **Breaking:** `TextEditor::Text` now returns a borrowed, read-only `TextView`. Use `.Data`
+  and `.Length` instead of `SString_Cstr` and `SString_Length`, and make edits through
+  [`ReplaceRange` or `SetText`](docs/ui.md#text-editor-edits-and-geometry).
 - Shutdown rejects new async work and signals cancellation across services before waiting for
   workers and HTTP parsers. A slow shutdown logs the wait after two seconds.
 - **Breaking:** Use `Typography::` instead of `Renderer::Typography::` for native font discovery.
@@ -193,6 +196,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `TextEditor` updates logical lines and layout incrementally for local edits (#139).
+  Unwrapped editors use the line index directly instead of storing separate visual rows
+  and shape only visible or requested lines before first paint (#140).
+  Horizontal seeks now measure offscreen lines across frames,
+  and the bounded shape cache prioritizes the viewport. Width probes and bulk wrapping
+  no longer fill the renderer's shared shape cache. Distant edits in the same frame can
+  reuse intervening rows. `perf` reports indexing, layout, width probes and run reuse.
 - Windows mouse presses and releases use their own coordinates, and cursor changes no longer
   require mouse movement. Extra touch contacts no longer leave gestures stuck.
 - Windows waits for the render thread to exit before releasing window resources.

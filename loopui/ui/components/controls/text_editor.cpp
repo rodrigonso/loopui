@@ -63,10 +63,10 @@ namespace UI::TextEditor
             f32 PendingScrollY = 0.0f;
             f32 PendingScrollX = 0.0f;
             f32 MaxY = 0.0f;
-            f32 MaxX = 0.0f;
             u32 LastBuildFrame = 0;
             ViewportInfo Frame = {};
             u8 ScrollPastEnd : 1 = true;
+            u8 WrapText : 1 = true;
             u8 HasPendingScrollY : 1 = false;
             u8 HasPendingScrollX : 1 = false;
             u8 HasBounds : 1 = false;
@@ -76,7 +76,6 @@ namespace UI::TextEditor
                 Vertical = {};
                 Horizontal = 0.0f;
                 MaxY = 0.0f;
-                MaxX = 0.0f;
                 LastBuildFrame = 0;
                 HasPendingScrollY = false;
                 HasPendingScrollX = false;
@@ -84,11 +83,10 @@ namespace UI::TextEditor
                 Frame = {};
             }
 
-            void UpdateBounds(const TextCore::LineMap& map, bool wrapText, u32 buildFrame)
+            void UpdateBounds(const TextCore::LineMap& map, u32 buildFrame)
             {
                 const ScrollCore::Metrics metrics = Metrics(map);
                 MaxY = ScrollCore::ToPixels(metrics, ScrollCore::MaxPt(metrics));
-                MaxX = MaxScrollX(map, wrapText);
                 LastBuildFrame = buildFrame;
                 HasBounds = true;
             }
@@ -122,38 +120,44 @@ namespace UI::TextEditor
                 return document + max(0.0f, Height - map.LineHeight());
             }
 
-            f32 MaxScrollX(const TextCore::LineMap& map, bool wrapText) const
+            f32 MaxScrollX(const TextCore::Layout* layout) const
             {
-                if (wrapText || !map.Layout) return 0.0f;
-                return max(0.0f, map.Layout->ContentWidth - Width);
+                return WrapText || !layout ? 0.0f : max(0.0f, layout->ContentWidth - Width);
             }
 
-            void ApplyPending(const TextCore::LineMap& map, bool wrapText)
+            void ApplyPendingY(const TextCore::LineMap& map)
             {
                 const ScrollCore::Metrics metrics = Metrics(map);
-                const f32 maxScrollX = MaxScrollX(map, wrapText);
                 if (HasPendingScrollY)
                 {
                     ScrollCore::SnapToPixels(metrics, &Vertical, PendingScrollY);
                     HasPendingScrollY = false;
                 }
-                if (HasPendingScrollX)
-                {
-                    Horizontal = max(0.0f, min(PendingScrollX, maxScrollX));
-                    HasPendingScrollX = false;
-                }
                 ScrollCore::ClampState(metrics, &Vertical);
-                Horizontal = max(0.0f, min(Horizontal, maxScrollX));
             }
 
-            void ApplyWheel(const TextCore::LineMap& map, WheelDelta delta, bool precise, bool rowSnap, bool wrapText)
+            void ApplyPendingX(const TextCore::LineMap& map)
+            {
+                if (HasPendingScrollX)
+                {
+                    Horizontal = PendingScrollX;
+                    const bool awaitingBounds = !HasBounds && Width <= 0;
+                    HasPendingScrollX = !WrapText && PendingScrollX > 0
+                        && (awaitingBounds || TextCore::AdvanceContentWidth(map.Layout, PendingScrollX + Width));
+                    if (HasPendingScrollX) UI::RequestNextFrame(UI::FrameReason::Layout);
+                }
+                Horizontal = max(0.0f, min(Horizontal, MaxScrollX(map.Layout)));
+            }
+
+            void ApplyWheel(const TextCore::LineMap& map, WheelDelta delta, bool precise, bool rowSnap)
             {
                 const ScrollCore::Metrics metrics = Metrics(map);
-                const f32 maxScrollX = MaxScrollX(map, wrapText);
                 ScrollCore::ApplyDelta(metrics, &Vertical, delta.Y, !precise, rowSnap);
                 if (delta.X != 0.0f)
                 {
-                    Horizontal = max(0.0f, min(Horizontal + delta.X, maxScrollX));
+                    const f32 origin = HasPendingScrollX && delta.X > 0 ? PendingScrollX : Horizontal;
+                    PendingScrollX = max(0.0f, origin + delta.X);
+                    HasPendingScrollX = true;
                     UI::RequestNextFrame(UI::FrameReason::Input);
                 }
             }
@@ -167,9 +171,10 @@ namespace UI::TextEditor
                     ScrollCore::SnapToPixels(metrics, &Vertical, scrollPixels);
             }
 
-            void RevealCaret(const TextCore::LineMap& map, u32 cursor, bool wraps, bool programmaticReveal, RevealAlignment alignment)
+            void RevealCaret(const TextCore::LineMap& map, u32 cursor, bool programmaticReveal, RevealAlignment alignment)
             {
                 if (!map.Layout || Height <= 0.0f) return;
+                HasPendingScrollX = false;
 
                 const TextCore::Caret caret = TextCore::CaretFromIndex(map.Layout, cursor);
                 const ScrollCore::Metrics metrics = Metrics(map);
@@ -197,7 +202,7 @@ namespace UI::TextEditor
                     ScrollCore::SnapTo(metrics, &Vertical, { caretRow, lineHeight - Height });
                 }
 
-                if (wraps || Width <= 0.0f)
+                if (WrapText || Width <= 0.0f)
                 {
                     Horizontal = 0.0f;
                     return;
@@ -238,7 +243,6 @@ namespace UI::TextEditor
     struct State
     {
         TextCore::State* Edit = nullptr;
-        TextCore::EditLog Edits = {};
         ViewportController View = {};
         TextCore::EditSession Session = {};
 
@@ -268,13 +272,17 @@ namespace UI::TextEditor
     {
         State* state = g_statePool.Alloc();
         state->Edit = TextCore::MakeState(
-            { .Editable = true, .InitialCapacity = initialCapacity, .Edits = &state->Edits });
+            { .Editable = true, .DocumentEditor = true, .InitialCapacity = initialCapacity });
         return state;
     }
 
     void ReleaseState(State* state) { g_statePool.Free(state); }
 
-    SString Text(State* state) { return state ? TextCore::GetText(state->Edit) : SString{}; }
+    TextView Text(const State* state)
+    {
+        const SString text = state ? TextCore::PeekText(state->Edit) : SString{};
+        return text.Data ? TextView{ text.Data->Base, text.Data->Length } : TextView{};
+    }
 
     void SetText(State* state, const SChar* text, u32 length)
     {
@@ -323,10 +331,10 @@ namespace UI::TextEditor
     Match FindNext(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
     {
         if (!state || !query || queryLength == 0) return {};
-        const SString text = TextCore::PeekText(state->Edit);
-        const u32 len = text.Data ? text.Data->Length : 0;
+        const TextView text = Text(state);
+        const u32 len = text.Length;
         if (queryLength > len) return {};
-        const SChar* buf = SString_Cstr(text);
+        const SChar* buf = text.Data;
         const u32 maxStart = len - queryLength;
         const u32 start = min(fromOffset, len);
 
@@ -348,10 +356,10 @@ namespace UI::TextEditor
     Match FindPrevious(const State* state, const SChar* query, u32 queryLength, u32 fromOffset, const FindOptions& options)
     {
         if (!state || !query || queryLength == 0) return {};
-        const SString text = TextCore::PeekText(state->Edit);
-        const u32 len = text.Data ? text.Data->Length : 0;
+        const TextView text = Text(state);
+        const u32 len = text.Length;
         if (queryLength > len) return {};
-        const SChar* buf = SString_Cstr(text);
+        const SChar* buf = text.Data;
         const u32 maxStart = len - queryLength;
         const u32 limit = min(fromOffset, len);
 
@@ -397,10 +405,10 @@ namespace UI::TextEditor
         const FindOptions& options)
     {
         if (!state || !query || queryLength == 0 || (replacementLength > 0 && !replacement)) return 0;
-        const SString text = TextCore::PeekText(state->Edit);
-        const u32 len = text.Data ? text.Data->Length : 0;
+        const TextView text = Text(state);
+        const u32 len = text.Length;
         if (queryLength > len) return 0;
-        const SChar* buf = SString_Cstr(text);
+        const SChar* buf = text.Data;
 
         FindOptions noWrap = options;
         noWrap.WrapAround = false;
@@ -446,7 +454,7 @@ namespace UI::TextEditor
         }
         const bool ok = ReplaceRange(state, firstStart, lastEnd, out, outLen);
         SArena_EndScratch(scratch);
-        if (ok) state->Edits.Reset();
+        if (ok) TextCore::ResetEdits(state->Edit);
         return ok ? count : 0;
     }
 
@@ -458,7 +466,7 @@ namespace UI::TextEditor
     Opt<u32> EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 capacity)
     {
         if (!state) return {};
-        return state->Edits.Since(sinceRevision, Revision(state), out, capacity);
+        return TextCore::EditsSince(state->Edit, sinceRevision, out, capacity);
     }
 
     SelectionRange Selection(const State* state)
@@ -521,7 +529,7 @@ namespace UI::TextEditor
                 if (!layout || layout->LineCount == 0 || paragraphIndex >= layout->ParagraphCount) return {};
                 const u32 firstWrapped = TextCore::FirstLineOfParagraph(layout, paragraphIndex);
                 u32 lastWrapped = firstWrapped;
-                while (lastWrapped + 1 < layout->LineCount && layout->Lines[lastWrapped + 1].ParagraphIndex == paragraphIndex)
+                while (lastWrapped + 1 < layout->LineCount && layout->ParagraphAtLine(lastWrapped + 1) == paragraphIndex)
                     lastWrapped++;
                 Rect32 r = TextCore::LineRect(*g->Block, firstWrapped);
                 if (lastWrapped != firstWrapped) r.Bottom = TextCore::LineRect(*g->Block, lastWrapped).Bottom;
@@ -573,8 +581,8 @@ namespace UI::TextEditor
             u32 lastWrapped = 0;
             TextCore::VisibleLines(block, &firstWrapped, &lastWrapped);
 
-            const u32 firstLogical = (firstWrapped < lastWrapped) ? layout->Lines[firstWrapped].ParagraphIndex : 0;
-            const u32 lastLogical = (firstWrapped < lastWrapped) ? (layout->Lines[lastWrapped - 1].ParagraphIndex + 1) : 0;
+            const u32 firstLogical = firstWrapped < lastWrapped ? layout->ParagraphAtLine(firstWrapped) : 0;
+            const u32 lastLogical = firstWrapped < lastWrapped ? layout->ParagraphAtLine(lastWrapped - 1) + 1 : 0;
 
             auto drawColumns = [&](bool leftEdgeOnly)
             {
@@ -617,10 +625,11 @@ namespace UI::TextEditor
                 const i32 numbersRight = content.Left + (i32)d->NumbersRightOffset;
                 for (u32 i = firstWrapped; i < lastWrapped; i++)
                 {
-                    if ((i == 0) || layout->Lines[i - 1].HardBreak)
+                    const u32 paragraph = layout->ParagraphAtLine(i);
+                    if (i == 0 || layout->ParagraphAtLine(i - 1) != paragraph)
                     {
                         SChar text[16] = {};
-                        SStr_Format(text, S("%u"), layout->Lines[i].ParagraphIndex + 1);
+                        SStr_Format(text, S("%u"), paragraph + 1);
                         Rect32 row = TextCore::LineRect(block, i);
                         row.Left = numbersLeft;
                         row.Right = numbersRight;
@@ -714,11 +723,12 @@ namespace UI::TextEditor
     {
         if (!state) return;
         const f32 target = isfinite(scrollX) ? max(0.0f, scrollX) : 0.0f;
-        const f32 effective = state->View.HasBounds ? min(target, state->View.MaxX) : target;
+        const TextCore::Layout* layout = TextCore::GetLayout(state->Edit);
+        const bool bounded = state->View.HasBounds && layout && !layout->HasUnmeasuredWidth();
+        const f32 effective = bounded ? min(target, state->View.MaxScrollX(layout)) : target;
         const bool movesDisplayed = !state->View.HasBounds || fabsf(state->View.Frame.ScrollX - effective) > 1e-3f;
         const bool changedPending = !state->View.HasPendingScrollX || state->View.PendingScrollX != target;
-        if (!movesDisplayed && !changedPending) return;
-        if (changedPending && (movesDisplayed || state->View.LastBuildFrame != UI::GetCurrentFrame()))
+        if (changedPending && (movesDisplayed || state->View.HasPendingScrollX || state->View.LastBuildFrame != UI::GetCurrentFrame()))
         {
             state->View.PendingScrollX = target;
             state->View.HasPendingScrollX = true;
@@ -741,6 +751,7 @@ namespace UI::TextEditor
 
         TextCore::BeginEditFrame(&state->Session, state->Edit, true, options._ReadOnly, false, options._MaxLength);
         state->View.ScrollPastEnd = options._ScrollPastEnd;
+        state->View.WrapText = options._WrapText;
 
         const ElementText mergedText = IsComponentPart(id) ? options.Text : options.Text.WithDefaults(GetInheritedStyle().Text);
         const Renderer::FontSpec font = mergedText.ToFontSpec((u16)Theme::FontSize());
@@ -773,7 +784,10 @@ namespace UI::TextEditor
         BeginParent(&outer);
 
         const f32 wrapWidth = options._WrapText ? max(0.0f, state->View.Width) : 0.0f;
-        const TextCore::Layout* layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
+        const auto resolveLayout = [&]() {
+            return TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride, !options._WrapText);
+        };
+        const TextCore::Layout* layout = resolveLayout();
 
         auto buildMap = [&](const TextCore::Layout* activeLayout) -> TextCore::LineMap {
             return (options._LineGaps && options._LineGapCount > 0)
@@ -849,13 +863,12 @@ namespace UI::TextEditor
         renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
         renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
 
-        state->View.ApplyPending(lineMap, options._WrapText);
-
+        state->View.ApplyPendingY(lineMap);
         const ScrollCore::Metrics scrollMetrics = state->View.Metrics(lineMap);
-        const f32 maxScrollX = state->View.MaxScrollX(lineMap, options._WrapText);
         ScrollAxes scrollAxes = ScrollAxes::None;
         if (ScrollCore::ToPixels(scrollMetrics, ScrollCore::MaxPt(scrollMetrics)) > 0.0f) scrollAxes = ScrollAxes::Vertical;
-        if (maxScrollX > 0.0f) scrollAxes = scrollAxes | ScrollAxes::Horizontal;
+        if (layout->HasUnmeasuredWidth() || state->View.MaxScrollX(layout) > 0.0f)
+            scrollAxes = scrollAxes | ScrollAxes::Horizontal;
 
         contentOpts.Layout.Width = SizeFill();
         contentOpts.Layout.Height = SizeFill();
@@ -869,18 +882,21 @@ namespace UI::TextEditor
         contentOpts.Style.Cursor = Cursor::IBeam;
         contentOpts.Style.RenderBackground = RenderEditor;
         Element& content = MakeElement<ViewportResult>(S("__te_content"), contentOpts);
+        const Rect32 textRect = TextRect(content.Geometry.ContentRect, gutterWidth);
+        state->View.Width = (f32)max(0, textRect.Right - textRect.Left);
 
         ConsumeScrollEvents(content.ID, scrollAxes, [&](const Event& evt, WheelDelta delta)
         {
-            state->View.ApplyWheel(lineMap, delta, evt.IsPreciseScroll(), options._RowSnap, options._WrapText);
+            state->View.ApplyWheel(lineMap, delta, evt.IsPreciseScroll(), options._RowSnap);
         });
 
+        state->View.ApplyPendingX(lineMap);
         ScrollCore::Advance(&state->View.Vertical);
         ReportScrollEnds(&content,
             ScrollCore::Compare(state->View.Vertical.Target, {}) <= 0,
             ScrollCore::Compare(state->View.Vertical.Target, ScrollCore::MaxPt(scrollMetrics)) >= 0,
-            state->View.Horizontal <= 0.0f,
-            state->View.Horizontal >= maxScrollX);
+            !state->View.HasPendingScrollX && state->View.Horizontal <= 0.0f,
+            !layout->HasUnmeasuredWidth() && state->View.Horizontal >= state->View.MaxScrollX(layout));
 
         state->_FrameContentResult = ResultFromElement(&content);
 
@@ -902,21 +918,21 @@ namespace UI::TextEditor
         view.FocusTarget = content.ID;
         view.TextElement = &content;
         view.Frame = state->View.TextFrame(lineMap);
-        view.TextRect = TextRect(content.Geometry.ContentRect, gutterWidth);
+        view.TextRect = textRect;
         view.ViewportHeight = state->View.Height;
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, state->_FrameContentResult, view);
         UI::Internal::ApplyFocusedBorder(outer, state->Session.WasKeyboardActive);
 
         if (outcome.Changed)
         {
-            layout = TextCore::ResolveLayout(state->Edit, GetArena(), wrapWidth, font, nullptr, 0, lineHeightOverride);
+            layout = resolveLayout();
             lineMap = buildMap(layout);
         }
         const u32 cursor = TextCore::GetCursor(state->Edit);
 
         if (outcome.CaretMoved || state->RevealSelectionRequested)
         {
-            state->View.RevealCaret(lineMap, cursor, options._WrapText, state->RevealSelectionRequested,
+            state->View.RevealCaret(lineMap, cursor, state->RevealSelectionRequested,
                 state->RevealSelectionRequested ? state->RequestedRevealAlignment : RevealAlignment::Nearest);
             state->Session.LastActivityTimeUs = frameTimeUs;
         }
@@ -932,9 +948,8 @@ namespace UI::TextEditor
         renderData->Status = options._Status;
         renderData->LineNumbers = options._LineNumbers;
 
-        state->View.Width = (f32)(view.TextRect.Right - view.TextRect.Left);
         state->View.Height = (f32)(view.TextRect.Bottom - view.TextRect.Top);
-        state->View.UpdateBounds(lineMap, options._WrapText, UI::GetCurrentFrame());
+        state->View.UpdateBounds(lineMap, UI::GetCurrentFrame());
 
         if (state->RevealSelectionRequested)
         {

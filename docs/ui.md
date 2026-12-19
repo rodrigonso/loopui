@@ -860,6 +860,30 @@ positions, hit testing or copied text.
 
 ### Text editor edits and geometry
 
+`TextEditor::Text(editor)` returns a read-only `TextEditor::TextView`. `Data` points to
+null-terminated UTF-16 and `Length` counts UTF-16 code units, excluding the terminator.
+The view is valid until the next edit or `ReleaseState`. Copy it to keep it longer.
+Use `ReplaceRange` for undoable changes and `SetText` to load a document and reset history.
+Both accept a range from the current view.
+
+The editor maintains logical line boundaries independently of font and wrap width.
+With `.WrapText(false)`, each logical line is one visual row. The editor uses the line
+index directly instead of storing a second array of visual rows. Drawing, hit testing
+and caret queries measure the lines they need. When a horizontal
+scroll exceeds the known width, `Viewport(editor).ScrollX` reports the attainable offset
+while the editor requests more frames to find a wide enough line or clamp at the end.
+A new `SetScrollX` replaces the pending target. Each frame inspects at most 256 paragraph
+slots and shapes up to 16,384 UTF-16 units for the seek. A longer paragraph is shaped
+in one piece on its own, preserving shaping across character and script boundaries.
+
+The editor retains up to 128 shaped paragraphs within a 2 MiB budget, preferring the
+current viewport. Wrapped layout still measures the document to determine row breaks;
+its reflow metrics use up to 4 MiB. Horizontal width probes and bulk layout can reuse
+shapes from the renderer without adding scan misses to its shared cache. Repeated
+paragraphs can share measurements within a scan. These limits exclude the text buffer,
+line index, undo history and temporary drawing data. Edits made before the next layout
+are tracked in up to eight disjoint paragraph ranges; larger batches can reflow all rows.
+
 `TextEditor::EditsSince(editor, revision, edits, capacity)` returns an `Opt<u32>` containing
 the number of `EditDelta` records copied in revision order. A count of zero means the reader
 is up to date. An empty `Opt` means resync: the revision is too old, in the future, predates

@@ -189,7 +189,14 @@ namespace UI::TextEditor
     State* MakeState(u32 initialCapacity = 64 * 1024);
     void ReleaseState(State* state);
 
-    SString Text(State* state);
+    struct TextView
+    {
+        const SChar* Data = LOOPUI_S("");
+        u32 Length = 0;
+    };
+
+    // Borrowed UTF-16, valid until the next mutation or ReleaseState.
+    TextView Text(const State* state);
     u64 Revision(const State* state);
     Opt<u32> EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 capacity);
     void SetText(State* state, const SChar* text, u32 length);

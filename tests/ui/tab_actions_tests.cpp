@@ -105,7 +105,7 @@ namespace UiTests
 
         const u32 replaced = UI::TextEditor::ReplaceAll(ed, S("cat"), 3, S("cats"), 4, { .CaseSensitive = true, .WholeWord = true });
         CHECK(replaced == 2);
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(ed)), S("cats Catalog cat_1 CAT cats")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(ed).Data, S("cats Catalog cat_1 CAT cats")) == 0);
         UI::TextEditor::ReleaseState(ed);
     }
 

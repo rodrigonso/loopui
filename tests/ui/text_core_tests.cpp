@@ -61,14 +61,14 @@ namespace UiTests
             const SChar* text = S("W\nW  W\nW\tW\n\nW    ");
             SetText(state, text, SStr_Length(text));
             const Renderer::FontSpec font = { nullptr, 16 };
-            const f32 width = ResolveLayout(state, UI::GetArena(), 0, font)->Lines[0].Width;
+            const f32 width = ResolveLayout(state, UI::GetArena(), 0, font)->LineAt(0).Width;
             const Layout* layout = ResolveLayout(state, UI::GetArena(), width, font);
             const u32 starts[] = { 0, 2, 5, 7, 9, 11, 12 };
             const u32 ends[] = { 1, 5, 6, 9, 10, 11, 17 };
             CHECK(layout->LineCount == std::size(starts));
             for (u32 i = 0; i < layout->LineCount && i < std::size(starts); i++)
             {
-                const Line& line = layout->Lines[i];
+                const Line line = layout->LineAt(i);
                 CHECK(line.Start == starts[i]);
                 CHECK(line.Length == (i == 5 ? 0u : 1u));
                 CHECK(layout->ConsumedEnd(i) == ends[i]);
@@ -84,14 +84,14 @@ namespace UiTests
             SetText(state, S("e\u0301WWWW"), 6);
             layout = ResolveLayout(state, UI::GetArena(), 1.0f, font);
             CHECK(layout->LineCount > 2);
-            CHECK(layout->Lines[0].Length == 2);
-            CHECK(layout->LineCount > 1 && layout->Lines[1].Start == 2 && layout->Lines[1].Length == 1);
+            CHECK(layout->LineAt(0).Length == 2);
+            CHECK(layout->LineCount > 1 && layout->LineAt(1).Start == 2 && layout->LineAt(1).Length == 1);
             ReleaseState(state);
 
             state = MakeState();
             SetText(state, S("longword"), 8);
             layout = ResolveLayout(state, UI::GetArena(), 1.0f, font);
-            CHECK(layout->LineCount == 1 && layout->Lines[0].Length == 8);
+            CHECK(layout->LineCount == 1 && layout->LineAt(0).Length == 8);
             ReleaseState(state);
         }
     };
@@ -113,9 +113,11 @@ namespace UiTests
             if (!a || !b || a->LineCount != b->LineCount) return false;
             for (u32 i = 0; i < a->LineCount; i++)
             {
-                const UI::TextCore::Line& x = a->Lines[i];
-                const UI::TextCore::Line& y = b->Lines[i];
-                if (x.Start != y.Start || x.Length != y.Length || x.ParagraphIndex != y.ParagraphIndex) return false;
+                const auto x = a->LineAt(i);
+                const auto y = b->LineAt(i);
+                if (x.Start != y.Start || x.Length != y.Length || x.ParagraphIndex != y.ParagraphIndex
+                    || x.HardBreak != y.HardBreak || fabsf(x.Width - y.Width) >= 0.01f
+                    || a->ConsumedEnd(i) != b->ConsumedEnd(i)) return false;
             }
             return true;
         }
@@ -153,13 +155,73 @@ namespace UiTests
                 UI::TextCore::State* fresh = UI::TextCore::MakeState();
                 UI::TextCore::SetText(fresh, text, SStr_Length(text));
                 const UI::TextCore::Layout* expected = UI::TextCore::ResolveLayout(fresh, scratch.Arena, 90.0f, { nullptr, 14 }, spans, 1);
-                bool sameWidths = SameLines(reused, expected);
-                for (u32 i = 0; sameWidths && i < expected->LineCount; i++)
-                    sameWidths = fabsf(reused->Lines[i].Width - expected->Lines[i].Width) < 0.01f;
-                Matched = Matched && sameWidths;
+                Matched = Matched && SameLines(reused, expected);
                 UI::TextCore::ReleaseState(fresh);
             }
             UI::TextCore::ReleaseState(kept);
+
+            using namespace UI::TextCore;
+            State* editor = MakeState({ .Editable = true, .Multiline = true, .DocumentEditor = true });
+            State* reference = MakeState({ .Editable = true, .Multiline = true });
+            const Renderer::FontSpec font = { nullptr, 14 };
+            const auto compare = [&](f32 width)
+            {
+                const SString text = GetText(editor);
+                SetText(reference, text.Data->Base, text.Data->Length);
+                const Layout* actual = ResolveLayout(editor, scratch.Arena, width, font, nullptr, 0, 0, width == 0);
+                const Layout* expected = ResolveLayout(reference, scratch.Arena, width, font);
+                if (width == 0) CHECK(!AdvanceContentWidth(actual, expected->ContentWidth + 1));
+                CHECK(SameLines(actual, expected));
+                CHECK(actual->ParagraphCount == expected->ParagraphCount);
+                CHECK(fabsf(actual->ContentWidth - expected->ContentWidth) < 0.01f);
+                for (u32 i = 0; i <= text.Data->Length; ++i)
+                {
+                    const Caret a = CaretFromIndex(actual, i);
+                    const Caret b = CaretFromIndex(expected, i);
+                    CHECK(a.LineIndex == b.LineIndex && fabsf(a.X - b.X) < 0.01f);
+                }
+            };
+            SetText(editor, texts[0], SStr_Length(texts[0]));
+            compare(90);
+            CHECK(ReplaceRange(editor, 5, 6, S("\n\n"), 2));
+            compare(90);
+            CHECK(ReplaceRange(editor, 5, 7, S(" "), 1));
+            compare(90);
+            CHECK(ReplaceRange(editor, 1, 7, S("a\nb\n"), 4));
+            CHECK(ReplaceRange(editor, 15, 20, S("e\u0301"), 2));
+            CHECK(ReplaceRange(editor, 0, 0, S("\n"), 1));
+            compare(90);
+            compare(42);
+            CHECK(ReplaceRange(editor, 0, 1, nullptr, 0));
+            compare(42);
+            CHECK(ReplaceRange(editor, UINT32_MAX, UINT32_MAX, S("\n\n"), 2));
+            compare(42);
+            CHECK(ReplaceRange(editor, 0, UINT32_MAX, nullptr, 0));
+            compare(42);
+            const SChar* rows = S("aa\nbb\ncc\ndd\nee\nff\ngg\nhh\nii\njj\nkk\nll\nmm\nnn\noo\npp\nqq\nrr\nss\ntt");
+            SetText(editor, rows, SStr_Length(rows));
+            compare(42);
+            CHECK(ReplaceRange(editor, 48, 50, S("wrapped words\nhere"), 18));
+            CHECK(ReplaceRange(editor, 24, 32, nullptr, 0));
+            CHECK(ReplaceRange(editor, 0, 2, S("first\nsecond\nthird"), 18));
+            CHECK(ReplaceRange(editor, 3, 10, S("xx"), 2));
+            compare(42);
+            SetText(editor, rows, SStr_Length(rows));
+            compare(42);
+            for (u32 i = 0; i < 10; ++i)
+                CHECK(ReplaceRange(editor, i * 6, i * 6 + 1, S("W"), 1));
+            CHECK(ReplaceRange(editor, 9, 19, S("a\nb"), 3));
+            compare(42);
+            compare(0);
+            CHECK(ReplaceRange(editor, 0, 2, S("a long line\n\nb"), 14));
+            CHECK(ReplaceRange(editor, UINT32_MAX, UINT32_MAX, S("\n"), 1));
+            compare(0);
+            MarkFrameUsed(editor);
+            CHECK(ReplaceRange(editor, 0, 13, S("a"), 1));
+            compare(0);
+            compare(42);
+            ReleaseState(reference);
+            ReleaseState(editor);
             SArena_EndScratch(scratch);
         }
     };
