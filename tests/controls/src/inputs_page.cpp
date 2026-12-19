@@ -268,7 +268,7 @@ namespace Controls
                 if (copy.Activated())
                 {
                     const auto text = UI::TextEditor::Text(g->Document);
-                    Clipboard::SetText(SString_Cstr(text) + range.Start, range.End - range.Start);
+                    Clipboard::SetText(text.Data + range.Start, range.End - range.Start);
                 }
             }
             UI::DropdownMenu::End(g->DocumentMenu);

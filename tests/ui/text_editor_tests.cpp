@@ -135,10 +135,12 @@ namespace UiTests
     {
         static inline UI::TextEditor::State* Document = nullptr;
         static inline size_t BuildBytes = 0;
+        static inline bool Wrap = true;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Document = UI::TextEditor::MakeState();
+            Wrap = true;
         }
 
         static void Shutdown() { UI::TextEditor::ReleaseState(Document); }
@@ -148,11 +150,196 @@ namespace UiTests
             SArena* frame = UI::GetArena();
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             const size_t before = frame->Used;
-            UI::TextEditor::Build(S("document"), Document);
+            UI::TextEditor::Build(S("document"), Document, UI::TextEditor::Options{}.WrapText(Wrap));
             BuildBytes = frame->Used - before;
             UI::EndContainer();
         }
     };
+
+    struct EditorMemory
+    {
+        size_t Used = 0;
+        size_t Committed = 0;
+        size_t Reserved = 0;
+        size_t RunBytes = 0;
+        size_t ReservedRows = 0;
+        size_t SharedShapeBytes = 0;
+        u32 Runs = 0;
+
+        static EditorMemory Sample()
+        {
+            EditorMemory total;
+            SArena_ForEachLive(
+                [](const SArenaStats& stats, void* user)
+                {
+                    if (!stats.Name) return;
+                    auto& memory = *static_cast<EditorMemory*>(user);
+                    if (!strcmp(stats.Name, "shape cache"))
+                    {
+                        memory.SharedShapeBytes += stats.Used;
+                        return;
+                    }
+                    if (!strcmp(stats.Name, "text run"))
+                    {
+                        if (stats.Used) ++memory.Runs;
+                        memory.RunBytes += stats.Used;
+                    }
+                    else if (!strcmp(stats.Name, "text rows")) memory.ReservedRows += stats.Reserved;
+                    else if (strcmp(stats.Name, "text paragraphs") && strcmp(stats.Name, "text shapes")
+                        && strcmp(stats.Name, "text layout") && strcmp(stats.Name, "text content")) return;
+                    memory.Used += stats.Used;
+                    memory.Committed += stats.Committed;
+                    memory.Reserved += stats.Reserved;
+                },
+                &total);
+            return total;
+        }
+    };
+
+    void TextEditor_UnwrappedDocument_ShapesOnlyRequestedLines()
+    {
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<TextEditorLargeEditApp>({ 360, 180 });
+        State* editor = TextEditorLargeEditApp::Document;
+        TextEditorLargeEditApp::Wrap = false;
+        const SArenaTemp arena = SArena_BeginScratch();
+        constexpr u32 count = 4096;
+        SChar* text = SArena_PushArrayRaw<SChar>(arena.Arena, count * 16);
+        u32 length = 0;
+        for (u32 i = 0; i < count; ++i) length += SStr_Format(text + length, 16, S("row %u\n"), i);
+        const u32 wide = length;
+        for (u32 i = 0; i < 100; ++i) text[length++] = u'W';
+        text[length++] = u'\n';
+        length += SStr_Format(text + length, 16, S("e\u0301\U0001F600"));
+        DO(app->Engine, "perf --reset");
+        SetText(editor, text, length);
+        SArena_EndScratch(arena);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf text.requests < 64");
+        CHECK(Viewport(editor).TotalVisualRows == count + 2);
+        CHECK(Text(editor).Length == length);
+
+        const size_t shared = EditorMemory::Sample().SharedShapeBytes;
+        DO(app->Engine, "perf --reset");
+        SetScrollX(editor, 100.0f);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf text.widthProbes > 0");
+        DO(app->Engine, "perf text.widthProbes <= 256");
+        DO(app->Engine, "perf text.widthUnits <= 16384");
+        CHECK(EditorMemory::Sample().SharedShapeBytes == shared);
+        CHECK(Viewport(editor).ScrollX == 0.0f);
+        SetScrollX(editor, 0);
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf text.widthProbes == 0");
+        DO(app->Engine, "scroll document --by 100,0 --wait");
+        DO(app->Engine, "perf text.widthProbes > 256");
+        DO(app->Engine, "perf text.cacheResets == 0");
+        DO(app->Engine, "perf text.runMisses == 0");
+        CHECK(EditorMemory::Sample().SharedShapeBytes == shared);
+        CHECK(Viewport(editor).ScrollX == 100.0f);
+        SetScrollX(editor, 0);
+        SelectRange(editor, length, length);
+        DO(app->Engine, "wait --frames 2");
+        const auto caret = CaretRect(editor, length);
+        CHECK(caret && OffsetAtPoint(editor, { caret->Left, caret->Top + 1 }).Or(0) == length);
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "key x");
+        DO(app->Engine, "key backspace");
+        DO(app->Engine, "perf text.indexed == 1");
+        DO(app->Engine, "perf text.paragraphs == 2");
+        CHECK(Text(editor).Length == length);
+        CHECK(ReplaceRange(editor, wide, wide + 100, S("short"), 5));
+        SetScrollX(editor, 100.0f);
+        DO(app->Engine, "wait --frames 2");
+        CHECK(Viewport(editor).ScrollX == 0.0f);
+        Close(app);
+    }
+
+    void TextEditor_HorizontalSeek_BoundsLongLineWorkAndClampsAtEnd()
+    {
+        using namespace UI::TextEditor;
+        struct TextEditorInitialSeekApp : TextEditorLargeEditApp
+        {
+            static void Initialize(SArena*, SArena*, const SChar*)
+            {
+                Document = MakeState();
+                Wrap = false;
+                const SChar* sample = S("WWWWWWWWWW\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");
+                SetText(Document, sample, SStr_Length(sample));
+                SetScrollX(Document, 50);
+            }
+        };
+        Session* app = OpenFor<TextEditorInitialSeekApp>({ 360, 180 });
+        State* editor = TextEditorLargeEditApp::Document;
+        DO(app->Engine, "wait");
+        CHECK(Viewport(editor).ScrollX == 50);
+        const SArenaTemp arena = SArena_BeginScratch();
+        constexpr u32 length = 128 * 1024;
+        SChar* text = SArena_PushArrayRaw<SChar>(arena.Arena, length);
+        for (u32 i = 0; i < length; ++i) text[i] = i % 256 == 255 ? u'\n' : (i % 512 < 256 ? u'a' : u'b');
+        SetText(editor, text, length);
+        SArena_EndScratch(arena);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf --reset");
+        SetScrollX(editor, 1000000);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf text.widthUnits > 0");
+        DO(app->Engine, "perf text.widthUnits <= 16384");
+        DO(app->Engine, "perf text.widthProbes < 256");
+        DO(app->Engine, "wait");
+        DO(app->Engine, "perf text.widthUnits > 100000");
+        DO(app->Engine, "perf text.requests > 0");
+        DO(app->Engine, "perf text.requests < 32");
+        DO(app->Engine, "perf text.shaped == 0");
+        const f32 limit = Viewport(editor).ScrollX;
+        CHECK(limit > 0 && limit < 1000000);
+        DO(app->Engine, "perf --reset");
+        SetScrollX(editor, 2000000);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf text.widthProbes == 0");
+        CHECK(Viewport(editor).ScrollX == limit);
+        constexpr u32 oversized = UI::TextCore::WidthUnitLimit + 1;
+        const SArenaTemp scratch = SArena_BeginScratch();
+        SChar* longLine = SArena_PushArrayRaw<SChar>(scratch.Arena, oversized + 100);
+        for (u32 i = 0; i < oversized + 100; ++i) longLine[i] = i < 100 ? u'\n' : u'x';
+        SetText(editor, longLine, oversized + 100);
+        SArena_EndScratch(scratch);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf --reset");
+        SetScrollX(editor, 100);
+        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "perf text.widthUnits == 16385");
+        CHECK(Viewport(editor).ScrollX == 100);
+        Close(app);
+    }
+
+    void TextEditor_DistantEdits_KeepInterveningRows()
+    {
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<TextEditorLargeEditApp>({ 360, 180 });
+        State* editor = TextEditorLargeEditApp::Document;
+        constexpr u32 length = 16384;
+        SChar text[length];
+        for (u32 i = 0; i < length; ++i) text[i] = i % 16 == 15 ? u'\n' : u'm';
+        for (bool wrap : { false, true })
+        {
+            TextEditorLargeEditApp::Wrap = wrap;
+            SetText(editor, text, length);
+            DO(app->Engine, "wait --frames 3");
+            const u32 rows = Viewport(editor).TotalVisualRows;
+            DO(app->Engine, "perf --reset");
+            CHECK(ReplaceRange(editor, length - 2, length - 1, S("z"), 1));
+            CHECK(ReplaceRange(editor, 1, 2, S("a\nb"), 3));
+            CHECK(ReplaceRange(editor, 4, 5, S("c"), 1));
+            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "perf text.indexed == 5");
+            DO(app->Engine, "perf text.paragraphs == 3");
+            CHECK(Viewport(editor).TotalVisualRows == rows + 1);
+            CHECK(Text(editor).Data[length] == u'z');
+        }
+        Close(app);
+    }
 
     void TextEditor_LargeDocumentEdit_BoundsFrameAllocation()
     {
@@ -173,6 +360,12 @@ namespace UiTests
         DO(app->Engine, "type ! --wait");
         CHECK(TextEditorLargeEditApp::BuildBytes < 64 * 1024);
         DO(app->Engine, "assert document.caret == 262145");
+        DO(app->Engine, "key --action edit.moveDocumentStart --wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "key x");
+        DO(app->Engine, "key backspace");
+        DO(app->Engine, "perf text.indexed == 1");
+        DO(app->Engine, "perf text.paragraphs == 2");
         const Json::Value* result = Automation::Result(DO(app->Engine, "query document --fields data.value"));
         const Json::Value* data = result && Json::IsArray(result) && result->ArrayValue.Count == 1
             ? Json::Get(&result->ArrayValue.Items[0], S("data")) : nullptr;
@@ -246,53 +439,135 @@ namespace UiTests
         Close(app);
     }
 
-    struct TextEditorArenaUsageApp
-    {
-        static inline UI::TextEditor::State* Editor = nullptr;
-
-        static void Initialize(SArena*, SArena* frameArena, const SChar*)
-        {
-            Editor = UI::TextEditor::MakeState();
-            constexpr u32 c_lines = 5000;
-            constexpr u32 c_lineCapacity = 16;
-            SChar* text = SArena_PushArrayRaw<SChar>(frameArena, (size_t)c_lines * c_lineCapacity);
-            u32 length = 0;
-            for (u32 i = 0; i < c_lines; i++) length += SStr_Format(text + length, c_lineCapacity, S("line %u\n"), i);
-            UI::TextEditor::SetText(Editor, text, length);
-        }
-
-        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
-
-        static void Build()
-        {
-            UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}.Width(UI::SizePixels(400)).Height(UI::SizePixels(300)));
-        }
-    };
-
     void TextEditor_LargeDocument_BoundsArenaReservations()
     {
-        const auto runReserve = []
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<TextEditorLargeEditApp>({ 640, 480 });
+        State* editor = TextEditorLargeEditApp::Document;
+        TextEditorLargeEditApp::Wrap = false;
+        DO(app->Engine, "wait --frames 2");
+        const EditorMemory baseline = EditorMemory::Sample();
+        constexpr u32 mb = 1024 * 1024;
+        const SArenaTemp arena = SArena_BeginScratch();
+        SChar* text = SArena_PushArrayRaw<SChar>(arena.Arena, 8 * mb);
+        for (u32 i = 0; i < 8 * mb; ++i) text[i] = i % 64 == 63 ? u'\n' : (SChar)(u'a' + i % 26);
+        for (u32 length : { mb / 16, mb, 4 * mb, 8 * mb })
         {
-            size_t total = 0;
-            SArena_ForEachLive(
-                [](const SArenaStats& stats, void* user)
-                {
-                    if (stats.Name && !strcmp(stats.Name, "text run")) *(size_t*)user += stats.Reserved;
-                },
-                &total);
-            return total;
-        };
-        const size_t reservedBefore = runReserve();
+            const auto checkMemory = [&]
+            {
+                const EditorMemory current = EditorMemory::Sample();
+                const size_t index = (length / 64 + 1) * 32;
+                const size_t document = length * sizeof(SChar) * 9 / 8 + index;
+                CHECK(current.ReservedRows == 0);
+                CHECK(current.Runs <= baseline.Runs + UI::TextCore::EditorRunLimit);
+                CHECK(current.RunBytes <= baseline.RunBytes + UI::TextCore::EditorShapeMemoryBudget);
+                CHECK(current.Used <= baseline.Used + document + UI::TextCore::EditorShapeMemoryBudget + 65536);
+                CHECK(current.Committed <= baseline.Committed + document + 6 * mb);
+                // The run pool can hold 32 idle arenas in addition to the retained viewport.
+                CHECK(current.Reserved <= baseline.Reserved + 2 * index + (UI::TextCore::EditorRunLimit + 34) * mb);
+            };
+            DO(app->Engine, "perf --reset");
+            SetText(editor, text, length);
+            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "perf text.requests < 64");
+            checkMemory();
+            const f32 line = Viewport(editor).LineHeight;
+            for (u32 i = 1; i <= 12; ++i)
+            {
+                SetScrollY(editor, i * 32 * line);
+                DO(app->Engine, "wait --frames 1");
+            }
+            DO(app->Engine, "perf text.runEvictions > 0");
+            DO(app->Engine, "perf text.widthProbes == 0");
+            CHECK(Viewport(editor).FirstVisibleLine >= 383);
+            checkMemory();
+            DO(app->Engine, "perf --reset");
+            SetScrollY(editor, 385 * line);
+            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "perf text.runMisses <= 2");
+            DO(app->Engine, "perf text.runHits > 0");
+            DO(app->Engine, "perf --reset");
+            DO(app->Engine, "wait --frames 4");
+            DO(app->Engine, "perf text.requests == 0");
+            DO(app->Engine, "perf text.runEvictions == 0");
+        }
+        for (u32 i = 0; i < mb; ++i) text[i] = i % 512 == 511 ? u'\n' : u'w';
+        SetText(editor, text, mb);
+        SArena_EndScratch(arena);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf --reset");
+        for (u32 i = 1; i <= 4; ++i)
+        {
+            SetScrollY(editor, i * 32 * Viewport(editor).LineHeight);
+            DO(app->Engine, "wait --frames 1");
+        }
+        DO(app->Engine, "perf text.runEvictions > 0");
+        CHECK(EditorMemory::Sample().RunBytes <= baseline.RunBytes + UI::TextCore::EditorShapeMemoryBudget);
+        Clear(editor);
+        DO(app->Engine, "wait --frames 2");
+        CHECK(EditorMemory::Sample().Used <= baseline.Used + mb);
+        Close(app);
+    }
+
+    void TextEditor_WrappedScroll_KeepsReflowMetricsAfterEviction()
+    {
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<TextEditorLargeEditApp>({ 400, 300 });
+        State* editor = TextEditorLargeEditApp::Document;
+        const SArenaTemp arena = SArena_BeginScratch();
+        constexpr u32 count = 5000;
+        SChar* text = SArena_PushArrayRaw<SChar>(arena.Arena, count * 16);
+        u32 length = 0;
+        for (u32 i = 0; i < count; ++i) length += SStr_Format(text + length, 16, S("line %u\n"), i);
+        const EditorMemory baseline = EditorMemory::Sample();
         SArena_TakePeakLiveCount();
-        Session* app = OpenFor<TextEditorArenaUsageApp>();
-        DO(app->Engine, "wait");
-        DO(app->Engine, "assert editor");
-        const u32 peak = SArena_TakePeakLiveCount();
-        const u32 live = SArena_LiveCount();
-        CHECK(peak < live + 100);
-        if (peak >= live + 100) printf("  %u arenas were live at once laying out 5000 lines, %u after\n", peak, live);
-        const size_t reserved = runReserve() - reservedBefore;
-        CHECK(reserved < (2ull << 30));
+        SetText(editor, text, length);
+        SArena_EndScratch(arena);
+        DO(app->Engine, "wait --frames 3");
+        CHECK(EditorMemory::Sample().SharedShapeBytes == baseline.SharedShapeBytes);
+        CHECK(SArena_TakePeakLiveCount() < SArena_LiveCount() + 100);
+        DO(app->Engine, "perf --reset");
+        SetScrollY(editor, 4000 * Viewport(editor).LineHeight);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf text.runEvictions > 0");
+        CHECK(EditorMemory::Sample().Reserved <= baseline.Reserved + (200u << 20));
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "resize 390x300");
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "perf text.paragraphs >= 5000");
+        DO(app->Engine, "perf text.requests == 0");
+        TextEditorLargeEditApp::Wrap = false;
+        DO(app->Engine, "wait --frames 2");
+        CHECK(Viewport(editor).TotalVisualRows == count + 1);
+        CHECK(EditorMemory::Sample().ReservedRows == 0);
+        Close(app);
+    }
+
+    void TextEditor_WrappedDuplicates_ReuseMetricsAfterOriginalChanges()
+    {
+        using namespace UI::TextEditor;
+        Session* app = OpenFor<TextEditorLargeEditApp>({ 320, 200 });
+        State* editor = TextEditorLargeEditApp::Document;
+        constexpr u32 length = 1024 * 64;
+        const SArenaTemp arena = SArena_BeginScratch();
+        SChar* text = SArena_PushArrayRaw<SChar>(arena.Arena, length);
+        for (u32 i = 0; i < length; ++i) text[i] = i % 64 == 63 ? u'\n' : (i % 128 < 64 ? u'W' : u'i');
+        DO(app->Engine, "perf --reset");
+        SetText(editor, text, length);
+        SArena_EndScratch(arena);
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "perf text.shaped < 10");
+        const u32 rows = Viewport(editor).TotalVisualRows;
+        CHECK(rows > 1025);
+        CHECK(ReplaceRange(editor, 0, 128, nullptr, 0));
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "resize 380x200");
+        DO(app->Engine, "resize 320x200");
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "perf text.paragraphs >= 1023");
+        DO(app->Engine, "perf text.shaped == 0");
+        CHECK(Viewport(editor).TotalVisualRows == rows - (rows - 1) / 512);
         Close(app);
     }
 
@@ -438,17 +713,20 @@ namespace UiTests
         CHECK(expandedLineHeight > naturalLineHeight);
         CHECK(expandedLineHeight >= 22.0f);
         DO(engine, "click replace_btn --wait");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor).Data, S("alpha\n// beta\ngamma")) == 0);
         DO(engine, "key --action edit.undo --wait");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\nbeta\ngamma")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor).Data, S("alpha\nbeta\ngamma")) == 0);
         DO(engine, "key --action edit.redo --wait");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor).Data, S("alpha\n// beta\ngamma")) == 0);
 
+        DO(engine, "perf --reset");
         DO(engine, "click shrink_after_btn --wait");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("ok")) == 0);
+        DO(engine, "perf text.indexed == 2");
+        DO(engine, "perf text.paragraphs == 1");
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor).Data, S("ok")) == 0);
         DO(engine, "click ed --wait");
         DO(engine, "key --action edit.undo --wait");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor)), S("alpha\n// beta\ngamma")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorReplaceRangeApp::Editor).Data, S("alpha\n// beta\ngamma")) == 0);
         Close(app);
     }
 
@@ -557,10 +835,10 @@ namespace UiTests
         DO(engine, "type __replace_input baz");
         DO(engine, "click __replace_one");
         DO(engine, "assert find_bar.matchCount == 1");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorFindBarApp::Editor)), S("baz Foo foobar foo")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorFindBarApp::Editor).Data, S("baz Foo foobar foo")) == 0);
         DO(engine, "click __replace_all");
         DO(engine, "assert find_bar.matchCount == 0");
-        CHECK(SStr_Compare(SString_Cstr(UI::TextEditor::Text(TextEditorFindBarApp::Editor)), S("baz Foo foobar baz")) == 0);
+        CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorFindBarApp::Editor).Data, S("baz Foo foobar baz")) == 0);
 
         DO(engine, "click __find_query");
         DO(engine, "key Escape --wait");
@@ -733,7 +1011,7 @@ namespace UiTests
             UI::TextCore::Layout fakeLayout = {};
             UI::TextCore::Line lines[4] = {};
             for (u32 i = 0; i < 4; i++) { lines[i].ParagraphIndex = i; lines[i].HardBreak = 1; }
-            fakeLayout.Lines = lines;
+            fakeLayout.StoredLines = lines;
             fakeLayout.LineCount = 4;
             fakeLayout.ParagraphCount = 4;
             fakeLayout.LineHeight = 20.0f;

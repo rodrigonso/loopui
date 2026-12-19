@@ -31,6 +31,21 @@ struct SString
     SStringData* Data;
 };
 
+namespace SStringInternal
+{
+    inline bool ResizeCapacity(SStringData* data, u32 capacity)
+    {
+        if (!data->OwnedArena || capacity <= data->Length) return false;
+        // The string is the only allocation in its arena, so its data never moves.
+        const size_t oldBytes = sizeof(SStringData) + (size_t)data->Capacity * sizeof(SChar);
+        const size_t bytes = sizeof(SStringData) + (size_t)capacity * sizeof(SChar);
+        if (!SArena_Extend(data->OwnedArena, data, oldBytes, bytes)) return false;
+        if (capacity < data->Capacity) SArena_Trim(data->OwnedArena, bytes);
+        data->Capacity = capacity;
+        return true;
+    }
+}
+
 inline bool SString_Reserve(SString str, u32 minCapacity)
 {
     S_FAIL_IF(str.Data == nullptr);
@@ -50,15 +65,8 @@ inline bool SString_Reserve(SString str, u32 minCapacity)
         newCapacity *= 2;
     }
 
-    // The string is the only allocation in its arena, so it grows in place: its data never moves.
-    const size_t oldBytes = sizeof(SStringData) + (size_t)data->Capacity * sizeof(SChar);
-    if (!SArena_Extend(data->OwnedArena, data, oldBytes, sizeof(SStringData) + (size_t)newCapacity * sizeof(SChar)))
-    {
-        newCapacity = minCapacity;
-        if (!SArena_Extend(data->OwnedArena, data, oldBytes, sizeof(SStringData) + (size_t)newCapacity * sizeof(SChar))) return false;
-    }
-    data->Capacity = newCapacity;
-    return true;
+    return SStringInternal::ResizeCapacity(data, newCapacity)
+        || (newCapacity != minCapacity && SStringInternal::ResizeCapacity(data, minCapacity));
 }
 
 inline void SString_EnsureRoom(SString str, u32 additional)
@@ -198,47 +206,30 @@ inline void SString_InsertChar(SString str, u32 offset, SChar c)
     data->Revision++;
 }
 
+namespace SStringInternal
+{
+    inline void ReplaceRange(SString str, u32 start, u32 end, const SChar* text, u32 length)
+    {
+        SStringData* data = str.Data;
+        S_FAIL_IF(!data || start > end || end > data->Length);
+        const u32 removed = end - start;
+        if (!removed && !length) return;
+        if (length > removed) SString_EnsureRoom(str, length - removed);
+        if (removed != length && end < data->Length)
+            memmove(data->Base + start + length, data->Base + end, (size_t)(data->Length - end) * sizeof(SChar));
+        if (length) memcpy(data->Base + start, text, (size_t)length * sizeof(SChar));
+        data->Length = data->Length - removed + length;
+        data->Base[data->Length] = u'\0';
+        data->Revision++;
+    }
+}
+
 inline void SString_InsertRange(SString str, u32 offset, const SChar* text, u32 textLength)
 {
-    if (textLength == 0) return;
-    S_FAIL_IF(str.Data == nullptr);
-    SStringData* data = str.Data;
-    SString_EnsureRoom(str, textLength);
-    S_FAIL_IF(offset > data->Length);
-
-    u32 charsToMove = data->Length - offset;
-    if (charsToMove > 0)
-    {
-        memmove(data->Base + offset + textLength, data->Base + offset, charsToMove * sizeof(SChar));
-    }
-    memcpy(data->Base + offset, text, textLength * sizeof(SChar));
-    data->Length += textLength;
-    data->Base[data->Length] = u'\0';
-    data->Revision++;
+    if (textLength) SStringInternal::ReplaceRange(str, offset, offset, text, textLength);
 }
 
 inline void SString_RemoveRange(SString str, u32 startOffset, u32 endOffset)
 {
-    S_FAIL_IF(str.Data == nullptr);
-    SStringData* data = str.Data;
-
-    if (startOffset > endOffset)
-    {
-        u32 temporary = startOffset;
-        startOffset = endOffset;
-        endOffset = temporary;
-    }
-    S_FAIL_IF(endOffset > data->Length);
-
-    u32 removeCount = endOffset - startOffset;
-    if (removeCount == 0) return;
-
-    u32 tailCount = data->Length - endOffset;
-    if (tailCount > 0)
-    {
-        memmove(data->Base + startOffset, data->Base + endOffset, tailCount * sizeof(SChar));
-    }
-    data->Length -= removeCount;
-    data->Base[data->Length] = u'\0';
-    data->Revision++;
+    SStringInternal::ReplaceRange(str, LoopUI::Min(startOffset, endOffset), LoopUI::Max(startOffset, endOffset), nullptr, 0);
 }

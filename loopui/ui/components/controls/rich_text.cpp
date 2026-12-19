@@ -171,12 +171,13 @@ namespace UI::RichText
             Opt<u32> hit = {};
             if (TextCore::GetShapedRange(layout, lineIndex, &prepared, &range))
             {
+                const TextCore::Line line = layout->LineAt(lineIndex);
                 const TextCore::VisibleLine visible = TextCore::ResolveVisibleLine(block, lineIndex, range);
                 for (u32 i = 0; i < data.Spans.LinkCount && !hit; i++)
                 {
                     f32 x0 = 0.0f;
                     f32 x1 = 0.0f;
-                    if (LinkBounds(data.Spans.Links[i], layout->Lines[lineIndex], visible, &x0, &x1)
+                    if (LinkBounds(data.Spans.Links[i], line, visible, &x0, &x1)
                         && (f32)point.X >= x0 && (f32)point.X <= x1)
                     {
                         hit = data.Spans.Links[i].LinkId;

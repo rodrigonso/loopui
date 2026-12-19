@@ -266,6 +266,7 @@ namespace UI::TextInput
             const u16 fontSize = frame.Font.Size;
             const u16 lineHeight = frame.LineHeight;
             const Renderer::FontSpec font = frame.Font;
+            frame.Layout = ResolveDisplayLayout(state, masked, frame.WrapWidth, font);
             const TextCore::Layout* layout = frame.Layout;
 
             RenderAffixText(S("__prefix"), frame.Prefix, fontSize);
@@ -471,7 +472,6 @@ namespace UI::TextInput
         state->Frame = &frame;
         frame.Container = &container;
         frame.Font = font;
-        frame.Layout = ResolveDisplayLayout(state, masked, wrapWidth, frame.Font);
         frame.Placeholder = CopyFrameText(options._Placeholder);
         frame.Prefix = CopyFrameText(options._Prefix);
         frame.Suffix = CopyFrameText(options._Suffix);

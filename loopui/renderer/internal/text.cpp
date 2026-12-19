@@ -728,14 +728,14 @@ namespace Renderer
             return (u16)min(65535u, (u32)ceilf(value));
         }
 
-        bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText)
+        bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText, ShapeCacheMode mode)
         {
             if (!outText) return false;
             *outText = {};
             if (!arena || !request.Text || request.Length == 0) return true;
             Perf::CountText(Perf::Counter::TextRequests);
 
-            if (g_shapeCache.ResetPending && g_shapeCache.FilledFrame != CurrentFrame())
+            if (mode == ShapeCacheMode::Shared && g_shapeCache.ResetPending && g_shapeCache.FilledFrame != CurrentFrame())
             {
                 Perf::Count(Perf::Counter::TextCacheResets);
                 ResetShapeCache();
@@ -755,6 +755,8 @@ namespace Renderer
                 BorrowShape(g_shapeCache.Entries[cachedIndex], outText);
                 return true;
             }
+
+            if (mode == ShapeCacheMode::LookupOnly) return ShapeUncached(normalized, arena, outText);
 
             constexpr size_t perUnit =
                 sizeof(ShapedGlyph) + sizeof(ShapedCluster) + sizeof(u32) + sizeof(ShapedRun) + sizeof(f32) + sizeof(SChar);
@@ -799,10 +801,21 @@ namespace Renderer
             return true;
         }
 
-        bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText)
+        bool MeasureTransientWidth(const ShapeRequest& request, f32& width)
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            ShapedText view = {};
+            const bool ok = Shape(request, scratch.Arena, &view, ShapeCacheMode::LookupOnly);
+            if (ok) width = view.Width;
+            Release(&view);
+            SArena_EndScratch(scratch);
+            return ok;
+        }
+
+        bool ShapeOwned(const ShapeRequest& request, SArena* arena, ShapedText* outText, ShapeCacheMode mode)
         {
             ShapedText view = {};
-            if (!Shape(request, arena, &view))
+            if (!Shape(request, arena, &view, mode))
             {
                 if (outText) *outText = {};
                 return false;
