@@ -12,6 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- On macOS, native window buttons now get equal top and left insets in the AppBar, and
+  `AppBar::Options::ControlInset` overrides the left inset. `LeadingControlInset` follows the buttons.
 - [Custom components](docs/ui.md#building-a-custom-component) can use `UI::Chrome::Control`,
   `FieldFrame` and `Panel` for the same geometry as built-in components, and `UI::MakeResult` for typed
   results. Gallery's Theme Studio uses this API for its roundness presets.
