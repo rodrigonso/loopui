@@ -360,6 +360,28 @@ namespace UI::Internal
 
     S_FORCEINLINE bool DefersScrollExemptChildren(const Element* el) { return el->Internal.Scrollable && el->HasScrollExemptChild; }
 
+    S_FORCEINLINE bool IsPointerTarget(const Element* el)
+    {
+        const auto& b = el->Behavior;
+        return b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable;
+    }
+
+    S_FORCEINLINE bool ParticipatesInPointerRouting(const Element* el)
+    {
+        return IsPointerTarget(el) || el->Behavior.TouchActionNone;
+    }
+
+    S_FORCEINLINE bool MayRouteToChildren(const Element* el)
+    {
+        if (!el->Hierarchy.First || !el->MayHavePointerDescendants) return false;
+        return !el->Internal.ClipChildren || el->Internal.Visible || el->HasTransformedClip || !el->Geometry.CumulativeVisualTransform.IsIdentity();
+    }
+
+    S_FORCEINLINE bool SubtreeParticipatesInPointerRouting(const Element* el)
+    {
+        return ParticipatesInPointerRouting(el) || MayRouteToChildren(el);
+    }
+
     template <bool Reverse, typename Func> S_FORCEINLINE bool ForEachChildInPaintOrder(Element* element, ScrollChildren which, Func&& visit)
     {
         auto walk = [&](i32 layer) -> bool

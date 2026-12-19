@@ -218,6 +218,7 @@ namespace UI
         u8 HasScrollExemptChild : 1 = false;
         u8 OwnsScroll : 1 = false;
         u8 ScrollEnds : 4 = 0;
+        u8 MayHavePointerDescendants : 1 = true;
         u8 ChildLayerMask = 0;
         u32 PerfPlace = 0;
 
