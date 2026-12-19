@@ -77,6 +77,88 @@ namespace UiTests
         Close(app);
     }
 
+    struct TabsOptionsApp
+    {
+        static inline UI::Tabs::State* Strip = nullptr;
+        static inline UI::Tabs::Options Options = {};
+        static inline UI::Tabs::BarResult Bar = {};
+        static inline bool Activated = false;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Strip = UI::Tabs::MakeState();
+            Options = UI::Tabs::Options{}.ShowCloseButtons().ShowNewTabButton().AllowReorder();
+            Activated = false;
+        }
+
+        static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
+
+        static void Build()
+        {
+            UI::Tabs::Item items[] = {
+                { .Label = SString_Literal(UI::GetArena(), S("  \U0001F4C1 Files")), .StableID = 1 },
+                { .StableID = 2 },
+            };
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::Tabs::Begin(S("strip"), Strip, Options);
+            Bar = UI::Tabs::BuildBar(Strip, items, 2, 0);
+            Activated |= Bar.ClickedIndex >= 0 || Bar.ClosedIndex >= 0 || Bar.NewTabClicked;
+            UI::Tabs::BeginContent(Strip, S("page"));
+            Activated |= UI::Button::Build(S("action"), SString_Literal(UI::GetArena(), S("Run"))).Activated();
+            UI::Tabs::EndContent(Strip);
+            UI::Tabs::End(Strip);
+            UI::EndContainer();
+        }
+    };
+
+    void Tabs_InteractionOverrides_RespectContentAndBarBoundaries()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        App::Options.Disabled();
+        DO(engine, "wait --frames 2");
+        FAILS(engine, "click action", "disabled_target");
+        FAILS(engine, "click __tabs_item:1", "disabled_target");
+        FAILS(engine, "click __tabs_newtab", "disabled_target");
+        DO(engine, "key --action tabs.close");
+        CHECK(!App::Activated);
+
+        App::Options.Disabled(false).Opacity(0.5f).Clickable(false).Hoverable(false);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert strip.style.opacity == 0.5");
+        DO(engine, "assert __tabs_item:1.reorderable == false");
+        for (const auto* id : { S("__tabs_item:2"), S("--id __tabs_close --in __tabs_item:1"), S("__tabs_newtab") })
+        {
+            const Rect32 box = QueryBorderBox(engine, id);
+            const Point32 at{ (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2 };
+            Pointer(engine, S("move"), at);
+            Pointer(engine, S("down"), at);
+            Pointer(engine, S("up"), at);
+        }
+        CHECK(!App::Activated);
+        DO(engine, "click action --wait");
+        CHECK(App::Activated);
+        Close(app);
+    }
+
+    void Tabs_CollapsedRail_PreservesInitialsAndNewButtonExtent()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        App::Options.Orientation(UI::Tabs::Orientation::Vertical).Collapsed().AutoExpandOnHover(false);
+        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "assert --in __tabs_item:1 --id __glyph .text == \U0001F4C1");
+        DO(app->Engine, "assert --in __tabs_item:2 --id __glyph .text == ?");
+        const Rect32 button = QueryBorderBox(app->Engine, S("__tabs_newtab"));
+        CHECK(button.Bottom > button.Top && App::Bar.Geometry.ContentEnd == button.Bottom);
+        App::Options.AutoExpandOnHover().Hoverable(false);
+        DO(app->Engine, "hover __tabs_item:1");
+        DO(app->Engine, "wait --frames 20");
+        CHECK(QueryCount(app->Engine, S("query __glyph")) == 2);
+        Close(app);
+    }
+
     struct TabsRailScrollApp
     {
         static constexpr u32 c_count = 8;
@@ -256,7 +338,9 @@ namespace UiTests
     {
         static inline UI::Tabs::State* Strip = nullptr;
         static inline UI::Tabs::BarDrag Drag = {};
-        static inline bool PinFirst = false;
+        static inline i32 PinnedIndex = -1;
+        static inline Point32 Probe = {};
+        static inline UI::Tabs::HitTestResult Hit = {};
         static inline bool Reordered = false;
         static inline bool Clicked = false;
 
@@ -264,7 +348,8 @@ namespace UiTests
         {
             Strip = UI::Tabs::MakeState();
             Drag = {};
-            PinFirst = Reordered = Clicked = false;
+            PinnedIndex = -1;
+            Reordered = Clicked = false;
         }
 
         static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
@@ -277,10 +362,11 @@ namespace UiTests
                 items[i].Label = SString_Literal(UI::GetArena(), S("Tab"));
                 items[i].StableID = i + 1;
             }
-            items[0].Pinned = PinFirst;
+            if (PinnedIndex >= 0) items[PinnedIndex].Pinned = true;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().AllowTearOut());
             const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, items, 3, 0);
+            Hit = UI::Tabs::HitTestBar(Strip, Probe);
             if (bar.Drag.Active || bar.Drag.EndedOutside) Drag = bar.Drag;
             Reordered |= bar.TabsReordered;
             Clicked |= bar.ClickedIndex >= 0;
@@ -301,14 +387,43 @@ namespace UiTests
         CHECK(!App::Clicked && !App::Reordered);
         DragBurst(app, S("__tabs_item:2"), 2, 0);
         CHECK(App::Clicked && !App::Reordered);
-        App::PinFirst = true;
+        App::PinnedIndex = 0;
         DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "assert --in __tabs_item:1 --id __label .geometry.border.width > 0");
         DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
         CHECK(!App::Reordered);
-        App::PinFirst = false;
+        App::PinnedIndex = 1;
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
+        DO(app->Engine, "drag __tabs_item:3 --to __tabs_item:1 --wait");
+        CHECK(!App::Reordered);
+        App::PinnedIndex = -1;
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
         CHECK(App::Reordered);
+        Close(app);
+    }
+
+    void Tabs_HitTest_FollowsLiftedTabAndDisplacedNeighbors()
+    {
+        using App = TabsDragApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        DO(engine, "wait --frames 2");
+        const Rect32 a = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Rect32 c = QueryBorderBox(engine, S("__tabs_item:3"));
+        const Point32 start{ (a.Left + a.Right) / 2, (a.Top + a.Bottom) / 2 };
+        const Point32 target{ (c.Left + c.Right) / 2, start.Y };
+        App::Probe = target;
+        Pointer(engine, S("move"), start);
+        Pointer(engine, S("down"), start);
+        Pointer(engine, S("move"), target);
+        DO(engine, "wait --frames 3");
+        CHECK(App::Drag.Active && App::Hit.Index == 0);
+        App::Probe = start;
+        DO(engine, "wait --frames 1");
+        CHECK(App::Hit.Index == 1);
+        Pointer(engine, S("up"), target);
         Close(app);
     }
 
