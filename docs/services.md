@@ -18,8 +18,9 @@ queue itself and `EventQueue::Call`, which hands any other thread's work back th
 ## HTTP
 
 See `loopui docs api HTTP --raw` for `Http::Request`, `Http::Response`, `Http::Error`, and call
-signatures. A native request runs `ParseCallback` on a worker, then `ResponseCallback` on the
-context's thread in a later frame. Both run on failure as well as success, so check
+signatures. Native and scripted requests run `ParseCallback` on a worker, then `ResponseCallback`
+on the context's thread in a later frame. Different requests can parse concurrently.
+Both callbacks run on failure as well as success, so check
 `response->Succeeded()` first. `Cancel` delivers `Error::Cancelled` once if the request is
 still pending; it cannot replace a result already claimed. Destroying the context instead
 suppresses outstanding callbacks and waits for any parse already in progress.
@@ -237,11 +238,13 @@ root, including a Windows UNC share or extended-length volume root. Native files
 `FileSystem::MaxPathLength` is the buffer size used for framework paths, not a picker limit. Every call returns false, 0 or an invalid `File` on failure and never stops the
 process:
 
-- `ReadEntireFile` allocates into the caller's arena and appends two zero bytes so the buffer can
-  be read as UTF-8 or UTF-16 text; like `ReadInto` and `GetSize`, it succeeds even when another
-  program holds the file open for writing.
-- `WriteEntireFileAtomic` writes `<path>.tmp` and renames it over `path`, so a crash never leaves a
-  half-written file.
+- `ReadEntireFile` reads exactly the file length measured at open and appends two zero bytes
+  for UTF-8 or UTF-16 text. It fails on early EOF, insufficient arena space or a file larger
+  than `maxBytes`. `ReadInto` reads to capacity or EOF. Both support files over 4 GiB and
+  share access with writers.
+- `Write` accepts a zero-byte write on an open file, including with a null data pointer.
+- `WriteEntireFileAtomic` writes a temporary file in the same directory and renames it over
+  `path`, so a crash never leaves a half-written file.
 - `MakeDirectory` creates one directory (parents must exist). An existing directory succeeds,
   but a file at that path fails. `ResolveAppDataDirectory` creates `%APPDATA%\<appName>` (Windows)
   or `~/Library/Application Support/<appName>` (macOS).

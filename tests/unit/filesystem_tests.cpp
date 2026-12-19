@@ -65,9 +65,21 @@ namespace UnitTests
         Expect(!read(big, 4), "a file over maxBytes doesn't read");
 
         FileSystem::File open = FileSystem::CreateForWrite(held);
-        FileSystem::Write(open, "held", 4);
+        Expect(FileSystem::Write(open, "held", 4), "write through an open handle");
+        Expect(FileSystem::Write(open, nullptr, 0) && !FileSystem::Write(open, nullptr, 1), "only empty writes may omit data");
         Expect(read(held) && size == 4, "a file another handle has open for writing still reads");
+        byte prefix[8] = {};
+        Expect(FileSystem::ReadInto(held, prefix, 2) == 2 && !memcmp(prefix, "he", 2), "read stops at capacity");
+        Expect(FileSystem::ReadInto(held, prefix, sizeof(prefix)) == 4 && !memcmp(prefix, "held", 4), "read stops at EOF");
         FileSystem::Close(&open);
+        Expect(!FileSystem::Write(open, nullptr, 0), "even empty writes require an open file");
+
+        auto* limited = SArena_Create({ .Name = "limited read", .Reserve = 65536 });
+        SArena_AllocRaw(limited, limited->Reserved - 7);
+        const size_t used = limited->Used;
+        Expect(!FileSystem::ReadEntireFile(held, limited, &data, &size, 4) && !data && !size && limited->Used == used,
+            "a read that cannot fit its alignment and terminators leaves the arena unchanged");
+        SArena_Release(limited);
     }
 
 #if S_PLATFORM_WINDOWS

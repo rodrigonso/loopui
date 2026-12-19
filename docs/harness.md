@@ -736,9 +736,9 @@ how it was `served` (`route`, `fail`, `hold`, `live` or `offline`), whether it i
 answered its `status` or `error`. `--url PATTERN` filters the list, `--count N` fails with
 `assertion_failed` unless N requests match, and `--reset` empties it. Bodies are never listed.
 
-A scripted response runs the app's parse and response callbacks as a real one does, the response
-callback in a later frame; the parse callback runs on the harness's thread, so responses arrive in
-the order they are given. `Http::GetResponseHeader` reads the scripted headers.
+Scripted responses use the same worker pool as native responses for parsing. The response
+callback runs in a later frame. Concurrent parses may finish out of order; use `http hold` and
+`http release ID --wait` to control delivery. `Http::GetResponseHeader` reads the scripted headers.
 
 **Files.** `FileSystem::GetDirectory` gives a harnessed app folders under the data directory's
 `folders` (`folders/Documents`, `folders/Downloads`, `folders/Home`, `folders/Temporary` and so on),

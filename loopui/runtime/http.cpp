@@ -198,15 +198,15 @@ namespace Http
             return LOOPUI_S("Unknown");
         }
 
-        static void LogFailure(const Response& response, const SChar* url, const char* nativeDescription)
+        static void LogFailure(const Slot& slot)
         {
+            const Response& response = slot.Public;
             if (response.Error == Error::None || response.Error == Error::Cancelled) return;
 
             SChar shown[256] = {};
             u32 length = 0;
-            for (const SChar* c = url ? url : LOOPUI_S("(unknown)"); *c && *c != u'?' && *c != u'#' && length + 1 < 256; c++)
+            for (const SChar* c = slot.Url; *c && *c != u'?' && *c != u'#' && length + 1 < 256; c++)
                 shown[length++] = *c;
-            shown[length] = 0;
 
             if (response.Error == Error::HttpStatus)
             {
@@ -217,14 +217,14 @@ namespace Http
             if (response.Platform.Domain && response.Platform.Code != 0)
             {
                 Log::Warn(LOOPUI_S("HTTP request to %s failed: %s (%s %lld%hs%hs)"), shown, ErrorName(response.Error),
-                    response.Platform.Domain, (long long)response.Platform.Code, nativeDescription ? ", " : "",
-                    nativeDescription ? nativeDescription : "");
+                    response.Platform.Domain, (long long)response.Platform.Code, slot.ErrorDescription ? ", " : "",
+                    slot.ErrorDescription ? slot.ErrorDescription : "");
                 return;
             }
             Log::Warn(LOOPUI_S("HTTP request to %s failed: %s"), shown, ErrorName(response.Error));
         }
 
-        static void ContinueRequest(RequestId requestId, const char* nativeErrorDescription)
+        static void ContinueRequest(RequestId requestId)
         {
             HTTPSystem* system = g_httpSystem;
             if (!system || IsShuttingDown()) return;
@@ -241,7 +241,7 @@ namespace Http
             {
                 slot->State = Stage::Parsing;
                 SLockRelease(&system->Lock);
-                LogFailure(slot->Public, slot->Url, nativeErrorDescription);
+                LogFailure(*slot);
                 if (slot->ParseCallback) slot->ParseCallback(&slot->Public);
                 SLockAcquire(&system->Lock);
                 SEventSignal(&system->ParseDone);
@@ -252,6 +252,12 @@ namespace Http
             if (!release) EventQueue::Call(slot->Completions, Complete, (void*)(uintptr_t)requestId.Value);
             SLockRelease(&system->Lock);
             if (release) ReleaseSlot(slot);
+        }
+
+        static void ContinueScripted(RequestId id, bool parse)
+        {
+            if (parse) Backend::QueueContinuation(id);
+            else ContinueRequest(id);
         }
 
         static Header* CopyHeaders(SArena* arena, const Header* headers, u32 count)
@@ -272,22 +278,24 @@ namespace Http
             if (!system || IsShuttingDown() || response.BodyLengthBytes > c_maxResponseBodyBytes) return false;
             SLockAcquire(&system->Lock);
             auto* slot = FindRequestLocked(id);
-            const bool pending = slot && slot->AwaitingReply();
-            if (pending)
+            if (!slot || !slot->AwaitingReply())
             {
-                if (response.BodyLengthBytes)
-                {
-                    slot->Public.Body = SArena_PushCopy(slot->Arena, (const u8*)response.Body, response.BodyLengthBytes);
-                    slot->Public.BodyLengthBytes = response.BodyLengthBytes;
-                }
-                slot->ResponseHeaders = CopyHeaders(slot->Arena, response.Headers, response.HeaderCount);
-                slot->ResponseHeaderCount = response.HeaderCount;
-                if (response.Error == Error::None) SetHttpStatusLocked(slot, response.StatusCode);
-                ClaimCompletionLocked(slot, response.Error);
+                SLockRelease(&system->Lock);
+                return false;
             }
+            if (response.BodyLengthBytes)
+            {
+                slot->Public.Body = SArena_PushCopy(slot->Arena, (const u8*)response.Body, response.BodyLengthBytes);
+                slot->Public.BodyLengthBytes = response.BodyLengthBytes;
+            }
+            slot->ResponseHeaders = CopyHeaders(slot->Arena, response.Headers, response.HeaderCount);
+            slot->ResponseHeaderCount = response.HeaderCount;
+            if (response.Error == Error::None) SetHttpStatusLocked(slot, response.StatusCode);
+            ClaimCompletionLocked(slot, response.Error);
+            const bool parse = slot->ParseCallback != nullptr;
             SLockRelease(&system->Lock);
-            if (pending) ContinueRequest(id, nullptr);
-            return pending;
+            ContinueScripted(id, parse);
+            return true;
         }
 
         static Backend::CancelOp CancelNativeLocked(Slot* slot)
@@ -336,7 +344,7 @@ namespace Http
             {
                 if (!slot.Public.Id || (queue && slot.Completions != queue) || slot.Abandoned) continue;
                 slot.Abandoned = true;
-                if (slot.State == Stage::Queued || (slot.Pending() && !slot.Native))
+                if (slot.State == Stage::Queued || (!slot.Native && slot.State == Stage::Receiving))
                 {
                     slot.State = Stage::Finishing;
                     release[releaseCount++] = &slot;
@@ -406,12 +414,13 @@ namespace Http
             return;
         }
         const bool native = slot->Native;
+        const bool parse = slot->ParseCallback != nullptr;
         if (native) op = Internal::CancelNativeLocked(slot);
         else Internal::ClaimCompletionLocked(slot, Error::Cancelled);
         SLockRelease(&system->Lock);
 
         if (native) Backend::FinishCancel(op);
-        else Internal::ContinueRequest(requestId, nullptr);
+        else Internal::ContinueScripted(requestId, parse);
     }
 
     const SChar* GetResponseHeader(Response* response, const SChar* name)

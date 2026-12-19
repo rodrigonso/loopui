@@ -18,6 +18,10 @@ namespace FileSystem::Internal
     bool NativeMakeDirectory(const SChar* path);
     bool NativeRemoveFile(const SChar* path);
     bool NativeRenameFile(const SChar* from, const SChar* to);
+    File OpenForRead(const SChar* path, u64* size);
+    i64 ReadChunk(File file, void* buffer, u32 capacity);
+    u32 WriteChunk(File file, const void* data, u32 size);
+    bool WriteExact(File file, const void* data, u64 size);
     bool NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size);
     File NativeCreateForWrite(const SChar* path);
 

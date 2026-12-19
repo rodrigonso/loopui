@@ -23,7 +23,6 @@ namespace Http
 @property(nonatomic, strong) NSURLSession* Session;
 @property(nonatomic, strong) NSOperationQueue* CallbackQueue;
 - (instancetype)initWithUserAgent:(NSString*)userAgent;
-- (void)enqueue:(void (^)(void))block;
 - (Http::RequestId)requestIdForTask:(NSURLSessionTask*)task;
 @end
 
@@ -50,11 +49,6 @@ namespace Http
 
     _Session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:_CallbackQueue];
     return _Session ? self : nil;
-}
-
-- (void)enqueue:(void (^)(void))block
-{
-    [_CallbackQueue addOperationWithBlock:block];
 }
 
 - (Http::RequestId)requestIdForTask:(NSURLSessionTask*)task
@@ -120,11 +114,11 @@ namespace Http
 
         void* g_nativeSession = nullptr;
         NativeSlot g_native[Internal::c_maxRequestSlots] = {};
-        dispatch_semaphore_t g_sessionInvalid = nil;
+        dispatch_group_t g_pending = nil;
 
         void OnNativeSessionInvalid()
         {
-            if (g_sessionInvalid) dispatch_semaphore_signal(g_sessionInvalid);
+            dispatch_group_leave(g_pending);
         }
 
         LoopUIHTTPSession* NativeSession()
@@ -286,39 +280,15 @@ namespace Http
             Internal::ClaimCompletionLocked(slot, kind, CopyNSString(slot->Arena, error.domain), (i64)error.code);
         }
 
-        void QueueContinuation(RequestId requestId)
+        void FailStart(RequestId requestId, i64 code)
         {
-            LoopUIHTTPSession* session = NativeSession();
-            S_FAIL_IF(session == nil && !Internal::IsShuttingDown());
-            if (!session) return;
-            [session enqueue:^{
-                Internal::RunContinuation(requestId);
-            }];
-        }
-
-        void QueueSyntheticCompletion(RequestId requestId, Error error, NSString* domain, i64 code)
-        {
-            LoopUIHTTPSession* session = NativeSession();
-            S_FAIL_IF(session == nil && !Internal::IsShuttingDown());
-            if (!session) return;
-
-            [session enqueue:^{
-                @autoreleasepool
-                {
-                    if (Internal::IsShuttingDown()) return;
-                    SLock* lock = Internal::SystemLock();
-                    bool claimed = false;
-                    SLockAcquire(lock);
-                    Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId);
-                    if (slot && slot->Pending() && !Internal::IsShuttingDown())
-                    {
-                        const SChar* domainCopy = domain ? CopyNSString(slot->Arena, domain) : nullptr;
-                        claimed = Internal::ClaimCompletionLocked(slot, error, domainCopy, code);
-                    }
-                    SLockRelease(lock);
-                    if (claimed) Internal::RunContinuation(requestId);
-                }
-            }];
+            SLock* lock = Internal::SystemLock();
+            SLockAcquire(lock);
+            auto* slot = Internal::FindSlotByIdLocked(requestId);
+            const bool claimed = slot && slot->Pending() &&
+                Internal::ClaimCompletionLocked(slot, Error::Transport, CopyNSString(slot->Arena, NSURLErrorDomain), code);
+            SLockRelease(lock);
+            if (claimed) Backend::QueueContinuation(requestId);
         }
 
         bool OnNativeResponse(RequestId requestId, NSURLSessionDataTask* task, NSURLResponse* response)
@@ -373,7 +343,7 @@ namespace Http
                 if (complete)
                 {
                     [task cancel];
-                    Internal::RunContinuation(requestId);
+                    Backend::QueueContinuation(requestId);
                 }
                 return allow;
             }
@@ -414,7 +384,7 @@ namespace Http
                 if (complete)
                 {
                     [task cancel];
-                    Internal::RunContinuation(requestId);
+                    Backend::QueueContinuation(requestId);
                 }
             }
         }
@@ -437,7 +407,7 @@ namespace Http
                 }
                 SLockRelease(lock);
 
-                if (complete) Internal::RunContinuation(requestId);
+                if (complete) Backend::QueueContinuation(requestId);
             }
         }
 
@@ -469,7 +439,19 @@ namespace Http
         {
             g_nativeSession = nullptr;
             memset(g_native, 0, sizeof(g_native));
-            g_sessionInvalid = nil;
+            g_pending = dispatch_group_create();
+            S_FAIL_IF(!g_pending);
+        }
+
+        void QueueContinuation(RequestId requestId)
+        {
+            if (Internal::IsShuttingDown()) return;
+            dispatch_group_async(g_pending, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                @autoreleasepool
+                {
+                    Internal::RunContinuation(requestId);
+                }
+            });
         }
 
         bool ValidateUrl(const SChar* url)
@@ -503,7 +485,7 @@ namespace Http
         void EnsureSessionLocked(const SChar* userAgent)
         {
             if (g_nativeSession) return;
-            g_sessionInvalid = dispatch_semaphore_create(0);
+            dispatch_group_enter(g_pending);
             @autoreleasepool
             {
                 LoopUIHTTPSession* session = [[LoopUIHTTPSession alloc] initWithUserAgent:NSStringFromSChar(userAgent)];
@@ -526,14 +508,14 @@ namespace Http
                     NSMutableURLRequest* nativeRequest = BuildNativeRequest(slot, request);
                     if (!nativeRequest)
                     {
-                        QueueSyntheticCompletion(requestId, Error::Transport, NSURLErrorDomain, NSURLErrorBadURL);
+                        FailStart(requestId, NSURLErrorBadURL);
                         return;
                     }
 
                     NSURLSessionDataTask* task = [session.Session dataTaskWithRequest:nativeRequest];
                     if (!task)
                     {
-                        QueueSyntheticCompletion(requestId, Error::Transport, NSURLErrorDomain, NSURLErrorUnknown);
+                        FailStart(requestId, NSURLErrorUnknown);
                         return;
                     }
                     task.taskDescription = [NSString stringWithFormat:@"%u", requestId.Value];
@@ -555,7 +537,7 @@ namespace Http
                 @catch (NSException* exception)
                 {
                     (void)exception;
-                    QueueSyntheticCompletion(requestId, Error::Transport, NSURLErrorDomain, NSURLErrorUnknown);
+                    FailStart(requestId, NSURLErrorUnknown);
                 }
             }
         }
@@ -606,47 +588,18 @@ namespace Http
 
         bool Shutdown()
         {
-            NSURLSessionDataTask* tasks[Internal::c_maxRequestSlots] = {};
-            u32 taskCount = 0;
-
-            SLock* lock = Internal::SystemLock();
-            SLockAcquire(lock);
             LoopUIHTTPSession* nativeSession = NativeSession();
-            if (nativeSession)
-            {
-                for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
-                {
-                    if (Internal::SlotAt(i)->Public.Id && g_native[i].NativeTask)
-                    {
-                        tasks[taskCount++] = (__bridge NSURLSessionDataTask*)g_native[i].NativeTask;
-                    }
-                }
-            }
-            SLockRelease(lock);
-
+            [nativeSession.Session invalidateAndCancel];
+            const auto deadline = dispatch_time(DISPATCH_TIME_NOW, (i64)Internal::c_drainTimeoutMs * NSEC_PER_MSEC);
+            if (dispatch_group_wait(g_pending, deadline) != 0) return false;
+            [nativeSession.CallbackQueue waitUntilAllOperationsAreFinished];
+            g_pending = nil;
             if (!nativeSession) return true;
 
-            for (u32 i = 0; i < taskCount; i++) [tasks[i] cancel];
-            [nativeSession.Session invalidateAndCancel];
-
-            // The delegate queue is serial and the session becomes invalid only after every task's
-            // last callback, so once it has, nothing is left to reach the system. If it never does,
-            // the system's memory is left for the process's exit.
-            const i64 drainTimeoutNs = (i64)Internal::c_drainTimeoutMs * (i64)NSEC_PER_MSEC;
-            if (dispatch_semaphore_wait(g_sessionInvalid, dispatch_time(DISPATCH_TIME_NOW, drainTimeoutNs)) != 0)
-            {
-                return false;
-            }
-            [nativeSession.CallbackQueue waitUntilAllOperationsAreFinished];
-
             for (u32 i = 0; i < Internal::c_maxRequestSlots; i++)
-            {
-                DestroyDetached({ g_native[i].NativeTask, nullptr });
-                g_native[i] = {};
-            }
+                DestroyDetached(DetachSlotLocked(i));
             (void)CFBridgingRelease(g_nativeSession);
             g_nativeSession = nullptr;
-            g_sessionInvalid = nil;
             return true;
         }
     }

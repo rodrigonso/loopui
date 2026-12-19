@@ -330,9 +330,11 @@ namespace Host
 
         void Dispatch(Context* context)
         {
+            auto* queue = context->Runtime.Events;
+            const u32 count = EventQueue::PendingCount(queue);
             Desktop::Internal::Dispatch();
             EventQueue::Event evt;
-            while (EventQueue::Pop(context->Runtime.Events, &evt))
+            for (u32 i = 0; i < count && EventQueue::Pop(queue, &evt); ++i)
             {
                 if (evt.Fn) evt.Fn(evt.Data);
                 else Deliver(context, evt);

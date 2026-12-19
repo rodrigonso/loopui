@@ -119,7 +119,8 @@ holds or sandbox folder names.
 dismisses native dialogs. `runtime/http.cpp` validates requests, prepares the method, header sizes
 and user agent, and owns parsing and completion delivery. `platform/http/http.cpp` shares transfer
 state between the native transports. WinHTTP and NSURLSession retain the request data they need and
-report the result once. A claimed result can be parsed before it is queued for the frame thread.
+report the result once. Native and scripted results that need parsing use the system worker
+pool, independent of the frame thread and the serial NSURLSession delegate queue.
 Releasing a context drops queued replies, waits for active parsers, and prevents any later native
 completion from reaching that context.
 

@@ -45,5 +45,6 @@ namespace EventQueue
     Input::Sink Sink(Queue* queue);
 
     bool Pop(Queue* queue, Event* outEvent);
-    bool IsEmpty(Queue* queue);
+    u32 PendingCount(Queue* queue);
+    inline bool IsEmpty(Queue* queue) { return PendingCount(queue) == 0; }
 }

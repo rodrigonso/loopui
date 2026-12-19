@@ -53,19 +53,14 @@ namespace Http
         HINTERNET g_session = nullptr;
         NativeSlot g_native[Internal::c_maxRequestSlots] = {};
 
-        // WinHTTP handles not yet closed (each ends with a HANDLE_CLOSING callback) and continuations
-        // submitted to the thread pool. What drops the last one touches only these.
         volatile LONG g_outstanding = 0;
-        HANDLE g_drained = nullptr;
+        SEvent g_drained = {};
 
         void HoldOutstanding() { ::InterlockedIncrement(&g_outstanding); }
 
         void DropOutstanding()
         {
-            if (::InterlockedDecrement(&g_outstanding) == 0 && Internal::IsShuttingDown() && g_drained)
-            {
-                ::SetEvent(g_drained);
-            }
+            if (::InterlockedDecrement(&g_outstanding) == 0) SEventSignal(&g_drained);
         }
 
         bool CrackUrl(const SChar* url, CrackedUrl* outUrl)
@@ -222,30 +217,8 @@ namespace Http
 
         void CALLBACK WinHTTPContinuation(PTP_CALLBACK_INSTANCE, PVOID context)
         {
-            const RequestId requestId((u32)(uintptr_t)context);
-            if (!Internal::IsShuttingDown())
-            {
-                u32 errorCode = 0;
-                SLock* lock = Internal::SystemLock();
-                SLockAcquire(lock);
-                if (Internal::Slot* slot = Internal::FindSlotByIdLocked(requestId))
-                {
-                    errorCode = (u32)slot->Public.Platform.Code;
-                }
-                SLockRelease(lock);
-                Internal::RunContinuation(requestId, errorCode != 0 ? WindowsErrorDescription(errorCode) : nullptr);
-            }
+            Internal::RunContinuation(RequestId((u32)(uintptr_t)context));
             DropOutstanding();
-        }
-
-        void QueueContinuation(RequestId requestId)
-        {
-            if (Internal::IsShuttingDown()) return;
-            HoldOutstanding();
-            if (!::TrySubmitThreadpoolCallback(WinHTTPContinuation, (void*)(uintptr_t)requestId.Value, nullptr))
-            {
-                S_FAIL_IF(true);
-            }
         }
 
         void ClaimCompletion(Internal::Slot* slot, Error error = Error::None, u32 nativeCode = 0)
@@ -254,9 +227,10 @@ namespace Http
             SLockAcquire(lock);
             const RequestId requestId = slot->Public.Id;
             const bool claimed = Internal::ClaimCompletionLocked(slot, error, S("win32"), nativeCode);
+            if (claimed && nativeCode) slot->ErrorDescription = WindowsErrorDescription(nativeCode);
             const bool queue = claimed && !g_native[slot->Index].CallbackDepth;
             SLockRelease(lock);
-            if (queue) QueueContinuation(requestId);
+            if (queue) Backend::QueueContinuation(requestId);
         }
 
         void OnSendRequestComplete(Internal::Slot* slot, HINTERNET requestHandle)
@@ -337,7 +311,7 @@ namespace Http
                 SLockRelease(lock);
             }
 
-            if (requestIdToComplete) QueueContinuation(requestIdToComplete);
+            if (requestIdToComplete) Backend::QueueContinuation(requestIdToComplete);
             DropOutstanding();
         }
 
@@ -386,8 +360,8 @@ namespace Http
             HINTERNET handleToClose = native.CloseRequested ? TakeRequestHandleForCloseLocked(&native) : nullptr;
             SLockRelease(lock);
 
+            if (queue) Backend::QueueContinuation(requestId);
             if (handleToClose) ::WinHttpCloseHandle(handleToClose);
-            if (queue) QueueContinuation(requestId);
         }
     }
 
@@ -397,8 +371,14 @@ namespace Http
         {
             g_session = nullptr;
             memset(g_native, 0, sizeof(g_native));
-            g_outstanding = 0;
-            g_drained = nullptr;
+            g_outstanding = 1;
+        }
+
+        void QueueContinuation(RequestId requestId)
+        {
+            if (Internal::IsShuttingDown()) return;
+            HoldOutstanding();
+            S_FAIL_IF(!::TrySubmitThreadpoolCallback(WinHTTPContinuation, (void*)(uintptr_t)requestId.Value, nullptr));
         }
 
         bool ValidateUrl(const SChar* url)
@@ -410,9 +390,6 @@ namespace Http
         void EnsureSessionLocked(const SChar* userAgent)
         {
             if (g_session) return;
-            g_drained = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-            S_FAIL_IF(!g_drained);
-
             // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
             g_session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                 WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
@@ -597,23 +574,14 @@ namespace Http
             }
             SLockRelease(lock);
 
-            if (!session) return true;
-
             for (u32 i = 0; i < handleCount; i++) ::WinHttpCloseHandle(handles[i]);
-
-            // Freeing the system before WinHTTP and the thread pool are done with it would crash in
-            // their callbacks. If they never finish, its memory is left for the process's exit.
-            if (::InterlockedCompareExchange(&g_outstanding, 0, 0) != 0
-                && ::WaitForSingleObject(g_drained, Internal::c_drainTimeoutMs) != WAIT_OBJECT_0)
-            {
-                return false;
-            }
+            DropOutstanding();
+            if (!SEventWaitFor(&g_drained, Internal::c_drainTimeoutMs)) return false;
+            if (!session) return true;
 
             ::WinHttpSetStatusCallback(session, nullptr, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
             ::WinHttpCloseHandle(session);
             g_session = nullptr;
-            ::CloseHandle(g_drained);
-            g_drained = nullptr;
             return true;
         }
     }
