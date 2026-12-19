@@ -260,7 +260,7 @@ namespace Harness::Cli::GalleryApp
                     if (copy.Activated())
                     {
                         const auto text = UI::TextEditor::Text(g->Editor);
-                        Clipboard::SetText(SString_Cstr(text) + range.Start, range.End - range.Start);
+                        Clipboard::SetText(text.Data + range.Start, range.End - range.Start);
                     }
                     if (UI::DropdownMenu::BuildItem(S("select_all"), g->EditorMenu, Label(S("Select all"))).Activated())
                         UI::TextEditor::RequestFocus(g->Editor, true);

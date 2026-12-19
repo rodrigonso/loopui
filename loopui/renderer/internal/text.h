@@ -30,7 +30,7 @@ namespace Renderer::Text
     FontSpec ResolveSpanFont(const FontSpec& base, const FontSpec& span);
     u16 SaturateDimension(f32 value);
 
-    bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText);
+    bool Shape(const ShapeRequest& request, SArena* arena, ShapedText* outText, ShapeCacheMode mode = ShapeCacheMode::Shared);
     void ClearCache();
     void OnFontsChanged();
     void BindGlyphRecords(ShapedText* text);

@@ -9,10 +9,15 @@ namespace UI::TextCore
     struct State;
     struct Run;
     struct Paragraph;
+    struct ParagraphCache;
     struct CachedLayout;
 
     inline constexpr size_t ReflowMetricMemoryBudget = 4u * 1024u * 1024u;
     inline constexpr size_t FullShapeMemoryBudget = 512u * 1024u;
+    inline constexpr size_t EditorShapeMemoryBudget = 2u * 1024u * 1024u;
+    inline constexpr u32 EditorRunLimit = 128;
+    inline constexpr u32 WidthProbeLimit = 256;
+    inline constexpr u32 WidthUnitLimit = 16384;
     inline constexpr size_t DocumentBufferReserve = 256ull * 1024ull * 1024ull;
     inline constexpr size_t FieldBufferReserve = 8ull * 1024ull * 1024ull;
     inline constexpr size_t DocumentUndoBudget = 4ull * 1024ull * 1024ull;
@@ -52,30 +57,17 @@ namespace UI::TextCore
     bool TryReuseLabelRun(Run* run, u32 epoch, const SChar* text, u32 length, LabelMetrics* outMetrics);
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow);
 
-    struct EditLog
-    {
-        void Reset() { Count = 0; }
-        void Record(const State* state, u32 start, u32 end, const SChar* text, u32 length);
-        Opt<u32> Since(u64 sinceRevision, u64 current, TextEditDelta* out, u32 capacity) const;
-
-    private:
-        u32 StartLine(const State* state, u32 start) const;
-        static constexpr u32 Capacity = 64;
-        TextEditDelta Records[Capacity] = {};
-        u32 Count = 0;
-    };
-
     struct Config
     {
         u8 Editable : 1 = false;
         u8 Multiline : 1 = false;
         u8 ReadOnly : 1 = false;
         u8 Masked : 1 = false;
+        u8 DocumentEditor : 1 = false;
         u32 MaxLength = 0;
         u32 InitialCapacity = 64;
         size_t BufferReserve = DocumentBufferReserve;
         size_t UndoBudgetBytes = DocumentUndoBudget;
-        EditLog* Edits = nullptr;
     };
 
     State* MakeState(const Config& config = {});
@@ -86,6 +78,8 @@ namespace UI::TextCore
     SString GetText(State* state);
     SString PeekText(const State* state);
     u64 GetRevision(const State* state);
+    Opt<u32> EditsSince(const State* state, u64 sinceRevision, TextEditDelta* out, u32 capacity);
+    void ResetEdits(State* state);
     void SetText(State* state, const SChar* text, u32 length);
     bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length);
     void Clear(State* state);
@@ -105,17 +99,27 @@ namespace UI::TextCore
 
     struct Layout
     {
-        Line* Lines = nullptr;
+        const Line* StoredLines = nullptr;
         u32 LineCount = 0;
         f32 LineHeight = 0.0f;
-        f32 ContentWidth = 0.0f;
-        Paragraph* Paragraphs = nullptr;
+        mutable f32 ContentWidth = 0.0f;
+        const Paragraph* Paragraphs = nullptr;
+        ParagraphCache* Cache = nullptr;
         u32 ParagraphCount = 0;
         const SChar* Text = nullptr;
         u32 TextLength = 0;
         Renderer::FontSpec Font = {};
         const Renderer::Text::StyleSpan* Spans = nullptr;
         u32 SpanCount = 0;
+        mutable u32 NextWidth = 0;
+        mutable u32 UnknownWidths = 0;
+        bool ImplicitLines = false;
+        bool WidthDirty = false;
+
+        // Unwrapped editors derive each line from its paragraph and measured width.
+        Line LineAt(u32 index) const;
+        u32 ParagraphAtLine(u32 index) const { return ImplicitLines ? index : StoredLines[index].ParagraphIndex; }
+        bool HasUnmeasuredWidth() const { return UnknownWidths != 0; }
 
         // Includes whitespace consumed at a wrap, but never the paragraph separator.
         u32 ConsumedEnd(u32 lineIndex) const;
@@ -137,8 +141,11 @@ namespace UI::TextCore
     const Layout* LayoutOf(const CachedLayout* cached);
 
     const Layout* ResolveLayout(State* state, SArena* scratch, f32 wrapWidth, Renderer::FontSpec font,
-        const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0, f32 lineHeightOverride = 0.0f);
+        const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0, f32 lineHeightOverride = 0.0f,
+        bool deferUnwrapped = false);
     const Layout* GetLayout(const State* state);
+    // Returns true while more frames are needed to reach or clamp the target.
+    bool AdvanceContentWidth(const Layout* layout, f32 target);
 
     f32 UnwrappedContentWidth(const Layout* layout, u32 maxParagraphs = 0);
     f32 VisibleContentWidth(const Layout* layout, u32 maxLines = 0);
