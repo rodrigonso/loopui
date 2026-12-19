@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/core/compiler.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/input/sink_internal.h"
@@ -39,7 +40,11 @@ namespace Windowing
         void* User = nullptr;
     };
 
-    bool PrepareOffscreenProcess();
+#if S_PLATFORM_MACOS
+    bool DisableAppActivation();
+#else
+    constexpr bool DisableAppActivation() { return true; }
+#endif
     void Initialize(SArena* permanentArena);
     int Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user);
 

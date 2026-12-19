@@ -49,11 +49,13 @@ if(CMAKE_HOST_APPLE)
     execute_process(COMMAND xcrun swift -e "
         import AppKit
         guard let app = NSRunningApplication(processIdentifier: ${_pid1}),
-              app.activationPolicy == .prohibited, !app.isActive else { exit(1) }
+              app.activationPolicy == .prohibited, !app.isActive,
+              let bundleURL = app.bundleURL,
+              Bundle(url: bundleURL)?.object(forInfoDictionaryKey: \"LSUIElement\") as? Bool == true else { exit(1) }
     " RESULT_VARIABLE _policy_rc)
     if(NOT _policy_rc EQUAL 0)
         _stop_session()
-        message(FATAL_ERROR "Expected offscreen app ${_pid1} to be inactive and prohibited from activation")
+        message(FATAL_ERROR "Expected offscreen app ${_pid1} to declare LSUIElement and run inactive with activation prohibited")
     endif()
 endif()
 
