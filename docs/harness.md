@@ -4,8 +4,8 @@ The `loopui` CLI lets agents and scripts inspect an app, send input and assert o
 For offscreen automation, set `config.Automation = Host::AutomationMode::Launch;` in
 `App::Configure`. The default `Off` rejects `start` with `automation_disabled`. For
 [live windows](#driving-a-live-window), use `Attach` and [configure permissions](writing-an-app.md#automation).
-On macOS, apps launched by `start` or `test` stay out of the Dock and Cmd+Tab switcher
-and cannot take focus. Attaching to a live window leaves its activation policy unchanged.
+On macOS, LoopUI sets `LSUIElement` in generated app bundles so offscreen apps stay out of
+the Dock and Cmd+Tab from launch. Include the same key in custom bundle plists.
 
 Build the repository once with `tools/build.ps1` or `tools/build.sh`. Beside the CLI,
 `loopui-apps.json` maps target names to executables, sources and build commands.

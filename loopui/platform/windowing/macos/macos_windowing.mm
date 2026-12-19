@@ -1299,7 +1299,7 @@ namespace
     }
 }
 
-bool Windowing::PrepareOffscreenProcess()
+bool Windowing::DisableAppActivation()
 {
     @autoreleasepool
     {

@@ -13,10 +13,10 @@
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
+#include "loopui/renderer/image_internal.h"
 #include "loopui/platform/ipc/ipc_internal.h"
 #include "loopui/platform/module/module_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
-#include "loopui/renderer/image_internal.h"
 #include "loopui/runtime/event_queue_internal.h"
 #include "loopui/host/host.h"
 #include "loopui/host/host_internal.h"
@@ -607,7 +607,7 @@ namespace Automation
         int RunHarness(MakeConfigFn makeConfig, const SChar* endpoint, const SChar* dataDirectory, const SChar* livePrefix,
             const Host::OffscreenDesc& offscreen, bool offline, bool preflight)
         {
-            if (!Windowing::PrepareOffscreenProcess())
+            if (!Windowing::DisableAppActivation())
             {
                 Report("Could not disable application activation for offscreen automation.\n");
                 return 2;
