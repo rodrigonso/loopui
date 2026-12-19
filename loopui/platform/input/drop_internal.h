@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/input/drop.h"
+#include "loopui/platform/input/sink_internal.h"
 
 struct SArena;
 
@@ -40,6 +41,7 @@ namespace Input::Internal::Drop
 
         void NotePosted(bool posted);
         void NoteLeft(bool posted);
+        bool PostDrop(Sink events, Point32 point, DropPayload* payload);
         void Answer(u32 acceptedKinds, u32 eventsRead);
         u32 AwaitKinds(u64 patienceUs = 40000);
         u32 Kinds() const;

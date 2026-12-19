@@ -89,7 +89,7 @@ namespace
             POINT cursor = {};
             if (!Window || !Events || !::GetCursorPos(&cursor)) return;
             ::ScreenToClient(Window, &cursor);
-            Windowing::Internal::PostPointerMove(Events, (i32)cursor.x, (i32)cursor.y);
+            Windowing::Internal::PostPointerMove({ cursor.x, cursor.y });
         }
 
         void EndCurrentGesture(bool cancelled)

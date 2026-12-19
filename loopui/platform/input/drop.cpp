@@ -363,6 +363,14 @@ namespace Input::Internal::Drop
         NotePosted(posted);
     }
 
+    bool Feedback::PostDrop(Sink events, Point32 point, DropPayload* payload)
+    {
+        const bool hasData = payload->Kinds != 0;
+        const bool posted = events.Drop(point.X, point.Y, payload);
+        NoteLeft(posted);
+        return posted && hasData;
+    }
+
     void Feedback::Answer(u32 acceptedKinds, u32 eventsRead)
     {
         SAtomicStore(&AcceptedKinds, acceptedKinds);

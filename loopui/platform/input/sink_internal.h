@@ -11,7 +11,7 @@ namespace Input
 
         explicit operator bool() const { return Post != nullptr; }
         bool Send(const Event& event, bool wake = true) const { return Post(Target.User, event, wake); }
-        void PointerMove(i32 x, i32 y, bool wake = true) const;
+        bool PointerMove(i32 x, i32 y, bool wake = true) const;
         void PointerButton(Input::PointerButton button, bool isDown, u16 modifiers) const;
         void Scroll(const Input::ScrollDelta& delta, u16 modifiers) const;
         void Magnify(const Input::MagnifyDelta& delta, u16 modifiers) const;

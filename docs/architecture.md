@@ -240,8 +240,10 @@ framed. Other threads reach a context only through its event queue.
   up to 50 ms for a resize. It arms the wait while publishing the new size, before waking the
   renderer. Submission or shutdown signals the same event on both platforms. AppKit can also
   take a completed Metal surface directly if its resize token and pixel dimensions match.
-  A drag from another app is
-  asked about on the platform thread, which answers with what the UI found in its last frame
+  Both backends share pointer tracking and title-bar hit regions. When the render callback
+  returns, the backend schedules window destruction on the platform thread and joins the
+  render thread before returning control to the host.
+  For a drag from another app, the platform thread answers with what the UI found in its last frame
   (`Windowing::SetDropAccepted`), waiting a moment for the frame that read the drag's latest
   move; a drop's data is read there while the OS lends it, and posted with the drop.
   For `Attach`, the transport wakes this same render thread. It handles requests between frames,

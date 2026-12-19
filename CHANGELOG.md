@@ -190,6 +190,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Windows mouse presses and releases use their own coordinates, and cursor changes no longer
+  require mouse movement. Extra touch contacts no longer leave gestures stuck.
+- Windows waits for the render thread to exit before releasing window resources.
+- macOS no longer mistakes modifier releases after a focus change for new key presses.
+- Windows and macOS report unsuccessful drops when the payload is empty or cannot be queued.
 - A callback that reposts itself no longer prevents frames from running. Calls posted during
   frame dispatch run in the following frame.
 - HTTP parsers run on workers for scripted replies and no longer block macOS network callbacks.

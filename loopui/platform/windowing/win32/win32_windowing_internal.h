@@ -4,22 +4,28 @@
 
 namespace Windowing::Internal
 {
-    // Far enough outside that scaling to logical pixels can't bring it back onto the window.
-    constexpr i32 c_pointerOutside = -32768;
-
-    struct PointerTracker
+    struct TouchContacts
     {
-        Point32 LastPosition = {};
-        bool HasLastPosition = false;
-        bool TrackingClientLeave = false;
-        bool TrackingNonClientLeave = false;
+        static constexpr u32 Capacity = 8;
+        u32 Ids[Capacity] = {};
+        u32 Count = 0;
 
-        bool PostMove(Input::Sink events, i32 x, i32 y);
-        bool PostLeave(Input::Sink events, bool isNonClient, bool hasCapture);
-        void Invalidate();
+        bool Track(u32 id, Input::EventKind kind)
+        {
+            using Input::EventKind;
+            for (u32 i = 0; i < Count; ++i)
+            {
+                if (Ids[i] != id) continue;
+                if (kind == EventKind::TouchUp || kind == EventKind::TouchCancel) Ids[i] = Ids[--Count];
+                return kind != EventKind::TouchDown;
+            }
+            if (kind != EventKind::TouchDown || Count == Capacity) return false;
+            Ids[Count++] = id;
+            return true;
+        }
     };
 
-    bool PostPointerMove(Input::Sink events, i32 x, i32 y);
+    void PostPointerMove(Point32 point);
     f32 GetScaleFactor();
 
     bool RegisterDropTarget(void* window, Input::Sink events);

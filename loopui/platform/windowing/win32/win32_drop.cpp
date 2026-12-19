@@ -300,7 +300,6 @@ namespace
         Input::Sink Events = {};
         IDropTargetHelper* Helper = nullptr;
         DWORD Effect = DROPEFFECT_NONE;
-        u32 AcceptedKinds = 0;
         Point32 Last = {};
 
         Point32 ClientPoint(POINTL screen) const
@@ -338,8 +337,7 @@ namespace
             if (!data || !effect) return E_INVALIDARG;
             Last = ClientPoint(point);
             g_feedback.NotePosted(Events.DropEnter(Last.X, Last.Y, Summarize(data)));
-            AcceptedKinds = g_feedback.AwaitKinds();
-            *effect = Effect = Choose(*effect, AcceptedKinds != 0);
+            *effect = Effect = Choose(*effect, g_feedback.AwaitKinds() != 0);
             POINT at = { point.x, point.y };
             if (Helper) Helper->DragEnter(Window, data, &at, *effect);
             return S_OK;
@@ -352,8 +350,7 @@ namespace
             if (at.X != Last.X || at.Y != Last.Y)
                 g_feedback.NotePosted(Events.DropMove(at.X, at.Y));
             Last = at;
-            AcceptedKinds = g_feedback.AwaitKinds();
-            *effect = Effect = Choose(*effect, AcceptedKinds != 0);
+            *effect = Effect = Choose(*effect, g_feedback.AwaitKinds() != 0);
             POINT screen = { point.x, point.y };
             if (Helper) Helper->DragOver(&screen, *effect);
             return S_OK;
@@ -361,7 +358,6 @@ namespace
 
         HRESULT STDMETHODCALLTYPE DragLeave() override
         {
-            AcceptedKinds = 0;
             Effect = DROPEFFECT_NONE;
             g_feedback.NoteLeft(Events.DropLeave());
             if (Helper) Helper->DragLeave();
@@ -372,10 +368,10 @@ namespace
         {
             if (!data || !effect) return E_INVALIDARG;
             const Point32 at = ClientPoint(point);
-            const u32 wantedKinds = AcceptedKinds ? AcceptedKinds : g_feedback.Kinds();
-            AcceptedKinds = 0;
-            g_feedback.NotePosted(Events.Drop(at.X, at.Y, ReadPayload(data, wantedKinds)));
-            *effect = Effect & *effect;
+            const DWORD allowed = Effect & *effect;
+            Effect = DROPEFFECT_NONE;
+            auto* payload = ReadPayload(data, allowed ? g_feedback.Kinds() : 0);
+            *effect = g_feedback.PostDrop(Events, at, payload) ? allowed : DROPEFFECT_NONE;
             POINT screen = { point.x, point.y };
             if (Helper) Helper->Drop(data, &screen, *effect);
             return S_OK;

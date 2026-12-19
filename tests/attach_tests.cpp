@@ -473,6 +473,38 @@ namespace
         SArena_EndScratch(scratch);
     }
 
+#if S_PLATFORM_WINDOWS
+    void Window_NativeButtonsAndEarlyQuit_DeliverCoordinatesAndRequestShutdown(SArena* arena)
+    {
+        Windowing::Initialize(arena);
+        auto* queue = EventQueue::Create(arena);
+        bool requested = false;
+        const Windowing::LaunchConfig launch = {
+            .AppName = S("LoopUIWindowInputTests"),
+            .Events = EventQueue::Sink(queue),
+            .OnShutdownRequested = [](void* user) { *static_cast<bool*>(user) = true; },
+            .User = &requested,
+        };
+        const int result = Windowing::Run(launch, [](void*)
+        {
+            const HWND hwnd = (HWND)Windowing::GetMainWindow().Value;
+            ::PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(32, 40));
+            ::PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(-2, 45));
+            ::PostThreadMessageW(::GetWindowThreadProcessId(hwnd, nullptr), WM_QUIT, 0, 0);
+        }, nullptr);
+        Expect(result == 0, "the hidden window exits when its render callback returns");
+        EventQueue::Event event;
+        auto next = [&](Input::EventKind kind) { return EventQueue::Pop(queue, &event) && event.Input.Kind == kind; };
+        Expect(next(Input::EventKind::MouseMove) && event.Input.Position.X == 32 && event.Input.Position.Y == 40
+                && next(Input::EventKind::PointerDown) && next(Input::EventKind::MouseMove)
+                && event.Input.Position.X == -2 && event.Input.Position.Y == 45 && next(Input::EventKind::PointerUp),
+            "native button messages establish their own positions, even outside the window");
+        EventQueue::DrainCalls(queue);
+        Expect(requested, "an early quit requests shutdown rather than abandoning the window");
+        EventQueue::Destroy(queue);
+    }
+#endif
+
     void Window_Attach_DrivesAndLeavesRunning(const SChar* self)
     {
         LoopTest::TempDir dir(S("attach"));
@@ -591,6 +623,9 @@ int main(int argc, char** argv)
             Cli_CommandHelp_ShowsOnlyRelevantUsage();
             Window_Attach_DrivesAndLeavesRunning(args.Values[0]);
         }
+#if S_PLATFORM_WINDOWS
+        Window_NativeButtonsAndEarlyQuit_DeliverCoordinatesAndRequestShutdown(arena);
+#endif
         result = LoopTest::g_failures ? 1 : 0;
     }
     SArena_Release(arena);
