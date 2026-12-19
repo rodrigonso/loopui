@@ -111,7 +111,6 @@ namespace Tasks::Backend
         return &slot->Timer;
     }
 
-    void* Retain(void* native) { return native; }
     void Release(void*) {}
 
     void Disarm(void* native)

@@ -2,18 +2,6 @@
 #include "loopui/platform/http/http.h"
 #include "loopui/core/types/synchronization.h"
 
-#include "loopui/platform/dispatch/dispatch_internal.h"
-
-namespace Http
-{
-    void Initialize(const SChar* appName);
-    // Cancels every request and waits, at most a couple of seconds, until the platform can no
-    // longer call back, then frees what HTTP holds. Responses that were waiting are dropped.
-    void Shutdown();
-}
-
-// Shared portable HTTP core (implemented in http.cpp) and the thin backend hooks implemented by
-// winhttp_http.cpp and nsurlsession_http.mm.
 namespace Http::Internal
 {
     inline constexpr u32 c_maxRequestSlots = 8;
@@ -44,74 +32,37 @@ namespace Http::Internal
         void ReserveResponse(SArena* arena) const;
     };
 
-    // Protected by SystemLock. A target can go away at any stage, including during parsing.
-    enum class Stage : u8 { Pending, Claimed, Parsing, Queued, Finishing };
-
     struct Slot
     {
         Response Public;
         SArena* Arena;
-        ParseFn ParseCallback;
-        ResponseFn ResponseCallback;
-        Dispatch::Target Completions;
         const SChar* Url;
         u32 Index;
-
-        bool Native;
-        Method RequestMethod;
         Header* ResponseHeaders;
         u32 ResponseHeaderCount;
+        bool Claimed;
 
-        Stage State;
-        bool Abandoned;
-
-        bool Pending() const { return Public.Id && State == Stage::Pending; }
-        bool AwaitingReply() const { return !Native && Pending() && !Abandoned; }
+        bool Pending() const { return Public.Id && !Claimed; }
         const SChar* FindResponseHeader(const SChar* name) const;
     };
 
-    const SChar* MethodName(Method method);
-    const SChar* ErrorName(Error error);
+    struct Session
+    {
+        SLock Lock;
+        u32 ShuttingDown;
+        Slot* Transfers[c_maxRequestSlots];
+        void (*Continue)(RequestId id, const char* nativeErrorDescription);
+    };
 
+    void SetSession(Session* session);
     SLock* SystemLock();
     bool IsShuttingDown();
-    Slot* Slots();
+    Slot* SlotAt(u32 index);
     Slot* FindSlotByIdLocked(RequestId requestId);
 
     void SetHttpStatusLocked(Slot* slot, u32 statusCode);
     bool ClaimCompletionLocked(Slot* slot, Error error = Error::None, const SChar* domain = nullptr, i64 nativeCode = 0);
     void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
-    void ReleaseTarget(Dispatch::Target target);
-
-    struct Reply
-    {
-        u32 StatusCode = 0;
-        Http::Error Error = Http::Error::None;
-        const Header* Headers = nullptr;
-        u32 HeaderCount = 0;
-        const void* Body = nullptr;
-        u64 BodyLengthBytes = 0;
-    };
-
-    struct Transport
-    {
-        void* User = nullptr;
-        // Return false to use the native transport, or true to deliver a reply now or later.
-        bool (*Send)(void* user, RequestId id, const Request& request) = nullptr;
-        void (*Completed)(void* user, const Response& response) = nullptr;
-    };
-
-    struct Activity
-    {
-        RequestId Id;
-        Method Verb;
-        const SChar* Url;
-        bool AwaitingReply;
-    };
-    // On the frame thread. URLs are borrowed until the target next drains completions.
-    u32 Snapshot(Dispatch::Target target, Activity (&requests)[c_maxRequestSlots]);
-    void Bind(Dispatch::Target target, const Transport* transport);
-    bool Deliver(RequestId id, const Reply& response);
 }
 
 namespace Http::Backend

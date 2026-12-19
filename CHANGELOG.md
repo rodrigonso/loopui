@@ -60,6 +60,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Shutdown rejects new async work and signals cancellation across services before waiting for
+  workers and HTTP parsers. A slow shutdown logs the wait after two seconds.
 - **Breaking:** Use `Typography::` instead of `Renderer::Typography::` for native font discovery.
   For direct includes, use `loopui/runtime/` for `event_queue.h`, `tasks.h` and `clipboard.h`;
   `loopui/renderer/` for drawing, `family.h`, `icons/icons.h` and `image.h`; and
@@ -188,6 +190,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- `Tasks::Cancel` waits for running work even if the worker already cancelled itself. App shutdown
+  also waits for active HTTP parsers, even when parsing outlasts the native transport timeout.
+- Workers no longer inherit the frame thread's host context, settings, event queue or HTTP target.
+  Offscreen input timestamps can be read safely while frames advance virtual time.
+- `FileSystem::MakeDirectory` now rejects file collisions on Windows and missing parents on macOS.
+  `RemoveFile` no longer removes directories or their contents on macOS.
 - On macOS, a late frame from an earlier resize can no longer replace a newer surface
   just because the window returned to the same pixel dimensions.
 - Glyph atlas pressure no longer evicts plots of an unrelated texture format.

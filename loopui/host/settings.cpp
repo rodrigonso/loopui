@@ -48,7 +48,12 @@ namespace Host::Settings
 
     namespace
     {
-        Internal::State* g_settings = nullptr;
+        thread_local Internal::State* g_settings = nullptr;
+
+        void RequireFrameThread()
+        {
+            S_FAIL_IF(!g_settings, S("Settings require a context's frame thread"));
+        }
 
         bool ResolveSettingsPath(Internal::State* settings, const SChar* appDataDirectory)
         {
@@ -228,10 +233,15 @@ namespace Host::Settings
         Save();
     }
 
-    void RequestSaveAfterInitialization() { g_settings->SaveAfterInitialization = true; }
+    void RequestSaveAfterInitialization()
+    {
+        RequireFrameThread();
+        g_settings->SaveAfterInitialization = true;
+    }
 
     void RegisterSection(const Section& section)
     {
+        RequireFrameThread();
         if (!section.Name || !section.Save)
         {
             Log::Info(S("Settings: registered sections require a name and save callback"));
@@ -262,6 +272,7 @@ namespace Host::Settings
 
     void Internal::SaveSections(bool deferred)
     {
+        RequireFrameThread();
         if (g_settings->SaveSuppressionDepth || !g_settings->Path[0]) return;
 
         const SArenaTemp scratch = SArena_BeginScratch();

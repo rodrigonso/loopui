@@ -123,8 +123,9 @@ or in one when nothing else is happening.
   periodic one. Pass permanent or heap-like storage, never a frame-arena pointer or a local.
 - **`Cancel`** stops future runs, waits for a run in progress to return, and drops a completion
   that hasn't run. A task may cancel itself: from its own `work`, `Cancel` returns at once and the
-  task ends, with no completion, when `work` returns; from its own `done`, a periodic task stops
-  repeating. A stale or invalid handle is ignored.
+  task ends, with no completion, when `work` returns. Another caller cancelling the same handle
+  still waits for `work` to return. From its own `done`, a periodic task stops repeating.
+  A stale or invalid handle is ignored.
 - **`IsCanceled()`**, called inside `work`, says whether the running task has been cancelled, so a
   long loop can stop early.
 - **On exit**, the runtime cancels and drains every remaining task and in-flight HTTP parse
@@ -132,7 +133,13 @@ or in one when nothing else is happening.
   arenas and state without manually cancelling every `Tasks::Handle` first. Closing or reloading
   the app waits for `work` in progress: check `IsCanceled()` in a long one. A completion that
   hasn't run by then never runs, and calling `Cancel` inside `App::Shutdown()` on an already
-  drained handle is a harmless no-op.
+  drained handle is a harmless no-op. The native HTTP shutdown timeout does not apply to app
+  parsers. Neither a parser nor a worker should wait for another frame to finish its work.
+- **During `App::Shutdown()`**, task submissions, HTTP requests and desktop requests return
+  invalid handles or IDs, including during reload. Do not use `EventQueue::Call` from shutdown:
+  there is no next frame. Late worker results are discarded.
+- After two seconds the log identifies what shutdown is waiting for. All hosts continue
+  waiting for app cleanup to finish.
 - Up to 64 tasks can be dispatched at once. The harness can schedule up to 64 virtual timers
   without occupying dispatch slots until they are due. A full table, or a process that is shutting down,
   returns `Tasks::InvalidHandle`; check it with `Tasks::IsValid(handle)`.
@@ -235,8 +242,10 @@ process:
   program holds the file open for writing.
 - `WriteEntireFileAtomic` writes `<path>.tmp` and renames it over `path`, so a crash never leaves a
   half-written file.
-- `MakeDirectory` creates one directory (parents must exist); `ResolveAppDataDirectory` creates
-  `%APPDATA%\<appName>` (Windows) or `~/Library/Application Support/<appName>` (macOS).
+- `MakeDirectory` creates one directory (parents must exist). An existing directory succeeds,
+  but a file at that path fails. `ResolveAppDataDirectory` creates `%APPDATA%\<appName>` (Windows)
+  or `~/Library/Application Support/<appName>` (macOS).
+- `RemoveFile` succeeds if the file is already absent and rejects directories, even empty ones.
 
 Under the [offscreen harness](harness.md#http-and-files), `GetDirectory` returns folders under
 the session's data directory instead of the user's, and the session can list what the app changed.
@@ -251,15 +260,15 @@ already are.
 ## Settings
 
 See `loopui docs api Settings --raw` for `Host::Settings::Section`, `RegisterSection`, `Save`,
-and `RequestSaveAfterInitialization`. Settings are stored in one JSON
+and `RequestSaveAfterInitialization`. Call these on the context's frame thread. Settings are stored in one JSON
 file, `config.json` in the app's data directory, where each subsystem owns a named section:
 
 - **`RegisterSection`** calls `Load` straight away with the section as it was saved, or with
   null when the file or the section doesn't exist; the JSON readers' fallbacks give the defaults. Register
   in `App::Initialize`. Each name registers once: a second registration is logged and ignored. At
   most 16 sections are registered. `config` (theme, accent, motion) and `hotkeys` are the UI's own.
-- **`Save`** asks every section's `Save` for its value and writes the file now, on the calling
-  thread, atomically. Nothing saves on its own: call it when a setting changes. Calls made while a
+- **`Save`** asks every section's `Save` for its value and atomically writes the file now.
+  Nothing saves on its own: call it when a setting changes. Calls made while a
   `Load` is running are ignored, so loading can use the same setters as the UI. A section's `Save`
   owns its whole object: a key inside it that `Save` doesn't write is dropped from the file.
 - Window backdrop and surface appearance changes collect the sections on the frame thread
@@ -301,8 +310,9 @@ g_prefs.Compact = true;
 Host::Settings::Save();
 ```
 
-`Host::SetAppData(pointer)` and `Host::GetAppData<T>()` keep one pointer of the app's own on the
-current context, for code that has no other way to reach the app's state.
+On the frame thread, `Host::SetAppData(pointer)` and `Host::GetAppData<T>()` keep one pointer
+of the app's own on the current context. Pass worker data explicitly instead of looking up
+the context from a worker.
 `Host::GetNativeWindowHandle()` returns the native OS window handle (`HWND` on Windows, `NSWindow*`
 on macOS) for custom platform interop, or `nullptr` when
 running headless or under the offscreen harness.

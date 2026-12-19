@@ -107,13 +107,6 @@ namespace Tasks::Backend
         }
     }
 
-    void* Retain(void* native)
-    {
-        if (!native) return nullptr;
-        LoopUITaskNative* obj = (__bridge LoopUITaskNative*)native;
-        return (__bridge_retained void*)obj;
-    }
-
     void Release(void* native)
     {
         if (!native) return;

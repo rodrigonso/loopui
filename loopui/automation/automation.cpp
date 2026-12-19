@@ -7,7 +7,7 @@
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/filesystem/filesystem_internal.h"
-#include "loopui/platform/http/http_internal.h"
+#include "loopui/runtime/http_internal.h"
 #include "loopui/renderer/image.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input_internal.h"
@@ -203,7 +203,7 @@ namespace Automation
             report.Events = !EventQueue::IsEmpty(events);
             report.Tasks = Tasks::Internal::Snapshot(events);
             Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
-            const u32 count = Http::Internal::Snapshot(EventQueue::Target(events), requests);
+            const u32 count = Http::Internal::Snapshot(events, requests);
             for (u32 i = 0; i < count; ++i)
                 if (!requests[i].AwaitingReply) ++report.Requests;
             return report;
@@ -2486,7 +2486,7 @@ namespace Automation
         void ReleaseRequests(const Command& c)
         {
             Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
-            const u32 count = Http::Internal::Snapshot(EventQueue::Target(Host::GetEvents(g->Host)), requests);
+            const u32 count = Http::Internal::Snapshot(Host::GetEvents(g->Host), requests);
             u32 released = 0;
             for (u32 i = 0; i < count; ++i)
             {
@@ -2547,7 +2547,7 @@ namespace Automation
             g->RequestCount = g->RequestsDropped = 0;
             SArena_Reset(g->RequestArena);
             Http::Internal::Activity requests[Http::Internal::c_maxRequestSlots];
-            const u32 count = Http::Internal::Snapshot(EventQueue::Target(Host::GetEvents(g->Host)), requests);
+            const u32 count = Http::Internal::Snapshot(Host::GetEvents(g->Host), requests);
             for (u32 i = 0; i < count; ++i)
                 if (requests[i].AwaitingReply) RecordRequest(g, { requests[i].Id.Value, requests[i].Verb, requests[i].Url, S("hold") });
         }
@@ -3195,9 +3195,13 @@ namespace Automation
 
     static Host::AppServices Services(Engine* engine, bool enabled)
     {
-        return { .Http = { engine, enabled ? SendHttp : nullptr, CompletedHttp },
-            .Files = { engine->Folders[0] ? SandboxDirectory : nullptr, enabled ? ObserveFile : nullptr, engine },
-            .Desktop = engine->Driver ? nullptr : AnswerDesktop, .DesktopUser = engine, .Driver = engine->Driver };
+        Host::AppServices services = {};
+        services.Runtime.Http = { engine, enabled ? SendHttp : nullptr, CompletedHttp };
+        services.Runtime.Files = { engine->Folders[0] ? SandboxDirectory : nullptr, enabled ? ObserveFile : nullptr, engine };
+        services.Runtime.Desktop = engine->Driver ? nullptr : AnswerDesktop;
+        services.Runtime.DesktopUser = engine;
+        services.Driver = engine->Driver;
+        return services;
     }
 
     void SetConnected(Engine* engine, bool connected)

@@ -366,7 +366,7 @@ namespace UiTests
         desc.App = &config;
         desc.Events = events;
         desc.Headless = true;
-        desc.Services.Window = { &dummyWindow };
+        desc.Window = { &dummyWindow };
         Host::Context* ctx = Host::CreateContext(desc);
         CHECK(Clipboard::GetText(arena) == nullptr);
         CHECK(s_seenHandle == &dummyWindow);

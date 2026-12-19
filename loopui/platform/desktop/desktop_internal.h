@@ -22,17 +22,11 @@ namespace Desktop::Internal
         MessageOptions Message = {};
     };
 
-    using Responder = void (*)(void* user, const Options& options, SArena* arena, Result* result);
-
     struct Request
     {
         SArena* Arena = nullptr;
         Options Input = {};
         Result Output = {};
-        Callback CallbackFn = nullptr;
-        Request* Next = nullptr;
-        Windowing::NativeWork ShowWork = {};
-        Windowing::NativeWork CancelWork = {};
         Windowing::Handle Owner = {};
         void* Dialog = nullptr; // Native thread only.
         u32 Cancelled = 0;
@@ -42,28 +36,9 @@ namespace Desktop::Internal
         u32 Done = 0;
     };
 
-    struct Context
-    {
-        Windowing::Handle Window = {};
-        Dispatch::Target Events = {};
-        bool (*Post)(Windowing::Handle, Windowing::NativeWork*) = Windowing::Post;
-        Responder Respond = nullptr;
-        void* User = nullptr;
-        Request* First = nullptr;
-        Request* Last = nullptr;
-        u32 Count = 0;
-    };
-
-    constexpr u32 MaxInputBytes = 256 * 1024;
     constexpr u32 MaxPaths = 4096;
-    constexpr u32 RequestReserve = 1 << 20;
-    constexpr u32 MultipleReserve = 8 << 20;
     SChar* AllocatePath(SArena* arena, size_t length);
-
-    void Bind(Context* context);
-    void PresentNext();
-    void Dispatch();
-    void Shutdown();
+    void Release(Request* request);
 
     // Native thread. Present must call Complete exactly once, including after cancellation.
     void Present(Request* request);

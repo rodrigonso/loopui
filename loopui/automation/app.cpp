@@ -595,8 +595,8 @@ namespace Automation
                 if (server->Live.IsOpen()) SEventWaitFor(&server->Wake, 10);
                 else SEventWait(&server->Wake);
             }
-            StopTransport(server);
             Host::BeginProcessShutdown();
+            StopTransport(server);
             server->Live.Close();
             if (server->Engine) Automation::Destroy(server->Engine);
             if (server->Host) Host::Destroy(server->Host);

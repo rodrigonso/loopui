@@ -7,20 +7,22 @@
 #include "loopui/core/types/synchronization.h"
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/platform/http/http_internal.h"
-#include "loopui/renderer/icons/icons_internal.h"
-#include "loopui/renderer/image_internal.h"
 #include "loopui/platform/input/drop_internal.h"
 #include "loopui/platform/input/input_internal.h"
-#include "loopui/runtime/clipboard_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
-#include "loopui/renderer/renderer_internal.h"
-#include "loopui/runtime/tasks_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
+#include "loopui/renderer/icons/icons_internal.h"
+#include "loopui/renderer/image_internal.h"
+#include "loopui/renderer/renderer_internal.h"
+#include "loopui/runtime/clipboard_internal.h"
+#include "loopui/runtime/desktop_internal.h"
+#include "loopui/runtime/http_internal.h"
+#include "loopui/runtime/tasks_internal.h"
 #include "loopui/ui/effects.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
 #include "loopui/ui/ui_internal.h"
+#include <atomic>
 
 namespace Host
 {
@@ -32,11 +34,39 @@ namespace Host
         constexpr u64 c_userQuietUs = 500000;
         constexpr u64 c_automationRequestTimeoutUs = 60000000;
 
+        struct ShutdownMonitor
+        {
+            SThread Reporter;
+            SEvent Done;
+
+            void Start()
+            {
+                Runtime::NoteShutdown("stopping services");
+                Done = {};
+                SThreadStart(&Reporter, [](void* user)
+                {
+                    auto* monitor = static_cast<ShutdownMonitor*>(user);
+                    if (SEventWaitFor(&monitor->Done, 2000)) return;
+                    const auto status = Runtime::ReadShutdownStatus();
+                    if (status.Id == UINT32_MAX) Log::Warn("Shutdown still waiting after 2 seconds: %s", status.Phase);
+                    else Log::Warn("Shutdown still waiting after 2 seconds: %s (id %u)", status.Phase, status.Id);
+                    Log::Internal::FlushDeferred();
+                }, this);
+            }
+
+            void Stop()
+            {
+                SEventSignal(&Done);
+                SThreadJoin(&Reporter);
+            }
+        };
+
         struct ProcessState
         {
             SArena* Arena = nullptr;
             bool Graphics = false;
             bool ShutdownBegun = false;
+            ShutdownMonitor Monitor;
         };
         ProcessState* g_process = nullptr;
     }
@@ -74,22 +104,29 @@ namespace Host
         S_FAIL_IF(!g_process, S("The process is not initialized"));
         if (g_process->ShutdownBegun) return;
         g_process->ShutdownBegun = true;
+        g_process->Monitor.Start();
         Tasks::BeginShutdown();
         Image::Internal::BeginShutdown();
-        Http::Shutdown();
+        Http::BeginShutdown();
+        Runtime::NoteShutdown("host services");
     }
 
     void ShutdownProcess()
     {
         BeginProcessShutdown();
+        Http::Shutdown();
+        Runtime::NoteShutdown("renderer");
         if (g_process->Graphics)
         {
             UI::Internal::ShutdownProcess();
             Renderer::Shutdown();
         }
+        Runtime::NoteShutdown("task backend");
         Tasks::Shutdown();
         Image::Shutdown();
+        Runtime::NoteShutdown("logging");
         Log::Shutdown();
+        g_process->Monitor.Stop();
         SArena* arena = g_process->Arena;
         g_process = nullptr;
         SArena_Release(arena);
@@ -150,11 +187,8 @@ namespace Host
     {
         Config App = {};
         Services HostServices = {};
-        Desktop::Internal::Context DesktopState = {};
-        Clipboard::Internal::Context ClipboardState = {};
-        AppServices Hooks = {};
-        EventQueue::Queue* Events = nullptr;
-        bool Headless = false;
+        Runtime::Context Runtime = {};
+        const AutomationDriver* Driver = nullptr;
         u32 HeadlessFrame = 0;
 
         SArena* PermanentArena = nullptr;
@@ -193,7 +227,7 @@ namespace Host
 
     namespace
     {
-        Context* g_current = nullptr;
+        thread_local Context* g_current = nullptr;
 
         Context* Current()
         {
@@ -209,12 +243,6 @@ namespace Host
             context->FrameOpen = false;
         }
 
-        void DrainContextWork(Context* context)
-        {
-            Tasks::Internal::ReleaseQueue(context->Events);
-            Http::Internal::ReleaseTarget(EventQueue::Target(context->Events));
-        }
-
         void RequestClose()
         {
             if (Current()->App.CloseRequested) Current()->App.CloseRequested();
@@ -226,8 +254,8 @@ namespace Host
         AutomationState ReadAutomation(const Context* context, u64* actionWaitUs = nullptr)
         {
             if (actionWaitUs) *actionWaitUs = 0;
-            const auto* driver = context->Hooks.Driver;
-            const u64 now = driver ? EventQueue::Now(context->Events) : 0;
+            const auto* driver = context->Driver;
+            const u64 now = driver ? EventQueue::Now(context->Runtime.Events) : 0;
             if (!driver || !driver->Active(context->AutomationGeneration, now))
                 return { .PendingRequest = context->AttachDecision.Pending };
 
@@ -250,9 +278,9 @@ namespace Host
             using Input::EventKind;
             const auto& input = evt.Input;
             const auto kind = input.Kind;
-            const auto* driver = context->Hooks.Driver;
+            const auto* driver = context->Driver;
             const bool acting = driver && driver->Acting();
-            if (context->Headless || (evt.Automated && acting && driver->NeedsObservation(context->InputRevision)))
+            if (context->Runtime.Headless || (evt.Automated && acting && driver->NeedsObservation(context->InputRevision)))
             {
                 Input::Internal::Drop::Release(input.DropPayload);
                 return;
@@ -275,7 +303,7 @@ namespace Host
             if (context->NativeGestures.Track(input))
             {
                 ++context->InputRevision;
-                context->UserQuietAtUs = EventQueue::Now(context->Events) + c_userQuietUs;
+                context->UserQuietAtUs = EventQueue::Now(context->Runtime.Events) + c_userQuietUs;
                 if (context->SyntheticGestures.Held())
                 {
                     // Cancel before routing the user's event. A synthetic release could click or drop.
@@ -304,7 +332,7 @@ namespace Host
         {
             Desktop::Internal::Dispatch();
             EventQueue::Event evt;
-            while (EventQueue::Pop(context->Events, &evt))
+            while (EventQueue::Pop(context->Runtime.Events, &evt))
             {
                 if (evt.Fn) evt.Fn(evt.Data);
                 else Deliver(context, evt);
@@ -358,14 +386,14 @@ namespace Host
                 if (timeUs > context->FrameTimeUs && (!output.WakeAtUs || timeUs < output.WakeAtUs)) output.WakeAtUs = timeUs;
             };
             wakeAt(context->AttachDecision.ExpiresUs);
-            if (const auto* driver = context->Hooks.Driver)
+            if (const auto* driver = context->Driver)
             {
                 // Refresh an otherwise idle window when a time-based driver state changes.
                 wakeAt(driver->ExpiresUs);
                 if (!context->NativeGestures.Held() && context->UserQuietAtUs < driver->ExpiresUs) wakeAt(context->UserQuietAtUs);
             }
             output.ShutdownRequested = context->ShutdownRequested;
-            if (!context->DesktopState.Window.IsValid() && context->DesktopState.First) output.Reasons |= UI::FrameReason::Input;
+            if (!context->Runtime.Window.IsValid() && context->Runtime.Desktop.First) output.Reasons |= UI::FrameReason::Input;
             return output;
         }
 
@@ -409,12 +437,8 @@ namespace Host
 
     void BindContext(Context* context)
     {
-        if (g_current != context) FileSystem::Internal::Bind(context ? context->Hooks.Files : FileSystem::Internal::Hooks{});
         g_current = context;
-        Desktop::Internal::Bind(context ? &context->DesktopState : nullptr);
-        Http::Internal::Bind(context ? EventQueue::Target(context->Events) : Dispatch::Target{}, context ? &context->Hooks.Http : nullptr);
-        Clipboard::Internal::Bind(context && !context->Headless ? &context->ClipboardState : nullptr);
-        EventQueue::Bind(context ? context->Events : nullptr);
+        Runtime::Bind(context ? &context->Runtime : nullptr);
         Settings::Internal::Bind(context ? context->Settings : nullptr);
         Icons::Internal::Bind(context ? context->Icons : nullptr);
         Image::Internal::BindContext(context);
@@ -436,13 +460,10 @@ namespace Host
             .TrimMinimum = 1024 * 1024, .GuardResets = Host::Internal::c_frameMemory });
         context->App = *desc.App;
         context->HostServices = desc.Services;
-        context->Hooks = desc.Hooks;
-        context->DesktopState = { .Window = desc.Services.Window, .Events = EventQueue::Target(desc.Events),
-            .Respond = desc.Hooks.Desktop, .User = desc.Hooks.DesktopUser };
-        context->ClipboardState.Window = desc.Services.Window.Value;
-        context->Events = desc.Events;
+        context->Runtime = { .Events = desc.Events, .Window = desc.Window, .Headless = desc.Headless, .Hooks = desc.Hooks.Runtime };
+        EventQueue::OpenCalls(desc.Events);
+        context->Driver = desc.Hooks.Driver;
         context->Env = desc.Environment;
-        context->Headless = desc.Headless;
         const SChar* appDataDirectory = desc.AppDataDirectory
             ? SArena_PushCopy(arena, desc.AppDataDirectory, SStr_Length(desc.AppDataDirectory) + 1) : nullptr;
 
@@ -464,7 +485,7 @@ namespace Host
             .SaveSettings = Settings::Internal::SaveSections,
             .RequestSaveSettings = Settings::RequestSaveAfterInitialization,
         };
-        if (context->Headless)
+        if (desc.Headless)
         {
             context->Frame = UI::Internal::CreateFrameState(arena, context->Env, callbacks);
             UI::Internal::BindFrameState(context->Frame);
@@ -489,15 +510,27 @@ namespace Host
     void DestroyContext(Context* context)
     {
         BindContext(context);
-        CloseFrame(context);
-        Settings::Internal::Shutdown();
-        DrainContextWork(context);
+        auto* events = context->Runtime.Events;
+        EventQueue::CloseCalls(events);
+        if (!g_process->ShutdownBegun)
+        {
+            g_process->Monitor.Start();
+            Tasks::Internal::CancelQueue(events);
+            Http::Internal::CancelQueue(events);
+        }
+        Runtime::NoteShutdown("desktop requests");
         Desktop::Internal::Shutdown();
+        Runtime::NoteShutdown("closing frame");
+        CloseFrame(context);
+        Tasks::Internal::Drain(events);
+        Http::Internal::Drain(events);
+        Runtime::NoteShutdown("settings");
+        Settings::Internal::Shutdown();
+        Runtime::NoteShutdown("App::Shutdown");
         Crash::NotePhase(Crash::Phase::Shutdown);
         if (context->App.Shutdown) context->App.Shutdown();
         Crash::NotePhase(Crash::Phase::None);
-        // A context can be reloaded while the process still accepts work from App::Shutdown.
-        DrainContextWork(context);
+        Runtime::NoteShutdown("context resources");
         Clipboard::Internal::Shutdown();
         if (context->Ui) UI::Internal::Destroy(context->Ui);
         Image::Internal::ReleaseOwnedBy(context);
@@ -505,10 +538,13 @@ namespace Host
 
         SArena_Release(context->FrameArena);
         SArena_Release(context->PermanentArena);
+        if (!g_process->ShutdownBegun) g_process->Monitor.Stop();
+        else Runtime::NoteShutdown("native host");
     }
 
     FrameOutput RunFrame(Context* context, const FrameInput& input)
     {
+        S_FAIL_IF(EventQueue::IsClosing(context->Runtime.Events), S("Cannot run a frame during context shutdown"));
         const u64 frameStartTick = Time::GetHighResTicks();
         BindContext(context);
         CloseFrame(context);
@@ -521,36 +557,36 @@ namespace Host
         if (context->DeadlineUs <= input.TimeUs) context->DeadlineUs = 0;
         auto& decision = context->AttachDecision;
         if (decision.Pending.Id && input.TimeUs >= decision.ExpiresUs) decision = {};
-        Tasks::Internal::Advance(context->Events);
+        Tasks::Internal::Advance(context->Runtime.Events);
 
         const bool systemAppearanceChanged = context->Env.SystemDark != input.Environment.SystemDark;
         context->Env = input.Environment;
         UI::Internal::SetFrameState(context->Env, context->FrameTimeUs, (f32)deltaUs / 1000.0f);
 
         FrameOutput output = {};
-        if (!context->Headless)
+        if (!context->Runtime.Headless)
         {
             S_FAIL_IF(!input.Target, S("A context with UI draws to a render target"));
             UI::Internal::PrepareFrame(systemAppearanceChanged);
-            const auto background = WindowBackground(input, context->HostServices.Window.IsValid());
+            const auto background = WindowBackground(input, context->Runtime.Window.IsValid());
             Renderer::BeginFrame(input.Target, context->Env.Viewport, context->Env.Scale, background);
             UI::Internal::BeginFrame(context->Env.Viewport, context->Env.Scale, context->Env.DoubleClickTimeMs);
         }
 
-        Crash::NoteFrame(SCurrentThreadId(), context->Headless ? ++context->HeadlessFrame : UI::GetCurrentFrame());
+        Crash::NoteFrame(SCurrentThreadId(), context->Runtime.Headless ? ++context->HeadlessFrame : UI::GetCurrentFrame());
         Crash::NotePhase(Crash::Phase::Dispatch);
         Dispatch(context);
         const bool canceled = context->ShutdownRequested;
         if (!canceled)
         {
-            if (!context->Headless) UI::Internal::ResolveKeyEvents();
+            if (!context->Runtime.Headless) UI::Internal::ResolveKeyEvents();
             Crash::NotePhase(Crash::Phase::Begin);
             if (context->App.Begin) context->App.Begin();
         }
-        if (canceled || context->Headless)
+        if (canceled || context->Runtime.Headless)
         {
             Crash::NotePhase(Crash::Phase::None);
-            if (!context->Headless)
+            if (!context->Runtime.Headless)
             {
                 Renderer::CancelFrame();
                 UI::Theme::Internal::EndFrame();
@@ -601,7 +637,7 @@ namespace Host
 
     void* GetAppData() { return Current()->AppData; }
 
-    void* GetNativeWindowHandle() { return Current()->HostServices.Window.Value; }
+    void* GetNativeWindowHandle() { return Current()->Runtime.Window.Value; }
 
     namespace
     {
@@ -619,7 +655,7 @@ namespace Host
         UI::Environment Environment = {};
         Windowing::BackdropState FrameBackdrop = {};
         FrameOutput Last = {};
-        u64 TimeUs = 0;
+        std::atomic<u64> TimeUs = 0;
 
         HostMode Mode = HostMode::Offscreen;
         Windowing::Handle Window = {};
@@ -712,8 +748,9 @@ namespace Host
             context.Hooks = hooks;
             context.AppDataDirectory = appDataDirectory;
             context.Events = instance->Events;
+            context.Window = instance->Window;
             context.Headless = instance->Mode == HostMode::Headless;
-            if (!context.Headless) context.Services = { instance, RunWindowCommand, instance->Window };
+            if (!context.Headless) context.Services = { instance, RunWindowCommand };
             context.Environment = instance->Environment;
             return CreateContext(context);
         }
@@ -752,8 +789,8 @@ namespace Host
             {
                 if (hooks.Between) hooks.Between(hooks.User);
             }
-            if (hooks.Stopping) hooks.Stopping(hooks.User);
             BeginProcessShutdown();
+            if (hooks.Stopping) hooks.Stopping(hooks.User);
             DestroyContext(instance->Context);
             instance->Context = nullptr;
         }
@@ -861,24 +898,18 @@ namespace Host
         Time::Internal::ClearLocalClock();
     }
 
-    void SetDesktopResponder(Instance* instance, Desktop::Internal::Responder respond, void* user)
-    {
-        instance->Context->DesktopState.Respond = respond;
-        instance->Context->DesktopState.User = user;
-    }
-
     void SetAppServices(Instance* instance, const AppServices& hooks)
     {
         auto* context = instance->Context;
-        if (context->Hooks.Driver != hooks.Driver)
+        if (context->Driver != hooks.Driver)
         {
             context->HasDriverPosition = false;
             context->DriverPosition = {};
             context->SyntheticGestures = {};
         }
-        context->Hooks = hooks;
-        if (g_current == context) FileSystem::Internal::Bind(hooks.Files);
-        EventQueue::Wake(context->Events);
+        context->Driver = hooks.Driver;
+        Runtime::SetServices(context->Runtime, hooks.Runtime);
+        EventQueue::Wake(context->Runtime.Events);
     }
 
     EventQueue::Queue* GetEvents(Instance* instance) { return instance->Events; }
@@ -963,8 +994,8 @@ namespace Host
         if (context->PermissionMode == AutomationPermissionMode::AppPrompt)
         {
             decision.Pending = { ++context->NextRequestId, processId, executable };
-            decision.ExpiresUs = EventQueue::Now(context->Events) + c_automationRequestTimeoutUs;
-            EventQueue::Wake(context->Events);
+            decision.ExpiresUs = EventQueue::Now(context->Runtime.Events) + c_automationRequestTimeoutUs;
+            EventQueue::Wake(context->Runtime.Events);
         }
         return decision;
     }
@@ -974,9 +1005,9 @@ namespace Host
         auto* context = Current();
         auto& decision = context->AttachDecision;
         if (!requestId || decision.Pending.Id != requestId) return false;
-        const bool timely = EventQueue::Now(context->Events) < decision.ExpiresUs;
+        const bool timely = EventQueue::Now(context->Runtime.Events) < decision.ExpiresUs;
         decision = { .Allowed = timely && allow };
-        EventQueue::Wake(context->Events);
+        EventQueue::Wake(context->Runtime.Events);
         return timely;
     }
 
@@ -988,7 +1019,7 @@ namespace Host
         if (!context->App.OnAutomationAction || !ReadAutomation(context).Authorized) return;
         if (g_current != context) BindContext(context);
         context->App.OnAutomationAction(action);
-        if (!context->Hooks.Driver->Acting()) EventQueue::Wake(context->Events);
+        if (!context->Driver->Acting()) EventQueue::Wake(context->Runtime.Events);
     }
 
     void RevokeAutomation()
@@ -996,7 +1027,7 @@ namespace Host
         auto* context = Current();
         ++context->AutomationGeneration;
         context->AttachDecision = {};
-        EventQueue::Wake(context->Events);
+        EventQueue::Wake(context->Runtime.Events);
     }
 
     u64 AutomationGeneration(Instance* instance) { return instance->Context->AutomationGeneration; }

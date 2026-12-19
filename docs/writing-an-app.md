@@ -114,13 +114,15 @@ without exposing the queue. A stalled queue coalesces pointer moves, drops exces
 input with a warning and fails fast rather than lose a callback.
 The queue carries only input and calls: a change to the window's size, scale or theme is not an
 event, because the host reads the environment before every frame, so a window only asks for one.
-`EventQueue::Current()` is the current context's queue; Tasks and HTTP capture it when work starts,
-so each completion runs in a frame of the context that started the work. Internal
-`Tasks::Internal::Snapshot(queue)` and `Http::Internal::Snapshot(EventQueue::Target(queue), requests)`
-report a context's outstanding work. The task snapshot includes waiting one-shot timers and the
-next virtual deadline, including periodic timers. Destroying a context drops its
-work without running the completions, so the queue is never touched after it goes. [Services](services.md)
-covers Tasks, HTTP and the other services in full.
+`EventQueue::Current()` returns the bound queue on the frame thread and `nullptr` on workers.
+Capture it on the frame thread and pass it to a worker that needs `EventQueue::Call`.
+Closing drops pending callbacks and late worker results. Calling `EventQueue::Call` on the
+frame thread from `App::Shutdown()` is an error. Join app-owned workers before returning.
+Tasks and HTTP capture the destination queue when work starts. Their completions run on the
+originating context's frame thread. `Tasks::Internal::Snapshot(queue)` and
+`Http::Internal::Snapshot(queue, requests)` report outstanding work. The task snapshot includes
+waiting one-shot timers and the next virtual deadline, including periodic timers. See
+[Services](services.md) for details.
 
 App and UI code use `Clipboard::SetText` and
 `GetText`, which reach the system clipboard in a window and a clipboard of the host's own
@@ -300,6 +302,7 @@ process stays alive across reloads:
   fails immediately with a diagnostic message if any remain.
 - `Tasks` and `Http` callbacks drain *before* `App::Shutdown()`, so releasing app-owned arenas in
   `App::Shutdown()` will not race LoopUI task workers (ensure long tasks check `Tasks::IsCanceled()`).
+  New tasks, HTTP requests and desktop requests are rejected until the replacement app starts.
 
 **CMake targets and resources.** Under hot reload, `loopui_add_app(MyApp ...)` builds a
 thin host executable `MyApp` plus a reloadable shared library `MyApp_module`. Standard CMake calls

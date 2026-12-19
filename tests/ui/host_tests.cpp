@@ -57,6 +57,34 @@ namespace UiTests
         Close(b);
     }
 
+    void Host_ContextShutdown_RejectsAsyncWorkUntilReplacement()
+    {
+        Host::Config config = {};
+        config.Build = [] {};
+        config.Shutdown = []
+        {
+            CHECK(!Tasks::IsValid(Tasks::SubmitDelayed(nullptr, nullptr, nullptr, 1)));
+            CHECK(!Http::Start({ .Url = S("https://example.test/closed") }));
+            CHECK(!Desktop::PickFolder({}, nullptr).IsValid());
+            CHECK(EventQueue::DrainCalls(EventQueue::Current()) == 0);
+        };
+        auto* host = Host::CreateOffscreen({});
+        Host::AppServices services = {};
+        services.Runtime.Http.Send = [](void*, Http::RequestId, const Http::Request&) { return true; };
+        Host::CreateApp(host, &config, nullptr, services);
+        bool invoked = false;
+        EventQueue::Call(Host::GetEvents(host), [](void* data) { *static_cast<bool*>(data) = true; }, &invoked);
+        Host::DestroyApp(host);
+        config.Shutdown = nullptr;
+        Host::CreateApp(host, &config, nullptr, services);
+        Host::Step(host, 16667);
+        CHECK(!invoked);
+        CHECK(Tasks::IsValid(Tasks::SubmitDelayed(nullptr, nullptr, nullptr, 1)));
+        CHECK(Http::Start({ .Url = S("https://example.test/open") }).IsValid());
+        CHECK(Desktop::PickFolder({}, nullptr).IsValid());
+        Host::Destroy(host);
+    }
+
     void Host_MixedInput_DeliversInOrderWithoutHoldingNativeEvents()
     {
         Session* app = Open<0>();
@@ -492,11 +520,13 @@ namespace UiTests
         DO(app->Engine, "wait --frames 1");
         CHECK(calls == 4);
 
-        Host::SetDesktopResponder(app->Host, [](void*, const Desktop::Internal::Options& o, SArena*, Desktop::Result*)
+        Host::AppServices services = {};
+        services.Runtime.Desktop = [](void*, const Desktop::Internal::Options& o, SArena*, Desktop::Result*)
         {
             CHECK(SStr_Compare(o.Title, S("Title")) == 0);
             CHECK(SStr_Compare(o.Filters[0].Extensions[0], S("png")) == 0);
-        }, nullptr);
+        };
+        Host::SetAppServices(app->Host, services);
         SChar title[] = S("Title");
         SChar ext[] = S("png");
         const SChar* extensions[] = { ext };

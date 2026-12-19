@@ -1,6 +1,6 @@
 #include "tests/ui/support.h"
 #include "loopui/platform/filesystem/filesystem.h"
-#include "loopui/platform/http/http_internal.h"
+#include "loopui/runtime/http_internal.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
@@ -233,7 +233,9 @@ namespace UiTests
         const auto queued = start();
         const auto held = start();
         CHECK(Http::Internal::Deliver(queued, { .StatusCode = 201 }));
-        Http::Internal::ReleaseTarget(EventQueue::Target(Host::GetEvents(app->Host)));
+        auto* queue = Host::GetEvents(app->Host);
+        Http::Internal::CancelQueue(queue);
+        Http::Internal::Drain(queue);
         CHECK(!Http::Internal::Deliver(held, { .StatusCode = 202 }));
         const auto replacement = start();
         CHECK(Http::Internal::Deliver(replacement, { .StatusCode = 203 }));

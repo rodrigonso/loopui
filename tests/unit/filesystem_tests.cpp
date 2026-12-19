@@ -32,6 +32,21 @@ namespace UnitTests
 #endif
     }
 
+    void FileSystem_DirectoryAndFileOperations_RespectPathTypes()
+    {
+        LoopTest::TempDir directory(S("path_types"));
+        const auto* parent = FileSystem::JoinPath(g_arena, directory.Path, S("folder"));
+        const auto* file = FileSystem::JoinPath(g_arena, parent, S("note.txt"));
+        if (!Expect(directory.Ready && parent && file, "create temporary paths")) return;
+        Expect(!FileSystem::MakeDirectory(file) && !FileSystem::Exists(parent), "missing parents are not created");
+        if (!Expect(FileSystem::MakeDirectory(parent) && FileSystem::MakeDirectory(parent), "directory creation is idempotent")) return;
+        if (!Expect(FileSystem::WriteEntireFileAtomic(file, "note", 4), "write a file in the directory")) return;
+        Expect(!FileSystem::MakeDirectory(file), "a file cannot stand in for a directory");
+        Expect(!FileSystem::RemoveFile(parent) && FileSystem::GetSize(file) == 4, "removing a directory never removes its contents");
+        Expect(FileSystem::RemoveFile(file) && !FileSystem::Exists(file) && FileSystem::RemoveFile(file), "file removal is idempotent");
+        Expect(!FileSystem::RemoveFile(parent) && FileSystem::Exists(parent), "file removal rejects even an empty directory");
+    }
+
     void FileSystem_ReadEntireFile_DistinguishesEmptyMissingAndOversizedFiles()
     {
         LoopTest::TempDir directory(S("read"));
