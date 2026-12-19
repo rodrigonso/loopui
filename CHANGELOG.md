@@ -190,6 +190,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- A callback that reposts itself no longer prevents frames from running. Calls posted during
+  frame dispatch run in the following frame.
+- HTTP parsers run on workers for scripted replies and no longer block macOS network callbacks.
+  Windows shutdown waits for the final WinHTTP callback before releasing its session.
+- Windows file reads now support files over 4 GiB and reject short whole-file reads. Zero-byte
+  writes to an open file succeed on both platforms.
 - `Tasks::Cancel` waits for running work even if the worker already cancelled itself. App shutdown
   also waits for active HTTP parsers, even when parsing outlasts the native transport timeout.
 - Workers no longer inherit the frame thread's host context, settings, event queue or HTTP target.

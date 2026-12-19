@@ -18,7 +18,7 @@ namespace Http::Internal
         return nullptr;
     }
 
-    void RunContinuation(RequestId id, const char* description) { g_session->Continue(id, description); }
+    void RunContinuation(RequestId id) { g_session->Continue(id); }
 
     void PreparedRequest::ReserveResponse(SArena* arena) const
     {

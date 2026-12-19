@@ -168,6 +168,36 @@ namespace UiTests
         Close(app);
     }
 
+    void Harness_ScriptedHttp_ParsesOffFrameThread()
+    {
+        Session* app = OpenFor<HttpApp>();
+        DO(app->Engine, "http route * --status 201");
+        u64 parserThread = 0;
+        Http::Request request = { .Url = S("https://api.example.test/parse"), .UserData = &parserThread };
+        request.ParseCallback = [](Http::Response* response)
+        {
+            *static_cast<u64*>(response->UserData) = SCurrentThreadId();
+        };
+        request.ResponseCallback = [](Http::Response* response)
+        {
+            auto& thread = *static_cast<u64*>(response->UserData);
+            CHECK(thread && thread != SCurrentThreadId() && EventQueue::Current());
+            thread = 0;
+            HttpApp::Respond(response);
+        };
+        CHECK(Http::Start(request).IsValid());
+        DO(app->Engine, "wait responses.text == 1");
+        DO(app->Engine, "assert status.text == 201");
+
+        DO(app->Engine, "http hold *");
+        const auto held = Http::Start(request);
+        CHECK(held.IsValid());
+        Http::Cancel(held);
+        DO(app->Engine, "wait responses.text == 2");
+        CHECK(IsText(Item(DO(app->Engine, "http requests"), 1, S("error")), S("cancelled")));
+        Close(app);
+    }
+
     void Harness_HttpFail_MatchesMethod()
     {
         Session* app = OpenFor<HttpApp>();

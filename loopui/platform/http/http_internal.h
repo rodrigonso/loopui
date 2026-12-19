@@ -40,6 +40,7 @@ namespace Http::Internal
         u32 Index;
         Header* ResponseHeaders;
         u32 ResponseHeaderCount;
+        const char* ErrorDescription;
         bool Claimed;
 
         bool Pending() const { return Public.Id && !Claimed; }
@@ -51,7 +52,7 @@ namespace Http::Internal
         SLock Lock;
         u32 ShuttingDown;
         Slot* Transfers[c_maxRequestSlots];
-        void (*Continue)(RequestId id, const char* nativeErrorDescription);
+        void (*Continue)(RequestId id);
     };
 
     void SetSession(Session* session);
@@ -62,7 +63,7 @@ namespace Http::Internal
 
     void SetHttpStatusLocked(Slot* slot, u32 statusCode);
     bool ClaimCompletionLocked(Slot* slot, Error error = Error::None, const SChar* domain = nullptr, i64 nativeCode = 0);
-    void RunContinuation(RequestId requestId, const char* nativeErrorDescription = nullptr);
+    void RunContinuation(RequestId requestId);
 }
 
 namespace Http::Backend
@@ -83,6 +84,7 @@ namespace Http::Backend
     bool ValidateUrl(const SChar* url);
     void EnsureSessionLocked(const SChar* userAgent);
     void Start(Internal::Slot* slot, const Internal::PreparedRequest& request);
+    void QueueContinuation(RequestId requestId);
 
     CancelOp PrepareCancelLocked(Internal::Slot* slot);
     void FinishCancel(CancelOp op);

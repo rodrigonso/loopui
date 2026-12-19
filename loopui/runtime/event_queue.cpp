@@ -128,22 +128,18 @@ namespace EventQueue
         {
             *outEvent = queue->Events[queue->Head];
             queue->Head = (queue->Head + 1) % queue->Capacity;
-            --queue->Count;
-        }
-        else
-        {
-            queue->DroppedInput = false;
+            if (--queue->Count == 0) queue->DroppedInput = false;
         }
         SLockRelease(&queue->Lock);
         return queued;
     }
 
-    bool IsEmpty(Queue* queue)
+    u32 PendingCount(Queue* queue)
     {
         SLockAcquire(&queue->Lock);
-        const bool empty = queue->Count == 0;
+        const u32 count = queue->Count;
         SLockRelease(&queue->Lock);
-        return empty;
+        return count;
     }
 
     void Wake(Queue* queue)

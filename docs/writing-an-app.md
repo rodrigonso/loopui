@@ -106,9 +106,11 @@ frame stays readable, through `UI::CaptureFrame` and `UI::GetRootElement`, until
 Each context has its own `EventQueue::Queue` (`loopui/runtime/event_queue.h`);
 hosts create, drain, and inject input into queues via `event_queue_internal.h`. Any thread can
 schedule work on a queue through `event_queue.h` with `Call(queue, fn, data)` (which runs
-`fn(data)` in the next frame, before `App::Begin`), and standalone unit tests can create, drain,
-and destroy a queue directly via `EventQueue::Create(arena, wake, user)`, `DrainCalls(queue)`,
-and `Destroy(queue)` without booting a host. Window backends receive an `Input::Sink` from
+`fn(data)` in the next frame, before `App::Begin`). Each frame dispatches only the events already
+waiting when dispatch starts. Calls posted by a callback wait for the following frame.
+Standalone unit tests can use `EventQueue::Create(arena, wake, user)`, `DrainCalls(queue)`,
+and `Destroy(queue)` without booting a host. `DrainCalls` runs until empty, including calls
+posted while draining. Window backends receive an `Input::Sink` from
 `EventQueue::Sink(queue)`. Its `PointerMove`, `Key`, `Drop` and other methods post input
 without exposing the queue. A stalled queue coalesces pointer moves, drops excess native
 input with a warning and fails fast rather than lose a callback.

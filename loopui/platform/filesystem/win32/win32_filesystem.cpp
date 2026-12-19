@@ -79,53 +79,34 @@ u64 FileSystem::GetSize(const SChar* path)
 
 // Reads share the file every way, as macOS does, so a file another program has open, even for
 // writing, can still be read.
-constexpr DWORD c_readShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
-
-u64 FileSystem::ReadInto(const SChar* path, void* buffer, u64 capacity)
+FileSystem::File FileSystem::Internal::OpenForRead(const SChar* path, u64* size)
 {
-    if (!path || !buffer || capacity == 0) return 0;
-
+    constexpr DWORD c_readShare = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, c_readShare, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return 0;
-
-    DWORD toRead = capacity > 0xFFFFFFFFull ? 0xFFFFFFFFul : (DWORD)capacity;
-    DWORD bytesRead = 0;
-    BOOL ok = ::ReadFile(file, buffer, toRead, &bytesRead, nullptr);
-    ::CloseHandle(file);
-
-    return ok ? (u64)bytesRead : 0;
+    if (file == INVALID_HANDLE_VALUE) return {};
+    if (size)
+    {
+        LARGE_INTEGER length;
+        if (!::GetFileSizeEx(file, &length) || length.QuadPart < 0)
+        {
+            ::CloseHandle(file);
+            return {};
+        }
+        *size = (u64)length.QuadPart;
+    }
+    return { file };
 }
 
-bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData, u64* outSize, u64 maxBytes)
+i64 FileSystem::Internal::ReadChunk(File file, void* buffer, u32 capacity)
 {
-    if (outData) *outData = nullptr;
-    if (outSize) *outSize = 0;
-    if (!path || !arena || !outData || !outSize) return false;
+    DWORD count = 0;
+    return ::ReadFile(file.Value, buffer, capacity, &count, nullptr) ? (i64)count : -1;
+}
 
-    HANDLE file = ::CreateFileW(ToWide(path), GENERIC_READ, c_readShare, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
-
-    LARGE_INTEGER fileSize;
-    if (!::GetFileSizeEx(file, &fileSize) || (u64)fileSize.QuadPart > maxBytes || (u64)fileSize.QuadPart > UINT32_MAX)
-    {
-        ::CloseHandle(file);
-        return false;
-    }
-
-    u32 byteSize = (u32)fileSize.QuadPart;
-    byte* buffer = (byte*)SArena_AllocRaw(arena, (u64)byteSize + 2, 8);
-
-    DWORD bytesRead = 0;
-    BOOL ok = ::ReadFile(file, buffer, byteSize, &bytesRead, nullptr);
-    ::CloseHandle(file);
-    if (!ok) return false;
-
-    buffer[bytesRead] = 0;
-    buffer[bytesRead + 1] = 0;
-
-    *outData = buffer;
-    *outSize = bytesRead;
-    return true;
+u32 FileSystem::Internal::WriteChunk(File file, const void* data, u32 size)
+{
+    DWORD written = 0;
+    return ::WriteFile(file.Value, data, size, &written, nullptr) ? written : 0;
 }
 
 static bool WriteAndReplace(const SChar* path, const void* data, u64 size, u32 seq, wchar_t* tempPath, size_t capacity)
@@ -135,39 +116,16 @@ static bool WriteAndReplace(const SChar* path, const void* data, u64 size, u32 s
     HANDLE file = ::CreateFileW(tempPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return false;
 
-    const byte* cursor = (const byte*)data;
-    u64 remaining = size;
-    BOOL ok = TRUE;
-    while (ok && remaining > 0)
-    {
-        const DWORD chunk = remaining > 0x7FFFFFFFu ? 0x7FFFFFFFu : (DWORD)remaining;
-        DWORD written = 0;
-        ok = ::WriteFile(file, cursor, chunk, &written, nullptr) && written == chunk;
-        cursor += written;
-        remaining -= written;
-    }
-    if (ok) ok = ::FlushFileBuffers(file);
+    const bool ok = FileSystem::Internal::WriteExact({ file }, data, size) && ::FlushFileBuffers(file);
     ::CloseHandle(file);
 
-    if (!ok)
-    {
-        ::DeleteFileW(tempPath);
-        return false;
-    }
-
-    if (::MoveFileExW(tempPath, ToWide(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-    {
-        return true;
-    }
-
+    if (ok && ::MoveFileExW(tempPath, ToWide(path), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
     ::DeleteFileW(tempPath);
     return false;
 }
 
 bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
-    if (!path || (size > 0 && !data)) return false;
-
     const u32 seq = SAtomicFetchAdd(&g_atomicTempCounter, 1);
     const size_t capacity = (size_t)SStr_Length(path) + 32;
     const SArenaTemp scratch = SArena_BeginScratch();
@@ -179,21 +137,9 @@ bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const 
 
 FileSystem::File FileSystem::Internal::NativeCreateForWrite(const SChar* path)
 {
-    File result = {};
-    if (!path) return result;
-
+    if (!path) return {};
     HANDLE file = ::CreateFileW(ToWide(path), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return result;
-
-    result.Value = (void*)file;
-    return result;
-}
-
-bool FileSystem::Write(File file, const void* data, u32 size)
-{
-    if (!file.IsValid() || !data || size == 0) return false;
-    DWORD written = 0;
-    return ::WriteFile((HANDLE)file.Value, data, size, &written, nullptr) && written == size;
+    return { file == INVALID_HANDLE_VALUE ? nullptr : file };
 }
 
 void FileSystem::Flush(File file)

@@ -7,6 +7,23 @@ namespace
     SLock g_lock = {};
     FileSystem::Internal::Hooks g_hooks = {};
 
+    constexpr u32 c_readChunkBytes = 8 << 20;
+
+    u64 ReadAvailable(FileSystem::File file, byte* buffer, u64 capacity)
+    {
+        u64 total = 0;
+        while (total < capacity)
+        {
+            const u64 remaining = capacity - total;
+            const u32 chunk = remaining > c_readChunkBytes ? c_readChunkBytes : (u32)remaining;
+            const i64 count = FileSystem::Internal::ReadChunk(file, buffer + total, chunk);
+            if (count < 0) return 0;
+            if (count == 0) break;
+            total += (u64)count;
+        }
+        return total;
+    }
+
     bool Notify(bool done, FileSystem::Internal::Change change, const SChar* path, const SChar* to = nullptr)
     {
         if (!done) return false;
@@ -48,8 +65,71 @@ bool FileSystem::RenameFile(const SChar* from, const SChar* to)
     return Notify(Internal::NativeRenameFile(from, to), Internal::Change::Rename, from, to);
 }
 
+u64 FileSystem::ReadInto(const SChar* path, void* buffer, u64 capacity)
+{
+    if (!path || !buffer || !capacity) return 0;
+    File file = Internal::OpenForRead(path, nullptr);
+    if (!file.IsValid()) return 0;
+    const u64 count = ReadAvailable(file, (byte*)buffer, capacity);
+    Close(&file);
+    return count;
+}
+
+bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData, u64* outSize, u64 maxBytes)
+{
+    if (outData) *outData = nullptr;
+    if (outSize) *outSize = 0;
+    if (!path || !arena || !outData || !outSize) return false;
+
+    u64 size = 0;
+    File file = Internal::OpenForRead(path, &size);
+    if (!file.IsValid()) return false;
+    const size_t padding = (8 - arena->Used % 8) % 8;
+    const size_t available = arena->Reserved - arena->Used;
+    if (size > maxBytes || size > available || padding + 2 > available - size)
+    {
+        Close(&file);
+        return false;
+    }
+
+    const size_t bytes = padding + size + 2;
+    auto* data = SArena_BeginWrite(arena, bytes).Data + padding;
+    const u64 count = ReadAvailable(file, data, size);
+    Close(&file);
+    if (count != size)
+    {
+        SArena_EndWrite(arena, 0);
+        return false;
+    }
+    data[size] = data[size + 1] = 0;
+    SArena_EndWrite(arena, bytes);
+    *outData = data;
+    *outSize = size;
+    return true;
+}
+
+bool FileSystem::Internal::WriteExact(File file, const void* data, u64 size)
+{
+    const auto* cursor = (const byte*)data;
+    while (size)
+    {
+        const u32 chunk = size > INT32_MAX ? INT32_MAX : (u32)size;
+        const u32 written = WriteChunk(file, cursor, chunk);
+        if (!written) return false;
+        cursor += written;
+        size -= written;
+    }
+    return true;
+}
+
+bool FileSystem::Write(File file, const void* data, u32 size)
+{
+    return file.IsValid() && (data || !size) && Internal::WriteExact(file, data, size);
+}
+
 bool FileSystem::WriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
+    if (!path || (size && !data)) return false;
     return Notify(Internal::NativeWriteEntireFileAtomic(path, data, size), Internal::Change::Write, path);
 }
 

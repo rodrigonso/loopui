@@ -85,6 +85,24 @@ namespace UiTests
         Host::Destroy(host);
     }
 
+    void Host_RepostedCallbacks_WaitForNextFrame()
+    {
+        auto* app = Open<0>();
+        auto* queue = Host::GetEvents(app->Host);
+        bool nested = false;
+        bool sibling = false;
+        EventQueue::Call(queue, [](void* data)
+        {
+            EventQueue::Call(EventQueue::Current(), [](void* flag) { *static_cast<bool*>(flag) = true; }, data);
+        }, &nested);
+        EventQueue::Call(queue, [](void* flag) { *static_cast<bool*>(flag) = true; }, &sibling);
+        Host::Step(app->Host, 16667);
+        CHECK(sibling && !nested);
+        Host::Step(app->Host, 16667);
+        CHECK(nested);
+        Close(app);
+    }
+
     void Host_MixedInput_DeliversInOrderWithoutHoldingNativeEvents()
     {
         Session* app = Open<0>();

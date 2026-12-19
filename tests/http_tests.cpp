@@ -65,6 +65,10 @@ namespace
         bool ParseDrainWaited = false;
         bool ParseDrainResponded = false;
         Http::RequestId ShutdownParseId = Http::InvalidRequestId;
+        Http::RequestId ConcurrentId = Http::InvalidRequestId;
+        SEvent ConcurrentReply = {};
+        bool ConcurrentServed = false;
+        bool ConcurrentDelivered = false;
         u32 ShutdownParseEntered = 0;
         u32 ShutdownParseFinished = 0;
         bool ShutdownWaited = false;
@@ -407,12 +411,22 @@ namespace
             g.ShutdownParseId = Get(S("/shutdown-parse"), HangResponded, nullptr, [](Http::Response*)
             {
                 SAtomicStore(&g.ShutdownParseEntered, 1);
+                g.ConcurrentDelivered = SEventWaitFor(&g.ConcurrentReply, 3000);
                 SleepMs(Http::Internal::c_drainTimeoutMs + 250);
                 SAtomicStore(&g.ShutdownParseFinished, 1);
             });
         }
         if (g.ShutdownParseId && !SAtomicLoad(&g.ShutdownParseEntered)) ServeParseRequest();
-        if (SAtomicLoad(&g.ShutdownParseEntered) || g.Frames > 5000) Host::RequestShutdown();
+        else if (g.ShutdownParseId && !g.ConcurrentId)
+        {
+            g.ConcurrentId = Get(S("/concurrent"), [](Http::Response* response)
+            {
+                if (response->Succeeded()) SEventSignal(&g.ConcurrentReply);
+                Host::RequestShutdown();
+            });
+        }
+        if (g.ConcurrentId && !g.ConcurrentServed) g.ConcurrentServed = ServeParseRequest();
+        if (g.Frames > 5000) Host::RequestShutdown();
         else UI::RequestNextFrame(UI::FrameReason::Animation);
     }
 }
@@ -449,7 +463,8 @@ int RunHttpTests(const SChar* dataDir)
     snprintf(expected, sizeof(expected), "Shutdown still waiting after 2 seconds: HTTP parser (id %u)", g.ShutdownParseId.Value);
     const bool warned = FileSystem::JoinPath(dataDir, S("loopuihttptests.log"), path, FileSystem::MaxPathLength)
         && FileSystem::ReadInto(path, log, sizeof(log) - 1) && strstr(log, expected);
-    const bool shutdownPassed = g.Hang && g.Held != c_noSocket && !g.HangResponded && g.ShutdownWaited && warned;
+    const bool shutdownPassed = g.Hang && g.Held != c_noSocket && !g.HangResponded && g.ShutdownWaited && warned
+        && !strstr(log, "HTTP: requests were still running at shutdown");
     printf("%s Http: a %u-byte body arrives whole (checked %d, intact %d)\n", bodyPassed ? "pass" : "FAIL", c_bodyBytes, g.BodyChecked,
         g.BodyIntact);
     printf("%s Http: PUT/PATCH/DELETE and UserData round-trip (done %u/%u, ok %d)\n", methodsPassed ? "pass" : "FAIL", g.MethodIndex,
@@ -460,5 +475,6 @@ int RunHttpTests(const SChar* dataDir)
         parseDrainPassed ? "pass" : "FAIL", g.ParseDrainChecked, g.ParseDrainWaited, g.ParseDrainResponded);
     printf("%s Http: shutdown with a pending request and slow parser (result %d, connected %d, responded %d, waited %d, warned %d)\n",
         shutdownPassed && result == 0 ? "pass" : "FAIL", result, g.Held != c_noSocket, g.HangResponded, g.ShutdownWaited, warned);
-    return result == 0 && bodyPassed && methodsPassed && cancelPassed && parseDrainPassed && shutdownPassed ? 0 : 1;
+    printf("%s Http: a second response can arrive during parsing\n", g.ConcurrentDelivered ? "pass" : "FAIL");
+    return result == 0 && bodyPassed && methodsPassed && cancelPassed && parseDrainPassed && shutdownPassed && g.ConcurrentDelivered ? 0 : 1;
 }

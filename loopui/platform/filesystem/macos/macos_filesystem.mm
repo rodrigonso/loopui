@@ -18,7 +18,6 @@
 namespace
 {
     static_assert(sizeof(uintptr_t) >= sizeof(int));
-    constexpr size_t c_maxIOSize = INT_MAX;
 
     struct NativePath
     {
@@ -28,44 +27,6 @@ namespace
     bool ToNativePath(const SChar* path, NativePath* outPath)
     {
         return path && *path && outPath && MacOS::ToUtf8(path, outPath->Bytes, sizeof(outPath->Bytes));
-    }
-
-    bool ReadExact(int fd, void* buffer, u64 size)
-    {
-        byte* destination = (byte*)buffer;
-        u64 total = 0;
-        while (total < size)
-        {
-            size_t remaining = (size - total) > c_maxIOSize ? c_maxIOSize : (size_t)(size - total);
-            ssize_t readCount = ::read(fd, destination + total, remaining);
-            if (readCount > 0)
-            {
-                total += (u64)readCount;
-                continue;
-            }
-            if (readCount < 0 && errno == EINTR) continue;
-            return false;
-        }
-        return true;
-    }
-
-    bool WriteExact(int fd, const void* data, u64 size)
-    {
-        const byte* source = (const byte*)data;
-        u64 total = 0;
-        while (total < size)
-        {
-            size_t remaining = (size - total) > c_maxIOSize ? c_maxIOSize : (size_t)(size - total);
-            ssize_t writeCount = ::write(fd, source + total, remaining);
-            if (writeCount > 0)
-            {
-                total += (u64)writeCount;
-                continue;
-            }
-            if (writeCount < 0 && errno == EINTR) continue;
-            return false;
-        }
-        return true;
     }
 
     bool SyncFile(int fd)
@@ -158,75 +119,41 @@ u64 FileSystem::GetSize(const SChar* path)
     return (u64)info.st_size;
 }
 
-u64 FileSystem::ReadInto(const SChar* path, void* buffer, u64 capacity)
+FileSystem::File FileSystem::Internal::OpenForRead(const SChar* path, u64* size)
 {
-    if (!buffer || capacity == 0) return 0;
-
     NativePath native = {};
-    if (!ToNativePath(path, &native)) return 0;
-
-    int fd = ::open(native.Bytes, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return 0;
-
-    byte* destination = (byte*)buffer;
-    u64 total = 0;
-    bool failed = false;
-    while (total < capacity)
+    if (!ToNativePath(path, &native)) return {};
+    const int fd = ::open(native.Bytes, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return {};
+    if (size)
     {
-        size_t remaining = (capacity - total) > c_maxIOSize ? c_maxIOSize : (size_t)(capacity - total);
-        ssize_t readCount = ::read(fd, destination + total, remaining);
-        if (readCount > 0)
+        struct stat info = {};
+        if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0)
         {
-            total += (u64)readCount;
-            continue;
+            ::close(fd);
+            return {};
         }
-        if (readCount == 0) break;
-        if (errno == EINTR) continue;
-        failed = true;
-        break;
+        *size = (u64)info.st_size;
     }
-
-    ::close(fd);
-    return failed ? 0 : total;
+    return EncodeFile(fd);
 }
 
-bool FileSystem::ReadEntireFile(const SChar* path, SArena* arena, byte** outData, u64* outSize, u64 maxBytes)
+i64 FileSystem::Internal::ReadChunk(File file, void* buffer, u32 capacity)
 {
-    if (outData) *outData = nullptr;
-    if (outSize) *outSize = 0;
-    if (!path || !arena || !outData || !outSize) return false;
+    ssize_t count;
+    do { count = ::read(DecodeFile(file), buffer, capacity); } while (count < 0 && errno == EINTR);
+    return count;
+}
 
-    NativePath native = {};
-    if (!ToNativePath(path, &native)) return false;
-
-    int fd = ::open(native.Bytes, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return false;
-
-    struct stat info = {};
-    if (::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0 || (u64)info.st_size > maxBytes
-        || (u64)info.st_size > SIZE_MAX - 2)
-    {
-        ::close(fd);
-        return false;
-    }
-
-    u64 size = (u64)info.st_size;
-    byte* data = (byte*)SArena_AllocRaw(arena, (size_t)size + 2, 8);
-    bool read = ReadExact(fd, data, size);
-    ::close(fd);
-    if (!read) return false;
-
-    data[size] = 0;
-    data[size + 1] = 0;
-    *outData = data;
-    *outSize = size;
-    return true;
+u32 FileSystem::Internal::WriteChunk(File file, const void* data, u32 size)
+{
+    ssize_t count;
+    do { count = ::write(DecodeFile(file), data, size); } while (count < 0 && errno == EINTR);
+    return count > 0 ? (u32)count : 0;
 }
 
 bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const void* data, u64 size)
 {
-    if (!path || (size > 0 && !data)) return false;
-
     NativePath native = {};
     if (!ToNativePath(path, &native)) return false;
 
@@ -271,18 +198,11 @@ bool FileSystem::Internal::NativeWriteEntireFileAtomic(const SChar* path, const 
     }
 
     bool ok = ::fcntl(fd, F_SETFD, FD_CLOEXEC) == 0;
-    if (ok) ok = WriteExact(fd, data, size);
+    if (ok) ok = WriteExact(EncodeFile(fd), data, size);
     if (ok) ok = FullSyncFile(fd);
     if (::close(fd) != 0) ok = false;
 
-    if (!ok)
-    {
-        ::unlink(temporary);
-        ::close(directoryFd);
-        return false;
-    }
-
-    if (::rename(temporary, native.Bytes) != 0)
+    if (!ok || ::rename(temporary, native.Bytes) != 0)
     {
         ::unlink(temporary);
         ::close(directoryFd);
@@ -299,15 +219,7 @@ FileSystem::File FileSystem::Internal::NativeCreateForWrite(const SChar* path)
     NativePath native = {};
     if (!ToNativePath(path, &native)) return {};
 
-    int fd = ::open(native.Bytes, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    return EncodeFile(fd);
-}
-
-bool FileSystem::Write(File file, const void* data, u32 size)
-{
-    int fd = DecodeFile(file);
-    if (fd < 0 || (size > 0 && !data)) return false;
-    return WriteExact(fd, data, size);
+    return EncodeFile(::open(native.Bytes, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666));
 }
 
 void FileSystem::Flush(File file)
@@ -367,10 +279,9 @@ bool FileSystem::Internal::CopyFileTo(const SChar* source, const SChar* destinat
     bool ok = true;
     for (;;)
     {
-        const ssize_t count = ::read(input, buffer, sizeof(buffer));
+        const i64 count = ReadChunk(EncodeFile(input), buffer, sizeof(buffer));
         if (count == 0) break;
-        if (count < 0 && errno == EINTR) continue;
-        if (count < 0 || !WriteExact(output, buffer, (u64)count))
+        if (count < 0 || !WriteExact(EncodeFile(output), buffer, (u64)count))
         {
             ok = false;
             break;
