@@ -28,12 +28,12 @@ namespace UI::Sheet
 
         u16 AppBarBottom()
         {
-            u32 count = 0;
-            const Rect32* areas = Internal::GetDragAreas(&count);
+            const auto bar = Internal::GetAppBarLayout();
             i32 bottom = 0;
-            for (u32 i = 0; i < count; i++)
+            for (u32 i = 0; i < bar.DragAreaCount; i++)
             {
-                if (areas[i].Top <= 0 && areas[i].Bottom > bottom) bottom = areas[i].Bottom;
+                const Rect32 area = bar.DragAreas[i];
+                if (area.Top <= 0) bottom = max(bottom, area.Bottom);
             }
             return (u16)clamp(bottom, 0, (i32)UINT16_MAX);
         }

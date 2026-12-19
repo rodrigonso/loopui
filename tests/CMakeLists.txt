@@ -158,6 +158,11 @@ endif()
 
 # Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
 set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
+if(APPLE)
+    loopui_add_test(LoopUIAppBarTests SOURCES macos_app_bar_tests.mm)
+    set_tests_properties(LoopUIAppBarTests PROPERTIES TIMEOUT 30 LABELS "window")
+    list(APPEND _gpu_tests LoopUIAppBarTests)
+endif()
 if(TARGET LoopUICli)
     add_test(NAME LoopUIProtocolTests
         COMMAND "${CMAKE_COMMAND}"
