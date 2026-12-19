@@ -282,8 +282,8 @@ zero delta and windowed frames get at most 16,667 microseconds. Logical `now` st
 advances, which lets timers and debounce deadlines expire. All deltas are clamped to 100 ms. The
 completed frame's UI data stays readable until the next frame begins.
 
-The host reads the window metrics before each frame. `UI::Environment::Backdrop` records
-the effective [window backdrop](styling.md#window-backdrops) for that frame. After rendering,
+The host reads the window metrics before each frame. `UI::Environment::WindowMaterial` records
+the effective [window material](styling.md#window-materials) for that frame. After rendering,
 the host applies the cursor, app bar layout and `Host::FrameOutput::Appearance`.
 The app bar reports its drag areas and the resolved height of the top bar requesting
 `UI::AppBar::PlatformControls()`, in logical pixels. On macOS the window thread centers
@@ -370,11 +370,12 @@ back through a bounded number of instances and path indices for the same program
 layout and ordered textures. It appends in paint order and only crosses draws whose physical
 bounds are disjoint from the new instance. Captures and intermediate passes stop the search.
 
-`ui/ui.cpp` owns per-context presets for [window backdrops](styling.md#window-backdrops)
-and [floating surfaces](styling.md#custom-surface-presets). It resolves `.SurfaceBackground()`
-at build time. `ui/effects.cpp` validates styles and builds Frost and Liquid Glass with the
-same bindings as app shaders. It doesn't access the UI context directly, and the renderer
-doesn't need to know the preference.
+Each UI context owns its [window](styling.md#window-materials) and
+[surface presets](styling.md#custom-surface-presets). `ui/materials.cpp` manages the
+presets, validates styles and builds Frost and Glass with the same bindings as app shaders.
+At build time `ui/ui.cpp` resolves `.Material(variant)` against the user's surface material
+unless the caller specifies a material or an explicit style. The renderer never reads
+the user's preference.
 
 For compact adaptive glass, glyphs reuse the final blur texture (or the sharp
 capture when blur is off). The draw list keeps that input live until the surface's

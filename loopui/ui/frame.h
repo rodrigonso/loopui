@@ -7,7 +7,8 @@ struct SArena;
 
 namespace UI
 {
-    using WindowBackdrop = Windowing::Backdrop;
+    using WindowMaterial = Windowing::Backdrop;
+    enum class SurfaceMaterial : u8 { Solid, Frost, Glass, Count };
 
     struct ElementID
     {
@@ -40,7 +41,7 @@ namespace UI
         f32 Scale = 1.0f;
         Windowing::AppBarMetrics AppBar = {};
         // Material active for this frame. Offscreen and unsupported windows use Solid.
-        WindowBackdrop Backdrop = WindowBackdrop::Solid;
+        UI::WindowMaterial WindowMaterial = UI::WindowMaterial::Solid;
         u32 DoubleClickTimeMs = 500;
         bool SystemDark = true;
         bool ReducedMotion = false;

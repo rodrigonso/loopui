@@ -1,7 +1,7 @@
 #include "loopui/pch.h"
 #include "loopui/core/crash_internal.h"
 #include "loopui/renderer/renderer_internal.h"
-#include "loopui/ui/effects_internal.h"
+#include "loopui/ui/materials_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/core/time.h"
@@ -86,10 +86,10 @@ namespace UI
             if (!style.Shadow) return {};
             if (!style.GlassShadow) return *style.Shadow;
 
-            const f32 thickness = Effects::Internal::GlassThickness((f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top));
+            const f32 thickness = Materials::Internal::GlassThickness((f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top));
             const f32 depth = 0.45f + 0.55f * thickness;
             const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
-            const f32 opacity = depth * (*style.GlassShadow == LiquidGlassVariant::Clear ? 0.06f : regularOpacity);
+            const f32 opacity = depth * (*style.GlassShadow == GlassOptics::Clear ? 0.06f : regularOpacity);
             const auto scale = [depth, opacity](Renderer::ShadowStyle shadow) {
                 shadow.ShadowColor.A = (u8)roundf(shadow.ShadowColor.A * opacity);
                 shadow.BlurRadius *= depth;
@@ -1332,73 +1332,47 @@ namespace UI
 
     const InheritedStyle& GetInheritedStyle() { return g_Context->Styles.Current; }
 
-    static Internal::EffectPresets& CurrentPresets()
+    Materials::Internal::Presets& Materials::Internal::CurrentPresets()
     {
-        S_FAIL_IF(!g_Context, S("Effect presets require a UI context"));
+        S_FAIL_IF(!g_Context, S("Material presets require a UI context"));
         return g_Context->Presets;
     }
 
-    template <typename Style>
-    static bool SetPreset(Style& current, const Style& style)
+    void ElementOptionsData::ApplyMaterial(MaterialVariant variant)
     {
-        if (!Effects::Internal::ValidatePreset(style)) return false;
-        if (current == style) return true;
-        current = style;
-        RequestNextFrame(FrameReason::Window);
-        return true;
+        ApplyMaterial(Settings::GetSurfaceMaterial(), variant);
     }
 
-    static WindowBackdropStyle* FindWindowBackdropPreset(WindowBackdrop backdrop)
+    void ElementOptionsData::ApplyMaterial(SurfaceMaterial material, MaterialVariant variant)
     {
-        if (backdrop == WindowBackdrop::Solid || backdrop >= WindowBackdrop::Count)
+        const auto* presets = Materials::Internal::FindSurfacePresets(variant);
+        if (!presets) return;
+        if (material == SurfaceMaterial::Frost) return ApplyMaterial(presets->Frost);
+        if (material == SurfaceMaterial::Glass) return ApplyMaterial(presets->Glass);
+        if (material != SurfaceMaterial::Solid)
         {
-            Log::Error(S("Window backdrop presets require Subtle, Layered or Frosted"));
-            return nullptr;
+            Log::Error(S("Invalid surface material"));
+            return;
         }
-        return &CurrentPresets().WindowBackdrops[(u8)backdrop];
-    }
-
-    WindowBackdropStyle Effects::GetWindowBackdropPreset(WindowBackdrop backdrop)
-    {
-        const auto* preset = FindWindowBackdropPreset(backdrop);
-        return preset ? *preset : WindowBackdropStyle{};
-    }
-
-    bool Effects::SetWindowBackdropPreset(WindowBackdrop backdrop, const WindowBackdropStyle& style)
-    {
-        auto* preset = FindWindowBackdropPreset(backdrop);
-        return preset && SetPreset(*preset, style);
-    }
-
-    FrostStyle Effects::GetFrostPreset() { return CurrentPresets().Frost; }
-    LiquidGlassStyle Effects::GetLiquidGlassPreset() { return CurrentPresets().LiquidGlass; }
-    bool Effects::SetFrostPreset(const FrostStyle& style) { return SetPreset(CurrentPresets().Frost, style); }
-    bool Effects::SetLiquidGlassPreset(const LiquidGlassStyle& style) { return SetPreset(CurrentPresets().LiquidGlass, style); }
-
-    void ElementOptionsData::ApplySurfaceBackground()
-    {
-        const auto appearance = Settings::GetSurfaceAppearance();
-        if (appearance == SurfaceAppearance::Frost) return ApplySurfaceBackground(CurrentPresets().Frost);
-        if (appearance == SurfaceAppearance::LiquidGlass) return ApplySurfaceBackground(CurrentPresets().LiquidGlass);
 
         Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
         Style.Backdrop = {};
         Style.GlassSurface = {};
     }
 
-    void ElementOptionsData::ApplySurfaceBackground(const FrostStyle& frost)
+    void ElementOptionsData::ApplyMaterial(const FrostStyle& frost)
     {
         Style.BackgroundColor = Color{};
-        Style.Backdrop = Effects::Frost(frost);
+        Style.Backdrop = Materials::Frost(frost);
         Style.GlassSurface = {};
     }
 
-    void ElementOptionsData::ApplySurfaceBackground(const LiquidGlassStyle& glass)
+    void ElementOptionsData::ApplyMaterial(const GlassStyle& glass)
     {
         Style.BackgroundColor = Color{};
-        Style.Backdrop = Effects::LiquidGlass(glass);
+        Style.Backdrop = Materials::Glass(glass);
         Style.GlassSurface = {};
-        if (Style.Backdrop && glass.TintOpacity < 1) Style.GlassSurface = glass.Variant;
+        if (Style.Backdrop && glass.TintOpacity < 1) Style.GlassSurface = glass.Optics;
     }
 
     ElementOptions ElementOptionsData::WithDefaults(const ElementOptionsData& defaults) const

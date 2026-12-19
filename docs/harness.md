@@ -580,7 +580,7 @@ error names the `property` and the element's `type`, lists the names `available`
 broke, and gives the closest as a `suggestion`. A failed property assertion reports the `actual`
 value, the `operator` and the `expected` value.
 
-`style.backdropShader` includes shaders selected by `.SurfaceBackground()`.
+`style.backdropShader` includes shaders selected by `.Material()`.
 
 ## Perf
 
@@ -839,7 +839,7 @@ nothing else to do, `wait` steps straight to it in one frame (reason `timers` wh
 `path`, `reasons`) that kept requesting frames; after an action's `--wait`, the same fields come
 back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
 example a tooltip's hover delay); step past them with `wait --frames` instead.
-[Decorative animations](styling.md#motion--surface-appearance) request `UI::FrameReason::Decorative`
+[Decorative animations](styling.md#motion--surface-material) request `UI::FrameReason::Decorative`
 without blocking `wait` or `--wait`. A standalone `wait` lists active effects in `decorative`, including
 cursor feedback, spinners and indeterminate progress bars and rings. Custom components that
 request `UI::FrameReason::Animation` every frame still report in `requesters` on timeout.

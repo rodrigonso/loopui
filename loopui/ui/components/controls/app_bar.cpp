@@ -157,7 +157,7 @@ namespace UI::AppBar
         BeginFloatingLayer(Layer::Chrome);
 
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizePixels(Height()));
-        if (environment.Backdrop == WindowBackdrop::Solid) defaults.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
+        if (environment.WindowMaterial == WindowMaterial::Solid) defaults.BackgroundColor(Theme::GetColor(Theme::ColorToken::Surface));
         ElementOptions outer = options.WithDefaults(defaults);
         const JustifyContent justify = options.Layout.JustifyContent.Or(JustifyContent::Start);
         outer.Layout.Direction = FlexDirection::Row;

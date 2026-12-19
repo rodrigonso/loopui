@@ -165,7 +165,8 @@ namespace Controls
             UI::Modal::Button buttons[] = { UI::Modal::Button{}.Label(S("Cancel")),
                 UI::Modal::Button{}.Label(S("Delete")).Variant(UI::Button::Variant::Danger) };
             const UI::Modal::Result dialog = UI::Modal::Build(S("dialog"), g->Dialog,
-                UI::Modal::Options{}.Title(S("Delete note?")).Message(S("This cannot be undone.")).Buttons(buttons, 2));
+                UI::Modal::Options{}.Material(UI::MaterialVariant::Light)
+                    .Title(S("Delete note?")).Message(S("This cannot be undone.")).Buttons(buttons, 2));
             if (dialog.ButtonIndex >= 0) UI::Modal::Close(g->Dialog);
         }
 

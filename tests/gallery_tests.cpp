@@ -294,7 +294,7 @@ namespace
             const auto divider = QueryBorderBox(engine, S("sp_div")).Top;
             CHECK(QueryBorderBox(engine, S("sp_accent")).Top < divider && divider < QueryBorderBox(engine, S("sp_backdrop")).Top);
             MaybeCapture(engine, S("02_settings_dark.png"));
-            ChooseSetting(engine, S("sp_surface"), S("Liquid Glass"));
+            ChooseSetting(engine, S("sp_surface"), S("Glass"));
             DO(engine, "assert settings_modal.style.backdropShader == true");
             ChooseSetting(engine, S("sp_surface"), S("Solid"));
             DO(engine, "assert settings_modal.style.backdropShader == false");
@@ -430,22 +430,22 @@ namespace
             const auto label = QueryBorderBox(engine, S("label --in theme_row"));
             const auto theme = QueryBorderBox(engine, S("sp_theme"));
             CHECK(label.Top < theme.Top && label.Left == theme.Left);
-            ChooseSetting(engine, S("sp_backdrop"), S("Frosted"));
+            ChooseSetting(engine, S("sp_backdrop"), S("Frost"));
             MaybeCapture(engine, S("02_settings_narrow.png"));
             DO(engine, "click sp_shadows --wait");
             DO(engine, "click settings_close --wait");
             DO(engine, "assert settings_modal missing");
         } },
-        { "ThemeStudio_WindowBackdrop_SyncsWithSettingsModalAndResets", [](Automation::Engine* engine) {
+        { "ThemeStudio_WindowMaterial_SyncsWithSettingsModalAndResets", [](Automation::Engine* engine) {
             NarrowViewport(engine);
             DO(engine, "click toggle_sidebar --wait");
             DO(engine, "click bar_studio --wait");
             ChooseSetting(engine, S("sp_size"), S("Large"));
-            ChooseSetting(engine, S("sp_backdrop"), S("Frosted"));
+            ChooseSetting(engine, S("sp_backdrop"), S("Frost"));
             DO(engine, "key Escape --wait");
             DO(engine, "assert settings_modal missing");
             OpenPage(engine, PageId::ThemeStudio);
-            DO(engine, "assert --in seg_backdrop --name Frosted .behavior.selected == true");
+            DO(engine, "assert --in seg_backdrop --name Frost .behavior.selected == true");
             DO(engine, "assert --in seg_surface --name Solid .behavior.selected == true");
             DO(engine, "click --in seg_backdrop --text Subtle --wait");
             DO(engine, "click toggle_sidebar --wait");
@@ -462,7 +462,7 @@ namespace
         { "ThemeStudio_BackdropPresets_KeepEditsPerMaterialAndReset", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "assert backdrop_adjustments missing");
-            DO(engine, "click --in seg_backdrop --text Frosted --wait");
+            DO(engine, "click --in seg_backdrop --text Frost --wait");
             DO(engine, "click backdrop_tint --wait");
             EnterPickerColor(engine, S("#336699"));
             DO(engine, "click backdrop_opacity --wait");
@@ -491,12 +491,12 @@ namespace
             DO(engine, "assert theme_backdrop_fallback.behavior.disabled == true");
             DO(engine, "click backdrop_opacity --wait");
             DO(engine, "key end --wait");
-            DO(engine, "click --in seg_backdrop --text Frosted --wait");
+            DO(engine, "click --in seg_backdrop --text Frost --wait");
             DO(engine, "assert backdrop_tint.value == \"#336699ff\"");
             DO(engine, "assert backdrop_opacity.value == 1");
             DO(engine, "assert backdrop_fallback.value == \"#112233ff\"");
             DO(engine, "click reset_backdrop --wait");
-            DO(engine, "assert --in seg_backdrop --name Frosted .behavior.selected == true");
+            DO(engine, "assert --in seg_backdrop --name Frost .behavior.selected == true");
             DO(engine, "assert backdrop_opacity.value == 0");
             DO(engine, "assert theme_backdrop_tint.behavior.disabled == true");
             DO(engine, "assert theme_backdrop_fallback.behavior.disabled == true");
@@ -526,13 +526,13 @@ namespace
             DO(engine, "assert studio_card.geometry.border.width > 100");
             DO(engine, "assert studio_card.style.backdropShader == true");
             MaybeCapture(engine, S("15_playground_frost.png"));
-            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "click --in seg_surface --text Glass --wait");
             DO(engine, "assert studio_card.style.backdropShader == true");
             MaybeCapture(engine, S("15_playground_glass_dark.png"));
             DO(engine, "click bar_theme --wait");
             MaybeCapture(engine, S("15_playground_glass_light.png"));
             OpenPage(engine, PageId::ThemeStudio);
-            DO(engine, "assert --in seg_surface --name \"Liquid Glass\" .behavior.selected == true");
+            DO(engine, "assert --in seg_surface --name Glass .behavior.selected == true");
             OpenPage(engine, PageId::CustomShaders);
             DO(engine, "click --in seg_surface --text Solid --wait");
             DO(engine, "assert studio_card.style.backdropShader == false");
@@ -546,7 +546,7 @@ namespace
             DO(engine, "click --in seg_surface --text Frost --wait");
             DO(engine, "click --in scene_background --text Pacific --wait");
             DO(engine, "assert scene_pacific");
-            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "click --in seg_surface --text Glass --wait");
             CHECK(card(S("x")) == x + 150 && card(S("y")) == y - 36);
             MaybeCapture(engine, S("15_playground_pacific.png"));
             DO(engine, "drag scene_canvas --by -30,16 --wait");
@@ -570,22 +570,30 @@ namespace
             DO(engine, "click --in scene_shape --text Card --wait");
             CHECK(card(S("x")) == x && card(S("y")) == y);
         } },
-        { "CustomShaders_Frost_AppliesPresetsAndResetsThemeDefaults", [](Automation::Engine* engine) {
+        { "CustomShaders_MaterialVariants_FollowSelectionAndResetIndependently", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::CustomShaders);
             DO(engine, "click --in seg_surface --text Frost --wait");
-            DO(engine, "click light_frost --wait");
-            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle::Light());
-            DO(engine, "assert blur_sigma.value < 30");
-            DO(engine, "click regular_frost --wait");
-            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle{});
-            NarrowViewport(engine, S("frost_tools"));
-            DO(engine, "click heavy_frost --wait");
-            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle::Heavy());
+            DO(engine, "click --in material_variant --text Light --wait");
+            DO(engine, "assert blur_sigma.value == 12");
+            DO(engine, "click --in seg_surface --text Glass --wait");
+            DO(engine, "assert --in material_variant --name Light .behavior.selected == true");
+            DO(engine, "assert blur_sigma.value == 1.5");
+            DO(engine, "click --in seg_surface --text Frost --wait");
+            DO(engine, "click --in material_variant --text Regular --wait");
+            DO(engine, "assert blur_sigma.value == 30");
+            NarrowViewport(engine, S("material_variant"));
+            DO(engine, "click --in material_variant --text Heavy --wait");
             DO(engine, "assert blur_sigma.value > 30");
-            DO(engine, "click reset_effect --wait");
-            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle{});
+            ScrollTo(engine, S("blur_sigma"));
+            DO(engine, "click blur_sigma --wait");
+            DO(engine, "key home --wait");
+            CHECK(UI::Materials::GetFrostPreset(UI::MaterialVariant::Heavy).BlurSigma == 0);
+            ScrollTo(engine, S("reset_preset"));
+            DO(engine, "click reset_preset --wait");
+            CHECK(UI::Materials::GetFrostPreset(UI::MaterialVariant::Heavy) == UI::FrostStyle::Heavy());
+            CHECK(UI::Materials::GetFrostPreset() == UI::FrostStyle{});
         } },
-        { "CustomShaders_LiquidGlass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
+        { "CustomShaders_Glass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
             const auto checkTextureReuse = [engine] {
                 DO(engine, "perf --reset");
                 DO(engine, "wait --frames 2");
@@ -593,21 +601,24 @@ namespace
                 DO(engine, "perf shader.surfaceReuses > 0");
             };
             OpenPage(engine, PageId::CustomShaders);
-            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "click --in seg_surface --text Glass --wait");
             DO(engine, "click --in scene_background --text Pacific --wait");
             DO(engine, "click prism --wait");
             DO(engine, "assert highlight.value == 1.5");
             checkTextureReuse();
             DO(engine, "drag scene_canvas --by 140,-40 --wait");
-            DO(engine, "click clear_glass --wait");
-            CHECK(UI::Effects::GetLiquidGlassPreset() == UI::LiquidGlassStyle::Clear());
-            DO(engine, "assert blur_sigma.value > 0");
+            DO(engine, "click --in material_variant --text Light --wait");
+            DO(engine, "assert highlight.value < 1");
             checkTextureReuse();
             MaybeCapture(engine, S("15_glass_clear.png"));
+            DO(engine, "click --in material_variant --text Heavy --wait");
+            DO(engine, "assert blur_sigma.value > 4");
+            MaybeCapture(engine, S("15_glass_heavy.png"));
             DO(engine, "prefer theme light");
             NarrowViewport(engine, S("glass_tools"));
-            DO(engine, "click frost --wait");
-            DO(engine, "assert blur_sigma.value > 8");
+            DO(engine, "click diffuse --wait");
+            DO(engine, "assert tint_opacity.value == 0");
+            DO(engine, "assert blur_sigma.value < 10");
             ScrollTo(engine, S("scene_canvas"));
             MaybeCapture(engine, S("15_glass_narrow.png"));
         } },
@@ -630,29 +641,29 @@ namespace
             CHECK(CenterColor(engine, S("studio_card")) == Color(0x00ff00));
             DO(engine, "click theme_tint --wait");
             DO(engine, "assert theme_tint.behavior.disabled == true");
-            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "click --in seg_surface --text Glass --wait");
             DO(engine, "assert luminosity missing");
             DO(engine, "click refraction --wait");
             DO(engine, "key end --wait");
             DO(engine, "assert refraction.value == 1");
             DO(engine, "key home --wait");
-            const auto tint = UI::Effects::GetLiquidGlassPreset().TintOpacity;
+            const auto tint = UI::Materials::GetGlassPreset().TintOpacity;
             DO(engine, "click bar_theme --wait");
-            CHECK(UI::Effects::GetLiquidGlassPreset().TintOpacity == tint);
+            CHECK(UI::Materials::GetGlassPreset().TintOpacity == tint);
             DO(engine, "assert refraction.value == 0");
             DO(engine, "click --in seg_surface --text Frost --wait");
             DO(engine, "assert tint_opacity.value == 1");
             DO(engine, "assert luminosity.value > 0.84");
-            DO(engine, "click reset_effect --wait");
+            DO(engine, "click reset_preset --wait");
             DO(engine, "assert tint_opacity.value < 0.07");
-            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
+            DO(engine, "click --in seg_surface --text Glass --wait");
             DO(engine, "assert refraction.value == 0");
             OpenPage(engine, PageId::ThemeStudio);
             DO(engine, "click btn_reset_theme --wait");
             OpenPage(engine, PageId::CustomShaders);
             DO(engine, "assert tint_opacity missing");
-            DO(engine, "click --in seg_surface --text \"Liquid Glass\" --wait");
-            CHECK(UI::Effects::GetLiquidGlassPreset() == UI::LiquidGlassStyle{});
+            DO(engine, "click --in seg_surface --text Glass --wait");
+            CHECK(UI::Materials::GetGlassPreset() == UI::GlassStyle{});
         } },
         { "CustomShaders_SurfacePlayground_RespectsMotionPreference", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::CustomShaders);

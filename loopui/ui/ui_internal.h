@@ -4,9 +4,9 @@
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
 #include "loopui/platform/windowing/windowing_internal.h"
-#include "loopui/ui/effects.h"
 #include "loopui/ui/frame_internal.h"
 #include "loopui/ui/input/actions_internal.h"
+#include "loopui/ui/materials_internal.h"
 #include "loopui/ui/settings_internal.h"
 #include "loopui/ui/theme_internal.h"
 #include "loopui/ui/ui.h"
@@ -314,20 +314,13 @@ namespace UI::Internal
         void ResetGestures() { ScrollGesture.Reset(); MagnifyGesture.Reset(); }
     };
 
-    struct EffectPresets
-    {
-        WindowBackdropStyle WindowBackdrops[(u8)WindowBackdrop::Count];
-        FrostStyle Frost;
-        LiquidGlassStyle LiquidGlass;
-    };
-
     struct Context
     {
         FrameState* Frame = nullptr;
         Theme::Internal::State* Theme = nullptr;
         Settings::Internal::State* Settings = nullptr;
         Input::Internal::State* Actions = nullptr;
-        EffectPresets Presets = {};
+        Materials::Internal::Presets Presets = {};
 
         SArena* Arena = nullptr;
         FrameContext* FrameContext = nullptr;

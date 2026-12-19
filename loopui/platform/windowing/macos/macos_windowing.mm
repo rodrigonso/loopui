@@ -1463,7 +1463,7 @@ bool Windowing::IsReducedMotion() { return SAtomicLoad(&g_state->ReducedMotion) 
 
 void Windowing::SetAppearance(Appearance appearance)
 {
-    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window backdrop"));
+    S_FAIL_IF(appearance.Backdrop >= Backdrop::Count, S("Invalid window material"));
     OnMainThreadAsync(^{
         MainWindow().appearance = [NSAppearance appearanceNamed:appearance.Dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
         g_state->RequestBackdrop(appearance.Backdrop, SetSystemBackdrop);

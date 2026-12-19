@@ -6,12 +6,12 @@
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
+#include "loopui/ui/materials.h"
 #include "loopui/ui/theme.h"
 #include "loopui/core/types/sstring.h"
 #include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/core/json.h"
-#include <type_traits>
 
 struct SArena;
 namespace Icons
@@ -22,9 +22,6 @@ namespace Icons
 namespace UI
 {
     struct Element;
-    struct FrostStyle;
-    struct LiquidGlassStyle;
-    enum class LiquidGlassVariant : u8;
 
     struct ElementType
     {
@@ -166,7 +163,7 @@ namespace UI
 
         u8 HasShadow : 1 = false;
         u8 PixelSnapping : 2 = 0;
-        Opt<LiquidGlassVariant> GlassShadow = {};
+        Opt<GlassOptics> GlassShadow = {};
         u32 Backdrop = 0;
     };
 
@@ -614,7 +611,7 @@ namespace UI
         Opt<BorderRadius> BorderRadius = {};
         Opt<f32> Opacity = {};
         Opt<bool> PixelSnapping = {};
-        Opt<LiquidGlassVariant> GlassSurface = {};
+        Opt<GlassOptics> GlassSurface = {};
         Renderer::Shader Backdrop = {};
         Opt<Theme::ElevationShadow> Shadow = {};
     };
@@ -632,9 +629,10 @@ namespace UI
         ElementOptions WithDefaults(const ElementOptionsData& defaults) const;
 
       protected:
-        void ApplySurfaceBackground();
-        void ApplySurfaceBackground(const FrostStyle& frost);
-        void ApplySurfaceBackground(const LiquidGlassStyle& glass);
+        void ApplyMaterial(MaterialVariant variant);
+        void ApplyMaterial(SurfaceMaterial material, MaterialVariant variant);
+        void ApplyMaterial(const FrostStyle& frost);
+        void ApplyMaterial(const GlassStyle& glass);
     };
 
     namespace OptionCap
@@ -695,17 +693,24 @@ namespace UI
         Derived& Padding(UI::Padding p) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Padding = p; return static_cast<Derived&>(*this); }
         Derived& Border(UI::Border b) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Border = b; return static_cast<Derived&>(*this); }
         Derived& BackgroundColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BackgroundColor = c; return static_cast<Derived&>(*this); }
-        Derived& SurfaceBackground() requires ((Caps & OptionCap::Surface) != 0) { this->ApplySurfaceBackground(); return static_cast<Derived&>(*this); }
-        // Keep untyped braced initializers bound to the original glass overload.
-        template <typename T>
-        Derived& SurfaceBackground(const T& frost) requires ((Caps & OptionCap::Surface) != 0 && std::is_same_v<T, FrostStyle>)
+        Derived& Material(MaterialVariant variant = MaterialVariant::Default) requires ((Caps & OptionCap::Surface) != 0)
         {
-            this->ApplySurfaceBackground(frost);
+            this->ApplyMaterial(variant);
             return static_cast<Derived&>(*this);
         }
-        Derived& SurfaceBackground(const LiquidGlassStyle& glass) requires ((Caps & OptionCap::Surface) != 0)
+        Derived& Material(SurfaceMaterial material, MaterialVariant variant = MaterialVariant::Default) requires ((Caps & OptionCap::Surface) != 0)
         {
-            this->ApplySurfaceBackground(glass);
+            this->ApplyMaterial(material, variant);
+            return static_cast<Derived&>(*this);
+        }
+        Derived& Material(const FrostStyle& frost) requires ((Caps & OptionCap::Surface) != 0)
+        {
+            this->ApplyMaterial(frost);
+            return static_cast<Derived&>(*this);
+        }
+        Derived& Material(const GlassStyle& glass) requires ((Caps & OptionCap::Surface) != 0)
+        {
+            this->ApplyMaterial(glass);
             return static_cast<Derived&>(*this);
         }
         Derived& BorderColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BorderColor = c; return static_cast<Derived&>(*this); }

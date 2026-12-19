@@ -10,17 +10,6 @@ namespace Json
     struct Value;
 }
 
-namespace UI
-{
-    enum class SurfaceAppearance : u8
-    {
-        Solid,
-        Frost,
-        LiquidGlass,
-        Count
-    };
-}
-
 namespace UI::Settings
 {
     enum class MotionPreference : u8
@@ -67,12 +56,12 @@ namespace UI::Settings
     bool IsShadowsEnabled();
     void SetShadowsEnabled(bool enabled);
 
-    SurfaceAppearance GetSurfaceAppearance();
-    void SetSurfaceAppearance(SurfaceAppearance appearance);
+    SurfaceMaterial GetSurfaceMaterial();
+    void SetSurfaceMaterial(SurfaceMaterial material);
 
-    // The saved preference. GetEnvironment().Backdrop reports the effective material.
-    WindowBackdrop GetWindowBackdrop();
-    void SetWindowBackdrop(WindowBackdrop backdrop);
+    // The saved preference. GetEnvironment().WindowMaterial reports the effective material.
+    WindowMaterial GetWindowMaterial();
+    void SetWindowMaterial(WindowMaterial material);
 
     bool IsEffectiveThemeDark();
     void ResetToDefaults();

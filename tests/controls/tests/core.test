@@ -25,7 +25,7 @@ assert --path page/buttons/row/btn_primary .style.borderColor == "#00000007"
 assert --path page/buttons/row/btn_danger .style.borderColor == "#00000007"
 assert --path page/buttons/row/btn_outline .style.borderColor == "#0000000e"
 assert segmented.style.borderColor == "#00000007"
-click --in surface --text "Liquid Glass" --wait
+click --in surface --text Glass --wait
 click open_dialog --wait
 assert dialog.style.backdropShader == true
 screenshot
@@ -74,7 +74,7 @@ key shift+tab --wait
 assert picker_popup.expanded == false
 assert error_field.state.keyboardFocus == active
 
-test "window backdrops and floating surfaces stay independent with offscreen fallback" --size 900x600 --theme dark --reduced-motion
+test "window materials and floating surfaces stay independent with offscreen fallback" --size 900x600 --theme dark --reduced-motion
 click --in backdrop --name Subtle --wait
 assert --in surface --name Solid .behavior.selected == true
 key Right --wait
@@ -83,7 +83,7 @@ key Space --wait
 click --in surface --name Frost --wait
 assert --in backdrop --name Layered .behavior.selected == true
 assert app_bar.style.backgroundColor == "#15151aff"
-click --in backdrop --name Frosted --wait
+click --in backdrop --name Frost --wait
 assert --in surface --name Frost .behavior.selected == true
 prefer theme light --wait
 assert app_bar.style.backgroundColor == "#ffffffff"

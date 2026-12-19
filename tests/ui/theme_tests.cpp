@@ -12,10 +12,10 @@ namespace UiTests
         LoopTest::TempDir directory(S("appearance"));
         if (!CHECK(directory.Ready)) return;
         Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
-        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
-        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
-        Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
-        Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
+        CHECK(Settings::GetSurfaceMaterial() == UI::SurfaceMaterial::Solid);
+        CHECK(Settings::GetWindowMaterial() == UI::WindowMaterial::Solid);
+        Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
+        Settings::SetWindowMaterial(UI::WindowMaterial::Layered);
         CHECK(Settings::SetRoundnessPercent(150));
         CHECK(!Settings::SetRoundnessPercent(321));
         Close(app);
@@ -23,11 +23,11 @@ namespace UiTests
         app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetRoundnessPercent() == 150);
         CHECK(Theme::ControlRadius() == 9 && Theme::PanelRadius() == 15);
-        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::LiquidGlass);
-        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Layered);
+        CHECK(Settings::GetSurfaceMaterial() == UI::SurfaceMaterial::Glass);
+        CHECK(Settings::GetWindowMaterial() == UI::WindowMaterial::Layered);
         DO(app->Engine, "wait --frames 1");
-        CHECK(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid);
-        CHECK(Host::GetLastOutput(app->Host).Appearance.Backdrop == UI::WindowBackdrop::Layered);
+        CHECK(UI::GetEnvironment().WindowMaterial == UI::WindowMaterial::Solid);
+        CHECK(Host::GetLastOutput(app->Host).Appearance.Backdrop == UI::WindowMaterial::Layered);
         const auto custom = Theme::IdOf(S("Custom"));
         auto draft = Theme::GetBuiltInLight();
         draft.Radii = { 0, 5 };
@@ -36,14 +36,27 @@ namespace UiTests
         CHECK(Theme::ControlRadius() == 0 && Theme::PanelRadius() == 15 && Theme::CornerRadius(180) == 540);
         Theme::Definition stored;
         CHECK(Theme::Get(custom, &stored) && stored == draft);
-        Settings::SetWindowBackdrop(UI::WindowBackdrop::Frosted);
+        Settings::SetWindowMaterial(UI::WindowMaterial::Frost);
         Settings::ResetToDefaults();
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
         CHECK(Settings::GetRoundnessPercent() == 100 && Theme::ControlRadius() == 6);
-        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Solid);
-        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Solid);
+        CHECK(Settings::GetSurfaceMaterial() == UI::SurfaceMaterial::Solid);
+        CHECK(Settings::GetWindowMaterial() == UI::WindowMaterial::Solid);
+        Close(app);
+    }
+
+    void Settings_SavedMaterialIdentifiers_RestoreGlassAndFrost()
+    {
+        LoopTest::TempDir directory(S("material-settings"));
+        SChar config[FileSystem::MaxPathLength];
+        if (!CHECK(directory.Ready && directory.Join(S("config.json"), config, FileSystem::MaxPathLength))) return;
+        constexpr char saved[] = R"({"config":{"surfaceAppearance":"LiquidGlass","windowBackdrop":"Frosted"}})";
+        if (!CHECK(FileSystem::WriteEntireFileAtomic(config, saved, sizeof(saved) - 1))) return;
+        Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
+        CHECK(Settings::GetSurfaceMaterial() == UI::SurfaceMaterial::Glass);
+        CHECK(Settings::GetWindowMaterial() == UI::WindowMaterial::Frost);
         Close(app);
     }
 
@@ -53,10 +66,10 @@ namespace UiTests
         if (!CHECK(directory.Ready)) return;
         Session* app = OpenFor<HarnessInteractionApp<0>>(directory);
         DO(app->Engine, "files changes --reset");
-        Settings::SetWindowBackdrop(UI::WindowBackdrop::Subtle);
-        Settings::SetWindowBackdrop(UI::WindowBackdrop::Layered);
-        Settings::SetSurfaceAppearance(UI::SurfaceAppearance::Frost);
-        Settings::SetWindowBackdrop(UI::WindowBackdrop::Frosted);
+        Settings::SetWindowMaterial(UI::WindowMaterial::Subtle);
+        Settings::SetWindowMaterial(UI::WindowMaterial::Layered);
+        Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Frost);
+        Settings::SetWindowMaterial(UI::WindowMaterial::Frost);
         CHECK(Tasks::Internal::Snapshot(Host::GetEvents(app->Host)).InFlight == 1);
         DO(app->Engine, "wait");
         const auto* writes = Automation::Result(DO(app->Engine, "files changes"));
@@ -64,8 +77,8 @@ namespace UiTests
         Close(app);
 
         app = OpenFor<HarnessInteractionApp<0>>(directory);
-        CHECK(Settings::GetWindowBackdrop() == UI::WindowBackdrop::Frosted);
-        CHECK(Settings::GetSurfaceAppearance() == UI::SurfaceAppearance::Frost);
+        CHECK(Settings::GetWindowMaterial() == UI::WindowMaterial::Frost);
+        CHECK(Settings::GetSurfaceMaterial() == UI::SurfaceMaterial::Frost);
         Close(app);
     }
 

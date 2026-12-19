@@ -9,6 +9,7 @@
 #include "loopui_shaders/RetroCrt.h"
 #include "loopui_shaders/Sunset.h"
 #include <initializer_list>
+#include <iterator>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -54,6 +55,7 @@ namespace Harness::Cli::GalleryApp
             Point32 DragStart = {};
             i32 Background = 0;
             i32 Shape = 0;
+            UI::MaterialVariant Variant = UI::MaterialVariant::Default;
             bool Playing = false;
             f32 Phase = 0;
         };
@@ -61,8 +63,8 @@ namespace Harness::Cli::GalleryApp
         struct State
         {
             PresetColor SurfaceTint;
-            PresetColor BackdropTint;
-            PresetColor BackdropFallback;
+            PresetColor WindowTint;
+            PresetColor WindowFallback;
             Playground Preview = {};
             Image::Handle Sample = {};
             Image::Handle Custom = {};
@@ -83,8 +85,8 @@ namespace Harness::Cli::GalleryApp
         void Shutdown()
         {
             UI::ColorPicker::ReleaseState(g->SurfaceTint.Picker);
-            UI::ColorPicker::ReleaseState(g->BackdropTint.Picker);
-            UI::ColorPicker::ReleaseState(g->BackdropFallback.Picker);
+            UI::ColorPicker::ReleaseState(g->WindowTint.Picker);
+            UI::ColorPicker::ReleaseState(g->WindowFallback.Picker);
             Image::Release(&g->Custom);
             Image::Release(&g->Sample);
         }
@@ -220,7 +222,7 @@ namespace Harness::Cli::GalleryApp
         void SceneTools(Playground& preview)
         {
             UI::BeginContainer(S("scene_tools"), WrapRowOptions());
-            BuildSurfacePicker(S("seg_surface"));
+            BuildSurfaceMaterialPicker(S("seg_surface"));
             const SChar* backgrounds[] = { S("Bloom"), S("Pacific"), S("Photo") };
             const SChar* shapes[] = { S("Card"), S("Pill"), S("Circle") };
             const i32 background = Segmented(S("scene_background"), backgrounds, preview.Background);
@@ -280,7 +282,7 @@ namespace Harness::Cli::GalleryApp
             UI::BeginContainer(S("studio_card"), UI::ElementOptions{}.Width(UI::SizePixels(width))
                 .MaxWidth(UI::SizePercent(96)).Height(UI::SizePixels(height)).Column().Gap(UI::Sp(8))
                 .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center)
-                .SurfaceBackground().BorderRadius(UI::BorderRadius(radius))
+                .Material(preview.Variant).BorderRadius(UI::BorderRadius(radius))
                 .Border(UI::Border(1)).BorderColor(UI::Theme::GetColor(UI::Theme::ColorToken::Border))
                 .BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::Floating)));
             if (preview.Background == 0)
@@ -299,49 +301,56 @@ namespace Harness::Cli::GalleryApp
             if (Slider(id, name, value, 0, 1)) field = value;
         }
 
-        template <typename T>
-        void BeginSurfaceSliders(const SChar* id, T& style, std::initializer_list<Preset<T>> presets)
+        void BeginSurfaceSliders(Opt<Color>& tint)
         {
-            UI::BeginContainer(S("effect_tools"), WrapRowOptions());
-            PresetRow(id, style, presets);
-            if (Button(S("reset_effect"), S("Reset effect"))) style = {};
-            UI::EndContainer();
-
             BeginSliders();
-            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), style.TintColor,
+            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), tint,
                 UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised));
         }
 
-        void SurfaceControls(UI::SurfaceAppearance appearance)
+        void SurfaceControls(UI::SurfaceMaterial material, UI::MaterialVariant& variant)
         {
-            if (appearance == UI::SurfaceAppearance::Frost)
+            UI::BeginContainer(S("material_tools"), WrapRowOptions());
+            const SChar* variants[] = { S("Default"), S("Light"), S("Regular"), S("Heavy") };
+            static_assert(std::size(variants) == (u32)UI::MaterialVariant::Count);
+            const i32 picked = Segmented(S("material_variant"), variants, (i32)variant);
+            if (picked >= 0)
             {
-                auto frost = UI::Effects::GetFrostPreset();
-                BeginSurfaceSliders(S("frost_tools"), frost, {
-                    { S("light_frost"), S("Light"), UI::FrostStyle::Light() },
-                    { S("regular_frost"), S("Regular"), UI::FrostStyle::Regular() },
-                    { S("heavy_frost"), S("Heavy"), UI::FrostStyle::Heavy() },
-                });
+                variant = (UI::MaterialVariant)picked;
+                UI::RequestNextFrame(UI::FrameReason::Input);
+            }
+            if (material == UI::SurfaceMaterial::Glass)
+            {
+                UI::BeginContainer(S("glass_tools"), WrapRowOptions().Width(UI::SizeFit()));
+                if (Button(S("prism"), S("Prism")))
+                    UI::Materials::SetGlassPreset(variant, { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f });
+                if (Button(S("diffuse"), S("Diffuse")))
+                    UI::Materials::SetGlassPreset(variant, { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f });
+                UI::EndContainer();
+            }
+            if (Button(S("reset_preset"), S("Reset preset"))) UI::Materials::ResetSurfacePreset(material, variant);
+            UI::EndContainer();
+
+            if (material == UI::SurfaceMaterial::Frost)
+            {
+                auto frost = UI::Materials::GetFrostPreset(variant);
+                BeginSurfaceSliders(frost.TintColor);
                 OpacitySlider(S("tint_opacity"), S("Tint opacity"), frost.TintOpacity, frost.ResolvedTintOpacity());
                 OpacitySlider(S("luminosity"), S("Luminosity opacity"), frost.LuminosityOpacity, frost.ResolvedLuminosityOpacity());
                 Slider(S("blur_sigma"), S("Blur sigma"), frost.BlurSigma, 0, 60, 1, 0);
                 Slider(S("saturation_boost"), S("Saturation"), frost.SaturationBoost, 0, 2);
                 Slider(S("noise_strength"), S("Noise strength"), frost.NoiseStrength, 0, 0.2f);
-                UI::Effects::SetFrostPreset(frost);
+                UI::Materials::SetFrostPreset(variant, frost);
             }
             else
             {
-                auto glass = UI::Effects::GetLiquidGlassPreset();
-                BeginSurfaceSliders(S("glass_tools"), glass, {
-                    { S("clear_glass"), S("Clear"), UI::LiquidGlassStyle::Clear() },
-                    { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
-                    { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
-                });
+                auto glass = UI::Materials::GetGlassPreset(variant);
+                BeginSurfaceSliders(glass.TintColor);
                 Slider(S("tint_opacity"), S("Tint opacity"), glass.TintOpacity, 0, 1);
                 Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 1);
                 Slider(S("blur_sigma"), S("Blur sigma"), glass.BlurSigma, 0, 12, 0.1f, 1);
                 Slider(S("highlight"), S("Highlight"), glass.Highlight, 0, 2);
-                UI::Effects::SetLiquidGlassPreset(glass);
+                UI::Materials::SetGlassPreset(variant, glass);
             }
             UI::EndContainer();
         }
@@ -355,8 +364,8 @@ namespace Harness::Cli::GalleryApp
             SceneSurface(preview, canvas);
             UI::EndContainer();
 
-            const auto appearance = UI::Settings::GetSurfaceAppearance();
-            if (appearance != UI::SurfaceAppearance::Solid) SurfaceControls(appearance);
+            const auto material = UI::Settings::GetSurfaceMaterial();
+            if (material != UI::SurfaceMaterial::Solid) SurfaceControls(material, preview.Variant);
         }
 
         void Aurora()
@@ -449,8 +458,8 @@ namespace Harness::Cli::GalleryApp
         {
             StoryHeader(S("Explore image filters, interactive materials and animated scenes built with WGSL."));
             Example(S("surface_playground"), S("Surface Playground"), UI::Settings::IsMotionReduced()
-                ? S("Drag the surface to compare effects across the gallery. Choose Full motion in Theme Studio to enable Play.")
-                : S("Drag the surface or press Play to move the background. Changes apply across the gallery."), SurfacePlayground);
+                ? S("Drag the surface to compare materials. Choose Full motion in Theme Studio to enable Play.")
+                : S("Drag the surface or press Play to move the background. Edits apply to the selected variant."), SurfacePlayground);
             UI::Divider(S("photo_divider"));
             Example(S("photo_studio"), S("Photo Studio"),
                 S("Drag the divider to compare the original on the left with your edits on the right."), PhotoStudio);
@@ -464,19 +473,19 @@ namespace Harness::Cli::GalleryApp
         }
     }
 
-    void BuildBackdropControls(UI::WindowBackdrop backdrop)
+    void BuildWindowMaterialControls(UI::WindowMaterial material)
     {
-        auto style = UI::Effects::GetWindowBackdropPreset(backdrop);
+        auto style = UI::Materials::GetWindowPreset(material);
         const Color background = UI::Theme::GetColor(UI::Theme::ColorToken::Background);
         BeginSliders(S("backdrop_adjustments"));
-        g->BackdropTint.Build(S("Tint color"), S("backdrop_tint"), S("theme_backdrop_tint"), style.TintColor, background);
-        OpacitySlider(S("backdrop_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity(backdrop));
-        g->BackdropFallback.Build(S("Fallback color"), S("backdrop_fallback"), S("theme_backdrop_fallback"), style.FallbackColor, background);
+        g->WindowTint.Build(S("Tint color"), S("backdrop_tint"), S("theme_backdrop_tint"), style.TintColor, background);
+        OpacitySlider(S("backdrop_opacity"), S("Tint opacity"), style.TintOpacity, style.ResolvedTintOpacity(material));
+        g->WindowFallback.Build(S("Fallback color"), S("backdrop_fallback"), S("theme_backdrop_fallback"), style.FallbackColor, background);
         UI::EndContainer();
-        UI::Text(S("backdrop_hint"), Label(UI::GetEnvironment().Backdrop == UI::WindowBackdrop::Solid
-            ? S("Showing the fallback color while the native backdrop is unavailable.")
-            : S("Set tint opacity above zero to color the backdrop. The fallback replaces it when transparency is unavailable.")), SecondaryText());
-        UI::Effects::SetWindowBackdropPreset(backdrop, style);
+        UI::Text(S("backdrop_hint"), Label(UI::GetEnvironment().WindowMaterial == UI::WindowMaterial::Solid
+            ? S("Showing the fallback color while the window material is unavailable.")
+            : S("Set tint opacity above zero to color the material. The fallback replaces it when transparency is unavailable.")), SecondaryText());
+        UI::Materials::SetWindowPreset(material, style);
     }
 
     const DomainModule ShadersModule = { .Initialize = Initialize, .BuildPage = BuildPage, .Shutdown = Shutdown };

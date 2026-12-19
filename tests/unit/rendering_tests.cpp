@@ -61,7 +61,7 @@ namespace UnitTests
         auto apply = [&](Backdrop mode)
         {
             ++calls;
-            if (mode == Backdrop::Frosted) return false;
+            if (mode == Backdrop::Frost) return false;
             native = mode;
             return true;
         };
@@ -87,11 +87,11 @@ namespace UnitTests
         window.UpdateBackdrop(backdrop.Requested, true, apply);
         present();
         Expect(native == Backdrop::Subtle && backdrop.ForFrame() == native, "restoring transparency reapplies the request");
-        window.UpdateBackdrop(Backdrop::Frosted, true, apply);
+        window.UpdateBackdrop(Backdrop::Frost, true, apply);
         Expect(native == Backdrop::Subtle && backdrop.ForFrame() == Backdrop::Solid, "failed switch keeps the old material covered");
-        Expect(backdrop.PresetForFrame() == Backdrop::Frosted, "a failed switch uses the new material's fallback");
+        Expect(backdrop.PresetForFrame() == Backdrop::Frost, "a failed switch uses the new material's fallback");
         present();
-        Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Frosted, "a failed switch clears the previous material");
+        Expect(native == Backdrop::Solid && backdrop.Requested == Backdrop::Frost, "a failed switch clears the previous material");
     }
 
     void Window_BackdropReversal_IgnoresStalePresentations()

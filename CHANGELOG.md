@@ -27,14 +27,14 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   presentation while a menu owns keyboard input.
 - `DropdownMenu::HandleContextMenu` supports right-click, Shift+F10 and the Menu key through
   the rebindable `nav.contextMenu` action.
-- [Native window backdrops](docs/styling.md#window-backdrops) on Windows and macOS.
-  On macOS, `Subtle` and `Layered` use the same blur as `Frosted` with theme-dependent tint.
-  `UI::Settings::SetWindowBackdrop` saves the preference, and the app bar shows the
+- [Native window materials](docs/styling.md#window-materials) on Windows and macOS.
+  On macOS, `Subtle` and `Layered` use the same blur as `Frost` with theme-dependent tint.
+  `UI::Settings::SetWindowMaterial` saves the preference, and the app bar shows the
   material automatically unless you set its background. Windows keeps ClearType for text
   runs fully over known opaque fills and uses grayscale for runs that cross onto the material.
-  `UI::Effects::SetWindowBackdropPreset` sets a per-material tint, opacity and opaque
+  `UI::Materials::SetWindowPreset` sets a per-material tint, opacity and opaque
   fallback color without changing the saved preference. Edit each preset in Gallery's
-  **Theme Studio → Window Backdrop** or switch materials from **Settings → Window backdrop**.
+  **Theme Studio → Window Material** or switch materials from **Settings → Window material**.
 - [Text editor whitespace markers](docs/ui.md#text-editor-whitespace): `RenderWhitespace`
   shows spaces and tabs in the selection, at boundaries, at line ends or throughout the
   document. `WhitespaceColor` overrides the theme color.
@@ -42,12 +42,10 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,
   while retaining per-element settings, clipping and blend order.
-- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable
-  app-wide in Gallery's **Custom shaders → Surface Playground**.
-- `.SurfaceBackground(UI::LiquidGlassStyle::Clear())` applies Gallery's Clear glass
-  to a single surface without changing the app preference.
-- `.SurfaceBackground(UI::FrostStyle::Light())` applies Frost to one surface.
-  Choose Light, Regular or Heavy in Gallery's **Surface Playground** or customize the style.
+- [Shared material variants](docs/styling.md#floating-surfaces): `.Material(UI::MaterialVariant::Light)`
+  follows the user's preference for Solid, Light Frost or clear Glass. `Default`, `Light`,
+  `Regular` and `Heavy` each have independent [Frost and Glass presets](docs/styling.md#custom-surface-presets).
+  Edit them in Gallery's **Custom shaders → Surface Playground**. Heavy Glass increases tint and blur.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
 - [Live window automation](docs/harness.md#driving-a-live-window): discover opted-in windows
@@ -60,6 +58,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- **Breaking:** `.Material()` replaces `.SurfaceBackground()`. Use `UI::SurfaceMaterial` and
+  `UI::WindowMaterial` instead of `SurfaceAppearance` and `WindowBackdrop`, including the matching
+  `UI::Settings` getters and setters. `LiquidGlass` is now `Glass` and `Frosted` is `Frost`.
+  Saved preferences retain their existing file format. `UI::Materials` replaces `UI::Effects`
+  (`loopui/ui/materials.h`); surface preset setters now take the variant first.
 - **Breaking:** `TextEditor::Text` now returns a borrowed, read-only `TextView`. Use `.Data`
   and `.Length` instead of `SString_Cstr` and `SString_Length`, and make edits through
   [`ReplaceRange` or `SetText`](docs/ui.md#text-editor-edits-and-geometry).
@@ -76,16 +79,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Gallery's Surface Playground has a larger preview over Bloom, Pacific or the Photo Studio image.
 - Frost adapts blur resolution to the radius and display scale. Broad blurs use fewer
   passes and smaller textures, and a zero blur radius keeps the backdrop sharp.
-- Regular Liquid Glass defaults to 32% tint, blur sigma 4 and 0.4 highlight strength.
+- Regular Glass defaults to 32% tint, blur sigma 4 and 0.4 highlight strength.
   Larger panels gain blur and refraction. Dark-theme shadows are lighter, and
   compact controls adapt text and icon contrast to the backdrop.
-- Clear glass keeps larger panes sharper than compact controls and limits refraction
+- Light Glass keeps larger panes sharper than compact controls and limits refraction
   and highlights to the rim, preserving local color around corners.
-- Blurred Clear panes and wide Regular blurs use smaller backdrop captures.
+- Blurred Light panes and wide Regular blurs use smaller backdrop captures.
   Adaptive text and icons reuse the capture without a separate pass.
-- Frost and Liquid Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
+- Frost and Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
   to halve blur texture memory without reducing resolution.
-- **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces
+- **Breaking:** [`UI::GlassStyle`](docs/styling.md#custom-surface-presets) replaces
   `BlurRadius` with `BlurSigma` and `ResolvedTintOpacity()` with plain `TintOpacity`.
   `Refraction` is linear (0 to 1) and `Highlight` ranges from 0 to 2.
 - **Breaking:** If you include `loopui/ui/ui.h` directly, include `loopui/ui/components/component.h`
@@ -110,7 +113,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Runs and command details animate on expand and collapse unless reduced motion is enabled.
 - Updated `Keyboard` and `Hardware` glyphs on Windows and `Restart`, `OpenFile` and `Revert` on macOS.
 - Dark `SurfaceSunken` now uses translucent black so segmented tracks and file drop zones
-  retain the color of the underlying surface or window backdrop.
+  retain the color of the underlying surface or window material.
 - **Breaking:** `UI::PushFocusScope` now takes `FocusScopeOptions` instead of a `bool`. Replace
   `PushFocusScope(id, true)` with `PushFocusScope(id, { .HoldsCancel = true })`.
 - **Breaking:** Use `UI::SetKeyboardFocus(id)` without a state. The control determines whether
@@ -119,7 +122,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Tab and Shift+Tab dismiss menus and list pickers and continue past the trigger, visiting
   `MultiSelect` bulk actions first. Up and Down open focused list pickers. Escape dismisses
   one scope at a time, after any pending local edit handles it.
-- Window backdrop and floating surface preferences now write to disk in the background
+- Window material and floating surface preferences now write to disk in the background
   instead of blocking the frame when you switch appearances.
 - **Breaking:** CLI and app [automation protocols](docs/harness.md#upgrading-loopui) must
   match (currently 3). Check `loopui version`, then rebuild with a compatible SDK or use its CLI.
@@ -128,7 +131,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   adds focus, selection, group, tab and slider state. Only repeated IDs include `path`.
 - Live errors include recovery guidance and interrupted typing reports completed characters.
   `key` accepts `Left`, `Right`, `Up` and `Down`. `--frame` is offscreen-only.
-- **Breaking:** [animation](docs/styling.md#motion--surface-appearance) now lives in `UI::Animation`.
+- **Breaking:** [animation](docs/styling.md#motion--surface-material) now lives in `UI::Animation`.
   Replace `UI::Anim<T>`, `UI::AnimFloat` and `UI::AnimColor` with `State<T>`, `Float` and `Color`
   in that namespace.
   Use `To`, `From` and `Snap` in that namespace instead of `UI::Animate`, `UI::AnimateFrom`
@@ -142,7 +145,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   to check whether the tooltip is shown.
 - **Breaking:** `UI::FrameReason::Looping` is now `Decorative`. Update `looping` in CLI
   wait results and `requested.looping` in `perf` to `decorative` and `requested.decorative`.
-  [Decorative motion](docs/styling.md#motion--surface-appearance) supports finite animations as
+  [Decorative motion](docs/styling.md#motion--surface-material) supports finite animations as
   well as repeating effects, without delaying `wait` or `--wait`.
 - **Breaking:** [themes](docs/styling.md#themes) can now be added, edited and removed at runtime.
   Replace `config.Themes` with `UI::Theme::Set` in `App::Initialize`. Use `UI::Settings::SetTheme`
@@ -164,16 +167,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `loopui/automation/automation_internal.h`, and use `Automation::` instead of `Harness::Automation::`.
 - macOS apps now load shaders from the LoopUI library instead of shipping a
   second copy of `LoopUI.metallib` in the app bundle.
-- **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceAppearance` and
-  `GetSurfaceAppearance`. The [preference](docs/styling.md#motion--surface-appearance)
-  starts at `Solid`; the old flag isn't migrated. Replace `.Frost()` or `.Material(...)`
-  with `.SurfaceBackground()` or use `.BackdropShader(...)` for a fixed effect.
-- **Breaking:** Replace `FrostMaterial` with `UI::Effects::SetFrostPreset` and
+- **Breaking:** Replace the Frost toggle with `UI::Settings::SetSurfaceMaterial` and
+  `GetSurfaceMaterial`. The [preference](docs/styling.md#floating-surfaces)
+  starts at `Solid`; the old flag isn't migrated. Use `.Material()` to follow it or
+  `.BackdropShader(...)` for a fixed shader.
+- **Breaking:** Replace `FrostMaterial` with `UI::Materials::SetFrostPreset` and
   `Renderer::MaterialStyle` with `UI::FrostStyle`. Replace `Renderer::DrawMaterial(rect, style)`
-  with `Renderer::DrawBackdropShader(UI::Effects::Frost(style), rect)` and clip rounded corners explicitly.
+  with `Renderer::DrawBackdropShader(UI::Materials::Frost(style), rect)` and clip rounded corners explicitly.
 - Large translucent overlays such as dialog backdrops now use a simpler shader
   on Direct3D 11 and Metal.
-- Shadows on large translucent surfaces, including Frost and Liquid Glass dialogs,
+- Shadows on large translucent surfaces, including Frost and Glass dialogs,
   skip shading the transparent interior.
 - [Spinners](docs/ui.md#spinners) and loading buttons now use a thin track with a
   short, rounded accent that rotates once per second. A dedicated shader draws

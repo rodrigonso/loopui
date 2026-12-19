@@ -8,7 +8,7 @@ namespace Windowing
         Solid,
         Subtle,
         Layered,
-        Frosted,
+        Frost,
         Count,
     };
 
