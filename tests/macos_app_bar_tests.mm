@@ -14,10 +14,11 @@ namespace
     {
         u16 Height;
         Action Run = Action::Check;
+        i32 Inset = -1; // Negative uses the default inset.
     };
 
     constexpr Step c_steps[] = {
-        { 0 }, { 46, Action::Resize }, { 38 }, { 64, Action::ResetOneButton }, { 46 },
+        { 0 }, { 46, Action::Resize }, { 38 }, { 46, Action::Resize, 24 }, { 38, Action::Check, 0 }, { 64, Action::ResetOneButton }, { 46 },
         { 64, Action::Resize }, { 38, Action::ToggleFullScreen }, { 46, Action::ToggleFullScreen }, { 0 }, { 64 }, { 0 },
     };
     constexpr NSWindowButton c_buttons[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
@@ -28,7 +29,9 @@ namespace
     {
         const u16 height = c_steps[g_step].Height;
         if (!height) return;
-        UI::AppBar::Begin(S("bar"), UI::AppBar::Options{}.Height(UI::SizePixels(height)));
+        UI::AppBar::Options options = UI::AppBar::Options{}.Height(UI::SizePixels(height));
+        if (c_steps[g_step].Inset >= 0) options.ControlInset((u16)c_steps[g_step].Inset);
+        UI::AppBar::Begin(S("bar"), options);
         UI::AppBar::PlatformControls();
         UI::AppBar::End();
     }
@@ -55,16 +58,28 @@ namespace
         LoopTest::Expect(top == 0 && NSHeight(bar) == originalHeight,
             "title bar decoration stays at its native position and height");
         LoopTest::Expect(metrics.MinimumHeight == originalMetrics.MinimumHeight
-            && metrics.LeadingControlInset == originalMetrics.LeadingControlInset, "button alignment preserves native app bar metrics");
+            && (height || metrics.LeadingControlInset == originalMetrics.LeadingControlInset),
+            "button alignment preserves native app bar metrics");
+        NSButton* zoomButton = [window standardWindowButton:NSWindowZoomButton];
+        const NSRect zoom = [content convertRect:zoomButton.bounds fromView:zoomButton];
+        if (height) LoopTest::Expect(metrics.LeadingControlInset == (u16)ceil(NSMaxX(zoom) + 8.0), "leading inset follows buttons");
+        const CGFloat firstDx = [window standardWindowButton:c_buttons[0]].frame.origin.x - native[0].origin.x;
 
         for (size_t i = 0; i < std::size(c_buttons); ++i)
         {
             NSButton* button = [window standardWindowButton:c_buttons[i]];
             if (!LoopTest::Expect(button && !button.hidden, "native button visible")) continue;
             const NSRect original = native[i];
-            LoopTest::Expect(button.frame.origin.x == original.origin.x && NSEqualSizes(button.frame.size, original.size),
+            const CGFloat dx = button.frame.origin.x - original.origin.x;
+            LoopTest::Expect(std::abs(dx - firstDx) < 0.01 && NSEqualSizes(button.frame.size, original.size),
                 "native button size and horizontal spacing preserved");
             const NSRect rect = [content convertRect:button.bounds fromView:button];
+            if (i == 0 && height)
+            {
+                const i32 override = c_steps[g_step].Inset;
+                const CGFloat expected = override >= 0 ? override : (height - NSHeight(rect)) * 0.5;
+                LoopTest::Expect(std::abs(NSMinX(rect) - expected) <= 0.5, override >= 0 ? "left inset uses override" : "left inset equals top inset");
+            }
             const CGFloat y = content.isFlipped ? NSMidY(rect) : NSHeight(content.bounds) - NSMidY(rect);
             if (height) LoopTest::Expect(std::abs(y - height * 0.5) <= 0.5, "native button centered");
             else LoopTest::Expect(NSEqualRects(button.frame, original), "native button frame restored");

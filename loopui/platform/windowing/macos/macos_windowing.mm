@@ -35,6 +35,7 @@ namespace
         bool InLiveResize = false;
         bool InFullScreen = false;
         u32 AppBarHeight = 0;
+        u32 AppBarControlInset = Windowing::DefaultControlInset;
         Windowing::Internal::SurfaceFrame PendingResize = {};
         Opt<Color> LayerBackground = {}; // Main thread only.
         u32 SystemDark = 1;
@@ -117,7 +118,7 @@ namespace
 
     struct WindowButtonLayout
     {
-        Windowing::AppBarMetrics Update(NSView* view, u32 height)
+        Windowing::AppBarMetrics Update(NSView* view, u32 height, u32 insetOverride)
         {
             NSWindow* window = view.window;
             NSButton* buttons[Count] = {
@@ -131,30 +132,43 @@ namespace
                 && parent != window.contentView.superview && ![parent isDescendantOf:window.contentView];
             if (!canPosition || parent != ActiveParent) Restore();
 
-            // AppKit can reset one button independently. Measure each at its native Y.
+            // AppKit can reset one button independently. Measure each at its native position.
             NSRect bounds = NSZeroRect;
             for (size_t i = 0; i < Count; ++i)
             {
                 NSButton* button = buttons[i];
                 if (button.window != window) continue;
                 NSRect frame = button.frame;
-                if (Controls[i] == button) frame.origin.y = NativeY[i];
+                if (Controls[i] == button)
+                {
+                    frame.origin.x = NativeX[i];
+                    frame.origin.y = NativeY[i];
+                }
                 else if (canPosition)
                 {
                     Controls[i] = button;
+                    NativeX[i] = frame.origin.x;
                     NativeY[i] = frame.origin.y;
                 }
                 bounds = NSUnionRect(bounds, [view convertRect:frame fromView:button.superview]);
             }
 
-            const Windowing::AppBarMetrics metrics = {
-                .LeadingControlInset = (u16)std::min<f64>(UINT16_MAX, ceil(NSMaxX(bounds) + 8.0)),
+            const auto leadingInset = [](const NSRect& rect) { return (u16)std::min<f64>(UINT16_MAX, ceil(NSMaxX(rect) + 8.0)); };
+            Windowing::AppBarMetrics metrics = {
+                .LeadingControlInset = leadingInset(bounds),
                 .MinimumHeight = (u16)std::min<f64>(UINT16_MAX, ceil(std::max(28.0, NSMaxY(bounds) + 4.0))),
                 .ControlsAreNative = true,
             };
             if (!canPosition) return metrics;
             const NSRect bar = [view convertRect:parent.bounds fromView:parent];
-            if (NSMinY(bar) != 0 || !NSContainsRect(bar, bounds) || height < metrics.MinimumHeight
+            const CGFloat scale = BackingScaleForView(view);
+            const CGFloat offset = round((height * 0.5 - NSMidY(bounds)) * scale) / scale;
+            const CGFloat topInset = std::max<CGFloat>(0.0, (height - NSHeight(bounds)) * 0.5);
+            const CGFloat leftInset = insetOverride == Windowing::DefaultControlInset ? topInset : (CGFloat)insetOverride;
+            const CGFloat shift = round((leftInset - NSMinX(bounds)) * scale) / scale;
+            NSRect moved = bounds;
+            moved.origin.x += shift;
+            if (NSMinY(bar) != 0 || !NSContainsRect(bar, moved) || height < metrics.MinimumHeight
                 || height < NSHeight(bar) || height > NSHeight(view.bounds))
             {
                 Restore();
@@ -163,10 +177,10 @@ namespace
 
             // Moving the parent would also move AppKit's window-edge decoration.
             ActiveParent = parent;
-            const CGFloat scale = BackingScaleForView(view);
-            const CGFloat offset = round((height * 0.5 - NSMidY(bounds)) * scale) / scale;
-            Position(offset);
+            Position(shift, offset);
+            bounds = moved;
             bounds.origin.y += offset;
+            metrics.LeadingControlInset = leadingInset(bounds);
             OverflowHitBounds = NSMaxY(bounds) > NSMaxY(bar) ? [view convertRect:bounds toView:view.superview] : NSZeroRect;
             return metrics;
         }
@@ -189,16 +203,17 @@ namespace
         static constexpr size_t Count = 3;
         __weak NSView* ActiveParent = nil;
         __weak NSButton* Controls[Count] = {};
+        CGFloat NativeX[Count] = {};
         CGFloat NativeY[Count] = {};
         NSRect OverflowHitBounds = {};
 
         void Restore()
         {
-            Position(0);
+            Position(0, 0);
             *this = {};
         }
 
-        void Position(CGFloat offset) const
+        void Position(CGFloat dx, CGFloat offset) const
         {
             NSView* parent = ActiveParent;
             if (!parent) return;
@@ -208,8 +223,8 @@ namespace
                 NSButton* button = Controls[i];
                 if (button.superview != parent) continue;
                 const NSPoint origin = button.frame.origin;
-                const CGFloat y = NativeY[i] + offset;
-                if (origin.y != y) [button setFrameOrigin:NSMakePoint(origin.x, y)];
+                const NSPoint target = NSMakePoint(NativeX[i] + dx, NativeY[i] + offset);
+                if (origin.x != target.x || origin.y != target.y) [button setFrameOrigin:target];
             }
         }
     };
@@ -293,7 +308,8 @@ namespace
 
 - (Windowing::AppBarMetrics)layoutWindowButtons
 {
-    return _windowButtons.Update(self, g_state->InFullScreen ? 0 : SAtomicLoad(&g_state->AppBarHeight));
+    return _windowButtons.Update(self, g_state->InFullScreen ? 0 : SAtomicLoad(&g_state->AppBarHeight),
+        SAtomicLoad(&g_state->AppBarControlInset));
 }
 
 - (NSView*)hitTest:(NSPoint)point
@@ -1529,10 +1545,13 @@ void Windowing::SetAppBarLayout(const AppBarLayout& layout)
 {
     g_state->SetDragAreas(layout);
     const u32 height = layout.PlatformControlsHeight;
-    if (SAtomicExchange(&g_state->AppBarHeight, height) == height) return;
+    const u32 inset = layout.PlatformControlsInset ? layout.PlatformControlsInset.Value : Windowing::DefaultControlInset;
+    const bool heightSame = SAtomicExchange(&g_state->AppBarHeight, height) == height;
+    const bool insetSame = SAtomicExchange(&g_state->AppBarControlInset, inset) == inset;
+    if (heightSame && insetSame) return;
     OnMainThreadAsync(^{
         if (!g_state->InFullScreen && !SAtomicLoad(&g_state->DestroyScheduled))
-            [ContentView() layoutWindowButtons];
+            UpdateWindowMetrics(MainWindow());
     });
 }
 

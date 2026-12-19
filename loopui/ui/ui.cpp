@@ -951,7 +951,10 @@ namespace UI
         {
             const Rect32 bounds = bar.PlatformControlsBar->Geometry.BorderRect;
             if (bounds.Top == 0 && bounds.Left == 0 && bounds.Right > 0 && bounds.Bottom > 0)
+            {
                 layout.PlatformControlsHeight = (u32)bounds.Bottom;
+                layout.PlatformControlsInset = bar.PlatformControlsInset;
+            }
         }
         return layout;
     }

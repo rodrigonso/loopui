@@ -10,11 +10,19 @@ namespace UI::AppBar
         Options(const ElementOptionsData& options) : OptionsBase(options) {}
 
         ElementOptions Content = {};
+        Opt<u16> PlatformControlInset = {};
         TextOptions Title = {};
 
         Options& ContentPadding(UI::Padding p)
         {
             Content.Layout.Padding = p;
+            return *this;
+        }
+        // macOS only: overrides the native window buttons' left inset, in logical pixels.
+        // By default the left inset equals the top inset. Windows draws its own buttons and ignores it.
+        Options& ControlInset(u16 inset)
+        {
+            PlatformControlInset = inset;
             return *this;
         }
         Options& TitleColor(Color c)
@@ -41,6 +49,7 @@ namespace UI::AppBar
             UI::JustifyContent Justify = UI::JustifyContent::Start;
             ElementID LeadingDragArea = {};
             bool ContentWidthSet = false;
+            Opt<u16> ControlInset = {};
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };

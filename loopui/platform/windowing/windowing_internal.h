@@ -105,6 +105,9 @@ namespace Windowing
     // The window thread publishes the result in FrameMetrics after applying native policy.
     void SetAppearance(Appearance appearance);
 
+    // PlatformControlsInset sentinel for the platform default.
+    inline constexpr u32 DefaultControlInset = UINT32_MAX;
+
     struct AppBarLayout
     {
         static constexpr u32 MaxAreas = 16;
@@ -113,6 +116,7 @@ namespace Windowing
         const Rect32* DragAreas = nullptr;
         u32 DragAreaCount = 0;
         u32 PlatformControlsHeight = 0;
+        Opt<u16> PlatformControlsInset = {};
     };
 
     void SetAppBarLayout(const AppBarLayout& layout);

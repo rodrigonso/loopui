@@ -183,6 +183,7 @@ namespace UI::Internal
     struct AppBarState
     {
         const Element* PlatformControlsBar = nullptr;
+        Opt<u16> PlatformControlsInset = {};
         Rect32 ControlAreas[Windowing::AppBarLayout::MaxAreas] = {};
         u32 ControlCount = 0;
         Rect32 DragAreas[Windowing::AppBarLayout::MaxAreas] = {};
@@ -191,6 +192,7 @@ namespace UI::Internal
         void Reset()
         {
             PlatformControlsBar = nullptr;
+            PlatformControlsInset = {};
             ControlCount = DragCount = 0;
         }
     };

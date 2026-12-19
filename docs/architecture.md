@@ -288,8 +288,9 @@ the host applies the cursor, app bar layout and `Host::FrameOutput::Appearance`.
 The app bar reports its drag areas and the resolved height of the top bar requesting
 `UI::AppBar::PlatformControls()`, in logical pixels. On macOS, `WindowButtonLayout`
 centers the buttons within a shared title bar view without moving the view itself.
-It measures from each button's native position, routes hits below the title bar and
-restores the native positions when the app bar disappears or fullscreen begins.
+Their left inset equals the resulting top inset unless the app sets `AppBar::Options::ControlInset`,
+and `LeadingControlInset` follows the moved buttons. It measures from each button's native position,
+routes hits below the title bar and restores the native positions when the app bar disappears or fullscreen begins.
 AppKit handles other title bar layouts.
 `Windowing::SetAppearance` posts the chrome theme and requested backdrop together before
 the window is shown and when either changes. The host keeps painting opaque frames until the

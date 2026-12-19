@@ -171,7 +171,7 @@ namespace UI::AppBar
         outer.Style.Layer = Layer::Chrome;
 
         Element& outerElement = BeginContainer<Result>(id, outer);
-        outerElement.DataAs<Result>() = { {}, metrics, false, false, justify, {}, (bool)options.Content.Layout.Width };
+        outerElement.DataAs<Result>() = { {}, metrics, false, false, justify, {}, (bool)options.Content.Layout.Width, options.PlatformControlInset };
 
         if (justify == JustifyContent::Center || justify == JustifyContent::End)
         {
@@ -201,6 +201,7 @@ namespace UI::AppBar
         S_FAIL_IF(!appBar, S("AppBar::PlatformControls requires an active AppBar"));
         appBar->DataAs<Result>().PlatformControlsRequested = true;
         Internal::g_Context->AppBar.PlatformControlsBar = appBar;
+        Internal::g_Context->AppBar.PlatformControlsInset = appBar->DataAs<Result>().ControlInset;
     }
 
     Result End()
