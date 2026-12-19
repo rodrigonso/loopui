@@ -8,6 +8,7 @@ struct SArena;
 namespace UI
 {
     using WindowMaterial = Windowing::Backdrop;
+    enum class SurfaceMaterial : u8 { Solid, Frost, Glass, Count };
 
     struct ElementID
     {

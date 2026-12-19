@@ -5,7 +5,6 @@
 
 namespace UI
 {
-    enum class SurfaceMaterial : u8 { Solid, Frost, Glass, Count };
     enum class MaterialVariant : u8 { Default, Light, Regular, Heavy, Count };
 
     struct WindowMaterialStyle
