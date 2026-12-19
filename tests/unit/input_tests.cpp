@@ -73,4 +73,30 @@ namespace UnitTests
         Expect(TranslateKeypad(VK_RETURN, 0x1C, true) == Input::Key::FromCode(Input::KeyCode::NumpadEnter), "keypad Enter is NumpadEnter");
     }
 }
+#elif S_PLATFORM_MACOS
+#include "loopui/platform/input/macos/macos_input_internal.h"
+
+namespace UnitTests
+{
+    void Scroll_AppKitDeltas_MatchNativeScrollOffsets()
+    {
+        using Input::GesturePhase;
+        using Input::ScrollUnit;
+        using Input::Internal::TranslateScrollDelta;
+
+        const auto left = TranslateScrollDelta(40, 0, true, GesturePhase::Began);
+        Expect(left.X == -40 && left.Y == 0 && left.Unit == ScrollUnit::Pixel && left.Phase == GesturePhase::Began,
+            "positive AppKit X decreases the horizontal offset");
+        const auto right = TranslateScrollDelta(-12.5, 0, true, GesturePhase::Changed);
+        Expect(right.X == 12.5f && right.Y == 0, "negative AppKit X increases the offset without rounding");
+        const auto vertical = TranslateScrollDelta(0, 40, true, GesturePhase::Changed);
+        Expect(vertical.X == 0 && vertical.Y == -40, "vertical scrolling changes only the vertical offset");
+        const auto diagonal = TranslateScrollDelta(40, -15, true, GesturePhase::Momentum);
+        Expect(diagonal.X == -40 && diagonal.Y == 15 && diagonal.Unit == ScrollUnit::Pixel && diagonal.Phase == GesturePhase::Momentum,
+            "diagonal momentum preserves both axes and the gesture phase");
+        const auto wheel = TranslateScrollDelta(1, 0, false);
+        Expect(wheel.X == -1 && wheel.Y == 0 && wheel.Unit == ScrollUnit::Line && wheel.Phase == GesturePhase::None,
+            "horizontal wheel input uses the same direction in lines");
+    }
+}
 #endif

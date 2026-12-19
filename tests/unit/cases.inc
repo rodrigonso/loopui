@@ -73,4 +73,6 @@ UNIT_TEST(Runtime, FileSystem_RenameDirectory_RetriesLocksAndReportsConflicts)
 UNIT_TEST(Runtime, Pointer_DuplicateMovesAndLeave_RespectTrackingTransitions)
 UNIT_TEST(Runtime, Keyboard_WindowsKeypad_PreservesPhysicalKeyIdentity)
 UNIT_TEST(Runtime, Drop_WindowsDataObjects_ExtractFilesImagesAndVirtualStreams)
+#elif S_PLATFORM_MACOS
+UNIT_TEST(Runtime, Scroll_AppKitDeltas_MatchNativeScrollOffsets)
 #endif

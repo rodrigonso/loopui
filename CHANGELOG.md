@@ -194,6 +194,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   subsequent frames draw no paths.
 - The event queue now holds all 65,536 events before rejecting input and grows in place
   without retaining old buffers.
+- Horizontal trackpad and wheel scrolling on macOS now follows the same direction as native
+  AppKit scroll views.
 - Step indicators follow the theme's corner radius, including square corners. Stepper and
   breadcrumb items use the same inner padding as other controls of their size.
 - Toggle and status bar items now respect the standard control height. Unframed checkboxes
