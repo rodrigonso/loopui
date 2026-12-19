@@ -193,14 +193,35 @@ namespace UiTests
         Image::Release(&encoded);
     }
 
-    static Renderer::Shader UntintedFrost()
+    static Renderer::Shader UntintedFrost(f32 sigma = UI::FrostStyle{}.BlurSigma)
     {
-        return UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
+        return UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .BlurSigma = sigma, .NoiseStrength = 0 });
     }
 
     static Renderer::Shader GlassLens(f32 refraction, f32 sigma = 0)
     {
         return UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = refraction, .BlurSigma = sigma, .Highlight = 0 });
+    }
+
+    struct BlurProfile
+    {
+        f32 Energy = 0;
+        f32 Moment = 0;
+
+        f32 Sigma() const { return sqrtf(Moment / Energy); }
+    };
+
+    static BlurProfile MeasureBlur(Image::Pixels row, u8 background = 0)
+    {
+        BlurProfile profile;
+        for (u32 x = 0; x < row.Width; ++x)
+        {
+            const auto value = max(0, row.Data[x * 4] - background);
+            const f32 dx = x + 0.5f - row.Width * 0.5f;
+            profile.Energy += value;
+            profile.Moment += value * dx * dx;
+        }
+        return profile;
     }
 
     static auto MatchRow(Image::Pixels row)
@@ -399,6 +420,40 @@ namespace UiTests
         CHECK(pixel(14, 255, 0, 0) && pixel(15, 255, 255, 255));
         CHECK(pixel(18, 16, 16, 16));
         CHECK(pixel(22, 30, 60, 90));
+    }
+
+    void Renderer_Frost_PreservesSharpPixelsAndLogicalBlurRadius()
+    {
+        RendererTargetApp app;
+        for (const f32 sigma : { 0.0f, 0.9f })
+        {
+            app.Begin({ 64, 32 });
+            Renderer::FillRect({ 31, 0, 32, 32 }, Color(0xffffff));
+            Renderer::DrawBackdropShader(UntintedFrost(sigma), { 0, 0, 64, 32 });
+            Renderer::EndFrame();
+            const auto row = app.ReadRow(16, 64);
+            if (!row.Data) return;
+            const auto center = row.Data[31 * 4];
+            const auto neighbor = row.Data[30 * 4];
+            CHECK(sigma == 0 ? center == 255 && neighbor == 0 : center > neighbor && neighbor > 0);
+        }
+
+        for (const f32 scale : { 1.0f, 1.5f, 2.0f })
+        {
+            for (const f32 sigma : { UI::FrostStyle::Light().BlurSigma, UI::FrostStyle::Regular().BlurSigma, UI::FrostStyle::Heavy().BlurSigma })
+            {
+                const u32 width = (u32)(480 * scale);
+                app.Begin({ width, (u32)(64 * scale) }, scale);
+                Renderer::FillRect({ 236, 0, 244, 64 }, Color(0xffffff));
+                Renderer::DrawBackdropShader(UntintedFrost(sigma), { 0, 0, 480, 64 });
+                Renderer::EndFrame();
+                const auto row = app.ReadRow(32, width);
+                if (!row.Data) return;
+                const auto profile = MeasureBlur(row);
+                if (!CHECK(fabsf(profile.Energy / scale - 8 * 255) < 0.15f * 8 * 255)) return;
+                CHECK(fabsf(profile.Sigma() / scale - sigma) < 0.10f * sigma);
+            }
+        }
     }
 
     void Renderer_LiquidGlass_RefractsAndBlursBackdrop()
@@ -748,18 +803,12 @@ namespace UiTests
 
             const auto row = app.ReadRow(256, 64, 224);
             if (!row.Data) return;
-            f32 total = 0, moment = 0;
-            for (u32 i = 0; i < row.Width; ++i)
-            {
-                const u8 value = row.Data[i * 4];
-                const f32 x = i + 0.5f - 32;
-                total += value;
-                moment += value * x * x;
-                if (i > 32) CHECK(value <= row.Data[(i - 1) * 4] + 1);
-            }
+            for (u32 i = row.Width / 2 + 1; i < row.Width; ++i)
+                CHECK(row.Data[i * 4] <= row.Data[(i - 1) * 4] + 1);
+            const auto profile = MeasureBlur(row);
+            if (!CHECK(fabsf(profile.Energy - 4 * 255) < 100)) return;
             // The 256-DIP panel triples the base sigma, then renders at 2x.
-            if (!CHECK(fabsf(total - 4 * 255) < 100)) return;
-            CHECK(fabsf(sqrtf(moment / total) - 6 * sigma) < 0.6f);
+            CHECK(fabsf(profile.Sigma() - 6 * sigma) < 0.6f);
         }
     }
 
@@ -776,19 +825,12 @@ namespace UiTests
             Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(), { 0, 0, 384, 200 });
             CHECK(commands.Count <= start + 5);
             Renderer::EndFrame();
-            const auto row = app.ReadRow(200, 768);
+            const i32 center = 2 * (192 + offset) + 1;
+            const auto row = app.ReadRow(200, 256, center - 128);
             if (!row.Data) return;
-            const auto floor = row.Data[128 * 4];
-            f32 energy = 0, moment = 0;
-            for (u32 x = 256; x < 512; ++x)
-            {
-                const auto value = max(0, row.Data[x * 4] - floor);
-                const auto dx = (f32)x + 0.5f - (385 + 2 * offset);
-                energy += value;
-                moment += value * dx * dx;
-            }
-            if (!CHECK(energy > 80)) return;
-            CHECK(fabsf(sqrtf(moment / energy) - 24) < 4);
+            const auto profile = MeasureBlur(row, row.Data[0]);
+            if (!CHECK(profile.Energy > 80)) return;
+            CHECK(fabsf(profile.Sigma() - 24) < 4);
         }
     }
 
@@ -816,12 +858,16 @@ namespace UiTests
             {
                 const auto* pass = list.Commands.Data[i].Pass;
                 if (!CHECK(pass && pass->Output)) break;
-                const bool sharpCapture = pass->Backdrop && !frost;
-                CHECK(pass->Output->Format == (sharpCapture ? Renderer::ShaderFormat::BGRA8 : format));
-                if (!sharpCapture && !blurSize.Width) blurSize = pass->Output->Size;
-                const Size32 expected = sharpCapture ? Size32{ 288, 160 } : blurSize;
-                CHECK(pass->Output->Size.Width == expected.Width);
-                CHECK(pass->Output->Size.Height == expected.Height);
+                CHECK(pass->Output->Format == (pass->Backdrop && !frost ? Renderer::ShaderFormat::BGRA8 : format));
+                const auto size = pass->Output->Size;
+                if (pass->Backdrop && !frost) CHECK(size.Width == 288 && size.Height == 160);
+                else if (pass->Backdrop) CHECK(size.Width == 144 && size.Height == 80);
+                else if (frost && i == start + 1) CHECK(size.Width == 36 && size.Height == 20);
+                else
+                {
+                    if (!blurSize.Width) blurSize = size;
+                    CHECK(size.Width == blurSize.Width && size.Height == blurSize.Height);
+                }
             }
             Renderer::EndFrame();
             return app.ReadRow(160, 576);
@@ -831,7 +877,7 @@ namespace UiTests
         {
             Size32 blurSize = {};
             const auto reference = render(appearance, false, blurSize);
-            if (appearance == UI::SurfaceAppearance::Frost) CHECK(blurSize.Width == 144 && blurSize.Height == 80);
+            if (appearance == UI::SurfaceAppearance::Frost) CHECK(blurSize.Width == 15 && blurSize.Height == 8);
             if (!supported || !reference.Data) continue;
             const auto packed = render(appearance, true, blurSize);
             if (!packed.Data) continue;
@@ -1032,6 +1078,9 @@ namespace UiTests
             UI::MakeElement(S("clear"), UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(surface));
             UI::MakeElement(S("shader"), UI::ElementOptions{}.BackdropShader(green).WithDefaults(surface));
             UI::MakeElement(S("combined"), UI::ElementOptions{}.BackdropShader(green).BackgroundColor(Color(0, 0, 255, 128)).WithDefaults(surface));
+            UI::MakeElement(S("fixed"), UI::ElementOptions{}.SurfaceBackground({ .BlurSigma = 4 })
+                .BackgroundColor(Color(0xff0000)).SurfaceBackground(UI::FrostStyle{ .TintColor = Color(0xffff00), .TintOpacity = 1 })
+                .WithDefaults(surface));
             UI::EndContainer();
         }
 
@@ -1040,7 +1089,7 @@ namespace UiTests
             UI::Settings::SetSurfaceAppearance(appearance);
             DO(app->Engine, "perf --reset");
             DO(app->Engine, "wait --frames 1");
-            return Host::ReadFrame(app->Host, { 0, 20, 200, 21 }, arena);
+            return Host::ReadFrame(app->Host, { 0, 20, 240, 21 }, arena);
         }
     };
 
@@ -1058,7 +1107,7 @@ namespace UiTests
             const bool solid = appearance == UI::SurfaceAppearance::Solid;
             if (solid) DO(app->Engine, "perf shader.snapshots == 0");
             else DO(app->Engine, "perf shader.snapshots == 1");
-            if (CHECK(row.Data && row.Width == 200))
+            if (CHECK(row.Data && row.Width == 240))
             {
                 const auto pixel = MatchRow(row);
                 CHECK(pixel(10, 255, 255, 255));
@@ -1074,6 +1123,7 @@ namespace UiTests
                 CHECK(pixel(100, 0, 0, 0));
                 CHECK(pixel(140, 0, 255, 0));
                 CHECK(pixel(180, 0, 127, 128));
+                CHECK(pixel(220, 255, 255, 0));
             }
             SArena_EndScratch(scratch);
         }
@@ -1099,6 +1149,9 @@ namespace UiTests
             DO(app->Engine, "perf shader.snapshots == 0");
             CHECK(appearance == UI::SurfaceAppearance::Frost ? pixel(30, 255, 0, 0) : pixel(30, 0, 0, 255));
             CHECK(pixel(140, 0, 255, 0));
+            CHECK(pixel(220, 255, 255, 0));
+            CHECK(UI::Settings::GetSurfaceAppearance() == appearance);
+            CHECK(UI::Effects::GetFrostPreset().TintColor == Color(0xff0000));
             SArena_EndScratch(scratch);
         }
         Close(app);

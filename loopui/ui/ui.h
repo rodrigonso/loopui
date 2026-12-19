@@ -11,6 +11,7 @@
 #include "loopui/platform/input/drop.h"
 #include "loopui/platform/input/input.h"
 #include "loopui/core/json.h"
+#include <type_traits>
 
 struct SArena;
 namespace Icons
@@ -21,6 +22,7 @@ namespace Icons
 namespace UI
 {
     struct Element;
+    struct FrostStyle;
     struct LiquidGlassStyle;
     enum class LiquidGlassVariant : u8;
 
@@ -631,6 +633,7 @@ namespace UI
 
       protected:
         void ApplySurfaceBackground();
+        void ApplySurfaceBackground(const FrostStyle& frost);
         void ApplySurfaceBackground(const LiquidGlassStyle& glass);
     };
 
@@ -693,6 +696,13 @@ namespace UI
         Derived& Border(UI::Border b) requires ((Caps & OptionCap::Surface) != 0) { this->Layout.Border = b; return static_cast<Derived&>(*this); }
         Derived& BackgroundColor(Color c) requires ((Caps & OptionCap::Surface) != 0) { this->Style.BackgroundColor = c; return static_cast<Derived&>(*this); }
         Derived& SurfaceBackground() requires ((Caps & OptionCap::Surface) != 0) { this->ApplySurfaceBackground(); return static_cast<Derived&>(*this); }
+        // Keep untyped braced initializers bound to the original glass overload.
+        template <typename T>
+        Derived& SurfaceBackground(const T& frost) requires ((Caps & OptionCap::Surface) != 0 && std::is_same_v<T, FrostStyle>)
+        {
+            this->ApplySurfaceBackground(frost);
+            return static_cast<Derived&>(*this);
+        }
         Derived& SurfaceBackground(const LiquidGlassStyle& glass) requires ((Caps & OptionCap::Surface) != 0)
         {
             this->ApplySurfaceBackground(glass);

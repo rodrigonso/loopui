@@ -1362,12 +1362,19 @@ namespace UI
     void ElementOptionsData::ApplySurfaceBackground()
     {
         const auto appearance = Settings::GetSurfaceAppearance();
+        if (appearance == SurfaceAppearance::Frost) return ApplySurfaceBackground(CurrentPresets().Frost);
         if (appearance == SurfaceAppearance::LiquidGlass) return ApplySurfaceBackground(CurrentPresets().LiquidGlass);
 
+        Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+        Style.Backdrop = {};
         Style.GlassSurface = {};
-        const bool frost = appearance == SurfaceAppearance::Frost;
-        Style.BackgroundColor = frost ? Color{} : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
-        Style.Backdrop = frost ? Effects::Frost(CurrentPresets().Frost) : Renderer::Shader{};
+    }
+
+    void ElementOptionsData::ApplySurfaceBackground(const FrostStyle& frost)
+    {
+        Style.BackgroundColor = Color{};
+        Style.Backdrop = Effects::Frost(frost);
+        Style.GlassSurface = {};
     }
 
     void ElementOptionsData::ApplySurfaceBackground(const LiquidGlassStyle& glass)

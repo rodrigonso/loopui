@@ -34,6 +34,10 @@ namespace UI::Effects
             return tint ? *tint : Theme::GetColor(Theme::ColorToken::SurfaceRaised);
         }
 
+        constexpr f32 c_minCaptureScale = 0.25f;
+        constexpr f32 c_minPrefilterScale = 0.125f;
+        enum class BlurMode { Glass, DiffuseGlass, Frost };
+
         struct BlurPlan
         {
             // Blur passes read only RGB and write opaque pixels, so two alpha bits suffice.
@@ -42,13 +46,22 @@ namespace UI::Effects
             u32 Passes;
             f32 Spacing;
             f32 Scale;
-            f32 FirstOffset = 0;
+            f32 FirstRadius = 0.5f;
+            bool WideKernel = false;
 
-            f32 Offset(u32 pass) const { return FirstOffset + pass * Spacing; }
+            f32 Radius(u32 pass) const { return FirstRadius + pass * Spacing; }
 
             Renderer::ShaderInput Capture() const
             {
-                return Renderer::ShaderSource().AtScale(Scale).WithFormat(c_format);
+                // Limit each reduction to 4:1 so the filter covers thin features.
+                f32 scale = fmaxf(Scale, c_minCaptureScale);
+                auto source = Renderer::ShaderSource().AtScale(scale).WithFormat(c_format);
+                while (scale > Scale)
+                {
+                    scale = fmaxf(Scale, scale * c_minCaptureScale);
+                    source = Downsample(source, scale);
+                }
+                return source;
             }
 
             Renderer::Shader Pass(Renderer::Shader shader) const
@@ -56,10 +69,16 @@ namespace UI::Effects
                 return shader.AtScale(Scale).WithFormat(c_format);
             }
 
+            static Renderer::ShaderInput Downsample(Renderer::ShaderInput source, f32 scale)
+            {
+                return Shaders::LoopUIDownsample({ .source = source }).AtScale(scale).WithFormat(c_format);
+            }
+
             Renderer::ShaderInput Apply(Renderer::ShaderInput input, u32 first, u32 end) const
             {
                 for (u32 i = first; i < end; ++i)
-                    input = Pass(Shaders::LoopUIBlur({ .offset = Offset(i), .source = input }));
+                    input = Pass(WideKernel ? Shaders::LoopUIWideBlur({ .source = input })
+                                            : Shaders::LoopUIBlur({ .radius = Radius(i), .source = input }));
                 return input;
             }
         };
@@ -71,7 +90,7 @@ namespace UI::Effects
             for (u32 i = 0;; ++i)
             {
                 const u32 n = passCounts[i];
-                // Kawase passes at offsets i*s give a total variance of a*s^2 + b*s + n/2.
+                // Kawase passes at radii 0.5 + i*s give a total variance of a*s^2 + b*s + n/2.
                 const f32 b = (f32)n * (n - 1) / 2;
                 const f32 a = b * (2 * n - 1) / 3;
                 const f32 c = 0.5f * n - variance;
@@ -82,16 +101,20 @@ namespace UI::Effects
             }
         }
 
-        constexpr f32 c_minStandardScale = 0.25f;
-        constexpr f32 c_minPrefilterScale = 0.125f;
-
-        BlurPlan PlanGlassBlur(f32 physicalSigma, bool wideFilter)
+        BlurPlan PlanBlur(f32 logicalSigma, BlurMode mode)
         {
             constexpr f32 targetSigma = 1.25f;
             constexpr f32 wideSigma = 1.5f;
+            const f32 physicalSigma = logicalSigma * Renderer::GetFrameScale();
+            const bool frost = mode == BlurMode::Frost;
+            if (frost && physicalSigma < 1)
+            {
+                // Split subpixel variance between two bilinear filters. At zero just compose the tint.
+                return { physicalSigma == 0 ? 1u : 2u, 0, 1, 0.5f * physicalSigma * physicalSigma };
+            }
             if (physicalSigma <= targetSigma) return PlanKawase(physicalSigma * physicalSigma, 1);
-            const bool wide = wideFilter && physicalSigma > wideSigma / c_minStandardScale;
-            const f32 minScale = wide ? 0.5f * c_minPrefilterScale : c_minStandardScale;
+            const bool wide = mode != BlurMode::Glass && physicalSigma > wideSigma / c_minCaptureScale;
+            const f32 minScale = wide ? (frost ? 1.0f / 64 : 1.0f / 16) : c_minCaptureScale;
             const f32 target = wide ? wideSigma : targetSigma;
             const f32 scale = fmaxf(minScale, target / physicalSigma);
             const f32 sigma = fmaxf(target, physicalSigma * minScale);
@@ -99,27 +122,24 @@ namespace UI::Effects
             // texel squared per axis at the reduced resolution.
             const f32 variance = sigma * sigma - 0.25f;
             if (variance > 2) return PlanKawase(variance, scale);
+            // Below the glass prefilter threshold the lens still needs the
+            // intermediate soft image. Frost only needs the combined result.
+            if (wide && (frost || scale >= c_minPrefilterScale)) return { 1, 0, scale, 0, true };
 
             // Bilinear variance grows linearly between texel centers. Beyond tap
             // distances (0.5, 1), widening both by delta adds (1 + 3) * delta.
-            const f32 first = fmaxf(0, variance - 1.5f) * 0.25f;
-            return { 2, fminf(0.5f, variance - 1), scale, first };
+            const f32 delta = fmaxf(0, variance - 1.5f) * 0.25f;
+            return { 2, fminf(0.5f, variance - 1), scale, 0.5f + delta };
         }
 
         void BlurGlass(Shaders::LoopUILiquidGlassParams& glass, f32 sigma, bool needsDetail)
         {
             if (sigma == 0) return;
-            const auto plan = PlanGlassBlur(sigma * Renderer::GetFrameScale(), needsDetail && glass.diffusion >= 0.3f);
+            const auto mode = needsDetail && glass.diffusion >= 0.3f ? BlurMode::DiffuseGlass : BlurMode::Glass;
+            const auto plan = PlanBlur(sigma, mode);
             if (plan.Scale < c_minPrefilterScale) glass.sharp = glass.sharp.AtScale(0.5f);
             auto source = needsDetail ? glass.sharp : plan.Capture();
-            if (needsDetail && plan.Scale < 1)
-                source = plan.Pass(Shaders::LoopUIDownsample({ .source = source }));
-            if (plan.Scale < c_minStandardScale && plan.Scale >= c_minPrefilterScale)
-            {
-                glass.soft = source;
-                glass.diffuse = plan.Pass(Shaders::LoopUIWideBlur({ .source = source }));
-                return;
-            }
+            if (needsDetail && plan.Scale < 1) source = BlurPlan::Downsample(source, plan.Scale);
             const u32 split = glass.travel == 0 ? plan.Passes : plan.Passes / 2;
             glass.soft = plan.Apply(source, 0, split);
             glass.diffuse = plan.Apply(glass.soft, split, plan.Passes);
@@ -225,18 +245,18 @@ namespace UI::Effects
 
     Renderer::Shader Frost(const FrostStyle& style)
     {
+        if (!Internal::ValidatePreset(style)) return {};
         const SurfaceTint tint(ResolveTint(style.TintColor), style.ResolvedTintOpacity());
         if (tint.A >= 1) return tint.Solid();
 
-        constexpr f32 scale = 0.25f;
-        const f32 sigma = style.BlurSigma * Renderer::GetFrameScale() * scale;
-        const auto plan = PlanKawase(sigma * sigma, scale);
+        const auto plan = PlanBlur(style.BlurSigma, BlurMode::Frost);
         const u32 finalPass = plan.Passes - 1;
         const auto composed = plan.Pass(Shaders::LoopUIFrost({
             .tint = { tint.R, tint.G, tint.B, tint.A },
-            .opacity = fminf(1, fmaxf(0, style.ResolvedLuminosityOpacity())),
+            .opacity = style.ResolvedLuminosityOpacity(),
             .saturation = style.SaturationBoost,
-            .offset = plan.Offset(finalPass),
+            .radius = plan.Radius(finalPass),
+            .wide = plan.WideKernel,
             .source = plan.Apply(plan.Capture(), 0, finalPass),
         }));
         if (style.NoiseStrength == 0) return composed;

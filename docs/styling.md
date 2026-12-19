@@ -348,9 +348,10 @@ toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 - **Follow the preference:** call `.SurfaceBackground()` each build. It replaces the
   fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
   colour or default tint.
-- **Use a particular glass style:** `.SurfaceBackground(UI::LiquidGlassStyle::Clear())`
-  uses the same Clear material as Gallery, including glass-specific shadow treatment,
-  without changing the app's surface preference.
+- **Style one surface:** `.SurfaceBackground(UI::FrostStyle::Light())` or
+  `.SurfaceBackground(UI::LiquidGlassStyle::Clear())` overrides the preference without
+  changing it or either app preset. Frost keeps the normal theme shadow; Clear uses
+  the glass-specific shadow treatment.
 - **Use a fixed effect:** set `.BackdropShader(UI::Effects::LiquidGlass())` or
   `.BackdropShader(UI::Effects::Frost())`. Both use theme defaults. To use the app
   preset, pass `UI::Effects::GetLiquidGlassPreset()` or `UI::Effects::GetFrostPreset()`
@@ -371,6 +372,13 @@ UI::Effects::SetLiquidGlassPreset({ .Refraction = 0.5f, .BlurSigma = 0 });
 In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
 Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
+
+Frost diffuses the backdrop without refraction. **Light**, **Regular** and **Heavy**
+in Surface Playground correspond to `UI::FrostStyle::Light()`, `Regular()` and
+`Heavy()`. Regular is the default (`UI::FrostStyle{}`), with a blur sigma of 30.
+Light uses 12 and lets more backdrop brightness through; Heavy uses 48 and brings
+the brightness closer to the theme tint. All three follow the theme tint by default.
+Set `BlurSigma = 0` to keep the backdrop sharp while applying tint, saturation and grain.
 
 Regular Liquid Glass defaults to 32% tint. With the theme tint, the material narrows the
 rim and compresses the backdrop's brightness range without desaturating it. This

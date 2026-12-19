@@ -570,6 +570,21 @@ namespace
             DO(engine, "click --in scene_shape --text Card --wait");
             CHECK(card(S("x")) == x && card(S("y")) == y);
         } },
+        { "CustomShaders_Frost_AppliesPresetsAndResetsThemeDefaults", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::CustomShaders);
+            DO(engine, "click --in seg_surface --text Frost --wait");
+            DO(engine, "click light_frost --wait");
+            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle::Light());
+            DO(engine, "assert blur_sigma.value < 30");
+            DO(engine, "click regular_frost --wait");
+            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle{});
+            NarrowViewport(engine, S("frost_tools"));
+            DO(engine, "click heavy_frost --wait");
+            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle::Heavy());
+            DO(engine, "assert blur_sigma.value > 30");
+            DO(engine, "click reset_effect --wait");
+            CHECK(UI::Effects::GetFrostPreset() == UI::FrostStyle{});
+        } },
         { "CustomShaders_LiquidGlass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
             const auto checkTextureReuse = [engine] {
                 DO(engine, "perf --reset");
