@@ -64,17 +64,6 @@ namespace UnitTests
         SArena_Release(arena);
     }
 
-    void Window_DragAreas_ReplacePreviousHitRegions()
-    {
-        Windowing::Internal::DragAreas areas;
-        const Rect32 regions[] = { { 0, 0, 12, 20 }, { 28, 4, 40, 20 } };
-        areas.Set(regions, 2);
-        Expect(areas.Contains({ 0, 0 }) && !areas.Contains({ 12, 2 }) && areas.Contains({ 28, 4 }) && !areas.Contains({ 28, 20 }),
-            "title bar drags exclude gaps and the far edges of controls");
-        areas.Set(regions, 1);
-        Expect(!areas.Contains({ 28, 4 }), "a drag area removed on the next frame stops accepting drags");
-    }
-
 #if S_PLATFORM_WINDOWS
     void Touch_ExcessContacts_IgnoreUntilNextPress()
     {

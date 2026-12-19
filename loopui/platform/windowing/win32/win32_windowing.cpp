@@ -438,7 +438,7 @@ void Windowing::ShowAndFocus(Handle window)
     ::PostMessageW((HWND)window.Value, c_msgShowAndFocus, 0, 0);
 }
 
-void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { g_state->AppBarDragAreas.Set(areas, count); }
+void Windowing::SetAppBarLayout(const AppBarLayout& layout) { g_state->SetDragAreas(layout); }
 
 void Windowing::SetCursor(Cursor cursor)
 {
@@ -689,7 +689,7 @@ namespace
             }
 
             Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::Internal::GetScaleFactor());
-            return g_state->AppBarDragAreas.Contains(logicalPoint) ? HTCAPTION : HTCLIENT;
+            return g_state->IsDragPoint(logicalPoint) ? HTCAPTION : HTCLIENT;
         }
         case c_msgUpdateCursor:
         {

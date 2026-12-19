@@ -1,4 +1,5 @@
 #pragma once
+#include "loopui/core/compiler.h"
 #include "loopui/core/types/synchronization.h"
 #include "loopui/core/utils.h"
 #include "loopui/platform/windowing/windowing.h"
@@ -40,6 +41,11 @@ namespace Windowing
         void* User = nullptr;
     };
 
+#if S_PLATFORM_MACOS
+    bool DisableAppActivation();
+#else
+    constexpr bool DisableAppActivation() { return true; }
+#endif
     void Initialize(SArena* permanentArena);
     int Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user);
 
@@ -99,7 +105,17 @@ namespace Windowing
     // The window thread publishes the result in FrameMetrics after applying native policy.
     void SetAppearance(Appearance appearance);
 
-    void SetAppBarDragAreas(const Rect32* areas, u32 count);
+    struct AppBarLayout
+    {
+        static constexpr u32 MaxAreas = 16;
+
+        // Logical pixels. The drag areas are valid until the next frame.
+        const Rect32* DragAreas = nullptr;
+        u32 DragAreaCount = 0;
+        u32 PlatformControlsHeight = 0;
+    };
+
+    void SetAppBarLayout(const AppBarLayout& layout);
 
     void SetCursor(Cursor cursor);
     void SetDropAccepted(u32 acceptedKinds, u32 eventsRead);
@@ -138,38 +154,12 @@ namespace Windowing::Internal
         }
     };
 
-    struct DragAreas
-    {
-        static constexpr u32 Capacity = 16;
-        Rect32 Regions[Capacity] = {};
-        u32 Count = 0;
-        SLock Lock = {};
-
-        void Set(const Rect32* areas, u32 count)
-        {
-            SLockAcquire(&Lock);
-            Count = areas ? LoopUI::Min(count, Capacity) : 0;
-            for (u32 i = 0; i < Count; ++i) Regions[i] = areas[i];
-            SLockRelease(&Lock);
-        }
-
-        bool Contains(Point32 point)
-        {
-            SLockAcquire(&Lock);
-            bool found = false;
-            for (u32 i = 0; i < Count && !found; ++i) found = PointInRect(point, Regions[i]);
-            SLockRelease(&Lock);
-            return found;
-        }
-    };
-
     enum class ResizeSync : u8 { None, Stale, Matching };
 
     struct WindowState
     {
         LaunchConfig Launch = {};
         PointerTracker Pointer = {};
-        DragAreas AppBarDragAreas = {};
         u32 CurrentCursor = (u32)Cursor::Arrow;
         SLock MetricsLock = {};
         FrameMetrics Metrics = {};
@@ -185,6 +175,23 @@ namespace Windowing::Internal
         }
 
         Cursor GetCursor() const { return (Cursor)SAtomicLoad(&CurrentCursor); }
+
+        void SetDragAreas(const AppBarLayout& layout)
+        {
+            SLockAcquire(&DragLock);
+            DragCount = LoopUI::Min(layout.DragAreaCount, AppBarLayout::MaxAreas);
+            for (u32 i = 0; i < DragCount; ++i) DragAreas[i] = layout.DragAreas[i];
+            SLockRelease(&DragLock);
+        }
+
+        bool IsDragPoint(Point32 point)
+        {
+            SLockAcquire(&DragLock);
+            bool found = false;
+            for (u32 i = 0; i < DragCount && !found; ++i) found = PointInRect(point, DragAreas[i]);
+            SLockRelease(&DragLock);
+            return found;
+        }
 
         FrameMetrics ReadMetrics()
         {
@@ -291,6 +298,9 @@ namespace Windowing::Internal
         }
 
     private:
+        SLock DragLock = {};
+        Rect32 DragAreas[AppBarLayout::MaxAreas] = {};
+        u32 DragCount = 0;
         u32 NextBackdropToken = 1;
         bool RetriedBackdrop = false;
 

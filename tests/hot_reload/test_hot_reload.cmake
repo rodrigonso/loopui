@@ -45,6 +45,20 @@ _stop_session()
 _expect_cli(_out1 "initial start" start LoopUITemplateApp --scale 1.5 --clock 2026-01-15)
 _extract_pid("${_out1}" "initial" _pid1)
 
+if(CMAKE_HOST_APPLE)
+    execute_process(COMMAND xcrun swift -e "
+        import AppKit
+        guard let app = NSRunningApplication(processIdentifier: ${_pid1}),
+              app.activationPolicy == .prohibited, !app.isActive,
+              let bundleURL = app.bundleURL,
+              Bundle(url: bundleURL)?.object(forInfoDictionaryKey: \"LSUIElement\") as? Bool == true else { exit(1) }
+    " RESULT_VARIABLE _policy_rc)
+    if(NOT _policy_rc EQUAL 0)
+        _stop_session()
+        message(FATAL_ERROR "Expected offscreen app ${_pid1} to declare LSUIElement and run inactive with activation prohibited")
+    endif()
+endif()
+
 file(TOUCH "${LOOPUI_APP_SOURCE}")
 _expect_cli(_out2 "hot reload start" start LoopUITemplateApp --scale 1.50 --clock 2026-01-15T00:00:00)
 _extract_pid("${_out2}" "reloaded" _pid2)

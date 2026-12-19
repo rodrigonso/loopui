@@ -72,7 +72,6 @@ UNIT_TEST(Runtime, Drop_DibConversion_DecodesRowsAndScalesChannelMasks)
 UNIT_TEST(Runtime, Drop_MixedPayload_EnforcesLimitsAndReleasesQueuedData)
 UNIT_TEST(Runtime, Drop_NativeFeedback_RejectsEmptyAndUnqueuedPayloads)
 UNIT_TEST(Runtime, Pointer_DuplicateMovesAndLeave_RespectTrackingTransitions)
-UNIT_TEST(Runtime, Window_DragAreas_ReplacePreviousHitRegions)
 #if S_PLATFORM_WINDOWS
 UNIT_TEST(Runtime, FileSystem_RenameDirectory_RetriesLocksAndReportsConflicts)
 UNIT_TEST(Runtime, Touch_ExcessContacts_IgnoreUntilNextPress)

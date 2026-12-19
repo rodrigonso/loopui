@@ -773,14 +773,14 @@ namespace UI
     {
         void AddControlArea(Rect32 area)
         {
-            if (g_Context->AppBar.ControlCount < Internal::AppBarState::MAX_AREAS)
-                g_Context->AppBar.ControlAreas[g_Context->AppBar.ControlCount++] = area;
+            auto& bar = g_Context->AppBar;
+            if (bar.ControlCount < Windowing::AppBarLayout::MaxAreas) bar.ControlAreas[bar.ControlCount++] = area;
         }
 
         void AddDragArea(Rect32 area)
         {
-            if (g_Context->AppBar.DragCount < Internal::AppBarState::MAX_AREAS)
-                g_Context->AppBar.DragAreas[g_Context->AppBar.DragCount++] = area;
+            auto& bar = g_Context->AppBar;
+            if (bar.DragCount < Windowing::AppBarLayout::MaxAreas) bar.DragAreas[bar.DragCount++] = area;
         }
     }
 
@@ -943,10 +943,17 @@ namespace UI
         Renderer::SetDefaultFont(Theme::FontFamily(), (u16)Theme::FontSize());
     }
 
-    const Rect32* Internal::GetDragAreas(u32* outCount)
+    Windowing::AppBarLayout Internal::GetAppBarLayout()
     {
-        *outCount = g_Context->AppBar.DragCount;
-        return g_Context->AppBar.DragAreas;
+        const auto& bar = g_Context->AppBar;
+        Windowing::AppBarLayout layout = { bar.DragAreas, bar.DragCount };
+        if (bar.PlatformControlsBar)
+        {
+            const Rect32 bounds = bar.PlatformControlsBar->Geometry.BorderRect;
+            if (bounds.Top == 0 && bounds.Left == 0 && bounds.Right > 0 && bounds.Bottom > 0)
+                layout.PlatformControlsHeight = (u32)bounds.Bottom;
+        }
+        return layout;
     }
 
     Internal::DropAnswer Internal::GetDropAnswer()

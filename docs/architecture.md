@@ -284,7 +284,11 @@ completed frame's UI data stays readable until the next frame begins.
 
 The host reads the window metrics before each frame. `UI::Environment::Backdrop` records
 the effective [window backdrop](styling.md#window-backdrops) for that frame. After rendering,
-the host applies the cursor, app bar drag areas and `Host::FrameOutput::Appearance`.
+the host applies the cursor, app bar layout and `Host::FrameOutput::Appearance`.
+The app bar reports its drag areas and the resolved height of the top bar requesting
+`UI::AppBar::PlatformControls()`, in logical pixels. On macOS the window thread centers
+the native buttons together, leaving AppKit in charge in fullscreen or when it cannot
+identify a separate title bar. The minimum height is measured before that adjustment.
 `Windowing::SetAppearance` posts the chrome theme and requested backdrop together before
 the window is shown and when either changes. The host keeps painting opaque frames until the
 native material is ready and presents an opaque frame before removing it. Each handoff has

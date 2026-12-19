@@ -33,6 +33,9 @@ namespace
         void* ContentLayer = nullptr;
         void* BackdropView = nullptr; // Owned by the content view's superview, main thread only.
         bool InLiveResize = false;
+        bool InFullScreen = false;
+        CGFloat TitleBarOffset = 0;
+        u32 AppBarHeight = 0;
         Windowing::Internal::SurfaceFrame PendingResize = {};
         Opt<Color> LayerBackground = {}; // Main thread only.
         u32 SystemDark = 1;
@@ -84,6 +87,7 @@ namespace
     void RequestShutdownInFrame(void*);
     Input::Sink Events();
     void UpdateWindowMetrics(NSWindow* window, bool syncPresentation = false);
+    Windowing::AppBarMetrics LayoutWindowButtons(NSWindow* window, NSView* view, u32 height);
     void UpdateMaximizedState(NSWindow* window);
     void AppearanceChanged();
     void ReducedMotionChanged();
@@ -267,7 +271,7 @@ namespace
 - (void)mouseDown:(NSEvent*)event
 {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    if (g_state->AppBarDragAreas.Contains({ (i32)point.x, (i32)point.y }))
+    if (g_state->IsDragPoint({ (i32)point.x, (i32)point.y }))
     {
         [self.window performWindowDragWithEvent:event];
         return;
@@ -568,6 +572,18 @@ namespace
     if (!g_state->InLiveResize) UpdateMaximizedState((NSWindow*)notification.object);
 }
 
+- (void)windowWillEnterFullScreen:(NSNotification*)notification
+{
+    g_state->InFullScreen = true;
+    LayoutWindowButtons((NSWindow*)notification.object, ContentView(), 0);
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSWindow*)window
+{
+    g_state->InFullScreen = false;
+    UpdateWindowMetrics(window);
+}
+
 - (void)windowDidEnterFullScreen:(NSNotification*)notification
 {
     UpdateWindowMetrics((NSWindow*)notification.object);
@@ -575,6 +591,7 @@ namespace
 
 - (void)windowDidExitFullScreen:(NSNotification*)notification
 {
+    g_state->InFullScreen = false;
     UpdateWindowMetrics((NSWindow*)notification.object);
 }
 
@@ -598,7 +615,7 @@ namespace
 
 - (void)windowDidResignKey:(NSNotification*)notification
 {
-    (void)notification;
+    UpdateWindowMetrics((NSWindow*)notification.object);
     LoopUIContentView* view = ContentView();
     [view resetInputState];
     Events().InputReset();
@@ -702,30 +719,59 @@ namespace
         [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:delegate];
     }
 
-    Windowing::AppBarMetrics MeasureAppBarMetrics(NSWindow* window, NSView* contentView)
+    Windowing::AppBarMetrics ButtonMetrics(NSRect bounds)
     {
-        Windowing::AppBarMetrics result = {};
-        result.ControlsAreNative = true;
-        [contentView.superview layoutSubtreeIfNeeded];
+        return {
+            .LeadingControlInset = (u16)std::min<f64>(UINT16_MAX, ceil(NSMaxX(bounds) + 8.0)),
+            .MinimumHeight = (u16)std::min<f64>(UINT16_MAX, ceil(std::max(28.0, NSMaxY(bounds) + 4.0))),
+            .ControlsAreNative = true,
+        };
+    }
 
-        NSButton* close = [window standardWindowButton:NSWindowCloseButton];
-        NSButton* minimize = [window standardWindowButton:NSWindowMiniaturizeButton];
-        NSButton* zoom = [window standardWindowButton:NSWindowZoomButton];
-        NSArray<NSButton*>* buttons = @[ close, minimize, zoom ];
-
-        f64 maxX = 0;
-        f64 maxY = 0;
-        for (NSButton* button in buttons)
+    Windowing::AppBarMetrics LayoutWindowButtons(NSWindow* window, NSView* view, u32 height)
+    {
+        NSButton* buttons[] = {
+            [window standardWindowButton:NSWindowCloseButton],
+            [window standardWindowButton:NSWindowMiniaturizeButton],
+            [window standardWindowButton:NSWindowZoomButton],
+        };
+        NSRect bounds = NSZeroRect;
+        for (NSButton* button : buttons)
         {
-            if (!button || !button.superview) continue;
-            NSRect rect = [button.superview convertRect:button.frame toView:contentView];
-            maxX = std::max(maxX, NSMaxX(rect));
-            maxY = std::max(maxY, NSMaxY(rect));
+            if (button.window == window)
+                bounds = NSUnionRect(bounds, [view convertRect:button.bounds fromView:button]);
         }
 
-        result.LeadingControlInset = (u16)std::min<f64>(UINT16_MAX, ceil(maxX + 8.0));
-        result.MinimumHeight = (u16)std::min<f64>(UINT16_MAX, ceil(std::max(28.0, maxY + 4.0)));
-        return result;
+        // AppKit owns this hierarchy. Only move a separate sibling containing all three buttons.
+        NSView* frame = window.contentView.superview;
+        NSView* strip = buttons[0].superview;
+        while (strip && strip.superview != frame) strip = strip.superview;
+        if (!frame || !strip || strip == window.contentView || window.toolbar
+            || ![buttons[1] isDescendantOf:strip] || ![buttons[2] isDescendantOf:strip])
+            return ButtonMetrics(bounds);
+
+        const NSRect stripRect = [view convertRect:strip.bounds fromView:strip];
+        const CGFloat top = NSMinY(stripRect);
+        if (!NSContainsRect(stripRect, bounds) || (top != 0 && top != g_state->TitleBarOffset))
+            return ButtonMetrics(bounds);
+
+        // Keep the previous offset out of the minimum height fed back to layout.
+        bounds.origin.y -= top;
+        const auto metrics = ButtonMetrics(bounds);
+        CGFloat offset = 0;
+        if (height >= metrics.MinimumHeight && height >= NSHeight(stripRect) && height <= NSHeight(view.bounds))
+        {
+            const CGFloat scale = BackingScaleForView(view);
+            offset = round((height * 0.5 - NSMidY(bounds)) * scale) / scale;
+        }
+        g_state->TitleBarOffset = offset;
+        if (top != offset)
+        {
+            NSPoint origin = strip.frame.origin;
+            origin.y += frame.isFlipped ? offset - top : top - offset;
+            [strip setFrameOrigin:origin];
+        }
+        return metrics;
     }
 
     void OnDisplayLinkTick(f64 targetTimestamp, f64 duration)
@@ -867,10 +913,16 @@ namespace
         const bool sizeChanged = metrics.ClientSize.Width != size.Width || metrics.ClientSize.Height != size.Height;
         const bool scaleChanged = metrics.Scale != scale;
         if (scaleChanged) g_state->Pointer.Invalidate();
-        const bool updateAppBar = !liveResize || scaleChanged || metrics.AppBar.MinimumHeight == 0;
-        const auto appBar = updateAppBar ? MeasureAppBarMetrics(window, view) : metrics.AppBar;
+        auto appBar = metrics.AppBar;
+        if (!g_state->InFullScreen)
+        {
+            if (!liveResize || scaleChanged) [view.superview layoutSubtreeIfNeeded];
+            appBar = LayoutWindowButtons(window, view, SAtomicLoad(&g_state->AppBarHeight));
+        }
 
         const bool resized = sizeChanged || scaleChanged;
+        const bool appBarChanged = appBar.MinimumHeight != metrics.AppBar.MinimumHeight
+            || appBar.LeadingControlInset != metrics.AppBar.LeadingControlInset;
         SLockAcquire(&g_state->MetricsLock);
         metrics.ClientSize = size;
         metrics.Scale = scale;
@@ -881,7 +933,7 @@ namespace
         SLockRelease(&g_state->MetricsLock);
 
         if (!liveResize) UpdateMaximizedState(window);
-        if (resized) RequestFrame();
+        if (resized || appBarChanged) RequestFrame();
         if (wait) WaitForResizeFrame();
     }
 
@@ -1206,6 +1258,16 @@ namespace
     }
 }
 
+bool Windowing::DisableAppActivation()
+{
+    @autoreleasepool
+    {
+        NSApplication* application = [NSApplication sharedApplication];
+        return application.activationPolicy == NSApplicationActivationPolicyProhibited
+            || [application setActivationPolicy:NSApplicationActivationPolicyProhibited];
+    }
+}
+
 void Windowing::Initialize(SArena* permanentArena)
 {
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
@@ -1408,7 +1470,16 @@ void Windowing::SetAppearance(Appearance appearance)
     });
 }
 
-void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { g_state->AppBarDragAreas.Set(areas, count); }
+void Windowing::SetAppBarLayout(const AppBarLayout& layout)
+{
+    g_state->SetDragAreas(layout);
+    const u32 height = layout.PlatformControlsHeight;
+    if (SAtomicExchange(&g_state->AppBarHeight, height) == height) return;
+    OnMainThreadAsync(^{
+        if (!g_state->InFullScreen && !SAtomicLoad(&g_state->DestroyScheduled))
+            LayoutWindowButtons(MainWindow(), ContentView(), SAtomicLoad(&g_state->AppBarHeight));
+    });
+}
 
 void Windowing::SetCursor(Cursor cursor)
 {
