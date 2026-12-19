@@ -199,7 +199,8 @@ Input::GesturePhase Input::Internal::TranslateEventPhase(u64 phase, u64 momentum
 
 Input::ScrollDelta Input::Internal::TranslateScrollDelta(f64 deltaX, f64 deltaY, bool precise, GesturePhase phase)
 {
-    return { (f32)deltaX, (f32)-deltaY, precise ? ScrollUnit::Pixel : ScrollUnit::Line, phase };
+    // AppKit already applies the scrolling preference. Convert content motion to scroll offsets.
+    return { (f32)-deltaX, (f32)-deltaY, precise ? ScrollUnit::Pixel : ScrollUnit::Line, phase };
 }
 
 // AppKit has no public system drag distance. Match the offscreen default in points.
