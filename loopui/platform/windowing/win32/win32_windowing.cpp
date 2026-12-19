@@ -20,7 +20,6 @@
 
 namespace
 {
-    constexpr u32 c_maxAppBarDragAreas = 16;
     constexpr u32 c_maxPressedNativeKeys = 64;
     constexpr u32 c_maxTouchContacts = 8;
     constexpr const wchar_t* c_appIconResourceName = L"LOOPUI_APP_ICON";
@@ -32,13 +31,6 @@ namespace
     constexpr UINT c_msgWork = WM_APP + 5;
     constexpr UINT c_msgBackdropPresented = WM_APP + 6;
     constexpr uintptr_t c_directManipulationTimerId = 1;
-
-    struct RegionRegistry
-    {
-        SLock Lock = {};
-        Rect32 Regions[c_maxAppBarDragAreas] = {};
-        u32 Count = 0;
-    };
 
     struct PressedNativeKey
     {
@@ -61,7 +53,6 @@ namespace
         HMONITOR LastMonitor = nullptr;
         u32 DPI = 96;
         u32 CurrentCursor = 0;
-        RegionRegistry AppBarDragAreas = {};
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
@@ -116,33 +107,6 @@ namespace
         BOOL animate = TRUE;
         if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0)) return false;
         return !animate;
-    }
-
-    void RegistrySet(RegionRegistry* registry, const Rect32* areas, u32 count)
-    {
-        const u32 clamped = areas ? min(count, c_maxAppBarDragAreas) : 0;
-        SLockAcquire(&registry->Lock);
-        for (u32 i = 0; i < clamped; i++) registry->Regions[i] = areas[i];
-        registry->Count = clamped;
-        SLockRelease(&registry->Lock);
-    }
-
-    bool RegistryContains(RegionRegistry* registry, Point32 point)
-    {
-        SLockAcquire(&registry->Lock);
-        const u32 count = registry->Count;
-        bool found = false;
-        for (u32 i = 0; i < count; i++)
-        {
-            const Rect32& region = registry->Regions[i];
-            if (point.X >= region.Left && point.X < region.Right && point.Y >= region.Top && point.Y < region.Bottom)
-            {
-                found = true;
-                break;
-            }
-        }
-        SLockRelease(&registry->Lock);
-        return found;
     }
 
     bool IsTextRenderingSettingChange(WPARAM action)
@@ -511,7 +475,7 @@ void Windowing::ShowAndFocus(Handle window)
     ::PostMessageW((HWND)window.Value, c_msgShowAndFocus, 0, 0);
 }
 
-void Windowing::SetAppBarDragAreas(const Rect32* areas, u32 count) { RegistrySet(&g_state->AppBarDragAreas, areas, count); }
+void Windowing::SetAppBarLayout(const AppBarLayout& layout) { g_state->SetDragAreas(layout); }
 
 void Windowing::SetCursor(Cursor cursor) { SAtomicStore(&g_state->CurrentCursor, (u32)cursor); }
 
@@ -749,7 +713,7 @@ namespace
             }
 
             Point32 logicalPoint = PhysicalToLogical({ pt.x, pt.y }, Windowing::Internal::GetScaleFactor());
-            if (RegistryContains(&g_state->AppBarDragAreas, logicalPoint))
+            if (g_state->IsDragPoint(logicalPoint))
             {
                 return HTCAPTION;
             }

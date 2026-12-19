@@ -621,7 +621,7 @@ namespace Host
 
         output.Frame = UI::GetCurrentFrame();
         output.Cursor = UI::Internal::GetFrameCursor();
-        output.DragAreas = UI::Internal::GetDragAreas(&output.DragAreaCount);
+        output.AppBar = UI::Internal::GetAppBarLayout();
         const UI::Internal::DropAnswer drop = UI::Internal::GetDropAnswer();
         output.DropAcceptedKinds = drop.AcceptedKinds;
         output.DropEventsRead = drop.EventsRead;
@@ -731,7 +731,7 @@ namespace Host
             FrameOutput& last = instance->Last;
             Windowing::SetCursor(last.Cursor);
             Windowing::SetDropAccepted(last.DropAcceptedKinds, last.DropEventsRead);
-            Windowing::SetAppBarDragAreas(last.DragAreas, last.DragAreaCount);
+            Windowing::SetAppBarLayout(last.AppBar);
             if (!instance->Shown || last.Appearance != previous) Windowing::SetAppearance(last.Appearance);
             if (last.Appearance.Dark != previous.Dark) last.Reasons |= UI::FrameReason::Window;
             if (!instance->Shown)

@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/types/synchronization.h"
+#include "loopui/core/utils.h"
 #include "loopui/platform/windowing/windowing.h"
 #include "loopui/platform/input/sink_internal.h"
 
@@ -99,7 +100,17 @@ namespace Windowing
     // The window thread publishes the result in FrameMetrics after applying native policy.
     void SetAppearance(Appearance appearance);
 
-    void SetAppBarDragAreas(const Rect32* areas, u32 count);
+    struct AppBarLayout
+    {
+        static constexpr u32 MaxAreas = 16;
+
+        // Logical pixels. The drag areas are valid until the next frame.
+        const Rect32* DragAreas = nullptr;
+        u32 DragAreaCount = 0;
+        u32 PlatformControlsHeight = 0;
+    };
+
+    void SetAppBarLayout(const AppBarLayout& layout);
 
     void SetCursor(Cursor cursor);
     Cursor GetCursor();
@@ -121,6 +132,23 @@ namespace Windowing::Internal
         SEvent ResizeReady = {};
         bool WaitingForResize = false;
         bool RenderThreadActive = false;
+
+        void SetDragAreas(const AppBarLayout& layout)
+        {
+            SLockAcquire(&DragLock);
+            DragCount = LoopUI::Min(layout.DragAreaCount, AppBarLayout::MaxAreas);
+            for (u32 i = 0; i < DragCount; ++i) DragAreas[i] = layout.DragAreas[i];
+            SLockRelease(&DragLock);
+        }
+
+        bool IsDragPoint(Point32 point)
+        {
+            SLockAcquire(&DragLock);
+            bool found = false;
+            for (u32 i = 0; i < DragCount && !found; ++i) found = PointInRect(point, DragAreas[i]);
+            SLockRelease(&DragLock);
+            return found;
+        }
 
         FrameMetrics ReadMetrics()
         {
@@ -227,6 +255,9 @@ namespace Windowing::Internal
         }
 
     private:
+        SLock DragLock = {};
+        Rect32 DragAreas[AppBarLayout::MaxAreas] = {};
+        u32 DragCount = 0;
         u32 NextBackdropToken = 1;
         bool RetriedBackdrop = false;
 

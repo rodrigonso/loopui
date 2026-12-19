@@ -97,9 +97,7 @@ namespace Host
         u64 InputRevision = 0;
         Windowing::Cursor Cursor = Windowing::Cursor::Arrow;
         Windowing::Appearance Appearance = {};
-        // Window regions that drag the window, in logical pixels. Valid until the next frame.
-        const Rect32* DragAreas = nullptr;
-        u32 DragAreaCount = 0;
+        Windowing::AppBarLayout AppBar = {};
         u32 DropAcceptedKinds = 0;
         u32 DropEventsRead = 0;
         bool ShutdownRequested = false;

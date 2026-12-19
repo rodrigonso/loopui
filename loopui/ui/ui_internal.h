@@ -3,6 +3,7 @@
 #include "loopui/core/types/sarray.h"
 #include "loopui/core/types/spool.h"
 #include "loopui/core/types/ssparseset.h"
+#include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/ui/effects.h"
 #include "loopui/ui/frame_internal.h"
 #include "loopui/ui/input/actions_internal.h"
@@ -98,7 +99,7 @@ namespace UI::Internal
     };
 
     void CheckBalanced(const SChar* builder);
-    const Rect32* GetDragAreas(u32* outCount);
+    Windowing::AppBarLayout GetAppBarLayout();
     struct DropAnswer
     {
         u32 AcceptedKinds = 0;
@@ -181,13 +182,17 @@ namespace UI::Internal
 
     struct AppBarState
     {
-        static constexpr u32 MAX_AREAS = 16;
-        Rect32 ControlAreas[MAX_AREAS] = {};
+        const Element* PlatformControlsBar = nullptr;
+        Rect32 ControlAreas[Windowing::AppBarLayout::MaxAreas] = {};
         u32 ControlCount = 0;
-        Rect32 DragAreas[MAX_AREAS] = {};
+        Rect32 DragAreas[Windowing::AppBarLayout::MaxAreas] = {};
         u32 DragCount = 0;
 
-        void Reset() { ControlCount = DragCount = 0; }
+        void Reset()
+        {
+            PlatformControlsBar = nullptr;
+            ControlCount = DragCount = 0;
+        }
     };
 
     struct DropContext
