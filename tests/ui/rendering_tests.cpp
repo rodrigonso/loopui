@@ -8,6 +8,8 @@
 #endif
 #include "loopui/renderer/image.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/effects.h"
 #include "loopui/ui/settings.h"
 #include "loopui_shaders/Photo.h"
@@ -144,11 +146,17 @@ namespace UiTests
             Renderer::BeginFrame(Target, size, scale, { clear, alpha });
         }
 
+        Image::Pixels Read(Rect32 rect) const
+        {
+            const auto pixels = Renderer::ReadTarget(Target, rect, Scratch.Arena);
+            if (!CHECK(pixels.Data && pixels.Width == (u32)(rect.Right - rect.Left)
+                && pixels.Height == (u32)(rect.Bottom - rect.Top))) return {};
+            return pixels;
+        }
+
         Image::Pixels ReadRow(i32 y, i32 width, i32 x = 0) const
         {
-            const auto row = Renderer::ReadTarget(Target, { x, y, x + width, y + 1 }, Scratch.Arena);
-            if (!CHECK(row.Data && row.Width == (u32)width && row.Height == 1)) return {};
-            return row;
+            return Read({ x, y, x + width, y + 1 });
         }
     };
 
@@ -186,19 +194,35 @@ namespace UiTests
         Image::Release(&encoded);
     }
 
-    static Renderer::Shader UntintedFrost()
+    static Renderer::Shader UntintedFrost(f32 sigma = UI::FrostStyle{}.BlurSigma)
     {
-        return UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .NoiseStrength = 0 });
+        return UI::Effects::Frost({ .TintOpacity = 0, .LuminosityOpacity = 0, .BlurSigma = sigma, .NoiseStrength = 0 });
     }
 
-    static Renderer::Shader GlassLens(f32 refraction)
+    static Renderer::Shader GlassLens(f32 refraction, f32 sigma = 0)
     {
-        return UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = refraction, .BlurSigma = 0, .Highlight = 0 });
+        return UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = refraction, .BlurSigma = sigma, .Highlight = 0 });
     }
 
-    static Renderer::Shader GlassBlur(f32 sigma)
+    struct BlurProfile
     {
-        return UI::Effects::LiquidGlass({ .TintOpacity = 0, .Refraction = 0, .BlurSigma = sigma, .Highlight = 0 });
+        f32 Energy = 0;
+        f32 Moment = 0;
+
+        f32 Sigma() const { return sqrtf(Moment / Energy); }
+    };
+
+    static BlurProfile MeasureBlur(Image::Pixels row, u8 background = 0)
+    {
+        BlurProfile profile;
+        for (u32 x = 0; x < row.Width; ++x)
+        {
+            const auto value = max(0, row.Data[x * 4] - background);
+            const f32 dx = x + 0.5f - row.Width * 0.5f;
+            profile.Energy += value;
+            profile.Moment += value * dx * dx;
+        }
+        return profile;
     }
 
     static auto MatchRow(Image::Pixels row)
@@ -476,6 +500,40 @@ namespace UiTests
         CHECK(pixel(22, 30, 60, 90));
     }
 
+    void Renderer_Frost_PreservesSharpPixelsAndLogicalBlurRadius()
+    {
+        RendererTargetApp app;
+        for (const f32 sigma : { 0.0f, 0.9f })
+        {
+            app.Begin({ 64, 32 });
+            Renderer::FillRect({ 31, 0, 32, 32 }, Color(0xffffff));
+            Renderer::DrawBackdropShader(UntintedFrost(sigma), { 0, 0, 64, 32 });
+            Renderer::EndFrame();
+            const auto row = app.ReadRow(16, 64);
+            if (!row.Data) return;
+            const auto center = row.Data[31 * 4];
+            const auto neighbor = row.Data[30 * 4];
+            CHECK(sigma == 0 ? center == 255 && neighbor == 0 : center > neighbor && neighbor > 0);
+        }
+
+        for (const f32 scale : { 1.0f, 1.5f, 2.0f })
+        {
+            for (const f32 sigma : { UI::FrostStyle::Light().BlurSigma, UI::FrostStyle::Regular().BlurSigma, UI::FrostStyle::Heavy().BlurSigma })
+            {
+                const u32 width = (u32)(480 * scale);
+                app.Begin({ width, (u32)(64 * scale) }, scale);
+                Renderer::FillRect({ 236, 0, 244, 64 }, Color(0xffffff));
+                Renderer::DrawBackdropShader(UntintedFrost(sigma), { 0, 0, 480, 64 });
+                Renderer::EndFrame();
+                const auto row = app.ReadRow(32, width);
+                if (!row.Data) return;
+                const auto profile = MeasureBlur(row);
+                if (!CHECK(fabsf(profile.Energy / scale - 8 * 255) < 0.15f * 8 * 255)) return;
+                CHECK(fabsf(profile.Sigma() / scale - sigma) < 0.10f * sigma);
+            }
+        }
+    }
+
     void Renderer_LiquidGlass_RefractsAndBlursBackdrop()
     {
         RendererTargetApp app;
@@ -486,7 +544,7 @@ namespace UiTests
         const u32 before = list.Commands.Count;
         Renderer::DrawBackdropShader(GlassLens(0.5f), { 0, 0, 96, 64 });
         CHECK(list.Commands.Count == before + 2);
-        Renderer::DrawBackdropShader(GlassBlur(1.6f), { 96, 0, 192, 64 });
+        Renderer::DrawBackdropShader(GlassLens(0, 1.6f), { 96, 0, 192, 64 });
         Renderer::EndFrame();
 
         const auto row = app.ReadRow(32, 192);
@@ -536,6 +594,7 @@ namespace UiTests
         const auto shift = [&](u32 x) { return full.Data[x * 4] - flat.Data[x * 4]; };
         CHECK(shift(2) >= 24 && shift(2) > shift(0));
         CHECK(shift(2) > shift(8) && shift(8) > shift(14) && shift(14) > 0);
+        CHECK(shift(14) * 5 < shift(2) * 2);
         CHECK(abs(2 * (half.Data[8] - flat.Data[8]) - shift(2)) <= 2);
         constexpr u32 inset = 24 * 4;
         CHECK(memcmp(flat.Data + inset, full.Data + inset, flat.Width * 4 - 2 * inset) == 0);
@@ -552,6 +611,23 @@ namespace UiTests
         }
     }
 
+    void Renderer_LiquidGlass_CornerTaperNarrowsTheRefractingRim()
+    {
+        RendererTargetApp app;
+        app.Begin({ 192, 96 });
+        Renderer::FillGradient({ 0, 0, 32, 96 }, { Color(0x000000), Color(0xffffff), 0.0f }, 0, 0, 0, 0);
+        Renderer::DrawBackdropShader(GlassLens(1), { 0, 0, 192, 96 }, { .CornerRadii = { 36, 36, 36, 36 } });
+        Renderer::EndFrame();
+
+        // Both normals point left. The corner should sample less deeply than the straight edge.
+        const auto column = app.Read({ 6, 36, 7, 49 });
+        if (!column.Data) return;
+        const auto value = [&](u32 y) { return column.Data[y * column.Stride]; };
+        CHECK(value(12) > value(0) + 6);
+        for (u32 y = 1; y < column.Height; ++y)
+            CHECK(value(y) >= value(y - 1) && value(y) <= value(y - 1) + 2);
+    }
+
     void Renderer_LiquidGlass_RimFocusIsIndependentOfStrength()
     {
         RendererTargetApp app;
@@ -561,9 +637,7 @@ namespace UiTests
             Renderer::FillRect({ 0, 63, 128, 65 }, Color(0xffffff));
             Renderer::FillRect({ 22, 112, 26, 224 }, Color(0xffffff));
             Renderer::FillRect({ 62, 112, 66, 224 }, Color(0xffffff));
-            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass({
-                .TintOpacity = 0, .Refraction = strength, .BlurSigma = sigma, .Highlight = 0,
-            }), { 0, 0, 128, 224 });
+            Renderer::DrawBackdropShader(GlassLens(strength, sigma), { 0, 0, 128, 224 });
             Renderer::EndFrame();
             return app.ReadRow(64, 128);
         };
@@ -584,7 +658,52 @@ namespace UiTests
         }
     }
 
-    void Renderer_LiquidGlass_SurfaceSizeAdjustsInteriorBlurOnly()
+    void Renderer_LiquidGlass_GrazingRefractionSoftensThinStrokesOnly()
+    {
+        RendererTargetApp app;
+        app.Begin({ 256, 256 });
+        for (i32 y : { 0, 128 })
+        {
+            Renderer::FillRect({ 48, y + 7, 112, y + 8 }, Color(0xffffff));
+            Renderer::FillRect({ 144, y + 5, 208, y + 10 }, Color(0xffffff));
+        }
+        constexpr UI::LiquidGlassStyle defaults;
+        Renderer::DrawBackdropShader(GlassLens(defaults.Refraction, defaults.BlurSigma), { 0, 0, 256, 128 });
+        Renderer::DrawBackdropShader(GlassLens(defaults.Refraction), { 0, 128, 256, 256 });
+        Renderer::EndFrame();
+
+        const auto filtered = app.ReadRow(0, 256);
+        const auto clear = app.ReadRow(128, 256);
+        if (!filtered.Data || !clear.Data) return;
+        CHECK(clear.Data[80 * 4] > 220);
+        CHECK(filtered.Data[80 * 4] > 80 && filtered.Data[80 * 4] < clear.Data[80 * 4] - 40);
+        CHECK(filtered.Data[176 * 4] > 245 && clear.Data[176 * 4] > 245);
+    }
+
+    void Renderer_LiquidGlass_DispersionStaysSubtleAndFollowsTheBend()
+    {
+        RendererTargetApp app;
+        constexpr UI::LiquidGlassStyle defaults;
+        for (const f32 sigma : { 0.0f, defaults.BlurSigma })
+        {
+            app.Begin({ 256, 128 });
+            Renderer::FillRect({ 0, 7, 128, 128 }, Color(0xffffff));
+            Renderer::FillRect({ 128, 0, 256, 7 }, Color(0xffffff));
+            Renderer::DrawBackdropShader(GlassLens(defaults.Refraction, sigma), { 0, 0, 256, 128 });
+            Renderer::EndFrame();
+
+            const auto edge = app.ReadRow(0, 256);
+            const auto center = app.ReadRow(64, 256);
+            if (!edge.Data || !center.Data) return;
+            const auto split = [&](u32 x) { return edge.Data[x * 4] - edge.Data[x * 4 + 2]; };
+            CHECK(split(64) > 2 && split(64) < 26);
+            CHECK(abs(split(64) + split(192)) <= 1);
+            const auto pixel = MatchRow(center);
+            CHECK(pixel(64, 255, 255, 255) && pixel(192, 0, 0, 0));
+        }
+    }
+
+    void Renderer_LiquidGlass_UntintedLensScalesBlurButKeepsRimSharp()
     {
         RendererTargetApp app;
         constexpr Rect32 panels[] = { { 0, 0, 384, 64 }, { 0, 64, 384, 224 }, { 0, 224, 384, 480 }, { 0, 480, 384, 800 } };
@@ -597,8 +716,8 @@ namespace UiTests
             Renderer::EndFrame();
 
             const i32 x = (i32)(192 * scale);
-            const auto frame = Renderer::ReadTarget(app.Target, { x, 0, x + 1, (i32)(800 * scale) }, app.Scratch.Arena);
-            if (!CHECK(frame.Data)) return;
+            const auto frame = app.Read({ x, 0, x + 1, (i32)(800 * scale) });
+            if (!frame.Data) return;
             const auto stripe = [&](i32 y) { return frame.Data[(u32)(y * scale) * frame.Stride]; };
             const auto center = [&](Rect32 panel) { return stripe((panel.Top + panel.Bottom) / 2); };
             CHECK(center(panels[0]) > center(panels[1]));
@@ -608,11 +727,196 @@ namespace UiTests
         }
     }
 
+    void Renderer_LiquidGlass_ClearPreservesMoreDetailOnLargePanes()
+    {
+        RendererTargetApp app;
+        app.Begin({ 256, 256 }, 1, Color(0x202020));
+        Renderer::FillRect({ 126, 0, 130, 256 }, Color(0xffffff));
+        const auto glass = UI::Effects::LiquidGlass(UI::LiquidGlassStyle::Clear());
+        Renderer::DrawBackdropShader(glass, { 0, 0, 256, 64 });
+        Renderer::DrawBackdropShader(glass, { 0, 64, 256, 256 });
+        Renderer::EndFrame();
+
+        const auto control = app.ReadRow(32, 256);
+        const auto pane = app.ReadRow(160, 256);
+        if (!control.Data || !pane.Data) return;
+        CHECK(pane.Data[64 * 4] > 32 && pane.Data[64 * 4] + 30 < control.Data[64 * 4]);
+        CHECK(pane.Data[128 * 4] > control.Data[128 * 4] + 30);
+        CHECK(pane.Data[125 * 4] > pane.Data[64 * 4] + 10);
+    }
+
+    void Renderer_LiquidGlass_ClearCapturesAtBlurResolutionUnlessUnblurred()
+    {
+        RendererTargetApp app;
+        auto style = UI::LiquidGlassStyle::Clear();
+        for (const bool blurred : { true, false })
+        {
+            if (!blurred) style.BlurSigma = 0;
+            app.Begin({ 768, 400 }, 2);
+            const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+            const u32 start = commands.Count;
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(style), { 0, 0, 384, 200 });
+            CHECK(commands.Count == start + (blurred ? 4 : 2));
+            if (commands.Count > start)
+            {
+                const auto* capture = commands.Data[start].Pass;
+                if (CHECK(capture && capture->Backdrop && capture->Output))
+                {
+                    const auto size = capture->Output->Size;
+                    if (blurred) CHECK(size.Width <= 384 && size.Height <= 200);
+                    else CHECK(size.Width == 768 && size.Height == 400);
+                }
+            }
+            Renderer::EndFrame();
+        }
+    }
+
+    void Renderer_LiquidGlass_ClearBendTurnsSmoothlyAndLeavesTheCenterFlat()
+    {
+        RendererTargetApp app;
+        const auto render = [&](f32 strength) {
+            auto style = UI::LiquidGlassStyle::Clear();
+            style.Refraction = strength;
+            style.TintOpacity = style.BlurSigma = style.Highlight = 0;
+            app.Begin({ 200, 120 });
+            Renderer::FillGradient({ 0, 0, 200, 120 }, { Color(0), Color(0xffffff), 0.0f }, 0, 0, 0, 0);
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(style), { 0, 0, 200, 120 }, { .CornerRadii = Corners(20) });
+            Renderer::EndFrame();
+            return app.Read({ 0, 0, 200, 61 });
+        };
+        const auto flat = render(0);
+        const auto half = render(0.5f);
+        const auto full = render(1);
+        if (!flat.Data || !half.Data || !full.Data) return;
+        const auto shift = [&](const Image::Pixels& frame, u32 x, u32 y) {
+            return frame.Data[y * frame.Stride + x * 4] - flat.Data[y * flat.Stride + x * 4];
+        };
+        CHECK(shift(full, 0, 60) > 60 && shift(full, 0, 60) > shift(full, 4, 60));
+        CHECK(abs(shift(full, 4, 60) - 2 * shift(half, 4, 60)) <= 2);
+        CHECK(shift(full, 19, 60) <= 1 && shift(full, 20, 60) == 0 && shift(full, 100, 60) == 0);
+        CHECK(shift(full, 20, 0) > 12 && shift(full, 32, 0) == 0);
+        for (u32 x = 21; x <= 32; ++x)
+        {
+            const auto step = shift(full, x - 1, 0) - shift(full, x, 0);
+            CHECK(step >= -1 && step <= 4);
+        }
+    }
+
+    void Renderer_LiquidGlass_ClearHighlightRetainsRefractedColor()
+    {
+        RendererTargetApp app;
+        CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
+        app.Begin({ 384, 384 }, 2, Color(0x404040));
+        Renderer::FillRect({ 0, 36, 192, 56 }, Color(0x285878));
+        Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(UI::LiquidGlassStyle::Clear()), { 0, 0, 192, 192 });
+        Renderer::EndFrame();
+        const auto column = app.Read({ 192, 0, 193, 4 });
+        if (!column.Data) return;
+        const auto blue = [&](u32 y) { return column.Data[y * column.Stride]; };
+        const auto red = [&](u32 y) { return column.Data[y * column.Stride + 2]; };
+        CHECK(blue(0) > blue(1) + 12 && blue(1) > blue(2) + 12);
+        CHECK(blue(0) - red(0) > blue(2) - red(2) + 40);
+    }
+
+    void Renderer_LiquidGlass_ScatteredHighlightStaysWithinOnePoint()
+    {
+        RendererTargetApp app;
+        CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
+        for (const auto style : { UI::LiquidGlassStyle{}, UI::LiquidGlassStyle::Clear() })
+        {
+            app.Begin({ 384, 384 }, 2, Color(0x404040));
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(style), { 0, 0, 192, 192 });
+            Renderer::EndFrame();
+            const auto column = app.Read({ 192, 0, 193, 384 });
+            if (!column.Data) return;
+            const auto blue = [&](u32 y) { return column.Data[y * column.Stride]; };
+            CHECK(blue(0) > blue(1) && blue(1) > blue(192) + 10);
+            CHECK(abs(blue(2) - blue(192)) <= 2);
+            CHECK(abs(blue(383) - blue(0)) <= 2);
+        }
+    }
+
+    void Renderer_LiquidGlass_ThickerPanelsRefractMoreAtTheSameRimWidth()
+    {
+        RendererTargetApp app;
+        app.Begin({ 256, 576 });
+        Renderer::FillGradient({ 0, 0, 32, 576 }, { Color(0x000000), Color(0xff0000), 0.0f }, 0, 0, 0, 0);
+        const auto glass = UI::Effects::LiquidGlass({ .BlurSigma = 0, .Highlight = 0 });
+        Renderer::DrawBackdropShader(glass, { 0, 0, 256, 128 });
+        Renderer::DrawBackdropShader(glass, { 0, 128, 256, 320 });
+        Renderer::DrawBackdropShader(glass, { 0, 320, 256, 576 });
+        Renderer::EndFrame();
+
+        const auto column = app.Read({ 2, 0, 3, 576 });
+        if (!column.Data) return;
+        const auto redMinusGreen = [&](u32 y) {
+            const auto* pixel = column.Data + y * column.Stride;
+            return pixel[2] - pixel[1];
+        };
+        CHECK(redMinusGreen(224) > redMinusGreen(64) + 5);
+        CHECK(abs(redMinusGreen(448) - redMinusGreen(224)) <= 1);
+    }
+
+    void Renderer_LiquidGlass_BlurScalesSmoothlyAcrossDownsampleBoundaries()
+    {
+        RendererTargetApp app;
+        for (const f32 sigma : { 0.666f, 0.667f, 1.0f, 1.333f, 1.334f })
+        {
+            app.Begin({ 512, 512 }, 2);
+            Renderer::FillRect({ 127, 0, 129, 256 }, Color(0xffffff));
+            const auto& list = Renderer::Internal::CurrentDrawList();
+            const u32 start = list.Commands.Count;
+            Renderer::DrawBackdropShader(GlassLens(0.6f, sigma), { 0, 0, 256, 256 });
+            // Exclude the sharp capture and final draw from the blur budget.
+            const u32 maxPasses = sigma <= 1 ? 3u : 4u;
+            const u32 maxSide = sigma < 1 ? 161u : 128u;
+            CHECK(list.Commands.Count > start + 2 && list.Commands.Count <= start + 2 + maxPasses);
+            for (u32 i = start + 1; i + 1 < list.Commands.Count; ++i)
+            {
+                const auto* pass = list.Commands.Data[i].Pass;
+                if (!CHECK(pass && pass->Output)) break;
+                CHECK(pass->Output->Size.Width <= maxSide && pass->Output->Size.Height <= maxSide);
+            }
+            Renderer::EndFrame();
+
+            const auto row = app.ReadRow(256, 64, 224);
+            if (!row.Data) return;
+            for (u32 i = row.Width / 2 + 1; i < row.Width; ++i)
+                CHECK(row.Data[i * 4] <= row.Data[(i - 1) * 4] + 1);
+            const auto profile = MeasureBlur(row);
+            if (!CHECK(fabsf(profile.Energy - 4 * 255) < 100)) return;
+            // The 256-DIP panel triples the base sigma, then renders at 2x.
+            CHECK(fabsf(profile.Sigma() - 6 * sigma) < 0.6f);
+        }
+    }
+
+    void Renderer_LiquidGlass_WideBlurPreservesThinLinesAcrossTexelBoundaries()
+    {
+        RendererTargetApp app;
+        CHECK(UI::Settings::SetTheme(UI::Theme::Dark));
+        for (i32 offset = 0; offset < 8; ++offset)
+        {
+            app.Begin({ 768, 400 }, 2, Color(0x101010));
+            Renderer::FillRect({ 192 + offset, 0, 193 + offset, 200 }, Color(0xffffff));
+            const auto& commands = Renderer::Internal::CurrentDrawList().Commands;
+            const u32 start = commands.Count;
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(), { 0, 0, 384, 200 });
+            CHECK(commands.Count <= start + 5);
+            Renderer::EndFrame();
+            const i32 center = 2 * (192 + offset) + 1;
+            const auto row = app.ReadRow(200, 256, center - 128);
+            if (!row.Data) return;
+            const auto profile = MeasureBlur(row, row.Data[0]);
+            if (!CHECK(profile.Energy > 80)) return;
+            CHECK(fabsf(profile.Sigma() - 24) < 4);
+        }
+    }
+
     void Renderer_PackedBlur_PreservesFrostAndGlassDetailAgainstFloatFallback()
     {
         RendererTargetApp app;
         const bool supported = Renderer::g_frameState->SupportsRGB10A2;
-        const auto render = [&](UI::SurfaceAppearance appearance, bool packed)
+        const auto render = [&](UI::SurfaceAppearance appearance, bool packed, Size32& blurSize)
         {
             app.Begin({ 576, 320 }, 2);
             Renderer::FillGradient({ 0, 0, 144, 160 }, { Color(0x010101), Color(0x282832), 0.f }, 0, 0, 0, 0);
@@ -633,8 +937,15 @@ namespace UiTests
                 const auto* pass = list.Commands.Data[i].Pass;
                 if (!CHECK(pass && pass->Output)) break;
                 CHECK(pass->Output->Format == (pass->Backdrop && !frost ? Renderer::ShaderFormat::BGRA8 : format));
-                CHECK(pass->Output->Size.Width == (frost ? 144u : 576u));
-                CHECK(pass->Output->Size.Height == (frost ? 80u : 320u));
+                const auto size = pass->Output->Size;
+                if (pass->Backdrop && !frost) CHECK(size.Width == 288 && size.Height == 160);
+                else if (pass->Backdrop) CHECK(size.Width == 144 && size.Height == 80);
+                else if (frost && i == start + 1) CHECK(size.Width == 36 && size.Height == 20);
+                else
+                {
+                    if (!blurSize.Width) blurSize = size;
+                    CHECK(size.Width == blurSize.Width && size.Height == blurSize.Height);
+                }
             }
             Renderer::EndFrame();
             return app.ReadRow(160, 576);
@@ -642,9 +953,11 @@ namespace UiTests
 
         for (auto appearance : { UI::SurfaceAppearance::Frost, UI::SurfaceAppearance::LiquidGlass })
         {
-            const auto reference = render(appearance, false);
+            Size32 blurSize = {};
+            const auto reference = render(appearance, false, blurSize);
+            if (appearance == UI::SurfaceAppearance::Frost) CHECK(blurSize.Width == 15 && blurSize.Height == 8);
             if (!supported || !reference.Data) continue;
-            const auto packed = render(appearance, true);
+            const auto packed = render(appearance, true, blurSize);
             if (!packed.Data) continue;
             for (u32 i = 0; i < packed.Width * 4; ++i)
                 if (!CHECK(abs(packed.Data[i] - reference.Data[i]) <= 1)) break;
@@ -662,23 +975,104 @@ namespace UiTests
         Renderer::DrawBackdropShader(glass, { 0, 96, 192, 128 });
         Renderer::EndFrame();
 
-        const auto frame = Renderer::ReadTarget(app.Target, { 0, 0, 192, 128 }, app.Scratch.Arena);
-        if (!CHECK(frame.Data && frame.Width == 192 && frame.Height == 128)) return;
+        const auto frame = app.Read({ 0, 0, 192, 128 });
+        if (!frame.Data) return;
         const auto blue = [&](u32 x, u32 y) { return frame.Data[y * frame.Stride + x * 4]; };
         const auto redness = [&](u32 x) { return frame.Data[48 * frame.Stride + x * 4 + 2] - blue(x, 48); };
-        CHECK(redness(3) > 24 && redness(9) == 0 && redness(96) == 0);
-        CHECK(abs(blue(48, 1) - blue(143, 1)) <= 1);
+        CHECK(redness(0) == 0 && redness(3) > 24 && redness(9) == 0 && redness(96) == 0);
+        CHECK(blue(48, 1) > blue(143, 1) + 8);
+        CHECK(blue(143, 94) > blue(48, 94) + 8);
         CHECK(blue(96, 1) > blue(96, 94) + 24 && blue(96, 94) > blue(96, 89));
         CHECK(blue(96, 89) > blue(96, 76) && blue(96, 76) > blue(96, 48));
-        CHECK(blue(10, 10) > blue(96, 1) + 40 && blue(181, 10) < blue(96, 1));
+        CHECK(blue(96, 1) > blue(10, 10) && blue(10, 10) > blue(181, 10) + 40);
         CHECK(blue(96, 5) > blue(96, 6) && blue(96, 6) > blue(96, 8));
-        CHECK(abs(blue(96, 97) - blue(96, 1)) <= 1);
+        CHECK(blue(96, 96) > blue(96, 97) && blue(96, 97) < blue(96, 1));
 
         app.Begin({ 576, 288 }, 3, Color(0x333333));
         Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(style), { 0, 0, 192, 96 });
         Renderer::EndFrame();
-        const auto scaled = app.ReadRow(1, 576);
-        CHECK(scaled.Data && blue(96, 0) > scaled.Data[288 * 4] + 8);
+        const auto scaled = app.Read({ 288, 0, 289, 6 });
+        if (!scaled.Data) return;
+        const auto top = [&](u32 y) { return scaled.Data[y * scaled.Stride]; };
+        CHECK(abs(blue(96, 0) - top(1)) <= 1);
+        CHECK(top(2) > top(0) + 16 && top(2) > top(5) + 16);
+    }
+
+    void Renderer_LiquidGlass_HighlightsPickUpColorDirectlyUnderTheLip()
+    {
+        RendererTargetApp app;
+        app.Begin({ 192, 64 }, 1, Color(0x808080));
+        // The refracted view misses the strips; only the lip sits over them.
+        Renderer::FillRect({ 32, 0, 64, 2 }, Color(0xff0000));
+        Renderer::FillRect({ 68, 0, 76, 2 }, Color(0x000000));
+        Renderer::FillRect({ 80, 0, 112, 3 }, Color(0xffffff));
+        Renderer::FillRect({ 128, 62, 160, 64 }, Color(0x0000ff));
+        Renderer::DrawBackdropShader(UI::Effects::LiquidGlass({ .TintColor = Color(0x333333) }),
+            { 0, 0, 192, 64 }, { .CornerRadii = { 32, 32, 32, 32 } });
+        Renderer::EndFrame();
+
+        const auto frame = app.Read({ 0, 0, 192, 64 });
+        if (!frame.Data) return;
+        const auto redness = [&](u32 x, u32 y) {
+            const auto* pixel = frame.Data + y * frame.Stride + x * 4;
+            return pixel[2] - pixel[0];
+        };
+        CHECK(redness(48, 0) > 64 && redness(144, 63) < -40);
+        CHECK(redness(144, 0) == 0 && redness(48, 63) == 0);
+        CHECK(redness(48, 4) == 0 && redness(144, 59) == 0);
+        CHECK(frame.Data[96 * 4] > frame.Data[144 * 4] + 8);
+        CHECK(frame.Data[144 * 4] > frame.Data[72 * 4] + 48);
+        const auto* shoulder = frame.Data + 2 * frame.Stride;
+        CHECK(shoulder[96 * 4] > shoulder[144 * 4] + 32);
+    }
+
+    void Renderer_LiquidGlass_RimConcentratesReflectedLightInsideTheCrest()
+    {
+        RendererTargetApp app;
+        app.Begin({ 256, 256 }, 1, Color(0x333333));
+        // The wide reflection reaches the stripe first, then the focused reflection.
+        Renderer::FillRect({ 48, 36, 112, 48 }, Color(0xffffff));
+        const auto glass = UI::Effects::LiquidGlass({ .TintOpacity = 0, .BlurSigma = 1.2f });
+        Renderer::DrawBackdropShader(glass, { 0, 0, 256, 128 });
+        Renderer::DrawBackdropShader(glass, { 0, 128, 256, 256 });
+        Renderer::EndFrame();
+
+        const auto frame = app.Read({ 80, 0, 81, 144 });
+        if (!frame.Data) return;
+        const auto lift = [&](u32 y) {
+            return frame.Data[y * frame.Stride] - frame.Data[(128 + y) * frame.Stride];
+        };
+        CHECK(lift(9) > 24 && lift(9) > lift(6) && lift(9) > lift(13));
+        CHECK(lift(3) > 4 && lift(3) < lift(9));
+        CHECK(lift(1) == 0);
+    }
+
+    void Renderer_LiquidGlass_ThemeTintProtectsTextContrastWithoutOverridingCustomTint()
+    {
+        RendererTargetApp app;
+        for (const auto theme : { UI::Theme::Dark, UI::Theme::Light })
+        {
+            CHECK(UI::Settings::SetTheme(theme));
+            const Color text = UI::Theme::GetColor(UI::Theme::ColorToken::Text);
+            const Color surface = UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised);
+            app.Begin({ 480, 96 }, 1, text);
+            Renderer::FillRect({ 96, 0, 288, 96 }, surface);
+            Renderer::FillRect({ 384, 0, 480, 96 }, Color(0x1a72ee));
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass({ .Highlight = 0 }), { 0, 0, 192, 96 });
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass({ .TintColor = surface, .Highlight = 0 }), { 192, 0, 384, 96 });
+            Renderer::DrawBackdropShader(UI::Effects::LiquidGlass(), { 384, 0, 480, 96 });
+            Renderer::EndFrame();
+
+            const auto row = app.ReadRow(48, 480);
+            if (!row.Data) return;
+            const auto contrast = [&](u32 x) { return abs(row.Data[x * 4] - text.B); };
+            CHECK(contrast(48) > contrast(336) + 25);
+            CHECK(contrast(144) > contrast(48) + 40);
+            CHECK(abs(row.Data[240 * 4] - surface.B) <= 2);
+            CHECK(abs(contrast(0) - contrast(48)) <= 2);
+            const auto* blue = row.Data + 432 * 4;
+            CHECK(blue[0] > blue[2] + 90 && blue[0] > blue[1] && blue[1] > blue[2]);
+        }
     }
 
     void Renderer_LiquidGlass_BlurredTintSoftensBrightDarkAndSaturatedBackdrops()
@@ -762,6 +1156,9 @@ namespace UiTests
             UI::MakeElement(S("clear"), UI::ElementOptions{}.BackgroundColor(Color{}).WithDefaults(surface));
             UI::MakeElement(S("shader"), UI::ElementOptions{}.BackdropShader(green).WithDefaults(surface));
             UI::MakeElement(S("combined"), UI::ElementOptions{}.BackdropShader(green).BackgroundColor(Color(0, 0, 255, 128)).WithDefaults(surface));
+            UI::MakeElement(S("fixed"), UI::ElementOptions{}.SurfaceBackground({ .BlurSigma = 4 })
+                .BackgroundColor(Color(0xff0000)).SurfaceBackground(UI::FrostStyle{ .TintColor = Color(0xffff00), .TintOpacity = 1 })
+                .WithDefaults(surface));
             UI::EndContainer();
         }
 
@@ -770,7 +1167,7 @@ namespace UiTests
             UI::Settings::SetSurfaceAppearance(appearance);
             DO(app->Engine, "perf --reset");
             DO(app->Engine, "wait --frames 1");
-            return Host::ReadFrame(app->Host, { 0, 20, 200, 21 }, arena);
+            return Host::ReadFrame(app->Host, { 0, 20, 240, 21 }, arena);
         }
     };
 
@@ -788,7 +1185,7 @@ namespace UiTests
             const bool solid = appearance == UI::SurfaceAppearance::Solid;
             if (solid) DO(app->Engine, "perf shader.snapshots == 0");
             else DO(app->Engine, "perf shader.snapshots == 1");
-            if (CHECK(row.Data && row.Width == 200))
+            if (CHECK(row.Data && row.Width == 240))
             {
                 const auto pixel = MatchRow(row);
                 CHECK(pixel(10, 255, 255, 255));
@@ -796,7 +1193,7 @@ namespace UiTests
                 CHECK(solid ? pixel(30, 0, 0, 255) : tint[0] > tint[2] + 32);
                 if (appearance == UI::SurfaceAppearance::LiquidGlass)
                 {
-                    CHECK(abs(tint[0] - 128) <= 3);
+                    CHECK(fabsf(tint[0] - 255 * UI::LiquidGlassStyle{}.TintOpacity) <= 3);
                     const u8 rimRed = row.Data[38 * 4 + 2];
                     CHECK(rimRed > tint[2] && rimRed < tint[2] + 16);
                 }
@@ -804,6 +1201,7 @@ namespace UiTests
                 CHECK(pixel(100, 0, 0, 0));
                 CHECK(pixel(140, 0, 255, 0));
                 CHECK(pixel(180, 0, 127, 128));
+                CHECK(pixel(220, 255, 255, 0));
             }
             SArena_EndScratch(scratch);
         }
@@ -820,6 +1218,7 @@ namespace UiTests
         CHECK(!UI::Effects::SetLiquidGlassPreset({ .BlurSigma = -1 }));
         CHECK(!UI::Effects::SetLiquidGlassPreset({ .Refraction = 1.01f }));
         CHECK(!UI::Effects::SetLiquidGlassPreset({ .Highlight = 2.01f }));
+        CHECK(!UI::Effects::SetLiquidGlassPreset({ .Variant = (UI::LiquidGlassVariant)255 }));
 
         for (auto appearance : { UI::SurfaceAppearance::Frost, UI::SurfaceAppearance::LiquidGlass })
         {
@@ -828,6 +1227,9 @@ namespace UiTests
             DO(app->Engine, "perf shader.snapshots == 0");
             CHECK(appearance == UI::SurfaceAppearance::Frost ? pixel(30, 255, 0, 0) : pixel(30, 0, 0, 255));
             CHECK(pixel(140, 0, 255, 0));
+            CHECK(pixel(220, 255, 255, 0));
+            CHECK(UI::Settings::GetSurfaceAppearance() == appearance);
+            CHECK(UI::Effects::GetFrostPreset().TintColor == Color(0xff0000));
             SArena_EndScratch(scratch);
         }
         Close(app);
@@ -856,6 +1258,153 @@ namespace UiTests
         CHECK(memcmp(defaults.Data, standalone.Data, 128 * 4) == 0);
         for (u32 x : { 32u, 96u })
             CHECK(memcmp(defaults.Data + x * 4, customized.Data + x * 4, 4) != 0);
+    }
+
+    struct RendererGlassShadowApp
+    {
+        static void Build()
+        {
+            const auto panel = UI::ElementOptions{}.Width(UI::SizePixels(200)).Height(UI::SizePixels(64))
+                .SurfaceBackground().BoxShadow(UI::Theme::Shadow(UI::Theme::Elevation::Floating));
+            UI::BeginContainer(S("base"), UI::ElementOptions{}.Row().Gap(40).Height(UI::SizeFill()).BackgroundColor(Color(0xffffff)));
+            UI::MakeElement(S("small"), panel);
+            UI::MakeElement(S("large"), UI::ElementOptions{}.Height(UI::SizePixels(200)).WithDefaults(panel));
+            UI::MakeElement(S("custom"), UI::ElementOptions{}.BoxShadow(Renderer::ShadowStyle{ .BlurRadius = 10 }).WithDefaults(panel));
+            UI::EndContainer();
+        }
+    };
+
+    void Renderer_LiquidGlass_ScalesThemeShadowsWithoutChangingOverrides()
+    {
+        Session* app = OpenFor<RendererGlassShadowApp>({ 680, 240 });
+        DO(app->Engine, "prefer theme dark --wait");
+        UI::Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "assert small.style.boxShadow.ambient.blurRadius < 20");
+        DO(app->Engine, "assert large.style.boxShadow.ambient.blurRadius > 20");
+        DO(app->Engine, "assert custom.style.boxShadow.blurRadius == 10");
+        const auto sample = [&] {
+            struct Shadows { int Small, Large, Custom; };
+            const auto below = [&](i32 x, i32 bottom) { return 255 - InkAt(app->Engine, x, bottom + 8).R; };
+            return Shadows{ below(100, 64), below(340, 200), below(580, 64) };
+        };
+        const auto regular = sample();
+        CHECK(UI::Effects::SetLiquidGlassPreset(UI::LiquidGlassStyle::Clear()));
+        DO(app->Engine, "wait --frames 2");
+        const auto clear = sample();
+        UI::Settings::SetSurfaceAppearance(UI::SurfaceAppearance::Solid);
+        DO(app->Engine, "wait --frames 2");
+        const auto solid = sample();
+        CHECK(regular.Large > regular.Small + 12);
+        CHECK(regular.Large * 2 < solid.Large);
+        CHECK(clear.Large * 2 < regular.Large);
+        CHECK(regular.Custom == solid.Custom && clear.Custom == solid.Custom);
+        UI::Settings::SetSurfaceAppearance(UI::SurfaceAppearance::Frost);
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "assert small.style.boxShadow.ambient.blurRadius > 20");
+        Close(app);
+    }
+
+    struct RendererGlassContrastApp
+    {
+        static void Build()
+        {
+            const auto cell = UI::ElementOptions{}.Width(UI::SizePixels(48)).Height(UI::SizePixels(40))
+                .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
+            const auto label = SString_Literal(UI::GetArena(), S("H"));
+            const auto textCell = [&](const SChar* id, const UI::ElementOptions& options, const UI::TextOptions& text = {}) {
+                UI::BeginContainer(id, options);
+                UI::Text(S("text"), label, text);
+                UI::EndContainer();
+            };
+            const auto paper = UI::ElementOptions{}.BackgroundColor(Color(0xffffff)).WithDefaults(cell);
+            UI::BeginContainer(S("backdrop"), UI::ElementOptions{}.Row().BackgroundColor(Color(0x202020)));
+            UI::BeginContainer(S("bar"), UI::ElementOptions{}.Row().Width(UI::SizePixels(240)).Height(UI::SizePixels(40))
+                .SurfaceBackground().FontSize(21));
+            textCell(S("label"), cell);
+            textCell(S("custom"), cell, UI::TextOptions{}.FontColor(Color(0xff0000)));
+            textCell(S("opaque"), paper);
+            UI::BeginContainer(S("paper"), paper);
+            textCell(S("nested"), UI::ElementOptions{}.SurfaceBackground(UI::LiquidGlassStyle{}).WithDefaults(cell));
+            UI::EndContainer();
+            UI::BeginContainer(S("icon"), cell);
+            UI::Icon(S("search"), UI::IconId::Search, UI::IconOptions{}.FontSize(22));
+            UI::EndContainer();
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+    };
+
+    void Renderer_LiquidGlass_CompactControlSharesContrastWithTextAndIcons()
+    {
+        Session* app = OpenFor<RendererGlassContrastApp>({ 240, 40 });
+        UI::Settings::SetSurfaceAppearance(UI::SurfaceAppearance::LiquidGlass);
+        DO(app->Engine, "prefer theme light --wait");
+        DO(app->Engine, "prefer scale 2 --wait");
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf shader.snapshots == 4");
+        DO(app->Engine, "perf shader.passes == 12");
+        DO(app->Engine, "perf shader.surfaceCreates == 0");
+        DO(app->Engine, "prefer scale 1 --wait");
+        CHECK(UI::Effects::SetLiquidGlassPreset({ .BlurSigma = 0 }));
+        DO(app->Engine, "perf --reset");
+        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "perf shader.snapshots == 4");
+        DO(app->Engine, "perf shader.passes == 10");
+        const auto scratch = SArena_BeginScratch();
+        const auto frame = Host::ReadFrame(app->Host, { 0, 0, 240, 40 }, scratch.Arena);
+        if (CHECK(frame.Data && frame.Width == 240 && frame.Height == 40))
+        {
+            struct Range { u8 Low = 255, High = 0; };
+            const auto range = [&](u32 cell, u32 channel) {
+                Range result;
+                for (u32 y = 6; y < 34; ++y)
+                    for (u32 x = cell * 48 + 6; x < cell * 48 + 42; ++x)
+                    {
+                        const auto value = frame.Data[y * frame.Stride + x * 4 + channel];
+                        if (value < result.Low) result.Low = value;
+                        if (value > result.High) result.High = value;
+                    }
+                return result;
+            };
+            const auto text = range(0, 0);
+            CHECK(text.Low < 60 && text.High > 200);
+            CHECK(range(1, 2).High > 200 && range(1, 0).High < 60);
+            CHECK(range(2, 0).Low < 60 && range(2, 0).High == 255);
+            CHECK(range(3, 0).Low < 60 && range(3, 0).High > 200);
+            CHECK(range(4, 0).High > 180);
+        }
+        SArena_EndScratch(scratch);
+        Close(app);
+    }
+
+    struct RendererGlassInteractionApp
+    {
+        static void Build()
+        {
+            UI::BeginContainer(S("base"), UI::ElementOptions{}.Row().BackgroundColor(Color(0x404040)));
+            auto glass = UI::ElementOptions{}.Width(UI::SizePixels(180)).Height(UI::SizePixels(48))
+                .SurfaceBackground(UI::LiquidGlassStyle{});
+            UI::MakeElement(S("rest"), glass);
+            UI::MakeElement(S("action"), glass.Hoverable().Clickable().SuppressInteractionOverlays());
+            UI::EndContainer();
+        }
+    };
+
+    void Renderer_LiquidGlass_PointerMovementAndPressLeaveLightingUnchanged()
+    {
+        Session* app = OpenFor<RendererGlassInteractionApp>({ 360, 48 }, false);
+        auto* engine = app->Engine;
+        DO(engine, "prefer theme dark --wait");
+        DO(engine, "pointer move 204,12 --wait");
+        CHECK(RenderedBoxesEqual(app, S("rest"), S("action")));
+        DO(engine, "pointer down 204,12 --wait");
+        CHECK(RenderedBoxesEqual(app, S("rest"), S("action")));
+        DO(engine, "pointer up 204,12 --wait");
+        DO(engine, "pointer move 336,12 --wait");
+        CHECK(RenderedBoxesEqual(app, S("rest"), S("action")));
+        Close(app);
     }
 
     struct RendererSnappedPillApp
@@ -903,7 +1452,7 @@ namespace UiTests
         {
             app.Begin({ 256, 128 }, scale);
             Renderer::FillRect({ 60, 0, 68, 64 }, Color(255, 255, 255));
-            Renderer::DrawBackdropShader(GlassBlur(8.8f), { 0, 0, 128, 64 });
+            Renderer::DrawBackdropShader(GlassLens(0, 8.8f), { 0, 0, 128, 64 });
             Renderer::EndFrame();
 
             const i32 center = (i32)(64 * scale);
@@ -938,7 +1487,7 @@ namespace UiTests
 
         app.Begin({ 256, 128 }, 2);
         Renderer::FillRect({ 64, 0, 66, 64 }, Color(255, 255, 255));
-        Renderer::DrawBackdropShader(GlassBlur(11.2f), { 0, 0, 128, 64 });
+        Renderer::DrawBackdropShader(GlassLens(0, 11.2f), { 0, 0, 128, 64 });
         Renderer::EndFrame();
         checkFade(130, 64);
     }
@@ -950,7 +1499,7 @@ namespace UiTests
         {
             app.Begin({ (u32)size, (u32)size });
             Renderer::FillRect({ 0, 0, size, size }, Color(255, 0, 0));
-            Renderer::DrawBackdropShader(GlassBlur(1.6f), { 0, 0, size + 16, size + 16 });
+            Renderer::DrawBackdropShader(GlassLens(0, 1.6f), { 0, 0, size + 16, size + 16 });
             Renderer::EndFrame();
 
             const auto pixel = MatchRow(app.ReadRow(size - 1, size));

@@ -106,16 +106,16 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        UI::ElementOptions CanvasOptions(u16 height = 350)
+        UI::ElementOptions CanvasOptions()
         {
-            return UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(height)))
+            return UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(UI::Sp(350)))
                 .Overflow(UI::Overflow::Hidden).BorderRadius(UI::BorderRadius(UI::Theme::CornerRadius(18)))
                 .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center);
         }
 
-        UI::ElementOptions DragCanvasOptions(UI::Cursor cursor, u16 height = 350)
+        UI::ElementOptions DragCanvasOptions(UI::Cursor cursor)
         {
-            return CanvasOptions(height)
+            return CanvasOptions()
                 .Clickable().Draggable().TouchAction(UI::TouchAction::None).SuppressInteractionOverlays()
                 .SetCursor(cursor);
         }
@@ -164,8 +164,9 @@ namespace Harness::Cli::GalleryApp
             g->PhotoError = nullptr;
         }
 
-        Image::Handle SamplePhoto()
+        Image::Handle CurrentPhoto()
         {
+            if (Image::IsValid(g->Custom)) return g->Custom;
             if (!Image::IsValid(g->Sample))
             {
                 const auto photo = Image::LoadFromMemory(g_st_mary_lake, sizeof(g_st_mary_lake));
@@ -203,7 +204,7 @@ namespace Harness::Cli::GalleryApp
             const i32 width = rect.Right - rect.Left;
             if ((drag.DragID || drag.Released) && width > 0)
                 p.split = (f32)clamp(UI::GetMousePositionInScrollSpace(&canvas).X - rect.Left, 0, width) / width;
-            UI::Image(S("photo"), Image::IsValid(g->Custom) ? g->Custom : SamplePhoto(), UI::ImageOptions{}
+            UI::Image(S("photo"), CurrentPhoto(), UI::ImageOptions{}
                 .Width(UI::SizeFill()).Height(UI::SizeFill()).Fit(UI::ImageFit::Cover).Shader(Shaders::Photo(p)));
             UI::EndContainer();
 
@@ -216,9 +217,30 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
+        void SceneTools(Playground& preview)
+        {
+            UI::BeginContainer(S("scene_tools"), WrapRowOptions());
+            BuildSurfacePicker(S("seg_surface"));
+            const SChar* backgrounds[] = { S("Bloom"), S("Pacific"), S("Photo") };
+            const SChar* shapes[] = { S("Card"), S("Pill"), S("Circle") };
+            const i32 background = Segmented(S("scene_background"), backgrounds, preview.Background);
+            const i32 shape = Segmented(S("scene_shape"), shapes, preview.Shape);
+            if (background >= 0) preview.Background = background;
+            if (shape >= 0) preview.Shape = shape;
+
+            UI::BeginContainer(S("scene_actions"), RowOptions().Width(UI::SizeFit()));
+            const bool reduced = UI::Settings::IsMotionReduced();
+            if (reduced) preview.Playing = false;
+            const auto play = UI::Button::Options{}.Small().MinWidth(UI::SizePixels(UI::Sp(52))).Disabled(reduced);
+            if (UI::Button::Build(S("scene_play"), Label(preview.Playing ? S("Pause") : S("Play")), play).Activated())
+                preview.Playing = !preview.Playing;
+            if (Button(S("scene_center"), S("Center"))) preview.Offset = {};
+            UI::EndContainer();
+            UI::EndContainer();
+        }
+
         void SceneBackdrop(Playground& preview)
         {
-            if (UI::Settings::IsMotionReduced()) preview.Playing = false;
             if (preview.Playing)
             {
                 preview.Phase = fmodf(preview.Phase + UI::GetFrameDeltaMs() * 0.0001f, 1.0f);
@@ -226,18 +248,20 @@ namespace Harness::Cli::GalleryApp
             }
             const i32 margin = UI::Sp(80);
             const i32 pan = (i32)roundf(margin * sinf(preview.Phase * TWO_PI));
-            const auto wallpaper = UI::ElementOptions{}.Position(UI::Position::Absolute)
-                .Inset(UI::Inset(0, -margin - pan, 0, -margin + pan));
+            const auto inset = UI::Inset(0, -margin - pan, 0, -margin + pan);
+            const auto wallpaper = UI::ElementOptions{}.Position(UI::Position::Absolute).Inset(inset);
             if (preview.Background == 0) UI::Shader(S("scene_bloom"), Shaders::Bloom(), wallpaper);
-            else UI::Shader(S("scene_pacific"), Shaders::Pacific(), wallpaper);
+            else if (preview.Background == 1) UI::Shader(S("scene_pacific"), Shaders::Pacific(), wallpaper);
+            else UI::Image(S("scene_photo"), CurrentPhoto(), UI::ImageOptions{}
+                .Position(UI::Position::Absolute).Inset(inset).Fit(UI::ImageFit::Cover));
         }
 
         void SceneSurface(Playground& preview, const UI::Element& canvas)
         {
             const bool card = preview.Shape == 0;
             const bool pill = preview.Shape == 1;
-            const u16 width = UI::Sp(card ? 288 : pill ? 236 : 180);
-            const u16 height = UI::Sp(card ? 160 : pill ? 76 : 180);
+            const u16 width = UI::Sp(card ? 360 : pill ? 292 : 224);
+            const u16 height = UI::Sp(card ? 200 : pill ? 94 : 224);
             const u16 radius = card ? UI::PanelCornerRadius() : height / 2;
             const auto rect = canvas.Geometry.ContentRect;
             const auto drag = UI::GetDragState(canvas.ID);
@@ -275,10 +299,64 @@ namespace Harness::Cli::GalleryApp
             if (Slider(id, name, value, 0, 1)) field = value;
         }
 
-        void PresetTintColor(Opt<Color>& color)
+        template <typename T>
+        void BeginSurfaceSliders(const SChar* id, T& style, std::initializer_list<Preset<T>> presets)
         {
-            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), color,
+            UI::BeginContainer(S("effect_tools"), WrapRowOptions());
+            PresetRow(id, style, presets);
+            if (Button(S("reset_effect"), S("Reset effect"))) style = {};
+            UI::EndContainer();
+
+            BeginSliders();
+            g->SurfaceTint.Build(S("Tint color"), S("tint_color"), S("theme_tint"), style.TintColor,
                 UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised));
+        }
+
+        void SurfaceControls(UI::SurfaceAppearance appearance)
+        {
+            if (appearance == UI::SurfaceAppearance::Frost)
+            {
+                auto frost = UI::Effects::GetFrostPreset();
+                BeginSurfaceSliders(S("frost_tools"), frost, {
+                    { S("light_frost"), S("Light"), UI::FrostStyle::Light() },
+                    { S("regular_frost"), S("Regular"), UI::FrostStyle::Regular() },
+                    { S("heavy_frost"), S("Heavy"), UI::FrostStyle::Heavy() },
+                });
+                OpacitySlider(S("tint_opacity"), S("Tint opacity"), frost.TintOpacity, frost.ResolvedTintOpacity());
+                OpacitySlider(S("luminosity"), S("Luminosity opacity"), frost.LuminosityOpacity, frost.ResolvedLuminosityOpacity());
+                Slider(S("blur_sigma"), S("Blur sigma"), frost.BlurSigma, 0, 60, 1, 0);
+                Slider(S("saturation_boost"), S("Saturation"), frost.SaturationBoost, 0, 2);
+                Slider(S("noise_strength"), S("Noise strength"), frost.NoiseStrength, 0, 0.2f);
+                UI::Effects::SetFrostPreset(frost);
+            }
+            else
+            {
+                auto glass = UI::Effects::GetLiquidGlassPreset();
+                BeginSurfaceSliders(S("glass_tools"), glass, {
+                    { S("clear_glass"), S("Clear"), UI::LiquidGlassStyle::Clear() },
+                    { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
+                    { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
+                });
+                Slider(S("tint_opacity"), S("Tint opacity"), glass.TintOpacity, 0, 1);
+                Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 1);
+                Slider(S("blur_sigma"), S("Blur sigma"), glass.BlurSigma, 0, 12, 0.1f, 1);
+                Slider(S("highlight"), S("Highlight"), glass.Highlight, 0, 2);
+                UI::Effects::SetLiquidGlassPreset(glass);
+            }
+            UI::EndContainer();
+        }
+
+        void SurfacePlayground()
+        {
+            auto& preview = g->Preview;
+            SceneTools(preview);
+            const auto& canvas = UI::BeginContainer(S("scene_canvas"), DragCanvasOptions(UI::Cursor::SizeAll));
+            SceneBackdrop(preview);
+            SceneSurface(preview, canvas);
+            UI::EndContainer();
+
+            const auto appearance = UI::Settings::GetSurfaceAppearance();
+            if (appearance != UI::SurfaceAppearance::Solid) SurfaceControls(appearance);
         }
 
         void Aurora()
@@ -370,6 +448,10 @@ namespace Harness::Cli::GalleryApp
         void BuildPage(PageId)
         {
             StoryHeader(S("Explore image filters, interactive materials and animated scenes built with WGSL."));
+            Example(S("surface_playground"), S("Surface Playground"), UI::Settings::IsMotionReduced()
+                ? S("Drag the surface to compare effects across the gallery. Choose Full motion in Theme Studio to enable Play.")
+                : S("Drag the surface or press Play to move the background. Changes apply across the gallery."), SurfacePlayground);
+            UI::Divider(S("photo_divider"));
             Example(S("photo_studio"), S("Photo Studio"),
                 S("Drag the divider to compare the original on the left with your edits on the right."), PhotoStudio);
             UI::Divider(S("aurora_divider"));
@@ -395,65 +477,6 @@ namespace Harness::Cli::GalleryApp
             ? S("Showing the fallback color while the native backdrop is unavailable.")
             : S("Set tint opacity above zero to color the backdrop. The fallback replaces it when transparency is unavailable.")), SecondaryText());
         UI::Effects::SetWindowBackdropPreset(backdrop, style);
-    }
-
-    void BuildSurfacePlayground()
-    {
-        auto& preview = g->Preview;
-        UI::Text(S("scene_hint"), Label(UI::Settings::IsMotionReduced()
-            ? S("Drag the surface to compare effects. Choose Full motion to animate the background.")
-            : S("Drag the surface to compare effects. Press Play to animate the background.")), SecondaryText());
-        const auto& canvas = UI::BeginContainer(S("scene_canvas"), DragCanvasOptions(UI::Cursor::SizeAll, 280));
-        SceneBackdrop(preview);
-        SceneSurface(preview, canvas);
-        UI::EndContainer();
-
-        UI::BeginContainer(S("scene_tools"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
-        const SChar* backgrounds[] = { S("Bloom"), S("Pacific") };
-        const SChar* shapes[] = { S("Card"), S("Pill"), S("Circle") };
-        const i32 background = Segmented(S("scene_background"), backgrounds, preview.Background);
-        const i32 shape = Segmented(S("scene_shape"), shapes, preview.Shape);
-        if (background >= 0) preview.Background = background;
-        if (shape >= 0) preview.Shape = shape;
-        if (UI::Button::Build(S("scene_play"), Label(preview.Playing ? S("Pause") : S("Play")),
-                UI::Button::Options{}.Small().Disabled(UI::Settings::IsMotionReduced())).Activated())
-            preview.Playing = !preview.Playing;
-        if (Button(S("scene_center"), S("Center"))) preview.Offset = {};
-        const auto appearance = UI::Settings::GetSurfaceAppearance();
-        auto glass = UI::Effects::GetLiquidGlassPreset();
-        if (appearance == UI::SurfaceAppearance::LiquidGlass)
-            PresetRow(S("glass_tools"), glass, {
-                { S("clear_glass"), S("Clear"), { .TintOpacity = 0, .Refraction = 0.4145f, .BlurSigma = 0, .Highlight = 0.75f } },
-                { S("prism"), S("Prism"), { .TintOpacity = 0, .Refraction = 0.7976f, .BlurSigma = 0.8f, .Highlight = 1.5f } },
-                { S("frost"), S("Frosted"), { .TintOpacity = 0, .Refraction = 0.3680f, .BlurSigma = 8.8f, .Highlight = 0.6f } },
-            });
-        const bool reset = appearance != UI::SurfaceAppearance::Solid && Button(S("reset_effect"), S("Reset effect"));
-        UI::EndContainer();
-        if (appearance == UI::SurfaceAppearance::Solid) return;
-
-        BeginSliders();
-        if (appearance == UI::SurfaceAppearance::Frost)
-        {
-            auto frost = reset ? UI::FrostStyle{} : UI::Effects::GetFrostPreset();
-            PresetTintColor(frost.TintColor);
-            OpacitySlider(S("tint_opacity"), S("Tint opacity"), frost.TintOpacity, frost.ResolvedTintOpacity());
-            OpacitySlider(S("luminosity"), S("Luminosity opacity"), frost.LuminosityOpacity, frost.ResolvedLuminosityOpacity());
-            Slider(S("blur_sigma"), S("Blur sigma"), frost.BlurSigma, 0, 60, 1, 0);
-            Slider(S("saturation_boost"), S("Saturation"), frost.SaturationBoost, 0, 2);
-            Slider(S("noise_strength"), S("Noise strength"), frost.NoiseStrength, 0, 0.2f);
-            UI::Effects::SetFrostPreset(frost);
-        }
-        else
-        {
-            if (reset) glass = {};
-            PresetTintColor(glass.TintColor);
-            Slider(S("tint_opacity"), S("Tint opacity"), glass.TintOpacity, 0, 1);
-            Slider(S("refraction"), S("Refraction"), glass.Refraction, 0, 1);
-            Slider(S("blur_sigma"), S("Blur sigma"), glass.BlurSigma, 0, 12, 0.1f, 1);
-            Slider(S("highlight"), S("Highlight"), glass.Highlight, 0, 2);
-            UI::Effects::SetLiquidGlassPreset(glass);
-        }
-        UI::EndContainer();
     }
 
     const DomainModule ShadersModule = { .Initialize = Initialize, .BuildPage = BuildPage, .Shutdown = Shutdown };

@@ -360,6 +360,11 @@ at build time. `ui/effects.cpp` validates styles and builds Frost and Liquid Gla
 same bindings as app shaders. It doesn't access the UI context directly, and the renderer
 doesn't need to know the preference.
 
+For compact adaptive glass, glyphs reuse the final blur texture (or the sharp
+capture when blur is off). The draw list keeps that input live until the surface's
+children finish painting. The glass and glyph shaders share `contrast.wgsl` so
+they use the same luminance threshold without a separate contrast pass.
+
 ## Text rendering
 
 DirectWrite metrics and fallback chains belong to the font collection, not the GPU device.

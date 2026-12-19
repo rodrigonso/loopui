@@ -272,13 +272,6 @@ namespace Harness::Cli::GalleryApp
             }
         }
 
-        void SurfacePicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
-        {
-            const SChar* choices[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
-            const i32 picked = SettingChoice(id, choices, (i32)UI::Settings::GetSurfaceAppearance(), combo);
-            if (picked >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)picked);
-        }
-
         void SurfaceToggles(const SChar* cornersId, const SChar* shadowsId, const UI::Toggle::Options& options = {})
         {
             const bool corners = UI::Settings::IsRoundedCornersEnabled();
@@ -384,13 +377,13 @@ namespace Harness::Cli::GalleryApp
             }
             UI::EndContainer();
 
-            UI::BeginContainer(S("surface_playground"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
+            UI::BeginContainer(S("surface_settings"), UI::ElementOptions{}.Width(UI::SizeFill()).Column().Gap(UI::Sp(UI::Theme::Spacing::M)));
             {
-                UI::Text(S("surface_lbl"), Label(S("Surface Playground")), UI::TextOptions{}
+                UI::Text(S("surface_lbl"), Label(S("Surfaces")), UI::TextOptions{}
                     .FontSize(UI::Em(UI::Theme::Type::Large)).FontWeight(Renderer::FontWeight::SemiBold));
                 UI::BeginContainer(S("surf_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
                 {
-                    SurfacePicker(S("seg_surface"));
+                    BuildSurfacePicker(S("seg_surface"));
                     SurfaceToggles(S("tog_corners"), S("tog_shadows"));
                     if (UI::Button::Build(S("btn_reset_theme"), Label(S("Reset all")), UI::Button::Options{}.Small().Ghost()).Activated())
                     {
@@ -414,7 +407,6 @@ namespace Harness::Cli::GalleryApp
                     RoundnessPresets::Options{}.Disabled(!UI::Settings::IsRoundedCornersEnabled()));
                 if (presets.Picked) UI::Settings::SetRoundnessPercent(*presets.Picked);
                 UI::EndContainer();
-                BuildSurfacePlayground();
             }
             UI::EndContainer();
 
@@ -469,6 +461,13 @@ namespace Harness::Cli::GalleryApp
         }
     }
 
+    void BuildSurfacePicker(const SChar* id, UI::ComboBox::State* combo)
+    {
+        const SChar* choices[] = { S("Solid"), S("Frost"), S("Liquid Glass") };
+        const i32 picked = Overview::SettingChoice(id, choices, (i32)UI::Settings::GetSurfaceAppearance(), combo);
+        if (picked >= 0) UI::Settings::SetSurfaceAppearance((UI::SurfaceAppearance)picked);
+    }
+
     void BuildSettingsForm(bool narrow)
     {
         const auto row = [&](const SChar* id, const SChar* label, auto build) {
@@ -485,7 +484,7 @@ namespace Harness::Cli::GalleryApp
 
         UI::Divider(S("sp_div"), UI::DividerOptions{}.Margin(UI::Margin(UI::Sp(4), 0)));
         row(S("backdrop_row"), S("Window backdrop"), [] { Overview::BackdropPicker(S("sp_backdrop"), Overview::g->Backdrop); });
-        row(S("surface_row"), S("Surface appearance"), [] { Overview::SurfacePicker(S("sp_surface"), Overview::g->Surface); });
+        row(S("surface_row"), S("Surface appearance"), [] { BuildSurfacePicker(S("sp_surface"), Overview::g->Surface); });
         row(S("radius_row"), S("Roundness (%)"), [] { Overview::RoundnessSlider(S("sp_roundness")); });
         Overview::SurfaceToggles(S("sp_corners"), S("sp_shadows"), UI::Toggle::Options{}.Width(UI::SizeFill())
             .LabelSide(UI::Toggle::LabelSide::Left).Label(UI::TextOptions{}.Width(UI::SizeFill())));

@@ -64,6 +64,7 @@ namespace Renderer
 @property(nonatomic, strong) id<MTLRenderCommandEncoder> RenderEncoder;
 
 @property(nonatomic, strong) id<MTLRenderPipelineState> FlatAlphaPipeline;
+@property(nonatomic, strong) id<MTLRenderPipelineState> ContrastPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> RingPipeline;
 @property(nonatomic, strong) id<MTLRenderPipelineState> PathPipeline;
 

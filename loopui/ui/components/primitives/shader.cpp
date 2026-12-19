@@ -18,7 +18,7 @@ namespace UI
         box.Style.RenderBackground = [](Element* element)
         {
             DefaultRenderBackground(element);
-            Internal::DrawElementShader(element, element->DataAs<ShaderResult>().Shader, false);
+            Internal::DrawElementShader(element, element->DataAs<ShaderResult>().Shader);
         };
         auto& element = MakeElement<ShaderResult>(id, box);
         element.DataAs<ShaderResult>().Shader = shader;

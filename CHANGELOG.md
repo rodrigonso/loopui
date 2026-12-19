@@ -42,8 +42,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   with typed C++ bindings, Gallery examples and [performance counters](docs/harness.md#perf).
 - Compatible single-pass shaders batch automatically, even across unrelated UI draws,
   while retaining per-element settings, clipping and blend order.
-- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable in
-  the Gallery's **Theme Studio → Surface Playground**.
+- [Liquid Glass and Frost presets](docs/styling.md#custom-surface-presets), editable
+  app-wide in Gallery's **Custom shaders → Surface Playground**.
+- `.SurfaceBackground(UI::LiquidGlassStyle::Clear())` applies Gallery's Clear glass
+  to a single surface without changing the app preference.
+- `.SurfaceBackground(UI::FrostStyle::Light())` applies Frost to one surface.
+  Choose Light, Regular or Heavy in Gallery's **Surface Playground** or customize the style.
 - [LoopShader](tools/loopshader/README.md#language-subset) adds matrices, fixed arrays,
   `for`, `switch`, `discard`, fragment derivatives and more math functions.
 - [Live window automation](docs/harness.md#driving-a-live-window): discover opted-in windows
@@ -63,9 +67,16 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   The `loopui/loopui.h` umbrella includes these headers.
 - Image records now grow in place as images are loaded instead of committing memory for all
   4,096 slots at startup.
-- Gallery's Surface Playground now has Bloom and Pacific wallpapers.
-- Liquid Glass defaults to a stronger tint and less blur. Highlights adapt to the backdrop,
-  and larger surfaces blur more detail in the center while keeping the rim sharp.
+- Gallery's Surface Playground has a larger preview over Bloom, Pacific or the Photo Studio image.
+- Frost adapts blur resolution to the radius and display scale. Broad blurs use fewer
+  passes and smaller textures, and a zero blur radius keeps the backdrop sharp.
+- Regular Liquid Glass defaults to 32% tint, blur sigma 4 and 0.4 highlight strength.
+  Larger panels gain blur and refraction. Dark-theme shadows are lighter, and
+  compact controls adapt text and icon contrast to the backdrop.
+- Clear glass keeps larger panes sharper than compact controls and limits refraction
+  and highlights to the rim, preserving local color around corners.
+- Blurred Clear panes and wide Regular blurs use smaller backdrop captures.
+  Adaptive text and icons reuse the capture without a separate pass.
 - Frost and Liquid Glass use [packed `RGB10A2` textures](docs/ui.md#app-shaders) on supported GPUs
   to halve blur texture memory without reducing resolution.
 - **Breaking:** [`UI::LiquidGlassStyle`](docs/styling.md#custom-surface-presets) replaces

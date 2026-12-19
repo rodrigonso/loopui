@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/renderer/renderer.h"
+#include "loopui/renderer/shader.h"
 #include "loopui/renderer/types_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 
@@ -9,19 +10,29 @@ namespace Renderer
 
     namespace Internal
     {
+        struct GlyphContrast
+        {
+            ShaderInput Source;
+            f32 Threshold;
+            bool Invert;
+        };
+
         SArena* ShaderArena();
-        using SizedShaderBuilder = Shader (*)(const void*, f32 width, f32 height);
+        using SizedShaderBuilder = Shader (*)(const void*, f32 width, f32 height, Opt<GlyphContrast>* contrast);
         Shader MakeSizedShader(SizedShaderBuilder build, const void* frameData);
 
         // Resolve a static pass graph at draw time, when the logical surface size is known.
         template <typename T>
         Shader MakeSizedShader(const T& build)
         {
-            return MakeSizedShader([](const void* data, f32 width, f32 height) {
-                return (*static_cast<const T*>(data))(width, height);
+            return MakeSizedShader([](const void* data, f32 width, f32 height, Opt<GlyphContrast>* contrast) {
+                return (*static_cast<const T*>(data))(width, height, contrast);
             }, SArena_PushCopy(ShaderArena(), &build, 1));
         }
 
+        void DrawScopedBackdrop(Shader shader, Rect32 rect, const ShaderContext& context, BackdropScope* scope);
+        BackdropScope* PushBackdropScope(BackdropScope& scope);
+        void PopBackdropScope(BackdropScope* previous);
         bool TracksOpaqueFills();
         void PushOpaqueFillScope(OpaqueFillRange& previous);
         void PopOpaqueFillScope(const OpaqueFillRange& previous);

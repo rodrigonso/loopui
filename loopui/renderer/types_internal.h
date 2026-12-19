@@ -3,6 +3,7 @@
 
 namespace Renderer
 {
+    struct ShaderSurface;
     enum class AlphaMode : u8 { Opaque, Premultiplied };
 
     struct FrameBackground
@@ -13,6 +14,19 @@ namespace Renderer
 
     namespace Internal
     {
+        struct BackdropScope
+        {
+            ShaderSurface* Source = nullptr;
+            f32 Threshold = 0;
+            bool Invert = false;
+            struct Ink
+            {
+                Color Normal;
+                Color Alternate;
+            };
+            Ink Colors[3] = {};
+        };
+
         struct OpaqueFillRange
         {
             OpaqueFillRange* Parent;

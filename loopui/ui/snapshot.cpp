@@ -134,7 +134,7 @@ namespace UI
                 return l;
             }
 
-            Json::Value Style(const ElementStyle& s) const
+            Json::Value Style(const ElementStyle& s, Rect32 rect) const
             {
                 Json::Value r = Json::MakeObject(Arena, 6);
                 Col(&r, S("backgroundColor"), s.BackgroundColor);
@@ -167,8 +167,7 @@ namespace UI
                         Num(&sh, S("spread"), layer.Spread);
                         return sh;
                     };
-                    const Theme::ElevationShadow empty = {};
-                    const Theme::ElevationShadow& shadow = s.Shadow ? *s.Shadow : empty;
+                    const auto shadow = Internal::EffectiveShadow(s, rect);
                     Json::Value sh = encodeShadow(shadow.Key);
                     if (!Defaults && shadow.Ambient.ShadowColor.A > 0) Set(&sh, S("ambient"), encodeShadow(shadow.Ambient));
                     Set(&r, S("boxShadow"), sh);
@@ -356,7 +355,7 @@ namespace UI
             if (!el.VisualTransform.IsIdentity()) Json::ObjectSet(arena, &geo, S("transform"), w.Transform(el.VisualTransform));
             field(S("geometry"), geo);
             field(S("layout"), w.Layout(el.Layout));
-            field(S("style"), w.Style(el.Style));
+            field(S("style"), w.Style(el.Style, el.Geometry.BorderRect));
             field(S("behavior"), w.Behavior(el.Behavior));
             field(S("state"), w.State(el.State));
             if (el.Internal.Scrollable)
@@ -530,7 +529,7 @@ namespace UI
         for (const SChar* k : { S("elementId"), S("name"), S("parent"), S("visualParent") }) Json::ObjectSet(destination, &elDef, k, Json::MakeNull());
         Json::ObjectSet(destination, &elDef, S("geometry"), geoDef);
         Json::ObjectSet(destination, &elDef, S("layout"), d.Layout({}));
-        Json::ObjectSet(destination, &elDef, S("style"), d.Style({}));
+        Json::ObjectSet(destination, &elDef, S("style"), d.Style({}, {}));
         Json::ObjectSet(destination, &elDef, S("behavior"), d.Behavior({}));
         Json::ObjectSet(destination, &elDef, S("state"), d.State({}));
         Json::ObjectSet(destination, &elDef, S("scroll"), d.Scroll(0, 0, 0, 0, 0, 0));

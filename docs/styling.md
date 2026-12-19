@@ -348,6 +348,10 @@ toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 - **Follow the preference:** call `.SurfaceBackground()` each build. It replaces the
   fill and backdrop without affecting children. `SurfaceRaised` supplies the solid
   colour or default tint.
+- **Style one surface:** `.SurfaceBackground(UI::FrostStyle::Light())` or
+  `.SurfaceBackground(UI::LiquidGlassStyle::Clear())` overrides the preference without
+  changing it or either app preset. Frost keeps the normal theme shadow; Clear uses
+  the glass-specific shadow treatment.
 - **Use a fixed effect:** set `.BackdropShader(UI::Effects::LiquidGlass())` or
   `.BackdropShader(UI::Effects::Frost())`. Both use theme defaults. To use the app
   preset, pass `UI::Effects::GetLiquidGlassPreset()` or `UI::Effects::GetFrostPreset()`
@@ -356,8 +360,9 @@ toasts. Read the preference with `UI::Settings::GetSurfaceAppearance()`.
 ### Custom surface presets
 
 Presets apply to the current UI context. Setting one redraws surfaces but doesn't
-select or save the effect. Pass `{}` to reset. Preview on **Bloom** or **Pacific**
-in **Gallery → Theme Studio → Surface Playground**.
+select or save the effect. Pass `{}` to reset. In **Gallery → Tools → Custom shaders →
+Surface Playground**, select **Frost** or **Liquid Glass** and drag the surface over
+**Bloom**, **Pacific** or the **Photo Studio** image. Changes apply across Gallery.
 
 ```cpp
 UI::Effects::SetFrostPreset({ .TintOpacity = 0.15f, .BlurSigma = 18 });
@@ -368,14 +373,50 @@ In [`UI::FrostStyle` and `UI::LiquidGlassStyle`](../loopui/ui/effects.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
 Opaque tint skips capture. Both materials use `BlurSigma` in logical pixels.
 
-Liquid Glass defaults to 50% tint. `Refraction` (0–1, default 0.6) scales the edge bend
-linearly. `Highlight` (0–2, default 0.3) controls sheen and reflections, which soften over
-dark backdrops.
+Frost diffuses the backdrop without refraction. **Light**, **Regular** and **Heavy**
+in Surface Playground correspond to `UI::FrostStyle::Light()`, `Regular()` and
+`Heavy()`. Regular is the default (`UI::FrostStyle{}`), with a blur sigma of 30.
+Light uses 12 and lets more backdrop brightness through; Heavy uses 48 and brings
+the brightness closer to the theme tint. All three follow the theme tint by default.
+Set `BlurSigma = 0` to keep the backdrop sharp while applying tint, saturation and grain.
 
-With refraction enabled, the rim stays sharp as the interior blur increases. As the shorter
-side grows from 64 to 256 logical pixels, the default sigma rises smoothly from 0.6 to 2.1.
-The increase is capped at `min(5, 2.5 × BlurSigma)`. Set `Refraction` to zero for uniform
-blur at the base sigma or `BlurSigma` to zero for a clear lens.
+Regular Liquid Glass defaults to 32% tint. With the theme tint, the material narrows the
+rim and compresses the backdrop's brightness range without desaturating it. This
+helps text stand out over bright, dark and colorful content. Set `TintColor` for
+a fixed tint or `TintOpacity` to zero for an untinted lens. Both opt out of the
+theme's brightness correction and rim softening.
+
+Compact glass controls (shorter side up to 64 logical pixels) use the same fixed
+backdrop samples for the surface, labels and monochrome icons. Light
+theme glass switches to a dark surface with light text on very dark content.
+Dark theme glass stays dark. The white-tinted Clear preset chooses text contrast
+from the transmitted brightness without changing its tint. This affects glyphs
+using the theme's `Text`, `TextSecondary` and `TextMuted` colors, not color glyphs,
+other ink colors or content inside an opaque child or another backdrop.
+
+`Refraction` (0–1, default 0.6) scales the bend linearly. On Regular glass the bend
+peaks near the rim, with slight color separation at steep angles. `Highlight` (0–2, default 0.4)
+controls the contour, sheen and reflections. The theme and Clear presets concentrate
+reflections in the outer logical pixel and pick up color from the backdrop.
+
+With refraction enabled, the default interior sigma rises smoothly from 4 to 12 as
+the shorter side grows from 64 to 192 logical pixels. The increase is capped at
+`min(8, 2 × BlurSigma)`. The theme lens bends light more strongly as it thickens.
+Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for an unblurred lens.
+
+`UI::LiquidGlassStyle::Clear()` selects `LiquidGlassVariant::Clear` with 0.9
+refraction and a light white tint. Its curved edge reflects detail from farther
+inside the pane, turning smoothly around corners. The bend fades to zero within
+20 logical pixels or 30% of the shorter side, whichever is smaller. Its base
+opacity is 8% and blur sigma is 1.5. Compact controls scatter more light: the
+tint strengthens and sigma rises to 3. Large panes retain more detail. For a
+completely untinted, unblurred lens use `{ .TintOpacity = 0, .BlurSigma = 0 }`
+instead.
+
+On `.SurfaceBackground()` glass, the theme's `Raised` and `Floating` shadows grow
+from 45% to full size over the same range. Regular glass softens dark-theme shadows;
+Clear retains only a faint shadow in either theme. Neither adds a shadow, alters
+custom shadows or changes the shadow of a fixed `.BackdropShader()`.
 
 Values must be finite and nonnegative; opacities and noise cannot exceed 1.
 Invalid presets return `false` without changing the current settings.

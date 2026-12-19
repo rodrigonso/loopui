@@ -60,23 +60,45 @@ namespace UI
             return node;
         }
 
-        static bool ShadowStylesEqual(const Renderer::ShadowStyle& a, const Renderer::ShadowStyle& b)
+        static void ResolveShadow(ElementStyle& style, const ElementStyleOptions& options)
         {
-            return a.OffsetX == b.OffsetX && a.OffsetY == b.OffsetY && a.BlurRadius == b.BlurRadius
-                && a.Spread == b.Spread && a.ShadowColor == b.ShadowColor;
-        }
+            style.HasShadow = options.Shadow.Set;
+            style.Shadow = nullptr;
+            style.GlassShadow = {};
+            if (!style.HasShadow) return;
 
-        static const Theme::ElevationShadow* ResolveShadow(const Theme::ElevationShadow& target)
-        {
+            const auto& target = *options.Shadow;
             for (u8 i = 0; i < (u8)Theme::Elevation::Count; i++)
             {
-                const Theme::ElevationShadow& preset = Theme::Shadow((Theme::Elevation)i);
-                if (ShadowStylesEqual(preset.Key, target.Key) && ShadowStylesEqual(preset.Ambient, target.Ambient))
-                    return &preset;
+                const auto elevation = (Theme::Elevation)i;
+                const auto& preset = Theme::Shadow(elevation);
+                if (preset != target) continue;
+                style.Shadow = &preset;
+                if (style.BackgroundColor.A != 255 && (elevation == Theme::Elevation::Raised || elevation == Theme::Elevation::Floating))
+                    style.GlassShadow = options.GlassSurface;
+                return;
             }
-            Theme::ElevationShadow* shadow = SArena_Push<Theme::ElevationShadow>(GetArena());
-            *shadow = target;
-            return shadow;
+            style.Shadow = SArena_PushCopy(GetArena(), &target, 1);
+        }
+
+        Theme::ElevationShadow EffectiveShadow(const ElementStyle& style, Rect32 rect)
+        {
+            if (!style.Shadow) return {};
+            if (!style.GlassShadow) return *style.Shadow;
+
+            const f32 thickness = Effects::Internal::GlassThickness((f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top));
+            const f32 depth = 0.45f + 0.55f * thickness;
+            const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
+            const f32 opacity = depth * (*style.GlassShadow == LiquidGlassVariant::Clear ? 0.06f : regularOpacity);
+            const auto scale = [depth, opacity](Renderer::ShadowStyle shadow) {
+                shadow.ShadowColor.A = (u8)roundf(shadow.ShadowColor.A * opacity);
+                shadow.BlurRadius *= depth;
+                shadow.OffsetX *= depth;
+                shadow.OffsetY *= depth;
+                shadow.Spread *= depth;
+                return shadow;
+            };
+            return { scale(style.Shadow->Key), scale(style.Shadow->Ambient) };
         }
 
         void DrainDeferredCleanups(Context* ctx)
@@ -332,7 +354,7 @@ namespace UI
         {
             const Rect32 margin = LayoutMarginRect(el->Geometry);
             Rect32 b = margin;
-            if (el->Style.HasShadow && el->Style.Shadow)
+            if (el->Style.Shadow)
             {
                 const auto expand = [&](const Renderer::ShadowStyle& s)
                 {
@@ -343,12 +365,24 @@ namespace UI
                     b.Right = max(b.Right, margin.Right + max(0, (i32)ceilf(e + s.OffsetX)));
                     b.Bottom = max(b.Bottom, margin.Bottom + max(0, (i32)ceilf(e + s.OffsetY)));
                 };
-                expand(el->Style.Shadow->Key);
-                expand(el->Style.Shadow->Ambient);
+                const auto shadow = Internal::EffectiveShadow(el->Style, el->Geometry.BorderRect);
+                expand(shadow.Key);
+                expand(shadow.Ambient);
             }
             if (el->State.FocusT > 0.0f) { b.Left -= 2; b.Top -= 2; b.Right += 2; b.Bottom += 2; }
             if (b.Right <= b.Left || b.Bottom <= b.Top) return false;
             return !Renderer::LogicalRectIntersectsCurrentClip((f32)b.Left, (f32)b.Top, (f32)(b.Right - b.Left), (f32)(b.Bottom - b.Top));
+        }
+
+        void SetBackdropInk(Renderer::Internal::BackdropScope& scope)
+        {
+            const auto& alternate = Settings::IsEffectiveThemeDark() ? Theme::GetBuiltInLight() : Theme::GetBuiltInDark();
+            const auto ink = [&](Theme::ColorToken token) -> Renderer::Internal::BackdropScope::Ink {
+                return { Theme::GetColor(token), alternate.Colors[(u8)token] };
+            };
+            scope.Colors[0] = ink(Theme::ColorToken::Text);
+            scope.Colors[1] = ink(Theme::ColorToken::TextSecondary);
+            scope.Colors[2] = ink(Theme::ColorToken::TextMuted);
         }
 
         S_FORCEINLINE void RenderElement(Element* element, bool trackOpaqueFills)
@@ -374,13 +408,18 @@ namespace UI
             Renderer::Internal::OpaqueFillRange previousFill;
             if (trackOpaqueFills) Renderer::Internal::PushOpaqueFillScope(previousFill);
             if (hasOpacity) Renderer::PushOpacity(opacity);
+            Renderer::Internal::BackdropScope backdrop;
+            Renderer::Internal::BackdropScope* previousBackdrop = nullptr;
             Element* const prevRendering = g_Context->RenderingElement;
             if (paintsSelf && element->Style.RenderBackground)
             {
                 Perf::SetScope(element->PerfPlace);
                 g_Context->RenderingElement = element;
                 if (element->Style.Backdrop)
-                    Internal::DrawElementShader(element, g_Context->FrameContext->Backdrops.Data[element->Style.Backdrop - 1], true);
+                    Internal::DrawElementShader(element, g_Context->FrameContext->Backdrops.Data[element->Style.Backdrop - 1], &backdrop);
+                if (backdrop.Source) SetBackdropInk(backdrop);
+                if (element->Style.Backdrop || element->Style.BackgroundColor.A == 255)
+                    previousBackdrop = Renderer::Internal::PushBackdropScope(backdrop);
                 element->Style.RenderBackground(element);
                 g_Context->RenderingElement = prevRendering;
             }
@@ -400,6 +439,7 @@ namespace UI
                 element->Style.RenderForeground(element);
                 g_Context->RenderingElement = prevRendering;
             }
+            if (backdrop.Source || previousBackdrop) Renderer::Internal::PopBackdropScope(previousBackdrop);
             if (hasOpacity) Renderer::PopOpacity();
             if (trackOpaqueFills) Renderer::Internal::PopOpaqueFillScope(previousFill);
             if (hasPixelSnapping) Renderer::SetPixelSnapping(prevPixelSnapping);
@@ -612,9 +652,8 @@ namespace UI
                 SArray_Push(&backdrops, so.Backdrop);
                 style.Backdrop = backdrops.Count;
             }
-            style.HasShadow = so.Shadow.Set;
             style.PixelSnapping = so.PixelSnapping.Set ? (so.PixelSnapping.Value ? 2u : 1u) : 0u;
-            if (style.HasShadow) style.Shadow = Internal::ResolveShadow(*so.Shadow);
+            Internal::ResolveShadow(style, so);
 
             const ElementBehaviorOptions& bo = options.Behavior;
             const u32 dropKinds = bo.DropKinds.Or(0u) & ::Input::DropKind::All;
@@ -1009,12 +1048,12 @@ namespace UI
         return ctx;
     }
 
-    void Internal::DrawElementShader(const Element* element, Renderer::Shader shader, bool backdrop)
+    void Internal::DrawElementShader(const Element* element, Renderer::Shader shader, Renderer::Internal::BackdropScope* backdrop)
     {
         const auto rect = backdrop ? element->Geometry.BorderRect : element->Geometry.ContentRect;
         const auto context = ShaderInputs(shader, element);
-        Renderer::PushSurfaceClip(rect, context.CornerRadii, backdrop);
-        if (backdrop) Renderer::DrawBackdropShader(shader, rect, context);
+        Renderer::PushSurfaceClip(rect, context.CornerRadii, backdrop != nullptr);
+        if (backdrop) Renderer::Internal::DrawScopedBackdrop(shader, rect, context, element->Style.BackgroundColor.A == 255 ? nullptr : backdrop);
         else Renderer::DrawShader(shader, rect, context);
         Renderer::PopClipRect();
     }
@@ -1024,17 +1063,12 @@ namespace UI
         const BorderRadius cr = element->Style.BorderRadius;
         const Color bg = element->Style.BackgroundColor;
 
-        if (element->Style.HasShadow && element->Style.Shadow && Settings::IsShadowsEnabled())
+        if (element->Style.Shadow && Settings::IsShadowsEnabled())
         {
-            const bool fillsOwnRect = bg.A == 255;
-            if (element->Style.Shadow->Ambient.ShadowColor.A > 0)
-            {
-                Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow->Ambient, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
-            }
-            if (element->Style.Shadow->Key.ShadowColor.A > 0)
-            {
-                Renderer::DrawShadow(element->Geometry.BorderRect, element->Style.Shadow->Key, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, fillsOwnRect);
-            }
+            const auto rect = element->Geometry.BorderRect;
+            const auto shadow = Internal::EffectiveShadow(element->Style, rect);
+            Renderer::DrawShadow(rect, shadow.Ambient, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, bg.A == 255);
+            Renderer::DrawShadow(rect, shadow.Key, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft, bg.A == 255);
         }
         if (bg.A)
             Renderer::FillRect(element->Geometry.BorderRect, bg, cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
@@ -1328,18 +1362,27 @@ namespace UI
     void ElementOptionsData::ApplySurfaceBackground()
     {
         const auto appearance = Settings::GetSurfaceAppearance();
-        if (appearance == SurfaceAppearance::Solid)
-        {
-            Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
-            Style.Backdrop = {};
-            return;
-        }
+        if (appearance == SurfaceAppearance::Frost) return ApplySurfaceBackground(CurrentPresets().Frost);
+        if (appearance == SurfaceAppearance::LiquidGlass) return ApplySurfaceBackground(CurrentPresets().LiquidGlass);
 
-        const auto& presets = CurrentPresets();
+        Style.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceRaised);
+        Style.Backdrop = {};
+        Style.GlassSurface = {};
+    }
+
+    void ElementOptionsData::ApplySurfaceBackground(const FrostStyle& frost)
+    {
         Style.BackgroundColor = Color{};
-        Style.Backdrop = appearance == SurfaceAppearance::Frost
-            ? Effects::Frost(presets.Frost)
-            : Effects::LiquidGlass(presets.LiquidGlass);
+        Style.Backdrop = Effects::Frost(frost);
+        Style.GlassSurface = {};
+    }
+
+    void ElementOptionsData::ApplySurfaceBackground(const LiquidGlassStyle& glass)
+    {
+        Style.BackgroundColor = Color{};
+        Style.Backdrop = Effects::LiquidGlass(glass);
+        Style.GlassSurface = {};
+        if (Style.Backdrop && glass.TintOpacity < 1) Style.GlassSurface = glass.Variant;
     }
 
     ElementOptions ElementOptionsData::WithDefaults(const ElementOptionsData& defaults) const
@@ -1385,6 +1428,7 @@ namespace UI
         const auto& background = (Style.BackgroundColor || Style.Backdrop) ? Style : defaults.Style;
         result.Style.BackgroundColor = background.BackgroundColor;
         result.Style.Backdrop = background.Backdrop;
+        result.Style.GlassSurface = background.GlassSurface;
         const bool castsShadow = background.Backdrop || background.BackgroundColor.Or(Color{}).A == 255;
         result.Style.Shadow = castsShadow ? Style.Shadow.Or(defaults.Style.Shadow) : Style.Shadow;
 

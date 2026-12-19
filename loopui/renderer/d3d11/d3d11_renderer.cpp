@@ -1055,6 +1055,8 @@ namespace Renderer
         {
             if (pass && pass->Output)
             {
+                if (boundTextures[LoopUITextureIndexPrimary] == pass->Output->Texture)
+                    BindTexture(LoopUITextureIndexPrimary, pl.WhiteTextureSRV);
                 auto* output = static_cast<ID3D11RenderTargetView*>(pass->Output->Attachment);
                 const auto extent = pass->Output->Size;
                 const D3D11_VIEWPORT local = { 0, 0, (f32)extent.Width, (f32)extent.Height, 0, 1 };
