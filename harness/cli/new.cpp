@@ -80,47 +80,15 @@ namespace Harness::Cli
             return true;
         }
 
-        bool WriteProjectManifest(const SChar* destination, const SChar* name, const SChar* sdkVersion, const SChar* sdkSha256,
-            const SChar* sdkLocalPath)
-        {
-            SChar manifestPath[c_maxPath];
-            if (!FileSystem::JoinPath(destination, S("loopui.json"), manifestPath, c_maxPath))
-                return CopyFailed(S("loopui.json"), S("The app's path is too long."));
-
-            auto root = Object();
-            Set(&root, S("app"), Text(name));
-            auto sdk = Object();
-            if (sdkLocalPath && sdkLocalPath[0])
-            {
-                SChar normalized[c_maxPath];
-                SStr_Copy(normalized, c_maxPath, sdkLocalPath);
-                ForwardSlashes(normalized);
-                Set(&sdk, S("path"), Text(normalized));
-            }
-            else
-            {
-                Set(&sdk, S("version"), Text(sdkVersion));
-                if (sdkSha256 && sdkSha256[0]) Set(&sdk, S("sha256"), Text(sdkSha256));
-            }
-            Set(&root, S("sdk"), sdk);
-
-            u32 length = 0;
-            const char* bytes = Json::ToUtf8(g_arena, root, &length, true);
-            if (!FileSystem::WriteEntireFileAtomic(manifestPath, bytes, length))
-                return CopyFailed(manifestPath, S("Could not write loopui.json."));
-            return true;
-        }
-
         bool CreateApp(const SChar* name, const SChar* path, const SChar* sdkOverride, bool build)
         {
-            SChar sdkDir[c_maxPath] = {}, sdkVer[64] = {}, sdkSha[65] = {};
-            bool isLocal = false;
-            if (!ResolveSdk(nullptr, sdkOverride, true, sdkDir, sdkVer, sdkSha, &isLocal)) return false;
+            ResolvedSdk sdk;
+            if (!ResolveSdk(nullptr, sdkOverride, SdkLookup::Install, sdk)) return false;
 
             SChar joined[c_maxPath] = {}, templateDirectory[c_maxPath], destination[c_maxPath];
             const SChar** files = nullptr;
             u32 fileCount = 0;
-            if (!FileSystem::JoinPath(sdkDir, S("templates/app"), joined, c_maxPath) || !Platform::FullPath(joined, templateDirectory, c_maxPath)
+            if (!FileSystem::JoinPath(sdk.Path, S("templates/app"), joined, c_maxPath) || !Platform::FullPath(joined, templateDirectory, c_maxPath)
                 || !Platform::ListFiles(templateDirectory, S(""), true, g_arena, &files, &fileCount) || !fileCount)
             {
                 Detail(S("template"), Text(joined));
@@ -147,13 +115,16 @@ namespace Harness::Cli
             }
 
             auto warnings = Json::MakeArray(g_arena, 4);
-            if (isLocal)
+            if (!sdk.Version[0])
                 Json::ArrayPush(g_arena, &warnings,
                     Text(S("App points to a local LoopUI SDK directory rather than a published release. Run 'loopui sdk upgrade' to pin a release.")));
 
+            SChar manifestPath[c_maxPath];
+            if (!FileSystem::JoinPath(destination, S("loopui.json"), manifestPath, c_maxPath))
+                return CopyFailed(S("loopui.json"), S("The app's path is too long."));
             bool ok = (MakeDirectories(destination) || CopyFailed(destination, S("Could not make the app's directory.")))
                 && CopyTemplate(files, fileCount, SStr_Length(templateDirectory), destination, name)
-                && WriteProjectManifest(destination, name, sdkVer, sdkSha, isLocal ? sdkDir : nullptr);
+                && WriteProjectManifest(manifestPath, name, sdk);
             if (!ok)
             {
                 Platform::RemoveTree(destination);
@@ -176,11 +147,7 @@ namespace Harness::Cli
             g_result = Object();
             Set(&g_result, S("app"), Text(name));
             Set(&g_result, S("path"), Text(destination));
-            auto sdk = Object();
-            if (sdkVer[0]) Set(&sdk, S("version"), Text(sdkVer));
-            if (sdkSha[0]) Set(&sdk, S("sha256"), Text(sdkSha));
-            Set(&sdk, S("path"), Text(sdkDir));
-            Set(&g_result, S("sdk"), sdk);
+            Set(&g_result, S("sdk"), SdkInfo(sdk.Version, sdk.Path, sdk.Sha256));
             if (warnings.ArrayValue.Count) Set(&g_result, S("warnings"), warnings);
 
             if (!build) return true;
