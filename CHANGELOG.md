@@ -58,6 +58,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Compact Glass controls ease text and monochrome icons between light and dark
+  over 80 ms without flickering near the brightness cutoff. Try the Pill on the
+  Split background in Gallery's Surface Playground.
 - **Breaking:** `.Material()` replaces `.SurfaceBackground()`. Use `UI::SurfaceMaterial` and
   `UI::WindowMaterial` instead of `SurfaceAppearance` and `WindowBackdrop`, including the matching
   `UI::Settings` getters and setters. `LiquidGlass` is now `Glass` and `Frosted` is `Frost`.

@@ -268,7 +268,7 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 ## Motion & surface material
 
-- **`UI::Motion` durations (ms):** `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
+- **`UI::Motion` durations (ms):** `GlassContrast` 80, `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
   100, `Expand` 120. Floating layers enter from `Motion::EnterScale` (0.96).
 - Keep `UI::Animation::Float` or `UI::Animation::Color` in persistent state.
   `UI::Animation::To(&opacity, target, UI::Motion::Enter)` starts at the first target and
@@ -397,9 +397,10 @@ UI::Materials::SetFrostPreset(UI::MaterialVariant::Default, { .TintOpacity = 0.1
 `UI::Materials::ResetPresets()` restores all window and surface presets. Reapplying
 an unchanged preset or resetting an already default preset doesn't request a frame.
 In **Gallery → Tools → Custom shaders → Surface Playground**, select **Frost** or
-**Glass**, pick a variant and drag the surface over **Bloom**, **Pacific** or the
-**Photo Studio** image. Switch materials to compare the same variant. **Reset preset**
-affects only the selected pair.
+**Glass**, pick a variant and drag the surface over **Bloom**, **Pacific**, the
+**Photo Studio** image or **Split**. To see contrast adapt, choose **Glass → Light**
+and **Pill**, then drag the pill across **Split** or press **Play**. Switch materials
+to compare the same variant. **Reset preset** affects only the selected pair.
 
 In [`UI::FrostStyle` and `UI::GlassStyle`](../loopui/ui/materials.h), unset
 `TintColor` (RGB only) follows the theme, as do Frost's `TintOpacity` and `LuminosityOpacity`.
@@ -426,6 +427,11 @@ Dark theme glass stays dark. The white-tinted Light preset chooses text contrast
 from the transmitted brightness without changing its tint. This affects glyphs
 using the theme's `Text`, `TextSecondary` and `TextMuted` colors, not color glyphs,
 other ink colors or content inside an opaque child or another backdrop.
+
+The first frame uses the correct contrast immediately. As the backdrop changes,
+the label, icon and any adaptive surface tint ease together over 80 ms. A small
+margin around the brightness cutoff prevents flicker. Reduced motion switches
+contrast immediately.
 
 `Refraction` (0–1, default 0.6) scales the bend linearly. On Regular glass the bend
 peaks near the rim, with slight color separation at steep angles. `Highlight` (0–2, default 0.4)

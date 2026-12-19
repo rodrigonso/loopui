@@ -17,3 +17,11 @@ fn backdrop_luma(source: texture_2d<f32>) -> f32 {
     }
     return luma(sum / 9.0);
 }
+
+// A negative threshold selects the shared, already eased contrast texel.
+fn light_ink_weight(source: texture_2d<f32>, threshold: f32) -> f32 {
+    if threshold < 0.0 {
+        return textureLoad(source, vec2i(0), 0).r;
+    }
+    return select(0.0, 1.0, backdrop_luma(source) < threshold);
+}

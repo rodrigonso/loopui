@@ -14,8 +14,17 @@ namespace Renderer
 
     namespace Internal
     {
+        struct BackdropFrame
+        {
+            f32 Advance = 0;
+            bool FramePending = false;
+            bool Animating = false;
+        };
+
         struct BackdropScope
         {
+            BackdropFrame* Frame = nullptr;
+            u64 Element = 0;
             ShaderSurface* Source = nullptr;
             f32 Threshold = 0;
             bool Invert = false;

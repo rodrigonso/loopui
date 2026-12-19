@@ -7,6 +7,7 @@
 #include "loopui_shaders/LoopUIDownsample.h"
 #include "loopui_shaders/LoopUIFrost.h"
 #include "loopui_shaders/LoopUIGlass.h"
+#include "loopui_shaders/LoopUIGlassInk.h"
 #include "loopui_shaders/LoopUIGrain.h"
 #include "loopui_shaders/LoopUISolid.h"
 #include "loopui_shaders/LoopUIWideBlur.h"
@@ -192,8 +193,21 @@ namespace UI::Materials
 
         using GlyphContrast = Renderer::Internal::GlyphContrast;
 
+        void SetGlassContrast(GlyphContrast& contrast, Renderer::ShaderInput source, f32 threshold)
+        {
+            contrast.Threshold = threshold;
+            if (contrast.Advance)
+            {
+                source = Shaders::LoopUIGlassInk({
+                    .threshold = threshold, .advance = *contrast.Advance,
+                    .source = source, .previous = source,
+                }).WithFormat(Renderer::ShaderFormat::RGBA16Float);
+            }
+            contrast.Source = source;
+        }
+
         Renderer::Shader BuildGlass(const GlassStyle& style, SurfaceTint tint, f32 textContrast,
-            f32 thickness, Opt<GlyphContrast>* contrast)
+            f32 thickness, GlyphContrast* contrast)
         {
             const f32 compact = (1 - thickness) * (1 - thickness);
             const auto sharp = Renderer::ShaderSource();
@@ -222,7 +236,7 @@ namespace UI::Materials
                     constexpr f32 cutoff = 0.46f;
                     const f32 opacity = glass.tint[3];
                     const f32 threshold = opacity >= cutoff ? 0.0f : (cutoff - opacity) / (glass.clearGain * (1 - opacity));
-                    *contrast = GlyphContrast{ glass.diffuse, threshold, dark };
+                    SetGlassContrast(*contrast, glass.diffuse, threshold);
                 }
             }
             else
@@ -242,10 +256,11 @@ namespace UI::Materials
                 if (adaptive && textContrast < 0 && glass.diffusion > 0.3f)
                 {
                     glass.darkTint = Theme::GetBuiltInDark().Colors[(u8)Theme::ColorToken::SurfaceRaised].Luminance() / 255.0f;
-                    glass.darkThreshold = 0.22f;
-                    *contrast = GlyphContrast{ glass.diffuse, glass.darkThreshold, false };
+                    SetGlassContrast(*contrast, glass.diffuse, 0.22f);
+                    glass.darkThreshold = contrast->SampleThreshold();
                 }
             }
+            glass.ink = contrast ? contrast->Source.Or(glass.diffuse) : glass.diffuse;
             return Shaders::LoopUIGlass(glass);
         }
     }
@@ -360,7 +375,7 @@ namespace UI::Materials
 
         const f32 textContrast = style.Optics == GlassOptics::Clear || style.TintColor || tint.A == 0 ? 0 :
             (Theme::GetColor(Theme::ColorToken::Text).Luminance() - color.Luminance()) / 255.0f;
-        return Renderer::Internal::MakeSizedShader([style, tint, textContrast](f32 width, f32 height, Opt<GlyphContrast>* contrast) {
+        return Renderer::Internal::MakeSizedShader([style, tint, textContrast](f32 width, f32 height, GlyphContrast* contrast) {
             return BuildGlass(style, tint, textContrast, Internal::GlassThickness(width, height), contrast);
         });
     }

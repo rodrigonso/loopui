@@ -91,7 +91,9 @@ namespace Renderer
         TextureHandle Inputs[c_maxInputs] = {};
         u32 InputCount = 0;
         u32 UniformSlots = 0;
+        u8 ImageInputs = 0;
         bool Backdrop = false;
+        bool Feedback = false;
         bool Batchable = false;
 
         bool Matches(const ShaderPass& other) const

@@ -11,6 +11,7 @@ namespace UI
         u64 FrameTimeUs = 0;
         f32 FrameDeltaMs = 0.0f;
         bool MotionReduced = false;
+        bool FrameRequested = false;
     };
 
     namespace
@@ -35,6 +36,7 @@ namespace UI
         g_frame->Env = env;
         g_frame->FrameTimeUs = frameTimeUs;
         g_frame->FrameDeltaMs = frameDeltaMs;
+        g_frame->FrameRequested = false;
     }
 
     void Internal::SetMotionReduced(bool reduced)
@@ -43,10 +45,13 @@ namespace UI
     }
 
     bool Internal::IsMotionReduced() { return g_frame && g_frame->MotionReduced; }
+    bool Internal::IsFrameRequested() { return g_frame && g_frame->FrameRequested; }
 
     void RequestNextFrame(u32 reason)
     {
-        if (g_frame && g_frame->Host.RequestNextFrame) g_frame->Host.RequestNextFrame(g_frame->Host.User, reason);
+        if (!g_frame || !g_frame->Host.RequestNextFrame) return;
+        g_frame->FrameRequested = true;
+        g_frame->Host.RequestNextFrame(g_frame->Host.User, reason);
     }
 
     void RequestFrameAfter(u64 delayUs)

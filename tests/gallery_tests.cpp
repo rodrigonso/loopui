@@ -665,6 +665,31 @@ namespace
             DO(engine, "click --in seg_surface --text Glass --wait");
             CHECK(UI::Materials::GetGlassPreset() == UI::GlassStyle{});
         } },
+        { "CustomShaders_CompactGlassPill_MovesBetweenBrightAndDarkBackdrops", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::CustomShaders);
+            DO(engine, "prefer motion full --wait");
+            DO(engine, "click --in seg_surface --text Glass --wait");
+            DO(engine, "click --in material_variant --text Light --wait");
+            DO(engine, "click --in scene_shape --text Pill --wait");
+            DO(engine, "click --in scene_background --text Split --wait");
+            DO(engine, "assert studio_card.geometry.border.height <= 64");
+            DO(engine, "assert --in studio_card --id scene_icon");
+            DO(engine, "assert scene_title.text == \"Search music\"");
+            DO(engine, "drag scene_canvas --by -185,0 --wait");
+            const auto surface = [&] {
+                const auto box = QueryBorderBox(engine, S("studio_card"));
+                return InkAt(engine, box.Left + 40, (box.Top + box.Bottom) / 2).R;
+            };
+            CHECK(surface() > 220);
+            MaybeCapture(engine, S("glass_pill_bright.png"));
+            DO(engine, "drag scene_canvas --by 370,0 --wait");
+            CHECK(surface() < 110);
+            MaybeCapture(engine, S("glass_pill_dark.png"));
+            DO(engine, "click scene_center --wait");
+            DO(engine, "click scene_play");
+            DO(engine, "wait --max-frames 20");
+            DO(engine, "click scene_play --wait");
+        } },
         { "CustomShaders_SurfacePlayground_RespectsMotionPreference", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::CustomShaders);
             DO(engine, "assert scene_play.behavior.disabled == true");

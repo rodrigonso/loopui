@@ -19,6 +19,7 @@ namespace UI::Internal
     void SetFrameState(const Environment& env, u64 frameTimeUs, f32 frameDeltaMs);
     void SetMotionReduced(bool reduced);
     bool IsMotionReduced();
+    bool IsFrameRequested();
     void SaveSettings();
     void SaveSettingsDeferred();
     void RequestSaveSettings();
