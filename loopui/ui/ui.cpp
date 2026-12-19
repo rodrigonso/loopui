@@ -88,17 +88,21 @@ namespace UI
 
             const f32 thickness = Materials::Internal::GlassThickness((f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top));
             const f32 depth = 0.45f + 0.55f * thickness;
+            const bool clear = *style.GlassShadow == GlassOptics::Clear;
             const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
-            const f32 opacity = depth * (*style.GlassShadow == GlassOptics::Clear ? 0.06f : regularOpacity);
-            const auto scale = [depth, opacity](Renderer::ShadowStyle shadow) {
-                shadow.ShadowColor.A = (u8)roundf(shadow.ShadowColor.A * opacity);
+            const f32 opacity = depth * (clear ? 0.06f : regularOpacity);
+            // Keep a faint ambient edge without exceeding the theme's own shadow.
+            const f32 ambientFloor = clear ? 8.0f : 0.0f;
+            const auto scale = [depth, opacity](Renderer::ShadowStyle shadow, f32 minAlpha = 0) {
+                const f32 alpha = shadow.ShadowColor.A;
+                shadow.ShadowColor.A = (u8)roundf(max(alpha * opacity, min(alpha, minAlpha)));
                 shadow.BlurRadius *= depth;
                 shadow.OffsetX *= depth;
                 shadow.OffsetY *= depth;
                 shadow.Spread *= depth;
                 return shadow;
             };
-            return { scale(style.Shadow->Key), scale(style.Shadow->Ambient) };
+            return { scale(style.Shadow->Key), scale(style.Shadow->Ambient, ambientFloor) };
         }
 
         void DrainDeferredCleanups(Context* ctx)

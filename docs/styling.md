@@ -442,14 +442,16 @@ refraction and a light white tint. Its curved edge reflects detail from farther
 inside the pane, turning smoothly around corners. The bend fades to zero within
 20 logical pixels or 30% of the shorter side, whichever is smaller. Its base
 opacity is 8% and blur sigma is 1.5. Compact controls scatter more light: the
-tint strengthens and sigma rises to 3. Large panes retain more detail. For a
-completely untinted, unblurred lens use `{ .TintOpacity = 0, .BlurSigma = 0 }`
-instead.
+tint strengthens and sigma rises to 3. Large panes retain more detail. On bright
+backdrops the rim darkens instead of washing out, without changing the interior
+tint. Set `Highlight` to zero to disable the rim. For a completely untinted,
+unblurred lens use `{ .TintOpacity = 0, .BlurSigma = 0 }` instead.
 
 On `.Material()` glass, the theme's `Raised` and `Floating` shadows grow
 from 45% to full size over the same range. Regular and Heavy soften dark-theme shadows;
-Light retains only a faint shadow in either theme. Glass never adds a shadow, alters
-custom shadows or changes the shadow of a fixed `.BackdropShader()`.
+Clear glass keeps a faint ambient shadow in either theme, capped at the theme's
+original opacity. Glass never adds a shadow, alters custom shadows or changes
+the shadow of a fixed `.BackdropShader()`.
 
 Values must be finite and nonnegative; opacities and noise cannot exceed 1.
 Invalid presets return `false` without changing the current settings.

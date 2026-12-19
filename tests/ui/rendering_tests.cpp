@@ -802,6 +802,61 @@ namespace UiTests
         }
     }
 
+    struct RendererClearGlassPillsApp
+    {
+        static void Build()
+        {
+            const auto pill = [](const SChar* id, Color background, UI::Theme::Elevation elevation) {
+                UI::BeginContainer(id, UI::ElementOptions{}.Width(UI::SizePixels(120)).Height(UI::SizePixels(64))
+                    .Padding(UI::Padding(12)).BackgroundColor(background));
+                UI::BeginContainer(S("pill"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill())
+                    .BorderRadius(UI::BorderRadius(20)).Material(UI::GlassStyle::Light()).BoxShadow(UI::Theme::Shadow(elevation))
+                    .AlignItems(UI::AlignItems::Center).JustifyContent(UI::JustifyContent::Center));
+                UI::Text(S("label"), SString_Literal(UI::GetArena(), S("H")), UI::TextOptions{}.FontSize(21));
+                UI::EndContainer();
+                UI::EndContainer();
+            };
+            UI::BeginContainer(S("row"), UI::ElementOptions{}.Row());
+            pill(S("white"), Color(0xffffff), UI::Theme::Elevation::Raised);
+            pill(S("black"), Color(0x000000), UI::Theme::Elevation::Raised);
+            pill(S("gray"), Color(0x808080), UI::Theme::Elevation::Floating);
+            pill(S("yellow"), Color(0xffee99), UI::Theme::Elevation::Floating);
+            UI::EndContainer();
+        }
+    };
+
+    void Renderer_ClearGlassPills_KeepEdgesAndLabelsDistinctAcrossBackdrops()
+    {
+        Session* app = OpenFor<RendererClearGlassPillsApp>({ 480, 64 });
+        for (const auto* theme : { S("prefer theme light --wait"), S("prefer theme dark --wait") })
+        {
+            Do(app->Engine, theme, __LINE__);
+            const auto scratch = SArena_BeginScratch();
+            const auto frame = Host::ReadFrame(app->Host, { 0, 0, 480, 64 }, scratch.Arena);
+            if (CHECK(frame.Data && frame.Width == 480 && frame.Height == 64))
+            {
+                constexpr u32 white = 60, black = 180, gray = 300, yellow = 420;
+                const auto red = [&](u32 x, u32 y) -> int { return frame.Data[y * frame.Stride + x * 4 + 2]; };
+                const auto rimContrast = [&](u32 x) { return red(x, 12) - red(x, 14); };
+                CHECK(rimContrast(white) < -20 && rimContrast(yellow) < -15);
+                CHECK(rimContrast(black) > 15 && rimContrast(gray) > 15);
+                CHECK(red(white, 14) == 255 && red(black, 14) < 90);
+                CHECK(red(white, 53) < 253 && red(yellow, 53) < 253);
+
+                int darkest = 255, brightest = 0;
+                for (u32 y = 22; y < 42; ++y)
+                    for (u32 x = 0; x < 20; ++x)
+                    {
+                        darkest = min(darkest, red(white - 10 + x, y));
+                        brightest = max(brightest, red(black - 10 + x, y));
+                    }
+                CHECK(darkest < 60 && brightest > 200);
+            }
+            SArena_EndScratch(scratch);
+        }
+        Close(app);
+    }
+
     void Renderer_Glass_ClearHighlightRetainsRefractedColor()
     {
         RendererTargetApp app;
