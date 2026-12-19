@@ -2,61 +2,134 @@
 #include "loopui/host/host_internal.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/ui/components/controls/app_bar.h"
+#include <array>
 #include <cmath>
 #include <iterator>
 #import <AppKit/AppKit.h>
 
 namespace
 {
-    constexpr u16 c_heights[] = { 0, 46, 46, 38, 0 };
+    enum class Action { Check, Resize, ResetOneButton, ToggleFullScreen };
+    struct Step
+    {
+        u16 Height;
+        Action Run = Action::Check;
+    };
+
+    constexpr Step c_steps[] = {
+        { 0 }, { 46, Action::Resize }, { 38 }, { 64, Action::ResetOneButton }, { 46 },
+        { 64, Action::Resize }, { 38, Action::ToggleFullScreen }, { 46, Action::ToggleFullScreen }, { 0 }, { 64 }, { 0 },
+    };
+    constexpr NSWindowButton c_buttons[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+    using ButtonFrames = std::array<NSRect, std::size(c_buttons)>;
     u32 g_step = 0;
 
     void Build()
     {
-        const u16 height = c_heights[g_step];
+        const u16 height = c_steps[g_step].Height;
         if (!height) return;
         UI::AppBar::Begin(S("bar"), UI::AppBar::Options{}.Height(UI::SizePixels(height)));
         UI::AppBar::PlatformControls();
         UI::AppBar::End();
     }
 
-    void CheckButtons(NSWindow* window, u32 step)
+    ButtonFrames ReadFrames(NSWindow* window)
     {
-        static NSPoint original[3] = {};
-        constexpr NSWindowButton kinds[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
+        ButtonFrames frames;
+        for (size_t i = 0; i < frames.size(); ++i) frames[i] = [window standardWindowButton:c_buttons[i]].frame;
+        return frames;
+    }
+
+    void CheckButtons(NSWindow* window, u16 height, const ButtonFrames& native)
+    {
         NSView* content = window.contentView;
         NSView* frame = content.superview;
-        for (u32 i = 0; i < std::size(kinds); ++i)
+        NSView* titleBar = [window standardWindowButton:NSWindowCloseButton].superview;
+        while (titleBar && titleBar.superview != frame) titleBar = titleBar.superview;
+        if (!LoopTest::Expect(titleBar && titleBar != content, "separate native title bar")) return;
+        const NSRect bar = [content convertRect:titleBar.bounds fromView:titleBar];
+        const CGFloat top = content.isFlipped ? NSMinY(bar) : NSHeight(content.bounds) - NSMaxY(bar);
+        static const CGFloat originalHeight = NSHeight(bar);
+        const auto metrics = Windowing::GetFrameMetrics().AppBar;
+        static const auto originalMetrics = metrics;
+        LoopTest::Expect(top == 0 && NSHeight(bar) == originalHeight,
+            "title bar decoration stays at its native position and height");
+        LoopTest::Expect(metrics.MinimumHeight == originalMetrics.MinimumHeight
+            && metrics.LeadingControlInset == originalMetrics.LeadingControlInset, "button alignment preserves native app bar metrics");
+
+        for (size_t i = 0; i < std::size(c_buttons); ++i)
         {
-            NSButton* button = [window standardWindowButton:kinds[i]];
+            NSButton* button = [window standardWindowButton:c_buttons[i]];
             if (!LoopTest::Expect(button && !button.hidden, "native button visible")) continue;
-            NSPoint center = [button convertPoint:NSMakePoint(NSMidX(button.bounds), NSMidY(button.bounds)) toView:nil];
-            const NSPoint point = frame.superview ? [frame.superview convertPoint:center fromView:nil] : center;
-            NSView* hit = [frame hitTest:point];
-            LoopTest::Expect(hit == button || [hit isDescendantOf:button], "native button receives hits at its center");
-            center = [content convertPoint:center fromView:nil];
-            if (!content.isFlipped) center.y = NSHeight(content.bounds) - center.y;
-            if (!step) original[i] = center;
-            const CGFloat expected = c_heights[step] ? c_heights[step] * 0.5 : original[i].y;
-            LoopTest::Expect(center.x == original[i].x, "native horizontal spacing preserved");
-            LoopTest::Expect(std::abs(center.y - expected) <= 0.5, "native button centered or restored");
+            const NSRect original = native[i];
+            LoopTest::Expect(button.frame.origin.x == original.origin.x && NSEqualSizes(button.frame.size, original.size),
+                "native button size and horizontal spacing preserved");
+            const NSRect rect = [content convertRect:button.bounds fromView:button];
+            const CGFloat y = content.isFlipped ? NSMidY(rect) : NSHeight(content.bounds) - NSMidY(rect);
+            if (height) LoopTest::Expect(std::abs(y - height * 0.5) <= 0.5, "native button centered");
+            else LoopTest::Expect(NSEqualRects(button.frame, original), "native button frame restored");
+
+            for (CGFloat dy : { -4.0, 0.0, 4.0 })
+            {
+                const NSPoint point = NSMakePoint(NSMidX(rect), NSMidY(rect) + dy);
+                NSView* hit = [frame hitTest:[content convertPoint:point toView:frame.superview]];
+                LoopTest::Expect(hit == button || [hit isDescendantOf:button], "native button receives hits across its face");
+            }
         }
+    }
+
+    void RunStep(NSWindow* window, Step step, dispatch_block_t advance)
+    {
+        static const ButtonFrames native = ReadFrames(window);
+        static ButtonFrames fullScreenFrames;
+        const bool wasFullScreen = (window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+        if (!wasFullScreen) CheckButtons(window, step.Height, native);
+        else
+        {
+            const auto current = ReadFrames(window);
+            for (size_t i = 0; i < current.size(); ++i)
+                LoopTest::Expect(NSEqualRects(current[i], fullScreenFrames[i]), "changing bar height leaves fullscreen buttons alone");
+        }
+        if (step.Run == Action::Resize)
+        {
+            for (NSSize size : { NSMakeSize(800, 520), NSMakeSize(960, 620), NSMakeSize(780, 560) })
+            {
+                [window setContentSize:size];
+                CheckButtons(window, step.Height, native);
+            }
+        }
+        // Model an AppKit relayout that resets one control before the next height change.
+        if (step.Run == Action::ResetOneButton) [[window standardWindowButton:c_buttons[1]] setFrameOrigin:native[1].origin];
+        if (step.Run != Action::ToggleFullScreen) return advance();
+
+        NSNotificationName name = wasFullScreen ? NSWindowDidExitFullScreenNotification : NSWindowDidEnterFullScreenNotification;
+        __block __weak id observer;
+        observer = [NSNotificationCenter.defaultCenter addObserverForName:name object:window queue:nil usingBlock:^(NSNotification*) {
+            [NSNotificationCenter.defaultCenter removeObserver:observer];
+            // Let the window delegate finish before checking the new layout.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (wasFullScreen) CheckButtons(window, step.Height, native);
+                else fullScreenFrames = ReadFrames(window);
+                advance();
+            });
+        }];
+        [window toggleFullScreen:nil];
     }
 
     void Between(void*)
     {
         static u32 next = 0;
         if (next != g_step) return;
-        const u32 step = next++;
+        const Step step = c_steps[next++];
         auto* queue = EventQueue::Current();
         NSWindow* window = (__bridge NSWindow*)Host::GetNativeWindowHandle();
         // Run after the host's queued window updates, without blocking the render thread during resize.
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (step == 2) [window setContentSize:NSMakeSize(800, 520)];
-            CheckButtons(window, step);
-            EventQueue::Call(queue, [](void*) {
-                if (++g_step == std::size(c_heights)) Host::RequestShutdown();
-            }, nullptr);
+            RunStep(window, step, ^{
+                EventQueue::Call(queue, [](void*) {
+                    if (++g_step == std::size(c_steps)) Host::RequestShutdown();
+                }, nullptr);
+            });
         });
     }
 }
@@ -70,6 +143,6 @@ int main()
     config.AppDataDirectory = directory.Path;
     config.Build = Build;
     const int result = Host::RunWindow(config, { .Between = Between });
-    LoopTest::Expect(g_step == std::size(c_heights), "all app bar layouts checked");
+    LoopTest::Expect(g_step == std::size(c_steps), "all app bar layouts checked");
     return LoopTest::g_failures ? 1 : result;
 }

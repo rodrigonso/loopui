@@ -34,7 +34,6 @@ namespace
         void* BackdropView = nullptr; // Owned by the content view's superview, main thread only.
         bool InLiveResize = false;
         bool InFullScreen = false;
-        CGFloat TitleBarOffset = 0;
         u32 AppBarHeight = 0;
         Windowing::Internal::SurfaceFrame PendingResize = {};
         Opt<Color> LayerBackground = {}; // Main thread only.
@@ -87,7 +86,6 @@ namespace
     void RequestShutdownInFrame(void*);
     Input::Sink Events();
     void UpdateWindowMetrics(NSWindow* window, bool syncPresentation = false);
-    Windowing::AppBarMetrics LayoutWindowButtons(NSWindow* window, NSView* view, u32 height);
     void UpdateMaximizedState(NSWindow* window);
     void AppearanceChanged();
     void ReducedMotionChanged();
@@ -116,9 +114,109 @@ namespace
 
         dispatch_async(dispatch_get_main_queue(), block);
     }
+
+    struct WindowButtonLayout
+    {
+        Windowing::AppBarMetrics Update(NSView* view, u32 height)
+        {
+            NSWindow* window = view.window;
+            NSButton* buttons[Count] = {
+                [window standardWindowButton:NSWindowCloseButton],
+                [window standardWindowButton:NSWindowMiniaturizeButton],
+                [window standardWindowButton:NSWindowZoomButton],
+            };
+            NSView* parent = buttons[0].superview;
+            const bool canPosition = height && parent && parent.window == window && !window.toolbar
+                && buttons[1].superview == parent && buttons[2].superview == parent
+                && parent != window.contentView.superview && ![parent isDescendantOf:window.contentView];
+            if (!canPosition || parent != ActiveParent) Restore();
+
+            // AppKit can reset one button independently. Measure each at its native Y.
+            NSRect bounds = NSZeroRect;
+            for (size_t i = 0; i < Count; ++i)
+            {
+                NSButton* button = buttons[i];
+                if (button.window != window) continue;
+                NSRect frame = button.frame;
+                if (Controls[i] == button) frame.origin.y = NativeY[i];
+                else if (canPosition)
+                {
+                    Controls[i] = button;
+                    NativeY[i] = frame.origin.y;
+                }
+                bounds = NSUnionRect(bounds, [view convertRect:frame fromView:button.superview]);
+            }
+
+            const Windowing::AppBarMetrics metrics = {
+                .LeadingControlInset = (u16)std::min<f64>(UINT16_MAX, ceil(NSMaxX(bounds) + 8.0)),
+                .MinimumHeight = (u16)std::min<f64>(UINT16_MAX, ceil(std::max(28.0, NSMaxY(bounds) + 4.0))),
+                .ControlsAreNative = true,
+            };
+            if (!canPosition) return metrics;
+            const NSRect bar = [view convertRect:parent.bounds fromView:parent];
+            if (NSMinY(bar) != 0 || !NSContainsRect(bar, bounds) || height < metrics.MinimumHeight
+                || height < NSHeight(bar) || height > NSHeight(view.bounds))
+            {
+                Restore();
+                return metrics;
+            }
+
+            // Moving the parent would also move AppKit's window-edge decoration.
+            ActiveParent = parent;
+            const CGFloat scale = BackingScaleForView(view);
+            const CGFloat offset = round((height * 0.5 - NSMidY(bounds)) * scale) / scale;
+            Position(offset);
+            bounds.origin.y += offset;
+            OverflowHitBounds = NSMaxY(bounds) > NSMaxY(bar) ? [view convertRect:bounds toView:view.superview] : NSZeroRect;
+            return metrics;
+        }
+
+        NSView* HitTest(NSView* source, NSPoint point) const
+        {
+            if (!NSMouseInRect(point, OverflowHitBounds, source.isFlipped)) return nil;
+            NSView* parent = ActiveParent;
+            if (!parent) return nil;
+            const NSPoint local = [parent convertPoint:point fromView:source];
+            for (NSButton* button : Controls)
+            {
+                if (button.superview != parent || button.isHiddenOrHasHiddenAncestor) continue;
+                if (NSView* hit = [button hitTest:local]) return hit;
+            }
+            return nil;
+        }
+
+    private:
+        static constexpr size_t Count = 3;
+        __weak NSView* ActiveParent = nil;
+        __weak NSButton* Controls[Count] = {};
+        CGFloat NativeY[Count] = {};
+        NSRect OverflowHitBounds = {};
+
+        void Restore()
+        {
+            Position(0);
+            *this = {};
+        }
+
+        void Position(CGFloat offset) const
+        {
+            NSView* parent = ActiveParent;
+            if (!parent) return;
+            if (!parent.isFlipped) offset = -offset;
+            for (size_t i = 0; i < Count; ++i)
+            {
+                NSButton* button = Controls[i];
+                if (button.superview != parent) continue;
+                const NSPoint origin = button.frame.origin;
+                const CGFloat y = NativeY[i] + offset;
+                if (origin.y != y) [button setFrameOrigin:NSMakePoint(origin.x, y)];
+            }
+        }
+    };
 }
 
 @interface LoopUIContentView : NSView <NSTextInputClient>
+- (Windowing::AppBarMetrics)layoutWindowButtons;
 - (void)resetInputState;
 @end
 
@@ -138,6 +236,7 @@ namespace
 
 @implementation LoopUIContentView
 {
+    WindowButtonLayout _windowButtons;
     NSTrackingArea* _trackingArea;
     BOOL _dragInside;
     Point32 _lastDragPoint;
@@ -190,6 +289,16 @@ namespace
 {
     (void)event;
     return YES;
+}
+
+- (Windowing::AppBarMetrics)layoutWindowButtons
+{
+    return _windowButtons.Update(self, g_state->InFullScreen ? 0 : SAtomicLoad(&g_state->AppBarHeight));
+}
+
+- (NSView*)hitTest:(NSPoint)point
+{
+    return _windowButtons.HitTest(self.superview, point) ?: [super hitTest:point];
 }
 
 - (void)viewDidMoveToWindow
@@ -574,8 +683,9 @@ namespace
 
 - (void)windowWillEnterFullScreen:(NSNotification*)notification
 {
+    (void)notification;
     g_state->InFullScreen = true;
-    LayoutWindowButtons((NSWindow*)notification.object, ContentView(), 0);
+    [ContentView() layoutWindowButtons];
 }
 
 - (void)windowDidFailToEnterFullScreen:(NSWindow*)window
@@ -717,61 +827,6 @@ namespace
     {
         [application removeObserver:delegate forKeyPath:@"effectiveAppearance"];
         [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:delegate];
-    }
-
-    Windowing::AppBarMetrics ButtonMetrics(NSRect bounds)
-    {
-        return {
-            .LeadingControlInset = (u16)std::min<f64>(UINT16_MAX, ceil(NSMaxX(bounds) + 8.0)),
-            .MinimumHeight = (u16)std::min<f64>(UINT16_MAX, ceil(std::max(28.0, NSMaxY(bounds) + 4.0))),
-            .ControlsAreNative = true,
-        };
-    }
-
-    Windowing::AppBarMetrics LayoutWindowButtons(NSWindow* window, NSView* view, u32 height)
-    {
-        NSButton* buttons[] = {
-            [window standardWindowButton:NSWindowCloseButton],
-            [window standardWindowButton:NSWindowMiniaturizeButton],
-            [window standardWindowButton:NSWindowZoomButton],
-        };
-        NSRect bounds = NSZeroRect;
-        for (NSButton* button : buttons)
-        {
-            if (button.window == window)
-                bounds = NSUnionRect(bounds, [view convertRect:button.bounds fromView:button]);
-        }
-
-        // AppKit owns this hierarchy. Only move a separate sibling containing all three buttons.
-        NSView* frame = window.contentView.superview;
-        NSView* strip = buttons[0].superview;
-        while (strip && strip.superview != frame) strip = strip.superview;
-        if (!frame || !strip || strip == window.contentView || window.toolbar
-            || ![buttons[1] isDescendantOf:strip] || ![buttons[2] isDescendantOf:strip])
-            return ButtonMetrics(bounds);
-
-        const NSRect stripRect = [view convertRect:strip.bounds fromView:strip];
-        const CGFloat top = NSMinY(stripRect);
-        if (!NSContainsRect(stripRect, bounds) || (top != 0 && top != g_state->TitleBarOffset))
-            return ButtonMetrics(bounds);
-
-        // Keep the previous offset out of the minimum height fed back to layout.
-        bounds.origin.y -= top;
-        const auto metrics = ButtonMetrics(bounds);
-        CGFloat offset = 0;
-        if (height >= metrics.MinimumHeight && height >= NSHeight(stripRect) && height <= NSHeight(view.bounds))
-        {
-            const CGFloat scale = BackingScaleForView(view);
-            offset = round((height * 0.5 - NSMidY(bounds)) * scale) / scale;
-        }
-        g_state->TitleBarOffset = offset;
-        if (top != offset)
-        {
-            NSPoint origin = strip.frame.origin;
-            origin.y += frame.isFlipped ? offset - top : top - offset;
-            [strip setFrameOrigin:origin];
-        }
-        return metrics;
     }
 
     void OnDisplayLinkTick(f64 targetTimestamp, f64 duration)
@@ -917,7 +972,7 @@ namespace
         if (!g_state->InFullScreen)
         {
             if (!liveResize || scaleChanged) [view.superview layoutSubtreeIfNeeded];
-            appBar = LayoutWindowButtons(window, view, SAtomicLoad(&g_state->AppBarHeight));
+            appBar = [view layoutWindowButtons];
         }
 
         const bool resized = sizeChanged || scaleChanged;
@@ -1477,7 +1532,7 @@ void Windowing::SetAppBarLayout(const AppBarLayout& layout)
     if (SAtomicExchange(&g_state->AppBarHeight, height) == height) return;
     OnMainThreadAsync(^{
         if (!g_state->InFullScreen && !SAtomicLoad(&g_state->DestroyScheduled))
-            LayoutWindowButtons(MainWindow(), ContentView(), SAtomicLoad(&g_state->AppBarHeight));
+            [ContentView() layoutWindowButtons];
     });
 }
 

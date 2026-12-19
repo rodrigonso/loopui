@@ -286,9 +286,11 @@ The host reads the window metrics before each frame. `UI::Environment::WindowMat
 the effective [window material](styling.md#window-materials) for that frame. After rendering,
 the host applies the cursor, app bar layout and `Host::FrameOutput::Appearance`.
 The app bar reports its drag areas and the resolved height of the top bar requesting
-`UI::AppBar::PlatformControls()`, in logical pixels. On macOS the window thread centers
-the native buttons together, leaving AppKit in charge in fullscreen or when it cannot
-identify a separate title bar. The minimum height is measured before that adjustment.
+`UI::AppBar::PlatformControls()`, in logical pixels. On macOS, `WindowButtonLayout`
+centers the buttons within a shared title bar view without moving the view itself.
+It measures from each button's native position, routes hits below the title bar and
+restores the native positions when the app bar disappears or fullscreen begins.
+AppKit handles other title bar layouts.
 `Windowing::SetAppearance` posts the chrome theme and requested backdrop together before
 the window is shown and when either changes. The host keeps painting opaque frames until the
 native material is ready and presents an opaque frame before removing it. Each handoff has
