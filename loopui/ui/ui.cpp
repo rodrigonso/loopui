@@ -429,7 +429,14 @@ namespace UI
                 Renderer::PushClipRect(element->Geometry.PaddingRect, clip.TopLeft, clip.TopRight, clip.BottomRight, clip.BottomLeft);
             }
 
-            VisitPaintChildren(element, [trackOpaqueFills](Element* child) { RenderElement(child, trackOpaqueFills); return true; });
+            bool hasPointerDescendants = false;
+            VisitPaintChildren(element, [&](Element* child)
+            {
+                RenderElement(child, trackOpaqueFills);
+                hasPointerDescendants = hasPointerDescendants || Internal::SubtreeParticipatesInPointerRouting(child);
+                return true;
+            });
+            element->MayHavePointerDescendants = hasPointerDescendants;
 
             if (clipChildren) Renderer::PopClipRect();
             if (paintsSelf && element->Style.RenderForeground)
@@ -599,6 +606,8 @@ namespace UI
             element->LogicalParent = nullptr;
             element->ChildLayerMask = 0;
             element->HasScrollExemptChild = 0;
+            // Branches skipped by painting (including zero opacity) can still receive input.
+            element->MayHavePointerDescendants = true;
             element->OwnsScroll = 0;
             element->ScrollEnds = 0;
             element->State.LastFrameUsed = ctx->CurrentFrame;

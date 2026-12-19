@@ -67,6 +67,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   The `loopui/loopui.h` umbrella includes these headers.
 - Image records now grow in place as images are loaded instead of committing memory for all
   4,096 slots at startup.
+- Pointer hit testing skips decorative descendants of interactive rows and other containers.
 - Gallery's Surface Playground has a larger preview over Bloom, Pacific or the Photo Studio image.
 - Frost adapts blur resolution to the radius and display scale. Broad blurs use fewer
   passes and smaller textures, and a zero blur radius keeps the backdrop sharp.

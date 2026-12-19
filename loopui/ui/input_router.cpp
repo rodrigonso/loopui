@@ -79,7 +79,7 @@ namespace UI
         {
             if (!root) return true;
             Point32 childPosition = position;
-            if (root->Hierarchy.First && (!root->Internal.ClipChildren || EnterChildClip(root, childPosition)))
+            if (Internal::MayRouteToChildren(root) && (!root->Internal.ClipChildren || EnterChildClip(root, childPosition)))
             {
                 auto descend = [&](Element* child) { return TraverseHitOrder(child, childPosition, visitor); };
                 if (DefersScrollExemptChildren(root))
@@ -159,14 +159,12 @@ namespace UI
                 [&](Element* el, Point32 point)
                 {
                     const auto& b = el->Behavior;
-                    if (el == root) return true;
-                    const bool interactive = b.MouseClickable || b.Hoverable || b.Draggable || b.Droppable || el->Internal.Scrollable;
-                    if (!interactive && !b.TouchActionNone) return true;
+                    if (el == root || !Internal::ParticipatesInPointerRouting(el)) return true;
                     if (!PointInRect(point, HitRect(el))) return true;
                     if (inAppBarControl && el->State.FloatingRootID == el->ID && VisualParentOf(el) == root && (b.MouseClickable || b.Hoverable))
                         return true;
                     if (b.TouchActionNone && !targets.Hover) targets.TouchActionNone = true;
-                    if (!interactive) return true;
+                    if (!Internal::IsPointerTarget(el)) return true;
                     if (!targets.Hover) targets.Hover = el;
                     if (!targets.Press && b.MouseClickable) targets.Press = el;
                     if (!targets.Scroll && el->Internal.Scrollable && el->State.FloatingRootID == targets.Hover->State.FloatingRootID)
@@ -1307,9 +1305,7 @@ namespace UI
         if (ctx->Drop.DroppedID.IsValid() && ctx->Drop.DroppedID == element->ID) result.Flags |= Dropped;
 
         const auto& elFlags = element->Behavior;
-        const bool anyInteractive = elFlags.MouseClickable || elFlags.Hoverable || elFlags.Draggable || elFlags.Droppable
-                                    || elFlags.KeyboardFocusable || element->Internal.Scrollable;
-        if (!anyInteractive)
+        if (!Internal::IsPointerTarget(element) && !elFlags.KeyboardFocusable)
         {
             element->State.KeyboardFocus = KeyboardFocusState::None;
             if (element->Internal.Visible && !input.HoverSuppressed && Internal::HitTest(element, input.Position) && IsHoverInputAllowed(element))

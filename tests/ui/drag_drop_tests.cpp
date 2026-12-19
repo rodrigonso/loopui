@@ -361,6 +361,73 @@ namespace UiTests
         Close(app);
     }
 
+    struct PointerSubtreeApp
+    {
+        static inline bool Clickable = false;
+        static inline bool BlockPan = false;
+        static inline f32 CellOpacity = 1.0f;
+        static inline bool Offscreen = false;
+        static inline u32 RowClicks = 0, ChildClicks = 0;
+
+        static void Build()
+        {
+            UI::BeginContainer(S("row"), UI::ElementOptions{}.Width(UI::SizePixels(160)).Height(UI::SizePixels(40)).Clickable().ClipChildren());
+            UI::BeginContainer(S("cell"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Opacity(CellOpacity)
+                .ClipChildren().Position(UI::Position::Absolute).Inset(UI::Inset(Offscreen ? 50 : 0, UI::InsetAuto, UI::InsetAuto, 0)));
+            UI::BeginContainer(S("child"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill())
+                .Clickable(Clickable).TouchAction(BlockPan ? UI::TouchAction::None : UI::TouchAction::Auto));
+            ChildClicks += UI::EndContainer().MouseClicked(Input::PointerButton::Left);
+            UI::EndContainer();
+            RowClicks += UI::EndContainer().MouseClicked(Input::PointerButton::Left);
+        }
+    };
+
+    void Pointer_ChangingDescendants_PrunesOnlyInertContent()
+    {
+        using App = PointerSubtreeApp;
+        App::Clickable = App::BlockPan = App::Offscreen = false;
+        App::CellOpacity = 1.0f;
+        App::RowClicks = App::ChildClicks = 0;
+        Session* app = OpenFor<App>();
+        auto checkPointerDescendants = [&](bool expected)
+        {
+            DO(app->Engine, "wait --frames 1");
+            const auto* row = UI::FindChild(UI::GetRootElement(), S("row"));
+            CHECK(row && row->MayHavePointerDescendants == expected);
+        };
+
+        checkPointerDescendants(false);
+        DO(app->Engine, "click row");
+        CHECK(App::RowClicks == 1 && App::ChildClicks == 0);
+
+        App::Clickable = true;
+        checkPointerDescendants(true);
+        DO(app->Engine, "click child");
+        CHECK(App::RowClicks == 1 && App::ChildClicks == 1);
+
+        App::Clickable = false;
+        App::BlockPan = true;
+        checkPointerDescendants(true);
+        App::BlockPan = false;
+        checkPointerDescendants(false);
+
+        App::CellOpacity = 0.0f;
+        App::Clickable = true;
+        checkPointerDescendants(true);
+        Pointer(app->Engine, S("down"), { 10, 10 });
+        Pointer(app->Engine, S("up"), { 10, 10 });
+        CHECK(App::RowClicks == 1 && App::ChildClicks == 2);
+
+        App::CellOpacity = 1.0f;
+        App::Offscreen = true;
+        checkPointerDescendants(false);
+        App::Offscreen = false;
+        checkPointerDescendants(true);
+        DO(app->Engine, "click child");
+        CHECK(App::ChildClicks == 3);
+        Close(app);
+    }
+
     struct PointerGestureApp
     {
         static inline u32 Left = 0, Right = 0, Middle = 0, Double = 0, Triple = 0, Shifted = 0;
