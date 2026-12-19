@@ -71,6 +71,37 @@ namespace UiTests
         }
     };
 
+    struct AppBarPlatformControlsApp
+    {
+        static inline u16 Height = 0;
+
+        static void Build()
+        {
+            if (Height)
+            {
+                UI::AppBar::Build(S("bar"), SString_Literal(UI::GetArena(), S("Title")), UI::AppBar::Options{}.Height(UI::SizePixels(Height)));
+                return;
+            }
+            UI::AppBar::Begin(S("bar"));
+            UI::AppBar::End();
+        }
+    };
+
+    void AppBar_PlatformControls_TracksResolvedHeightAndClearsWhenOmitted()
+    {
+        AppBarPlatformControlsApp::Height = 46;
+        Session* app = OpenFor<AppBarPlatformControlsApp>();
+        DO(app->Engine, "prefer scale 2 --wait");
+        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 46);
+        AppBarPlatformControlsApp::Height = 38;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 38);
+        AppBarPlatformControlsApp::Height = 0;
+        DO(app->Engine, "wait --frames 1");
+        CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 0);
+        Close(app);
+    }
+
     struct AppBarSpacerApp
     {
         static inline u32 RightClicks = 0;
@@ -116,11 +147,21 @@ namespace UiTests
         Session* app = OpenFor<AppBarSpacerApp>({ 800, 400 });
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 3");
+        const auto& bar = Host::GetLastOutput(app->Host).AppBar;
+        CHECK(bar.PlatformControlsHeight == QueryBorderDim(engine, S("bar"), S("height")));
 
         const u64 leftX = QueryBorderDim(engine, S("left_group"), S("x"));
         const u64 leftW = QueryBorderDim(engine, S("left_group"), S("width"));
         const u64 rightX = QueryBorderDim(engine, S("right_group"), S("x"));
         CHECK(leftX != UINT64_MAX && rightX != UINT64_MAX && rightX > leftX + leftW + 200);
+
+        Windowing::Internal::WindowState window;
+        window.SetDragAreas(bar);
+        const i32 centerY = (i32)bar.PlatformControlsHeight / 2;
+        CHECK(window.IsDragPoint({ (i32)rightX - 1, centerY }));
+        CHECK(!window.IsDragPoint({ (i32)rightX, centerY }));
+        window.SetDragAreas({});
+        CHECK(!window.IsDragPoint({ (i32)rightX - 1, centerY }));
 
         DO(engine, "click right_btn --wait");
         CHECK(AppBarSpacerApp::RightClicks == 1);

@@ -198,6 +198,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   writes to an open file succeed on both platforms.
 - On macOS, offscreen LoopUI bundles stay out of the Dock and Cmd+Tab from launch and cannot
   take focus under `loopui start` or `loopui test`.
+- On macOS, native window buttons now center vertically in `UI::AppBar`, including the
+  different bar heights in Gallery and View.
 - `Tasks::Cancel` waits for running work even if the worker already cancelled itself. App shutdown
   also waits for active HTTP parsers, even when parsing outlasts the native transport timeout.
 - Workers no longer inherit the frame thread's host context, settings, event queue or HTTP target.

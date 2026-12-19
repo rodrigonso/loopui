@@ -4,6 +4,7 @@
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
+#include "loopui/ui/ui_internal.h"
 
 namespace UI::AppBar
 {
@@ -199,6 +200,7 @@ namespace UI::AppBar
         Element* appBar = FindAppBar(GetCurrentParent());
         S_FAIL_IF(!appBar, S("AppBar::PlatformControls requires an active AppBar"));
         appBar->DataAs<Result>().PlatformControlsRequested = true;
+        Internal::g_Context->AppBar.PlatformControlsBar = appBar;
     }
 
     Result End()
