@@ -300,19 +300,6 @@ const auto bar = UI::Tabs::EndBar(state);
 and compact pinned tabs. The bar still owns the close button, selection, drag and drop,
 scrolling and transitions. Handle those results on `bar` as with `BuildBar`.
 
-Use a unique, nonzero `StableID` per tab and keep it when reordering. Pinned tabs
-with icons are compact in a horizontal strip; those without icons fit their labels.
-Reorder stays within a contiguous group of pinned or unpinned tabs. `HitTestBar`
-follows the visible tabs while they move. The strip reveals the active item on
-selection or viewport resize, but otherwise leaves manual scrolling alone.
-
-`Tabs::Options{}.Disabled()` disables both the bar and the page. `Clickable(false)`
-and `Hoverable(false)` apply to the tabs and bar buttons without disabling page
-controls. Surface options such as `Opacity` apply to the whole component. Open
-`BeginBar` and `BeginContent` directly inside the matching `Begin` / `End` scope,
-closing each before starting the next. For [keyboard shortcuts](input.md), let
-the bar consume actions rather than calling `ConsumeHotkeys` before building it.
-
 SegmentedButton, RadioGroup, Stepper and Breadcrumb have the same shape without a state
 parameter. Pass the same arguments to `Begin` as to `Build` (`BeginMulti` for multi-select
 segments). Mix `BuildItem(i)` with `BeginItem(i)` / `EndItem()`, then read the group result

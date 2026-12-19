@@ -198,11 +198,6 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - Clear Glass pills stay visible on bright backgrounds. The rim darkens on bright
   content and theme shadows retain a faint ambient edge without increasing the glass tint.
-- Tabs respect disabled state throughout the page and honour style and interaction
-  overrides. Resizing reveals the active tab, pinned text labels stay visible, and
-  collapsed rails preserve emoji initials and include the new-tab button in bar
-  geometry. Reordering respects pinned boundaries and hit testing follows moving
-  tabs. Misnested tab and content scopes now report the mismatched end.
 - `TextEditor` updates logical lines and layout incrementally for local edits (#139).
   Unwrapped editors use the line index directly instead of storing separate visual rows
   and shape only visible or requested lines before first paint (#140).

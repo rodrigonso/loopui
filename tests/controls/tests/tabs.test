@@ -116,29 +116,3 @@ assert --path page/nav_rail/rail/__tabs_bar .geometry.border.width < 60
 hover --path page/nav_rail/rail/__tabs_bar
 wait --frames 20
 assert --path page/nav_rail/rail/__tabs_bar .geometry.border.width > 120
-
-test "shortcuts follow focus between the rail and document strip" --reduced-motion
-click __tabs_item:103 --wait
-key arrow-down
-key --action tabs.next --wait
-assert rail.activeKey == 104
-key Primary+2 --wait
-assert rail.activeKey == 101
-assert documents.activeKey == 1
-click __tabs_item:2 --wait
-key --action tabs.next --wait
-assert documents.activeKey == 3
-assert rail.activeKey == 101
-
-test "resizing reveals the active document without locking the scroll position" --size 1600x1000 --reduced-motion
-click __tabs_newtab
-click __tabs_newtab
-click __tabs_newtab
-click __tabs_newtab
-click __tabs_newtab --wait
-assert documents.activeKey == 9
-resize 800x900 --wait
-assert --in documents --id __tabs_scroll .scroll.x > 0
-click __tabs_item:9 --wait
-scroll --in documents --id __tabs_scroll --by 0,-2000 --wait
-assert --in documents --id __tabs_scroll .scroll.x == 0

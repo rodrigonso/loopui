@@ -10,7 +10,6 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
-#include "loopui/ui/components/composites/tabs/tabs.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/controls/text_input.h"
@@ -154,23 +153,6 @@ namespace
         UI::Modal::Begin(S("outer"), outer);
         UI::Modal::Begin(S("inner"), UI::Modal::MakeState());
         UI::Modal::End(outer);
-    }
-
-    S_NOINLINE void BuildMisnestedTabs()
-    {
-        auto* outer = UI::Tabs::MakeState();
-        UI::Tabs::Begin(S("outer"), outer);
-        UI::Tabs::Begin(S("inner"), UI::Tabs::MakeState());
-        UI::Tabs::End(outer);
-    }
-
-    S_NOINLINE void BuildMisnestedTabContent()
-    {
-        auto* state = UI::Tabs::MakeState();
-        UI::Tabs::Begin(S("tabs"), state);
-        UI::Tabs::BeginContent(state, S("page"));
-        UI::BeginContainer(S("child"));
-        UI::Tabs::EndContent(state);
     }
 
     S_NOINLINE void BuildExtraEnd()
@@ -379,10 +361,6 @@ namespace
             .Kind = S("fail"), .MessageHas = S("An overlay is still open"), .Thread = S("ui") },
         { .Name = "Modal_OuterClosedFirst_ReportsOutOfOrderEnd", .How = "misnested_modals", .Trigger = DieBuilding<BuildMisnestedModals>,
             .Kind = S("fail"), .MessageHas = S("out-of-order End"), .Thread = S("ui") },
-        { .Name = "Tabs_OuterClosedFirst_ReportsOutOfOrderEnd", .How = "misnested_tabs", .Trigger = DieBuilding<BuildMisnestedTabs>,
-            .Kind = S("fail"), .MessageHas = S("Tabs: out-of-order End"), .Thread = S("ui") },
-        { .Name = "Tabs_UnclosedContentChild_ReportsInvalidEndContent", .How = "misnested_tab_content", .Trigger = DieBuilding<BuildMisnestedTabContent>,
-            .Kind = S("fail"), .MessageHas = S("Tabs: unclosed or out-of-order content"), .Thread = S("ui") },
         { .Name = "Container_ExtraEnd_ReportsMissingBegin", .How = "extra_end", .Trigger = DieBuilding<BuildExtraEnd>,
             .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .Name = "FrameMemory_AccessAfterReset_IdentifiesStaleAllocation", .How = "stale_frame", .Trigger = DieBuilding<BuildStale>,

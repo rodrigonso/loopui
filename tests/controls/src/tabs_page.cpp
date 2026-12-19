@@ -70,6 +70,9 @@ namespace Controls
         void DocumentsSection()
         {
             BeginSection(S("doc_tabs"), S("Document strip"));
+            const i32 hotkey = UI::Tabs::ConsumeHotkeys(g->TabCount, g->ActiveDoc);
+            if (hotkey >= 0 && (u32)hotkey < g->TabCount) g->ActiveDoc = hotkey;
+
             UI::Tabs::Item items[32] = {};
             for (u32 i = 0; i < g->TabCount; i++)
                 items[i] = { .Label = Label(g->Tabs[i].Title), .StableID = g->Tabs[i].Id, .Closable = true };
