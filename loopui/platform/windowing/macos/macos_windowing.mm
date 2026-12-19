@@ -1299,6 +1299,16 @@ namespace
     }
 }
 
+bool Windowing::PrepareOffscreenProcess()
+{
+    @autoreleasepool
+    {
+        NSApplication* application = [NSApplication sharedApplication];
+        return application.activationPolicy == NSApplicationActivationPolicyProhibited
+            || [application setActivationPolicy:NSApplicationActivationPolicyProhibited];
+    }
+}
+
 void Windowing::Initialize(SArena* permanentArena)
 {
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));

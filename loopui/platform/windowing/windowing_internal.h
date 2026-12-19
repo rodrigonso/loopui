@@ -39,6 +39,7 @@ namespace Windowing
         void* User = nullptr;
     };
 
+    bool PrepareOffscreenProcess();
     void Initialize(SArena* permanentArena);
     int Run(const LaunchConfig& config, void (*renderThreadMain)(void* user), void* user);
 

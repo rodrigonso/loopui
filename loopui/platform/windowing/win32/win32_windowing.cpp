@@ -399,6 +399,8 @@ bool Windowing::Internal::PostPointerMove(Input::Sink events, i32 x, i32 y)
     return true;
 }
 
+bool Windowing::PrepareOffscreenProcess() { return true; }
+
 void Windowing::Initialize(SArena* permanentArena)
 {
     S_FAIL_IF(g_state != nullptr, S("Windowing can only be initialized once"));
