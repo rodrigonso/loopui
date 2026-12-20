@@ -12,6 +12,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- `UI::Tabs::Options` now supports `ShowInactiveTabDividers(false)` independently of
+  the + button divider. Dragged tabs have a softer shadow; `ShowDragShadow(false)`
+  turns it off for an individual bar.
 - On macOS, native window buttons now get equal top and left insets in the AppBar, and
   `AppBar::Options::ControlInset` overrides the left inset. `LeadingControlInset` follows the buttons.
 - [Custom components](docs/ui.md#building-a-custom-component) can use `UI::Chrome::Control`,

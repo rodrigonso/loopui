@@ -313,11 +313,18 @@ with a 6 design-pixel gap before the page. Both modes follow global roundness.
 unless `Tab.ActiveBackgroundColor` or `Tab.ActiveBorderColor` overrides them.
 
 `ShowNewTabButton()` adds a fixed button outside the scrolling list. Handle
-`bar.NewTabClicked` even when the list is empty. The divider next to an inactive
-tab is on by default; `ShowNewTabDivider(false)` hides it. In horizontal strips,
-tabs and the square + button share a height and leave space between targets
+`bar.NewTabClicked` even when the list is empty. `ShowNewTabDivider(false)` hides
+the divider between the + button and an inactive tab. `ShowInactiveTabDividers(false)`
+hides only the lines between adjacent inactive horizontal tabs. Both settings
+default to `true`.
+
+In horizontal strips, tabs and the square + button share a height and leave space between targets
 and above the page (4 design pixels at medium size). Only the active folder
 joins the page. `Bar.Gap` overrides the spacing between targets.
+
+Dragged tabs use a softer version of the theme's raised shadow. `ShowDragShadow(false)`
+removes it during lift, drag and settling without affecting reordering or the tear-out fade.
+Turning off shadows globally takes precedence.
 
 Horizontal tabs open and close in place, moving their neighbours and the + button
 with them. Remove a closed item from the model immediately. Its exit uses the model

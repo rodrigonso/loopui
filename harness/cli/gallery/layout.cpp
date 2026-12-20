@@ -54,6 +54,8 @@ namespace Harness::Cli::GalleryApp
             i32 TabMode = 0;
             bool RailCollapsed = false;
             bool TabFolderEffect = true;
+            bool InactiveTabDividers = true;
+            bool TabDragShadow = true;
             bool Crossfade = true;
             DocumentFade Fade = {};
             bool TabsAllowReorder = false;
@@ -189,6 +191,8 @@ namespace Harness::Cli::GalleryApp
                     UI::Tabs::Begin(S("stage_doc_tabs"), g->DocTabs,
                         UI::Tabs::Options{}
                             .ShowCoverStrip(g->TabFolderEffect)
+                            .ShowInactiveTabDividers(g->InactiveTabDividers)
+                            .ShowDragShadow(g->TabDragShadow)
                             .ShowCloseButtons()
                             .ShowNewTabButton(g->DocCount < capacity)
                             .AllowReorder(g->TabsAllowReorder)
@@ -236,6 +240,7 @@ namespace Harness::Cli::GalleryApp
                         UI::Tabs::Options{}
                             .Orientation(UI::Tabs::Orientation::Vertical)
                             .ShowCoverStrip(g->TabFolderEffect)
+                            .ShowDragShadow(g->TabDragShadow)
                             .AllowReorder(g->TabsAllowReorder)
                             .AllowTearOut(g->TabsAllowTearOut)
                             .Collapsed(g->RailCollapsed)
@@ -270,6 +275,8 @@ namespace Harness::Cli::GalleryApp
                     if (pm >= 0) g->TabMode = pm;
                     if (UI::Toggle::Build(S("ctrl_tabs_folder"), g->TabFolderEffect, Label(S("Folder effect"))).Toggled)
                         g->TabFolderEffect = !g->TabFolderEffect;
+                    if (g->TabMode == 0 && UI::Toggle::Build(S("ctrl_tabs_dividers"), g->InactiveTabDividers, Label(S("Inactive tab dividers"))).Toggled)
+                        g->InactiveTabDividers = !g->InactiveTabDividers;
                     if (g->TabMode == 0 && UI::Toggle::Build(S("ctrl_tabs_crossfade"), g->Crossfade,
                         FormatU32(S("Crossfade (%u ms)"), c_crossfadeMs)).Toggled)
                         g->Crossfade = !g->Crossfade;
@@ -277,6 +284,8 @@ namespace Harness::Cli::GalleryApp
                         g->TabsAllowReorder = !g->TabsAllowReorder;
                     if (UI::Toggle::Build(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out"))).Toggled)
                         g->TabsAllowTearOut = !g->TabsAllowTearOut;
+                    if (UI::Toggle::Build(S("ctrl_tabs_shadow"), g->TabDragShadow, Label(S("Drag shadow"))).Toggled)
+                        g->TabDragShadow = !g->TabDragShadow;
                     if (g->TabMode == 1)
                     {
                         if (UI::Toggle::Build(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail"))).Toggled)

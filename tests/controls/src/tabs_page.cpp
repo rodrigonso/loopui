@@ -21,6 +21,8 @@ namespace Controls
             i32 ActiveDoc = 0;
             i32 ActiveRail = 0;
             bool FolderEffect = true;
+            bool InactiveTabDividers = true;
+            bool DragShadow = true;
             bool RailCollapsed = false;
             SChar Event[64] = {};
         };
@@ -71,8 +73,16 @@ namespace Controls
         void DocumentsSection()
         {
             BeginSection(S("doc_tabs"), S("Document strip"));
-            if (UI::Toggle::Build(S("folder_effect"), g->FolderEffect, Label(S("Folder effect"))).Toggled)
-                g->FolderEffect = !g->FolderEffect;
+            UI::BeginContainer(S("row"), WrapRowOptions());
+            {
+                if (UI::Toggle::Build(S("folder_effect"), g->FolderEffect, Label(S("Folder effect"))).Toggled)
+                    g->FolderEffect = !g->FolderEffect;
+                if (UI::Toggle::Build(S("inactive_dividers"), g->InactiveTabDividers, Label(S("Inactive tab dividers"))).Toggled)
+                    g->InactiveTabDividers = !g->InactiveTabDividers;
+                if (UI::Toggle::Build(S("drag_shadow"), g->DragShadow, Label(S("Drag shadow"))).Toggled)
+                    g->DragShadow = !g->DragShadow;
+            }
+            UI::EndContainer();
             UI::Tabs::Item items[32] = {};
             for (u32 i = 0; i < g->TabCount; i++)
                 items[i] = { .Label = Label(g->Tabs[i].Title), .StableID = g->Tabs[i].Id, .Closable = true };
@@ -80,6 +90,8 @@ namespace Controls
             UI::Tabs::Begin(S("documents"), g->Docs,
                 UI::Tabs::Options{}
                     .ShowCoverStrip(g->FolderEffect)
+                    .ShowInactiveTabDividers(g->InactiveTabDividers)
+                    .ShowDragShadow(g->DragShadow)
                     .ShowCloseButtons()
                     .AllowReorder()
                     .ShowNewTabButton()
