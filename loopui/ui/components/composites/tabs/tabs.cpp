@@ -309,8 +309,9 @@ namespace UI::Tabs
                 }
 
                 DrawTabState(element);
+                if (!strip.ShowInactiveTabDividers) return;
                 const Element* next = NextSiblingOf(element);
-                if (strip.IsVertical || !next || !next->Is<ItemResult>()) return;
+                if (!next || !next->Is<ItemResult>()) return;
                 const i32 x = (box.Right + next->Geometry.BorderRect.Left) / 2;
                 const i32 y = (box.Top + box.Bottom - strip.ActionSize) / 2;
                 DrawSeparator({ x, y, x + 1, y + strip.ActionSize }, element, next);
@@ -1105,12 +1106,14 @@ namespace UI::Tabs
                     .Overflow(vertical ? Overflow::Visible : Overflow::Hidden)
                     .JustifyContent(iconOnly ? JustifyContent::Center : JustifyContent::SpaceBetween);
                 if (b.DragAllowed() && !item.Disabled) o.Draggable(DragMode::Threshold);
-                if (lifted)
+                if (lifted) o.Opacity(1.0f - b.HideT);
+                if (lifted && options._ShowDragShadow)
                 {
+                    const f32 opacity = 0.5f * state->Lift.Value;
                     auto shadow = Theme::Shadow(Theme::Elevation::Raised);
-                    shadow.Key.ShadowColor = shadow.Key.ShadowColor.ScaleAlpha(state->Lift.Value);
-                    shadow.Ambient.ShadowColor = shadow.Ambient.ShadowColor.ScaleAlpha(state->Lift.Value);
-                    o.BoxShadow(shadow).Opacity(1.0f - b.HideT);
+                    shadow.Key.ShadowColor = shadow.Key.ShadowColor.ScaleAlpha(opacity);
+                    shadow.Ambient.ShadowColor = shadow.Ambient.ShadowColor.ScaleAlpha(opacity);
+                    o.BoxShadow(shadow);
                 }
                 ApplyInteraction(o, options, true);
 
@@ -1687,6 +1690,7 @@ namespace UI::Tabs
         auto& data = root.DataAs<Result>();
         data = {};
         data.ShowCoverStrip = options._ShowCoverStrip;
+        data.ShowInactiveTabDividers = !isVertical && options._ShowInactiveTabDividers;
         data.IsVertical = isVertical;
         data.Collapsed = options._Collapsed;
         data.ActiveBorderColor = options.Tab.ActiveBorderColor;

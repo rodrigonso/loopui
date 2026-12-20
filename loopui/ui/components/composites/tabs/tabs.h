@@ -46,6 +46,7 @@ namespace UI::Tabs
             f32 HideT = 0.0f;
             bool IsVertical = false;
             bool ShowCoverStrip = false;
+            bool ShowInactiveTabDividers = false;
         };
         static Json::Value CaptureData(const Data& data, SArena* arena);
     };
@@ -199,7 +200,9 @@ namespace UI::Tabs
         u8 _ShowCloseButtons : 1 = false;
         u8 _AllowReorder : 1 = false;
         u8 _AllowTearOut : 1 = false;
+        u8 _ShowDragShadow : 1 = true;
         u8 _ShowCoverStrip : 1 = true;
+        u8 _ShowInactiveTabDividers : 1 = true;
         u8 _ShowNewTabButton : 1 = false;
         u8 _ShowNewTabDivider : 1 = true;
         u8 _Collapsed : 1 = false;
@@ -228,9 +231,19 @@ namespace UI::Tabs
             _AllowTearOut = v;
             return *this;
         }
+        Options& ShowDragShadow(bool v = true)
+        {
+            _ShowDragShadow = v;
+            return *this;
+        }
         Options& ShowCoverStrip(bool v = true)
         {
             _ShowCoverStrip = v;
+            return *this;
+        }
+        Options& ShowInactiveTabDividers(bool v = true)
+        {
+            _ShowInactiveTabDividers = v;
             return *this;
         }
         Options& ShowNewTabButton(bool v = true)

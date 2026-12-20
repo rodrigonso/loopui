@@ -580,6 +580,30 @@ namespace UiTests
         Close(app);
     }
 
+    void Tabs_InactiveDividers_ToggleIndependentlyOfNewTabDivider()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        App::Active = -1;
+        DO(engine, "wait --frames 2");
+        const Rect32 first = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
+        const i32 x = (first.Right + second.Left) / 2, y = (first.Top + first.Bottom) / 2;
+        const i32 divider = QueryBorderBox(engine, S("__tabs_newtab_divider")).Left;
+        const Color background = InkAt(engine, x + 1, y);
+        CHECK(InkAt(engine, x, y) != background);
+        App::Options.ShowInactiveTabDividers(false);
+        DO(engine, "wait --frames 2");
+        CHECK(InkAt(engine, x, y) == background);
+        CHECK(InkAt(engine, divider, y) != background);
+        App::Options.ShowInactiveTabDividers().ShowNewTabDivider(false);
+        DO(engine, "wait --frames 2");
+        CHECK(InkAt(engine, x, y) != background);
+        CHECK(QueryCount(engine, S("query __tabs_newtab_divider")) == 0);
+        Close(app);
+    }
+
     void Tabs_InactiveSeparator_HidesForTabAndCloseHover()
     {
         Session* app = OpenFor<TabsNewButtonApp<3, true, 0>>({ 640, 480 }, false);
@@ -625,6 +649,48 @@ namespace UiTests
         Pointer(engine, S("down"), center);
         DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX == 1");
         Pointer(engine, S("up"), center);
+        Close(app);
+    }
+
+    void Tabs_DragShadow_SoftensBothLayersAndPreservesTearOutFade()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        App::Options.AllowTearOut().ShowCoverStrip(false);
+        DO(engine, "prefer theme light --wait");
+        const auto tab = QueryBox(engine, S("__tabs_item:1"));
+        const Point32 start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
+        Pointer(engine, S("move"), start);
+        Pointer(engine, S("down"), start);
+        const Point32 lifted{ start.X + 40, start.Y };
+        Pointer(engine, S("move"), lifted);
+        DO(engine, "wait --frames 30");
+        const auto* item = SingleResult(DO(engine, "query __tabs_item:1 --fields style.boxShadow"));
+        const auto* shadow = Json::Get(Json::Get(item, S("style")), S("boxShadow"));
+        const u8 key = JsonColor(Json::Get(shadow, S("color"))).A;
+        const u8 ambient = JsonColor(Json::Get(Json::Get(shadow, S("ambient")), S("color"))).A;
+        const auto& raised = UI::Theme::Shadow(UI::Theme::Elevation::Raised);
+        CHECK(key > 0 && key < raised.Key.ShadowColor.A);
+        CHECK(ambient > 0 && ambient < raised.Ambient.ShadowColor.A);
+
+        const i32 below = tab.Y + tab.Height;
+        const Color shaded = InkAt(engine, lifted.X, below);
+        UI::Settings::SetShadowsEnabled(false);
+        DO(engine, "wait --frames 2");
+        const Color unshaded = InkAt(engine, lifted.X, below);
+        CHECK(unshaded != shaded);
+        UI::Settings::SetShadowsEnabled(true);
+        App::Options.ShowDragShadow(false);
+        DO(engine, "wait --frames 2");
+        CHECK(InkAt(engine, lifted.X, below) == unshaded);
+        const Point32 outside{ start.X, start.Y + 200 };
+        Pointer(engine, S("move"), outside);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __tabs_item:1.style.layer == drag");
+        DO(engine, "assert __tabs_item:1.style.boxShadow.blurRadius == 0");
+        DO(engine, "assert __tabs_item:1.style.opacity < 1");
+        Pointer(engine, S("up"), outside);
         Close(app);
     }
 
