@@ -21,22 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check tag against version and changelog
-        shell: pwsh
-        run: |
-          $match = Select-String -Path CMakeLists.txt -Pattern 'project\(LoopUI VERSION ([0-9]+\.[0-9]+\.[0-9]+)'
-          if (-not $match) { Write-Error 'CMakeLists.txt has no project(LoopUI VERSION X.Y.Z).'; exit 1 }
-          $version = $match.Matches[0].Groups[1].Value
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -ne "v$version" -and -not $tag.StartsWith("v$version-")) {
-            Write-Error "The tag $tag does not match the version $version in CMakeLists.txt."
-            exit 1
-          }
-          if (-not $tag.Contains('-') -and -not (Select-String -Path CHANGELOG.md -Pattern "^## \[$([regex]::Escape($version))\]" -Quiet)) {
-            Write-Error "CHANGELOG.md has no '## [$version]' section."
-            exit 1
-          }
-
       # The image's preinstalled LLVM can be older than its MSVC STL accepts (STL 14.52 needs Clang 22).
       - name: Ensure LLVM 22
         shell: pwsh
@@ -67,6 +51,14 @@ jobs:
           ./tools/build.ps1 -Architecture x64 -Configuration Release -Target LoopUI, Controls, LoopUICli, loopui_arch
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./tools/ci/verify-build.ps1 -Architecture x64 -Configuration Release
+
+          $version = (./build/cmake/windows-x64/harness/Release/loopui.exe version | ConvertFrom-Json).result.version
+          if (-not $version -or $env:GITHUB_REF_NAME -cne "v$version") {
+            throw "The tag $env:GITHUB_REF_NAME does not match the Windows CLI version '$version'."
+          }
+          if (-not $version.Contains('-') -and -not (Select-String -Path CHANGELOG.md -Pattern "^## \[$([regex]::Escape($version))\]" -Quiet)) {
+            throw "CHANGELOG.md has no '## [$version]' section."
+          }
 
           ./tools/build.ps1 -Architecture ARM64 -Configuration Release -Target LoopUI, Controls, LoopUICli
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -144,37 +136,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check tag against version and changelog
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(sed -nE 's/^project\(LoopUI VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt | head -n 1)"
-          if [ -z "$version" ]; then
-            echo "CMakeLists.txt has no project(LoopUI VERSION X.Y.Z)." >&2
-            exit 1
-          fi
-          tag="$GITHUB_REF_NAME"
-          case "$tag" in
-            "v$version"|"v$version-"*) ;;
-            *)
-              echo "The tag $tag does not match the version $version in CMakeLists.txt." >&2
-              exit 1
-              ;;
-          esac
-          case "$tag" in
-            *-*) ;;
-            *)
-              if ! awk -v p="## [$version]" 'substr($0, 1, length(p)) == p { found = 1 } END { exit !found }' CHANGELOG.md; then
-                echo "CHANGELOG.md has no '## [$version]' section." >&2
-                exit 1
-              fi
-              ;;
-          esac
-
       - name: Build and verify
+        shell: bash
         run: |
           ./tools/build.sh Release --target LoopUI --target Controls --target LoopUICli
           ./tools/ci/verify-build.sh Release
+          version="$(./build/cmake/macos-arm64/harness/Release/loopui version | jq -er '.result.version')"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the macOS CLI version '$version'." >&2
+            exit 1
+          fi
 
       - name: Package
         shell: bash
@@ -285,23 +256,26 @@ jobs:
 
           ### Install the LoopUI CLI and SDK
 
-          - **Windows:** \`irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.ps1 | iex\`
-          - **macOS:** \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.sh | sh\`
+          - **Windows:** \`& ([scriptblock]::Create((irm https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.ps1))) -Version ${tag#v}\`
+          - **macOS:** \`curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${tag}/tools/install.sh | sh -s -- --version ${tag#v}\`
+
+          To switch an existing app to this SDK, run \`loopui sdk upgrade ${tag#v}\` in its project directory.
 
           The release contains the source SDK (\`LoopUI-${tag#v}-src.tar.gz\`), standalone \`loopui\` CLI binaries (including \`loopui gallery\` and \`loopui view\`), and Windows x64/ARM64 and Apple Silicon macOS Release packages (with \`LICENSE\` and \`NOTICE\`).
           EOF
 
+          prerelease=()
+          case "$tag" in *-*) prerelease=(--prerelease) ;; esac
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --clobber
             gh release edit "$tag" \
               --repo "$GITHUB_REPOSITORY" \
+              "${prerelease[@]}" \
               --title "$title" \
               --notes-file release-notes.md
           else
-            prerelease=()
-            case "$tag" in *-*) prerelease=(--prerelease) ;; esac
             gh release create "$tag" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
