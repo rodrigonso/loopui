@@ -217,14 +217,14 @@ fn clearTint(color: vec3f, settings: Glass) -> vec3f {
     return saturate(mix(color * settings.clearGain, settings.tint.rgb, settings.tint.a));
 }
 
-fn clearHighlight(glass: vec3f, settings: Glass, lip: f32) -> vec3f {
+fn clearHighlight(glass: vec3f, incident: vec3f, settings: Glass, lip: f32) -> vec3f {
     let level = luma(glass);
     let chroma = glass - level;
     let dark = 0.15 + 0.42 * level + 2.3 * chroma;
     let light = 0.95 * (1.0 - level) + 0.3 * chroma;
     let reflection = mix(dark, light, settings.ambient);
-    // As the reflection runs out of headroom, shade the lip without changing its hue.
-    let rim = mix(reflection, -0.32 * glass, smoothstep(0.72, 0.96, level));
+    // A dark tint can hide a bright backdrop that still needs a dark rim.
+    let rim = mix(reflection, -0.32 * glass, smoothstep(0.72, 0.96, max(level, luma(incident))));
     return saturate(glass + rim * settings.highlight * lip);
 }
 
@@ -244,7 +244,7 @@ fn clearGlass(ctx: ShaderContext, shape: Contour, settings: Glass,
         }
         glass = clearTint(color, settings);
         if lip > 0.0 && settings.highlight > 0.0 {
-            glass = clearHighlight(glass, settings, lip);
+            glass = clearHighlight(glass, color, settings, lip);
         }
     }
     return glass;

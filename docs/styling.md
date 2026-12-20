@@ -421,12 +421,12 @@ a fixed tint or `TintOpacity` to zero for an untinted lens. Both opt out of the
 theme's brightness correction and rim softening.
 
 Compact glass controls (shorter side up to 64 logical pixels) use the same fixed
-backdrop samples for the surface, labels and monochrome icons. Light
-theme glass switches to a dark surface with light text on very dark content.
-Dark theme glass stays dark. The white-tinted Light preset chooses text contrast
-from the transmitted brightness without changing its tint. This affects glyphs
-using the theme's `Text`, `TextSecondary` and `TextMuted` colors, not color glyphs,
-other ink colors or content inside an opaque child or another backdrop.
+backdrop samples for the surface, labels and monochrome icons. In light themes,
+Regular and Heavy Glass switch to a dark surface with light text on very dark
+content. In dark themes they stay dark. Light Glass chooses text contrast based
+on the brightness of the tinted backdrop. This affects glyphs using the theme's
+`Text`, `TextSecondary` and `TextMuted` colors, not color glyphs, other ink colors
+or content inside an opaque child or another backdrop.
 
 The first frame uses the correct contrast immediately. As the backdrop changes,
 the label, icon and any adaptive surface tint ease together over 80 ms. A small
@@ -443,10 +443,13 @@ the shorter side grows from 64 to 192 logical pixels. The increase is capped at
 `min(8, 2 × BlurSigma)`. The theme lens bends light more strongly as it thickens.
 Set `Refraction` to zero for uniform blur or `BlurSigma` to zero for an unblurred lens.
 
-`UI::GlassStyle::Light()` selects `UI::GlassOptics::Clear` with 0.9
-refraction and a light white tint. Its curved edge reflects detail from farther
-inside the pane, turning smoothly around corners. The bend fades to zero within
-20 logical pixels or 30% of the shorter side, whichever is smaller. Its base
+`UI::GlassStyle::Light()` uses `UI::GlassOptics::Clear` with 0.9 refraction and
+the theme's `SurfaceRaised` tint. Only light themes brighten the backdrop by
+default. Set `TintColor` to white to keep the bright treatment in both themes.
+
+The curved edge reflects detail from farther inside the pane, turning smoothly
+around corners. The bend fades to zero within 20 logical pixels or 30% of the
+shorter side, whichever is smaller. Its base
 opacity is 8% and blur sigma is 1.5. Compact controls scatter more light: the
 tint strengthens and sigma rises to 3. Large panes retain more detail. On bright
 backdrops the rim darkens instead of washing out, without changing the interior

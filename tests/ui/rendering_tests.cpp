@@ -730,6 +730,7 @@ namespace UiTests
     void Renderer_Glass_ClearPreservesMoreDetailOnLargePanes()
     {
         RendererTargetApp app;
+        CHECK(UI::Settings::SetTheme(UI::Theme::Light));
         app.Begin({ 256, 256 }, 1, Color(0x202020));
         Renderer::FillRect({ 126, 0, 130, 256 }, Color(0xffffff));
         const auto glass = UI::Materials::Glass(UI::GlassStyle::Light());
@@ -743,6 +744,37 @@ namespace UiTests
         CHECK(pane.Data[64 * 4] > 32 && pane.Data[64 * 4] + 30 < control.Data[64 * 4]);
         CHECK(pane.Data[128 * 4] > control.Data[128 * 4] + 30);
         CHECK(pane.Data[125 * 4] > pane.Data[64 * 4] + 10);
+    }
+
+    void Renderer_LightGlass_TracksCustomSurfaceUnlessTintIsFixed()
+    {
+        RendererTargetApp app;
+        auto theme = UI::Theme::GetBuiltInDark();
+        const Color surface(0x193a65);
+        theme.Colors[(u8)UI::Theme::ColorToken::SurfaceRaised] = surface;
+        CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
+        const auto preset = UI::Materials::GetGlassPreset(UI::MaterialVariant::Light);
+        auto fixed = preset;
+        fixed.TintColor = Color(0xffffff);
+        const auto render = [&](UI::Theme::Id id, i32 height) {
+            CHECK(UI::Settings::SetTheme(id));
+            app.Begin({ 384, (u32)height }, 1, surface);
+            Renderer::DrawBackdropShader(UI::Materials::Glass(preset), { 0, 0, 192, height });
+            Renderer::DrawBackdropShader(UI::Materials::Glass(fixed), { 192, 0, 384, height });
+            Renderer::EndFrame();
+            return app.ReadRow(height / 2, 384);
+        };
+        for (const i32 height : { 48, 192 })
+        {
+            const auto light = render(UI::Theme::Light, height);
+            const auto dark = render(UI::Theme::Dark, height);
+            if (!light.Data || !dark.Data) return;
+            // A matching backdrop and tint should stay unchanged without a brightness boost.
+            const auto* tinted = dark.Data + 96 * 4;
+            const auto* white = light.Data + 96 * 4;
+            CHECK(abs(tinted[2] - surface.R) <= 2 && abs(tinted[1] - surface.G) <= 2 && abs(tinted[0] - surface.B) <= 2);
+            CHECK(MatchRow(dark)(288, white[2], white[1], white[0]));
+        }
     }
 
     void Renderer_Glass_ClearCapturesAtBlurResolutionUnlessUnblurred()
@@ -840,17 +872,23 @@ namespace UiTests
                 const auto rimContrast = [&](u32 x) { return red(x, 12) - red(x, 14); };
                 CHECK(rimContrast(white) < -20 && rimContrast(yellow) < -15);
                 CHECK(rimContrast(black) > 15 && rimContrast(gray) > 15);
-                CHECK(red(white, 14) == 255 && red(black, 14) < 90);
+                const bool dark = UI::Settings::IsEffectiveThemeDark();
+                if (dark)
+                {
+                    CHECK(red(black, 14) < 15 && red(gray, 14) < 110);
+                    CHECK(red(white, 14) > 180 && red(white, 14) < 200);
+                }
+                else CHECK(red(white, 14) == 255 && red(black, 14) < 90);
                 CHECK(red(white, 53) < 253 && red(yellow, 53) < 253);
 
-                int darkest = 255, brightest = 0;
-                for (u32 y = 22; y < 42; ++y)
-                    for (u32 x = 0; x < 20; ++x)
-                    {
-                        darkest = min(darkest, red(white - 10 + x, y));
-                        brightest = max(brightest, red(black - 10 + x, y));
-                    }
-                CHECK(darkest < 60 && brightest > 200);
+                const auto hasLabel = [&](u32 center, bool lightInk) {
+                    for (u32 y = 22; y < 42; ++y)
+                        for (u32 x = center - 10; x < center + 10; ++x)
+                            if (lightInk ? red(x, y) > 200 : red(x, y) < 60) return true;
+                    return false;
+                };
+                CHECK(hasLabel(white, false) && hasLabel(black, true));
+                CHECK(hasLabel(gray, dark));
             }
             SArena_EndScratch(scratch);
         }

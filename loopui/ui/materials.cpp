@@ -193,6 +193,15 @@ namespace UI::Materials
 
         using GlyphContrast = Renderer::Internal::GlyphContrast;
 
+        f32 ClearInkThreshold(const Shaders::LoopUIGlassParams& glass)
+        {
+            // Invert clearTint at the ink cutoff, using the luma weights from contrast.wgsl.
+            const auto& tint = glass.tint;
+            const f32 luma = 0.3f * tint[0] + 0.59f * tint[1] + 0.11f * tint[2];
+            const f32 transmitted = glass.clearGain * (1 - tint[3]);
+            return max(0.0f, 0.46f - tint[3] * luma) / max(1e-6f, transmitted);
+        }
+
         void SetGlassContrast(GlyphContrast& contrast, Renderer::ShaderInput source, f32 threshold)
         {
             contrast.Threshold = threshold;
@@ -223,21 +232,17 @@ namespace UI::Materials
             f32 interiorSigma = style.BlurSigma;
             if (style.Optics == GlassOptics::Clear)
             {
-                glass.tint[3] += compact * (transmission - transmissionSquared * transmissionSquared);
-                glass.clearGain = 1 + tint.A * (1.5f - 0.6f * compact);
-                glass.travel = style.Refraction;
                 const bool dark = Settings::IsEffectiveThemeDark();
+                const bool themeTint = !style.TintColor;
+                glass.tint[3] += compact * (transmission - transmissionSquared * transmissionSquared);
+                glass.clearGain = dark && themeTint ? 1.0f : 1 + tint.A * (1.5f - 0.6f * compact);
+                glass.travel = style.Refraction;
                 const f32 ambient = dark ? 0.0f : 1.0f;
                 glass.ambient = ambient + (0.2f - ambient) * compact;
                 if (style.Refraction > 0) interiorSigma *= 1 + compact;
                 BlurGlass(glass, interiorSigma, false);
-                if (adaptive && style.TintColor && tint.R == 1 && tint.G == 1 && tint.B == 1)
-                {
-                    constexpr f32 cutoff = 0.46f;
-                    const f32 opacity = glass.tint[3];
-                    const f32 threshold = opacity >= cutoff ? 0.0f : (cutoff - opacity) / (glass.clearGain * (1 - opacity));
-                    SetGlassContrast(*contrast, glass.diffuse, threshold);
-                }
+                if (adaptive && (themeTint || (tint.R == 1 && tint.G == 1 && tint.B == 1)))
+                    SetGlassContrast(*contrast, glass.diffuse, ClearInkThreshold(glass));
             }
             else
             {

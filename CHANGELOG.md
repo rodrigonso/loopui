@@ -207,6 +207,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Light Glass follows the theme's surface tint and no longer brightens dark-mode
+  backdrops. Compact labels and icons adapt to the resulting glass brightness.
 - Tabs once again allow layout containers around the bar and page, so application
   controls can share a row with the bar above a full-width page.
 - Clear Glass pills stay visible on bright backgrounds. The rim darkens on bright

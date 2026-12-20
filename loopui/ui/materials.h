@@ -56,7 +56,7 @@ namespace UI
 
         static constexpr GlassStyle Light()
         {
-            return { .TintColor = Color(0xffffff), .TintOpacity = 0.08f, .Refraction = 0.90f,
+            return { .TintOpacity = 0.08f, .Refraction = 0.90f,
                 .BlurSigma = 1.5f, .Highlight = 0.55f, .Optics = GlassOptics::Clear };
         }
 
