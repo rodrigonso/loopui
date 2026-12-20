@@ -753,8 +753,16 @@ namespace UiTests
     {
         static constexpr u32 c_count = 12;
         static inline UI::Tabs::State* Strip = nullptr;
+        static inline i32 Active = 0;
+        static inline Point32 Probe = {};
+        static inline UI::Tabs::HitTestResult Hit = {};
 
-        static void Initialize(SArena*, SArena*, const SChar*) { Strip = UI::Tabs::MakeState(); }
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Strip = UI::Tabs::MakeState();
+            Active = 0;
+            Probe = {};
+        }
         static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
 
         static void Build()
@@ -767,13 +775,49 @@ namespace UiTests
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().ShowCloseButtons());
-            UI::Tabs::BuildBar(Strip, items, c_count, 0);
-            UI::Tabs::BeginContent(Strip, S("content"));
+            UI::BeginContainer(S("header"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).AlignItems(UI::AlignItems::Center));
+            const auto bar = UI::Tabs::BuildBar(Strip, items, c_count, Active);
+            if (bar.ClickedIndex >= 0) Active = bar.ClickedIndex;
+            UI::Button::Build(S("action"), SString_Literal(UI::GetArena(), S("Run")), UI::Button::Options{}.FlexShrink(0));
+            UI::EndContainer();
+            UI::BeginContainer(S("body"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::Tabs::BeginContent(Strip, S("content"), UI::ElementOptions{}.BackgroundColor(Color(0x314457)));
             UI::Tabs::EndContent(Strip);
+            UI::EndContainer();
             UI::Tabs::End(Strip);
+            Hit = UI::Tabs::HitTestBar(Strip, Probe);
             UI::EndContainer();
         }
     };
+
+    void Tabs_WrappedBarAndPage_KeepSelectionAndHitsWithinBar()
+    {
+        using App = TabsOverflowApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        DO(engine, "wait");
+        const Rect32 bar = QueryBorderBox(engine, S("__tabs_bar"));
+        const Rect32 action = QueryBorderBox(engine, S("action"));
+        const Rect32 page = QueryBorderBox(engine, S("content"));
+        CHECK(bar.Right <= action.Left && page.Right == action.Right && page.Top == bar.Bottom);
+        App::Probe = { (action.Left + action.Right) / 2, (action.Top + action.Bottom) / 2 };
+        DO(engine, "click action --wait");
+        CHECK(App::Hit.Index == -1 && !App::Hit.OnBar);
+        DO(engine, "key --action tabs.select9");
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX > 0");
+        DO(engine, "wait");
+        DO(engine, "assert strip.activeKey == 12");
+        DO(engine, "assert __tabs_scroll.scroll.x > 0");
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:12"));
+        const i32 x = (tab.Left + tab.Right) / 2;
+        CHECK(InkAt(engine, x, page.Top) == Color(0x314457));
+        App::Probe = { x, (tab.Top + tab.Bottom) / 2 };
+        DO(engine, "wait --frames 1");
+        CHECK(App::Hit.Index == 11);
+        Close(app);
+    }
 
     void Tabs_DragAutoScroll_KeepsDraggedLabelVisible()
     {

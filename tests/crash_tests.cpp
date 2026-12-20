@@ -173,6 +173,23 @@ namespace
         UI::Tabs::EndContent(state);
     }
 
+    S_NOINLINE void BuildOuterBarInInnerTabs()
+    {
+        auto* outer = UI::Tabs::MakeState();
+        UI::Tabs::Begin(S("outer"), outer);
+        UI::Tabs::Begin(S("inner"), UI::Tabs::MakeState());
+        UI::BeginContainer(S("row"));
+        UI::Tabs::BeginBar(outer, nullptr, 0, -1);
+    }
+
+    S_NOINLINE void BuildBarInTabContent()
+    {
+        auto* state = UI::Tabs::MakeState();
+        UI::Tabs::Begin(S("tabs"), state);
+        UI::Tabs::BeginContent(state, S("page"));
+        UI::Tabs::BeginBar(state, nullptr, 0, -1);
+    }
+
     S_NOINLINE void BuildExtraEnd()
     {
         UI::BeginContainer(S("page"));
@@ -383,6 +400,10 @@ namespace
             .Kind = S("fail"), .MessageHas = S("Tabs: out-of-order End"), .Thread = S("ui") },
         { .Name = "Tabs_UnclosedContentChild_ReportsInvalidEndContent", .How = "misnested_tab_content", .Trigger = DieBuilding<BuildMisnestedTabContent>,
             .Kind = S("fail"), .MessageHas = S("Tabs: unclosed or out-of-order content"), .Thread = S("ui") },
+        { .Name = "Tabs_OuterBarInInnerGroup_RejectsWrongOwner", .How = "outer_tab_bar", .Trigger = DieBuilding<BuildOuterBarInInnerTabs>,
+            .Kind = S("fail"), .MessageHas = S("Tabs: BeginBar requires an open tab group"), .Thread = S("ui") },
+        { .Name = "Tabs_BarInsideOpenContent_RejectsOverlappingScopes", .How = "bar_in_content", .Trigger = DieBuilding<BuildBarInTabContent>,
+            .Kind = S("fail"), .MessageHas = S("Tabs: BeginBar requires an open tab group"), .Thread = S("ui") },
         { .Name = "Container_ExtraEnd_ReportsMissingBegin", .How = "extra_end", .Trigger = DieBuilding<BuildExtraEnd>,
             .Kind = S("fail"), .MessageHas = S("An End call has no matching Begin"), .Thread = S("ui"), .Function = S("BuildExtraEnd") },
         { .Name = "FrameMemory_AccessAfterReset_IdentifiesStaleAllocation", .How = "stale_frame", .Trigger = DieBuilding<BuildStale>,

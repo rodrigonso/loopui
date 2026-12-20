@@ -222,14 +222,25 @@ namespace UI::Tabs
         void DestroyState(State* state) { SArena_Release(state->SlotArena); }
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::Tabs::State");
 
+        const Element* NearestTabGroup(const Element* element)
+        {
+            while (element && !element->Is<Result>()) element = VisualParentOf(element);
+            return element;
+        }
+
+        bool CanBeginRegion(const State* state)
+        {
+            return state && state->Frame.Root && !state->Frame.Bar && !state->Frame.ContentBody
+                && NearestTabGroup(GetCurrentParent()) == state->Frame.Root;
+        }
+
         namespace Rendering
         {
             Color OutlineColor() { return Chrome::EdgeColor(Chrome::Edge::Quiet); }
 
             const Result::Data& StripData(const Element* target)
             {
-                const Element* owner = VisualParentOf(target);
-                while (owner && !owner->Is<Result>()) owner = VisualParentOf(owner);
+                const Element* owner = NearestTabGroup(VisualParentOf(target));
                 S_FAIL_IF(!owner, S("Tabs: target outside tab group"));
                 return owner->DataAs<Result>();
             }
@@ -1686,8 +1697,7 @@ namespace UI::Tabs
 
     Element& BeginBar(State* state, const Item* tabs, u32 count, i32 activeIndex)
     {
-        S_FAIL_IF(!state || !state->Frame.Root || GetCurrentParent() != state->Frame.Root || state->Frame.Bar,
-            S("Tabs: BeginBar requires an open tab group"));
+        S_FAIL_IF(!CanBeginRegion(state), S("Tabs: BeginBar requires an open tab group"));
         const Options& options = state->Frame.Style;
         S_FAIL_IF(count && !tabs);
         BarBuild& b = *SArena_Push<BarBuild>(GetArena());
@@ -1852,8 +1862,7 @@ namespace UI::Tabs
 
     Element& BeginContent(State* state, const SChar* id, const ElementOptions& options)
     {
-        S_FAIL_IF(!state || !state->Frame.Root || GetCurrentParent() != state->Frame.Root || state->Frame.Bar || state->Frame.ContentBody,
-            S("Tabs: BeginContent requires an open tab group"));
+        S_FAIL_IF(!CanBeginRegion(state), S("Tabs: BeginContent requires an open tab group"));
         const Options& style = state->Frame.Style;
         ElementOptions defaults = Chrome::Panel().Width(SizeFill()).Height(SizeFill()).Overflow(Overflow::Hidden)
             .Margin(style.Content.Margin.Or(Margin{})).BorderRadius(BarLayout::ContentCorners(style));

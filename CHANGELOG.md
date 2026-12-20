@@ -207,6 +207,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Tabs once again allow layout containers around the bar and page, so application
+  controls can share a row with the bar above a full-width page.
 - Clear Glass pills stay visible on bright backgrounds. The rim darkens on bright
   content and theme shadows retain a faint ambient edge without increasing the glass tint.
 - Tabs respect disabled state throughout the page and honour style and interaction

@@ -338,9 +338,12 @@ selection, page and rail transitions. Reduced motion also skips icon press scali
 
 `Tabs::Options{}.Disabled()` disables both the bar and the page. `Clickable(false)`
 and `Hoverable(false)` apply to the tabs and bar buttons without disabling page
-controls. Surface options such as `Opacity` apply to the whole component. Open
-`BeginBar` and `BeginContent` directly inside the matching `Begin` / `End` scope,
-closing each before starting the next. For [keyboard shortcuts](input.md), let
+controls. Surface options such as `Opacity` apply to the whole component.
+
+`BuildBar`, `BeginBar` and `BeginContent` can sit inside layout containers. For
+example, put the bar and application controls in a row, then close the row before
+opening a full-width page. Use the state of the nearest enclosing `Tabs::Begin`
+and close each region before opening the next. For [keyboard shortcuts](input.md), let
 the bar consume actions rather than calling `ConsumeHotkeys` before building it.
 
 SegmentedButton, RadioGroup, Stepper and Breadcrumb have the same shape without a state
