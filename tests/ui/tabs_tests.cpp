@@ -56,12 +56,19 @@ namespace UiTests
 
         u64 widths[120] = {};
         bool labels[120] = {};
+        bool fading = false;
         u32 frames = 0;
         for (; frames < 120; ++frames)
         {
             DO(app->Engine, "wait --frames 1");
             widths[frames] = QueryNumber(app->Engine, width, { S("geometry"), S("border"), S("width") });
             labels[frames] = QueryCount(app->Engine, S("query __label")) > 0;
+            if (labels[frames])
+            {
+                const auto* label = SingleResult(DO(app->Engine, "query --in __tabs_item:1 --id __label --fields color"));
+                const u8 alpha = JsonColor(Json::Get(label, S("color"))).A;
+                fading |= alpha > 0 && alpha < 255;
+            }
             if (frames && widths[frames] == widths[frames - 1] && !labels[frames]) break;
         }
         const u64 collapsed = widths[frames < 120 ? frames : 119];
@@ -73,7 +80,7 @@ namespace UiTests
             if (wide && labels[i]) labelsWhileWide = true;
             if (!wide && widths[i] > collapsed && !labels[i]) iconsWhileNarrowing = true;
         }
-        CHECK(labelsWhileWide && iconsWhileNarrowing);
+        CHECK(labelsWhileWide && iconsWhileNarrowing && fading);
         Close(app);
     }
 
@@ -81,13 +88,22 @@ namespace UiTests
     {
         static inline UI::Tabs::State* Strip = nullptr;
         static inline UI::Tabs::Options Options = {};
+        static inline UI::ElementOptions Page = {};
         static inline UI::Tabs::BarResult Bar = {};
+        static inline u32 First = 0;
+        static inline i32 Active = 0;
+        static inline Point32 Probe = {};
+        static inline UI::Tabs::HitTestResult Hit = {};
         static inline bool Activated = false;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Strip = UI::Tabs::MakeState();
             Options = UI::Tabs::Options{}.ShowCloseButtons().ShowNewTabButton().AllowReorder();
+            Page = {};
+            First = 0;
+            Active = 0;
+            Probe = {};
             Activated = false;
         }
 
@@ -101,15 +117,121 @@ namespace UiTests
             };
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
             UI::Tabs::Begin(S("strip"), Strip, Options);
-            Bar = UI::Tabs::BuildBar(Strip, items, 2, 0);
+            Bar = UI::Tabs::BuildBar(Strip, items + First, 2 - First, Active);
+            Hit = UI::Tabs::HitTestBar(Strip, Probe);
             Activated |= Bar.ClickedIndex >= 0 || Bar.ClosedIndex >= 0 || Bar.NewTabClicked;
-            UI::Tabs::BeginContent(Strip, S("page"));
+            UI::Tabs::BeginContent(Strip, S("page"), Page);
             Activated |= UI::Button::Build(S("action"), SString_Literal(UI::GetArena(), S("Run"))).Activated();
             UI::Tabs::EndContent(Strip);
             UI::Tabs::End(Strip);
             UI::EndContainer();
         }
     };
+
+    void Tabs_ModelChanges_ReflowWithoutKeepingClosedTargets()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        App::Options.ShowNewTabDivider(false);
+        DO(engine, "wait --frames 2");
+        const Rect32 first = QueryBorderBox(engine, S("__tabs_item:1"));
+        const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
+        const i32 plus = QueryBorderBox(engine, S("__tabs_newtab")).Left;
+        App::Probe = { first.Left + 2, (first.Top + first.Bottom) / 2 };
+        App::First = 1;
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert strip.count == 1");
+        CHECK(QueryCount(engine, S("query __tabs_item:1")) == 0);
+        CHECK(QueryCount(engine, S("query __tabs_close")) == 1);
+        CHECK(App::Hit.Index == -1 && App::Hit.OnBar);
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+        DO(engine, "assert __tabs_transition.style.opacity < 1");
+        const Rect32 moving = QueryBorderBox(engine, S("__tabs_item:2"));
+        CHECK(first.Left < moving.Left && moving.Left < second.Left);
+        CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left - moving.Right == plus - second.Right);
+        App::Probe.X = moving.Left + 4;
+        DO(engine, "wait --frames 1");
+        CHECK(App::Hit.Index == 0);
+        const i32 interrupted = QueryBorderBox(engine, S("__tabs_item:2")).Left;
+        App::First = 0;
+        DO(engine, "wait --frames 1");
+        const i32 reversing = QueryBorderBox(engine, S("__tabs_item:2")).Left;
+        CHECK(first.Left < reversing && reversing <= interrupted);
+        DO(engine, "wait --frames 1");
+        CHECK(QueryBorderBox(engine, S("__tabs_item:2")).Left > reversing);
+        DO(engine, "wait");
+        App::First = 1;
+        DO(engine, "wait --frames 1");
+        DO(engine, "wait");
+        CHECK(QueryBorderBox(engine, S("__tabs_item:2")).Left == first.Left);
+
+        App::First = 0;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert __tabs_item:1.style.opacity > 0");
+        DO(engine, "assert __tabs_item:1.style.opacity < 1");
+        const i32 opening = QueryBorderBox(engine, S("__tabs_item:2")).Left;
+        CHECK(first.Left < opening && opening < second.Left);
+        DO(engine, "prefer motion reduced");
+        DO(engine, "assert __tabs_item:1.style.opacity == 1");
+        CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == plus);
+        App::First = 1;
+        DO(engine, "wait --frames 1");
+        CHECK(QueryBorderBox(engine, S("__tabs_item:2")).Left == first.Left);
+        Close(app);
+    }
+
+    void Tabs_RapidSelection_ReversesWithoutRestartingFade()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        App::Options.Tab.TextColor = Color(0, 0, 0);
+        App::Options.Tab.ActiveTextColor = Color(255, 255, 255);
+        App::Active = 1;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX > 0");
+        const auto* label = SingleResult(DO(engine, "query --in __tabs_item:1 --id __label --fields color"));
+        const Color mid = JsonColor(Json::Get(label, S("color")));
+        CHECK(mid.R > 0 && mid.R < 255);
+        auto opacity = [&] {
+            const auto* page = SingleResult(DO(engine, "query __tabs_transition --fields style.opacity"));
+            return Json::AsNumber(Json::Get(Json::Get(page, S("style")), S("opacity")));
+        };
+        const auto before = opacity();
+        App::Active = 0;
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX < 0");
+        CHECK(opacity() > before);
+        DO(engine, "wait");
+        DO(engine, "assert __tabs_transition.style.opacity == 1");
+        DO(engine, "assert --in __tabs_item:1 --id __label .color == #ffffffff");
+        Close(app);
+    }
+
+    void Tabs_TransitionsDisabled_TearOutMovesTheStripImmediately()
+    {
+        Session* app = OpenFor<TabsOptionsApp>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        TabsOptionsApp::Options.AllowTearOut().AnimateTransitions(false);
+        DO(engine, "wait --frames 2");
+        const auto tab = QueryBox(engine, S("__tabs_item:1"));
+        const Point32 start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
+        Pointer(engine, S("move"), start);
+        Pointer(engine, S("down"), start);
+        Pointer(engine, S("move"), { start.X + 10, start.Y });
+        DO(engine, "wait --frames 1");
+        Pointer(engine, S("move"), { start.X, start.Y + 100 });
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert __tabs_item:1.style.opacity == 0");
+        DO(engine, "assert __tabs_newtab_group.geometry.transform.translateX < 0");
+        Pointer(engine, S("move"), start);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert __tabs_item:1.style.opacity == 1");
+        DO(engine, "assert __tabs_newtab_group.geometry.transform.translateX == 0");
+        Pointer(engine, S("up"), start);
+        Close(app);
+    }
 
     void Tabs_InteractionOverrides_RespectContentAndBarBoundaries()
     {
@@ -152,10 +274,98 @@ namespace UiTests
         DO(app->Engine, "assert --in __tabs_item:2 --id __glyph .text == ?");
         const Rect32 button = QueryBorderBox(app->Engine, S("__tabs_newtab"));
         CHECK(button.Bottom > button.Top && App::Bar.Geometry.ContentEnd == button.Bottom);
+        const Rect32 item = QueryBorderBox(app->Engine, S("__tabs_item:1"));
+        CHECK(button.Left == item.Left && button.Right == item.Right);
+        CHECK(button.Bottom - button.Top == item.Bottom - item.Top);
         App::Options.AutoExpandOnHover().Hoverable(false);
         DO(app->Engine, "hover __tabs_item:1");
         DO(app->Engine, "wait --frames 20");
         CHECK(QueryCount(app->Engine, S("query __glyph")) == 2);
+        Close(app);
+    }
+
+    void Tabs_HoverSurfaces_MatchActiveTabHeight()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        for (auto size : { UI::ComponentSize::Small, UI::ComponentSize::Medium, UI::ComponentSize::Large })
+        {
+            App::Options._Size = size;
+            DO(engine, "wait --frames 2");
+            const Rect32 active = QueryBorderBox(engine, S("__tabs_item:1"));
+            const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:2"));
+            const Rect32 add = QueryBorderBox(engine, S("__tabs_newtab"));
+            const auto metrics = UI::GetControlMetrics(size);
+            CHECK(active.Bottom - active.Top == metrics.Height);
+            CHECK(tab.Left - active.Right == metrics.Padding.Top);
+            CHECK(QueryBorderBox(engine, S("page")).Top - active.Bottom == metrics.Padding.Top);
+            CHECK(add.Right - add.Left == active.Bottom - active.Top);
+            CHECK(add.Left > tab.Right);
+            const Color background = InkAt(engine, add.Right + 2, active.Top);
+            auto checkHover = [&](Rect32 box)
+            {
+                CHECK(box.Top == active.Top && box.Bottom == active.Bottom);
+                const i32 x = (box.Left + box.Right) / 2;
+                const Color hover = InkAt(engine, x, active.Top);
+                CHECK(hover != background);
+                CHECK(InkAt(engine, x, active.Bottom - 1) == hover);
+                CHECK(InkAt(engine, x, active.Bottom) == background);
+                const i32 y = (box.Top + box.Bottom) / 2;
+                CHECK(InkAt(engine, box.Left - 1, y) == background);
+                CHECK(InkAt(engine, box.Right, y) == background);
+            };
+            DO(engine, "hover __tabs_item:2 --wait");
+            checkHover(tab);
+            DO(engine, "hover __tabs_newtab --wait");
+            checkHover(add);
+        }
+        const Rect32 add = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Point32 edge{ add.Left + 1, (add.Top + add.Bottom) / 2 };
+        Pointer(engine, S("move"), edge);
+        Pointer(engine, S("down"), edge);
+        Pointer(engine, S("up"), edge);
+        CHECK(App::Activated);
+        Close(app);
+    }
+
+    void Tabs_PageColors_MatchSelectionUnlessOverridden()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        const Color fill(0x314457), edge(0x8cb3da);
+        App::Page.BackgroundColor(fill).BorderColor(edge);
+        for (bool attached : { true, false })
+        {
+            App::Options.ShowCoverStrip(attached);
+            DO(engine, "wait --frames 2");
+            const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:1"));
+            const Rect32 page = QueryBorderBox(engine, S("page"));
+            const i32 x = (tab.Left + tab.Right) / 2;
+            CHECK(InkAt(engine, x, tab.Top + 3) == fill);
+            CHECK(InkAt(engine, x, tab.Top) == edge);
+            CHECK(InkAt(engine, x, page.Top) == (attached ? fill : edge));
+            CHECK(page.Top > tab.Bottom);
+            if (attached)
+            {
+                for (i32 y = tab.Bottom; y < page.Top; ++y) CHECK(InkAt(engine, x, y) == fill);
+            }
+            else
+            {
+                CHECK(page.Top - tab.Bottom == UI::Sp(6));
+                CHECK(InkAt(engine, x, tab.Bottom - 1) == edge);
+            }
+        }
+        App::Options.Tab.ActiveBackgroundColor = Color(0x632420);
+        App::Options.Tab.ActiveBorderColor = Color(0x8d4640);
+        App::Options.Bar.Gap = 9;
+        CHECK(UI::Settings::SetRoundnessPercent(0));
+        DO(engine, "wait --frames 2");
+        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:1"));
+        CHECK(InkAt(engine, tab.Left, tab.Top) == *App::Options.Tab.ActiveBorderColor);
+        CHECK(InkAt(engine, tab.Left + 3, tab.Top + 3) == *App::Options.Tab.ActiveBackgroundColor);
+        CHECK(QueryBorderBox(engine, S("__tabs_item:2")).Left - tab.Right == 9);
         Close(app);
     }
 
@@ -194,24 +404,16 @@ namespace UiTests
 
         const u64 scrolled = QueryNumber(app->Engine, S("query --path root/rail/__tabs_bar/__tabs_scroll --fields scroll"), { S("scroll"), S("y") });
         CHECK(scrolled != UINT64_MAX && scrolled > 4);
-        auto Border = [&](const SChar* field) { return QueryBorderDim(app->Engine, S("__tabs_item:8"), field); };
-        const u64 x = Border(S("x")) + Border(S("width")) / 2;
-        const u64 top = Border(S("y"));
-        const u64 bottom = top + Border(S("height"));
-
-        auto ColorAt = [&](u64 y)
+        const Rect32 tab = QueryBorderBox(app->Engine, S("__tabs_item:8"));
+        auto colorAt = [&](i32 y) { return InkAt(app->Engine, (tab.Left + tab.Right) / 2, y); };
+        const Color inside = colorAt(tab.Top + 4);
+        const Color outside = colorAt(tab.Bottom + 3);
+        CHECK(inside != outside);
+        for (i32 edge : { tab.Top, tab.Bottom })
         {
-            SChar command[48];
-            SStr_Format(command, S("ink --at %llu,%llu"), (unsigned long long)x, (unsigned long long)y);
-            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(app->Engine, command)), S("color"));
-            u64 hash = 0;
-            for (const SChar* c = color && Json::IsString(color) ? Json::AsString(color) : S(""); *c; ++c) hash = hash * 31 + (u64)*c;
-            return hash;
-        };
-        const u64 inside = ColorAt(top + 4);
-        CHECK(ColorAt(top) != inside);
-        CHECK(ColorAt(bottom) != inside);
-        CHECK(ColorAt(top + scrolled) == inside && ColorAt(bottom + scrolled) == inside);
+            CHECK(colorAt(edge) != inside && colorAt(edge) != outside);
+            CHECK(colorAt(edge + (i32)scrolled) == outside);
+        }
         Close(app);
     }
 
@@ -222,28 +424,33 @@ namespace UiTests
         static inline UI::Tabs::HitTestResult NewTabHit = {};
         static inline bool Disabled = false;
         static inline bool Handled = false;
+        static inline UI::Tabs::Item Items[Count] = {};
+        static inline u32 Open = 0;
 
-        static void Initialize(SArena*, SArena*, const SChar*)
+        static void Initialize(SArena* arena, SArena*, const SChar*)
         {
             Strip = UI::Tabs::MakeState();
             NewTabHit = {};
             Disabled = Handled = false;
+            Open = Count;
+            for (u32 i = 0; i < Count; ++i)
+                Items[i] = { .Label = SString_Literal(arena, S("Tab")), .StableID = i + 1 };
         }
 
         static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
 
         static void Build()
         {
-            SArena* frame = UI::GetArena();
-            UI::Tabs::Item items[Count] = {};
-            for (u32 i = 0; i < Count; ++i)
-            {
-                items[i].Label = SString_Literal(frame, S("Tab"));
-                items[i].StableID = i + 1;
-            }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Disabled(Disabled));
-            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.Width(UI::SizeFill()).Height(UI::SizeFill()).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
-            UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, items, Count, (i32)Active);
+            // A detached outline leaves the divider pixel clear when the active tab meets the button.
+            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.ShowCoverStrip(false).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
+            UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, Items, Open, min((i32)Active, (i32)Open - 1));
+            if (bar.ClosedIndex >= 0)
+            {
+                for (u32 i = (u32)bar.ClosedIndex + 1; i < Open; ++i) Items[i - 1] = Items[i];
+                --Open;
+                UI::RequestNextFrame(UI::FrameReason::Layout);
+            }
             if (bar.ClickedIndex >= 0 || bar.ClosedIndex >= 0 || bar.NewTabClicked) Handled = true;
             if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
                 NewTabHit = UI::Tabs::HitTestBar(Strip, { bar.Geometry.ContentEnd - 2, bar.Geometry.List.Bottom - UI::ControlMinHeight().Value / 2 });
@@ -253,6 +460,48 @@ namespace UiTests
             UI::EndContainer();
         }
     };
+
+    void Tabs_ConsecutiveCloses_KeepTheNextButtonUnderThePointer()
+    {
+        for (bool overflow : { false, true })
+        {
+            Session* app = overflow ? OpenFor<TabsNewButtonApp<9, true, 8>>({ 800, 480 }, true)
+                                    : OpenFor<TabsNewButtonApp<6, true, 0>>({ 800, 480 }, false);
+            auto* engine = app->Engine;
+            DO(engine, "wait");
+            const Rect32 target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:3"));
+            const Point32 at{ (target.Left + target.Right) / 2, (target.Top + target.Bottom) / 2 };
+            Pointer(engine, S("move"), at);
+            for (const auto* next : { S("--id __tabs_close --in __tabs_item:4"), S("--id __tabs_close --in __tabs_item:5") })
+            {
+                Pointer(engine, S("down"), at);
+                Pointer(engine, S("up"), at);
+                DO(engine, "wait");
+                const Rect32 button = QueryBorderBox(engine, next);
+                CHECK(button.Left == target.Left && button.Top == target.Top);
+            }
+            CHECK(QueryCount(engine, S("query __tabs_item:3")) == 0);
+            CHECK(QueryCount(engine, S("query __tabs_item:4")) == 0);
+            Pointer(engine, S("move"), { at.X, 200 });
+            DO(engine, "wait");
+            CHECK(QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:5")).Left > target.Left);
+            DO(engine, "assert __tabs_scroll.scroll.x == 0");
+            Close(app);
+        }
+    }
+
+    void Tabs_CloseAtViewportEdge_DoesNotScrollToTheOldSlot()
+    {
+        Session* app = OpenFor<TabsNewButtonApp<9, true, 6>>({ 800, 480 }, false);
+        auto* engine = app->Engine;
+        DO(engine, "wait");
+        const Rect32 target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:7"));
+        DO(engine, "click --in __tabs_item:7 --id __tabs_close --wait");
+        DO(engine, "assert strip.activeKey == 8");
+        DO(engine, "assert __tabs_scroll.scroll.x == 0");
+        CHECK(QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:8")).Left == target.Left);
+        Close(app);
+    }
 
     void Tabs_DisabledParent_RejectsShortcuts()
     {
@@ -271,7 +520,7 @@ namespace UiTests
     }
 
     template <u32 Count, bool Divider = false, u32 Active = 0>
-    static u64 CheckNewTabFollowsTabs(bool overflows)
+    static void CheckNewTabFollowsTabs(bool overflows)
     {
         using App = TabsNewButtonApp<Count, Divider, Active>;
         Session* app = OpenFor<App>();
@@ -279,59 +528,104 @@ namespace UiTests
 
         SChar lastTab[64] = {};
         SStr_Format(lastTab, S("__tabs_item:%u"), Count);
-        const SChar* newTab = S("__tabs_newtab");
-        const SChar* bar = S("__tabs_bar");
-        const SChar* list = S("__tabs_scroll");
-        auto Border = [&](const SChar* id, const SChar* field) { return QueryBorderDim(app->Engine, id, field); };
-        const u64 listRight = Border(list, S("x")) + Border(list, S("width"));
-        const u64 lastRight = Border(lastTab, S("x")) + Border(lastTab, S("width"));
-        const u64 tabRight = lastRight < listRight ? lastRight : listRight;
-        CHECK((QueryNumber(app->Engine, S("query __tabs_scroll --fields scroll"), { S("scroll"), S("overflowWidth") }) > 0) == overflows);
-        const u64 newTabLeft = Border(newTab, S("x"));
-        const u64 newTabRight = newTabLeft + Border(newTab, S("width"));
-        const u64 barRight = Border(bar, S("x")) + Border(bar, S("width"));
-        u64 followsFrom = tabRight;
-        if constexpr (Divider && Active == Count - 1)
+        auto* engine = app->Engine;
+        const Rect32 list = QueryBorderBox(engine, S("__tabs_scroll"));
+        const Rect32 last = QueryBorderBox(engine, lastTab);
+        const Rect32 button = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Rect32 bar = QueryBorderBox(engine, S("__tabs_bar"));
+        CHECK((QueryNumber(engine, S("query __tabs_scroll --fields scroll"), { S("scroll"), S("overflowWidth") }) > 0) == overflows);
+        CHECK(button.Top == last.Top && button.Bottom == last.Bottom);
+        CHECK(button.Right - button.Left == button.Bottom - button.Top);
+        CHECK(button.Right <= bar.Right);
+        if (!overflows) CHECK(button.Right + 200 < bar.Right && list.Right == last.Right);
+        if constexpr (Divider)
         {
-            CHECK(QueryCount(app->Engine, S("query __tabs_newtab_divider")) == 0);
+            const Rect32 divider = QueryBorderBox(engine, S("__tabs_newtab_divider"));
+            CHECK(divider.Left > list.Right && divider.Left - list.Right == button.Left - divider.Right);
+            CHECK(divider.Bottom - divider.Top == 16);
+            const i32 y = (button.Top + button.Bottom) / 2;
+            const Color background = InkAt(engine, button.Right + 2, y);
+            CHECK((InkAt(engine, divider.Left, y) == background) == (Active == Count - 1));
         }
-        else if constexpr (Divider)
+        else
         {
-            const SChar* divider = S("__tabs_newtab_divider");
-            const u64 dividerLeft = Border(divider, S("x"));
-            const u64 dividerRight = dividerLeft + Border(divider, S("width"));
-            const u64 glyphLeft = QueryNumber(app->Engine, S("query __tabs_newtab --fields geometry.content"), { S("geometry"), S("content"), S("x") });
-            u64 closeRight = 0;
-            const Json::Value* closes = Automation::Result(Automation::Run(app->Engine, S("query --id __tabs_close --fields geometry.content")));
-            for (u32 i = 0; closes && Json::IsArray(closes) && i < closes->ArrayValue.Count; ++i)
-            {
-                const Json::Value* geometry = Json::Get(&closes->ArrayValue.Items[i], S("geometry"));
-                const Json::Value* content = geometry ? Json::Get(geometry, S("content")) : nullptr;
-                if (!content) continue;
-                const u64 right = (u64)Json::AsUInt(Json::Get(content, S("x"))) + Json::AsUInt(Json::Get(content, S("width")));
-                if (right > closeRight) closeRight = right;
-            }
-            if (overflows) CHECK(dividerLeft > tabRight && dividerRight < glyphLeft);
-            else CHECK(dividerLeft > tabRight && closeRight > 0 && dividerLeft - closeRight == glyphLeft - dividerRight);
-            CHECK(Border(divider, S("height")) > 0);
-            followsFrom = dividerRight;
+            CHECK(QueryCount(engine, S("query __tabs_newtab_divider")) == 0);
+            CHECK(button.Left - list.Right == UI::GetControlMetrics().Padding.Top);
         }
-        CHECK(newTabLeft >= followsFrom && newTabLeft <= followsFrom + 16);
-        CHECK(newTabRight <= barRight);
-        CHECK(Border(newTab, S("width")) == Border(newTab, S("height")));
-        if (!overflows) CHECK(newTabRight + 200 < barRight);
         CHECK(App::NewTabHit.Index == -1 && App::NewTabHit.OnBar);
         Close(app);
-        return newTabLeft - tabRight;
     }
 
     void Tabs_NewTabButton_FollowsLastTabWithinBar()
     {
-        const u64 plainGap = CheckNewTabFollowsTabs<2>(false);
+        CheckNewTabFollowsTabs<2>(false);
+        CheckNewTabFollowsTabs<2, true>(false);
         CheckNewTabFollowsTabs<12>(true);
         CheckNewTabFollowsTabs<12, true>(true);
-        const u64 lastActiveGap = CheckNewTabFollowsTabs<2, true, 1>(false);
-        CHECK(lastActiveGap == plainGap);
+        CheckNewTabFollowsTabs<2, true, 1>(false);
+    }
+
+    void Tabs_OverflowDivider_FollowsVisibleNeighbor()
+    {
+        Session* app = OpenFor<TabsNewButtonApp<12, true, 11>>();
+        auto* engine = app->Engine;
+        DO(engine, "wait --frames 3");
+        const Rect32 button = QueryBorderBox(engine, S("__tabs_newtab"));
+        const i32 x = QueryBorderBox(engine, S("__tabs_newtab_divider")).Left, y = (button.Top + button.Bottom) / 2;
+        const Color background = InkAt(engine, button.Right + 2, y);
+        CHECK(InkAt(engine, x, y) == background);
+        DO(engine, "scroll __tabs_scroll --by 0,-2000 --wait");
+        CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == button.Left);
+        CHECK(InkAt(engine, x, y) != background);
+        Close(app);
+    }
+
+    void Tabs_InactiveSeparator_HidesForTabAndCloseHover()
+    {
+        Session* app = OpenFor<TabsNewButtonApp<3, true, 0>>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        CHECK(UI::Settings::SetRoundnessPercent(320));
+        DO(engine, "wait --frames 2");
+        const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Rect32 third = QueryBorderBox(engine, S("__tabs_item:3"));
+        const i32 x = (second.Right + third.Left) / 2, y = (second.Top + second.Bottom) / 2;
+        const Color background = InkAt(engine, x + 1, y);
+        const Color seam = InkAt(engine, x, y);
+        CHECK(seam != background);
+        DO(engine, "hover __tabs_item:2");
+        const Color fading = InkAt(engine, x, y);
+        CHECK(fading != seam && fading != background);
+        DO(engine, "wait");
+        CHECK(InkAt(engine, x, y) == background);
+        const Color hover = InkAt(engine, second.Left + 5, y);
+        CHECK(hover != background);
+        DO(engine, "hover --in __tabs_item:2 --id __tabs_close --wait");
+        CHECK(InkAt(engine, x, y) == background);
+        CHECK(InkAt(engine, second.Left + 5, y) == hover);
+        DO(engine, "hover __tabs_newtab --wait");
+        CHECK(InkAt(engine, x, y) != background);
+        Close(app);
+    }
+
+    void Tabs_ActionPress_ScalesOnlyTheIcon()
+    {
+        Session* app = OpenFor<TabsNewButtonApp<2, true, 0>>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        const Rect32 button = QueryBorderBox(engine, S("__tabs_newtab"));
+        const Point32 center{ (button.Left + button.Right) / 2, (button.Top + button.Bottom) / 2 };
+        Pointer(engine, S("move"), center);
+        Pointer(engine, S("down"), center);
+        DO(engine, "wait --frames 2");
+        DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX < 1");
+        CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == button.Left);
+        Pointer(engine, S("up"), center);
+        DO(engine, "wait");
+        DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX == 1");
+        DO(engine, "prefer motion reduced");
+        Pointer(engine, S("down"), center);
+        DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX == 1");
+        Pointer(engine, S("up"), center);
+        Close(app);
     }
 
     struct TabsDragApp
@@ -433,19 +727,13 @@ namespace UiTests
         Session* app = OpenFor<App>();
         DO(app->Engine, "wait --frames 2");
 
-        auto Border = [&](const SChar* field) { return QueryBorderDim(app->Engine, S("__tabs_item:2"), field); };
-        const u64 x = Border(S("x")) + Border(S("width")) / 2;
-        const u64 y = Border(S("y")) + Border(S("height")) / 2;
-        auto Pointer = [&](const SChar* action, u64 px, u64 py)
-        {
-            SChar command[64];
-            SStr_Format(command, S("pointer %s %llu,%llu"), action, (unsigned long long)px, (unsigned long long)py);
-            Do(app->Engine, command, __LINE__);
-        };
-        Pointer(S("move"), x, y);
-        Pointer(S("down"), x, y);
-        Pointer(S("move"), x + 10, y);
-        Pointer(S("move"), x, y + 200);
+        const auto tab = QueryBox(app->Engine, S("__tabs_item:2"));
+        const Point32 start{ tab.X + tab.Width / 2, tab.Y + tab.Height / 2 };
+        const Point32 outside{ start.X, start.Y + 200 };
+        Pointer(app->Engine, S("move"), start);
+        Pointer(app->Engine, S("down"), start);
+        Pointer(app->Engine, S("move"), { start.X + 10, start.Y });
+        Pointer(app->Engine, S("move"), outside);
         DO(app->Engine, "wait --frames 3");
         CHECK(App::Drag.Active && App::Drag.OutsideBar && App::Drag.StableID == 2);
 
@@ -454,7 +742,7 @@ namespace UiTests
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
         DO(app->Engine, "wait --frames 1");
         CHECK(UI::GetDragState().DragID.IsValid());
-        Pointer(S("up"), x, y + 200);
+        Pointer(app->Engine, S("up"), outside);
         DO(app->Engine, "wait --frames 2");
         CHECK(App::Drag.EndedOutside && App::Drag.StableID == 2);
         CHECK(!App::Reordered && !App::Clicked);
@@ -516,18 +804,9 @@ namespace UiTests
         auto Signed = [](const Json::Value* v) { return (i64)Json::AsNumber(v); };
         const i64 left = Signed(Json::Get(Json::Get(geometry, S("border")), S("x"))) + Signed(Json::Get(Json::Get(geometry, S("transform")), S("translateX")));
         CHECK(left + 40 <= listRight);
-        auto ColorAt = [&](i64 x, i64 atY)
-        {
-            SChar command[48];
-            SStr_Format(command, S("ink --at %lld,%lld"), (long long)x, (long long)atY);
-            const Json::Value* color = Json::Get(Automation::Result(Automation::Run(app->Engine, command)), S("color"));
-            u64 hash = 0;
-            for (const SChar* c = color && Json::IsString(color) ? Json::AsString(color) : S(""); *c; ++c) hash = hash * 31 + (u64)*c;
-            return hash;
-        };
-        const u64 background = ColorAt(left + 4, y);
+        const Color background = InkAt(app->Engine, (i32)left + 4, (i32)y);
         bool drawsLabel = false;
-        for (i64 x = left + 8; x < left + 40 && !drawsLabel; ++x) drawsLabel = ColorAt(x, y) != background;
+        for (i32 x = (i32)left + 8; x < left + 40 && !drawsLabel; ++x) drawsLabel = InkAt(app->Engine, x, (i32)y) != background;
         CHECK(drawsLabel);
         DO(app->Engine, "wait");
         CHECK(UI::GetDragState().DragID.IsValid());
@@ -610,7 +889,7 @@ namespace UiTests
         const Bounds attachedTab = bounds(S("--id __tabs_item:1 --in attached"));
         CHECK(attachedBar.Height == 48);
         CHECK(attachedTab.Height > 0 && attachedTab.Height < attachedBar.Height);
-        CHECK(attachedTab.Bottom() == attachedBar.Bottom());
+        CHECK(attachedTab.Bottom() < attachedBar.Bottom());
         CHECK(attachedTab.Top > attachedBar.Top);
 
         const Bounds detachedBar = bounds(S("--id __tabs_bar --in detached"));

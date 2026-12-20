@@ -1,5 +1,63 @@
 click --in page_nav --text Tabs --wait
 
+test "a reordered tab settles from its release point and loses elevation" --size 1280x1000
+drag __tabs_item:2 --by 190,0
+assert tabs_event.text == "Moved 1 -> 2"
+assert __tabs_item:2.style.layer == drag
+assert __tabs_item:2.style.boxShadow.blurRadius > 0
+assert __tabs_item:2.geometry.transform.translateX == 46
+wait --frames 2
+assert __tabs_item:2.geometry.transform.translateX > 0
+assert __tabs_item:2.geometry.transform.translateX < 46
+wait
+assert __tabs_item:2.geometry.transform.translateX == 0
+assert __tabs_item:2.style.layer == normal
+assert __tabs_item:2.style.boxShadow.blurRadius == 0
+prefer motion reduced
+drag __tabs_item:2 --by -190,0
+assert tabs_event.text == "Moved 2 -> 1"
+assert __tabs_item:2.geometry.transform.translateX == 0
+assert __tabs_item:2.style.layer == normal
+
+test "custom documents leave the model before their neighbors finish moving" --size 1280x1000
+click __tabs_item:2 --button middle
+wait --frames 1
+assert documents.count == 3
+assert --in __tabs_exit:2 --id __icon .color == "#30a46cff"
+key --action tabs.close
+wait
+assert documents.count == 2
+click __tabs_newtab
+wait --frames 2
+assert __tabs_item:5.style.opacity < 1
+wait
+assert documents.activeKey == 5
+assert __tabs_item:5.style.opacity == 1
+
+test "a brief trip off the expanded rail leaves it open"
+click collapse_rail --wait
+hover __tabs_item:100
+wait --frames 22
+assert --in rail --id __tabs_bar .geometry.border.width > 120
+hover folder_effect
+wait --frames 14
+assert --in rail --id __tabs_bar .geometry.border.width > 120
+wait --frames 14
+assert --in rail --id __tabs_bar .geometry.border.width < 60
+
+test "detached documents can close to an empty strip and reopen" --reduced-motion
+click folder_effect --wait
+click __tabs_item:4 --button middle --wait
+click __tabs_item:3 --button middle --wait
+click __tabs_item:2 --button middle --wait
+click __tabs_item:1 --button middle --wait
+assert documents.count == 0
+assert active_doc.text == "No open document"
+click __tabs_newtab --wait
+assert documents.activeKey == 5
+click folder_effect --wait
+assert active_doc.text == "Untitled 5"
+
 test "file tints follow tab identity through selection and reorder" --reduced-motion --size 1280x1000
 assert --in __tabs_item:1 --id file_icon .color == "#0090ffff"
 assert --in __tabs_item:2 --id file_icon .color == "#30a46cff"

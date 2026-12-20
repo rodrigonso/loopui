@@ -58,6 +58,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- [Tabs](docs/ui.md#custom-item-content) match the selected tab to its page and
+  outline detached tabs. Inactive tabs and the square + button have full-height
+  hover targets. Use `ShowNewTabDivider(false)` to hide the new divider.
+  Tabs and the + button move together on open and close. Dragged tabs settle
+  into place, and repeated closes keep the next close button under the pointer.
+  Selection colours, separators and rail labels fade as their state changes.
 - **Breaking:** `.Material()` replaces `.SurfaceBackground()`. Use `UI::SurfaceMaterial` and
   `UI::WindowMaterial` instead of `SurfaceAppearance` and `WindowBackdrop`, including the matching
   `UI::Settings` getters and setters. `LiquidGlass` is now `Glass` and `Frosted` is `Frost`.

@@ -273,15 +273,18 @@ namespace UI
             return LoopUI::Max(LoopUI::Max(c.TopLeft, c.TopRight), LoopUI::Max(c.BottomLeft, c.BottomRight));
         }
 
+        inline void DrawStateOverlays(Rect32 rect, Corners corners, Color fill, f32 hotT, f32 activeT)
+        {
+            if (hotT <= 0.0f && activeT <= 0.0f) return;
+            const Theme::Internal::StateOverlays overlays = Theme::Internal::ResolveStateOverlays(fill);
+            if (hotT > 0.0f) Renderer::FillRect(rect, overlays.Hover.ScaleAlpha(hotT), corners.TopLeft, corners.TopRight, corners.BottomRight, corners.BottomLeft);
+            if (activeT > 0.0f) Renderer::FillRect(rect, overlays.Pressed.ScaleAlpha(activeT), corners.TopLeft, corners.TopRight, corners.BottomRight, corners.BottomLeft);
+        }
+
         inline void DrawStateOverlays(const Element* host, Rect32 rect, u16 radius, Color fill)
         {
             if (!host || !host->Behavior.Hoverable) return;
-            const f32 hotT = host->State.SampleHotT();
-            const f32 activeT = host->State.SampleActiveT();
-            if (hotT <= 0.0f && activeT <= 0.0f) return;
-            const Theme::Internal::StateOverlays overlays = Theme::Internal::ResolveStateOverlays(fill);
-            if (hotT > 0.0f) Renderer::FillRect(rect, overlays.Hover.ScaleAlpha(hotT), radius, radius, radius, radius);
-            if (activeT > 0.0f) Renderer::FillRect(rect, overlays.Pressed.ScaleAlpha(activeT), radius, radius, radius, radius);
+            DrawStateOverlays(rect, Corners(radius), fill, host->State.SampleHotT(), host->State.SampleActiveT());
         }
 
         enum class Status : u8

@@ -42,6 +42,7 @@ namespace UI::Tabs
             Color ActiveBgColor = {};
             Opt<Color> ActiveBorderColor = {};
             BorderRadius ActiveCornerRadius = {};
+            u16 ActionSize = 0;
             f32 HideT = 0.0f;
             bool IsVertical = false;
             bool ShowCoverStrip = false;
@@ -65,6 +66,8 @@ namespace UI::Tabs
         struct Data
         {
             Animation::Float OffsetAnim = {};
+            Animation::Float Selection = {};
+            Animation::Float Presence = {};
             SString Label = {};
             u32 Key = 0;
             bool Selected = false;
@@ -198,7 +201,7 @@ namespace UI::Tabs
         u8 _AllowTearOut : 1 = false;
         u8 _ShowCoverStrip : 1 = true;
         u8 _ShowNewTabButton : 1 = false;
-        u8 _ShowNewTabDivider : 1 = false;
+        u8 _ShowNewTabDivider : 1 = true;
         u8 _Collapsed : 1 = false;
         u8 _AutoExpandOnHover : 1 = true;
         u8 _AnimateTransitions : 1 = true;

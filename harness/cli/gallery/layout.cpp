@@ -1,22 +1,61 @@
 #include "loopui/pch.h"
 #include "harness/cli/gallery/state.h"
+#include <algorithm>
 
 namespace Harness::Cli::GalleryApp
 {
     namespace Layout
     {
+        constexpr u32 c_initialDocCount = 4;
+        constexpr u32 c_crossfadeMs = 100;
+
+        struct DocumentFade
+        {
+            u32 Current = 0;
+            u32 Previous = 0;
+            UI::Animation::Float Progress = {};
+            u32 Frame = 0;
+
+            void Update(u32 key)
+            {
+                const u32 frame = UI::GetCurrentFrame();
+                const bool continuous = Frame + 1 == frame;
+                Frame = frame;
+                if (!continuous || !key || !Current)
+                {
+                    Current = key;
+                    UI::Animation::Snap(&Progress, 1.0f);
+                    return;
+                }
+
+                constexpr auto linear = UI::Animation::Easing::Linear;
+                const f32 t = UI::Animation::To(&Progress, 1.0f, c_crossfadeMs, linear);
+                if (key == Current) return;
+
+                // Reverse from the visible mix; for a third tab keep only the dominant text.
+                const bool reverse = key == Previous;
+                if (reverse || t >= 0.5f) Previous = Current;
+                Current = key;
+                const f32 start = reverse ? 1.0f - t : 0.0f;
+                UI::Animation::From(&Progress, start, 1.0f, c_crossfadeMs * (1.0f - start), linear);
+            }
+        };
+
         struct State
         {
             UI::Tabs::State* DocTabs = nullptr;
             UI::Tabs::State* RailTabs = nullptr;
-            u32 DocOrder[4] = { 0, 1, 2, 3 };
-            u32 DocCount = 4;
+            u32 DocOrder[c_initialDocCount + 1] = { 0, 1, 2, 3, 4 };
+            u32 DocCount = c_initialDocCount;
             i32 ActiveDoc = 0;
             u32 RailOrder[4] = { 0, 1, 2, 3 };
-            u32 RailCount = 4;
+            u32 RailCount = std::size(RailOrder);
             i32 ActiveRail = 0;
             i32 TabMode = 0;
             bool RailCollapsed = false;
+            bool TabFolderEffect = true;
+            bool Crossfade = true;
+            DocumentFade Fade = {};
             bool TabsAllowReorder = false;
             bool TabsAllowTearOut = false;
             SChar TabStatus[128] = {};
@@ -56,49 +95,72 @@ namespace Harness::Cli::GalleryApp
             UI::Accordion::SetExpanded(g->Acc, 1, true);
         }
 
-        void MoveTabOrder(u32* order, u32 count, i32* active, i32 from, i32 to, const SChar* const* labels)
+        void UpdateTabs(const UI::Tabs::BarResult& bar, const UI::Tabs::Item* items, const SChar* const* labels,
+                        u32* order, u32& count, i32& active)
         {
-            if (from < 0 || to < 0 || (u32)from >= count || (u32)to >= count || from == to) return;
-            const u32 moved = order[from];
-            if (from < to)
-                for (i32 i = from; i < to; i++) order[i] = order[i + 1];
-            else
-                for (i32 i = from; i > to; i--) order[i] = order[i - 1];
-            order[to] = moved;
-            if (*active == from) *active = to;
-            else if (from < *active && *active <= to) (*active)--;
-            else if (to <= *active && *active < from) (*active)++;
-            SStr_Format(g->TabStatus, S("Reordered \"%s\" (%d -> %d)"), labels[moved], from + 1, to + 1);
-        }
-
-        void TearOutTab(u32* order, u32* count, i32* active, u32 stableID, u32 idBase, const SChar* const* labels)
-        {
-            for (u32 i = 0; i < *count; i++)
+            if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < count) active = bar.ClickedIndex;
+            const bool tornOut = g->TabsAllowTearOut && bar.Drag.EndedOutside;
+            if (!tornOut && bar.TabsReordered)
             {
-                if (idBase + order[i] != stableID) continue;
-                const u32 removed = order[i];
-                for (u32 j = i; j + 1 < *count; j++) order[j] = order[j + 1];
-                (*count)--;
-                if (*count == 0) *active = -1;
-                else if (*active >= (i32)*count) *active = (i32)*count - 1;
-                else if ((i32)i < *active) (*active)--;
-                SStr_Format(g->TabStatus, S("Torn out \"%s\""), labels[removed]);
+                const i32 from = bar.ReorderFromIndex, to = bar.ReorderToIndex;
+                if ((u32)from >= count || (u32)to >= count || from == to) return;
+                const u32 selected = order[active];
+                if (from < to) std::rotate(order + from, order + from + 1, order + to + 1);
+                else std::rotate(order + to, order + from, order + from + 1);
+                active = (i32)(std::find(order, order + count, selected) - order);
+                SStr_Format(g->TabStatus, S("Reordered \"%s\" (%d -> %d)"), labels[order[to]], from + 1, to + 1);
                 return;
             }
+            i32 index = bar.ClosedIndex;
+            if (tornOut)
+            {
+                index = 0;
+                while (index < (i32)count && items[index].StableID != bar.Drag.StableID) ++index;
+            }
+            if (index < 0 || index >= (i32)count) return;
+
+            // Keep closed documents at the end so + reopens the most recent one.
+            std::rotate(order + index, order + index + 1, order + count);
+            --count;
+            if (index < active || active == (i32)count) --active;
+            SStr_Format(g->TabStatus, S("%s \"%s\""), tornOut ? S("Torn out") : S("Closed"), labels[order[count]]);
         }
 
         void RestoreTabs()
         {
-            for (u32 i = 0; i < 4; i++)
-            {
-                g->DocOrder[i] = i;
-                g->RailOrder[i] = i;
-            }
-            g->DocCount = 4;
-            g->RailCount = 4;
+            for (u32 i = 0; i < std::size(g->DocOrder); ++i) g->DocOrder[i] = i;
+            for (u32 i = 0; i < std::size(g->RailOrder); ++i) g->RailOrder[i] = i;
+            g->DocCount = c_initialDocCount;
+            g->RailCount = std::size(g->RailOrder);
             g->ActiveDoc = 0;
             g->ActiveRail = 0;
+            g->Fade = {};
             g->TabStatus[0] = 0;
+        }
+
+        void BuildDocumentPanel(const SChar* const* bodies)
+        {
+            const u32 key = (u32)g->ActiveDoc < g->DocCount ? g->DocOrder[g->ActiveDoc] + 1 : 0;
+            const SChar* body = key ? bodies[key - 1] : S("No open documents. Use + to reopen a tab.");
+            const u16 pad = UI::Sp(16);
+            if (!g->Crossfade)
+            {
+                UI::Tabs::BeginContent(g->DocTabs, S("tab_panel"), UI::ElementOptions{}.Padding(UI::Padding(pad)));
+                UI::Text(S("tab_body"), Label(body), SecondaryText());
+                UI::Tabs::EndContent(g->DocTabs);
+                return;
+            }
+
+            auto& fade = g->Fade;
+            fade.Update(key);
+
+            // Use one stationary surface instead of the standard sliding content wrapper.
+            UI::BeginContainer(S("tab_panel"), UI::Chrome::Panel().Width(UI::SizeFill()).Height(UI::SizeFill()).Overflow(UI::Overflow::Hidden));
+            auto text = SecondaryText().Position(UI::Position::Absolute).Inset(UI::Inset(pad, pad, UI::InsetAuto, pad));
+            if (!fade.Progress.Finished)
+                UI::Text(S("tab_outgoing"), Label(bodies[fade.Previous - 1]), text.Opacity(1.0f - fade.Progress.Value));
+            UI::Text(S("tab_body"), Label(body), text.Opacity(fade.Progress.Value));
+            UI::EndContainer();
         }
 
         void BuildTabsPage()
@@ -110,19 +172,25 @@ namespace Harness::Cli::GalleryApp
             {
                 if (g->TabMode == 0)
                 {
-                    const SChar* titles[] = { S("Overview"), S("Activity"), S("Settings"), S("Audit Log") };
+                    const SChar* titles[] = { S("Overview"), S("Activity"), S("Settings"), S("Audit Log"), S("Releases") };
                     const SChar* bodies[] = {
                         S("Project overview showing build health, recent merges, and deployment readiness."),
                         S("Latest commits, pull request reviews, and CI pipeline runs across all branches."),
                         S("Workspace defaults, team permissions, and release channel configuration."),
                         S("Immutable timeline of configuration changes and signed release artifacts."),
+                        S("Published versions and upcoming release dates."),
                     };
-                    UI::Tabs::Item items[4] = {};
+                    constexpr u32 capacity = std::size(titles);
+                    static_assert(capacity == std::size(bodies) && capacity == c_initialDocCount + 1);
+                    UI::Tabs::Item items[capacity] = {};
                     for (u32 i = 0; i < g->DocCount; i++)
-                        items[i] = { .Label = Label(titles[g->DocOrder[i]]), .StableID = 1 + g->DocOrder[i], .Closable = false };
+                        items[i] = { .Label = Label(titles[g->DocOrder[i]]), .StableID = 1 + g->DocOrder[i] };
 
                     UI::Tabs::Begin(S("stage_doc_tabs"), g->DocTabs,
                         UI::Tabs::Options{}
+                            .ShowCoverStrip(g->TabFolderEffect)
+                            .ShowCloseButtons()
+                            .ShowNewTabButton(g->DocCount < capacity)
                             .AllowReorder(g->TabsAllowReorder)
                             .AllowTearOut(g->TabsAllowTearOut)
                             .Width(UI::SizeFill()));
@@ -142,32 +210,32 @@ namespace Harness::Cli::GalleryApp
                         UI::Tabs::EndItem(g->DocTabs);
                     }
                     const UI::Tabs::BarResult bar = UI::Tabs::EndBar(g->DocTabs);
-                    if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->DocCount) g->ActiveDoc = bar.ClickedIndex;
-                    if (bar.TabsReordered) MoveTabOrder(g->DocOrder, g->DocCount, &g->ActiveDoc, bar.ReorderFromIndex, bar.ReorderToIndex, titles);
-                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 1 && bar.Drag.StableID <= 4)
+                    const u32 previousCount = g->DocCount;
+                    UpdateTabs(bar, items, titles, g->DocOrder, g->DocCount, g->ActiveDoc);
+                    if (g->DocCount < previousCount) g->Fade = {};
+                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 1 && bar.Drag.StableID <= capacity)
                         SStr_Format(dragHint, S("Release to tear out \"%s\""), titles[bar.Drag.StableID - 1]);
-                    if (g->TabsAllowTearOut && bar.Drag.EndedOutside && bar.Drag.StableID)
-                        TearOutTab(g->DocOrder, &g->DocCount, &g->ActiveDoc, bar.Drag.StableID, 1, titles);
+                    if (bar.NewTabClicked && g->DocCount < capacity)
+                    {
+                        g->ActiveDoc = (i32)g->DocCount++;
+                        SStr_Format(g->TabStatus, S("Opened \"%s\""), titles[g->DocOrder[g->ActiveDoc]]);
+                    }
 
-                    UI::Tabs::BeginContent(g->DocTabs, S("tab_panel"), UI::ElementOptions{}.Padding(UI::Padding(UI::Sp(16))));
-                    const SChar* body = (g->ActiveDoc >= 0 && (u32)g->ActiveDoc < g->DocCount)
-                        ? bodies[g->DocOrder[g->ActiveDoc]]
-                        : S("All document tabs torn out. Use Restore tabs below.");
-                    UI::Text(S("tab_body"), Label(body), SecondaryText());
-                    UI::Tabs::EndContent(g->DocTabs);
+                    BuildDocumentPanel(bodies);
                     UI::Tabs::End(g->DocTabs);
                 }
                 else
                 {
                     const SChar* labels[] = { S("Inbox"), S("Issues"), S("Releases"), S("Metrics") };
                     const UI::IconId icons[] = { UI::IconId::Mail, UI::IconId::Edit, UI::IconId::Send, UI::IconId::Search };
-                    UI::Tabs::Item items[4] = {};
+                    UI::Tabs::Item items[std::size(labels)] = {};
                     for (u32 i = 0; i < g->RailCount; i++)
                         items[i] = { .Label = Label(labels[g->RailOrder[i]]), .StableID = 10 + g->RailOrder[i], .Icon = icons[g->RailOrder[i]], .Closable = false };
 
                     UI::Tabs::Begin(S("stage_rail"), g->RailTabs,
                         UI::Tabs::Options{}
                             .Orientation(UI::Tabs::Orientation::Vertical)
+                            .ShowCoverStrip(g->TabFolderEffect)
                             .AllowReorder(g->TabsAllowReorder)
                             .AllowTearOut(g->TabsAllowTearOut)
                             .Collapsed(g->RailCollapsed)
@@ -175,12 +243,9 @@ namespace Harness::Cli::GalleryApp
                             .Width(UI::SizeFill())
                             .Height(UI::SizePixels(UI::Sp(224))));
                     const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
-                    if (bar.ClickedIndex >= 0 && (u32)bar.ClickedIndex < g->RailCount) g->ActiveRail = bar.ClickedIndex;
-                    if (bar.TabsReordered) MoveTabOrder(g->RailOrder, g->RailCount, &g->ActiveRail, bar.ReorderFromIndex, bar.ReorderToIndex, labels);
-                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 10 && bar.Drag.StableID < 14)
+                    UpdateTabs(bar, items, labels, g->RailOrder, g->RailCount, g->ActiveRail);
+                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 10 && bar.Drag.StableID < 10 + std::size(labels))
                         SStr_Format(dragHint, S("Release to tear out \"%s\""), labels[bar.Drag.StableID - 10]);
-                    if (g->TabsAllowTearOut && bar.Drag.EndedOutside && bar.Drag.StableID)
-                        TearOutTab(g->RailOrder, &g->RailCount, &g->ActiveRail, bar.Drag.StableID, 10, labels);
 
                     UI::Tabs::BeginContent(g->RailTabs, S("rail_pane"),
                         UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Column().Padding(UI::Padding(UI::Sp(16))).Gap(UI::Sp(UI::Theme::Spacing::XS)));
@@ -203,6 +268,11 @@ namespace Harness::Cli::GalleryApp
                     const SChar* modes[] = { S("Document Strip"), S("Vertical Rail") };
                     const i32 pm = Segmented(S("ctrl_tab_mode"), modes, g->TabMode);
                     if (pm >= 0) g->TabMode = pm;
+                    if (UI::Toggle::Build(S("ctrl_tabs_folder"), g->TabFolderEffect, Label(S("Folder effect"))).Toggled)
+                        g->TabFolderEffect = !g->TabFolderEffect;
+                    if (g->TabMode == 0 && UI::Toggle::Build(S("ctrl_tabs_crossfade"), g->Crossfade,
+                        FormatU32(S("Crossfade (%u ms)"), c_crossfadeMs)).Toggled)
+                        g->Crossfade = !g->Crossfade;
                     if (UI::Toggle::Build(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder"))).Toggled)
                         g->TabsAllowReorder = !g->TabsAllowReorder;
                     if (UI::Toggle::Build(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out"))).Toggled)
@@ -212,7 +282,9 @@ namespace Harness::Cli::GalleryApp
                         if (UI::Toggle::Build(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail"))).Toggled)
                             g->RailCollapsed = !g->RailCollapsed;
                     }
-                    if (g->DocCount < 4 || g->RailCount < 4)
+                    if (g->DocCount != c_initialDocCount || g->RailCount != std::size(g->RailOrder) ||
+                        !std::is_sorted(std::begin(g->DocOrder), std::end(g->DocOrder)) ||
+                        !std::is_sorted(std::begin(g->RailOrder), std::end(g->RailOrder)))
                     {
                         if (UI::Button::Build(S("ctrl_tabs_restore"), Label(S("Restore tabs")), UI::Button::Options{}.Outline()).Activated())
                             RestoreTabs();
