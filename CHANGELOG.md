@@ -63,6 +63,12 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - Compact Glass controls ease text and monochrome icons between light and dark
   over 80 ms without flickering near the brightness cutoff. Try the Pill on the
   Split background in Gallery's Surface Playground.
+- [Tabs](docs/ui.md#custom-item-content) match the selected tab to its page and
+  outline detached tabs. Inactive tabs and the square + button have full-height
+  hover targets. Use `ShowNewTabDivider(false)` to hide the new divider.
+  Tabs and the + button move together on open and close. Dragged tabs settle
+  into place, and repeated closes keep the next close button under the pointer.
+  Selection colours, separators and rail labels fade as their state changes.
 - **Breaking:** `.Material()` replaces `.SurfaceBackground()`. Use `UI::SurfaceMaterial` and
   `UI::WindowMaterial` instead of `SurfaceAppearance` and `WindowBackdrop`, including the matching
   `UI::Settings` getters and setters. `LiquidGlass` is now `Glass` and `Frosted` is `Frost`.
@@ -203,6 +209,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 - Clear Glass pills stay visible on bright backgrounds. The rim darkens on bright
   content and theme shadows retain a faint ambient edge without increasing the glass tint.
+- Tabs respect disabled state throughout the page and honour style and interaction
+  overrides. Resizing reveals the active tab, pinned text labels stay visible, and
+  collapsed rails preserve emoji initials and include the new-tab button in bar
+  geometry. Reordering respects pinned boundaries and hit testing follows moving
+  tabs. Misnested tab and content scopes now report the mismatched end.
 - `TextEditor` updates logical lines and layout incrementally for local edits (#139).
   Unwrapped editors use the line index directly instead of storing separate visual rows
   and shape only visible or requested lines before first paint (#140).

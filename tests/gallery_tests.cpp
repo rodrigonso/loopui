@@ -816,11 +816,59 @@ namespace
             DO(engine, "assert cal_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("09_date_calendar.png"));
         } },
+        { "Tabs_DocumentCrossfade_KeepsPanelFixedAndFollowsSelection", [](Automation::Engine* engine) {
+            DO(engine, "prefer motion full --wait");
+            OpenPage(engine, PageId::Tabs);
+            const auto panel = QueryBox(engine, S("tab_panel"));
+            const auto body = QueryBox(engine, S("tab_body"));
+            DO(engine, "assert tab_outgoing missing");
+            DO(engine, "click __tabs_item:2");
+            DO(engine, "assert tab_outgoing.style.opacity > 0.8");
+            DO(engine, "assert tab_body.style.opacity < 0.2");
+            // Click already advanced one 16,667 us frame after selection.
+            DO(engine, "wait --frames 1 --delta-us 33333");
+            DO(engine, "assert tab_body.style.opacity == 0.5");
+            DO(engine, "assert tab_outgoing.style.opacity == 0.5");
+            MaybeCapture(engine, S("10_crossfade.png"));
+            const auto mid = QueryBox(engine, S("tab_panel"));
+            CHECK(mid.X == panel.X && mid.Y == panel.Y && mid.Width == panel.Width && mid.Height == panel.Height);
+            for (const auto* id : { S("tab_outgoing"), S("tab_body") })
+            {
+                const auto text = QueryBox(engine, id);
+                CHECK(text.X == body.X && text.Y == body.Y && text.Height == body.Height);
+            }
+            DO(engine, "wait --frames 1 --delta-us 50000");
+            DO(engine, "assert tab_outgoing missing");
+            DO(engine, "assert tab_body.style.opacity == 1");
+            DO(engine, "click __tabs_item:1");
+            DO(engine, "click __tabs_item:2");
+            DO(engine, "assert tab_body.style.opacity > 0");
+            DO(engine, "assert tab_body.style.opacity < 1");
+            DO(engine, "click __tabs_item:3");
+            DO(engine, "assert tab_outgoing.text contains \"Latest commits\"");
+            DO(engine, "wait");
+            DO(engine, "assert tab_outgoing missing");
+            DO(engine, "assert tab_body.text contains \"Workspace defaults\"");
+            DO(engine, "click __tabs_item:2");
+            DO(engine, "click --in __tabs_item:2 --id __tabs_close");
+            DO(engine, "assert tab_outgoing missing");
+            DO(engine, "assert tab_body.style.opacity == 1");
+            DO(engine, "prefer motion reduced --wait");
+            DO(engine, "click __tabs_item:1");
+            DO(engine, "assert tab_outgoing missing");
+            DO(engine, "assert tab_body.style.opacity == 1");
+            DO(engine, "click ctrl_tabs_crossfade --wait");
+            DO(engine, "assert --in tab_panel --id __tabs_transition");
+        } },
         { "Tabs_ReorderAndTearOut_RestoresDocuments", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Tabs);
             DO(engine, "assert tabs_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("10_tabs.png"));
             DO(engine, "assert __tabs_item:1.reorderable == false");
+            DO(engine, "click ctrl_tabs_folder --wait");
+            const auto detached = QueryBox(engine, S("__tabs_item:1"));
+            CHECK(QueryBox(engine, S("tab_panel")).Y - detached.Y - detached.Height == UI::Sp(UI::Theme::Spacing::S));
+            DO(engine, "click ctrl_tabs_folder --wait");
             DO(engine, "click ctrl_tabs_reorder --wait");
             DO(engine, "assert __tabs_item:1.reorderable == true");
             DO(engine, "assert __tabs_item:1.tearOut == false");
@@ -833,6 +881,15 @@ namespace
             DO(engine, "assert tabs_status.text == \"Torn out \\\"Activity\\\"\"");
             DO(engine, "click ctrl_tabs_restore --wait");
             DO(engine, "assert stage_doc_tabs.count == 4");
+            DO(engine, "click __tabs_newtab --wait");
+            DO(engine, "assert stage_doc_tabs.activeKey == 5");
+            DO(engine, "click --in __tabs_item:2 --id __tabs_close --wait");
+            DO(engine, "click __tabs_newtab --wait");
+            DO(engine, "assert stage_doc_tabs.activeKey == 2");
+            DO(engine, "click --in __tabs_item:2 --id __tabs_close --wait");
+            DO(engine, "assert stage_doc_tabs.count == 4");
+            DO(engine, "click ctrl_tabs_restore --wait");
+            DO(engine, "assert __tabs_item:2.label == Activity");
         } },
         { "Modal_InfoDialog_RestoresFocusOnClose", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Modal);
