@@ -268,7 +268,7 @@ copy of the original definition and `Set` it again to cancel. Identical updates 
 
 ## Motion & surface material
 
-- **`UI::Motion` durations (ms):** `GlassContrast` 80, `Hover` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
+- **`UI::Motion` durations (ms):** `GlassContrast` 80, `Hover` 100, `Fade` 100, `State` 120, `Enter` 120, `Dialog` 140, `Exit`
   100, `Expand` 120. Floating layers enter from `Motion::EnterScale` (0.96).
 - Keep `UI::Animation::Float` or `UI::Animation::Color` in persistent state.
   `UI::Animation::To(&opacity, target, UI::Motion::Enter)` starts at the first target and

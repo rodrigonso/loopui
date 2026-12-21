@@ -1,5 +1,18 @@
 click --in page_nav --text Tabs --wait
 
+test "keyboard selection fades just the incoming document unless motion is reduced"
+click --in page_transition --text Fade --wait
+click __tabs_item:2 --wait
+key --action tabs.next
+assert active_doc.text == "design.md"
+assert --in doc_content --id __tabs_transition .geometry.transform.translateX == 0
+assert --in doc_content --id __tabs_transition .style.opacity < 1
+prefer motion reduced
+assert --in doc_content --id __tabs_transition .style.opacity == 1
+key --action tabs.next
+assert active_doc.text == "release.md"
+assert --in doc_content --id __tabs_transition .style.opacity == 1
+
 test "a reordered tab settles from its release point and loses elevation" --size 1280x1000
 drag __tabs_item:2 --by 190,0
 assert tabs_event.text == "Moved 1 -> 2"

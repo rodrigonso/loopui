@@ -109,6 +109,12 @@ namespace UiTests
 
         static void Shutdown() { UI::Tabs::ReleaseState(Strip); }
 
+        static f64 PageOpacity(Automation::Engine* engine)
+        {
+            const auto* page = SingleResult(DO(engine, "query __tabs_transition --fields style.opacity"));
+            return Json::AsNumber(Json::Get(Json::Get(page, S("style")), S("opacity")));
+        }
+
         static void Build()
         {
             UI::Tabs::Item items[] = {
@@ -134,6 +140,7 @@ namespace UiTests
         Session* app = OpenFor<App>({ 640, 480 }, false);
         auto* engine = app->Engine;
         App::Options.ShowNewTabDivider(false);
+        App::Options.Content.Transition = UI::Tabs::PageTransition::SlideFade;
         DO(engine, "wait --frames 2");
         const Rect32 first = QueryBorderBox(engine, S("__tabs_item:1"));
         const Rect32 second = QueryBorderBox(engine, S("__tabs_item:2"));
@@ -186,25 +193,59 @@ namespace UiTests
         using App = TabsOptionsApp;
         Session* app = OpenFor<App>({ 640, 480 }, false);
         auto* engine = app->Engine;
+        App::Options.Content.Transition = UI::Tabs::PageTransition::SlideFade;
+        App::Active = 1;
+        DO(engine, "wait --frames 3");
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX > 0");
+        const auto before = App::PageOpacity(engine);
+        App::Active = 0;
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX < 0");
+        CHECK(App::PageOpacity(engine) > before);
+        DO(engine, "wait");
+        CHECK(App::PageOpacity(engine) == 1);
+        Close(app);
+    }
+
+    void Tabs_PageFade_UsesCustomDurationAndKeepsRailStationary()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        App::Options.Orientation(UI::Tabs::Orientation::Vertical);
+        App::Options.Content.Transition = UI::Tabs::PageTransition::Fade;
+        App::Options.Content.DurationMs = 200;
+        DO(engine, "wait --frames 2");
+        CHECK(App::PageOpacity(engine) == 1);
+        App::Active = 1;
+        DO(engine, "wait --frames 1");
+        CHECK(fabs(App::PageOpacity(engine) - 0.6) < 0.001);
+        DO(engine, "assert __tabs_transition.geometry.transform.translateY == 0");
+        App::Active = 0;
+        DO(engine, "wait --frames 1 --delta-us 100000");
+        CHECK(fabs(App::PageOpacity(engine) - 0.9) < 0.001);
+        DO(engine, "wait --frames 1 --delta-us 100000");
+        CHECK(App::PageOpacity(engine) == 1);
+        Close(app);
+    }
+
+    void Tabs_DefaultPageSwitch_IsInstantWhileStripAnimates()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        auto* engine = app->Engine;
         App::Options.Tab.TextColor = Color(0, 0, 0);
         App::Options.Tab.ActiveTextColor = Color(255, 255, 255);
         App::Active = 1;
         DO(engine, "wait --frames 3");
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX > 0");
+        CHECK(App::PageOpacity(engine) == 1);
+        DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
         const auto* label = SingleResult(DO(engine, "query --in __tabs_item:1 --id __label --fields color"));
         const Color mid = JsonColor(Json::Get(label, S("color")));
         CHECK(mid.R > 0 && mid.R < 255);
-        auto opacity = [&] {
-            const auto* page = SingleResult(DO(engine, "query __tabs_transition --fields style.opacity"));
-            return Json::AsNumber(Json::Get(Json::Get(page, S("style")), S("opacity")));
-        };
-        const auto before = opacity();
         App::Active = 0;
         DO(engine, "wait --frames 1");
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX < 0");
-        CHECK(opacity() > before);
         DO(engine, "wait");
-        DO(engine, "assert __tabs_transition.style.opacity == 1");
         DO(engine, "assert --in __tabs_item:1 --id __label .color == #ffffffff");
         Close(app);
     }
@@ -892,7 +933,9 @@ namespace UiTests
                 items[i].StableID = i + 1;
             }
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.AllowReorder().ShowCloseButtons());
+            UI::Tabs::Options options = {};
+            options.Content.Transition = UI::Tabs::PageTransition::SlideFade;
+            UI::Tabs::Begin(S("strip"), Strip, options.AllowReorder().ShowCloseButtons());
             UI::BeginContainer(S("header"), UI::ElementOptions{}.Row().Width(UI::SizeFill()).AlignItems(UI::AlignItems::Center));
             const auto bar = UI::Tabs::BuildBar(Strip, items, c_count, Active);
             if (bar.ClickedIndex >= 0) Active = bar.ClickedIndex;

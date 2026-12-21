@@ -66,6 +66,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Tabs switch pages immediately by default (`PageTransition::None`). Set
+  `options.Content.Transition` to `Fade` or `SlideFade` and use `options.Content.DurationMs`
+  to override the duration without changing tab-strip animations.
 - Compact Glass controls ease text and monochrome icons between light and dark
   over 80 ms without flickering near the brightness cutoff. Try the Pill on the
   Split background in Gallery's Surface Playground.

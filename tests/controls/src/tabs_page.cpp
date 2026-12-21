@@ -23,6 +23,7 @@ namespace Controls
             bool FolderEffect = true;
             bool InactiveTabDividers = true;
             bool DragShadow = true;
+            UI::Tabs::PageTransition Transition = UI::Tabs::PageTransition::None;
             bool RailCollapsed = false;
             SChar Event[64] = {};
         };
@@ -81,22 +82,26 @@ namespace Controls
                     g->InactiveTabDividers = !g->InactiveTabDividers;
                 if (UI::Toggle::Build(S("drag_shadow"), g->DragShadow, Label(S("Drag shadow"))).Toggled)
                     g->DragShadow = !g->DragShadow;
+                const SChar* transitions[] = { S("None"), S("Fade"), S("Slide + fade") };
+                const i32 picked = Segmented(S("page_transition"), transitions, (i32)g->Transition);
+                if (picked >= 0) g->Transition = (UI::Tabs::PageTransition)picked;
             }
             UI::EndContainer();
             UI::Tabs::Item items[32] = {};
             for (u32 i = 0; i < g->TabCount; i++)
                 items[i] = { .Label = Label(g->Tabs[i].Title), .StableID = g->Tabs[i].Id, .Closable = true };
 
-            UI::Tabs::Begin(S("documents"), g->Docs,
-                UI::Tabs::Options{}
-                    .ShowCoverStrip(g->FolderEffect)
-                    .ShowInactiveTabDividers(g->InactiveTabDividers)
-                    .ShowDragShadow(g->DragShadow)
-                    .ShowCloseButtons()
-                    .AllowReorder()
-                    .ShowNewTabButton()
-                    .CloseOnMiddleClick()
-                    .Width(UI::SizeFill()));
+            UI::Tabs::Options options = {};
+            options.Content.Transition = g->Transition;
+            UI::Tabs::Begin(S("documents"), g->Docs, options
+                .ShowCoverStrip(g->FolderEffect)
+                .ShowInactiveTabDividers(g->InactiveTabDividers)
+                .ShowDragShadow(g->DragShadow)
+                .ShowCloseButtons()
+                .AllowReorder()
+                .ShowNewTabButton()
+                .CloseOnMiddleClick()
+                .Width(UI::SizeFill()));
             UI::Tabs::BeginBar(g->Docs, items, g->TabCount, g->ActiveDoc);
             for (u32 i = 0; i < g->TabCount; ++i)
             {

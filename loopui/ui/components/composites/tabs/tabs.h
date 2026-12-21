@@ -131,10 +131,19 @@ namespace UI::Tabs
         Opt<u16> CollapsedWidth = {};
     };
 
+    enum class PageTransition : u8
+    {
+        None,
+        Fade,
+        SlideFade
+    };
+
     struct ContentOptions
     {
         Opt<Margin> Margin = {};
         Opt<UI::BorderRadius> BorderRadius = {};
+        PageTransition Transition = PageTransition::None;
+        Opt<f32> DurationMs = {};
     };
 
     struct TabOptions

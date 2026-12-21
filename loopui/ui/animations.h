@@ -5,6 +5,7 @@ namespace UI::Motion
 {
     inline constexpr f32 GlassContrast = 80.0f;
     inline constexpr f32 Hover = 100.0f;
+    inline constexpr f32 Fade = 100.0f;
     inline constexpr f32 State = 120.0f;
     inline constexpr f32 Enter = 120.0f;
     inline constexpr f32 Dialog = 140.0f;

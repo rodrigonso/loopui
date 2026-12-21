@@ -1524,17 +1524,54 @@ namespace UI::Tabs
             return -1;
         }
 
-        void StartPageMotion(ContentTransition& transition, i32 direction, Orientation orientation)
+        f32 PageDuration(const ContentOptions& content)
+        {
+            if (content.Transition == PageTransition::None) return 0.0f;
+            return content.DurationMs.Or(content.Transition == PageTransition::Fade ? Motion::Fade : Motion::Enter);
+        }
+
+        void StartPageMotion(ContentTransition& transition, i32 direction, Orientation orientation, f32 durationMs)
         {
             transition._Vertical = orientation == Orientation::Vertical;
             transition.Distance = (f32)direction * Sp(Theme::Spacing::XS);
             // A second selection inherits the remaining motion instead of flashing back to the start.
             if (!transition.Progress.Finished)
             {
-                Animation::To(&transition.Progress, 1.0f, Motion::Enter);
+                Animation::To(&transition.Progress, 1.0f, durationMs);
                 if (!transition.Progress.Finished) return;
             }
-            Animation::From(&transition.Progress, 0.0f, 1.0f, Motion::Enter);
+            Animation::From(&transition.Progress, 0.0f, 1.0f, durationMs);
+        }
+
+        Element& OpenPage(ContentTransition* transition, const SChar* id, const ElementOptions& options, const ContentOptions& content)
+        {
+            Element& container = BeginContainer(id, options);
+            if (!transition) return container;
+
+            // Keep the same parent for page controls when the transition mode changes.
+            ElementOptions body = ElementOptions{}.Width(SizeFill()).Height(SizeFill());
+            body.Layout.Direction = options.Layout.Direction;
+            body.Layout.RowGap = options.Layout.RowGap;
+            body.Layout.ColumnGap = options.Layout.ColumnGap;
+            body.Layout.JustifyContent = options.Layout.JustifyContent;
+            body.Layout.AlignItems = options.Layout.AlignItems;
+            body.Layout.AlignContent = options.Layout.AlignContent;
+            body.Layout.Wrap = options.Layout.Wrap;
+            body.Layout.Reverse = options.Layout.Reverse;
+
+            f32 offset = 0.0f;
+            if (content.Transition != PageTransition::None)
+            {
+                const f32 remaining = 1.0f - Animation::To(&transition->Progress, 1.0f, PageDuration(content));
+                const bool slide = content.Transition == PageTransition::SlideFade;
+                body.Opacity(1.0f - (slide ? 0.3f : 0.4f) * remaining);
+                if (slide) offset = transition->Distance * remaining;
+            }
+
+            Element& wrapper = BeginContainer(S("__tabs_transition"), body);
+            wrapper.VisualTransform = transition->_Vertical ? Transform32{ 0.0f, offset } : Transform32{ offset, 0.0f };
+            transition->_WrapperOpen = true;
+            return container;
         }
 
         void UpdateSelection(State* state, const BarBuild& bar)
@@ -1544,25 +1581,28 @@ namespace UI::Tabs
             const u32 seeded = state->SeededKey;
             state->ActiveKey = bar.ActiveKey();
             state->SeededKey = 0;
-            if (!options._AnimateTransitions || bar.Snap || !state->ActiveKey)
+            const f32 durationMs = PageDuration(options.Content);
+            if (!options._AnimateTransitions || durationMs <= 0.0f || bar.Snap || !state->ActiveKey)
             {
-                Animation::Snap(&state->Content.Progress, 1.0f);
+                if (!state->Content.Progress.Finished) Animation::Snap(&state->Content.Progress, 1.0f);
                 return;
             }
 
             // A click can change the page this frame, before the caller supplies the new index.
             const i32 clicked = bar.Result.ClickedIndex;
-            if (clicked >= 0 && clicked != bar.ActiveIndex)
+            const bool requested = clicked >= 0 && clicked != bar.ActiveIndex;
+            const bool changed = previous && state->ActiveKey != previous && state->ActiveKey != seeded;
+            if (!requested && !changed) return;
+            if (requested) state->SeededKey = bar.Tabs[clicked].StableID;
+
+            i32 direction = 0;
+            if (options.Content.Transition == PageTransition::SlideFade)
             {
-                SeedTransition(&state->Content, clicked > bar.ActiveIndex ? 1 : -1, options._Orientation);
-                state->SeededKey = bar.Tabs[clicked].StableID;
+                const i32 from = requested ? bar.ActiveIndex : FindTabIndexByStableID(bar.Tabs, bar.Count, previous);
+                const i32 to = requested ? clicked : bar.ActiveIndex;
+                if (from >= 0) direction = to > from ? 1 : -1;
             }
-            else if (previous && state->ActiveKey != previous && state->ActiveKey != seeded)
-            {
-                const i32 from = FindTabIndexByStableID(bar.Tabs, bar.Count, previous);
-                const i32 direction = from < 0 ? 0 : bar.ActiveIndex > from ? 1 : -1;
-                StartPageMotion(state->Content, direction, options._Orientation);
-            }
+            StartPageMotion(state->Content, direction, options._Orientation, durationMs);
         }
 
         Result::Data& PublishRootData(State* state, const BarBuild& b)
@@ -1624,32 +1664,12 @@ namespace UI::Tabs
     void SeedTransition(ContentTransition* transition, i32 direction, Orientation orientation)
     {
         if (!transition || direction == 0) return;
-        StartPageMotion(*transition, direction > 0 ? 1 : -1, orientation);
+        StartPageMotion(*transition, direction > 0 ? 1 : -1, orientation, Motion::Enter);
     }
 
     Element& BeginTransition(ContentTransition* transition, const SChar* id, const ElementOptions& options)
     {
-        Element& container = BeginContainer(id, options);
-        if (!transition) return container;
-
-        const f32 progress = Animation::To(&transition->Progress, 1.0f, Motion::Enter);
-        const f32 offset = transition->Distance * (1.0f - progress);
-
-        ElementOptions wrapperOpts = ElementOptions{}.Width(SizeFill()).Height(SizeFill()).Opacity(0.7f + 0.3f * progress);
-        wrapperOpts.Layout.Direction = options.Layout.Direction;
-        wrapperOpts.Layout.RowGap = options.Layout.RowGap;
-        wrapperOpts.Layout.ColumnGap = options.Layout.ColumnGap;
-        wrapperOpts.Layout.JustifyContent = options.Layout.JustifyContent;
-        wrapperOpts.Layout.AlignItems = options.Layout.AlignItems;
-        wrapperOpts.Layout.AlignContent = options.Layout.AlignContent;
-        wrapperOpts.Layout.Wrap = options.Layout.Wrap;
-        wrapperOpts.Layout.Reverse = options.Layout.Reverse;
-
-        Element& wrapper = BeginContainer(S("__tabs_transition"), wrapperOpts);
-        wrapper.VisualTransform = transition->_Vertical ? Transform32{ 0.0f, offset } : Transform32{ offset, 0.0f };
-
-        transition->_WrapperOpen = 1;
-        return container;
+        return OpenPage(transition, id, options, { .Transition = PageTransition::SlideFade });
     }
 
     ElementResult EndTransition(ContentTransition* transition)
@@ -1879,7 +1899,7 @@ namespace UI::Tabs
         const Options& style = state->Frame.Style;
         ElementOptions defaults = Chrome::Panel().Width(SizeFill()).Height(SizeFill()).Overflow(Overflow::Hidden)
             .Margin(style.Content.Margin.Or(Margin{})).BorderRadius(BarLayout::ContentCorners(style));
-        Element& page = BeginTransition(style._AnimateTransitions ? &state->Content : nullptr, id, options.WithDefaults(defaults));
+        Element& page = OpenPage(style._AnimateTransitions ? &state->Content : nullptr, id, options.WithDefaults(defaults), style.Content);
         auto& strip = state->Frame.Root->DataAs<Result>();
         if (options.Style.BackgroundColor && !style.Tab.ActiveBackgroundColor)
         {

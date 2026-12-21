@@ -823,49 +823,38 @@ namespace
             DO(engine, "assert cal_stage.geometry.border.width > 100");
             MaybeCapture(engine, S("09_date_calendar.png"));
         } },
-        { "Tabs_DocumentCrossfade_KeepsPanelFixedAndFollowsSelection", [](Automation::Engine* engine) {
+        { "Tabs_PageTransitions_AnimateOnlyWhenSelected", [](Automation::Engine* engine) {
             DO(engine, "prefer motion full --wait");
             OpenPage(engine, PageId::Tabs);
+            DO(engine, "click __tabs_item:3");
+            DO(engine, "assert tab_body.text contains \"Workspace defaults\"");
+            DO(engine, "assert __tabs_transition.style.opacity == 1");
+            DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+            DO(engine, "click --in ctrl_tabs_transition --text Fade --wait");
             const auto panel = QueryBox(engine, S("tab_panel"));
             const auto body = QueryBox(engine, S("tab_body"));
-            DO(engine, "assert tab_outgoing missing");
             DO(engine, "click __tabs_item:2");
-            DO(engine, "assert tab_outgoing.style.opacity > 0.8");
-            DO(engine, "assert tab_body.style.opacity < 0.2");
-            // Click already advanced one 16,667 us frame after selection.
-            DO(engine, "wait --frames 1 --delta-us 33333");
-            DO(engine, "assert tab_body.style.opacity == 0.5");
-            DO(engine, "assert tab_outgoing.style.opacity == 0.5");
-            MaybeCapture(engine, S("10_crossfade.png"));
+            DO(engine, "assert tab_body.text contains \"Latest commits\"");
+            DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+            DO(engine, "assert __tabs_transition.style.opacity < 1");
+            MaybeCapture(engine, S("10_fade.png"));
             const auto mid = QueryBox(engine, S("tab_panel"));
             CHECK(mid.X == panel.X && mid.Y == panel.Y && mid.Width == panel.Width && mid.Height == panel.Height);
-            for (const auto* id : { S("tab_outgoing"), S("tab_body") })
-            {
-                const auto text = QueryBox(engine, id);
-                CHECK(text.X == body.X && text.Y == body.Y && text.Height == body.Height);
-            }
-            DO(engine, "wait --frames 1 --delta-us 50000");
-            DO(engine, "assert tab_outgoing missing");
-            DO(engine, "assert tab_body.style.opacity == 1");
-            DO(engine, "click __tabs_item:1");
-            DO(engine, "click __tabs_item:2");
-            DO(engine, "assert tab_body.style.opacity > 0");
-            DO(engine, "assert tab_body.style.opacity < 1");
+            const auto text = QueryBox(engine, S("tab_body"));
+            CHECK(text.X == body.X && text.Y == body.Y && text.Height == body.Height);
+            // Click advances 16,667 us past selection. Check the last millisecond of the 100 ms fade.
+            DO(engine, "wait --frames 1 --delta-us 82333");
+            DO(engine, "assert __tabs_transition.style.opacity < 1");
+            DO(engine, "wait --frames 1 --delta-us 1000");
+            DO(engine, "assert __tabs_transition.style.opacity == 1");
             DO(engine, "click __tabs_item:3");
-            DO(engine, "assert tab_outgoing.text contains \"Latest commits\"");
-            DO(engine, "wait");
-            DO(engine, "assert tab_outgoing missing");
-            DO(engine, "assert tab_body.text contains \"Workspace defaults\"");
             DO(engine, "click __tabs_item:2");
             DO(engine, "click --in __tabs_item:2 --id __tabs_close");
-            DO(engine, "assert tab_outgoing missing");
-            DO(engine, "assert tab_body.style.opacity == 1");
-            DO(engine, "prefer motion reduced --wait");
+            DO(engine, "assert tab_body.text contains \"Workspace defaults\"");
+            DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+            DO(engine, "click --in ctrl_tabs_transition --text \"Slide + fade\" --wait");
             DO(engine, "click __tabs_item:1");
-            DO(engine, "assert tab_outgoing missing");
-            DO(engine, "assert tab_body.style.opacity == 1");
-            DO(engine, "click ctrl_tabs_crossfade --wait");
-            DO(engine, "assert --in tab_panel --id __tabs_transition");
+            DO(engine, "assert __tabs_transition.geometry.transform.translateX < 0");
         } },
         { "Tabs_DocumentControls_ToggleDividersAndButtonsIndependently", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Tabs);

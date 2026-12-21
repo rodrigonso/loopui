@@ -332,8 +332,21 @@ Horizontal tabs open and close in place, moving their neighbours and the + butto
 with them. Remove a closed item from the model immediately. Its exit uses the model
 label and any leading catalog icon, not the custom item scope or its input targets.
 Selection changes blend the label and icon colours supplied by `GetItemContext`.
-Switching again during a page transition uses the remaining fade; removing the
-active tab fades the replacement in without sliding it.
+
+`BeginContent` switches pages immediately by default (`PageTransition::None`).
+To animate the incoming page, set `Content.Transition` before `Tabs::Begin`:
+
+```cpp
+UI::Tabs::Options options = {};
+options.Content.Transition = UI::Tabs::PageTransition::Fade;
+options.Content.DurationMs = 150; // Optional override in milliseconds.
+```
+
+`Fade` stays still and fades from 60% to 100% opacity over 100 ms. `SlideFade`
+slides along the strip axis and fades from 70% to 100% over 120 ms. Build only
+the active page. Switching again uses the remaining fade; closing the active tab
+never slides its replacement. A zero duration skips the page animation without
+affecting the strip.
 
 Dragged tabs lift with a shadow and track the pointer directly. On drop, the tab
 settles from its release point into the new slot. When you click a close button
