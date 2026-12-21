@@ -1,5 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/filesystem/filesystem.h"
+#include "loopui/platform/image/codec_internal.h"
 #include "loopui/renderer/image.h"
 #include "loopui/renderer/image_internal.h"
 #include "loopui/platform/resources/resources.h"

@@ -6,6 +6,8 @@
 #include "loopui/renderer/internal/text.h"
 #include "loopui/renderer/family.h"
 #include "loopui/platform/text/text_internal.h"
+#include <algorithm>
+#include <type_traits>
 
 namespace Renderer
 {

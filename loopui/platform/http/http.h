@@ -1,6 +1,5 @@
 #pragma once
 #include "loopui/core/types/arena.h"
-#include "loopui/core/types/sstring.h"
 
 namespace Http
 {

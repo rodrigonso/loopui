@@ -340,9 +340,9 @@ namespace UiTests
             case 1: SStr_Format(line, S("pointer %s %u,%u --button %s"), next(2) ? S("down") : S("up"), next(640), next(480),
                         next(4) ? S("left") : S("right"));
                 break;
-            case 2: SStr_Format(line, S("key %s"), c_keys[next(sizeof(c_keys) / sizeof(c_keys[0]))]); break;
+            case 2: SStr_Format(line, S("key %s"), c_keys[next(LoopUI::ArrayCount(c_keys))]); break;
             case 3: SStr_Format(line, S("type \"r%u\""), next(1000)); break;
-            case 4: SStr_Format(line, S("click %s"), c_targets[next(sizeof(c_targets) / sizeof(c_targets[0]))]); break;
+            case 4: SStr_Format(line, S("click %s"), c_targets[next(LoopUI::ArrayCount(c_targets))]); break;
             case 5: SStr_Format(line, S("scroll root --by 0,%d"), (i32)next(400) - 200); break;
             default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
             }

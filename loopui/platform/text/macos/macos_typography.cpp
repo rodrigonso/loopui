@@ -39,13 +39,13 @@ namespace
 
         CTFontRef uiFont = ::CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 0.0, nullptr);
         if (!uiFont) Log::Error("Typography: CoreText could not resolve the system UI font");
-        CopyFontFamily(uiFont, S("Helvetica"), result.UI, (u32)(sizeof(result.UI) / sizeof(result.UI[0])));
+        CopyFontFamily(uiFont, S("Helvetica"), result.UI, LoopUI::ArrayCount(result.UI));
         if (uiFont) ::CFRelease(uiFont);
 
         CFStringRef emojiName = MacOS::CreateString(S("Apple Color Emoji"));
         CTFontRef emojiFont = emojiName ? ::CTFontCreateWithName(emojiName, 12.0, nullptr) : nullptr;
         if (!emojiFont) Log::Error("Typography: CoreText could not resolve the emoji font");
-        CopyFontFamily(emojiFont, S("Apple Color Emoji"), result.Emoji, (u32)(sizeof(result.Emoji) / sizeof(result.Emoji[0])));
+        CopyFontFamily(emojiFont, S("Apple Color Emoji"), result.Emoji, LoopUI::ArrayCount(result.Emoji));
         if (emojiFont) ::CFRelease(emojiFont);
         if (emojiName) ::CFRelease(emojiName);
 

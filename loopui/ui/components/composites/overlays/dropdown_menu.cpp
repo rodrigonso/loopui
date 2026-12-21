@@ -7,6 +7,7 @@
 #include "loopui/ui/components/controls/badge.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
+#include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"

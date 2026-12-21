@@ -68,12 +68,12 @@ namespace Controls
         constexpr const SChar* c_fruits[] = {
             S("Apple"), S("Apricot"), S("Banana"), S("Blackberry"), S("Blueberry"), S("Cherry"), S("Damson"), S("Elderberry"),
         };
-        constexpr u32 c_fruitCount = sizeof(c_fruits) / sizeof(c_fruits[0]);
+        constexpr u32 c_fruitCount = LoopUI::ArrayCount(c_fruits);
 
         constexpr const SChar* c_tags[] = {
             S("Design"), S("Engineering"), S("Product"), S("Marketing"), S("QA"), S("Security"), S("Docs"), S("Release"),
         };
-        constexpr u32 c_tagCount = sizeof(c_tags) / sizeof(c_tags[0]);
+        constexpr u32 c_tagCount = LoopUI::ArrayCount(c_tags);
 
         const Color c_presets[] = {
             Color(0x00, 0x90, 0xFF), Color(0x30, 0xA4, 0x6C), Color(0xE5, 0x48, 0x4D), Color(0xF7, 0x6B, 0x15),
@@ -98,7 +98,7 @@ namespace Controls
             { 202, 2, S("Collections"), false },
             { 3, 0, S("CLI"), false },
         };
-        constexpr u32 c_treeCount = sizeof(c_treeItems) / sizeof(c_treeItems[0]);
+        constexpr u32 c_treeCount = LoopUI::ArrayCount(c_treeItems);
 
         const TreeItem* FindTreeItem(u64 id)
         {

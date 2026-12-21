@@ -267,5 +267,5 @@ u32 Input::GetModifierDisplayOrder(const u16** outOrder)
 {
     static constexpr u16 c_order[] = { Modifier::Control, Modifier::Alt, Modifier::Shift, Modifier::Primary, Modifier::Super };
     *outOrder = c_order;
-    return (u32)(sizeof(c_order) / sizeof(c_order[0]));
+    return LoopUI::ArrayCount(c_order);
 }

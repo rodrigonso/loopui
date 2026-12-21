@@ -4,7 +4,7 @@
 #include "loopui/ui/components/controls/app_bar.h"
 #include <array>
 #include <cmath>
-#include <iterator>
+#include <initializer_list>
 #import <AppKit/AppKit.h>
 
 namespace
@@ -22,7 +22,7 @@ namespace
         { 64, Action::Resize }, { 38, Action::ToggleFullScreen }, { 46, Action::ToggleFullScreen }, { 0 }, { 64 }, { 0 },
     };
     constexpr NSWindowButton c_buttons[] = { NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton };
-    using ButtonFrames = std::array<NSRect, std::size(c_buttons)>;
+    using ButtonFrames = std::array<NSRect, LoopUI::ArrayCount(c_buttons)>;
     u32 g_step = 0;
 
     void Build()
@@ -65,7 +65,7 @@ namespace
         if (height) LoopTest::Expect(metrics.LeadingControlInset == (u16)ceil(NSMaxX(zoom) + 8.0), "leading inset follows buttons");
         const CGFloat firstDx = [window standardWindowButton:c_buttons[0]].frame.origin.x - native[0].origin.x;
 
-        for (size_t i = 0; i < std::size(c_buttons); ++i)
+        for (size_t i = 0; i < LoopUI::ArrayCount(c_buttons); ++i)
         {
             NSButton* button = [window standardWindowButton:c_buttons[i]];
             if (!LoopTest::Expect(button && !button.hidden, "native button visible")) continue;
@@ -142,7 +142,7 @@ namespace
         dispatch_async(dispatch_get_main_queue(), ^{
             RunStep(window, step, ^{
                 EventQueue::Call(queue, [](void*) {
-                    if (++g_step == std::size(c_steps)) Host::RequestShutdown();
+                    if (++g_step == LoopUI::ArrayCount(c_steps)) Host::RequestShutdown();
                 }, nullptr);
             });
         });
@@ -158,6 +158,6 @@ int main()
     config.AppDataDirectory = directory.Path;
     config.Build = Build;
     const int result = Host::RunWindow(config, { .Between = Between });
-    LoopTest::Expect(g_step == std::size(c_steps), "all app bar layouts checked");
+    LoopTest::Expect(g_step == LoopUI::ArrayCount(c_steps), "all app bar layouts checked");
     return LoopTest::g_failures ? 1 : result;
 }

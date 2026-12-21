@@ -1,7 +1,6 @@
 #include "loopui/loopui.h"
 #include "controls.h"
 #include "automation.h"
-#include <iterator>
 
 namespace App
 {
@@ -36,7 +35,7 @@ namespace App
             &Controls::CollectionsPage,
             &Controls::StressPage,
         };
-        constexpr u32 c_pageCount = sizeof(c_pages) / sizeof(c_pages[0]);
+        constexpr u32 c_pageCount = LoopUI::ArrayCount(c_pages);
 
         void TopBar()
         {
@@ -50,7 +49,7 @@ namespace App
                 const SChar* accents[(u32)UI::Theme::Accent::Count] = {};
                 for (u32 i = 0; i < (u32)UI::Theme::Accent::Count; i++) accents[i] = UI::Theme::AccentName((UI::Theme::Accent)i);
                 i64 accent = (i64)UI::Settings::GetAccent();
-                if (BuildCombo(S("accent"), S("accent_popup"), g->Accent, accents, std::size(accents), &accent))
+                if (BuildCombo(S("accent"), S("accent_popup"), g->Accent, accents, LoopUI::ArrayCount(accents), &accent))
                     UI::Settings::SetAccent((UI::Theme::Accent)accent);
 
                 const SChar* sizes[] = { S("Small"), S("Medium"), S("Large") };
@@ -72,8 +71,8 @@ namespace App
 
                 constexpr const SChar* speeds[] = { S("Agent: Instant"), S("Agent: Fast"), S("Agent: Normal"), S("Agent: Slow") };
                 constexpr u32 delaysMs[] = { 0, 150, 300, 600 };
-                static_assert(std::size(speeds) == std::size(delaysMs));
-                if (BuildCombo(S("agent_speed"), S("agent_speed_popup"), g->AgentSpeed, speeds, std::size(speeds), &g->SpeedIndex))
+                static_assert(LoopUI::ArrayCount(speeds) == LoopUI::ArrayCount(delaysMs));
+                if (BuildCombo(S("agent_speed"), S("agent_speed_popup"), g->AgentSpeed, speeds, LoopUI::ArrayCount(speeds), &g->SpeedIndex))
                     Host::SetAutomationActionDelay(delaysMs[g->SpeedIndex]);
             }
             UI::EndContainer();

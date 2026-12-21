@@ -30,7 +30,7 @@ namespace Controls
         State* g = nullptr;
 
         constexpr const SChar* c_fruits[] = { S("Apple"), S("Banana"), S("Cherry"), S("Damson") };
-        constexpr u32 c_fruitCount = sizeof(c_fruits) / sizeof(c_fruits[0]);
+        constexpr u32 c_fruitCount = LoopUI::ArrayCount(c_fruits);
 
         void Buttons()
         {

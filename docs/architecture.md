@@ -99,6 +99,11 @@ OS headers directly. `LoopUIMacOS` owns the Objective-C++ sources and enables AR
 that language. PCH reliance is limited to compiled target sources: backend *headers* still include
 their prerequisites explicitly, because a header must compile on its own terms.
 
+`pch_core.h` and `pch_platform.h` are also included as ordinary text by sources built without
+a precompiled header. Keep standard-library dependencies such as `<algorithm>` local to the
+files that use them. For built-in arrays, `LoopUI::ArrayCount(array)` gives the element count
+at compile time and rejects pointers.
+
 **Lower layers cannot depend on higher ones.** In particular, `host/` does not know about the
 automation server, and `automation/` cannot call back into the entry point by including its headers.
 A capability exists to be called by the layers above

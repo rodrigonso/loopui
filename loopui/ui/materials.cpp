@@ -12,7 +12,6 @@
 #include "loopui_shaders/LoopUISolid.h"
 #include "loopui_shaders/LoopUIWideBlur.h"
 #include <float.h>
-#include <iterator>
 
 namespace UI::Materials
 {
@@ -141,7 +140,7 @@ namespace UI::Materials
                 const f32 c = 0.5f * n - variance;
                 const f32 maxSpacing = n < 4 ? 0.5f : n < 8 ? 2.0f / 3.0f : 1.0f;
                 const bool fits = (a * maxSpacing + b) * maxSpacing + c >= 0;
-                if (fits || i + 1 == std::size(passCounts))
+                if (fits || i + 1 == LoopUI::ArrayCount(passCounts))
                     return { n, (sqrtf(b * b - 4 * a * c) - b) / (2 * a), scale };
             }
         }

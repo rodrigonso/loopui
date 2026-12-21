@@ -10,7 +10,6 @@
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
-#include "loopui/ui/components/primitives/scrollbar.h"
 
 #include <string.h>
 

@@ -205,5 +205,5 @@ namespace Icons
         S("checklist"), // Trackers
         S("paintpalette"), // Color
     };
-    static_assert(sizeof(c_sfSymbolNames) / sizeof(c_sfSymbolNames[0]) == (u32)Id::Count);
+    static_assert(LoopUI::ArrayCount(c_sfSymbolNames) == (u32)Id::Count);
 }

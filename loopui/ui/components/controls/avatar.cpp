@@ -134,7 +134,7 @@ namespace UI::Avatar
         const bool hasImage = ::Image::GetInfo(options._Image).Status == ::Image::Status::Ready;
         const u16 radius = options._Square ? CornerRadiusForHeight((f32)diameter) : (u16)(diameter / 2);
 
-        const Theme::AccentSwatch swatch = Theme::GetAccentSwatch(c_palette[HashName(name) % (sizeof(c_palette) / sizeof(c_palette[0]))]);
+        const Theme::AccentSwatch swatch = Theme::GetAccentSwatch(c_palette[HashName(name) % LoopUI::ArrayCount(c_palette)]);
 
         ElementOptions defaults = ElementOptions{}
                                       .Width(SizePixels(diameter))

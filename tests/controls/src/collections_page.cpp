@@ -42,7 +42,7 @@ namespace Controls
             S("Argentina"), S("Brazil"), S("Canada"), S("Denmark"), S("Egypt"), S("France"), S("Germany"), S("India"),
             S("Japan"), S("Kenya"), S("Mexico"), S("Norway"), S("Portugal"), S("Spain"), S("Sweden"), S("Uruguay"),
         };
-        constexpr u32 c_countryCount = sizeof(c_countries) / sizeof(c_countries[0]);
+        constexpr u32 c_countryCount = LoopUI::ArrayCount(c_countries);
 
         struct TreeEntry
         {
@@ -64,7 +64,7 @@ namespace Controls
             { 9, 8, S("controls.test"), false },
             { 10, 0, S("README.md"), false },
         };
-        constexpr u32 c_treeEntryCount = sizeof(c_treeEntries) / sizeof(c_treeEntries[0]);
+        constexpr u32 c_treeEntryCount = LoopUI::ArrayCount(c_treeEntries);
 
         constexpr const SChar* c_paletteRoot[] = {
             S("Open File"), S("Switch Theme"), S("Run Tests"), S("Export Report"), S("Change Accent"),

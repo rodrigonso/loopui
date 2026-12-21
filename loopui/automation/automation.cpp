@@ -2587,7 +2587,7 @@ namespace Automation
                 S("Home"), S("Desktop"), S("Documents"), S("Downloads"), S("Pictures"),
                 S("Music"), S("Videos"), S("AppData"), S("Cache"), S("Temporary"),
             };
-            if ((u32)directory >= sizeof(names) / sizeof(names[0])) return nullptr;
+            if ((u32)directory >= LoopUI::ArrayCount(names)) return nullptr;
             const SChar* root = static_cast<Engine*>(user)->Folders;
             const SChar* path = FileSystem::JoinPath(arena, root, names[(u32)directory]);
             return path && FileSystem::MakeDirectory(root) && FileSystem::MakeDirectory(path) ? path : nullptr;

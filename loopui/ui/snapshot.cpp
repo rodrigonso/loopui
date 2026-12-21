@@ -1,6 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/ui/ui_internal.h"
-#include "loopui/renderer/icons/icons_internal.h"
+#include <initializer_list>
 
 namespace UI
 {
@@ -151,7 +151,7 @@ namespace UI
                 Num(&r, S("opacity"), s.Opacity, 1);
                 constexpr const SChar* layers[] = { S("normal"), S("raised"), S("overlay"), S("drag"), S("chrome"), S("popup"), S("modal"), S("debug") };
                 constexpr const SChar* cursors[] = { S("arrow"), S("iBeam"), S("hand"), S("sizeNS"), S("sizeWE"), S("sizeNWSE"), S("sizeNESW"), S("sizeAll"), S("wait"), S("notAllowed") };
-                static_assert(sizeof(layers) / sizeof(layers[0]) == (u32)Layer::Count && sizeof(cursors) / sizeof(cursors[0]) == (u32)Cursor::Count);
+                static_assert(LoopUI::ArrayCount(layers) == (u32)Layer::Count && LoopUI::ArrayCount(cursors) == (u32)Cursor::Count);
                 Name(&r, S("layer"), layers, (u32)s.Layer);
                 Name(&r, S("cursor"), cursors, (u32)s.Cursor);
                 Flag(&r, S("backdropShader"), s.Backdrop != 0);

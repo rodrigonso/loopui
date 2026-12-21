@@ -72,7 +72,7 @@ namespace Automation
     };
     constexpr PerfElementCounter PerfElementCounters[] = { { LOOPUI_S("elements"), LOOPUI_S("built") }, { LOOPUI_S("elements"), LOOPUI_S("created") },
         { LOOPUI_S("layout"), LOOPUI_S("computed") }, { LOOPUI_S("text"), LOOPUI_S("requests") }, { LOOPUI_S("text"), LOOPUI_S("shaped") } };
-    constexpr u32 PerfElementCounterCount = sizeof(PerfElementCounters) / sizeof(PerfElementCounters[0]);
+    constexpr u32 PerfElementCounterCount = LoopUI::ArrayCount(PerfElementCounters);
     u32 FindPerfElementCounter(const Json::Value& names);
 
     enum class PointerAction : u8

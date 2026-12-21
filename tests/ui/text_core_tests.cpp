@@ -7,7 +7,6 @@
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/components/internal/text_core.h"
-#include <iterator>
 
 namespace UiTests
 {
@@ -65,8 +64,8 @@ namespace UiTests
             const Layout* layout = ResolveLayout(state, UI::GetArena(), width, font);
             const u32 starts[] = { 0, 2, 5, 7, 9, 11, 12 };
             const u32 ends[] = { 1, 5, 6, 9, 10, 11, 17 };
-            CHECK(layout->LineCount == std::size(starts));
-            for (u32 i = 0; i < layout->LineCount && i < std::size(starts); i++)
+            CHECK(layout->LineCount == LoopUI::ArrayCount(starts));
+            for (u32 i = 0; i < layout->LineCount && i < LoopUI::ArrayCount(starts); i++)
             {
                 const Line line = layout->LineAt(i);
                 CHECK(line.Start == starts[i]);

@@ -1,7 +1,6 @@
 #pragma once
 #include "loopui/core/crash_internal.h"
 #include "loopui/core/types/basictypes.h"
-#include "loopui/core/types/schar.h"
 
 namespace Crash
 {

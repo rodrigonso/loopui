@@ -7,7 +7,6 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/internal/text_core.h"
-#include <iterator>
 
 namespace UiTests
 {
@@ -18,14 +17,14 @@ namespace UiTests
         static inline UI::TextEditor::State* Editor = nullptr;
         static inline Mode Whitespace = Mode::None;
         static inline bool Wrap = true;
-        static inline Rect32 Carets[std::size(Sample)] = {};
+        static inline Rect32 Carets[LoopUI::ArrayCount(Sample)] = {};
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Editor = UI::TextEditor::MakeState();
             Whitespace = Mode::None;
             Wrap = true;
-            UI::TextEditor::SetText(Editor, Sample, std::size(Sample) - 1);
+            UI::TextEditor::SetText(Editor, Sample, LoopUI::ArrayCount(Sample) - 1);
         }
 
         static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
@@ -36,7 +35,7 @@ namespace UiTests
             UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}
                 .Width(UI::SizePixels(280)).Height(UI::SizePixels(200)).LineNumbers().LineGaps(&gap, 1)
                 .FontSize(20).TabWidth(4).WrapText(Wrap).RenderWhitespace(Whitespace).WhitespaceColor(Color(255, 0, 255, 255)));
-            for (u32 i = 0; i < std::size(Carets); i++) Carets[i] = UI::TextEditor::CaretRect(Editor, i).Or(Rect32{});
+            for (u32 i = 0; i < LoopUI::ArrayCount(Carets); i++) Carets[i] = UI::TextEditor::CaretRect(Editor, i).Or(Rect32{});
         }
 
         static Image::Pixels Capture(Session* app, Mode mode, SArena* arena)
@@ -69,11 +68,11 @@ namespace UiTests
         using App = TextEditorWhitespaceApp;
         using Mode = App::Mode;
         Session* app = OpenFor<App>({ 300, 220 });
-        auto check = [&](Mode mode, const SChar (&expected)[std::size(App::Sample)])
+        auto check = [&](Mode mode, const SChar (&expected)[LoopUI::ArrayCount(App::Sample)])
         {
             const SArenaTemp scratch = SArena_BeginScratch();
             const Image::Pixels frame = App::Capture(app, mode, scratch.Arena);
-            for (u32 i = 0; i + 1 < std::size(App::Carets); i++)
+            for (u32 i = 0; i + 1 < LoopUI::ArrayCount(App::Carets); i++)
             {
                 if (App::Sample[i] == u'\n') continue;
                 Rect32 cell = App::Carets[i];

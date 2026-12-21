@@ -1,6 +1,5 @@
 #pragma once
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/reorder_core.h"
 #include "loopui/ui/components/composites/collections/collections.h"

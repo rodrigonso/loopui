@@ -10,7 +10,6 @@
 #include <dxgi1_6.h>
 #include <dwrite_3.h>
 #include <d2d1_3.h>
-#include <dwmapi.h>
 #include <dcomp.h>
 #include <Presentation.h>
 
@@ -22,7 +21,6 @@
 #include "loopui/renderer/path_internal.h"
 #include "loopui/renderer/internal/shader_abi.h"
 #include "loopui/renderer/internal/draw_list.h"
-#include "loopui/renderer/internal/image_cache.h"
 #include "loopui/renderer/family.h"
 
 namespace Renderer

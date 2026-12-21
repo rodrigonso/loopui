@@ -3,6 +3,7 @@
 #include <ole2.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#include <initializer_list>
 
 #include "loopui/platform/image/codec.h"
 #include "loopui/platform/input/drop_internal.h"

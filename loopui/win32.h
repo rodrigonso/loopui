@@ -14,7 +14,6 @@
 #undef IsRestored
 
 #include "loopui/core/types/schar.h"
-#include "loopui/platform/logging/logger.h"
 #include "loopui/core/utils.h"
 
 namespace Win32

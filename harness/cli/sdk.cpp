@@ -66,7 +66,7 @@ namespace Harness::Cli
         {
             const SChar* output = S("");
             const SChar* args[] = { S("curl"), S("-fsSL"), S("--proto"), S("=https"), S("-A"), S("loopui-cli"), S("-o"), destination, url };
-            const int code = RunCommand(args, sizeof(args) / sizeof(args[0]), &output, 5 * 60 * 1000);
+            const int code = RunCommand(args, LoopUI::ArrayCount(args), &output, 5 * 60 * 1000);
             if (!code) return true;
             Detail(S("url"), Text(url));
             if (code > 0) Detail(S("exitCode"), Json::MakeNumber(code));
@@ -620,7 +620,7 @@ namespace Harness::Cli
 
         const SChar* tarOutput = S("");
         const SChar* tarArgs[] = { S("tar"), S("-xzf"), archive, S("--strip-components=1"), S("-C"), staging };
-        const int tarCode = RunCommand(tarArgs, sizeof(tarArgs) / sizeof(tarArgs[0]), &tarOutput, 5 * 60 * 1000);
+        const int tarCode = RunCommand(tarArgs, LoopUI::ArrayCount(tarArgs), &tarOutput, 5 * 60 * 1000);
         FileSystem::RemoveFile(archive);
         if (tarCode || !IsSdkDirectory(staging))
         {

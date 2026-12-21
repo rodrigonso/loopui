@@ -1,5 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/platform/clipboard/clipboard_internal.h"
+#include "loopui/runtime/clipboard.h"
 #include "loopui/runtime/clipboard_internal.h"
 #include "loopui/runtime/context_internal.h"
 

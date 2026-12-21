@@ -1,6 +1,6 @@
 #pragma once
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/renderer/icons/icons.h"
 #include "loopui/core/types/sstring.h"
 
 namespace UI::SegmentedButton

@@ -1,6 +1,7 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/controls/button.h"
+#include "loopui/ui/components/primitives/icon.h"
 #include "loopui/ui/components/composites/internal/filter_core.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
 #include "loopui/ui/components/composites/pickers/list_picker.h"

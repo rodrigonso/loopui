@@ -25,7 +25,7 @@ namespace UiTests
             SChar text[512] = {};
             u32 len = 0;
             for (u32 i = 0; i < 40; ++i)
-                len += SStr_Format(text + len, (u32)(sizeof(text) / sizeof(text[0])) - len, i + 1 < 40 ? S("row %u\n") : S("row %u"), i);
+                len += SStr_Format(text + len, LoopUI::ArrayCount(text) - len, i + 1 < 40 ? S("row %u\n") : S("row %u"), i);
             UI::TextEditor::SetText(Editor, text, len);
             MagnifyCount = 0;
             MagnifyTotal = 0.0f;

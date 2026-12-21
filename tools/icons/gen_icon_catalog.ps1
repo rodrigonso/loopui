@@ -279,7 +279,7 @@ if ($EmitMacOS) {
         }
     }
     $null = $symbols.AppendLine('    };')
-    $null = $symbols.AppendLine('    static_assert(sizeof(c_sfSymbolNames) / sizeof(c_sfSymbolNames[0]) == (u32)Id::Count);')
+    $null = $symbols.AppendLine('    static_assert(LoopUI::ArrayCount(c_sfSymbolNames) == (u32)Id::Count);')
     $null = $symbols.AppendLine('}')
     Write-GeneratedText $SymbolOutPath $symbols
 } elseif ($unmapped.Count -gt 0) {

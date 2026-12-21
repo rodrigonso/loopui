@@ -3,6 +3,9 @@
 #include "loopui/core/time.h"
 #include "loopui/host/host.h"
 #include "loopui_view_icon.h"
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace Harness::Cli::ViewApp
 {

@@ -1,14 +1,16 @@
 #include "loopui/pch_platform.h"
 #include "loopui/core/time.h"
 #include "loopui/core/types/synchronization.h"
-#include "loopui/renderer/image_internal.h"
+#include "loopui/platform/image/codec_internal.h"
 #include "loopui/renderer/renderer_internal.h"
 #include "loopui/renderer/internal/glyph_atlas.h"
+#include "loopui/renderer/internal/image_cache.h"
 #include "loopui/renderer/internal/shader.h"
 #include "loopui/renderer/metal/metal_renderer_internal.h"
 #include "loopui_metallib.h"
 #include "loopui/platform/windowing/macos/macos_windowing_internal.h"
 
+#include <atomic>
 #include <unistd.h>
 
 @implementation LoopUIMetalOwner
@@ -828,7 +830,7 @@ namespace Renderer
             }
             [current setVertexBuffer:buffers.Instances offset:command.Start * sizeof(DrawInstance) atIndex:LoopUIBufferIndexInstances];
             [current drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-                                indexCount:sizeof(LoopUIQuadIndices) / sizeof(LoopUIQuadIndices[0])
+                                indexCount:LoopUI::ArrayCount(LoopUIQuadIndices)
                                  indexType:MTLIndexTypeUInt16
                                indexBuffer:owner.QuadIndexBuffer
                          indexBufferOffset:0

@@ -9,6 +9,7 @@
 #include "loopui/renderer/internal/glyph_atlas.h"
 #include "loopui/renderer/renderer_internal.h"
 #include "loopui/renderer/family.h"
+#include <algorithm>
 
 namespace Renderer
 {

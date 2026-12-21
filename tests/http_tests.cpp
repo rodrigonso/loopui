@@ -89,7 +89,7 @@ namespace
         { Http::Method::Delete, "DELETE /method ", "{\"ok\":true}" },
         { Http::Method::Delete, "DELETE /method ", nullptr },
     };
-    constexpr u32 c_methodCaseCount = (u32)(sizeof(c_methodCases) / sizeof(c_methodCases[0]));
+    constexpr u32 c_methodCaseCount = LoopUI::ArrayCount(c_methodCases);
 
     u8 BodyByte(u32 i) { return (u8)(i * 7 + (i >> 8)); }
 

@@ -155,8 +155,8 @@ namespace Crash
     {
         void* image = nullptr;
         if (!::RtlPcToFileHeader((void*)address, &image) || !image) return false;
-        const DWORD length = ::GetModuleFileNameW((HMODULE)image, g_widePath, (DWORD)(sizeof(g_widePath) / sizeof(g_widePath[0])));
-        if (!length || length >= sizeof(g_widePath) / sizeof(g_widePath[0])) return false;
+        const DWORD length = ::GetModuleFileNameW((HMODULE)image, g_widePath, LoopUI::ArrayCount(g_widePath));
+        if (!length || length >= LoopUI::ArrayCount(g_widePath)) return false;
         const int written = ::WideCharToMultiByte(CP_UTF8, 0, g_widePath, (int)length, path, (int)capacity - 1, nullptr, nullptr);
         if (written <= 0) return false;
         path[written] = 0;

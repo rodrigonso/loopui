@@ -13,7 +13,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/materials.h"
-#include <iterator>
+#include <initializer_list>
 #if S_PLATFORM_WINDOWS
 #include "loopui/win32.h"
 #include <dwmapi.h>
@@ -270,7 +270,7 @@ namespace
                 else Expect(bar.A == 255, "solid app bar stays opaque");
             }
             SArena_EndScratch(scratch);
-            if (++test.Index == std::size(modes)) Host::RequestShutdown();
+            if (++test.Index == LoopUI::ArrayCount(modes)) Host::RequestShutdown();
             else UI::Settings::SetWindowMaterial(modes[test.Index]);
         };
         Host::WindowHooks hooks = {};
@@ -281,7 +281,7 @@ namespace
             Host::SetAppData(user);
         };
         const int result = Host::RunWindow(config, hooks);
-        Expect(run.Index == std::size(modes), "all backdrop changes presented");
+        Expect(run.Index == LoopUI::ArrayCount(modes), "all backdrop changes presented");
         return LoopTest::g_failures ? 1 : result;
     }
 

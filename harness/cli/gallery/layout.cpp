@@ -16,7 +16,7 @@ namespace Harness::Cli::GalleryApp
             u32 DocCount = c_initialDocCount;
             i32 ActiveDoc = 0;
             u32 RailOrder[4] = { 0, 1, 2, 3 };
-            u32 RailCount = std::size(RailOrder);
+            u32 RailCount = LoopUI::ArrayCount(RailOrder);
             i32 ActiveRail = 0;
             i32 TabMode = 0;
             bool RailCollapsed = false;
@@ -101,10 +101,10 @@ namespace Harness::Cli::GalleryApp
 
         void RestoreTabs()
         {
-            for (u32 i = 0; i < std::size(g->DocOrder); ++i) g->DocOrder[i] = i;
-            for (u32 i = 0; i < std::size(g->RailOrder); ++i) g->RailOrder[i] = i;
+            for (u32 i = 0; i < LoopUI::ArrayCount(g->DocOrder); ++i) g->DocOrder[i] = i;
+            for (u32 i = 0; i < LoopUI::ArrayCount(g->RailOrder); ++i) g->RailOrder[i] = i;
             g->DocCount = c_initialDocCount;
-            g->RailCount = std::size(g->RailOrder);
+            g->RailCount = LoopUI::ArrayCount(g->RailOrder);
             g->ActiveDoc = 0;
             g->ActiveRail = 0;
             g->TabStatus[0] = 0;
@@ -143,8 +143,8 @@ namespace Harness::Cli::GalleryApp
                         S("Immutable timeline of configuration changes and signed release artifacts."),
                         S("Published versions and upcoming release dates."),
                     };
-                    constexpr u32 capacity = std::size(titles);
-                    static_assert(capacity == std::size(bodies) && capacity == c_initialDocCount + 1);
+                    constexpr u32 capacity = LoopUI::ArrayCount(titles);
+                    static_assert(capacity == LoopUI::ArrayCount(bodies) && capacity == c_initialDocCount + 1);
                     UI::Tabs::Item items[capacity] = {};
                     for (u32 i = 0; i < g->DocCount; i++)
                         items[i] = { .Label = Label(titles[g->DocOrder[i]]), .StableID = 1 + g->DocOrder[i] };
@@ -187,7 +187,7 @@ namespace Harness::Cli::GalleryApp
                 {
                     const SChar* labels[] = { S("Inbox"), S("Issues"), S("Releases"), S("Metrics") };
                     const UI::IconId icons[] = { UI::IconId::Mail, UI::IconId::Edit, UI::IconId::Send, UI::IconId::Search };
-                    UI::Tabs::Item items[std::size(labels)] = {};
+                    UI::Tabs::Item items[LoopUI::ArrayCount(labels)] = {};
                     for (u32 i = 0; i < g->RailCount; i++)
                         items[i] = { .Label = Label(labels[g->RailOrder[i]]), .StableID = 10 + g->RailOrder[i], .Icon = icons[g->RailOrder[i]], .Closable = false };
 
@@ -198,7 +198,8 @@ namespace Harness::Cli::GalleryApp
                         .Height(UI::SizePixels(UI::Sp(224))));
                     const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
                     UpdateTabs(bar, items, labels, g->RailOrder, g->RailCount, g->ActiveRail);
-                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar && bar.Drag.StableID >= 10 && bar.Drag.StableID < 10 + std::size(labels))
+                    if (g->TabsAllowTearOut && bar.Drag.Active && bar.Drag.OutsideBar &&
+                        bar.Drag.StableID >= 10 && bar.Drag.StableID < 10 + LoopUI::ArrayCount(labels))
                         SStr_Format(dragHint, S("Release to tear out \"%s\""), labels[bar.Drag.StableID - 10]);
 
                     UI::Tabs::BeginContent(g->RailTabs, S("rail_pane"),
@@ -259,9 +260,8 @@ namespace Harness::Cli::GalleryApp
                     toggle(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder")));
                     toggle(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out")));
                     toggle(S("ctrl_tabs_shadow"), g->TabDragShadow, Label(S("Drag shadow")));
-                    if (g->DocCount != c_initialDocCount || g->RailCount != std::size(g->RailOrder) ||
-                        !std::is_sorted(std::begin(g->DocOrder), std::end(g->DocOrder)) ||
-                        !std::is_sorted(std::begin(g->RailOrder), std::end(g->RailOrder)))
+                    if (g->DocCount != c_initialDocCount || g->RailCount != LoopUI::ArrayCount(g->RailOrder) ||
+                        !std::ranges::is_sorted(g->DocOrder) || !std::ranges::is_sorted(g->RailOrder))
                     {
                         if (UI::Button::Build(S("ctrl_tabs_restore"), Label(S("Restore tabs")), UI::Button::Options{}.Outline()).Activated())
                             RestoreTabs();

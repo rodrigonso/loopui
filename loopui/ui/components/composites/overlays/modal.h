@@ -1,7 +1,6 @@
 #pragma once
 #include "loopui/ui/ui.h"
 #include "loopui/ui/components/controls/button.h"
-#include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/core/types/sstring.h"
 
 namespace UI::Modal

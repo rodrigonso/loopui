@@ -2,7 +2,6 @@
 #include "harness/cli/gallery/state.h"
 #include "harness/cli/studio.h"
 #include "loopui_gallery_icon.h"
-#include <iterator>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -35,7 +34,7 @@ namespace Harness::Cli::GalleryApp
             { S("Collections"), IconId::Grid },
             { S("Tools"), IconId::Repair },
         };
-        static_assert(std::size(c_groups) == (u32)Group::Count);
+        static_assert(LoopUI::ArrayCount(c_groups) == (u32)Group::Count);
 
         struct Example
         {
@@ -124,7 +123,7 @@ namespace Harness::Cli::GalleryApp
                 for (u32 i = 0; i < count; ++i)
                 {
                     const auto id = (u32)page.Items[i].Id;
-                    if (id >= std::size(seen) || seen[id] || (count > 1 && !page.Items[i].Tab)) return false;
+                    if (id >= LoopUI::ArrayCount(seen) || seen[id] || (count > 1 && !page.Items[i].Tab)) return false;
                     seen[id] = true;
                 }
             }
@@ -293,7 +292,7 @@ namespace Harness::Cli::GalleryApp
             UI::Accordion::Begin(S("nav_groups"), g->Groups, UI::Accordion::Options{}.Bare().Dividers(false)
                 .AllowMultiple().Padding(UI::Padding(0)).Content(UI::ElementOptions{}.Padding(UI::Padding(0))
                     .Gap(UI::Sp(2)).RenderForeground(DrawSectionGuide)));
-            for (u32 group = 1; group < std::size(c_groups); ++group)
+            for (u32 group = 1; group < LoopUI::ArrayCount(c_groups); ++group)
             {
                 UI::Accordion::BeginItem(g->Groups, group);
                 UI::Accordion::BeginHeader(g->Groups, UI::Accordion::ItemOptions{}.Height(rowHeight).Padding(UI::Padding(0, inset)));
@@ -400,7 +399,7 @@ namespace Harness::Cli::GalleryApp
             g->Host.Navigate = NavigateTo;
             g->Search = UI::TextInput::MakeState(80);
             g->Groups = UI::Accordion::MakeState();
-            for (u32 group = 1; group < std::size(c_groups); ++group) UI::Accordion::SetExpanded(g->Groups, group, true);
+            for (u32 group = 1; group < LoopUI::ArrayCount(c_groups); ++group) UI::Accordion::SetExpanded(g->Groups, group, true);
             g->Examples = UI::Tabs::MakeState();
             g->Sidebar.Flyout = UI::Popover::MakeState();
             g->FindPage = UI::Input::RegisterAction(S("gallery.findPage"), UI::Input::ActionOptions{}

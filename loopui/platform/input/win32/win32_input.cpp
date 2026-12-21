@@ -2,7 +2,6 @@
 #include "loopui/platform/input/input.h"
 #include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/input/win32/win32_input_internal.h"
-#include "loopui/core/types/arena.h"
 
 namespace
 {
@@ -214,5 +213,5 @@ u32 Input::GetModifierDisplayOrder(const u16** outOrder)
 {
     static constexpr u16 c_order[] = { Modifier::Primary, Modifier::Control, Modifier::Shift, Modifier::Alt, Modifier::Super };
     *outOrder = c_order;
-    return (u32)(sizeof(c_order) / sizeof(c_order[0]));
+    return LoopUI::ArrayCount(c_order);
 }

@@ -2,7 +2,6 @@
 #include "loopui/platform/image/codec.h"
 #include "loopui/platform/image/codec_internal.h"
 #include <wincodec.h>
-#include <propvarutil.h>
 
 namespace Image
 {
