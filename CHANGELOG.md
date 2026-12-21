@@ -12,6 +12,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Added
 
+- Horizontal tabs with a + button fade at overflowing edges. Set
+  `Bar.OverflowFadeWidth` to customise the fade or `0` to disable it.
 - `UI::Tabs::Options` now supports `ShowInactiveTabDividers(false)` independently of
   the + button divider. Dragged tabs have a softer shadow; `ShowDragShadow(false)`
   turns it off for an individual bar.
@@ -220,6 +222,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Partially scrolled tabs no longer paint their active outline or page join into
+  the new-tab button area. Visible edges retain their curved shoulders.
 - Middle-clicking a tab starts its close animation without waiting for the pointer to move.
 - Light Glass follows the theme's surface tint and no longer brightens dark-mode
   backdrops. Compact labels and icons adapt to the resulting glass brightness.

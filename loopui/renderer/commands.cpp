@@ -1,5 +1,7 @@
 #include "loopui/pch_platform.h"
 
+#include <utility>
+
 #include "loopui/renderer/internal/draw_list.h"
 #include "loopui/renderer/renderer_internal.h"
 
@@ -31,6 +33,17 @@ namespace Renderer
             bool Uniform() const { return L == T && T == R && R == B; }
             bool Any() const { return L > 0 || T > 0 || R > 0 || B > 0; }
         };
+
+        Rect32f PhysicalClipRect(Rect32 rect, bool snap)
+        {
+            const f32 dpi = g_frameState->DpiScale;
+            f32 x, y, w, h;
+            TransformRect((f32)rect.Left, (f32)rect.Top, (f32)(rect.Right - rect.Left), (f32)(rect.Bottom - rect.Top),
+                g_frameState->CurrentTransform, x, y, w, h);
+            const Rect32f bounds = { x * dpi, y * dpi, (x + w) * dpi, (y + h) * dpi };
+            if (!snap || !ShouldSnapToPixelGrid()) return bounds;
+            return { SnapPhysical(bounds.Left), SnapPhysical(bounds.Top), SnapPhysical(bounds.Right), SnapPhysical(bounds.Bottom) };
+        }
 
         f32 PhysicalThickness(f32 logicalThickness)
         {
@@ -548,18 +561,13 @@ namespace Renderer
 
     void PushSurfaceClip(Rect32 clipRect, Corners radii, bool snap)
     {
-        const f32 dpi = g_frameState->DpiScale;
-        f32 txX, txY, txW, txH;
-        TransformRect((f32)clipRect.Left, (f32)clipRect.Top, (f32)(clipRect.Right - clipRect.Left), (f32)(clipRect.Bottom - clipRect.Top),
-            g_frameState->CurrentTransform, txX, txY, txW, txH);
-        Rect32f physRect = { txX * dpi, txY * dpi, (txX + txW) * dpi, (txY + txH) * dpi };
-        if (snap && ShouldSnapToPixelGrid())
-        {
-            physRect = { SnapPhysical(physRect.Left), SnapPhysical(physRect.Top), SnapPhysical(physRect.Right),
-                SnapPhysical(physRect.Bottom) };
-        }
+        DrawListPushClip(PhysicalClipRect(clipRect, snap), radii);
+    }
 
-        DrawListPushClip(physRect, radii);
+    void PushFadeClipRect(Rect32 clipRect, u16 fadeLeft, u16 fadeRight)
+    {
+        if (g_frameState->CurrentTransform.M11 < 0) std::swap(fadeLeft, fadeRight);
+        DrawListPushClip(PhysicalClipRect(clipRect, true), {}, fadeLeft, fadeRight);
     }
 
     void PushClipRect(Rect32 clipRect, u16 crTL, u16 crTR, u16 crBR, u16 crBL)

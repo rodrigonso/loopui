@@ -70,7 +70,7 @@ namespace Renderer
                 && InsideCorner(right, bottom, radii[2]) && InsideCorner(left, bottom, radii[3]);
         }
 
-        bool RectAvoidsRoundedMask(const DrawList& dl, u32 mask, Rect32f rect)
+        bool RectAvoidsMask(const DrawList& dl, u32 mask, Rect32f rect)
         {
             rect = { floorf(rect.Left), floorf(rect.Top), ceilf(rect.Right), ceilf(rect.Bottom) };
             for (u32 m = mask; m != 0;)
@@ -166,7 +166,7 @@ namespace Renderer
                 const auto& clip = dl.Clips.Data[quad.ClipIndex];
                 if (rect.Left < clip.Left || rect.Top < clip.Top || rect.Right > clip.Right || rect.Bottom > clip.Bottom) continue;
                 const Rect32f bounds = { quad.PosX, quad.PosY, quad.PosX + quad.SizeW, quad.PosY + quad.SizeH };
-                if (RoundedRectContains(bounds, quad.CornerRadii, rect) && (!clip.Mask || RectAvoidsRoundedMask(dl, clip.Mask, rect))) return true;
+                if (RoundedRectContains(bounds, quad.CornerRadii, rect) && (!clip.Mask || RectAvoidsMask(dl, clip.Mask, rect))) return true;
             }
         }
         return false;
@@ -212,7 +212,7 @@ namespace Renderer
         }
     }
 
-    void DrawListPushClip(Rect32f rect, Corners radii)
+    void DrawListPushClip(Rect32f rect, Corners radii, u16 fadeLeft, u16 fadeRight)
     {
         DrawList& dl = g_frameState->DrawList;
         if (dl.ClipDepth >= c_maxClipDepth)
@@ -235,20 +235,35 @@ namespace Renderer
         const u32 parentMask = dl.Clips.Data[current.ClipIndex].Mask;
         ClipEntry entry = current;
         entry.ScissorRect = inner;
-        if (PhysicalCornerRadii(clamped, radii, width, height))
+        const bool fade = fadeLeft || fadeRight;
+        if (fade || PhysicalCornerRadii(clamped, radii, width, height))
         {
             const f32 halfW = width * 0.5f;
             const f32 halfH = height * 0.5f;
             entry.ClipIndex = PushRectClip(dl, PhysicalBounds(inner), parentMask);
             entry.UnmaskedClipIndex = UINT32_MAX;
             ClipData& clip = dl.Clips.Data[entry.ClipIndex];
-            clip.CenterX = rect.Left + halfW;
             clip.CenterY = rect.Top + halfH;
-            clip.HalfW = halfW;
             clip.HalfH = halfH;
-            memcpy(clip.Radii, clamped, sizeof(clip.Radii));
             clip.Mask = entry.ClipIndex;
             clip.ParentMask = parentMask;
+            if (fade)
+            {
+                // Keep the full scissor, but only elide the mask inside the opaque region.
+                const f32 scale = PhysicalLengthScale();
+                const f32 left = min(fadeLeft * scale, halfW);
+                const f32 right = min(fadeRight * scale, halfW);
+                clip.HalfW = (width - left - right) * 0.5f;
+                clip.CenterX = rect.Left + left + clip.HalfW;
+                clip.InvFadeLeft = left > 0 ? 1.0f / left : 0;
+                clip.InvFadeRight = right > 0 ? 1.0f / right : 0;
+            }
+            else
+            {
+                clip.CenterX = rect.Left + halfW;
+                clip.HalfW = halfW;
+                memcpy(clip.Radii, clamped, sizeof(clip.Radii));
+            }
         }
         else if (memcmp(&inner, &outer, sizeof(Rect32)) != 0)
         {
@@ -269,7 +284,7 @@ namespace Renderer
         if (dl.ClipDepth > 1) dl.ClipDepth--;
     }
 
-    u32 DrawListResolveRoundedClip(f32 x, f32 y, f32 w, f32 h)
+    u32 DrawListResolveMaskedClip(f32 x, f32 y, f32 w, f32 h)
     {
         DrawList& dl = g_frameState->DrawList;
         ClipEntry& entry = dl.ClipStack[dl.ClipDepth - 1];
@@ -278,7 +293,7 @@ namespace Renderer
         const Rect32f scissor = PhysicalBounds(entry.ScissorRect);
         const Rect32f visible = { fmaxf(fminf(x, x + w), scissor.Left), fmaxf(fminf(y, y + h), scissor.Top),
             fminf(fmaxf(x, x + w), scissor.Right), fminf(fmaxf(y, y + h), scissor.Bottom) };
-        if (!RectAvoidsRoundedMask(dl, mask, visible)) return entry.ClipIndex;
+        if (!RectAvoidsMask(dl, mask, visible)) return entry.ClipIndex;
 
         if (entry.UnmaskedClipIndex == UINT32_MAX) entry.UnmaskedClipIndex = PushRectClip(dl, scissor, 0);
         return entry.UnmaskedClipIndex;
@@ -288,7 +303,7 @@ namespace Renderer
     {
         DrawList& dl = g_frameState->DrawList;
         const u32 parentMask = dl.Clips.Data[dl.ClipStack[dl.ClipDepth - 1].ClipIndex].Mask;
-        const u32 mask = (parentMask != 0 && RectAvoidsRoundedMask(dl, parentMask, rect)) ? 0 : parentMask;
+        const u32 mask = (parentMask != 0 && RectAvoidsMask(dl, parentMask, rect)) ? 0 : parentMask;
         return PushRectClip(dl, rect, mask);
     }
 

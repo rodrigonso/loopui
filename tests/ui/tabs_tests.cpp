@@ -488,6 +488,12 @@ namespace UiTests
             CHECK(colorAt(edge) != inside && colorAt(edge) != outside);
             CHECK(colorAt(edge + (i32)scrolled) == outside);
         }
+        const Rect32 view = QueryBorderBox(app->Engine, S("__tabs_scroll"));
+        const Color pageEdge = InkAt(app->Engine, tab.Right, view.Top + 4);
+        DO(app->Engine, "scroll __tabs_scroll --by 0,-14 --wait");
+        CHECK(QueryBorderBox(app->Engine, S("__tabs_item:8")).Bottom > view.Bottom);
+        CHECK(InkAt(app->Engine, tab.Left, view.Bottom + 1) == outside);
+        CHECK(InkAt(app->Engine, tab.Right, view.Bottom + 1) == pageEdge);
         Close(app);
     }
 
@@ -671,6 +677,62 @@ namespace UiTests
         CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == button.Left);
         CHECK(InkAt(engine, x, y) != background);
         Close(app);
+    }
+
+    static void CheckScrolledSelection(bool fade)
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>({ 320, 240 });
+        auto* engine = app->Engine;
+        const Color background(0x101010), fill(0xcc6644), edge(0xffdd99);
+        App::Options.Bar.BackgroundColor = background;
+        if (!fade) App::Options.Bar.OverflowFadeWidth = 0;
+        App::Options.Tab.HorizontalMinWidth = 180;
+        App::Options.Tab.HorizontalShrinkWidth = 180;
+        App::Page.BackgroundColor(fill).BorderColor(edge);
+        DO(engine, "wait --frames 3");
+        const Rect32 view = QueryBorderBox(engine, S("__tabs_scroll"));
+        const Rect32 plus = QueryBorderBox(engine, S("__tabs_newtab"));
+        const i32 shoulderY = QueryBorderBox(engine, S("page")).Top - 1;
+        auto checkClip = [&](i32 x, i32 inward)
+        {
+            const i32 width = fade ? UI::Sp(UI::Theme::Spacing::XL) : 0;
+            for (i32 y : { view.Top, view.Top + 4, view.Bottom })
+            {
+                auto sample = [&](i32 inset) { return InkAt(engine, x + inward * inset, y); };
+                const Color solid = y == view.Top ? edge : fill;
+                CHECK(sample(-2) == background);
+                CHECK(sample(width) == solid);
+                if (fade)
+                {
+                    const Color middle = sample(width / 2);
+                    CHECK(sample(0).R < middle.R && middle.R < solid.R);
+                }
+            }
+        };
+
+        CHECK(InkAt(engine, view.Left - 2, shoulderY) != background);
+        DO(engine, "scroll __tabs_scroll --by 0,32 --wait");
+        CHECK(QueryBorderBox(engine, S("__tabs_item:1")).Left < view.Left);
+        checkClip(view.Left, 1);
+
+        App::Active = 1;
+        DO(engine, "wait --frames 3");
+        CHECK(InkAt(engine, view.Right + 1, shoulderY) != background);
+        DO(engine, "scroll __tabs_scroll --by 0,-32 --wait");
+        CHECK(QueryBorderBox(engine, S("__tabs_item:2")).Right > view.Right);
+        checkClip(view.Right - 1, -1);
+        CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == plus.Left);
+        CHECK(!App::Activated);
+        DO(engine, "click __tabs_newtab --wait");
+        CHECK(App::Activated);
+        Close(app);
+    }
+
+    void Tabs_PartiallyScrolledSelection_ClipsOutlineAndPageJoin()
+    {
+        CheckScrolledSelection(false);
+        CheckScrolledSelection(true);
     }
 
     void Tabs_InactiveDividers_ToggleIndependentlyOfNewTabDivider()

@@ -410,13 +410,13 @@ namespace Renderer
         dl.OpaqueFill.Count = dl.Instances.Count - start;
     }
 
-    u32 DrawListResolveRoundedClip(f32 x, f32 y, f32 w, f32 h);
+    u32 DrawListResolveMaskedClip(f32 x, f32 y, f32 w, f32 h);
 
     inline u32 DrawListResolveClip(f32 x, f32 y, f32 w, f32 h)
     {
         const DrawList& dl = g_frameState->DrawList;
         const u32 clipIndex = dl.ClipStack[dl.ClipDepth - 1].ClipIndex;
-        return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveRoundedClip(x, y, w, h);
+        return dl.Clips.Data[clipIndex].Mask == 0 ? clipIndex : DrawListResolveMaskedClip(x, y, w, h);
     }
 
     inline bool PrepareSurfaceQuad(DrawInstance& quad, Rect32f rect, Color tint, bool snap = false)
@@ -561,7 +561,7 @@ namespace Renderer
         }
     }
 
-    void DrawListPushClip(Rect32f rect, Corners radii);
+    void DrawListPushClip(Rect32f rect, Corners radii, u16 fadeLeft = 0, u16 fadeRight = 0);
     void DrawListPopClip();
     u32 DrawListNarrowClip(Rect32f rect);
     bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad);

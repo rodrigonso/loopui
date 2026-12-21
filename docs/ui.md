@@ -320,6 +320,12 @@ the divider between the + button and an inactive tab. `ShowInactiveTabDividers(f
 hides only the lines between adjacent inactive horizontal tabs. Both settings
 default to `true`.
 
+Horizontal strips with a + button fade the scrolling tabs over 16 design pixels
+at each edge with hidden content. The fade narrows as you reach the end of the
+list. `Bar.OverflowFadeWidth` sets the width in logical pixels, including on
+strips without a + button. Set it to `0` for a hard clip. The fixed button and
+hit targets are unaffected.
+
 In horizontal strips, tabs and the square + button share a height and leave space between targets
 and above the page (4 design pixels at medium size). Only the active folder
 joins the page. `Bar.Gap` overrides the spacing between targets.
