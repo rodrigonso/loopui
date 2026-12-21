@@ -66,7 +66,7 @@ namespace Harness::Cli
         {
             const SChar* output = S("");
             const SChar* args[] = { S("curl"), S("-fsSL"), S("--proto"), S("=https"), S("-A"), S("loopui-cli"), S("-o"), destination, url };
-            const int code = RunCommand(args, sizeof(args) / sizeof(args[0]), &output, 5 * 60 * 1000);
+            const int code = RunCommand(args, LoopUI::ArrayCount(args), &output, 5 * 60 * 1000);
             if (!code) return true;
             Detail(S("url"), Text(url));
             if (code > 0) Detail(S("exitCode"), Json::MakeNumber(code));
@@ -620,7 +620,7 @@ namespace Harness::Cli
 
         const SChar* tarOutput = S("");
         const SChar* tarArgs[] = { S("tar"), S("-xzf"), archive, S("--strip-components=1"), S("-C"), staging };
-        const int tarCode = RunCommand(tarArgs, sizeof(tarArgs) / sizeof(tarArgs[0]), &tarOutput, 5 * 60 * 1000);
+        const int tarCode = RunCommand(tarArgs, LoopUI::ArrayCount(tarArgs), &tarOutput, 5 * 60 * 1000);
         FileSystem::RemoveFile(archive);
         if (tarCode || !IsSdkDirectory(staging))
         {
@@ -746,29 +746,79 @@ namespace Harness::Cli
         return resolveVersion(c_version, nullptr);
     }
 
-    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool hotReload,
-        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut)
+    namespace
     {
-        SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
-        if (!ResolveSdk(&project, sdkOverride, true, sdkDir, sdkVer, sdkSha)) return false;
-        if (resolvedSdkOut) SStr_Copy(resolvedSdkOut, c_maxPath, sdkDir);
+        bool SameDirectory(const SChar* a, const SChar* b)
+        {
+            SChar left[c_maxPath], right[c_maxPath];
+            if (!a[0] || !b[0] || !FullDirectoryPath(a, left) || !FullDirectoryPath(b, right)) return false;
+#if S_PLATFORM_WINDOWS
+            return !SStr_CompareIgnoreCaseAscii(left, right);
+#else
+            return Is(left, right);
+#endif
+        }
 
+        bool MatchesBuildMode(const Manifest& manifest, bool hotReload)
+        {
+            if (Json::IsBool(manifest.HotReload)) return Json::AsBool(manifest.HotReload) == hotReload;
+            // Older SDKs only record the mode on reloadable apps.
+            if (manifest.HotReload || !hotReload || !Json::IsObject(&manifest.Apps)) return false;
+            for (u32 i = 0; i < manifest.Apps.ObjectValue.Count; ++i)
+                if (StringField(&manifest.Apps.ObjectValue.Members[i].Value, S("hotModule"))[0]) return true;
+            return false;
+        }
+
+        bool HasNinjaBuild(const Manifest& manifest, const Project& project, const BuildOptions& options)
+        {
+            // Only the generated Ninja command accepts arbitrary targets and -k.
+            SChar dir[c_maxPath], file[c_maxPath], ninjaFile[64];
+            if (!Json::IsArray(&manifest.Build) || manifest.Build.ArrayValue.Count != 5
+                || !ProjectBuildDir(project, options.Arch, dir, c_maxPath) || !SameDirectory(manifest.BinaryDirectory, dir))
+                return false;
+
+            const auto* args = manifest.Build.ArrayValue.Items;
+            SStr_Format(ninjaFile, S("build-%s.ninja"), options.Config);
+            return Is(Json::AsString(&args[1]), S("-C")) && SameDirectory(Json::AsString(&args[2]), dir)
+                && Is(Json::AsString(&args[3]), S("-f")) && Is(Json::AsString(&args[4]), ninjaFile)
+                && String(&args[0]) && FileSystem::Exists(Json::AsString(&args[0]))
+                && FileSystem::JoinPath(dir, ninjaFile, file, c_maxPath) && FileSystem::Exists(file)
+                && FileSystem::JoinPath(dir, S("CMakeCache.txt"), file, c_maxPath) && FileSystem::Exists(file);
+        }
+    }
+
+    bool ResolveProjectBuild(const Project& project, const BuildOptions& options, SChar* sdkDir, Manifest* manifest)
+    {
+        if (!ResolveSdk(&project, options.Sdk, true, sdkDir, nullptr, nullptr)) return false;
+
+        *manifest = LoadManifest(project, options);
+        if (!SameDirectory(manifest->Root, sdkDir) || !MatchesBuildMode(*manifest, options.HotReload())
+            || !HasNinjaBuild(*manifest, project, options))
+            *manifest = {};
+        return true;
+    }
+
+    bool BuildProject(const Project& project, const BuildOptions& options, const SChar* target, BuildTiming* timing, SChar* sdkDir)
+    {
+        Manifest manifest;
+        if (!ResolveProjectBuild(project, options, sdkDir, &manifest)) return false;
+        if (Json::IsArray(&manifest.Build))
+            return Build(manifest, target, timing, project.Root, options.KeepGoing);
+        return BuildWithScript(project.Root, sdkDir, options, target, timing);
+    }
+
+    bool BuildWithScript(const SChar* root, const SChar* sdkDir, const BuildOptions& options,
+        const SChar* target, BuildTiming* timing, bool runTests)
+    {
         SChar self[c_maxPath] = {};
         Module::ExecutablePath(self, c_maxPath);
 
-        SChar output[c_maxPath];
-        if (!SessionFile(g_session.Name, S(".build.txt"), output))
-            return FailTransport(S("build_failed"));
-
-        const SChar* cfg = (config && config[0]) ? config : S("Debug");
-        const bool useHotReload = hotReload && SStr_CompareIgnoreCaseAscii(cfg, S("Release")) != 0;
         const SChar* args[28];
         u32 n = 0;
 
 #if defined(_WIN32)
         SChar script[c_maxPath];
         FileSystem::JoinPath(sdkDir, S("tools\\build.ps1"), script, c_maxPath);
-        const SChar* chosenArch = (arch && arch[0]) ? arch : DefaultArch();
         args[n++] = S("powershell");
         args[n++] = S("-NoProfile");
         args[n++] = S("-ExecutionPolicy");
@@ -776,18 +826,18 @@ namespace Harness::Cli
         args[n++] = S("-File");
         args[n++] = script;
         args[n++] = S("-Architecture");
-        args[n++] = chosenArch;
+        args[n++] = options.Arch ? options.Arch : DefaultArch();
         args[n++] = S("-Configuration");
-        args[n++] = cfg;
+        args[n++] = options.Config;
         args[n++] = S("-SourceDirectory");
-        args[n++] = project.Root;
+        args[n++] = root;
         if (self[0])
         {
             args[n++] = S("-Cli");
             args[n++] = self;
         }
-        if (useHotReload) args[n++] = S("-HotReload");
-        if (keepGoing) args[n++] = S("-KeepGoing");
+        if (options.HotReload()) args[n++] = S("-HotReload");
+        if (options.KeepGoing) args[n++] = S("-KeepGoing");
         if (runTests) args[n++] = S("-Test");
         if (target && target[0])
         {
@@ -795,21 +845,20 @@ namespace Harness::Cli
             args[n++] = target;
         }
 #else
-        (void)arch;
         SChar script[c_maxPath];
         FileSystem::JoinPath(sdkDir, S("tools/build.sh"), script, c_maxPath);
         args[n++] = S("/bin/sh");
         args[n++] = script;
-        args[n++] = cfg;
+        args[n++] = options.Config;
         args[n++] = S("--source-dir");
-        args[n++] = project.Root;
+        args[n++] = root;
         if (self[0])
         {
             args[n++] = S("--cli");
             args[n++] = self;
         }
-        if (useHotReload) args[n++] = S("--hot-reload");
-        if (keepGoing) args[n++] = S("--keep-going");
+        if (options.HotReload()) args[n++] = S("--hot-reload");
+        if (options.KeepGoing) args[n++] = S("--keep-going");
         if (runTests) args[n++] = S("--test");
         if (target && target[0])
         {
@@ -818,7 +867,7 @@ namespace Harness::Cli
         }
 #endif
 
-        return RunBuild(args, n, output, project.Root, elapsedMs);
+        return RunBuild(args, n, root, timing);
     }
 
     int BuildCmd(const Platform::Arguments& arguments)
@@ -829,14 +878,12 @@ namespace Harness::Cli
         if (!Parse(arguments, allowed, 0, 1) || !ParseBuildOptions(&build)) return Usage();
         const SChar* target = g_positionalCount ? g_positionals[0] : nullptr;
 
+        BuildTiming timing;
         Project project;
         if (FindProject(&project))
         {
-            u32 elapsedMs = 0;
             SChar sdkDir[c_maxPath] = {};
-            const bool hotReload = !build.IsRelease && !build.NoHotReload;
-            if (BuildProject(project, build.Sdk, build.Config, build.Arch, hotReload, target, build.KeepGoing,
-                    false, &elapsedMs, sdkDir))
+            if (BuildProject(project, build, target, &timing, sdkDir))
             {
                 g_result = Object();
                 if (target && target[0]) Set(&g_result, S("app"), Text(target));
@@ -845,7 +892,7 @@ namespace Harness::Cli
                 Set(&g_result, S("config"), Text(build.Config));
                 Set(&g_result, S("arch"), Text(build.Arch));
                 Set(&g_result, S("sdk"), Text(sdkDir));
-                Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+                Set(&g_result, S("buildMs"), Json::MakeNumber(timing.ElapsedMs));
                 AddCompilerWarnings(&g_result);
             }
             return Emit(0);
@@ -858,17 +905,17 @@ namespace Harness::Cli
             return Emit(0);
         }
 
-        const Manifest manifest = LoadManifest(build.HasConfig ? build.Config : nullptr, build.HasArch ? build.Arch : nullptr);
+        const Manifest manifest = LoadManifest(project, build);
         SChar executable[c_maxPath];
         const SChar* name = nullptr;
-        u32 elapsedMs = 0;
-        if (FindApp(manifest, target, false, executable, &name, nullptr) && Build(manifest, name, executable, &elapsedMs))
+        if (FindApp(manifest, target, false, executable, &name, nullptr) && Build(manifest, name, &timing))
         {
+            timing.MarkCurrent(executable);
             g_result = Object();
             Set(&g_result, S("app"), Text(name));
             Set(&g_result, S("executable"), Text(executable));
             if (build.HasConfig) Set(&g_result, S("config"), Text(build.Config));
-            Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+            Set(&g_result, S("buildMs"), Json::MakeNumber(timing.ElapsedMs));
             AddCompilerWarnings(&g_result);
         }
         return Emit(0);

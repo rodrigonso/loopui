@@ -1,0 +1,12 @@
+set(LOOPSHADER_SOURCES
+    include/loopshader.h
+    src/ast.h
+    src/lexer.cpp
+    src/parser.cpp
+    src/numbers.cpp
+    src/validator.cpp
+    src/writer.h
+    src/writer.cpp
+    src/hlsl.cpp
+    src/msl.cpp
+    src/app.cpp)

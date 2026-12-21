@@ -1,7 +1,6 @@
 #include "loopui/pch_platform.h"
 #include "loopui/renderer/family.h"
 #include <array>
-#include <iterator>
 
 namespace Font
 {
@@ -11,12 +10,12 @@ namespace Font
         using Typography::FamilyName;
 
         constexpr const SChar* c_generic[] = { S("system-ui"), S("emoji"), S("monospace"), S("serif") };
-        constexpr u32 c_firstCustomId = 1 + std::size(c_generic);
+        constexpr u32 c_firstCustomId = 1 + LoopUI::ArrayCount(c_generic);
 
         const SChar* NativeName(const SChar* token)
         {
             if (!SStr_CompareIgnoreCaseAscii(token, S("sans-serif"))) return FamilyName(FontRole::UI);
-            for (u32 i = 0; i < std::size(c_generic); ++i)
+            for (u32 i = 0; i < LoopUI::ArrayCount(c_generic); ++i)
                 if (!SStr_CompareIgnoreCaseAscii(token, c_generic[i])) return FamilyName((FontRole)i);
             return token;
         }
@@ -76,7 +75,7 @@ namespace Font
             u32 Intern(const SChar* name)
             {
                 const u32 length = SStr_Length(name);
-                u32& head = Buckets[Hash64Chars(name, length) % std::size(Buckets)];
+                u32& head = Buckets[Hash64Chars(name, length) % LoopUI::ArrayCount(Buckets)];
                 for (u32 id = head; id;)
                 {
                     const Entry& entry = Get(id);
@@ -103,7 +102,7 @@ namespace Font
     Family FamilyOf(const SChar* name)
     {
         if (!name || !*name) return {};
-        for (u32 i = 0; i < std::size(c_generic); ++i)
+        for (u32 i = 0; i < LoopUI::ArrayCount(c_generic); ++i)
             if (!SStr_Compare(name, c_generic[i])) return Family((FontRole)i);
 
         Families& pool = Pool();
@@ -126,7 +125,7 @@ namespace Font
         if (family.Id < c_firstCustomId)
         {
             static const auto names = [] {
-                std::array<const SChar*, std::size(c_generic)> result;
+                std::array<const SChar*, LoopUI::ArrayCount(c_generic)> result;
                 for (u32 i = 0; i < result.size(); ++i) result[i] = FamilyName((FontRole)i);
                 return result;
             }();

@@ -1,7 +1,8 @@
 #include "loopui/pch_platform.h"
 #include "loopui/renderer/internal/image_cache.h"
-
+#include "loopui/renderer/image_internal.h"
 #include "loopui/platform/logging/logger.h"
+#include <type_traits>
 
 namespace Renderer
 {

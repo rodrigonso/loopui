@@ -1,7 +1,6 @@
 #include "harness/cli/gallery/state.h"
 #include "harness/cli/studio.h"
 #include "loopui_ribbon.h"
-#include <iterator>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -185,7 +184,7 @@ namespace Harness::Cli::GalleryApp
             constexpr PageId items[] = {
                 PageId::Button, PageId::Switch, PageId::Slider, PageId::TextInput, PageId::SegmentedButton, PageId::DateCalendar
             };
-            constexpr u32 count = std::size(items);
+            constexpr u32 count = LoopUI::ArrayCount(items);
             for (u32 row = 0; row < count; row += columns)
             {
                 UI::BeginContainer(UI::KeyedID(S("featured_row"), row), RowOptions().Gap(gap).AlignItems(UI::AlignItems::Stretch));
@@ -229,7 +228,7 @@ namespace Harness::Cli::GalleryApp
         void WindowMaterialPicker(const SChar* id, UI::ComboBox::State* combo = nullptr)
         {
             const SChar* choices[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frost") };
-            static_assert(std::size(choices) == (u32)UI::WindowMaterial::Count);
+            static_assert(LoopUI::ArrayCount(choices) == (u32)UI::WindowMaterial::Count);
             const i32 picked = SettingChoice(id, choices, (i32)UI::Settings::GetWindowMaterial(), combo);
             if (picked >= 0) UI::Settings::SetWindowMaterial((UI::WindowMaterial)picked);
         }
@@ -419,7 +418,7 @@ namespace Harness::Cli::GalleryApp
                 { S("Danger"),     UI::Theme::ColorToken::Danger },
             };
             constexpr u32 columns = 4;
-            constexpr u32 count = std::size(roles);
+            constexpr u32 count = LoopUI::ArrayCount(roles);
             for (u32 start = 0; start < count; start += columns)
             {
                 UI::BeginContainer(UI::KeyedID(S("tokens"), start / columns), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)));
@@ -459,7 +458,7 @@ namespace Harness::Cli::GalleryApp
     void BuildSurfaceMaterialPicker(const SChar* id, UI::ComboBox::State* combo)
     {
         const SChar* choices[] = { S("Solid"), S("Frost"), S("Glass") };
-        static_assert(std::size(choices) == (u32)UI::SurfaceMaterial::Count);
+        static_assert(LoopUI::ArrayCount(choices) == (u32)UI::SurfaceMaterial::Count);
         const i32 picked = Overview::SettingChoice(id, choices, (i32)UI::Settings::GetSurfaceMaterial(), combo);
         if (picked >= 0) UI::Settings::SetSurfaceMaterial((UI::SurfaceMaterial)picked);
     }

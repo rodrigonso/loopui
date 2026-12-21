@@ -3,6 +3,7 @@
 #include "loopui/platform/filesystem/filesystem_internal.h"
 #include "loopui/core/types/arena.h"
 #include <shlobj.h>
+#include <wchar.h>
 
 namespace
 {

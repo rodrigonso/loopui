@@ -3,6 +3,7 @@
 #include "loopui/core/types/arena_internal.h"
 #include "loopui/core/types/synchronization.h"
 #include <atomic>
+#include <initializer_list>
 
 namespace
 {

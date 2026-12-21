@@ -4,7 +4,8 @@
 #import <AppKit/AppKit.h>
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/QuartzCore.h>
-
+#include <algorithm>
+#include <cmath>
 #include <pthread.h>
 
 #include "loopui/platform/input/drop_internal.h"

@@ -13,7 +13,6 @@
 #include "loopui/runtime/clipboard.h"
 
 #include <float.h>
-#include <iterator>
 
 namespace UI::TextCore
 {
@@ -1570,7 +1569,7 @@ namespace UI::TextCore
                 end = max(end, range.End);
                 previousDelta += (i64)range.PreviousCount - (range.End - range.First);
             }
-            if (begin == after && flow.DirtyCount == std::size(flow.Dirty))
+            if (begin == after && flow.DirtyCount == LoopUI::ArrayCount(flow.Dirty))
             {
                 flow.Dirty[0] = { 0, count, flow.Current->ParagraphCount };
                 flow.DirtyCount = 1;
@@ -1837,7 +1836,7 @@ namespace UI::TextCore
                 if (layout.SpanCount) return nullptr;
                 const Paragraph& p = layout.Paragraphs[index];
                 const SChar* text = layout.Text + p.Start;
-                u32& slot = Slots[Hash64Chars(text, p.Length) % std::size(Slots)];
+                u32& slot = Slots[Hash64Chars(text, p.Length) % LoopUI::ArrayCount(Slots)];
                 const u32 previous = slot;
                 slot = index + 1;
                 if (!previous) return nullptr;
@@ -1907,7 +1906,7 @@ namespace UI::TextCore
             const SArenaTemp temp = SArena_BeginTemp(scratch);
             Line local[8];
             const u32 affected = range.End - range.First;
-            SArray<Line> changed = { local, 0, std::size(local), scratch, nullptr };
+            SArray<Line> changed = { local, 0, LoopUI::ArrayCount(local), scratch, nullptr };
             if (affected > changed.Capacity) changed = SArray_Make<Line>(scratch, affected);
             ParagraphScan scan;
             const bool scanning = layout->Cache->IsEditor() && affected > 1;
@@ -2826,7 +2825,7 @@ namespace UI::TextCore
                 { Kind::MoveTo, left + inset, y }, { Kind::LineTo, tip, y },
                 { Kind::MoveTo, tip - head, y - head }, { Kind::LineTo, tip, y }, { Kind::LineTo, tip - head, y + head },
             };
-            Renderer::DrawPath({ arrow, std::size(arrow) }, Renderer::PathStyle{}.Stroke(color, max(1.0f, size / 14.0f)));
+            Renderer::DrawPath({ arrow, LoopUI::ArrayCount(arrow) }, Renderer::PathStyle{}.Stroke(color, max(1.0f, size / 14.0f)));
         }
 
         Range WhitespaceRange(const Layout& layout, u32 lineIndex, Run& run, const PaintLayers& layers)

@@ -92,6 +92,8 @@ namespace Harness::Cli
         bool NoBuild = false;
         bool NoHotReload = false;
         bool KeepGoing = false;
+
+        bool HotReload() const { return !IsRelease && !NoHotReload; }
     };
     bool ParseBuildOptions(BuildOptions* options);
 
@@ -161,6 +163,7 @@ namespace Harness::Cli
     struct Manifest
     {
         const Json::Value* ProtocolVersion = nullptr;
+        const Json::Value* HotReload = nullptr;
         Json::Value Apps = {};
         Json::Value Build = {};
         Json::Value Env = {};
@@ -169,7 +172,7 @@ namespace Harness::Cli
         const SChar* Root = S("");
     };
 
-    Manifest LoadManifest(const SChar* config = nullptr, const SChar* arch = nullptr);
+    Manifest LoadManifest();
     Manifest LoadSelfManifest();
     bool CheckProtocol(const Json::Value* version);
     bool HasManifestApp(const Manifest& manifest, const SChar* app);
@@ -178,11 +181,19 @@ namespace Harness::Cli
     bool FrameworkChanged(const Manifest& manifest, const SChar* executable);
     bool IsPath(const SChar* app);
     bool ResolveBuiltApp(const Manifest& manifest, const SChar* app, SChar* executable, const SChar** name, const SChar** sources = nullptr);
-    // Runs a build, writing its output to `output`. A failure reports the compiler's errors and
-    // warnings, with paths relative to root.
-    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs,
+    struct BuildTiming
+    {
+        u64 Started = 0;
+        u32 ElapsedMs = 0;
+
+        void MarkCurrent(const SChar* path) const;
+    };
+
+    // A failure reports the compiler's errors and warnings with paths relative to root.
+    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* root, BuildTiming* timing,
         const Platform::EnvVar* env = nullptr, u32 envCount = 0);
-    bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs);
+    bool Build(const Manifest& manifest, const SChar* target, BuildTiming* timing,
+        const SChar* projectRoot = nullptr, bool keepGoing = false);
     void AddCompilerWarnings(Json::Value* result);
     void DiscardBuildOutput();
 
@@ -233,10 +244,13 @@ namespace Harness::Cli
     bool FindProjectAt(const SChar* directory, Project* project, SArena* arena = nullptr);
     bool FindProject(Project* project, SArena* arena = nullptr);
     bool ProjectManifestPath(const Project& project, const SChar* config, const SChar* arch, SChar* out, u32 capacity);
+    Manifest LoadManifest(const Project& project, const BuildOptions& options);
     bool ResolveSdk(const Project* project, const SChar* overrideSdk, bool allowDownload, SChar* sdkDirOut, SChar* versionOut, SChar* sha256Out,
         bool* isLocalOut = nullptr, bool reportError = true);
-    bool BuildProject(const Project& project, const SChar* sdkOverride, const SChar* config, const SChar* arch, bool hotReload,
-        const SChar* target, bool keepGoing, bool runTests, u32* elapsedMs, SChar* resolvedSdkOut = nullptr);
+    bool ResolveProjectBuild(const Project& project, const BuildOptions& options, SChar* sdkDir, Manifest* manifest);
+    bool BuildWithScript(const SChar* root, const SChar* sdkDir, const BuildOptions& options,
+        const SChar* target, BuildTiming* timing, bool runTests = false);
+    bool BuildProject(const Project& project, const BuildOptions& options, const SChar* target, BuildTiming* timing, SChar* sdkDir);
 
     int StartCmd(const Platform::Arguments& arguments);
     int BuildCmd(const Platform::Arguments& arguments);

@@ -8,7 +8,6 @@
 #include "loopui/platform/crash/crash_internal.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/input/drop_internal.h"
-#include "loopui/platform/input/input_internal.h"
 #include "loopui/platform/logging/logger_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
 #include "loopui/renderer/icons/icons_internal.h"

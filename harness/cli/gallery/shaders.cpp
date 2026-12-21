@@ -9,7 +9,6 @@
 #include "loopui_shaders/RetroCrt.h"
 #include "loopui_shaders/Sunset.h"
 #include <initializer_list>
-#include <iterator>
 
 namespace Harness::Cli::GalleryApp
 {
@@ -327,7 +326,7 @@ namespace Harness::Cli::GalleryApp
         {
             UI::BeginContainer(S("material_tools"), WrapRowOptions());
             const SChar* variants[] = { S("Default"), S("Light"), S("Regular"), S("Heavy") };
-            static_assert(std::size(variants) == (u32)UI::MaterialVariant::Count);
+            static_assert(LoopUI::ArrayCount(variants) == (u32)UI::MaterialVariant::Count);
             const i32 picked = Segmented(S("material_variant"), variants, (i32)variant);
             if (picked >= 0)
             {

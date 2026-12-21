@@ -764,7 +764,7 @@ namespace Automation
             L::Fields[L::ReducedMotion], { S("--data-dir"), true }, { S("--live-frame"), true },
             { S("--offline"), false }, { S("--preflight"), false } };
         enum : u32 { Data = L::Count, Live, Offline, Preflight, Count };
-        static_assert(Count == sizeof(options) / sizeof(options[0]));
+        static_assert(Count == LoopUI::ArrayCount(options));
         const SChar* values[Count] = {};
         ArgumentSlots slots = { values };
         if (count && ReadArguments(arguments + 1, count - 1, options, Count, UINT64_MAX, 0, 0, &slots) && values[Data])

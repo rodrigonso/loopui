@@ -105,7 +105,7 @@ namespace
     void LogMessageW(const char* prefix, const SChar* fmt, const SFormatArg* types, u32 typeCount, va_list args)
     {
         SChar wbuffer[2048];
-        constexpr u32 wbufferCount = (u32)(sizeof(wbuffer) / sizeof(wbuffer[0]));
+        constexpr u32 wbufferCount = LoopUI::ArrayCount(wbuffer);
         u32 written = SStrInternal::FormatCheckedV(wbuffer, wbufferCount, fmt, types, typeCount, args);
 
         bool truncated = written >= wbufferCount - 1;
@@ -113,7 +113,7 @@ namespace
 
         if (truncated)
         {
-            constexpr int suffixLen = (int)(sizeof(TruncatedSuffixW) / sizeof(TruncatedSuffixW[0]) - 1);
+            constexpr int suffixLen = (int)(LoopUI::ArrayCount(TruncatedSuffixW) - 1);
             int writeAt = msgLen > suffixLen ? msgLen - suffixLen : 0;
             memcpy(wbuffer + writeAt, TruncatedSuffixW, suffixLen * sizeof(SChar));
             msgLen = writeAt + suffixLen;

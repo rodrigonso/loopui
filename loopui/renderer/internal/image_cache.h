@@ -2,7 +2,6 @@
 
 #include "loopui/core/types/arena.h"
 #include "loopui/renderer/image.h"
-#include "loopui/renderer/image_internal.h"
 #include "loopui/renderer/internal/draw_list.h"
 
 namespace Renderer

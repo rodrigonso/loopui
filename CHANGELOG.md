@@ -68,6 +68,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- `build`, `start` and `test` reuse the configured Ninja build. SDK apps skip unnecessary
+  directory scans, and Windows Debug hot-reload modules disable incremental linking.
+- Reduced clean build times by keeping heavy standard-library headers out of shared
+  framework includes. `LoopUI::ArrayCount` provides the compile-time length of a built-in
+  array without including `<iterator>`.
 - Submenus open after a 75 ms hover and switch immediately between siblings. Moving
   diagonally toward an open panel keeps it available in dropdowns, context menus
   and menu bars. Submenus also animate in and out twice as fast.

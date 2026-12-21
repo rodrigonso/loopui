@@ -1,14 +1,5 @@
 #pragma once
 
-#include <cstdint>
-#include <algorithm>
-#include <new>
-#include <type_traits>
-#include <limits>
-#include <cassert>
-#include <cmath>
-#include <utility>
-
 #include "loopui/core/compiler.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"

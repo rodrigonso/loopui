@@ -110,7 +110,7 @@ namespace Icons
 #include "loopui/renderer/icons/generated/icon_ids.inc"
 #undef LOOPUI_ICON
         };
-        static_assert(sizeof(names) / sizeof(names[0]) == (u32)Id::Count);
+        static_assert(LoopUI::ArrayCount(names) == (u32)Id::Count);
         return (u32)icon < (u32)Id::Count ? names[(u32)icon] : nullptr;
     }
 

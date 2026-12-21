@@ -1,6 +1,6 @@
 #include "tests/unit/support.h"
 #include "loopui/core/json.h"
-#include <math.h>
+#include <cmath>
 
 namespace UnitTests
 {

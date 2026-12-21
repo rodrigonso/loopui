@@ -127,7 +127,7 @@ namespace
     {
         static SChar s_message[512];
         u32 length = 0;
-        constexpr u32 capacity = (u32)(sizeof(s_message) / sizeof(s_message[0]));
+        constexpr u32 capacity = LoopUI::ArrayCount(s_message);
         char place[48];
         snprintf(place, sizeof(place), "SStr_Format argument %u ", index + 1);
         PushAscii(s_message, capacity, length, place);

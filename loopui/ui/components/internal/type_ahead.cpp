@@ -37,7 +37,7 @@ namespace UI::TypeAhead
         {
             const SChar c = chars[i];
             if (c < u' ' || (c == u' ' && state->Length == 0)) continue;
-            if (state->Length + 1 >= sizeof(state->Buffer) / sizeof(state->Buffer[0])) break;
+            if (state->Length + 1 >= LoopUI::ArrayCount(state->Buffer)) break;
             state->Buffer[state->Length++] = c;
             appended = true;
         }

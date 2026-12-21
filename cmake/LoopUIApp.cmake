@@ -634,7 +634,7 @@ extern \"C\" LOOPUI_HOT_EXPORT void LoopUI_GetAppConfig(Host::Config* out) { *ou
             loopui_configure_compilation(${_module})
             target_precompile_headers(${_module} PRIVATE "${_loopui_root}/loopui/loopui.h")
             if(WIN32)
-                target_link_options(${_module} PRIVATE /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH>")
+                target_link_options(${_module} PRIVATE /DEBUG:FULL "$<$<CONFIG:Debug>:/DEBUG:GHASH;/INCREMENTAL:NO>")
             elseif(APPLE)
                 set_target_properties(${_module} PROPERTIES
                     BUILD_RPATH "@executable_path;@loader_path"

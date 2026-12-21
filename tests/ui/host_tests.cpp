@@ -8,7 +8,6 @@
 #include "loopui/runtime/tasks_internal.h"
 #include "loopui/renderer/renderer_internal.h"
 #include "loopui/platform/windowing/windowing_internal.h"
-#include <iterator>
 
 namespace UiTests
 {
@@ -753,7 +752,7 @@ namespace UiTests
         constexpr Token colors[] = {
             Token::Warning, Token::Success, Token::TextSecondary, Token::TextSecondary, Token::TextSecondary, Token::Danger
         };
-        for (u32 row = 1; row <= std::size(colors); ++row)
+        for (u32 row = 1; row <= LoopUI::ArrayCount(colors); ++row)
         {
             SChar query[96];
             SStr_Format(query, S("query --in __row:%u event_icon --fields data.color,style.backgroundColor"), row);

@@ -18,6 +18,8 @@ using SChar = char16_t;
 
 namespace LoopUI
 {
+    template <typename T, size_t N> constexpr size_t ArrayCount(const T (&)[N]) { return N; }
+
     inline constexpr f32 PI = 3.14159265f;
     inline constexpr f32 TWO_PI = 6.28318530f;
     inline constexpr f32 HALF_PI = 1.57079632f;

@@ -3,7 +3,6 @@
 #include "loopui/ui/animations.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/theme_internal.h"
-#include <iterator>
 
 namespace UI::Theme
 {
@@ -387,8 +386,8 @@ namespace UI::Theme
             return false;
         }
         u32 length = 0;
-        while (length < std::size(theme.Name) && theme.Name[length]) ++length;
-        if (!length || length == std::size(theme.Name))
+        while (length < LoopUI::ArrayCount(theme.Name) && theme.Name[length]) ++length;
+        if (!length || length == LoopUI::ArrayCount(theme.Name))
         {
             Log::Error(S("Theme: '%s' requires a nonempty, terminated display name"), name);
             return false;
@@ -411,7 +410,7 @@ namespace UI::Theme
         }
 
         Definition value = theme;
-        for (u32 i = length + 1; i < std::size(value.Name); ++i) value.Name[i] = 0;
+        for (u32 i = length + 1; i < LoopUI::ArrayCount(value.Name); ++i) value.Name[i] = 0;
         if (Entry* entry = FindEntry(id))
         {
             if (entry->Value == value) return true;

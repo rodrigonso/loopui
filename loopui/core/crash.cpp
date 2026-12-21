@@ -66,7 +66,7 @@ namespace Crash
     void NoteCommand(const SChar* const* words, u32 count)
     {
         SChar* out = Internal::g_notes.Command;
-        constexpr u32 capacity = sizeof(Internal::g_notes.Command) / sizeof(SChar);
+        constexpr u32 capacity = LoopUI::ArrayCount(Internal::g_notes.Command);
         u32 length = 0;
         for (u32 i = 0; words && i < count; ++i)
         {

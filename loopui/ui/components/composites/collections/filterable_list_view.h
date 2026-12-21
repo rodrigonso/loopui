@@ -1,6 +1,5 @@
 #pragma once
 #include "loopui/ui/ui.h"
-#include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/composites/collections/list_view.h"
 #include "loopui/ui/components/primitives/icon.h"
 #include "loopui/core/types/sstring.h"

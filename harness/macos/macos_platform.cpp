@@ -67,7 +67,7 @@ namespace Harness::Platform
 
         void RecordTreeFile(const char* path, u64 modified, Tree* tree)
         {
-            if (modified > tree->Newest && MacOS::FromUtf8(path, tree->NewestPath, sizeof(tree->NewestPath) / sizeof(SChar)))
+            if (modified > tree->Newest && MacOS::FromUtf8(path, tree->NewestPath, LoopUI::ArrayCount(tree->NewestPath)))
                 tree->Newest = modified;
         }
 
@@ -86,7 +86,7 @@ namespace Harness::Platform
                 if (accept)
                 {
                     SChar wideName[NAME_MAX + 1];
-                    if (!MacOS::FromUtf8(name, wideName, sizeof(wideName) / sizeof(SChar)) || !accept(wideName)) return;
+                    if (!MacOS::FromUtf8(name, wideName, LoopUI::ArrayCount(wideName)) || !accept(wideName)) return;
                 }
                 RecordTreeFile(path, Nanoseconds(info.st_mtimespec), tree);
             });

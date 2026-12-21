@@ -1,6 +1,6 @@
 #pragma once
 #include "loopui/ui/components/composites/overlays/overlay.h"
-#include "loopui/ui/components/primitives/icon.h"
+#include "loopui/renderer/icons/icons.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/core/types/sstring.h"
 

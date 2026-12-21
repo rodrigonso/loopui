@@ -75,6 +75,7 @@ namespace Harness::Cli
                 || !Json::FromUtf8(g_arena, (const char*)data, (u32)size, &value))
                 return manifest;
             manifest.ProtocolVersion = Field(&value, S("protocolVersion"));
+            manifest.HotReload = Field(&value, S("hotReload"));
             if (const auto* apps = Field(&value, S("apps"))) manifest.Apps = *apps;
             if (const auto* build = Field(&value, S("build"))) manifest.Build = *build;
             if (const auto* env = Field(&value, S("env"))) manifest.Env = *env;
@@ -94,39 +95,36 @@ namespace Harness::Cli
         return LoadManifestFile(path);
     }
 
-    Manifest LoadManifest(const SChar* config, const SChar* arch)
+    Manifest LoadManifest()
     {
         Project project;
-        if (FindProject(&project))
+        if (!FindProject(&project)) return LoadSelfManifest();
+        SChar path[c_maxPath];
+        if (ProjectManifestPath(project, S("Debug"), nullptr, path, c_maxPath) && FileSystem::Exists(path))
+            return LoadManifestFile(path);
+        if (ProjectManifestPath(project, S("Release"), nullptr, path, c_maxPath))
+            return LoadManifestFile(path);
+        return {};
+    }
+
+    Manifest LoadManifest(const Project& project, const BuildOptions& options)
+    {
+        SChar path[c_maxPath];
+        if (project.Found)
         {
-            SChar path[c_maxPath];
-            if (config && config[0])
-            {
-                if (ProjectManifestPath(project, config, arch, path, c_maxPath) && FileSystem::Exists(path))
-                    return LoadManifestFile(path);
-                return {};
-            }
-            if (ProjectManifestPath(project, S("Debug"), arch, path, c_maxPath) && FileSystem::Exists(path))
-                return LoadManifestFile(path);
-            if (ProjectManifestPath(project, S("Release"), arch, path, c_maxPath) && FileSystem::Exists(path))
-                return LoadManifestFile(path);
-            return {};
+            if (!ProjectManifestPath(project, options.Config, options.Arch, path, c_maxPath)) return {};
         }
-        if (config && config[0])
+        else
         {
-            SChar self[c_maxPath], cfgDir[c_maxPath], harnessDir[c_maxPath], targetDir[c_maxPath], path[c_maxPath];
-            if (Module::ExecutablePath(self, c_maxPath))
-            {
-                ParentDirectory(self, cfgDir);
-                ParentDirectory(cfgDir, harnessDir);
-                if (FileSystem::JoinPath(harnessDir, config, targetDir, c_maxPath)
-                    && FileSystem::JoinPath(targetDir, S("loopui-apps.json"), path, c_maxPath)
-                    && FileSystem::Exists(path))
-                    return LoadManifestFile(path);
-            }
-            return {};
+            if (!options.HasConfig) return LoadSelfManifest();
+            SChar self[c_maxPath], cfgDir[c_maxPath], harnessDir[c_maxPath], targetDir[c_maxPath];
+            if (!Module::ExecutablePath(self, c_maxPath)) return {};
+            ParentDirectory(self, cfgDir);
+            ParentDirectory(cfgDir, harnessDir);
+            if (!FileSystem::JoinPath(harnessDir, options.Config, targetDir, c_maxPath)
+                || !FileSystem::JoinPath(targetDir, S("loopui-apps.json"), path, c_maxPath)) return {};
         }
-        return LoadSelfManifest();
+        return LoadManifestFile(path);
     }
 
     namespace
@@ -329,12 +327,25 @@ namespace Harness::Cli
         return true;
     }
 
-    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* output, const SChar* root, u32* elapsedMs,
+    void BuildTiming::MarkCurrent(const SChar* path) const
+    {
+        // A no-op build leaves the old timestamp. Don't hide edits made during the build.
+        if (Platform::ModifiedTime(path) < Started) Platform::SetModifiedTime(path, Started);
+    }
+
+    bool RunBuild(const SChar* const* arguments, u32 count, const SChar* root, BuildTiming* timing,
         const Platform::EnvVar* env, u32 envCount)
     {
         constexpr u32 c_buildTimeoutMs = 30 * 60 * 1000;
         g_lastBuildOutput[0] = 0;
+        SChar output[c_maxPath];
+        if (!SessionFile(g_session.Name, S(".build.txt"), output))
+        {
+            Detail(S("message"), Text(S("Could not create the build log path.")));
+            return FailTransport(S("build_failed"));
+        }
         FileSystem::RemoveFile(output);
+        timing->Started = Platform::FileTimeNow();
         const u64 started = Time::GetTickCountUs();
         Platform::Process process;
         if (!Platform::Launch(arguments, count, output, &process, env, envCount))
@@ -347,7 +358,7 @@ namespace Harness::Cli
         const auto exited = Platform::WaitForExit(process, c_buildTimeoutMs, &code);
         if (exited != Result::Success) Platform::Terminate(process);
         Platform::Release(&process);
-        *elapsedMs = (u32)((Time::GetTickCountUs() - started) / 1000);
+        timing->ElapsedMs = (u32)((Time::GetTickCountUs() - started) / 1000);
         if (exited == Result::Success && code == 0)
         {
             SStr_Copy(g_lastBuildOutput, output);
@@ -374,22 +385,28 @@ namespace Harness::Cli
         return FailTransport(S("build_failed"));
     }
 
-    bool Build(const Manifest& manifest, const SChar* app, const SChar* executable, u32* elapsedMs)
+    bool Build(const Manifest& manifest, const SChar* target, BuildTiming* timing,
+        const SChar* projectRoot, bool keepGoing)
     {
         const u32 words = Json::IsArray(&manifest.Build) ? manifest.Build.ArrayValue.Count : 0;
-        SChar output[c_maxPath];
-        if (!words || !SessionFile(g_session.Name, S(".build.txt"), output))
+        if (!words)
         {
             Detail(S("message"), Text(S("loopui-apps.json names no build command. Build the app with tools/build first.")));
             return FailTransport(S("build_failed"));
         }
-        auto** arguments = SArena_PushArrayRaw<const SChar*>(g_arena, (size_t)words + 1);
+        auto** arguments = SArena_PushArrayRaw<const SChar*>(g_arena, (size_t)words + 3);
         for (u32 i = 0; i < words; ++i)
         {
             const auto* word = &manifest.Build.ArrayValue.Items[i];
             arguments[i] = String(word) ? Json::AsString(word) : S("");
         }
-        arguments[words] = app;
+        u32 count = words;
+        if (keepGoing)
+        {
+            arguments[count++] = S("-k");
+            arguments[count++] = S("0");
+        }
+        if (target && target[0]) arguments[count++] = target;
         Platform::EnvVar* envVars = nullptr;
         u32 envCount = 0;
         if (Json::IsObject(&manifest.Env) && manifest.Env.ObjectValue.Count)
@@ -403,9 +420,6 @@ namespace Harness::Cli
                     envVars[envCount++] = { member.Key, Json::AsString(&member.Value) };
             }
         }
-        const u64 buildStarted = Platform::FileTimeNow();
-        if (!RunBuild(arguments, words + 1, output, manifest.Root, elapsedMs, envVars, envCount)) return false;
-        if (Platform::ModifiedTime(executable) < buildStarted) Platform::SetModifiedTime(executable, buildStarted);
-        return true;
+        return RunBuild(arguments, count, projectRoot ? projectRoot : manifest.Root, timing, envVars, envCount);
     }
 }

@@ -170,6 +170,7 @@ if(TARGET LoopUICli)
             "-DAPP=$<TARGET_FILE:LoopUITemplateApp>"
             "-DPROJECT=${CMAKE_CURRENT_BINARY_DIR}/protocol-test-$<CONFIG>"
             "-DARCH=${LOOPUI_ARCH}"
+            "-DNINJA=${CMAKE_MAKE_PROGRAM}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/test_cli_protocol.cmake")
     set_tests_properties(LoopUIProtocolTests PROPERTIES TIMEOUT 60 RESOURCE_LOCK LoopUIBuild)
     loopui_add_test(LoopUIAttachTests SOURCES attach_tests.cpp)

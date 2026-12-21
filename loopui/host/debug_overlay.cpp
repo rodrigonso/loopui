@@ -6,7 +6,6 @@
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/input/actions.h"
 #include "loopui/ui/ui.h"
-#include "loopui/ui/ui_internal.h"
 
 namespace Host::DebugOverlay
 {

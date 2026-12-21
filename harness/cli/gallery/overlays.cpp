@@ -30,7 +30,7 @@ namespace Harness::Cli::GalleryApp
             { 21, 20, S("cli.cpp"),      false },
             { 22, 20, S("gallery.cpp"),  false },
         };
-        constexpr u32 c_treeCount = sizeof(c_treeEntries) / sizeof(c_treeEntries[0]);
+        constexpr u32 c_treeCount = LoopUI::ArrayCount(c_treeEntries);
 
         struct TableRow
         {

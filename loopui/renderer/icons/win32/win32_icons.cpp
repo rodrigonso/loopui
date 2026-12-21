@@ -6,7 +6,7 @@ namespace
     constexpr u32 c_fluentCodepoints[] = {
 #include "loopui/renderer/icons/win32/generated/fluent_codepoints.inc"
     };
-    static_assert(sizeof(c_fluentCodepoints) / sizeof(c_fluentCodepoints[0]) == (u32)Icons::Id::Count);
+    static_assert(LoopUI::ArrayCount(c_fluentCodepoints) == (u32)Icons::Id::Count);
 }
 
 Icons::Symbol Icons::Internal::ResolveSemantic(u32 id)

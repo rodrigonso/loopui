@@ -1,5 +1,4 @@
 #pragma once
-#include "loopui/ui/settings.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/theme.h"
 #include "loopui/ui/theme_internal.h"

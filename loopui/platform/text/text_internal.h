@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/platform/text/text.h"
+#include "loopui/core/types/schar.h"
 
 namespace Typography::Internal
 {

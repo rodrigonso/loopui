@@ -25,7 +25,6 @@
 #include "loopui/renderer/types.h"
 #include "loopui/renderer/internal/shader_abi.h"
 #include "loopui/renderer/internal/draw_list.h"
-#include "loopui/renderer/internal/image_cache.h"
 
 namespace Renderer
 {

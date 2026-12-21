@@ -26,7 +26,7 @@ namespace Harness::Cli::GalleryApp
             { 21, 20, S("button.cpp"), false },
             { 22, 20, S("table.cpp"),  false },
         };
-        constexpr u32 c_treeCount = sizeof(c_treeItems) / sizeof(c_treeItems[0]);
+        constexpr u32 c_treeCount = LoopUI::ArrayCount(c_treeItems);
 
         SString TargetLabelAt(i64 idx, void*) { return Label(c_targets[idx]); }
         SString TreeLabelAt(i64 idx, void*) { return Label(c_treeItems[idx].Name); }

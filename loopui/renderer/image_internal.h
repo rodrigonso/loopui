@@ -1,6 +1,5 @@
 #pragma once
 #include "loopui/renderer/image.h"
-#include "loopui/platform/image/codec_internal.h"
 
 namespace Image
 {

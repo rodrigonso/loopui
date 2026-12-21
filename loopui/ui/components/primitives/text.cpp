@@ -1,7 +1,6 @@
 #include "loopui/pch.h"
 #include "loopui/core/perf_internal.h"
 #include "loopui/ui/components/primitives/text_internal.h"
-#include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/platform/input/input.h"

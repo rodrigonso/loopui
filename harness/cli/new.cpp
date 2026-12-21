@@ -184,15 +184,13 @@ namespace Harness::Cli
             if (warnings.ArrayValue.Count) Set(&g_result, S("warnings"), warnings);
 
             if (!build) return true;
-            Project newProject;
-            if (!FindProjectAt(destination, &newProject)) return FailTransport(S("no_project"));
-            u32 elapsedMs = 0;
-            if (!BuildProject(newProject, nullptr, S("Debug"), nullptr, true, nullptr, false, true, &elapsedMs))
+            BuildTiming timing;
+            if (!BuildWithScript(destination, sdkDir, {}, nullptr, &timing, true))
             {
                 Detail(S("path"), Text(destination));
                 return false;
             }
-            Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+            Set(&g_result, S("buildMs"), Json::MakeNumber(timing.ElapsedMs));
             Set(&g_result, S("tested"), Json::MakeBool(true));
             AddCompilerWarnings(&g_result);
             return true;
