@@ -315,12 +315,6 @@ if(APPLE)
     _loopui_select_apple_source(LOOPUI_MACOS_TYPOGRAPHY_SOURCE
         loopui/platform/text/macos/macos_typography.mm
         loopui/platform/text/macos/macos_typography.cpp)
-    file(GLOB LOOPUI_METAL_BACKEND_SOURCES CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/renderer/metal/*.mm")
-    if(NOT LOOPUI_METAL_BACKEND_SOURCES)
-        message(FATAL_ERROR "LoopUI's macOS backend has no renderer/metal/*.mm sources.")
-    endif()
-
     set(LOOPUI_MACOS_BACKEND_SOURCES
         loopui/platform/crash/macos/macos_crash.cpp
         loopui/platform/filesystem/macos/macos_filesystem.mm
@@ -338,7 +332,8 @@ if(APPLE)
         loopui/core/memory/macos/macos_memory.cpp
         loopui/platform/logging/macos/macos_logger.cpp
         ${LOOPUI_MACOS_TYPOGRAPHY_SOURCE}
-        ${LOOPUI_METAL_BACKEND_SOURCES})
+        loopui/renderer/metal/metal_renderer.mm
+        loopui/renderer/metal/metal_text.mm)
 endif()
 
 # Every portable header, auto-discovered and compiled alone in a generated translation unit
@@ -346,16 +341,14 @@ endif()
 #
 # This proves every portable header is self-contained and cannot transitively pull OS headers
 # into the portable layer without tripping a compile error.
-file(GLOB_RECURSE LOOPUI_PORTABLE_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/loopui/*.h")
-list(FILTER LOOPUI_PORTABLE_HEADERS EXCLUDE REGEX
-    "^loopui/(win32|macos|layering_assertions)\\.h$|/(win32|macos|d3d11|metal|winhttp|nsurlsession|wic|imageio)/")
-list(SORT LOOPUI_PORTABLE_HEADERS)
-
 option(LOOPUI_BUILD_HEADER_CHECKS "Compile each portable header on its own" ${PROJECT_IS_TOP_LEVEL})
-set(LOOPUI_SELF_CONTAINED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/self_contained")
-set(LOOPUI_SELF_CONTAINED_SOURCES "")
 if(LOOPUI_BUILD_HEADER_CHECKS)
+    file(GLOB_RECURSE LOOPUI_PORTABLE_HEADERS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/loopui/*.h")
+    list(FILTER LOOPUI_PORTABLE_HEADERS EXCLUDE REGEX
+        "^loopui/(win32|macos|layering_assertions)\\.h$|/(win32|macos|d3d11|metal|winhttp|nsurlsession|wic|imageio)/")
+    set(LOOPUI_SELF_CONTAINED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/self_contained")
+    set(LOOPUI_SELF_CONTAINED_SOURCES "")
     foreach(_header IN LISTS LOOPUI_PORTABLE_HEADERS)
         string(REGEX REPLACE "[/.]" "_" _stem "${_header}")
         set(_generated "${LOOPUI_SELF_CONTAINED_DIR}/${_stem}.cpp")
@@ -400,8 +393,9 @@ if(WIN32)
     set(_shader_target hlsl)
     set(_loopshader_build "${CMAKE_CURRENT_BINARY_DIR}/loopshader")
     set(_translator "${_loopshader_build}/loopshader.exe")
-    file(GLOB _loopshader_inputs CONFIGURE_DEPENDS
-        "tools/loopshader/src/*.cpp" "tools/loopshader/src/*.h" "tools/loopshader/include/*.h")
+    include(tools/loopshader/sources.cmake)
+    set(_loopshader_inputs ${LOOPSHADER_SOURCES} src/main.cpp CMakeLists.txt sources.cmake)
+    list(TRANSFORM _loopshader_inputs PREPEND "tools/loopshader/")
     set(_loopshader_outputs "${_translator}")
     if(LOOPUI_BUILD_TESTS)
         list(APPEND _loopshader_inputs tools/loopshader/tests/tests.cpp)
@@ -414,7 +408,8 @@ if(WIN32)
             "-DNINJA=${CMAKE_MAKE_PROGRAM}" "-DLLVM=${LOOPUI_LLVM_ROOT}" "-DTARGET_ARCH=${LOOPUI_ARCH}"
             "-DHOST_ARCH=${CMAKE_HOST_SYSTEM_PROCESSOR}" "-DTESTS=${LOOPUI_BUILD_TESTS}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_loopshader.cmake"
-        DEPENDS ${_loopshader_inputs} tools/loopshader/CMakeLists.txt cmake/build_loopshader.cmake cmake/toolchains/windows-llvm.cmake
+        DEPENDS ${_loopshader_inputs} cmake/build_loopshader.cmake
+            cmake/toolchains/windows-llvm.cmake cmake/toolchains/windows-llvm-cxx-rules.cmake
         VERBATIM)
 else()
     find_program(LOOPUI_XCRUN xcrun REQUIRED)

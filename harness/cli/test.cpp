@@ -299,7 +299,7 @@ namespace Harness::Cli
         u32 fileCount = 0;
         TestCase* tests = nullptr;
         u32 testCount = 0, testCapacity = 0;
-        u32 buildMs = 0;
+        BuildTiming timing;
 
         Project project;
         FindProject(&project);
@@ -323,31 +323,21 @@ namespace Harness::Cli
         }
 
         Manifest manifest;
-        const SChar* manifestConfig = buildOpts.HasConfig ? buildOpts.Config : (project.Found ? S("Debug") : nullptr);
-        const SChar* manifestArch = buildOpts.HasArch ? buildOpts.Arch : nullptr;
         bool ok = !IsPath(appArg) || Invalid(S("test builds an app, so it takes the app's name rather than a path."));
         bool prebuilt = false;
         if (ok && build && project.Found)
         {
-            // Always build via BuildProject so loopui.json SDK changes take effect immediately.
             if (!StopApp()) return Emit(0);
-            const u64 buildStarted = Platform::FileTimeNow();
-            ok = BuildProject(project, buildOpts.Sdk, buildOpts.Config, buildOpts.Arch, !buildOpts.IsRelease,
-                appArg, false, false, &buildMs);
+            SChar sdkDir[c_maxPath];
+            ok = BuildProject(project, buildOpts, appArg, &timing, sdkDir);
             prebuilt = ok;
-            if (ok)
-            {
-                manifest = LoadManifest(buildOpts.Config, buildOpts.Arch);
-                ok = FindApp(manifest, appArg, true, executable, &name, &directory);
-                if (ok && Platform::ModifiedTime(executable) < buildStarted)
-                    Platform::SetModifiedTime(executable, buildStarted);
-            }
         }
-        else if (ok)
+        if (ok)
         {
-            manifest = LoadManifest(manifestConfig, manifestArch);
-            ok = build ? FindApp(manifest, appArg, false, executable, &name, &directory)
+            manifest = LoadManifest(project, buildOpts);
+            ok = build ? FindApp(manifest, appArg, prebuilt, executable, &name, &directory)
                        : ResolveBuiltApp(manifest, appArg, executable, &name, &directory);
+            if (ok && prebuilt) timing.MarkCurrent(executable);
         }
         if (ok && build) ok = CheckProtocol(manifest.ProtocolVersion);
         ok = ok && FindTestFiles(fileArgs, fileArgCount, directory, &files, &fileCount);
@@ -369,7 +359,11 @@ namespace Harness::Cli
             }
         }
         if (ok && !prebuilt) ok = StopApp();
-        if (ok && !prebuilt && build) ok = Build(manifest, name, executable, &buildMs);
+        if (ok && !prebuilt && build)
+        {
+            ok = Build(manifest, name, &timing);
+            if (ok) timing.MarkCurrent(executable);
+        }
         if (!ok)
         {
             if (prebuilt) DiscardBuildOutput();
@@ -394,7 +388,7 @@ namespace Harness::Cli
         Set(&summary, S("ms"), Json::MakeNumber((f64)((Time::GetTickCountUs() - started) / 1000)));
         if (build)
         {
-            Set(&summary, S("buildMs"), Json::MakeNumber(buildMs));
+            Set(&summary, S("buildMs"), Json::MakeNumber(timing.ElapsedMs));
             AddCompilerWarnings(&summary);
         }
         if (failed)

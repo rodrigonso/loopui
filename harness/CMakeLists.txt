@@ -199,8 +199,9 @@ function(_loopui_write_app_manifest)
     endif()
 
     set(_protocol "$<TARGET_PROPERTY:LoopUI,LOOPUI_AUTOMATION_PROTOCOL>")
+    set(_hot "$<IF:$<BOOL:${LOOPUI_HOT_RELOAD}>,true,false>")
     file(GENERATE OUTPUT "${_directory}/$<CONFIG>/loopui-apps.json"
-        CONTENT "{\"protocolVersion\":${_protocol},\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
+        CONTENT "{\"protocolVersion\":${_protocol},\"hotReload\":${_hot},\"apps\":{${_entries}},\"build\":[${_build}]${_env_json},\"sources\":[${_sources_json}],\"binaryDir\":\"${_bin_json}\",\"root\":\"${_root_json}\"}\n")
 endfunction()
 set_property(GLOBAL PROPERTY LOOPUI_CLI_BINARY_DIR "${_loopui_cli_directory}")
 set_property(GLOBAL PROPERTY LOOPUI_HARNESS_ROOT "${_loopui_root}")

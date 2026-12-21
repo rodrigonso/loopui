@@ -15,27 +15,6 @@ namespace Harness::Cli
             LaunchOptions Launch = {};
         };
 
-        bool SamePath(const SChar* a, const SChar* b)
-        {
-            if (!a || !b || !a[0] || !b[0]) return false;
-            u32 lenA = SStr_Length(a);
-            u32 lenB = SStr_Length(b);
-            while (lenA > 1 && (a[lenA - 1] == u'/' || a[lenA - 1] == u'\\')) --lenA;
-            while (lenB > 1 && (b[lenB - 1] == u'/' || b[lenB - 1] == u'\\')) --lenB;
-            if (lenA != lenB) return false;
-            for (u32 i = 0; i < lenA; ++i)
-            {
-                SChar ca = a[i] == u'\\' ? u'/' : a[i];
-                SChar cb = b[i] == u'\\' ? u'/' : b[i];
-#if S_PLATFORM_WINDOWS
-                ca = SChar_ToLowerAscii(ca);
-                cb = SChar_ToLowerAscii(cb);
-#endif
-                if (ca != cb) return false;
-            }
-            return true;
-        }
-
         void ClearError()
         {
             g_error = nullptr;
@@ -105,8 +84,6 @@ namespace Harness::Cli
 
             Project project;
             FindProject(&project);
-            const SChar* manifestConfig = build.HasConfig ? build.Config : (project.Found ? S("Debug") : nullptr);
-            const SChar* manifestArch = build.HasArch ? build.Arch : nullptr;
 
             if (!app)
             {
@@ -115,7 +92,7 @@ namespace Harness::Cli
                     if (project.Found && project.App[0])
                     {
                         const bool known = !SStr_CompareIgnoreCaseAscii(g_session.App, project.App)
-                            || HasManifestApp(LoadManifest(manifestConfig, manifestArch), g_session.App);
+                            || HasManifestApp(LoadManifest(project, build), g_session.App);
                         app = known ? g_session.App : project.App;
                     }
                     else app = g_session.App;
@@ -131,7 +108,7 @@ namespace Harness::Cli
             // --no-build: resolve from the existing manifest, check staleness, and launch.
             if (build.NoBuild)
             {
-                if (!ResolveBuiltApp(LoadManifest(manifestConfig, manifestArch), app, executable, &name)) return;
+                if (!ResolveBuiltApp(LoadManifest(project, build), app, executable, &name)) return;
                 const SChar* dataDirectory = nullptr;
                 LaunchOptions launch = {};
                 InheritSessionLaunch(executable, options, &dataDirectory, &launch);
@@ -141,58 +118,31 @@ namespace Harness::Cli
 
             // Default: build (or hot-reload if running and only app sources changed) and launch.
             Manifest manifest;
-            u32 elapsedMs = 0;
+            BuildTiming timing;
             bool prebuilt = false;
-            bool foundApp = false;
-            bool ok = true;
             if (project.Found)
             {
-                SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
-                ok = ResolveSdk(&project, build.Sdk, true, sdkDir, sdkVer, sdkSha);
-                if (ok)
+                SChar sdkDir[c_maxPath];
+                if (!ResolveProjectBuild(project, build, sdkDir, &manifest)) return;
+                if (!HasManifestApp(manifest, app))
                 {
-                    manifest = LoadManifest(build.Config, build.Arch);
-                    const bool manifestReady = SamePath(manifest.Root, sdkDir)
-                        && Json::IsArray(&manifest.Build) && manifest.Build.ArrayValue.Count > 0;
-                    if (manifestReady && !build.IsRelease)
-                    {
-                        if (FindApp(manifest, app, true, executable, &name, nullptr, &hotModule, &hotLibrary))
-                        {
-                            if (hotModule && hotModule[0] && hotLibrary && hotLibrary[0])
-                                foundApp = true;
-                        }
-                        else ClearError();
-                    }
-                    if (!foundApp)
-                    {
-                        if (!StopApp()) return;
-                        g_frame = 0;
-                        const u64 buildStarted = Platform::FileTimeNow();
-                        ok = BuildProject(project, build.Sdk, build.Config, build.Arch, !build.IsRelease, app, false,
-                            false, &elapsedMs);
-                        prebuilt = ok;
-                        if (ok)
-                        {
-                            manifest = LoadManifest(build.Config, build.Arch);
-                            foundApp = FindApp(manifest, app, true, executable, &name, nullptr, &hotModule, &hotLibrary);
-                            if (foundApp && Platform::ModifiedTime(executable) < buildStarted)
-                                Platform::SetModifiedTime(executable, buildStarted);
-                        }
-                    }
+                    if (!StopApp()) return;
+                    g_frame = 0;
+                    if (!BuildWithScript(project.Root, sdkDir, build, app, &timing)) return;
+                    prebuilt = true;
+                    manifest = LoadManifest(project, build);
                 }
             }
-            else
-            {
-                manifest = LoadManifest(manifestConfig, manifestArch);
-                foundApp = FindApp(manifest, app, false, executable, &name, nullptr, &hotModule, &hotLibrary);
-            }
+            else manifest = LoadManifest(project, build);
 
-            if (!ok || !foundApp || !CheckProtocol(manifest.ProtocolVersion))
+            if (!FindApp(manifest, app, prebuilt, executable, &name, nullptr, &hotModule, &hotLibrary)
+                || !CheckProtocol(manifest.ProtocolVersion))
             {
                 if (prebuilt) DiscardBuildOutput();
                 return;
             }
 
+            const SChar* projectRoot = project.Found ? project.Root : nullptr;
             const SChar* dataDirectory = nullptr;
             LaunchOptions launch = {};
             const bool same = InheritSessionLaunch(executable, options, &dataDirectory, &launch);
@@ -205,11 +155,10 @@ namespace Harness::Cli
             bool ready = false;
             if (canHotReload)
             {
-                const u64 buildStarted = Platform::FileTimeNow();
-                if (Build(manifest, hotModule, hotLibrary, &elapsedMs))
+                if (Build(manifest, hotModule, &timing, projectRoot))
                 {
-                    if (Platform::ModifiedTime(executable) < buildStarted)
-                        Platform::SetModifiedTime(executable, buildStarted);
+                    timing.MarkCurrent(hotLibrary);
+                    timing.MarkCurrent(executable);
                     ready = ReloadApp(hotLibrary);
                     if (!ready)
                     {
@@ -227,13 +176,16 @@ namespace Harness::Cli
                     if (!StopApp()) return;
                     g_frame = 0;
                 }
-                const bool built = prebuilt || Build(manifest, name, executable, &elapsedMs);
-                if (built) ready = StartApp(name, executable, dataDirectory, launch);
+                if (prebuilt || Build(manifest, name, &timing, projectRoot))
+                {
+                    timing.MarkCurrent(executable);
+                    ready = StartApp(name, executable, dataDirectory, launch);
+                }
             }
 
             if (ready)
             {
-                Set(&g_result, S("buildMs"), Json::MakeNumber(elapsedMs));
+                Set(&g_result, S("buildMs"), Json::MakeNumber(timing.ElapsedMs));
                 AddCompilerWarnings(&g_result);
             }
             else DiscardBuildOutput();

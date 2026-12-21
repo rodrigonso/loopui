@@ -317,6 +317,11 @@ Both paths reset in-memory state (`App::Shutdown` → `App::Initialize`) but kee
 data directory and launch settings unless you override them. Use `--script` with a `run`
 script to navigate back to the screen you're editing.
 
+For SDK projects, `build`, `start` and `test` invoke Ninja directly when the configured
+tree matches the SDK, architecture, configuration and hot-reload mode. The SDK build
+script handles initial setup and configuration changes. `build` without an app name
+still builds all default targets; `build <app>` builds just that target and its dependencies.
+
 `--no-build` or an executable path skips the build. For apps in `loopui-apps.json`, a newer
 source, build file or declared `RESOURCES` file causes `stale_build`; `changed` names the file.
 
