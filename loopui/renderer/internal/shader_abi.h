@@ -111,8 +111,8 @@ struct LoopUIClip
     float Radii[4];
     unsigned int Mask;
     unsigned int ParentMask;
-    unsigned int _Pad0;
-    unsigned int _Pad1;
+    float InvFadeLeft;
+    float InvFadeRight;
 };
 
 struct LoopUIPathVertex

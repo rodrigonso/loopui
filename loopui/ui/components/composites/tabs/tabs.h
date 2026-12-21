@@ -43,6 +43,7 @@ namespace UI::Tabs
             Opt<Color> ActiveBorderColor = {};
             BorderRadius ActiveCornerRadius = {};
             u16 ActionSize = 0;
+            u16 OverflowFadeWidth = 0;
             f32 HideT = 0.0f;
             bool IsVertical = false;
             bool ShowCoverStrip = false;
@@ -129,6 +130,7 @@ namespace UI::Tabs
         Opt<u16> Height = {};
         Opt<u16> VerticalWidth = {};
         Opt<u16> CollapsedWidth = {};
+        Opt<u16> OverflowFadeWidth = {};
     };
 
     enum class PageTransition : u8

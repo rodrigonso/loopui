@@ -57,6 +57,7 @@ namespace UI::Tabs
 
             u16 Gap = 0;
             u16 LabelGap = 0;
+            u16 OverflowFadeWidth = 0;
             u16 ActionSize = 0;
             u16 BorderRadius = 0;
             u16 MinTabWidth = 0;
@@ -361,12 +362,44 @@ namespace UI::Tabs
                 }
             }
 
-            Rect32 MainAxisClip(const Element* tab, const Element* root, Axis axis, i32 shoulder)
+            struct OverflowFade
+            {
+                u16 Left = 0;
+                u16 Right = 0;
+            };
+
+            OverflowFade ListFade(const Element* list, i32 width)
+            {
+                if (!width || !list->Geometry.OverflowSize.Width) return {};
+                const i32 left = list->Scroll.Transform.TranslateX;
+                const i32 right = (i32)list->Geometry.OverflowSize.Width - left;
+                return { (u16)min(width, max(0, left)), (u16)min(width, max(0, right)) };
+            }
+
+            // Bracket the list's children only. The fixed new-tab button is a sibling.
+            void BeginListFade(Element* list)
+            {
+                if (!list->Geometry.OverflowSize.Width) return;
+                const auto fade = ListFade(list, StripData(list).OverflowFadeWidth);
+                Renderer::PushFadeClipRect(list->Geometry.ContentRect, fade.Left, fade.Right);
+            }
+
+            void EndListFade(Element* list)
+            {
+                if (list->Geometry.OverflowSize.Width) Renderer::PopClipRect();
+            }
+
+            Rect32 MainAxisClip(const Element* tab, const Element* root, const CoverStripGeom& g, OverflowFade fade)
             {
                 const Rect32 clip = InRootSpace(tab->Geometry.ClipRect, tab, root);
                 const Rect32 box = root->Geometry.BorderRect;
-                const i32 reach = shoulder + 1;
-                return axis.Vertical ? Rect32{ box.Left, clip.Top - reach, box.Right, clip.Bottom + reach } : Rect32{ clip.Left - reach, box.Top, clip.Right + reach, box.Bottom };
+                i32 start = g.TabAxis.MainStart(clip);
+                i32 end = g.TabAxis.MainEnd(clip);
+                // Only a visible tab edge can extend its shoulder past the scroll viewport.
+                const i32 reach = (i32)g.Radius + 1;
+                if (!fade.Left && g.MainStart >= start) start -= reach;
+                if (!fade.Right && g.MainEnd <= end) end += reach;
+                return g.TabAxis.Vertical ? Rect32{ box.Left, start, box.Right, end } : Rect32{ start, box.Top, end, box.Bottom };
             }
 
             CoverStripGeom ResolveCoverStripGeom(const Element* root, const Element* bar, const Element* tab, const Result::Data& data)
@@ -521,7 +554,8 @@ namespace UI::Tabs
                 if (!bar || !tab || !tab->Internal.Visible) return;
 
                 const CoverStripGeom g = ResolveCoverStripGeom(element, bar, tab, *rd);
-                Renderer::PushClipRect(MainAxisClip(tab, element, g.TabAxis, (i32)g.Radius));
+                const auto fade = ListFade(VisualParentOf(tab), rd->OverflowFadeWidth);
+                Renderer::PushFadeClipRect(MainAxisClip(tab, element, g, fade), fade.Left, fade.Right);
                 Element* lifted = GetElement(rd->LiftedTabElementID);
                 if (!lifted)
                 {
@@ -1223,6 +1257,7 @@ namespace UI::Tabs
                 m.ShowCoverStrip = options._ShowCoverStrip;
 
                 m.Gap = options.Bar.Gap.Or(isVertical ? metrics.Gap : insets.Top);
+                if (!isVertical) m.OverflowFadeWidth = options.Bar.OverflowFadeWidth.Or(options._ShowNewTabButton ? Sp(Theme::Spacing::XL) : 0);
                 m.LabelGap = metrics.Gap;
                 const DesignMetrics& design = c_sizeMetrics[(u32)size];
                 m.ActionSize = Sp((u16)(Theme::Spacing::L + design.V));
@@ -1311,6 +1346,7 @@ namespace UI::Tabs
                         .AlignItems(AlignItems::Start).Width(SizeFill()).Height(SizePixels(0)).FlexGrow(1);
                 else
                     o.Row().Height(SizeFit()).FlexGrow(0);
+                if (m.OverflowFadeWidth) o.RenderBackground(Rendering::BeginListFade).RenderForeground(Rendering::EndListFade);
                 return BeginContainer(S("__tabs_scroll"), o);
             }
 
@@ -1612,6 +1648,7 @@ namespace UI::Tabs
             data.ActiveIndex = b.ActiveIndex;
             data.ActiveKey = b.ActiveKey();
             data.ActionSize = b.Metrics.ActionSize;
+            data.OverflowFadeWidth = b.Metrics.OverflowFadeWidth;
             return data;
         }
 
