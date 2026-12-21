@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/utils.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/input/actions.h"
@@ -35,9 +36,8 @@ namespace UI::DropdownMenu
 
     namespace
     {
-        constexpr u64 c_submenuHoverDelayUs = 200000;
-        constexpr i32 c_hoverIdle = -2;
-        constexpr i32 c_hoverClose = -1;
+        constexpr u64 c_initialHoverUs = 75000;
+        constexpr f32 c_submenuMotionScale = 0.5f;
 
         struct OpenItem
         {
@@ -63,8 +63,7 @@ namespace UI::DropdownMenu
         State* OpenChild = nullptr;
         i32 TriggerIndex = -1;
 
-        u64 HoverStartUs = 0;
-        i32 HoverIntent = c_hoverIdle;
+        HoverIntent::State Hover = {};
 
         u8 IsContextMenu : 1 = false;
         u8 SeedFirst : 1 = false;
@@ -74,7 +73,6 @@ namespace UI::DropdownMenu
         Point32 DragStart = {};
         Point32 ContextAnchor = {};
         ElementID ContextOrigin = {};
-        Point32 LastMousePosition = {};
 
         i32 CursorIndex = -1;
         i32 PendingSteps = 0;
@@ -91,8 +89,6 @@ namespace UI::DropdownMenu
         OpenItem _FrameOpenItem = {};
         i32 _FrameKeyboardActivatedIndex = -1;
         i32 _FrameKeyboardOpenIndex = -1;
-        i32 _FrameHoveredIndex = -1;
-        i32 _FrameHoveredTrigger = -1;
         u16 _FrameRowMinWidth = 0;
         Chrome::RowRegion _FrameRegion = {};
         ComponentSize _FrameSize = ComponentSize::Medium;
@@ -102,10 +98,9 @@ namespace UI::DropdownMenu
         u8 _FrameDragReleased : 1 = false;
         u8 _FrameDragHit : 1 = false;
         u8 _FrameContentEmitted : 1 = false;
-        u8 _FrameMouseMoved : 1 = false;
+        u8 _FrameTrackHover : 1 = false;
         u8 _FrameHasRows : 1 = false;
         u8 _FramePendingSeparator : 1 = false;
-        u8 _FrameEmitted : 1 = false;
         u8 _FrameCloseSelf : 1 = false;
         u8 _FrameSkipped : 1 = false;
     };
@@ -142,7 +137,7 @@ namespace UI::DropdownMenu
 
         void CloseOpenChild(State* state)
         {
-            state->HoverIntent = c_hoverIdle;
+            HoverIntent::Reset(&state->Hover);
 
             if (State* child = state->OpenChild)
             {
@@ -188,7 +183,6 @@ namespace UI::DropdownMenu
         void ResetCascade(State* state)
         {
             if (!state) return;
-            state->HoverIntent = c_hoverIdle;
             if (State* child = state->OpenChild)
             {
                 state->OpenChild = nullptr;
@@ -200,8 +194,6 @@ namespace UI::DropdownMenu
 
         void OpenSubmenu(State* menu, State* child, bool fromKeyboard)
         {
-            if (!child) return;
-
             if (menu->OpenChild != child)
             {
                 CloseOpenChild(menu);
@@ -210,20 +202,19 @@ namespace UI::DropdownMenu
                 ResetInteractionState(child);
             }
 
-            menu->HoverIntent = c_hoverIdle;
-
             if (fromKeyboard) child->SeedFirst = true;
-            if (child->TriggerIndex >= 0) menu->CursorIndex = child->TriggerIndex;
+            menu->CursorIndex = child->TriggerIndex;
         }
 
-        State* FindEmittedChild(State* menu, i32 triggerIndex)
+        bool HasSubmenu(const State* menu, i32 triggerIndex)
         {
-            if (triggerIndex < 0) return nullptr;
-            for (State* child = menu->FirstChild; child; child = child->NextSibling)
+            if (triggerIndex < 0) return false;
+            const u32 frame = GetCurrentFrame();
+            for (const State* child = menu->FirstChild; child; child = child->NextSibling)
             {
-                if (child->_FrameEmitted && child->TriggerIndex == triggerIndex) return child;
+                if (child->BuiltFrame == frame && child->TriggerIndex == triggerIndex) return true;
             }
-            return nullptr;
+            return false;
         }
 
         Color ItemTextColor(ItemRole role)
@@ -277,16 +268,7 @@ namespace UI::DropdownMenu
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::DropdownMenu::State");
     }
 
-    State* MakeState()
-    {
-        State* state = g_statePool.Alloc();
-
-        state->TriggerIndex = state->CursorIndex = state->_FrameKeyboardActivatedIndex = state->_FrameKeyboardOpenIndex =
-            state->_FrameHoveredIndex = state->_FrameHoveredTrigger = -1;
-        state->_FrameOpenItem = {};
-        state->HoverIntent = c_hoverIdle;
-        return state;
-    }
+    State* MakeState() { return g_statePool.Alloc(); }
 
     void ReleaseState(State* state) { g_statePool.Free(state); }
 
@@ -318,11 +300,7 @@ namespace UI::DropdownMenu
     {
         for (const State* menu = state; menu; menu = menu->OpenChild)
         {
-            Rect32 rect = Overlay::PanelRect(&menu->Core);
-            if (point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom)
-            {
-                return true;
-            }
+            if (PointInRect(point, Overlay::PanelRect(&menu->Core))) return true;
         }
         return false;
     }
@@ -393,8 +371,6 @@ namespace UI::DropdownMenu
             menu->_FrameOpenItem = {};
             menu->_FrameKeyboardActivatedIndex = -1;
             menu->_FrameKeyboardOpenIndex = -1;
-            menu->_FrameHoveredIndex = -1;
-            menu->_FrameHoveredTrigger = -1;
             menu->_FrameContentEmitted = false;
             menu->_FrameHasRows = false;
             menu->_FramePendingSeparator = false;
@@ -412,11 +388,7 @@ namespace UI::DropdownMenu
                 menu->_FrameDragReleased = !IsMouseButtonDown(menu->DragButton);
             }
 
-            for (State* child = menu->FirstChild; child; child = child->NextSibling) child->_FrameEmitted = false;
-
-            Point32 mouse = GetMousePosition();
-            menu->_FrameMouseMoved = (mouse.X != menu->LastMousePosition.X) || (mouse.Y != menu->LastMousePosition.Y);
-            menu->LastMousePosition = mouse;
+            menu->_FrameTrackHover = HoverIntent::Track(&menu->Hover);
         }
 
         Element& BeginMenuPanel(const SChar* id, State* menu, Rect32 anchorRect, Overlay::Anchor anchor)
@@ -455,7 +427,8 @@ namespace UI::DropdownMenu
             if (menu->Parent || menu->ContextOrigin.IsValid()) coreParams.Focus.Mode = FocusScopeMode::Transient;
             coreParams.Focus.Origin = menu->ContextOrigin;
 
-            Element& flyout = Overlay::BeginFlyout(id, &menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>);
+            Element& flyout = Overlay::Internal::BeginFlyout(id, &menu->Core, coreParams, flyoutOptions, ElementTypeOf<Result>,
+                menu->Parent ? c_submenuMotionScale : 1.0f);
             flyout.DataAs<Result>() = { IsOpen(menu), 0, menu->CursorIndex };
             menu->_FrameFlyout = &flyout;
             menu->_FrameAnchorRect = anchorRect;
@@ -534,49 +507,19 @@ namespace UI::DropdownMenu
             return flyout;
         }
 
-        void ResolveSubmenuHover(State* menu)
+        void ResolveRowHover(State* menu, i32 index, State* child)
         {
-            bool pointerActive = menu->_FrameMouseMoved || menu->HoverIntent != c_hoverIdle;
-            i32 openIndex = menu->OpenChild ? menu->OpenChild->TriggerIndex : -1;
-            const bool inOpenChild = menu->OpenChild && ContainsPoint(menu->OpenChild, menu->LastMousePosition);
-            if (inOpenChild && menu->_FrameMouseMoved && menu->CursorIndex != openIndex)
-            {
-                menu->CursorIndex = openIndex;
-                UI::RequestNextFrame(UI::FrameReason::Input);
-            }
-
-            i32 intent = c_hoverIdle;
-            if (pointerActive)
-            {
-                if (menu->_FrameHoveredTrigger >= 0 && menu->_FrameHoveredTrigger != openIndex)
-                {
-                    intent = menu->_FrameHoveredTrigger;
-                }
-                else if (menu->OpenChild && menu->_FrameHoveredIndex >= 0 && menu->_FrameHoveredIndex != openIndex && !inOpenChild)
-                {
-                    intent = c_hoverClose;
-                }
-            }
-
-            const u64 now = UI::GetFrameTimeUs();
-            if (intent != menu->HoverIntent)
-            {
-                menu->HoverIntent = intent;
-                menu->HoverStartUs = now;
-            }
-            if (intent == c_hoverIdle) return;
-
-            const u64 elapsed = now - menu->HoverStartUs;
-            if (elapsed < c_submenuHoverDelayUs)
-            {
-                UI::RequestFrameAfter(c_submenuHoverDelayUs - elapsed);
+            menu->_FrameTrackHover = false;
+            State* open = menu->OpenChild;
+            if (open && open != child
+                && HoverIntent::ShouldDefer(&menu->Hover, Overlay::PanelRect(&open->Core), HoverIntent::Axis::Horizontal))
                 return;
-            }
 
-            menu->HoverIntent = c_hoverIdle;
-
-            if (intent == c_hoverClose) CloseOpenChild(menu);
-            else OpenSubmenu(menu, FindEmittedChild(menu, intent), false);
+            if (!open && child && menu->CursorIndex != index) HoverIntent::Reset(&menu->Hover);
+            menu->CursorIndex = index;
+            if (!child) CloseOpenChild(menu);
+            else if (open == child) HoverIntent::Reset(&menu->Hover);
+            else if (open || !HoverIntent::Wait(&menu->Hover, c_initialHoverUs)) OpenSubmenu(menu, child, false);
         }
 
         struct MenuRows
@@ -678,19 +621,26 @@ namespace UI::DropdownMenu
                 }
                 ResolveCursor(menu, typedText);
 
-                if (menu->OpenChild && !menu->OpenChild->_FrameEmitted) CloseOpenChild(menu);
+                if (menu->OpenChild && menu->OpenChild->BuiltFrame != GetCurrentFrame()) CloseOpenChild(menu);
+                if (menu->_FrameRightPressed && !HasSubmenu(menu, menu->CursorIndex)) RootOf(menu)->_FrameNavigateOut = 1;
 
-                if (menu->_FrameRightPressed && !FindEmittedChild(menu, menu->CursorIndex)) RootOf(menu)->_FrameNavigateOut = 1;
-
-                ResolveSubmenuHover(menu);
+                if (menu->_FrameTrackHover)
+                {
+                    HoverIntent::Reset(&menu->Hover);
+                    if (menu->OpenChild && menu->CursorIndex != menu->OpenChild->TriggerIndex
+                        && ContainsPoint(menu->OpenChild, menu->Hover.Position))
+                    {
+                        menu->CursorIndex = menu->OpenChild->TriggerIndex;
+                        UI::RequestNextFrame(UI::FrameReason::Input);
+                    }
+                }
             }
 
             if (menu->DragArmed && menu->_FrameDragReleased)
             {
-                const Rect32& anchor = menu->_FrameAnchorRect;
                 const Point32 mouse = GetMousePosition();
-                const bool overAnchor = mouse.X >= anchor.Left && mouse.X < anchor.Right && mouse.Y >= anchor.Top && mouse.Y < anchor.Bottom;
-                if (menu->DragMoved && !menu->_FrameDragHit && !overAnchor && !ContainsPoint(menu, mouse)) Close(menu);
+                if (menu->DragMoved && !menu->_FrameDragHit && !PointInRect(mouse, menu->_FrameAnchorRect) && !ContainsPoint(menu, mouse))
+                    Close(menu);
                 menu->DragArmed = false;
             }
 
@@ -791,7 +741,7 @@ namespace UI::DropdownMenu
 
     namespace
     {
-        ItemResult FinishItem(State* menu, bool isTrigger)
+        ItemResult FinishItem(State* menu, State* child)
         {
             S_FAIL_IF(menu->_FrameOpenItem.Index < 0, S("DropdownMenu: EndItem without BeginItem"));
             const OpenItem item = menu->_FrameOpenItem;
@@ -805,7 +755,7 @@ namespace UI::DropdownMenu
                 return Margin(0, 0, 0, MarginAuto);
             };
 
-            if (!isTrigger && item.Shortcut)
+            if (!child && item.Shortcut)
             {
                 Badge::BuildHotKey(S("__shortcut"), *item.Shortcut, Badge::Options{}.Margin(trailingMargin()).Small());
             }
@@ -816,14 +766,15 @@ namespace UI::DropdownMenu
                     IconOptions{}.FontColor(ItemTextColor(item.Role)).Opacity(item.Checked ? 1.0f : 0.0f).Margin(trailingMargin()));
             }
 
-            if (isTrigger)
+            if (child)
             {
+                child->TriggerIndex = item.Index;
                 Icon(S("__submenu_icon"), IconId::ChevronRight,
                     IconOptions{}.FontColor(ItemIconColor(item.Role)).FontSize(Em(Theme::Type::Caption)).Margin(trailingMargin()));
             }
 
             ElementResult elementResult = EndContainer();
-            elementResult.Box->DataAs<ItemResult>().Submenu = isTrigger;
+            elementResult.Box->DataAs<ItemResult>().Submenu = child != nullptr;
             State* root = RootOf(menu);
             const bool dragOver = root->DragArmed && !item.Disabled && Overlay::Internal::PointerOver(elementResult.Box);
             if (dragOver)
@@ -831,31 +782,23 @@ namespace UI::DropdownMenu
                 root->_FrameDragHit = true;
                 if (root->_FrameDragReleased && root->DragMoved) elementResult.Flags |= ElementResultFlag::LeftClicked;
             }
-            bool mouseClicked = elementResult.Activated();
-
-            if ((elementResult.Hovering() || dragOver) && !item.Disabled)
-            {
-                if (menu->_FrameMouseMoved) menu->CursorIndex = item.Index;
-                menu->_FrameHoveredIndex = item.Index;
-                if (isTrigger) menu->_FrameHoveredTrigger = item.Index;
-            }
-
             ItemResult result = MakeResult<ItemResult>(elementResult);
             result.Index = item.Index;
 
-            bool keyboardActivated = !item.Disabled && item.Index >= 0 && item.Index == menu->_FrameKeyboardActivatedIndex;
-            if (keyboardActivated)
+            const bool keyboardActivated = !item.Disabled && item.Index == menu->_FrameKeyboardActivatedIndex;
+            if (keyboardActivated) result.Flags |= ElementResultFlag::KeyboardPressed;
+            const bool fromKeyboard = keyboardActivated || item.Index == menu->_FrameKeyboardOpenIndex;
+            if (child && !item.Disabled && (fromKeyboard || result.MouseClicked(::Input::PointerButton::Left)))
+                OpenSubmenu(menu, child, fromKeyboard);
+            else if (menu->_FrameTrackHover && !item.Disabled && (result.Hovering() || dragOver) && !Overlay::IsClosing(&menu->Core))
+                ResolveRowHover(menu, item.Index, child);
+
+            result.IsCursor = item.Index == menu->CursorIndex;
+            if (!child && result.Activated())
             {
-                result.Flags |= ElementResultFlag::KeyboardPressed;
+                Close(root);
+                menu->_FrameResult.ActivatedIndex = item.Index;
             }
-
-            result.IsCursor = (item.Index == menu->CursorIndex);
-
-            if (isTrigger) return result;
-
-            if (mouseClicked || keyboardActivated) Close(RootOf(menu));
-            if (result.Activated()) menu->_FrameResult.ActivatedIndex = item.Index;
-
             return result;
         }
 
@@ -890,7 +833,7 @@ namespace UI::DropdownMenu
         }
     }
 
-    ItemResult EndItem(State* state) { return FinishItem(ActiveTarget(state), false); }
+    ItemResult EndItem(State* state) { return FinishItem(ActiveTarget(state), nullptr); }
 
     namespace
     {
@@ -917,9 +860,9 @@ namespace UI::DropdownMenu
         S_FAIL_IF(id == nullptr);
 
         State* menu = ActiveTarget(state);
+        State* child = ResolveChild(menu, id);
         if (!menu->_FrameContentEmitted)
         {
-            State* child = ResolveChild(menu, id);
             BeginMenuFrame(child, menu->_FrameOptions);
             child->_FrameSkipped = true;
             menu->_FrameBuildingChild = child;
@@ -927,19 +870,7 @@ namespace UI::DropdownMenu
         }
 
         BeginLabelledItem(id, menu, label, options);
-        ItemResult row = FinishItem(menu, true);
-
-        State* child = ResolveChild(menu, id);
-        child->TriggerIndex = row.Index;
-        child->_FrameEmitted = true;
-
-        bool disabled = options.Behavior.Disabled.Or(false);
-        bool fromKeyboard = !disabled && row.Index >= 0
-                            && (row.Index == menu->_FrameKeyboardOpenIndex || !!(row.Flags & ElementResultFlag::KeyboardPressed));
-        if (fromKeyboard || (!disabled && row.MouseClicked(::Input::PointerButton::Left)))
-        {
-            OpenSubmenu(menu, child, fromKeyboard);
-        }
+        const ItemResult row = FinishItem(menu, child);
 
         Rect32 anchor = Overlay::ScreenRect(row.Box);
         const Border border = menu->_FrameFlyout->Layout.Border;

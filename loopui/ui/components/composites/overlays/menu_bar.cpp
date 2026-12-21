@@ -23,6 +23,7 @@ namespace UI::MenuBar
         u64 Key = 0;
         DropdownMenu::State* Menu = nullptr;
         ElementID TriggerID = {};
+        ElementID PanelID = {};
         u32 BuiltFrame = 0;
         i32 FrameIndex = -1;
         Entry* Next = nullptr;
@@ -34,7 +35,7 @@ namespace UI::MenuBar
         SArena* Arena = nullptr;
         Entry* First = nullptr;
         ElementID FirstTriggerID = {};
-        Point32 LastMouse = {};
+        HoverIntent::State Hover = {};
         u8 AltArmed : 1 = false;
 
         Entry* _FrameFirst = nullptr;
@@ -140,6 +141,7 @@ namespace UI::MenuBar
 
         void SwitchTo(State* state, Entry* entry)
         {
+            HoverIntent::Reset(&state->Hover);
             for (Entry* other = state->First; other; other = other->Next)
             {
                 if (other != entry && DropdownMenu::IsOpen(other->Menu)) DropdownMenu::Reset(other->Menu);
@@ -149,18 +151,21 @@ namespace UI::MenuBar
             UI::RequestNextFrame(UI::FrameReason::Input);
         }
 
-        void ResolveHoverSwitch(State* state, Entry* openAtStart, bool mouseMoved)
+        void ResolveHoverSwitch(State* state)
         {
-            if (!openAtStart || !mouseMoved) return;
-            for (Entry* entry = state->First; entry; entry = entry->Next)
+            if (!HoverIntent::Track(&state->Hover)) return;
+            if (Entry* open = OpenEntry(state))
             {
-                if (entry == openAtStart) continue;
-                if (Overlay::Internal::PointerOver(GetElement(entry->TriggerID)))
+                for (Entry* entry = state->First; entry; entry = entry->Next)
                 {
+                    if (entry == open || !Overlay::Internal::PointerOver(GetElement(entry->TriggerID))) continue;
+                    const Rect32 panel = Overlay::ScreenRect(GetElement(open->PanelID));
+                    if (HoverIntent::ShouldDefer(&state->Hover, panel, HoverIntent::Axis::Vertical)) return;
                     SwitchTo(state, entry);
                     return;
                 }
             }
+            HoverIntent::Reset(&state->Hover);
         }
     }
 
@@ -184,6 +189,7 @@ namespace UI::MenuBar
     void Close(State* state)
     {
         if (!state) return;
+        HoverIntent::Reset(&state->Hover);
         for (Entry* entry = state->First; entry; entry = entry->Next)
         {
             if (DropdownMenu::IsOpen(entry->Menu)) DropdownMenu::Close(entry->Menu);
@@ -199,10 +205,6 @@ namespace UI::MenuBar
         state->_FrameNavigateFrom = -1;
         state->_FrameNavigateDir = 0;
 
-        const Point32 mouse = GetMousePosition();
-        const bool mouseMoved = mouse.X != state->LastMouse.X || mouse.Y != state->LastMouse.Y;
-        state->LastMouse = mouse;
-
         ElementOptions defaults = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Row().AlignItems(AlignItems::Center).Gap(Sp(Theme::Spacing::XXS));
         ElementOptions bar = options.WithDefaults(defaults);
         bar.Behavior.ArrowNav = ArrowNav::Horizontal;
@@ -213,7 +215,7 @@ namespace UI::MenuBar
             Close(state);
             return root;
         }
-        ResolveHoverSwitch(state, OpenEntry(state), mouseMoved);
+        ResolveHoverSwitch(state);
         const bool altTap = TakeAltTap(state);
         if (Input::Use(Input::Builtins::FocusMenuBar) || altTap) ToggleBarFocus(state, root);
         return root;
@@ -250,7 +252,10 @@ namespace UI::MenuBar
         else if (!open && (trigger.Activating() || trigger.Keyboard.VerticalDirection() > 0))
             SwitchTo(state, entry);
 
-        return DropdownMenu::Begin(Overlay::SuffixedID(id, S("_menu")), entry->Menu, DropdownMenu::Params::FromResult(trigger, Overlay::Anchor::Bottom), options);
+        Element& panel = DropdownMenu::Begin(Overlay::SuffixedID(id, S("_menu")), entry->Menu,
+            DropdownMenu::Params::FromResult(trigger, Overlay::Anchor::Bottom), options);
+        entry->PanelID = panel.ID;
+        return panel;
     }
 
     DropdownMenu::Result EndMenu(State* state)

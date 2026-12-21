@@ -66,6 +66,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- Submenus open after a 75 ms hover and switch immediately between siblings. Moving
+  diagonally toward an open panel keeps it available in dropdowns, context menus
+  and menu bars. Submenus also animate in and out twice as fast.
 - Tabs switch pages immediately by default (`PageTransition::None`). Set
   `options.Content.Transition` to `Fade` or `SlideFade` and use `options.Content.DurationMs`
   to override the duration without changing tab-strip animations.
