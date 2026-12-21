@@ -308,7 +308,9 @@ selection or viewport resize, but otherwise leaves manual scrolling alone.
 
 The active tab shares the page fill and subtle one-pixel outline. `ShowCoverStrip()` joins
 it to the panel by default. Use `ShowCoverStrip(false)` for a fully outlined tab
-with a 6 design-pixel gap before the page. Both modes follow global roundness.
+with a 6 design-pixel gap before the page. In this mode, inactive hover and pressed
+fills sit one pixel inside the hit area to match the selected tab's interior.
+Both modes follow global roundness.
 `BeginContent` background and border colours carry through to the selected tab
 unless `Tab.ActiveBackgroundColor` or `Tab.ActiveBorderColor` overrides them.
 

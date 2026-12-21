@@ -329,6 +329,39 @@ namespace UiTests
         Close(app);
     }
 
+    void Tabs_DetachedOverlays_InsetFillWithoutShrinkingHitArea()
+    {
+        using App = TabsOptionsApp;
+        Session* app = OpenFor<App>();
+        auto* engine = app->Engine;
+        App::Options.ShowCoverStrip(false);
+        DO(engine, "wait --frames 2");
+        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:2"));
+        const i32 x = (tab.Left + tab.Right) / 2;
+        const i32 y = (tab.Top + tab.Bottom) / 2;
+        const Point32 rim{ tab.Left, y };
+        const Color background = InkAt(engine, x, tab.Top - 1);
+        Color previous = background;
+        for (const auto* action : { S("move"), S("down") })
+        {
+            Pointer(engine, action, rim);
+            DO(engine, "wait");
+            const Color fill = InkAt(engine, x, tab.Top + 1);
+            CHECK(fill != previous);
+            previous = fill;
+            CHECK(InkAt(engine, x, tab.Bottom - 2) == fill);
+            CHECK(InkAt(engine, tab.Left + 1, y) == fill);
+            CHECK(InkAt(engine, tab.Right - 2, y) == fill);
+            CHECK(InkAt(engine, x, tab.Top) == background);
+            CHECK(InkAt(engine, x, tab.Bottom - 1) == background);
+            CHECK(InkAt(engine, tab.Left, y) == background);
+            CHECK(InkAt(engine, tab.Right - 1, y) == background);
+        }
+        Pointer(engine, S("up"), rim);
+        CHECK(App::Activated);
+        Close(app);
+    }
+
     void Tabs_PageColors_MatchSelectionUnlessOverridden()
     {
         using App = TabsOptionsApp;
@@ -443,13 +476,13 @@ namespace UiTests
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Disabled(Disabled));
             // A detached outline leaves the divider pixel clear when the active tab meets the button.
-            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.ShowCoverStrip(false).ShowCloseButtons().ShowNewTabButton().ShowNewTabDivider(Divider));
+            UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.ShowCoverStrip(false).ShowCloseButtons().CloseOnMiddleClick()
+                .ShowNewTabButton().ShowNewTabDivider(Divider));
             UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, Items, Open, min((i32)Active, (i32)Open - 1));
             if (bar.ClosedIndex >= 0)
             {
                 for (u32 i = (u32)bar.ClosedIndex + 1; i < Open; ++i) Items[i - 1] = Items[i];
                 --Open;
-                UI::RequestNextFrame(UI::FrameReason::Layout);
             }
             if (bar.ClickedIndex >= 0 || bar.ClosedIndex >= 0 || bar.NewTabClicked) Handled = true;
             if (bar.Geometry.ContentEnd > bar.Geometry.List.Left)
@@ -460,6 +493,25 @@ namespace UiTests
             UI::EndContainer();
         }
     };
+
+    void Tabs_StationaryMiddleClick_SchedulesExitAnimation()
+    {
+        Session* app = OpenFor<TabsNewButtonApp<3, true, 0>>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        DO(engine, "hover __tabs_item:2 --wait");
+        const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:2"));
+        const Point32 at{ (tab.Left + tab.Right) / 2, (tab.Top + tab.Bottom) / 2 };
+        Pointer(engine, S("down"), at, S("middle"));
+        DO(engine, "wait");
+        Pointer(engine, S("up"), at, S("middle"));
+        CHECK(Host::GetLastOutput(app->Host).Reasons & UI::FrameReason::Layout);
+        DO(engine, "wait --frames 1");
+        DO(engine, "assert strip.count == 2");
+        DO(engine, "assert __tabs_exit:2");
+        DO(engine, "wait");
+        DO(engine, "assert __tabs_exit:2 missing");
+        Close(app);
+    }
 
     void Tabs_ConsecutiveCloses_KeepTheNextButtonUnderThePointer()
     {

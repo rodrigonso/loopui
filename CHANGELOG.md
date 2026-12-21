@@ -15,6 +15,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `UI::Tabs::Options` now supports `ShowInactiveTabDividers(false)` independently of
   the + button divider. Dragged tabs have a softer shadow; `ShowDragShadow(false)`
   turns it off for an individual bar.
+- Gallery's **Tabs** page lets you toggle both dividers independently, show or hide
+  the + and close buttons, enable middle-click closing, and control whether a
+  collapsed rail expands on hover.
 - On macOS, native window buttons now get equal top and left insets in the AppBar, and
   `AppBar::Options::ControlInset` overrides the left inset. `LeadingControlInset` follows the buttons.
 - [Custom components](docs/ui.md#building-a-custom-component) can use `UI::Chrome::Control`,
@@ -68,7 +71,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   Split background in Gallery's Surface Playground.
 - [Tabs](docs/ui.md#custom-item-content) match the selected tab to its page and
   outline detached tabs. Inactive tabs and the square + button have full-height
-  hover targets. Use `ShowNewTabDivider(false)` to hide the new divider.
+  hover targets. Detached tabs inset hover and pressed fills by one pixel to match
+  the selected tab's interior. Use `ShowNewTabDivider(false)` to hide the new divider.
   Tabs and the + button move together on open and close. Dragged tabs settle
   into place, and repeated closes keep the next close button under the pointer.
   Selection colours, separators and rail labels fade as their state changes.
@@ -210,6 +214,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Fixed
 
+- Middle-clicking a tab starts its close animation without waiting for the pointer to move.
 - Light Glass follows the theme's surface tint and no longer brightens dark-mode
   backdrops. Compact labels and icons adapt to the resulting glass brightness.
 - Tabs once again allow layout containers around the bar and page, so application

@@ -258,7 +258,7 @@ namespace UI::Tabs
                     cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
             }
 
-            void DrawTabState(const Element* target)
+            void DrawTabState(const Element* target, i16 inset)
             {
                 const auto& behavior = target->Behavior;
                 if (!behavior.Hoverable || behavior.Disabled) return;
@@ -268,8 +268,14 @@ namespace UI::Tabs
                     hover = target->State.SampleHotT();
                     if (const Element* close = CloseButton(target)) hover = min(1.0f, hover + close->State.EngagedT());
                 }
-                Chrome::DrawStateOverlays(target->Geometry.BorderRect, target->Style.BorderRadius, target->Style.BackgroundColor, hover,
-                    behavior.SuppressPressedOverlay ? 0.0f : target->State.SampleActiveT());
+                const f32 pressed = behavior.SuppressPressedOverlay ? 0.0f : target->State.SampleActiveT();
+                if (hover <= 0.0f && pressed <= 0.0f) return;
+
+                const Rect32 box = target->Geometry.BorderRect;
+                const Rect32 fill{ box.Left + inset, box.Top + inset, box.Right - inset, box.Bottom - inset };
+                BorderRadius corners = target->Style.BorderRadius;
+                if (inset) corners = Internal::InsetCorners(corners, Border(inset));
+                Chrome::DrawStateOverlays(fill, corners, target->Style.BackgroundColor, hover, pressed);
             }
 
             f32 SeparatorOpacity(const Element* target)
@@ -299,16 +305,17 @@ namespace UI::Tabs
             {
                 const auto& strip = StripData(element);
                 const Rect32 box = element->Geometry.BorderRect;
+                const i16 border = strip.ShowCoverStrip ? 0 : 1;
                 if (element->Behavior.Selected)
                 {
-                    if (strip.ShowCoverStrip) return;
+                    if (!border) return;
                     const BorderRadius cr = element->Style.BorderRadius;
-                    Renderer::DrawBorder(box, {}, strip.ActiveBorderColor.Or(OutlineColor()), 1, 1, 1, 1,
+                    Renderer::DrawBorder(box, {}, strip.ActiveBorderColor.Or(OutlineColor()), border, border, border, border,
                         cr.TopLeft, cr.TopRight, cr.BottomRight, cr.BottomLeft);
                     return;
                 }
 
-                DrawTabState(element);
+                DrawTabState(element, border);
                 if (!strip.ShowInactiveTabDividers) return;
                 const Element* next = NextSiblingOf(element);
                 if (!next || !next->Is<ItemResult>()) return;
@@ -1835,6 +1842,8 @@ namespace UI::Tabs
         state->BarWasMouseOver = b.Metrics.TabAxis.Vertical && barResult.MouseOver();
         if (options._BarRightClickable) b.Result.BarRightClicked = barResult.MouseClicked(::Input::PointerButton::Right);
         Shortcuts::Process(state);
+        // The caller removes the tab after EndBar, so reflow needs another frame.
+        if (b.Result.ClosedIndex >= 0) RequestNextFrame(FrameReason::Layout);
         BarLayout::ResolveGeometry(state, newTab);
         UpdateSelection(state, b);
 

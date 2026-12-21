@@ -53,8 +53,13 @@ namespace Harness::Cli::GalleryApp
             i32 ActiveRail = 0;
             i32 TabMode = 0;
             bool RailCollapsed = false;
+            bool RailExpandOnHover = true;
             bool TabFolderEffect = true;
             bool InactiveTabDividers = true;
+            bool ShowNewTabButton = true;
+            bool ShowNewTabDivider = true;
+            bool ShowCloseButtons = true;
+            bool CloseOnMiddleClick = false;
             bool TabDragShadow = true;
             bool Crossfade = true;
             DocumentFade Fade = {};
@@ -143,7 +148,10 @@ namespace Harness::Cli::GalleryApp
         void BuildDocumentPanel(const SChar* const* bodies)
         {
             const u32 key = (u32)g->ActiveDoc < g->DocCount ? g->DocOrder[g->ActiveDoc] + 1 : 0;
-            const SChar* body = key ? bodies[key - 1] : S("No open documents. Use + to reopen a tab.");
+            const SChar* empty = g->ShowNewTabButton
+                ? S("No open documents. Use + to reopen a tab.")
+                : S("No open documents. Use Restore tabs to reopen them.");
+            const SChar* body = key ? bodies[key - 1] : empty;
             const u16 pad = UI::Sp(16);
             if (!g->Crossfade)
             {
@@ -165,10 +173,8 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        void BuildTabsPage()
+        void BuildTabStage()
         {
-            StoryHeader(S("Horizontal document tab strips and collapsible vertical navigation rails."));
-
             SChar dragHint[128] = {};
             BeginStage(S("tabs_stage"), 240, false);
             {
@@ -192,9 +198,11 @@ namespace Harness::Cli::GalleryApp
                         UI::Tabs::Options{}
                             .ShowCoverStrip(g->TabFolderEffect)
                             .ShowInactiveTabDividers(g->InactiveTabDividers)
+                            .ShowNewTabButton(g->ShowNewTabButton && g->DocCount < capacity)
+                            .ShowNewTabDivider(g->ShowNewTabDivider)
+                            .ShowCloseButtons(g->ShowCloseButtons)
+                            .CloseOnMiddleClick(g->CloseOnMiddleClick)
                             .ShowDragShadow(g->TabDragShadow)
-                            .ShowCloseButtons()
-                            .ShowNewTabButton(g->DocCount < capacity)
                             .AllowReorder(g->TabsAllowReorder)
                             .AllowTearOut(g->TabsAllowTearOut)
                             .Width(UI::SizeFill()));
@@ -244,7 +252,7 @@ namespace Harness::Cli::GalleryApp
                             .AllowReorder(g->TabsAllowReorder)
                             .AllowTearOut(g->TabsAllowTearOut)
                             .Collapsed(g->RailCollapsed)
-                            .AutoExpandOnHover()
+                            .AutoExpandOnHover(g->RailExpandOnHover)
                             .Width(UI::SizeFill())
                             .Height(UI::SizePixels(UI::Sp(224))));
                     const UI::Tabs::BarResult bar = UI::Tabs::BuildBar(g->RailTabs, items, g->RailCount, g->ActiveRail);
@@ -265,32 +273,50 @@ namespace Harness::Cli::GalleryApp
                 if (status[0]) UI::Text(S("tabs_status"), Label(status), MutedText().FontSize(UI::Em(UI::Theme::Type::Caption)));
             }
             EndStage();
+        }
+
+        void BuildTabsPage()
+        {
+            StoryHeader(S("Horizontal document tab strips and collapsible vertical navigation rails."));
+            BuildTabStage();
 
             BeginControls();
             {
-                UI::BeginContainer(S("c_row"), WrapRowOptions().Gap(UI::Sp(UI::Theme::Spacing::XL)));
+                const auto row = WrapRowOptions().ColumnGap(UI::Sp(UI::Theme::Spacing::XL));
+                const auto toggle = [](const SChar* id, bool& value, SString label, bool disabled = false)
+                {
+                    if (UI::Toggle::Build(id, value, label, UI::Toggle::Options{}.Disabled(disabled)).Toggled) value = !value;
+                };
+                UI::BeginContainer(S("c_row"), row);
                 {
                     const SChar* modes[] = { S("Document Strip"), S("Vertical Rail") };
-                    const i32 pm = Segmented(S("ctrl_tab_mode"), modes, g->TabMode);
-                    if (pm >= 0) g->TabMode = pm;
-                    if (UI::Toggle::Build(S("ctrl_tabs_folder"), g->TabFolderEffect, Label(S("Folder effect"))).Toggled)
-                        g->TabFolderEffect = !g->TabFolderEffect;
-                    if (g->TabMode == 0 && UI::Toggle::Build(S("ctrl_tabs_dividers"), g->InactiveTabDividers, Label(S("Inactive tab dividers"))).Toggled)
-                        g->InactiveTabDividers = !g->InactiveTabDividers;
-                    if (g->TabMode == 0 && UI::Toggle::Build(S("ctrl_tabs_crossfade"), g->Crossfade,
-                        FormatU32(S("Crossfade (%u ms)"), c_crossfadeMs)).Toggled)
-                        g->Crossfade = !g->Crossfade;
-                    if (UI::Toggle::Build(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder"))).Toggled)
-                        g->TabsAllowReorder = !g->TabsAllowReorder;
-                    if (UI::Toggle::Build(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out"))).Toggled)
-                        g->TabsAllowTearOut = !g->TabsAllowTearOut;
-                    if (UI::Toggle::Build(S("ctrl_tabs_shadow"), g->TabDragShadow, Label(S("Drag shadow"))).Toggled)
-                        g->TabDragShadow = !g->TabDragShadow;
-                    if (g->TabMode == 1)
+                    const i32 mode = Segmented(S("ctrl_tab_mode"), modes, g->TabMode);
+                    if (mode >= 0) g->TabMode = mode;
+                    toggle(S("ctrl_tabs_folder"), g->TabFolderEffect, Label(S("Folder effect")));
+                    if (g->TabMode == 0)
+                        toggle(S("ctrl_tabs_crossfade"), g->Crossfade, FormatU32(S("Crossfade (%u ms)"), c_crossfadeMs));
+                    else
                     {
-                        if (UI::Toggle::Build(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail"))).Toggled)
-                            g->RailCollapsed = !g->RailCollapsed;
+                        toggle(S("ctrl_rail_col"), g->RailCollapsed, Label(S("Collapsed rail")));
+                        toggle(S("ctrl_rail_expand"), g->RailExpandOnHover, Label(S("Expand on hover")), !g->RailCollapsed);
                     }
+                }
+                UI::EndContainer();
+                if (g->TabMode == 0)
+                {
+                    UI::BeginContainer(S("document_controls"), row);
+                    toggle(S("ctrl_tabs_dividers"), g->InactiveTabDividers, Label(S("Inactive tab dividers")));
+                    toggle(S("ctrl_tabs_new_button"), g->ShowNewTabButton, Label(S("New tab button (+)")));
+                    toggle(S("ctrl_tabs_new_divider"), g->ShowNewTabDivider, Label(S("Divider before +")), !g->ShowNewTabButton);
+                    toggle(S("ctrl_tabs_close"), g->ShowCloseButtons, Label(S("Close buttons")));
+                    toggle(S("ctrl_tabs_middle"), g->CloseOnMiddleClick, Label(S("Middle-click to close")));
+                    UI::EndContainer();
+                }
+                UI::BeginContainer(S("drag_controls"), row);
+                {
+                    toggle(S("ctrl_tabs_reorder"), g->TabsAllowReorder, Label(S("Allow reorder")));
+                    toggle(S("ctrl_tabs_tearout"), g->TabsAllowTearOut, Label(S("Allow tear-out")));
+                    toggle(S("ctrl_tabs_shadow"), g->TabDragShadow, Label(S("Drag shadow")));
                     if (g->DocCount != c_initialDocCount || g->RailCount != std::size(g->RailOrder) ||
                         !std::is_sorted(std::begin(g->DocOrder), std::end(g->DocOrder)) ||
                         !std::is_sorted(std::begin(g->RailOrder), std::end(g->RailOrder)))

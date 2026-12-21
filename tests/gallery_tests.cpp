@@ -867,6 +867,44 @@ namespace
             DO(engine, "click ctrl_tabs_crossfade --wait");
             DO(engine, "assert --in tab_panel --id __tabs_transition");
         } },
+        { "Tabs_DocumentControls_ToggleDividersAndButtonsIndependently", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Tabs);
+            DO(engine, "click ctrl_tabs_dividers --wait");
+            DO(engine, "assert __tabs_newtab_divider");
+            DO(engine, "click ctrl_tabs_new_divider --wait");
+            DO(engine, "assert __tabs_newtab_divider missing");
+            DO(engine, "assert __tabs_newtab");
+            DO(engine, "click ctrl_tabs_new_button --wait");
+            DO(engine, "assert __tabs_newtab missing");
+            DO(engine, "assert ctrl_tabs_new_divider.behavior.disabled == true");
+            DO(engine, "click ctrl_tabs_close --wait");
+            DO(engine, "assert __tabs_close missing");
+            DO(engine, "click ctrl_tabs_middle --wait");
+            DO(engine, "click __tabs_item:2 --button middle --wait");
+            DO(engine, "assert stage_doc_tabs.count == 3");
+            DO(engine, "click ctrl_tabs_new_button --wait");
+            DO(engine, "assert __tabs_newtab_divider missing");
+            DO(engine, "click __tabs_newtab --wait");
+            DO(engine, "assert stage_doc_tabs.activeKey == 2");
+        } },
+        { "Tabs_CollapsedRail_RespectsHoverPreference", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Tabs);
+            DO(engine, "click --in ctrl_tab_mode --text \"Vertical Rail\" --wait");
+            DO(engine, "assert ctrl_tabs_new_button missing");
+            DO(engine, "assert ctrl_rail_expand.behavior.disabled == true");
+            const auto railWidth = [&] { return QueryBorderDim(engine, S("__tabs_bar"), S("width")); };
+            const auto expanded = railWidth();
+            DO(engine, "click ctrl_rail_col --wait");
+            const auto collapsed = railWidth();
+            CHECK(collapsed < expanded);
+            for (const auto expected : { collapsed, expanded })
+            {
+                DO(engine, "click ctrl_rail_expand --wait");
+                DO(engine, "hover __tabs_item:10");
+                DO(engine, "wait --frames 30");
+                CHECK(railWidth() == expected);
+            }
+        } },
         { "Tabs_ReorderAndTearOut_RestoresDocuments", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Tabs);
             DO(engine, "assert tabs_stage.geometry.border.width > 100");
