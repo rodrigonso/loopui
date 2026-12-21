@@ -147,12 +147,12 @@ namespace Harness::Cli
             bool ok = true;
             if (project.Found)
             {
-                SChar sdkDir[c_maxPath], sdkVer[64], sdkSha[65];
-                ok = ResolveSdk(&project, build.Sdk, true, sdkDir, sdkVer, sdkSha);
+                ResolvedSdk sdk;
+                ok = ResolveSdk(&project, build.Sdk, SdkLookup::Install, sdk);
                 if (ok)
                 {
                     manifest = LoadManifest(build.Config, build.Arch);
-                    const bool manifestReady = SamePath(manifest.Root, sdkDir)
+                    const bool manifestReady = SamePath(manifest.Root, sdk.Path)
                         && Json::IsArray(&manifest.Build) && manifest.Build.ArrayValue.Count > 0;
                     if (manifestReady && !build.IsRelease)
                     {
