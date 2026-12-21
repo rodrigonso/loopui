@@ -21,11 +21,14 @@
 
 namespace UI::Overlay::Internal
 {
-    inline bool AdvancePresence(Animation::Float& presence, bool visible, f32 enterMs = Motion::Enter)
+    inline bool AdvancePresence(Animation::Float& presence, bool visible, f32 enterMs = Motion::Enter, f32 durationScale = 1.0f)
     {
-        Animation::To(&presence, visible ? 1.0f : 0.0f, visible ? enterMs : Motion::Exit);
+        Animation::To(&presence, visible ? 1.0f : 0.0f, (visible ? enterMs : Motion::Exit) * durationScale);
         return visible || !presence.Finished;
     }
+
+    Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options,
+        const ElementType& type, f32 durationScale);
 
     struct Scope
     {
@@ -69,4 +72,23 @@ namespace UI::Overlay::Internal
     void AttachPanel(PanelState* state, PanelFrame* frame, Element* panel);
     bool EndScrimPanel(PanelState* state, ElementResult* outBase);
     bool PointerOver(const Element* element);
+}
+
+namespace UI::HoverIntent
+{
+    enum class Axis : u8 { Horizontal, Vertical };
+
+    struct State
+    {
+        Point32 Position = {};
+        Point32 Origin = {};
+        f64 Progress = 0;
+        u64 DeadlineUs = 0;
+    };
+
+    // Sample once before processing rows. Pending decisions also run on stationary frames.
+    bool Track(State* state);
+    bool Wait(State* state, u64 delayUs);
+    bool ShouldDefer(State* state, Rect32 panel, Axis axis);
+    void Reset(State* state);
 }

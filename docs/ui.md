@@ -474,6 +474,11 @@ results from `End*`. The following patterns replace conditional and iterator-sty
 | GridView | Loop over `[FirstVisibleItem, LastVisibleItem)` using `BuildItem` or `BeginItem` / `EndItem`. |
 | ComboBox | Pass the filtered **row** to `BeginItem` or `BuildItem`. Use `ItemIndex(state, row)` to look up the source data. |
 
+`DropdownMenu` waits 75 ms before opening the first submenu at each level. Once a
+panel is open, moving along the rows or menu bar switches immediately. Moving
+diagonally toward the panel protects it for up to 250 ms, even if it opened to
+the left or above its trigger. Clicks and keyboard navigation bypass the delay.
+
 ## Namespace migration
 
 Keep the same headers, arguments and element IDs. For previously flat controls and Tooltip,

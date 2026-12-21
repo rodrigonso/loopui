@@ -90,12 +90,14 @@ namespace UiTests
         static inline UI::MenuBar::State* Bar = nullptr;
         static inline UI::DropdownMenu::State* Context = nullptr;
         static inline SChar Picked[32] = {};
+        static inline bool BottomBar = false;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Bar = UI::MenuBar::MakeState();
             Context = UI::DropdownMenu::MakeState();
             Picked[0] = 0;
+            BottomBar = false;
         }
 
         static void Shutdown()
@@ -115,7 +117,9 @@ namespace UiTests
             SArena* frame = UI::GetArena();
             const auto label = [frame](const SChar* text) { return SString_FromCStr(frame, text); };
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Gap(UI::Sp(8)));
-            UI::MenuBar::Begin(S("bar"), Bar);
+            UI::MenuBar::Options barOptions;
+            if (BottomBar) barOptions.Position(UI::Position::Absolute).Inset(UI::Inset(UI::InsetAuto, 0, 0, 0));
+            UI::MenuBar::Begin(S("bar"), Bar, barOptions);
             {
                 UI::MenuBar::BeginMenu(S("file"), Bar, label(S("File")));
                 State* file = UI::MenuBar::Menu(Bar);
@@ -143,6 +147,14 @@ namespace UiTests
             UI::EndContainer();
 
             Begin(S("context"), Context, Params{});
+            BeginSubmenu(S("first"), Context, label(S("First")));
+            BuildItem(S("one"), Context, label(S("One")));
+            BuildItem(S("two"), Context, label(S("Two")));
+            BuildItem(S("three"), Context, label(S("Three")));
+            EndSubmenu(Context);
+            BeginSubmenu(S("second"), Context, label(S("Second")));
+            BuildItem(S("other"), Context, label(S("Other")));
+            EndSubmenu(Context);
             Pick(BuildItem(S("c_one"), Context, label(S("One"))), S("c_one"));
             Pick(BuildItem(S("c_two"), Context, label(S("Two")), ItemOptions{}.Height(UI::SizePixels(16))), S("c_two"));
             End(Context);
@@ -153,6 +165,26 @@ namespace UiTests
     {
         const auto box = QueryBox(engine, id);
         return { box.X + box.Width / 2, box.Y + box.Height / 2 };
+    }
+
+    void DropdownMenu_SubmenuMotion_LeavesParentTimingUnchanged()
+    {
+        Session* app = Open<0>({ 640, 480 }, false);
+        auto* engine = app->Engine;
+        DO(engine, "click open_menu");
+        DO(engine, "wait --frames 1 --delta-us 60000");
+        DO(engine, "assert menu.style.opacity < 1");
+        DO(engine, "wait");
+        Pointer(engine, S("move"), CenterOf(engine, S("menu_more")));
+        DO(engine, "wait --frames 1 --delta-us 75000");
+        DO(engine, "wait --frames 1 --delta-us 60000");
+        const Panel opened = SubmenuPanel(engine);
+        CHECK(opened.Open && opened.Opacity == 1.0);
+        Pointer(engine, S("move"), CenterOf(engine, S("menu_item")));
+        DO(engine, "wait --frames 1 --delta-us 50000");
+        DO(engine, "assert menu_more_item missing");
+        DO(engine, "assert menu.open == true");
+        Close(app);
     }
 
     struct TextEditorContextMenuApp
@@ -253,6 +285,89 @@ namespace UiTests
         Session* app = OpenFor<MenuBarNavigationApp>();
         DO(app->Engine, "wait --frames 2");
         return app;
+    }
+
+    void MenuBar_DiagonalTravel_ProtectsPanelsAboveAndBelow()
+    {
+        for (bool bottom : { false, true })
+        {
+            Session* app = OpenMenuBarApp();
+            auto* engine = app->Engine;
+            MenuBarNavigationApp::BottomBar = bottom;
+            DO(engine, "wait --frames 2");
+            DO(engine, "click file --wait");
+            const auto file = QueryBox(engine, S("file"));
+            const auto edit = QueryBox(engine, S("edit"));
+            const auto panel = QueryBox(engine, S("file_menu"));
+            CHECK(bottom ? panel.Y + panel.Height <= file.Y : panel.Y >= file.Y + file.Height);
+            const Point32 crossing = { edit.X + 5, bottom ? edit.Y + 3 : edit.Y + edit.Height - 3 };
+            Pointer(engine, S("move"), crossing);
+            DO(engine, "assert bar.openIndex == 0");
+            Pointer(engine, S("move"), CenterOf(engine, bottom ? S("f_recent") : S("f_new")));
+            DO(engine, "wait --frames 16");
+            DO(engine, "assert bar.openIndex == 0");
+
+            Pointer(engine, S("move"), CenterOf(engine, S("file")));
+            Pointer(engine, S("move"), crossing);
+            DO(engine, "wait --frames 8");
+            Pointer(engine, S("move"), { crossing.X + 1, crossing.Y });
+            DO(engine, "wait --frames 5");
+            DO(engine, "assert bar.openIndex == 0");
+            DO(engine, "wait --frames 1");
+            DO(engine, "assert bar.openIndex == 1");
+            Close(app);
+        }
+    }
+
+    void DropdownMenu_ContextSubmenus_ProtectDiagonalsButSwitchOnReversal()
+    {
+        for (bool left : { false, true })
+        {
+            Session* app = OpenFor<MenuBarNavigationApp>({ 340, 400 });
+            auto* engine = app->Engine;
+            DO(engine, "wait --frames 2");
+            const auto area = QueryBox(engine, S("area"));
+            const Point32 anchor = { area.X + (left ? area.Width - 20 : 20), area.Y + 10 };
+            Pointer(engine, S("move"), anchor);
+            Pointer(engine, S("down"), anchor, S("right"));
+            Pointer(engine, S("up"), anchor, S("right"));
+            DO(engine, "wait --frames 2");
+            const Point32 first = CenterOf(engine, S("first"));
+            const Point32 second = CenterOf(engine, S("second"));
+            Pointer(engine, S("move"), first);
+            DO(engine, "wait --frames 1 --delta-us 74999");
+            DO(engine, "assert one missing");
+            DO(engine, "wait --frames 1 --delta-us 1");
+            DO(engine, "assert one");
+            const Point32 child = CenterOf(engine, S("three"));
+            CHECK(left ? child.X < first.X : child.X > first.X);
+            const i32 direction = left ? -1 : 1;
+            const Point32 crossing = { first.X + direction * QueryBox(engine, S("first")).Width / 3, second.Y };
+            Pointer(engine, S("move"), crossing);
+            DO(engine, "assert second.state.hot == true");
+            DO(engine, "assert context.cursorIndex == 0");
+            Pointer(engine, S("move"), { crossing.X - direction, crossing.Y });
+            DO(engine, "assert one");
+            Pointer(engine, S("move"), child);
+            DO(engine, "wait --frames 16");
+            DO(engine, "assert three");
+            Pointer(engine, S("move"), first);
+            Pointer(engine, S("move"), crossing);
+            Pointer(engine, S("move"), { crossing.X - direction * 6, crossing.Y });
+            DO(engine, "assert other");
+            DO(engine, "wait --frames 1");
+            DO(engine, "assert one missing");
+            Pointer(engine, S("move"), second);
+            Pointer(engine, S("move"), first);
+            DO(engine, "assert one");
+            DO(engine, "assert other missing");
+            Pointer(engine, S("move"), crossing);
+            DO(engine, "assert context.cursorIndex == 0");
+            Pointer(engine, S("down"), crossing);
+            Pointer(engine, S("up"), crossing);
+            DO(engine, "assert other");
+            Close(app);
+        }
     }
 
     void MenuBar_KeyboardNavigation_WrapsAndRestoresFocus()

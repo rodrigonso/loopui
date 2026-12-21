@@ -94,20 +94,40 @@ assert context_menu.open == true
 click c_copy --wait
 assert menu_event.text == "Context Copy"
 
-test "a submenu opens after the hover delay without redrawing meanwhile" --reduced-motion
+test "a submenu opens after a short hover without redrawing meanwhile" --reduced-motion
 click --in menu_bar --id file --wait
 hover m_recent
 wait
 assert m_r1 missing
-wait --frames 15
+wait --frames 4
 assert m_r1
 
-test "one row per menu is highlighted while a submenu waits to close" --reduced-motion
+test "moving straight to another row closes the submenu immediately" --reduced-motion
 click --in menu_bar --id file --wait
 hover m_recent
-wait --frames 15
+wait --frames 5
+assert m_r1
 hover m_wrap
 assert m_recent.style.backgroundColor == "#00000000"
+assert file_menu.cursorIndex == 4
+assert m_r1 missing
+
+test "keyboard navigation cancels a pending submenu hover" --reduced-motion
+click --in menu_bar --id file --wait
+hover m_recent
+key arrow-down
+wait --frames 6
+assert file_menu.cursorIndex == 4
+assert m_r1 missing
+
+test "leaving a nested trigger closes only its submenu" --reduced-motion
+click --in menu_bar --id file --wait
+hover m_recent
+wait --frames 5
+hover m_more
+wait --frames 5
+assert m_r3
+hover m_r2
+assert m_r3 missing
 assert m_r1
-hover m_r1
-assert m_recent.style.backgroundColor != "#00000000"
+assert file_menu.cursorIndex == 2

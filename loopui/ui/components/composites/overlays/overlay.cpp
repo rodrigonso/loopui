@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "loopui/core/utils.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/ui/components/composites/overlays/overlay_internal.h"
 #include "loopui/ui/components/internal/component.h"
@@ -166,6 +167,14 @@ namespace UI::Overlay
             overlay->PendingClose = false;
             overlay->PanelID = {};
         }
+
+        bool StepOpenPresence(State* state, f32 enterMs, f32 durationScale)
+        {
+            if (Internal::AdvancePresence(state->Presence, !state->PendingClose, enterMs, durationScale)) return true;
+            FinishClose(state);
+            UI::RequestNextFrame(UI::FrameReason::Animation);
+            return false;
+        }
     }
 
     void Open(State* state)
@@ -231,13 +240,8 @@ namespace UI::Overlay
             if (outPresence) *outPresence = 0.0f;
             return false;
         }
-        const bool alive = Internal::AdvancePresence(state->Presence, !state->PendingClose, enterMs);
+        const bool alive = StepOpenPresence(state, enterMs, 1.0f);
         if (outPresence) *outPresence = state->Presence.Value;
-        if (!alive)
-        {
-            FinishClose(state);
-            UI::RequestNextFrame(UI::FrameReason::Animation);
-        }
         return alive;
     }
 
@@ -543,6 +547,12 @@ namespace UI::Overlay
 
     Element& BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options, const ElementType& type)
     {
+        return Internal::BeginFlyout(id, state, params, options, type, 1.0f);
+    }
+
+    Element& Internal::BeginFlyout(const SChar* id, FlyoutState* state, const FlyoutParams& params, const FlyoutOptions& options,
+        const ElementType& type, f32 durationScale)
+    {
         FlyoutFrame* frame = tls_flyoutFrames.Reset(state);
         frame->Build.Push();
         frame->Result.IsOpen = state->IsOpen;
@@ -598,10 +608,9 @@ namespace UI::Overlay
 
         Element& flyout = BeginContainer(id, flyoutOptions, type);
 
-        const bool freshOpen = state->IsOpen && !state->PanelID.IsValid();
-        f32 presence = 0.0f;
-        const bool alive = StepPresence(state, &presence, Motion::Enter);
-        ApplyPresence(&flyout, presence);
+        const bool freshOpen = !state->PanelID.IsValid();
+        const bool alive = StepOpenPresence(state, Motion::Enter, durationScale);
+        ApplyPresence(&flyout, state->Presence.Value);
         if (!alive)
         {
             state->SurfaceID = {};
@@ -711,9 +720,80 @@ namespace UI::Overlay
 
     bool Internal::PointerOver(const Element* element)
     {
-        if (!element) return false;
-        const Point32 point = GetMousePositionInScrollSpace(element);
-        const Rect32& rect = element->Geometry.BorderRect;
-        return point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
+        return element && PointInRect(GetMousePositionInScrollSpace(element), element->Geometry.BorderRect);
+    }
+}
+
+namespace UI::HoverIntent
+{
+    void Reset(State* state)
+    {
+        state->Origin = state->Position;
+        state->Progress = 0;
+        state->DeadlineUs = 0;
+    }
+
+    bool Track(State* state)
+    {
+        const Point32 previous = state->Position;
+        state->Position = GetMousePosition();
+        if (!state->DeadlineUs)
+        {
+            state->Origin = previous;
+            return previous.X != state->Position.X || previous.Y != state->Position.Y;
+        }
+        for (Event* evt = nullptr; NextEvent(&evt);)
+        {
+            if (evt->Kind == EventKind::PointerDown)
+            {
+                Reset(state);
+                return true;
+            }
+            if (evt->Kind == EventKind::InputReset || evt->Kind == EventKind::Key || evt->Kind == EventKind::Text)
+            {
+                Reset(state);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool Wait(State* state, u64 delayUs)
+    {
+        const u64 now = GetFrameTimeUs();
+        if (!state->DeadlineUs) state->DeadlineUs = now + delayUs;
+        if (now >= state->DeadlineUs) return false;
+        RequestFrameAfter(state->DeadlineUs - now);
+        return true;
+    }
+
+    bool ShouldDefer(State* state, Rect32 panel, Axis axis)
+    {
+        constexpr u64 c_maxDelayUs = 250000;
+        if (panel.Left >= panel.Right || panel.Top >= panel.Bottom) return false;
+
+        // Put travel on X so both menu orientations use the same near-edge triangle.
+        Point32 origin = state->Origin;
+        Point32 point = state->Position;
+        if (axis == Axis::Vertical)
+        {
+            origin = { origin.Y, origin.X };
+            point = { point.Y, point.X };
+            panel = { panel.Top, panel.Left, panel.Bottom, panel.Right };
+        }
+        const i32 edge = clamp(origin.X, panel.Left, panel.Right);
+        if (edge == origin.X) return false;
+        const f64 dx = (f64)point.X - origin.X;
+        const f64 t = dx / ((f64)edge - origin.X);
+        const f64 progress = edge > origin.X ? dx : -dx;
+        const f64 tolerance = Sp(2);
+        if (t <= 0.0 || t > 1.0 || progress + tolerance < state->Progress) return false;
+
+        const f64 top = origin.Y + t * ((f64)panel.Top - origin.Y);
+        const f64 bottom = origin.Y + t * ((f64)panel.Bottom - origin.Y);
+        if (point.Y < top - tolerance || point.Y > bottom + tolerance) return false;
+
+        if (progress > state->Progress) state->Progress = progress;
+        return Wait(state, c_maxDelayUs);
     }
 }
