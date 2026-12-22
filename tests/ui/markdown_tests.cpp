@@ -371,7 +371,7 @@ namespace UiTests
             for (u32 i = 0; i < 10; ++i) DO(engine, "scroll scroll --by 0,10000 --wait");
             const Rect32 doc = QueryBorderBox(engine, S("doc"));
             const Rect32 button = QueryBorderBox(engine, S("__copy_code:27500"));
-            CHECK(doc.Right - button.Right == shortDoc.Right - expected.Right && doc.Bottom - button.Bottom == shortDoc.Bottom - expected.Bottom);
+            CHECK(doc.Right - button.Right == shortDoc.Right - expected.Right && doc.Bottom - button.Top == shortDoc.Bottom - expected.Top);
             Clipboard::SetText(S("none"), 4);
             DO(engine, "click __copy_code:27500");
             CHECK(MarkdownApp::Copied(S("last;")));
@@ -736,10 +736,10 @@ namespace UiTests
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
         Automation::Engine* engine = app->Engine;
-        MarkdownApp::Load(app, S("| Name | Link |\n|---|:-:|\n| one \\| two | [there](https://t.example) |\n| `a\\|b` | c |"));
+        MarkdownApp::Load(app, S("| Name | Link |\n|---|:-:|\n| one \\| two | [there and back again](https://t.example) |\n| `a\\|b` | c |"));
         DO(engine, "click doc");
         DO(engine, "key --action edit.selectAll");
-        CHECK(MarkdownApp::Copies(app, S("Name\tLink\none | two\tthere\na|b\tc")));
+        CHECK(MarkdownApp::Copies(app, S("Name\tLink\none | two\tthere and back again\na|b\tc")));
 
         const Rect32 doc = QueryBorderBox(engine, S("doc"));
         const i32 row = (doc.Bottom - doc.Top) / 3;
@@ -751,13 +751,13 @@ namespace UiTests
         };
         at(S("click doc --count 2 --offset %d,%d"), 8, 1);
         CHECK(MarkdownApp::Copies(app, S("one")));
-        at(S("click doc --offset %d,%d"), 100, 1);
+        at(S("click doc --offset %d,%d"), 140, 1);
         CHECK(MarkdownApp::WasClicked(S("https://t.example")));
         at(S("hover doc --offset %d,%d"), 8, 1);
         DO(engine, "assert doc hoveredLink == null");
         DO(engine, "step 60");
         at(S("drag doc --offset %d,%d --by 0,40"), 1, 1);
-        CHECK(MarkdownApp::Copies(app, S("one | two\tthere\n")));
+        CHECK(MarkdownApp::Copies(app, S("one | two\tthere and back again\n")));
         Close(app);
     }
 
