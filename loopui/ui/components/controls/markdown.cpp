@@ -2,6 +2,7 @@
 #include "loopui/ui/components/controls/markdown.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/controls/text_editor_internal.h"
+#include "loopui/ui/components/internal/code_tokens.h"
 #include "loopui/ui/components/internal/markdown_edits.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -1083,8 +1084,12 @@ namespace UI::Markdown
                     while (code.LanguageStart + code.LanguageLength < end && code.Text[code.LanguageStart + code.LanguageLength] != u' ') ++code.LanguageLength;
                     code.Start = min(line.End() + 1, code.TextLength);
                 }
+                const auto codeEnd = [&](u32 i) { return lines[i].Kind == BlockKind::FenceClose ? lines[i].Start : lines[i].End(); };
+                u32 last = visible.End - 1;
                 code.VisibleStart = max(lines[visible.First].Start, code.Start);
-                code.VisibleEnd = max(lines[visible.End - 1].End(), code.VisibleStart);
+                code.VisibleEnd = max(codeEnd(last), code.VisibleStart);
+                while (last + 1 < state.Doc.Lines.Count && lines[last + 1].Continues) ++last;
+                code.End = max(codeEnd(last), code.Start);
                 return code;
             }
 
@@ -1781,6 +1786,37 @@ namespace UI::Markdown
             actions.Headings[level] = add(id, level ? label : S("Plain text"), (SChar)(u'0' + level), headingModifier);
         }
         return actions;
+    }
+
+    void HighlightCode(void*, const CodeBlock& code, TextHighlightSink* sink)
+    {
+        const CodeTokens::Language* language = CodeTokens::Find(code.Text + code.LanguageStart, code.LanguageLength);
+        if (!language) return;
+
+        const auto isFence = [&](u32 i) { return code.Text[i] == u'`' || code.Text[i] == u'~'; };
+        u32 fence = code.LanguageStart - 1;
+        while (!isFence(fence)) --fence;
+        while (fence && isFence(fence - 1)) --fence;
+        u32 lineStart = fence;
+        while (lineStart && code.Text[lineStart - 1] != u'\n') --lineStart;
+
+        CodeTokens::Reader reader = { .Language = language, .Text = code.Text, .Position = code.Start, .End = code.End, .Column = fence - lineStart };
+        CodeTokens::Token token;
+        while (reader.Next(&token) && token.Start < code.VisibleEnd)
+        {
+            if (token.End <= code.VisibleStart) continue;
+            Theme::ColorToken color = Theme::ColorToken::Info;
+            switch (token.Kind)
+            {
+            case CodeTokens::Kind::Keyword: break;
+            case CodeTokens::Kind::String:
+            case CodeTokens::Kind::Added: color = Theme::ColorToken::Success; break;
+            case CodeTokens::Kind::Number: color = Theme::ColorToken::Warning; break;
+            case CodeTokens::Kind::Comment: color = Theme::ColorToken::TextMuted; break;
+            case CodeTokens::Kind::Removed: color = Theme::ColorToken::Danger; break;
+            }
+            sink->Add({ .Start = token.Start, .Length = token.End - token.Start, .TextColor = Theme::GetColor(color) });
+        }
     }
 
     Result Build(const SChar* id, State* state, const Options& options)

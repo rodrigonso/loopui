@@ -23,7 +23,8 @@ namespace Harness::Cli::GalleryApp
             "```cpp\n"
             "// The state outlives the frame.\n"
             "UI::Markdown::SetText(view, text, length);\n"
-            "UI::Markdown::Build(S(\"notes\"), view, UI::Markdown::Options{}.ReadOnly());\n"
+            "const auto result = UI::Markdown::Build(S(\"notes\"), view, UI::Markdown::Options{}.ReadOnly());\n"
+            "if (result.ClickedUrl) OpenLink(result.ClickedUrl);\n"
             "```\n"
             "\n"
             "| Block | While it streams | Rows |\n"
@@ -101,17 +102,6 @@ namespace Harness::Cli::GalleryApp
             else UI::Markdown::Finish(g->Document);
         }
 
-        void HighlightComments(void*, const UI::Markdown::CodeBlock& code, UI::TextHighlightSink* sink)
-        {
-            for (u32 i = code.VisibleStart; i + 1 < code.VisibleEnd; ++i)
-            {
-                if (code.Text[i] != u'/' || code.Text[i + 1] != u'/') continue;
-                const u32 start = i;
-                while (i < code.VisibleEnd && code.Text[i] != u'\n') ++i;
-                sink->Add({ .Start = start, .Length = i - start, .TextColor = UI::Theme::GetColor(UI::Theme::ColorToken::TextMuted) });
-            }
-        }
-
         void FormatButtons()
         {
             constexpr const SChar* c_names[] = { S("Bold"), S("Italic"), S("Strikethrough"), S("Code"), S("Link") };
@@ -149,7 +139,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("md_stage"), 260, false);
             auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).CopyMarkdown(g->CopyMarkdown).ShowMarkers(g->ShowMarkers).Shortcuts(g->Actions)
-                .CodeHighlights(HighlightComments).Images(FindImage);
+                .Images(FindImage);
             if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
             const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
             if (document.ClickedUrl)

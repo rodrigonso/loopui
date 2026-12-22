@@ -3,6 +3,7 @@ loopui_add_test(LoopUIUnitTests SOURCES
     headless_tests.cpp
     http_tests.cpp
     unit/arena_tests.cpp
+    unit/code_tokens_tests.cpp
     unit/collections_tests.cpp
     unit/color_tests.cpp
     unit/date_tests.cpp

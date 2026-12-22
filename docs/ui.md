@@ -389,8 +389,7 @@ UI::Markdown::State* notes = UI::Markdown::MakeState(); // keep it, and release 
 UI::Markdown::SetText(notes, text, length);
 
 const auto result = UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}
-    .ReadOnly(!editing)
-    .CodeHighlights(HighlightCode));
+    .ReadOnly(!editing));
 if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 ```
 
@@ -410,8 +409,12 @@ task lists, quotes, code blocks, rules, tables and images. HTML shows as text.
   that stands on its own instead, which suits replies that people paste elsewhere: formats are closed, table
   rows bring their header, and links bring their definitions. `SelectedMarkdown` returns the same for a menu
   or a quote button, and `Text` returns the whole source.
-- **`CodeHighlights`** colours code blocks. The callback runs while drawing, for the part of a block
-  that is in view, and gets the block's language. Its user data must last until the frame ends.
+- **Code blocks are coloured** by the language named after the fence: C, C++, C#, CSS, diff, Go, HTML, INI,
+  Java, JavaScript, JSON, Kotlin, PHP, PowerShell, Python, Ruby, Rust, shell, SQL, Swift, TOML, TypeScript,
+  XML and YAML. Others stay plain. `CodeHighlights` replaces this with a callback of your own, which can call
+  `HighlightCode` for the languages it does not handle, and `CodeHighlights(nullptr)` turns colours off. The
+  callback runs while drawing, for the part of a block that is in view, so its user data must last until the
+  frame ends.
 - **Tables** size their columns to the first 64 rows and wrap cells when they do not fit. They can have
   up to 32 columns, and one with more shows as text. Copying puts tabs between cells.
 

@@ -11,10 +11,12 @@ namespace UI::Markdown
         u32 LanguageStart = 0;
         u32 LanguageLength = 0;
         u32 Start = 0;
+        u32 End = 0;
         u32 VisibleStart = 0;
         u32 VisibleEnd = 0;
     };
     using CodeHighlighter = void (*)(void* userData, const CodeBlock& code, TextHighlightSink* sink);
+    void HighlightCode(void* userData, const CodeBlock& code, TextHighlightSink* sink);
 
     struct ImageSource
     {
@@ -38,7 +40,7 @@ namespace UI::Markdown
     struct Options : OptionsBase<Options,
         OptionCap::Text | OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
-        CodeHighlighter _CodeHighlights = nullptr;
+        CodeHighlighter _CodeHighlights = HighlightCode;
         void* _CodeHighlightsUserData = nullptr;
         ImageLoader _Images = nullptr;
         void* _ImagesUserData = nullptr;

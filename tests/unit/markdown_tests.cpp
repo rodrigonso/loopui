@@ -92,16 +92,6 @@ namespace UnitTests
             if (line.HardBreak) out->Add(S("<br>"));
         }
 
-        void ExpectText(const SChar* actual, const SChar* expected)
-        {
-            if (Expect(SStr_Compare(actual, expected) == 0, "the text is as expected")) return;
-            char text[1024];
-            SStr_ToUtf8(expected, SStr_Length(expected) + 1, text, sizeof(text));
-            printf("--- expected\n%s\n", text);
-            SStr_ToUtf8(actual, SStr_Length(actual) + 1, text, sizeof(text));
-            printf("--- actual\n%s\n", text);
-        }
-
         void Parse(Document* document, const SChar* source, u32 length, bool streaming = false)
         {
             Release(document);
