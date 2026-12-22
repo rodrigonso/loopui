@@ -305,4 +305,211 @@ namespace UiTests
 
         Close(app);
     }
+
+    struct MeasuredRowsApp
+    {
+        static constexpr u64 c_keys = 4000;
+
+        struct State
+        {
+            UI::ListCore::State* List = nullptr;
+            u64 First = 2000;
+            i64 Count = 1000;
+            u16 Heights[c_keys] = {};
+            UI::ElementID Rows[c_keys] = {};
+            UI::ElementID Viewport = {};
+            u32 KeyCalls = 0;
+            u32 Built = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_Push<State>(permanentArena);
+            g->List = UI::ListCore::MakeState();
+            for (u64 key = 0; key < c_keys; ++key) g->Heights[key] = (u16)(14 + key * 37 % 171);
+        }
+        static void Shutdown() { UI::ListCore::ReleaseState(g->List); }
+
+        static u64 KeyAt(i64 row, void*)
+        {
+            ++g->KeyCalls;
+            return g->First + (u64)row;
+        }
+
+        static void Build()
+        {
+            g->KeyCalls = g->Built = 0;
+            const auto fill = UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill());
+            UI::BeginContainer(S("root"), UI::ElementOptions(fill).Row());
+            g->Viewport = UI::ListCore::Begin(S("list"), g->List, { .ItemCount = g->Count, .RowHeight = 60, .RowKeyAt = KeyAt }).ID;
+            const bool narrow = UI::ListCore::ViewportExtent(g->List, UI::FlexDirection::Row) < 500.0f;
+            for (i64 row = 0; UI::ListCore::NextMeasuredRow(g->List, &row); ++g->Built)
+            {
+                const u64 key = g->First + (u64)row;
+                const u16 height = (u16)(g->Heights[key] + (narrow ? 20 : 0));
+                UI::Element& element = UI::BeginContainer(UI::KeyedID(S("row"), key), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizePixels(height)));
+                UI::EndContainer();
+                UI::ListCore::MeasureBuiltRow(g->List, &element, row);
+                g->Rows[key] = element.ID;
+            }
+            UI::ListCore::End(g->List, S("list_scrollbar"));
+            UI::EndContainer();
+        }
+
+        static Rect32 Shown(UI::ElementID id)
+        {
+            const UI::Element* element = UI::GetElement(id);
+            if (!element) return {};
+            const i32 scrolled = element->Geometry.CumulativeScrollTransform.TranslateY;
+            const Rect32 box = element->Geometry.BorderRect;
+            return { box.Left, box.Top - scrolled, box.Right, box.Bottom - scrolled };
+        }
+        static i32 Top(u64 key) { return Shown(g->Rows[key]).Top; }
+        static i32 Bottom(u64 key) { return Shown(g->Rows[key]).Bottom; }
+        static i32 ViewportBottom() { return Shown(g->Viewport).Bottom; }
+        static u64 TopKey() { return g->First + (u64)UI::ListCore::RowIndexAtViewportY(g->List, 0.0f); }
+    };
+
+    void MeasuredRows_Opened_ShowEndOfList()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "step 1");
+        CHECK(App::Bottom(2999) == App::ViewportBottom());
+        CHECK(App::g->Built < 30);
+        DO(app->Engine, "wait");
+        CHECK(App::Bottom(2999) == App::ViewportBottom());
+        CHECK(App::g->KeyCalls < 30);
+        Close(app);
+    }
+
+    void MeasuredRows_ScrolledUp_MoveByScrolledDistance()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        for (i32 step = 0; step < 60; ++step)
+        {
+            const u64 key = App::TopKey();
+            const i32 before = App::Top(key);
+            DO(app->Engine, "scroll list --by 0,-170");
+            CHECK(App::Top(key) == before + 170);
+            CHECK(App::g->KeyCalls < 30);
+        }
+        CHECK(App::TopKey() < 2950);
+        Close(app);
+    }
+
+    void MeasuredRows_AnimatedScrollUp_NeverJumps()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>({ 640, 480 }, false);
+        DO(app->Engine, "wait");
+        const i32 distance = (i32)UI::ScrollPixelsFromDelta(20.0f, ::Input::ScrollUnit::Line);
+        const u64 topKey = App::TopKey();
+        const i32 top = App::Top(topKey);
+        DO(app->Engine, "scroll list --by 0,-20 --unit line");
+        i32 scrolled = App::Top(topKey) - top;
+        CHECK(scrolled > 0 && scrolled < distance);
+        for (i32 frame = 0; frame < 90; ++frame)
+        {
+            const u64 key = App::TopKey();
+            const i32 before = App::Top(key);
+            DO(app->Engine, "step 1");
+            const i32 step = App::Top(key) - before;
+            CHECK(step >= 0 && step < 480);
+            scrolled += step;
+        }
+        CHECK(scrolled == distance);
+        Close(app);
+    }
+
+    void MeasuredRows_LastRowGrows_StaysAtEndUntilScrolledUp()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        for (i32 step = 0; step < 20; ++step)
+        {
+            App::g->Heights[2999] += 33;
+            DO(app->Engine, "step 1");
+            CHECK(App::Bottom(2999) == App::ViewportBottom());
+            CHECK(App::g->KeyCalls < 30);
+        }
+        App::g->Count++;
+        DO(app->Engine, "step 1");
+        CHECK(App::Bottom(3000) == App::ViewportBottom());
+
+        DO(app->Engine, "scroll list --by 0,-300 --wait");
+        const i32 held = App::Top(2999);
+        for (i32 step = 0; step < 5; ++step)
+        {
+            App::g->Heights[2999] += 33;
+            App::g->Count++;
+            DO(app->Engine, "step 1");
+            CHECK(App::Top(2999) == held);
+        }
+
+        UI::ListCore::ScrollToEnd(App::g->List);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(App::Bottom(3005) == App::ViewportBottom());
+        CHECK(UI::ListCore::FollowsEnd(App::g->List));
+        Close(app);
+    }
+
+    void MeasuredRows_RowsChangeAround_KeepVisibleRowInPlace()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "scroll list --by 0,-5000 --wait");
+        const u64 key = App::TopKey() + 1;
+        const i32 held = App::Top(key);
+
+        App::g->First -= 500;
+        App::g->Count += 501;
+        DO(app->Engine, "step 1");
+        CHECK(App::Top(key) == held);
+        DO(app->Engine, "wait");
+        CHECK(App::Top(key) == held);
+
+        App::g->Count -= (i64)(key - App::g->First);
+        App::g->First = key;
+        DO(app->Engine, "step 1");
+        CHECK(App::Top(key) == 0);
+        Close(app);
+    }
+
+    void MeasuredRows_ViewportResized_StayAtEnd()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "resize 400x300");
+        DO(app->Engine, "wait");
+        CHECK(App::Bottom(2999) == App::ViewportBottom());
+        CHECK(App::ViewportBottom() == 300);
+        DO(app->Engine, "resize 640x480");
+        DO(app->Engine, "wait");
+        CHECK(App::Bottom(2999) == App::ViewportBottom());
+        Close(app);
+    }
+
+    void MeasuredRows_FewerThanViewport_StartAtTop()
+    {
+        using App = MeasuredRowsApp;
+        Session* app = OpenFor<App>();
+        App::g->Count = 2;
+        DO(app->Engine, "step 3");
+        CHECK(App::Top(2000) == 0);
+        App::g->Count = 0;
+        DO(app->Engine, "step 3");
+        CHECK(App::g->Built == 0);
+        App::g->Count = 40;
+        DO(app->Engine, "step 3");
+        CHECK(App::Bottom(2039) == App::ViewportBottom());
+        Close(app);
+    }
 }

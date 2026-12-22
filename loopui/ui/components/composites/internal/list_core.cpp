@@ -5,6 +5,8 @@
 #include "loopui/ui/components/internal/scroll_core.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/renderer/renderer.h"
+#include "loopui/core/types/sarray.h"
+#include "loopui/core/types/ssparseset.h"
 
 #include <string.h>
 
@@ -72,6 +74,15 @@ namespace UI::ListCore
                 const i64 parent = i + (i & (-i));
                 if (parent <= index->Capacity) index->Tree[parent] += index->Tree[i];
             }
+        }
+
+        void ExtentUpdate(ExtentIndex* index, i64 i, f32 extent)
+        {
+            extent = SanitizeExtent(extent);
+            const f64 change = (f64)extent - (f64)index->Extents[i];
+            if (change == 0.0) return;
+            index->Extents[i] = extent;
+            for (i64 node = i + 1; node <= index->Capacity; node += node & (-node)) index->Tree[node] += change;
         }
 
         f64 ExtentPrefixSum(const ExtentIndex* index, i64 count)
@@ -209,6 +220,32 @@ namespace UI::ListCore
                 Renderer::FillRect({ left, y0, right, y1 }, dividerColor, 0, 0, 0, 0);
             }
         }
+
+        struct MeasuredRow
+        {
+            u64 Key = 0;
+            f32 Width = 0.0f;
+            u32 BuiltFrame = 0;
+        };
+
+        struct MeasuredResult : ElementResult
+        {
+            static constexpr const SChar* TypeName = S("measuredRows");
+            struct Data
+            {
+                f32 ViewportWidth = 0.0f;
+                f32 ViewportHeight = 0.0f;
+            };
+            static Json::Value CaptureData(const Data&, SArena* arena) { return Json::MakeObject(arena, 0); }
+        };
+
+        void CheckMeasuredViewport(Element* element)
+        {
+            const auto& placed = element->DataAs<MeasuredResult>();
+            const Rect32& viewport = VisualParentOf(element)->Geometry.ContentRect;
+            if (placed.ViewportWidth != (f32)(viewport.Right - viewport.Left) || placed.ViewportHeight != (f32)(viewport.Bottom - viewport.Top))
+                UI::RequestNextFrame(UI::FrameReason::Layout);
+        }
     }
 
     struct State
@@ -227,6 +264,8 @@ namespace UI::ListCore
         f32 Stride = 0.0f;
         i64 ItemCount = 0;
         u8 Indexed : 1 = false;
+        u8 Measured : 1 = false;
+        u8 FollowEnd : 1 = true;
         u8 RowSnap : 1 = false;
 
         RowMetricsResolver ResolveRowMetricsFn = nullptr;
@@ -235,6 +274,9 @@ namespace UI::ListCore
         f32 MinRowHeight = 0.0f;
         u64 RowMetricsRevision = 0;
         ExtentIndex Extents = {};
+        SArray<MeasuredRow> MeasuredRows = {};
+        RowKeyResolver RowKeyAtFn = nullptr;
+        void* RowKeyContext = nullptr;
 
         Element* _FrameScroll = nullptr;
         Element* _FrameWrapper = nullptr;
@@ -245,6 +287,9 @@ namespace UI::ListCore
         i64 _FrameBuildCount = 0;
         f32 _FrameViewportOverride = 0.0f;
         f32 _FrameViewportAssumed = 0.0f;
+        i64 _FrameHeldRow = 0;
+        f32 _FrameHeldTop = 0.0f;
+        f32 _FrameBuiltBottom = 0.0f;
         u32 _BuiltFrame = 0;
         u8 _HorizontalSettled : 1 = false;
         u8 _FrameNeedsMeasure : 1 = false;
@@ -252,7 +297,11 @@ namespace UI::ListCore
 
     namespace
     {
-        void DestroyState(State* state) { ExtentRelease(&state->Extents); }
+        void DestroyState(State* state)
+        {
+            ExtentRelease(&state->Extents);
+            SArray_ReleaseOwned(&state->MeasuredRows);
+        }
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ListCore::State");
     }
@@ -323,6 +372,12 @@ namespace UI::ListCore
             RowLayout row = {};
             if (!state || rowIndex < 0 || rowIndex >= state->ItemCount) return row;
 
+            if (state->Measured)
+            {
+                row.Height = state->Extents.Extents[rowIndex];
+                return row;
+            }
+
             if (state->Indexed)
             {
                 const RowMetrics metrics = ResolveIndexedMetrics(state, rowIndex);
@@ -378,6 +433,125 @@ namespace UI::ListCore
             ScrollCore::ClampState(metrics, &state->Scroll);
             SyncScrollPixels(state, metrics);
             return metrics;
+        }
+
+        bool TargetsEnd(const State* state, const ScrollCore::Metrics& metrics)
+        {
+            return ScrollCore::Distance(metrics, state->Scroll.Target, ScrollCore::MaxPt(metrics)) < 0.5f;
+        }
+
+        void SyncMeasuredRows(State* state, const Params& params)
+        {
+            const auto keyAt = [&](i64 row) { return params.RowKeyAt(row, params.RowKeyContext); };
+            const i64 count = max(0LL, params.ItemCount);
+            auto& rows = state->MeasuredRows;
+            const i64 oldCount = rows.Count;
+            state->ItemCount = count;
+            if (count == oldCount && (count == 0 || (keyAt(0) == rows.Data[0].Key && keyAt(count - 1) == rows.Data[count - 1].Key))) return;
+
+            const SArenaTemp scratch = SArena_BeginScratch();
+            MeasuredRow* synced = SArena_PushArray<MeasuredRow>(scratch.Arena, (size_t)count);
+            f32* heights = SArena_PushArrayRaw<f32>(scratch.Arena, (size_t)count);
+            for (i64 row = 0; row < count; ++row) synced[row].Key = keyAt(row);
+
+            const i64 shared = min(count, oldCount);
+            i64 head = 0, tail = 0;
+            while (head < shared && synced[head].Key == rows.Data[head].Key) ++head;
+            while (tail < shared - head && synced[count - 1 - tail].Key == rows.Data[oldCount - 1 - tail].Key) ++tail;
+
+            auto moved = SSparseSet_MakeInArena<i64>(scratch.Arena, (u32)(oldCount - head - tail));
+            for (i64 row = head; row < oldCount - tail; ++row) *SSparseSet_GetOrCreate(&moved, rows.Data[row].Key) = row;
+
+            const ScrollCore::Pt top = ScrollCore::Displayed(ExtentScrollMetrics(&state->Extents, EffectiveViewportHeight(state)), state->Scroll);
+            i64 kept = -1, keptOld = oldCount;
+            for (i64 row = 0; row < count; ++row)
+            {
+                i64 old = row < head ? row : row - count + oldCount;
+                if (row >= head && row < count - tail)
+                {
+                    const i64* found = SSparseSet_Find(&moved, synced[row].Key);
+                    old = found ? *found : -1;
+                }
+                heights[row] = old < 0 ? params.RowHeight : state->Extents.Extents[old];
+                if (old < 0) continue;
+                synced[row] = rows.Data[old];
+                if (old >= top.Idx && old < keptOld)
+                {
+                    kept = row;
+                    keptOld = old;
+                }
+            }
+            f32 keptTop = -top.Off;
+            for (i64 row = top.Idx; kept >= 0 && row < keptOld; ++row) keptTop += state->Extents.Extents[row];
+
+            if (!rows.OwnedArena) rows = SArray_MakeOwned<MeasuredRow>(64, "measured rows");
+            SArray_Reserve(&rows, (u32)count);
+            memcpy(rows.Data, synced, sizeof(MeasuredRow) * (size_t)count);
+            rows.Count = (u32)count;
+            ExtentResize(&state->Extents, count);
+            for (i64 row = 0; row < count; ++row) ExtentSet(&state->Extents, row, heights[row]);
+            ExtentRebuild(&state->Extents);
+            SArena_EndScratch(scratch);
+
+            if (kept >= 0) state->Scroll.Target = ScrollCore::Normalize(MakeMetrics(state), { kept, state->Scroll.Debt - keptTop });
+        }
+
+        i64 BeginMeasuredRows(State* state, ScrollCore::Pt top)
+        {
+            const f32 viewport = EffectiveViewportHeight(state);
+            const f32* heights = state->Extents.Extents;
+            const MeasuredRow* rows = state->MeasuredRows.Data;
+            const auto unmeasured = [&](i64 row) { return rows[row].Width != state->ViewportWidth; };
+
+            state->_FrameHeldRow = -1;
+            f32 rowTop = -top.Off, assumed = 0.0f;
+            for (i64 row = top.Idx; row < state->ItemCount && rowTop < viewport; rowTop += heights[row++])
+            {
+                if (unmeasured(row)) assumed += heights[row];
+                if (state->_FrameHeldRow >= 0 || rows[row].BuiltFrame == 0 || rows[row].BuiltFrame != state->_BuiltFrame) continue;
+                state->_FrameHeldRow = row;
+                state->_FrameHeldTop = rowTop;
+            }
+            if (state->_FrameHeldRow < 0)
+            {
+                state->_FrameHeldRow = top.Idx;
+                state->_FrameHeldTop = -top.Off;
+            }
+            state->_FrameBuiltBottom = state->_FrameHeldTop;
+
+            i64 first = top.Idx;
+            f32 above = top.Off;
+            for (i64 row = top.Idx - 1; row >= 0 && above < max(viewport * 0.5f, assumed); --row)
+            {
+                if (unmeasured(row) || above < assumed) first = row;
+                above += heights[row];
+            }
+            return first;
+        }
+
+        f32 SettleMeasuredRows(State* state)
+        {
+            const ScrollCore::Metrics metrics = MakeMetrics(state);
+            state->Scroll.Target = state->FollowEnd
+                                       ? ScrollCore::MaxPt(metrics)
+                                       : ScrollCore::Normalize(metrics, { state->_FrameHeldRow, state->Scroll.Debt - state->_FrameHeldTop });
+            RefreshMetrics(state);
+
+            const ScrollCore::Pt top = ScrollCore::Displayed(metrics, state->Scroll);
+            if (top.Idx < state->_FrameFirstVisible)
+            {
+                UI::RequestNextFrame(UI::FrameReason::Layout);
+                return 0.0f;
+            }
+            f32 offset = top.Off;
+            for (i64 row = state->_FrameFirstVisible; row < top.Idx; ++row) offset += state->Extents.Extents[row];
+            return offset;
+        }
+
+        void PlaceSlice(Element* scroll, f32 offset)
+        {
+            scroll->Scroll.TargetY = scroll->Scroll.PositionY = offset;
+            scroll->Scroll.Transform.TranslateY = (i32)offset;
         }
 
         f32 MaxScrollX(const State* state) { return max(0.0f, state->ContentWidth - state->ViewportWidth); }
@@ -679,10 +853,17 @@ namespace UI::ListCore
         state->_FrameWrapper = nullptr;
         if (!state->_HorizontalSettled) AdvanceHorizontalScroll(state);
         state->_HorizontalSettled = false;
-        state->Indexed = params.ResolveRowMetrics != nullptr;
+        state->Measured = params.RowKeyAt != nullptr;
+        state->Indexed = state->Measured || params.ResolveRowMetrics != nullptr;
         state->RowSnap = params.RowSnap;
         bool needsDividers = style.DividerThickness > 0.0f;
-        if (state->Indexed)
+        if (state->Measured)
+        {
+            state->RowKeyAtFn = params.RowKeyAt;
+            state->RowKeyContext = params.RowKeyContext;
+            SyncMeasuredRows(state, params);
+        }
+        else if (state->Indexed)
         {
             const i64 itemCount = max(0LL, params.ItemCount);
             const bool unchanged = params.RowMetricsRevision != 0 && params.RowMetricsRevision == state->RowMetricsRevision
@@ -758,6 +939,7 @@ namespace UI::ListCore
             options.BeforeScroll(state, options.BeforeScrollContext);
         }
 
+        if (state->Measured && state->FollowEnd) state->Scroll.Target = ScrollCore::MaxPt(MakeMetrics(state));
         ScrollCore::Metrics metrics = RefreshMetrics(state);
         state->_FrameViewportAssumed = metrics.ViewportExtent;
 
@@ -769,13 +951,17 @@ namespace UI::ListCore
         {
             options.BeforeResolve(state, options.BeforeResolveContext);
         }
+        if (state->Measured) state->FollowEnd = TargetsEnd(state, metrics);
 
         ScrollCore::Advance(&state->Scroll);
         metrics = RefreshMetrics(state);
 
         const Projection projection = options.Project ? options.Project(state, options.ProjectContext) : Projection{};
 
-        VisibleRange resolvedRange = ResolveVisibleRange(metrics, ScrollCore::Displayed(metrics, state->Scroll));
+        const ScrollCore::Pt top = ScrollCore::Displayed(metrics, state->Scroll);
+        VisibleRange resolvedRange = {};
+        if (state->Measured) resolvedRange.First = resolvedRange.Last = BeginMeasuredRows(state, top);
+        else resolvedRange = ResolveVisibleRange(metrics, top);
         state->_FrameFirstVisible = resolvedRange.First;
         state->_FrameLastVisible = resolvedRange.Last;
         state->_FrameBuildRows = nullptr;
@@ -783,11 +969,10 @@ namespace UI::ListCore
         if (options.Project) SelectProjectedRows(state, projection, resolvedRange, metrics.ViewportExtent);
         if (scroll.Is<Result>())
         {
-            scroll.DataAs<Result>() = { state->ItemCount, resolvedRange.First, resolvedRange.Last };        }
+            scroll.DataAs<Result>() = { state->ItemCount, resolvedRange.First, resolvedRange.Last };
+        }
 
-        scroll.Scroll.TargetY = resolvedRange.OffsetPixels;
-        scroll.Scroll.PositionY = resolvedRange.OffsetPixels;
-        scroll.Scroll.Transform.TranslateY = (i32)resolvedRange.OffsetPixels;
+        PlaceSlice(&scroll, resolvedRange.OffsetPixels);
 
         ApplyHorizontalScroll(&scroll, state->ScrollX);
         const f32 targetY = ScrollCore::ToPixels(metrics, state->Scroll.Target);
@@ -795,7 +980,15 @@ namespace UI::ListCore
         const f32 maxX = MaxScrollX(state);
         ReportScrollEnds(&scroll, targetY <= 0.0f, targetY >= maxY - 0.5f, state->ScrollXState.Target <= 0.0f, state->ScrollXState.Target >= maxX - 0.5f);
 
-        if (style.AlternatingRows || needsDividers || options.Project)
+        if (state->Measured)
+        {
+            ElementOptions wrapperOptions = ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Column();
+            wrapperOptions.Style.RenderBackground = CheckMeasuredViewport;
+            state->_FrameWrapper = &MakeElement<MeasuredResult>(S("__list_core_content"), wrapperOptions);
+            state->_FrameWrapper->DataAs<MeasuredResult>() = { state->ViewportWidth, state->ViewportHeight };
+            BeginParent(state->_FrameWrapper);
+        }
+        else if (style.AlternatingRows || needsDividers || options.Project)
         {
             GridData frameData = {};
             GridData* renderData = &frameData;
@@ -841,6 +1034,11 @@ namespace UI::ListCore
 
         Element* scroll = state->_FrameScroll;
         EndParent();
+        if (state->Measured)
+        {
+            PlaceSlice(scroll, SettleMeasuredRows(state));
+            if (scroll->Is<Result>()) scroll->DataAs<Result>().LastVisibleRow = state->_FrameLastVisible;
+        }
         ElementResult contentResult = ResultFromElement(scroll);
 
         state->_BuiltFrame = GetCurrentFrame();
@@ -871,6 +1069,7 @@ namespace UI::ListCore
             {
                 const ScrollCore::Metrics metrics = MakeMetrics(state);
                 ScrollCore::SnapToPixels(metrics, &state->Scroll, scrollbar.ScrollPixels);
+                state->FollowEnd = TargetsEnd(state, metrics);
                 SyncScrollPixels(state, metrics);
                 UI::RequestNextFrame(UI::FrameReason::Input);
             }
@@ -935,6 +1134,48 @@ namespace UI::ListCore
         row->Layout.Inset.Top = (u16)max(0.0f, min(top, (f32)UINT16_MAX - 1));
         row->VisualTransform.TranslateY = top - (f32)row->Layout.Inset.Top;
     }
+
+    bool NextMeasuredRow(State* state, i64* rowIndex)
+    {
+        const i64 next = state->_FrameLastVisible;
+        const bool toEnd = state->FollowEnd && state->Scroll.Debt == 0.0f;
+        if (next >= state->ItemCount) return false;
+        if (!toEnd && next > state->_FrameHeldRow && state->_FrameBuiltBottom >= EffectiveViewportHeight(state)) return false;
+
+        MeasuredRow& row = state->MeasuredRows.Data[next];
+        const u64 key = state->RowKeyAtFn(next, state->RowKeyContext);
+        if (row.Key != key) row = { .Key = key };
+        *rowIndex = next;
+        state->_FrameLastVisible++;
+        state->_FrameBuildCount++;
+        return true;
+    }
+
+    void MeasureBuiltRow(State* state, Element* element, i64 rowIndex)
+    {
+        if (state->ViewportWidth > 0.0f)
+        {
+            const u32 width = (u32)state->ViewportWidth;
+            LayoutMeasure(element, { .MinWidth = width, .MaxWidth = width, .TightWidth = true }, GetArena());
+            ExtentUpdate(&state->Extents, rowIndex, (f32)element->Geometry.DesiredSize.Height);
+            MeasuredRow& row = state->MeasuredRows.Data[rowIndex];
+            row.Width = state->ViewportWidth;
+            row.BuiltFrame = GetCurrentFrame();
+        }
+        if (rowIndex >= state->_FrameHeldRow) state->_FrameBuiltBottom += state->Extents.Extents[rowIndex];
+    }
+
+    void ScrollToEnd(State* state)
+    {
+        const ScrollCore::Metrics metrics = MakeMetrics(state);
+        const ScrollCore::Pt end = ScrollCore::MaxPt(metrics);
+        const f32 distance = ScrollCore::Distance(metrics, ScrollCore::Displayed(metrics, state->Scroll), end);
+        state->Scroll = { end, min(distance, metrics.ViewportExtent) };
+        state->FollowEnd = true;
+        UI::RequestNextFrame(UI::FrameReason::Input);
+    }
+
+    bool FollowsEnd(const State* state) { return state->FollowEnd; }
 
     i64 RowIndexAtViewportY(const State* state, f32 viewportY)
     {

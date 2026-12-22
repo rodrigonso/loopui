@@ -63,6 +63,7 @@ namespace UI::ListCore
     };
 
     using RowMetricsResolver = RowMetrics (*)(i64 rowIndex, void* context);
+    using RowKeyResolver = u64 (*)(i64 rowIndex, void* context);
     f32 MeasureRow(const RowMetrics& metrics, f32 dividerThickness);
 
     struct Params
@@ -74,6 +75,8 @@ namespace UI::ListCore
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;
         u64 RowMetricsRevision = 0;
+        RowKeyResolver RowKeyAt = nullptr;
+        void* RowKeyContext = nullptr;
         u8 RowSnap : 1 = false;
         u8 FitHeight : 1 = false;
     };
@@ -138,6 +141,11 @@ namespace UI::ListCore
     i64 RowAtScroll(const State* state);
     void AnchorScrollTo(State* state, f32 displayedPixels);
     void PositionRow(State* state, Element* row, i64 rowIndex);
+
+    bool NextMeasuredRow(State* state, i64* rowIndex);
+    void MeasureBuiltRow(State* state, Element* row, i64 rowIndex);
+    void ScrollToEnd(State* state);
+    bool FollowsEnd(const State* state);
 
     struct Body
     {
