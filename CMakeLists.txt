@@ -204,6 +204,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/controls/checkbox.cpp
     loopui/ui/components/primitives/container.cpp
     loopui/ui/components/primitives/divider.cpp
+    loopui/ui/components/composites/collections/chat_view.cpp
     loopui/ui/components/composites/collections/command_palette.cpp
     loopui/ui/components/composites/collections/filterable_list_view.cpp
     loopui/ui/components/composites/pickers/combo_box.cpp
@@ -228,6 +229,8 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/collections/table_view.cpp
     loopui/ui/components/composites/tabs/tabs.cpp
     loopui/ui/components/primitives/text.cpp
+    loopui/ui/components/internal/markdown_core.cpp
+    loopui/ui/components/internal/markdown_edits.cpp
     loopui/ui/components/internal/text_core.cpp
     loopui/ui/components/controls/text_editor.cpp
     loopui/ui/components/controls/text_input.cpp
@@ -246,6 +249,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/controls/toolbar.cpp
     loopui/ui/components/controls/breadcrumb.cpp
     loopui/ui/components/controls/link.cpp
+    loopui/ui/components/controls/markdown.cpp
     loopui/ui/components/controls/rich_text.cpp
     loopui/ui/components/primitives/progress.cpp
     loopui/ui/components/controls/alert.cpp

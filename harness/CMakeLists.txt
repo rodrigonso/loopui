@@ -42,7 +42,10 @@ if(LOOPUI_BUILD_CLI)
         "${_generated}/st_mary_lake.h"
         cli/gallery/agent.cpp
         cli/gallery/app.cpp
+        cli/gallery/chat.cpp
+        cli/gallery/code_highlighter.cpp
         cli/gallery/desktop.cpp
+        cli/gallery/documents.cpp
         cli/gallery/foundations.cpp
         cli/gallery/controls.cpp
         cli/gallery/feedback.cpp
@@ -55,7 +58,7 @@ if(LOOPUI_BUILD_CLI)
     target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders LoopUIStudioShaders)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${_loopui_version}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
-    set_source_files_properties(cli/gallery/overview.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    set_source_files_properties(cli/gallery/overview.cpp cli/gallery/code_highlighter.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     loopui_configure_compilation(LoopUIGallery)
     target_include_directories(LoopUIGallery PRIVATE "${_generated}")
 

@@ -40,6 +40,7 @@ namespace UiTests
     BoxGeometry QueryBox(Automation::Engine* engine, const SChar* selector);
     void Pointer(Automation::Engine* engine, const SChar* action, Point32 at, const SChar* button = S("left"));
     Rect32 QueryBorderBox(Automation::Engine* engine, const SChar* selector);
+    Rect32 ShownRect(UI::ElementID id);
     Color JsonColor(const Json::Value* value);
     Color InkAt(Automation::Engine* engine, i32 x, i32 y);
     bool FrameBoxesEqual(Automation::Engine* engine, const Image::Pixels& frame, const SChar* aId, const SChar* bId);

@@ -703,17 +703,11 @@ namespace UI::Tabs
                 const i32 shift = axis.Main({ list->Geometry.CumulativeScrollTransform.TranslateX, list->Geometry.CumulativeScrollTransform.TranslateY });
                 const i32 start = axis.MainStart(list->Geometry.ContentRect) - shift;
                 const i32 end = axis.MainEnd(list->Geometry.ContentRect) - shift;
-                const i32 pointer = axis.Main(position);
-                i32 depth = 0;
-                if (pointer < start + edge) depth = -min(edge, start + edge - pointer);
-                else if (pointer > end - edge) depth = min(edge, pointer - (end - edge));
-                if (depth == 0) return;
-
-                const f32 speed = (f32)Sp(c_dragScrollSpeedDesign) * (f32)depth / (f32)edge;
-                const f32 step = speed * UI::GetFrameDeltaMs() / 1000.0f;
+                const f32 step = UI::Internal::DragScrollStep(start, end, axis.Main(position), edge, c_dragScrollSpeedDesign);
+                if (step == 0.0f) return;
                 const f32& scrollTarget = axis.Vertical ? list->Scroll.TargetY : list->Scroll.TargetX;
                 const f32 previous = scrollTarget;
-                const i32 target = (i32)(previous + (depth > 0 ? max(step, 1.0f) : min(step, -1.0f)));
+                const i32 target = (i32)(previous + step);
                 ScrollTo(listID, axis.Vertical ? ScrollOffset{ 0, target } : ScrollOffset{ target, 0 });
                 if (scrollTarget != previous) UI::RequestNextFrame(UI::FrameReason::Animation);
             }

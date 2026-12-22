@@ -20,6 +20,7 @@ namespace Renderer
 
         constexpr u32 c_stagingBufferBytes = 1u << 20;
         constexpr u32 c_blitRowAlignment = 256;
+        constexpr SChar c_zeroWidthSpace = 0x200B;
 
         struct FontCacheEntry
         {
@@ -931,7 +932,7 @@ namespace Renderer
                             return false;
                         }
                         textLength = (u16)rawTextLength;
-                        if (clusterAdvance <= 0.0f)
+                        if (clusterAdvance <= 0.0f && request.Text[textStart] != c_zeroWidthSpace)
                         {
                             CGFloat secA = 0.0;
                             CGFloat secB = 0.0;
@@ -1013,13 +1014,15 @@ namespace Renderer
                     if (cluster.TextLength == 0 || cluster.TextStart >= request.Length) continue;
                     while (filled < cluster.TextStart) outText->CaretOffsets[filled++] = cursorX;
                     const u32 end = min(request.Length, cluster.TextStart + (u32)cluster.TextLength);
-                    const u32 span = end - cluster.TextStart;
+                    u32 widthUnits = 0;
+                    for (u32 unit = cluster.TextStart; unit < end; ++unit) widthUnits += request.Text[unit] != c_zeroWidthSpace;
                     if (filled <= cluster.TextStart)
                     {
-                        outText->CaretOffsets[cluster.TextStart] = cluster.X;
-                        for (u32 k = 1; k < span; ++k)
+                        u32 passed = 0;
+                        for (u32 unit = cluster.TextStart; unit < end; ++unit)
                         {
-                            outText->CaretOffsets[cluster.TextStart + k] = cluster.X + cluster.Advance * ((f32)k / (f32)span);
+                            outText->CaretOffsets[unit] = cluster.X + (widthUnits ? cluster.Advance * ((f32)passed / (f32)widthUnits) : 0.0f);
+                            passed += request.Text[unit] != c_zeroWidthSpace;
                         }
                         filled = end;
                     }

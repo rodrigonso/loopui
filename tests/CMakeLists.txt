@@ -14,6 +14,7 @@ loopui_add_test(LoopUIUnitTests SOURCES
     unit/input_tests.cpp
     unit/json_tests.cpp
     unit/layout_tests.cpp
+    unit/markdown_tests.cpp
     unit/rendering_tests.cpp
     unit/settings_tests.cpp
     unit/string_tests.cpp)
@@ -22,6 +23,7 @@ set_tests_properties(LoopUIUnmatchedFilter PROPERTIES WILL_FAIL TRUE)
 loopui_add_test(LoopUIUiTests SOURCES
     ui_tests.cpp
     options_tests.cpp
+    "${PROJECT_SOURCE_DIR}/harness/cli/gallery/code_highlighter.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/activity.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/log.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp"
@@ -29,6 +31,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/automation_io_tests.cpp
     ui/automation_tests.cpp
     ui/buttons_tests.cpp
+    ui/code_highlighter_tests.cpp
     ui/collections_tests.cpp
     ui/command_palette_tests.cpp
     ui/component_state_tests.cpp
@@ -43,6 +46,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/hotkeys_tests.cpp
     ui/icons_tests.cpp
     ui/layout_tests.cpp
+    ui/chat_view_tests.cpp
     ui/list_view_tests.cpp
     ui/menus_tests.cpp
     ui/navigation_tests.cpp
@@ -50,6 +54,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/performance_tests.cpp
     ui/pickers_tests.cpp
     ui/rendering_tests.cpp
+    ui/markdown_tests.cpp
     ui/rich_text_tests.cpp
     ui/support.cpp
     ui/tab_actions_tests.cpp
@@ -66,6 +71,9 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/tree_view_tests.cpp)
 target_link_libraries(LoopUIUiTests PRIVATE LoopUIGalleryShaders)
 loopui_add_shader(LoopUIUiTests ShaderProbe ui/shader_probe.wgsl MODULES ui/shader_probe_helpers.wgsl)
+_loopui_add_executable(LoopUIMarkdownBenchmark CONSOLE PCH "${PROJECT_SOURCE_DIR}/loopui/pch.h"
+    SOURCES markdown_benchmark.cpp ui/support.cpp)
+target_link_libraries(LoopUIMarkdownBenchmark PRIVATE LoopUI::Harness)
 loopui_add_test(LoopUICrashTests SOURCES crash_tests.cpp)
 if(TARGET LoopUIGallery)
     loopui_add_test(LoopUIGalleryTests SOURCES gallery_tests.cpp ui/support.cpp)

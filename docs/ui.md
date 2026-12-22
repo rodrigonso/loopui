@@ -47,7 +47,8 @@ Behaviour shared by families:
 - **Overlays** go after the content they float over. Open a flyout inside the `Modal` or `Sheet` it belongs
   to, or it appears behind. Custom ones can use `UI::Overlay`.
 - **Collections** build only `FirstVisibleRow(state)..LastVisibleRow(state)`. The app sorts and
-  reorders its own data in response to the result.
+  reorders its own data in response to the result. For rows as tall as their content, use
+  [ChatView](#conversations).
 - **Large collections:** set `RowsRevision`, `NodesRevision` or `ItemsRevision`, and change it whenever the
   keys, order or selectability change. Zero compares every row each build.
 - **Trees:** nodes can be in any order, linked by `ParentID`. For lazy nodes, rebuild them when
@@ -159,6 +160,7 @@ To share a styling helper between option types, make it a template: `template <t
 | Accordion | `BeginItem`, `BuildHeader` or `BeginHeader` / `EndHeader`, the body inside `AcceptsContent`, `EndItem`. |
 | Toast | `BeginItem(state, i, &item)` / `EndItem` for each of `VisibleItemCount(state)`. |
 | ListView, TreeView, TableView | `BeginRow(state, row)`, `BeginCell(state, col)`. |
+| ChatView | `BeginRow(state, row)` / `EndRow` for each row from `NextRow`. |
 
 ### Custom item content
 
@@ -380,6 +382,104 @@ UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(dim));
 
 See the [examples](../harness/cli/gallery/shaders).
 
+## Markdown
+
+`UI::Markdown` shows Markdown as formatted text, to read or to edit in place.
+
+```cpp
+UI::Markdown::State* notes = UI::Markdown::MakeState();
+UI::Markdown::SetText(notes, text, length);
+
+const auto result = UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.ReadOnly(!editing));
+if (result.ClickedUrl) OpenLink(result.ClickedUrl);
+```
+
+- With `ReadOnly` it is as tall as its content, so put it in a scrolling container. While editing it fills
+  its parent and scrolls by itself.
+- `SetText` parses and lays out only what changed. For text that is still arriving, call `Append` for each
+  chunk and `Finish` at the end.
+- Links are reported, not opened. Check `ClickedUrl` before you follow it: documents can come from anywhere.
+- Copying gives the text as shown. `CopyMarkdown` copies its source instead, and `SelectedMarkdown` returns that.
+- `CodeHeaders` adds a row above code blocks with the language and a copy button.
+- HTML and tables with more than 32 columns show as text.
+- Only the 32 documents read last keep their layout, so many documents cost little more than their text.
+
+### Images in Markdown
+
+Images on a line of their own come from a callback. Images within a line show their description.
+
+```cpp
+UI::Markdown::ImageSource FindImage(void* userData, const SChar* url)
+{
+    const Photo* photo = FindOrStartLoading((Photos*)userData, url);
+    return { .Handle = photo->Handle, .Width = photo->Width, .Height = photo->Height };
+}
+
+UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Images(FindImage, &photos));
+```
+
+It is called on every build until the image is ready, so return at once and keep what you loaded. Return the
+size as soon as you know it, so that nothing moves when the image arrives.
+
+### Editing Markdown
+
+Without `ReadOnly`, text stays formatted while it is edited. `Result::Changed` reports edits, and `Text` returns
+the source.
+
+- Markers are hidden, and typing one formats the text. `ShowMarkers` shows them, and tables as source.
+- Enter or a double click opens the source of a table or image. Escape closes it.
+- Enter continues a list or quote, Tab and Shift+Tab nest list items, and clicking a task's box checks it.
+- Ctrl+click (Cmd+click on macOS) reports a link.
+- `ToggleFormat` and `SetHeading` format the selection, for toolbars.
+- `Editor` returns the `UI::TextEditor` state, for the find bar, selection and scrolling.
+- `SetText` clears the undo history. Switching `ReadOnly` keeps it.
+
+Keyboard shortcuts are optional:
+
+```cpp
+formatting = UI::Markdown::RegisterActions();
+
+UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Shortcuts(formatting));
+```
+
+| Format | Windows | macOS |
+|---|---|---|
+| Bold, italic, inline code | Ctrl+B, Ctrl+I, Ctrl+E | Cmd+B, Cmd+I, Cmd+E |
+| Strikethrough, link | Ctrl+Shift+X, Ctrl+Shift+K | Cmd+Shift+X, Cmd+Shift+K |
+| Heading 1 to 6, plain text | Ctrl+Shift+1 to 6, Ctrl+Shift+0 | Cmd+Option+1 to 6, Cmd+Option+0 |
+
+If the app already uses one of these, register your own actions and put them in `UI::Markdown::Actions`.
+
+## Conversations
+
+`UI::ChatView` scrolls a transcript of messages that are as tall as their content. Only those in view are built.
+
+```cpp
+UI::ChatView::Begin(S("chat"), chat,
+    { .Count = messageCount, .KeyAt = MessageKey, .MarkdownAt = MessageDocument, .Context = messages });
+for (i64 row; UI::ChatView::NextRow(chat, &row);)
+{
+    UI::ChatView::BeginRow(chat, row);
+    UI::Markdown::Build(S("text"), messages[row].Document, UI::Markdown::Options{}.ReadOnly());
+    UI::ChatView::EndRow(chat);
+}
+const auto result = UI::ChatView::End(chat);
+if (result.NearStart && !loading) LoadOlderMessages();
+if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
+```
+
+- It follows the newest message until the user scrolls up, and again once they return to the end.
+- Keys must be unique, nonzero and stay with their message, so that older ones can be added above.
+- `ScrollToRow` goes to a message by its key.
+- `NearStart` is true while less than one screen is left above.
+- `MarkdownAt` returns a message's document, or null, and lets people select and copy across messages. It is also
+  asked for messages out of view. Only read-only `UI::Markdown` takes part.
+- `ContentPadding` leaves room for a header or message box that floats over the transcript. Put side padding and a
+  maximum width on the rows, so that the scrollbar stays at the edge.
+- `EstimatedRowHeight` stands in for messages that were never in view.
+
+Gallery's **ChatView** page adds a message box, tool calls and a reply that streams.
+
 ## Text highlights
 
 `TextEditor` and `TextInput` take a callback that colours the visible text during `Build`:
@@ -395,6 +495,25 @@ UI::TextEditor::Build(S("code"), editor, UI::TextEditor::Options{}.Highlights(Hi
 
 Overlapping highlights merge, the last colour winning. Use `range.Revision` to reuse analysis until the
 text changes. Password fields skip the callback. `sink->AddLineBackground(line, color)` colours a line.
+
+### Highlighting code
+
+LoopUI has no syntax highlighter. Gallery's
+[`code_highlighter.cpp`](../harness/cli/gallery/code_highlighter.cpp) is one to copy. It uses only the public
+headers and works with both components:
+
+```cpp
+UI::Markdown::Build(S("reply"), document, UI::Markdown::Options{}.ReadOnly().CodeHighlights(CodeHighlighter::Highlight));
+
+void HighlightEditor(void*, const UI::TextVisibleRange& visible, UI::TextHighlightSink* sink)
+{
+    CodeHighlighter::Highlight(nullptr, { .Visible = visible, .Language = { S("cpp"), 3 }, .End = visible.TextLength }, sink);
+}
+```
+
+`UI::Markdown` calls it for each code block in view. `Language` is the first word after the fence, `Start` and `End`
+span the block, and `Indent` counts the characters before the code on each line, such as a quote's `> `. It runs
+while drawing, so its `userData` must last until the frame ends.
 
 ## Text editor
 

@@ -501,7 +501,7 @@ namespace UI
         const bool clampedLines = block.LineCount < layout->LineCount;
         data->Truncated = clampedLines
             || (clip
-                && ((i32)((f32)layout->LineCount * block.LineHeight) > max(0, content.Bottom - content.Top)
+                && ((i32)layout->HeightOf(layout->LineCount, block.LineHeight) > max(0, content.Bottom - content.Top)
                     || TextCore::VisibleContentWidth(layout, block.LineCount) > (f32)max(0, content.Right - content.Left) + 0.01f));
 
         u32 firstLine = 0;
@@ -649,6 +649,23 @@ namespace UI
         TextSliceOf(data, &base, &len);
         TextCore::ApplyPointer(selection, result, { base, len, block.Layout, 0.0f, true, false },
             TextCore::IndexAt(block, mouse), true);
+    }
+
+    Opt<u32> Internal::ApplyLinkedTextPointer(Element& element, LinkPress* press, TextCore::Selection* selection,
+        const ElementResult& result, const TextResult::Data* data, const TextCore::Block& block, Point32 mouse, Opt<u32> hoveredLink)
+    {
+        const auto flags = result.Flags;
+        if (flags & LeftPressed) *press = { hoveredLink };
+        if (selection)
+        {
+            ApplySelectableTextPointer(element, selection, result, data, block, mouse);
+            const bool dragged = (flags & LeftDragging) && !(flags & LeftPressed) && !selection->IsEmpty();
+            press->Selected |= dragged || (flags & (LeftDoubleClicked | LeftTripleClicked));
+        }
+        if (!(flags & LeftClicked)) return {};
+        const bool clicked = !press->Selected && press->Link && hoveredLink && hoveredLink.Value == press->Link.Value;
+        press->Link = {};
+        return clicked ? hoveredLink : Opt<u32>{};
     }
 
     void Internal::HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,

@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/types/arena.h"
+#include "loopui/core/types/sarray.h"
 #include "loopui/core/types/sstring.h"
 #include "loopui/renderer/text_internal.h"
 #include "loopui/ui/ui.h"
@@ -97,9 +98,22 @@ namespace UI::TextCore
     };
     static_assert(sizeof(Line) == 24);
 
+    struct ParagraphBox
+    {
+        u16 InsetLeft = 0;
+        u16 InsetRight = 0;
+        u16 SpaceBefore = 0;
+        u16 SpaceAfter = 0;
+        u16 LineHeight = 0;
+        Opt<u16> FixedHeight = {};
+        u16 FixedWidth = 0;
+    };
+
     struct Layout
     {
         const Line* StoredLines = nullptr;
+        const ParagraphBox* Boxes = nullptr;
+        const u32* RowTops = nullptr;
         u32 LineCount = 0;
         f32 LineHeight = 0.0f;
         mutable f32 ContentWidth = 0.0f;
@@ -121,6 +135,10 @@ namespace UI::TextCore
         bool HasUnmeasuredWidth() const { return UnknownWidths != 0; }
 
         u32 ConsumedEnd(u32 lineIndex) const;
+
+        ParagraphBox BoxAt(u32 lineIndex) const { return Boxes ? Boxes[StoredLines[lineIndex].ParagraphIndex] : ParagraphBox{}; }
+        f32 HeightOf(u32 lineCount, f32 lineHeight) const { return RowTops ? (f32)RowTops[lineCount] : (f32)lineCount * lineHeight; }
+        u32 RowAtPixel(u32 pixel) const;
     };
 
     struct LayoutRequest
@@ -142,6 +160,49 @@ namespace UI::TextCore
         const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0, f32 lineHeightOverride = 0.0f,
         bool deferUnwrapped = false);
     const Layout* GetLayout(const State* state);
+
+    struct ParagraphText
+    {
+        u32 Index = 0;
+        u32 Start = 0;
+        u32 Length = 0;
+        const SChar* Text = nullptr;
+        f32 LineHeight = 0.0f;
+    };
+
+    inline constexpr SChar HiddenChar = 0x200B;
+
+    struct TextReplacement
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        SChar Char = HiddenChar;
+    };
+    void ApplyReplacements(SChar* text, u32 length, const TextReplacement* replacements, u32 count);
+
+    struct ParagraphStyle
+    {
+        const Renderer::Text::StyleSpan* Spans = nullptr;
+        u32 SpanCount = 0;
+        const TextReplacement* Replacements = nullptr;
+        u32 ReplacementCount = 0;
+        ParagraphBox Box = {};
+    };
+
+    struct Block;
+
+    struct StyleProvider
+    {
+        void* Context = nullptr;
+        void (*Update)(void* context, f32 wrapWidth) = nullptr;
+        void (*Resolve)(void* context, const ParagraphText& paragraph, SArena* arena, ParagraphStyle* style) = nullptr;
+        u32 (*OffsetInRow)(void* context, const Block& block, u32 row, Point32 point) = nullptr;
+        u32 (*SettleCaret)(void* context, u32 offset) = nullptr;
+    };
+    void SetStyleProvider(State* state, const StyleProvider& provider);
+    u32 ParagraphAt(State* state, u32 offset);
+    void MarkStylesDirty(State* state, u32 firstParagraph, u32 endParagraph);
+
     bool AdvanceContentWidth(const Layout* layout, f32 target);
 
     f32 UnwrappedContentWidth(const Layout* layout, u32 maxParagraphs = 0);
@@ -176,7 +237,7 @@ namespace UI::TextCore
         u32 LineCount() const { return Layout ? Layout->LineCount : 0; }
         f32 LineHeight() const { return Layout ? Layout->LineHeight : 0.0f; }
         u32 TotalRows() const { return LineCount() + TotalGapRows; }
-        f32 TotalHeight() const { return (f32)TotalRows() * LineHeight(); }
+        f32 TotalHeight() const { return Layout ? Layout->HeightOf(TotalRows(), LineHeight()) : 0.0f; }
     };
 
     struct LineHit
@@ -236,7 +297,7 @@ namespace UI::TextCore
 
     struct LineBand
     {
-        u32 ParagraphIndex = 0;
+        u32 LineIndex = 0;
         Color Fill = {};
     };
 
@@ -270,6 +331,23 @@ namespace UI::TextCore
         u32 BackgroundCount = 0;
         LinkMark* Links = nullptr;
         u32 LinkCount = 0;
+
+        void PaintInto(PaintLayers* layers) const
+        {
+            layers->Paints = Paints;
+            layers->PaintCount = PaintCount;
+            layers->Backgrounds = Backgrounds;
+            layers->BackgroundCount = BackgroundCount;
+        }
+    };
+
+    struct HighlightCollector
+    {
+        TextVisibleRange Range = {};
+        SArray<SpanInput> Spans = {};
+        SArray<LineBand> Lines = {};
+
+        TextHighlightSink Sink();
     };
 
     void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
@@ -277,13 +355,14 @@ namespace UI::TextCore
 
     Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
         const Rect32* viewport = nullptr, u32 maxLines = 0);
+    i32 RowTop(const Block& block, i64 visualRow);
     Rect32 LineRect(const Block& block, u32 lineIndex);
     Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared = nullptr);
-    f32 LineLeft(const Block& block, const ShapedRange& range);
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
     Opt<u32> OffsetAtPoint(const Block& block, Point32 point, bool clamp = false);
+    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Point32 point);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const PaintLayers& layers = {}, u8 decorations = Renderer::TextDecoration_None);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
@@ -335,6 +414,25 @@ namespace UI::TextCore
         u8 Multiline : 1 = false;
         LineMap Map = {};
     };
+
+    struct EditView
+    {
+        ElementID FocusTarget = {};
+        Element* TextElement = nullptr;
+        Frame Frame = {};
+        Rect32 TextRect = {};
+        f32 ViewportHeight = 0.0f;
+    };
+
+    struct EditHooks
+    {
+        void* Context = nullptr;
+        bool (*Pointer)(void* context, const ElementResult& result, const EditView& view) = nullptr;
+        bool (*Key)(void* context, const KeyboardOp& op) = nullptr;
+        bool (*Replace)(void* context, u32 start, u32 end, const SChar* text, u32 length) = nullptr;
+        void (*Paint)(void* context, const Block& block, u32 firstRow, u32 endRow, PaintLayers* layers) = nullptr;
+    };
+
     struct EditRenderData
     {
         SString Text = {};
@@ -346,6 +444,7 @@ namespace UI::TextCore
         f32 DecorationThickness = 0.0f;
         bool ReadOnly = false;
         PaintLayers Highlights = {};
+        const EditHooks* Hooks = nullptr;
     };
     Block FrameBlock(const Frame& frame, const Rect32& content);
     void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
@@ -374,19 +473,12 @@ namespace UI::TextCore
     void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
         TextHighlightCallback callback, void* userData);
 
-    struct EditView
-    {
-        ElementID FocusTarget = {};
-        Element* TextElement = nullptr;
-        Frame Frame = {};
-        Rect32 TextRect = {};
-        f32 ViewportHeight = 0.0f;
-    };
     struct EditOutcome
     {
         bool Changed = false;
         bool CaretMoved = false;
         bool BackspaceAtStart = false;
     };
-    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view);
+    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view,
+        const EditHooks* hooks = nullptr);
 }

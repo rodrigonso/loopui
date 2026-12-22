@@ -296,7 +296,7 @@ namespace Renderer
 
         u32 CountRunClusters(const DWRITE_GLYPH_RUN* glyphRun, const DWRITE_GLYPH_RUN_DESCRIPTION* description)
         {
-            if (!glyphRun || glyphRun->glyphCount == 0) return 0;
+            if (!glyphRun) return 0;
             if (!description || !description->clusterMap || description->stringLength == 0)
             {
                 return glyphRun->glyphCount;

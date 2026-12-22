@@ -186,13 +186,19 @@ namespace UI
             }
         }
 
+        void ReleaseTab(KeyboardFocusInfo* focus)
+        {
+            focus->TabCaptured = false;
+            focus->TabReleased = true;
+        }
+
         void RouteCancel(Event* event)
         {
             auto& nav = g_Context->Nav;
             auto& current = nav.Current();
             if (current.Focus.TabCaptured)
             {
-                current.Focus.TabCaptured = false;
+                ReleaseTab(&current.Focus);
             }
             else
             {
@@ -261,7 +267,7 @@ namespace UI
             {
                 if (action == Input::Builtins::ReleaseKeyboardCapture)
                 {
-                    focus.TabCaptured = false;
+                    ReleaseTab(&focus);
                     SetInputModality(InputModality::Keyboard);
                     ConsumeEvent(event);
                 }
@@ -308,7 +314,7 @@ namespace UI
                     else
                     {
                         focus.State = FocusFor(target).State;
-                        if (!target->Behavior.CaptureTab) focus.TabCaptured = false;
+                        focus.TabCaptured = target->Behavior.CaptureTab && !focus.TabReleased;
                     }
                 }
                 if (i == 0) continue;

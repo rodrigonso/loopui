@@ -104,10 +104,9 @@ namespace UI::RichText
 
         TextCore::Selection Selection = {};
         Opt<u32> HoveredLink = {};
-        Opt<u32> PressedLink = {};
         Opt<u32> FocusedLink = {};
         i32 FocusedLinkIndex = -1;
-        u8 DragMovedSelection : 1 = false;
+        Internal::LinkPress Press = {};
     };
 
     namespace
@@ -144,51 +143,6 @@ namespace UI::RichText
             return len;
         }
 
-        bool LinkBounds(const TextCore::LinkMark& mark, const TextCore::Line& line, const TextCore::VisibleLine& visible,
-            f32* outLeft, f32* outRight)
-        {
-            const u32 start = max(mark.Start, line.Start);
-            const u32 end = min(mark.Start + mark.Length, line.Start + visible.Range.Length);
-            if (end <= start) return false;
-            const f32 x0 = visible.Left + TextCore::XFromIndex(visible.Range, start - line.Start);
-            const f32 x1 = visible.Left + TextCore::XFromIndex(visible.Range, end - line.Start);
-            *outLeft = min(x0, x1) - (f32)mark.HorizontalPadding;
-            *outRight = max(x0, x1) + (f32)mark.HorizontalPadding;
-            return true;
-        }
-
-        Opt<u32> LinkAt(const Result::Data& data, const TextCore::Block& block, Point32 point)
-        {
-            const TextCore::Layout* layout = block.Layout;
-            if (data.Spans.LinkCount == 0 || !layout || point.Y < block.Top || block.LineHeight <= 0.0f) return {};
-            const u32 lineIndex = (u32)((f32)(point.Y - block.Top) / block.LineHeight);
-            if (lineIndex >= block.LineCount) return {};
-
-            const SArenaTemp scratch = SArena_BeginScratch();
-            TextCore::PreparedLines prepared = {};
-            TextCore::PrepareLines(layout, lineIndex, lineIndex + 1, &prepared, scratch.Arena, block.Overflow, block.EllipsizedLine);
-            TextCore::ShapedRange range = {};
-            Opt<u32> hit = {};
-            if (TextCore::GetShapedRange(layout, lineIndex, &prepared, &range))
-            {
-                const TextCore::Line line = layout->LineAt(lineIndex);
-                const TextCore::VisibleLine visible = TextCore::ResolveVisibleLine(block, lineIndex, range);
-                for (u32 i = 0; i < data.Spans.LinkCount && !hit; i++)
-                {
-                    f32 x0 = 0.0f;
-                    f32 x1 = 0.0f;
-                    if (LinkBounds(data.Spans.Links[i], line, visible, &x0, &x1)
-                        && (f32)point.X >= x0 && (f32)point.X <= x1)
-                    {
-                        hit = data.Spans.Links[i].LinkId;
-                    }
-                }
-            }
-            TextCore::ReleasePreparedLines(&prepared);
-            SArena_EndScratch(scratch);
-            return hit;
-        }
-
         Size32 MeasureRichText(LayoutNode* node, Constraints constraints)
         {
             auto* data = &AsElement(node)->DataAs<Result>();
@@ -200,10 +154,7 @@ namespace UI::RichText
             DefaultRenderBackground(element);
             auto* data = &element->DataAs<Result>();
             TextCore::PaintLayers layers = {};
-            layers.Paints = data->Spans.Paints;
-            layers.PaintCount = data->Spans.PaintCount;
-            layers.Backgrounds = data->Spans.Backgrounds;
-            layers.BackgroundCount = data->Spans.BackgroundCount;
+            data->Spans.PaintInto(&layers);
             if (data->Selectable && !data->Selection.IsEmpty())
             {
                 layers.SelectionStart = data->Selection.Low();
@@ -217,33 +168,16 @@ namespace UI::RichText
         void ProcessPointer(Element& element, Result::Data* data, Result* result)
         {
             const Rect32 content = element.Geometry.ContentRect;
-            const auto flags = result->Flags;
-            const bool pointer = (flags & (LeftPressed | LeftDragging | LeftClicked | LeftDoubleClicked | LeftTripleClicked)) != 0;
+            const bool pointer = (result->Flags & (LeftPressed | LeftDragging | LeftClicked | LeftDoubleClicked | LeftTripleClicked)) != 0;
             if (content.Right <= content.Left || content.Bottom <= content.Top || (!element.State.IsHot && !pointer)) return;
 
             const TextCore::Block block = Internal::PlaceTextBlock(&data->Text, data->Spans, content);
             if (!block.Layout || block.Layout->LineCount == 0) return;
             const Point32 mouse = GetMousePositionInScrollSpace(&element);
-            data->HoveredLink = LinkAt(*data, block, mouse);
+            data->HoveredLink = TextCore::LinkAtPoint(block, data->Spans.Links, data->Spans.LinkCount, mouse);
 
-            if (flags & LeftPressed)
-            {
-                data->PressedLink = data->HoveredLink;
-                data->DragMovedSelection = false;
-            }
-            if (data->Selectable && (flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked)))
-            {
-                Internal::ApplySelectableTextPointer(element, &data->Selection, *result, &data->Text, block, mouse);
-                const bool wordOrLine = (flags & (LeftDoubleClicked | LeftTripleClicked)) != 0;
-                const bool dragged = (flags & LeftDragging) && !(flags & LeftPressed) && !data->Selection.IsEmpty();
-                if (wordOrLine || dragged) data->DragMovedSelection = true;
-            }
-            if (flags & LeftClicked)
-            {
-                if (!data->DragMovedSelection && data->PressedLink && data->HoveredLink && data->HoveredLink.Value == data->PressedLink.Value)
-                    result->ClickedLink = data->PressedLink;
-                data->PressedLink = {};
-            }
+            result->ClickedLink = Internal::ApplyLinkedTextPointer(element, &data->Press, data->Selectable ? &data->Selection : nullptr,
+                *result, &data->Text, block, mouse, data->HoveredLink);
         }
 
         Result FinishRichText(Element& element, Result::Data& data, const Options& options, bool interactive,

@@ -335,6 +335,7 @@ perf field text.shaped == 1
 | `layout.computed`, `.cached` | Sizes worked out, and reused. |
 | `text.requests`, `.shaped`, `.cacheResets`, `glyphs.rasterized` | Strings laid out and shaped, full caches emptied, and glyphs drawn. |
 | `text.indexed`, `.paragraphs`, `.widthProbes`, `.widthUnits`, `.runHits`, `.runMisses`, `.runEvictions` | Text editor work: text indexed, paragraphs laid out, widths measured, and shape cache use. |
+| `text.markdownLines` | Lines of Markdown parsed. |
 | `draw.calls`, `.instances`, `.pathTriangles` | Drawing recorded. |
 | `shader.passes`, `.snapshots`, `.pixels`, `.pipelineCreates`, `.surfaceCreates`, `.surfaceReuses`, `.surfaceReleases` | Shader passes, captures and textures. |
 | `memory.framePeak`, `.committed`, `.committedChange`, `.shaderTextures`, `.shaderTexturesPeak` | Bytes. `memory.pools` lists UI pools. |

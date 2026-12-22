@@ -45,6 +45,10 @@ namespace Controls
             UI::TextEditor::FindBarState* FindBar = nullptr;
             UI::TextEditor::State* Log = nullptr;
             UI::TextEditor::State* BareEditor = nullptr;
+            UI::Markdown::State* Notes = nullptr;
+            UI::Markdown::Actions Formatting = {};
+            bool ReadNotes = false;
+            bool ShowMarkers = false;
 
             UI::TagInput::State* Tags = nullptr;
             UI::TagInput::State* TagsBare = nullptr;
@@ -400,6 +404,18 @@ namespace Controls
             EndSection();
         }
 
+        void Notes()
+        {
+            BeginSection(S("notes_section"), S("Markdown"));
+            if (UI::Toggle::Build(S("notes_read"), g->ReadNotes, Label(S("Read only"))).Toggled) g->ReadNotes = !g->ReadNotes;
+            if (UI::Toggle::Build(S("notes_markers"), g->ShowMarkers, Label(S("Show markers"))).Toggled) g->ShowMarkers = !g->ShowMarkers;
+            auto options = UI::Markdown::Options{}.ReadOnly(g->ReadNotes).ShowMarkers(g->ShowMarkers).CodeHeaders()
+                .Placeholder(S("Write something")).Shortcuts(g->Formatting);
+            if (!g->ReadNotes) options.Height(UI::SizePixels(UI::Sp(160)));
+            UI::Markdown::Build(S("notes"), g->Notes, options);
+            EndSection();
+        }
+
         void Initialize(SArena* permanentArena)
         {
             g = SArena_Push<State>(permanentArena);
@@ -424,6 +440,8 @@ namespace Controls
             g->FindBar = UI::TextEditor::MakeFindBarState();
             g->Log = UI::TextEditor::MakeState(1024);
             g->BareEditor = UI::TextEditor::MakeState(512);
+            g->Notes = UI::Markdown::MakeState();
+            g->Formatting = UI::Markdown::RegisterActions();
             SetEditorText(g->Document, S("alpha line one  \nbeta line two\t\nalpha  line three"));
             SetEditorText(g->Log, S("[info] ready\n[warn] cache miss"));
 
@@ -446,6 +464,7 @@ namespace Controls
             Editors();
             Tags();
             Drops();
+            Notes();
         }
 
         void BuildLayers() {}
@@ -468,6 +487,7 @@ namespace Controls
             UI::TextEditor::ReleaseFindBarState(g->FindBar);
             UI::TextEditor::ReleaseState(g->Log);
             UI::TextEditor::ReleaseState(g->BareEditor);
+            UI::Markdown::ReleaseState(g->Notes);
             UI::TagInput::ReleaseState(g->Tags);
             UI::TagInput::ReleaseState(g->TagsBare);
             UI::TagInput::ReleaseState(g->TagsDisabled);

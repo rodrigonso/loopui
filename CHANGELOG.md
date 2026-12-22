@@ -20,6 +20,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   received the click.
 - Every `--wait` takes `--timeout-ms`, such as `click build --wait --timeout-ms 60000`. The limit is
   now up to 300000 ms.
+- [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text, with tables,
+  [images](docs/ui.md#images-in-markdown), your own [code colours](docs/ui.md#highlighting-code) and copy buttons
+  on code blocks. `Append` and `Finish` show text as it arrives, such as a reply from a model.
+- `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type, with
+  formatting functions for toolbars and optional keyboard shortcuts.
+- [`UI::ChatView`](docs/ui.md#conversations) shows a conversation. It follows the newest message as it grows,
+  stays put once you scroll up, and lets people select and copy text across messages.
 
 ### Changed
 
@@ -35,6 +42,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** the automation protocol is now 4. Rebuild apps with the matching SDK.
 - Waiting for a condition lasts until its time limit instead of stopping after 600 frames, which could
   pass in a fraction of a second offscreen.
+- A control can turn `CaptureTab` on while it has the focus. It used to take effect only once the focus moved.
 
 ### Removed
 

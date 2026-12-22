@@ -8,6 +8,7 @@
 #include "loopui/host/settings.h"
 #include "loopui/runtime/tasks.h"
 #include "loopui/ui/components/primitives/container.h"
+#include "loopui/ui/components/composites/collections/chat_view.h"
 #include "loopui/ui/components/composites/collections/grid_view.h"
 #include "loopui/ui/components/composites/overlays/modal.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
@@ -118,6 +119,24 @@ namespace
         UI::GridView::Begin(S("grid"), grid, { .ItemCount = 1, .ItemHeight = 64 });
         UI::GridView::BeginItem(grid, 0);
         UI::GridView::End(grid);
+    }
+
+    u64 ChatKeyAt(i64 row, void*) { return (u64)row + 1; }
+
+    S_NOINLINE void BuildUnclosedChatRow()
+    {
+        auto* chat = UI::ChatView::MakeState();
+        UI::ChatView::Begin(S("chat"), chat, { .Count = 1, .KeyAt = ChatKeyAt });
+        i64 row = 0;
+        if (UI::ChatView::NextRow(chat, &row)) UI::ChatView::BeginRow(chat, row);
+        UI::ChatView::End(chat);
+    }
+
+    S_NOINLINE void BuildUnrequestedChatRow()
+    {
+        auto* chat = UI::ChatView::MakeState();
+        UI::ChatView::Begin(S("chat"), chat, { .Count = 1, .KeyAt = ChatKeyAt });
+        UI::ChatView::BeginRow(chat, 0);
     }
 
     S_NOINLINE void BuildSkippedTag()
@@ -386,6 +405,10 @@ namespace
             .Kind = S("fail"), .MessageHas = S("__body"), .Thread = S("ui") },
         { .Name = "GridView_UnclosedItem_ReportsMissingEndItem", .How = "unclosed_grid_item", .Trigger = DieBuilding<BuildUnclosedGridItem>,
             .Kind = S("fail"), .MessageHas = S("missing EndItem"), .Thread = S("ui") },
+        { .Name = "ChatView_UnclosedRow_ReportsMissingEndRow", .How = "unclosed_chat_row", .Trigger = DieBuilding<BuildUnclosedChatRow>,
+            .Kind = S("fail"), .MessageHas = S("ChatView: missing EndRow"), .Thread = S("ui") },
+        { .Name = "ChatView_RowWithoutNextRow_ReportsIteration", .How = "unrequested_chat_row", .Trigger = DieBuilding<BuildUnrequestedChatRow>,
+            .Kind = S("fail"), .MessageHas = S("BeginRow takes the row from NextRow"), .Thread = S("ui") },
         { .Name = "TagInput_SkippedItem_ReportsRequiredOrder", .How = "skipped_tag", .Trigger = DieBuilding<BuildSkippedTag>,
             .Kind = S("fail"), .MessageHas = S("emit each tag once in order"), .Thread = S("ui") },
         { .Name = "TagInput_ItemWithoutState_ReportsMissingBegin", .How = "tag_without_state", .Trigger = DieBuilding<BuildTagWithoutState>,

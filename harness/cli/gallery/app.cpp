@@ -63,6 +63,7 @@ namespace Harness::Cli::GalleryApp
             { Group::Start, S("Overview"), {{ PageId::Overview, &OverviewModule }}, IconId::Home },
             { Group::Start, S("Theme Studio"), {{ PageId::ThemeStudio, &OverviewModule }}, IconId::Color },
             { Group::Foundations, S("Text"), {{ PageId::Text, &FoundationsModule }} },
+            { Group::Foundations, S("Markdown"), {{ PageId::Markdown, &DocumentsModule }} },
             { Group::Foundations, S("Icons"), {{ PageId::Icons, &FoundationsModule }} },
             { Group::Controls, S("Buttons"), {
                 { PageId::Button, &ControlsModule, S("Button") },
@@ -108,6 +109,7 @@ namespace Harness::Cli::GalleryApp
             { Group::Overlays, S("Popover & Tooltip"), {{ PageId::PopoverTooltip, &OverlaysModule }} },
             { Group::Overlays, S("Menus"), {{ PageId::Menus, &OverlaysModule }} },
             { Group::Collections, S("ListView"), {{ PageId::ListView, &OverlaysModule }} },
+            { Group::Collections, S("ChatView"), {{ PageId::ChatView, &ChatModule }} },
             { Group::Collections, S("TreeView"), {{ PageId::TreeView, &OverlaysModule }} },
             { Group::Collections, S("TableView"), {{ PageId::TableView, &OverlaysModule }} },
             { Group::Tools, S("Automation"), {{ PageId::Automation, &AutomationModule }} },
@@ -134,6 +136,8 @@ namespace Harness::Cli::GalleryApp
         const DomainModule* const c_modules[] = {
             &OverviewModule,
             &FoundationsModule,
+            &DocumentsModule,
+            &ChatModule,
             &ControlsModule,
             &InputsModule,
             &PickersModule,
