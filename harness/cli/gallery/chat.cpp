@@ -178,7 +178,7 @@ namespace Harness::Cli::GalleryApp
                 UI::Markdown::SetText(message->Document, message->Text, SStr_Length(message->Text));
             }
             UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown()
-                .CodeHighlights(CodeHighlighter::Highlight));
+                .CodeHeaders().CodeHighlights(CodeHighlighter::Highlight));
             if (streaming) return;
             UI::BeginContainer(S("actions"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0)));
             if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()).Activated())

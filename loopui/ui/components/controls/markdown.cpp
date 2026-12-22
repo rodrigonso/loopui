@@ -1,10 +1,12 @@
 #include "loopui/pch.h"
 #include "loopui/ui/components/controls/markdown.h"
 #include "loopui/ui/components/component.h"
+#include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_editor_internal.h"
 #include "loopui/ui/components/internal/markdown_edits.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/text_core.h"
+#include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text_internal.h"
 #include "loopui/ui/ui_internal.h"
 #include "loopui/platform/input/input.h"
@@ -36,6 +38,8 @@ namespace UI::Markdown
 
         TextCore::Selection Selection = {};
         Opt<u32> FocusedLink = {};
+        Opt<u32> CopiedCode = {};
+        u64 CopiedUntilUs = 0;
 
         Opt<u32> ClickedLink = {};
         Opt<u32> PressedBox = {};
@@ -66,6 +70,7 @@ namespace UI::Markdown
         f32 EmbedWidth = 0.0f;
 
         bool HideMarkers = true;
+        u16 CodeHeader = 0;
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
         u64 FontGeneration = 0;
@@ -86,10 +91,14 @@ namespace UI::Markdown
         TextResult::Data Text = {};
         State* View = nullptr;
         u32 LineCount = 0;
+        Rect32 ButtonArea = {};
     };
 
     namespace
     {
+        constexpr u16 c_codeHeaderPadding = 4;
+        constexpr u64 c_copiedUs = 1'600'000;
+
         namespace Look
         {
             constexpr f32 c_headingSizes[] = { 1.7f, 1.4f, 1.2f, 1.05f, 1.0f, 0.92f };
@@ -141,6 +150,13 @@ namespace UI::Markdown
                 const Line* lines = document.Lines.Data;
                 return line && lines[line].Continues && !lines[line].Long && !lines[line - 1].HardBreak
                     && (lines[line].Kind == BlockKind::Paragraph || lines[line].Kind == BlockKind::Heading);
+            }
+
+            TextEditor::TextView LanguageOf(const SChar* text, const Line& fence)
+            {
+                TextEditor::TextView language = { text + fence.Start + fence.TextStart, 0 };
+                while (language.Length < fence.TextEnd - fence.TextStart && language.Data[language.Length] != u' ') ++language.Length;
+                return language;
             }
 
             bool EndsBlock(const Document& document, u32 line)
@@ -620,7 +636,7 @@ namespace UI::Markdown
                 }
                 if (state.Editing) return box;
                 if (line.Kind == BlockKind::Rule) box.FixedHeight = state.Em(1.0f);
-                if (line.Kind == BlockKind::FenceOpen) box.FixedHeight = (u16)(last ? padding * 2 : padding);
+                if (line.Kind == BlockKind::FenceOpen) box.FixedHeight = (u16)((state.CodeHeader ? state.CodeHeader : padding) + (last ? padding : 0));
                 if (line.Kind == BlockKind::FenceClose) box.FixedHeight = padding;
                 return box;
             }
@@ -687,9 +703,9 @@ namespace UI::Markdown
                 Extend(&state->Pending, edit);
 
                 if (edit.Start < state->Selection.High()) state->Selection = {};
-                Opt<u32>* links[] = { &state->HoveredLink, &state->FocusedLink, &state->Press.Link };
-                for (Opt<u32>* link : links)
-                    if (*link && link->Value >= edit.Start) *link = {};
+                Opt<u32>* offsets[] = { &state->HoveredLink, &state->FocusedLink, &state->Press.Link, &state->CopiedCode };
+                for (Opt<u32>* offset : offsets)
+                    if (*offset && offset->Value >= edit.Start) *offset = {};
             }
 
             void UpdateDisplay(State* state, Edit edit, LineRange changed)
@@ -935,6 +951,13 @@ namespace UI::Markdown
                 RestyleAll(state);
             }
 
+            void SetCodeHeader(State* state, u16 height)
+            {
+                if (state->CodeHeader == height) return;
+                state->CodeHeader = height;
+                RestyleAll(state);
+            }
+
             void Update(State* state)
             {
                 Parse(state);
@@ -1004,6 +1027,9 @@ namespace UI::Markdown
             {
                 Rect32 Rect = {};
                 bool Open = false;
+                SString Language = {};
+                Rect32 LanguageRect = {};
+                Renderer::FontSpec Font = {};
 
                 void Add(const Rect32& row, bool starts, bool ends)
                 {
@@ -1014,11 +1040,15 @@ namespace UI::Markdown
                     if (ends) Draw();
                 }
 
-                void Draw() const
+                void Draw()
                 {
                     const u16 radius = ControlCornerRadius();
                     Renderer::FillRect(Rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
                     Renderer::DrawRect(Rect, Theme::GetColor(Theme::ColorToken::Border), 1, radius, radius, radius, radius);
+                    if (!SString_IsEmpty(Language))
+                        Renderer::DrawString(Language, LanguageRect, Theme::GetColor(Theme::ColorToken::TextSecondary), Font,
+                            Renderer::TextAlign::MiddleLeft, Renderer::TextOverflow::Ellipsis);
+                    Language = {};
                 }
             };
 
@@ -1027,7 +1057,8 @@ namespace UI::Markdown
                 const TextCore::Layout& layout = *block.Layout;
                 const i32 left = block.Content.Left;
                 const i32 right = block.Content.Right;
-                CodePanel panel = {};
+                CodePanel panel = { .Font = layout.Font };
+                panel.Font.Size = Em(Theme::Type::Caption);
                 for (u32 i = firstRow; i < endRow; ++i)
                 {
                     const TextCore::Line row = layout.LineAt(i);
@@ -1044,6 +1075,12 @@ namespace UI::Markdown
                     const i32 inset = left + Look::Inset(state, line, line.Depth);
                     const Rect32 text = TextCore::LineRect(block, i);
 
+                    if (line.Kind == BlockKind::FenceOpen && state.CodeHeader)
+                    {
+                        const TextEditor::TextView language = Look::LanguageOf(layout.Text, line);
+                        panel.Language = SString_Make(GetArena(), language.Length + 1, language.Data, language.Length);
+                        panel.LanguageRect = { text.Left, top, text.Right - state.CodeHeader, top + state.CodeHeader };
+                    }
                     if (IsCode(line))
                         panel.Add({ inset, top, right, bottom }, firstOfLine && !line.Continues, lastOfLine && Look::EndsBlock(state.Doc, index));
                     if (line.Kind == BlockKind::Rule && Look::HidesMarkers(state))
@@ -1084,8 +1121,7 @@ namespace UI::Markdown
                 CodeBlock code = { .Visible = { .Text = layout.Text, .TextLength = layout.TextLength }, .Indent = open.PrefixEnd };
                 if (open.Kind == BlockKind::FenceOpen)
                 {
-                    code.Language.Data = layout.Text + open.Start + open.TextStart;
-                    while (code.Language.Length < open.TextEnd - open.TextStart && code.Language.Data[code.Language.Length] != u' ') ++code.Language.Length;
+                    code.Language = Look::LanguageOf(layout.Text, open);
                     ++first;
                 }
                 if (lines[end - 1].Kind == BlockKind::FenceClose) --end;
@@ -1232,10 +1268,8 @@ namespace UI::Markdown
             return { TextCore::GetCursor(state->Shown()), TextCore::GetMark(state->Shown()) };
         }
 
-        void CopySelection(State* state)
+        void CopyShown(State* state, u32 low, u32 high)
         {
-            const u32 low = state->Selection.Low();
-            const u32 high = state->Selection.High();
             if (low == high) return;
             const SChar* text = state->Text();
             const LineRange lines = Look::LinesIn(state->Doc, low, high);
@@ -1278,6 +1312,63 @@ namespace UI::Markdown
             SArena_EndScratch(scratch);
         }
 
+        Button::Options CopyButton() { return Button::Options{}.Ghost().Small(); }
+
+        u16 CodeHeaderHeight() { return Button::IconExtent(Icons::Id::Copy, CopyButton()) + Sp(c_codeHeaderPadding) * 2; }
+
+        void BuildCopyButtons(const Element& element, Result::Data* data, bool disabled)
+        {
+            State* state = data->View;
+            const Rect32 content = element.Geometry.ContentRect;
+            Rect32 view = Internal::VisibleClipRect(&element);
+            const i32 reach = view.Bottom - view.Top;
+            view.Top -= reach;
+            view.Bottom += reach;
+            data->ButtonArea = { 0, view.Top - content.Top, content.Right - content.Left, view.Bottom - content.Top };
+            if (content.Right <= content.Left || view.Bottom <= view.Top) return;
+
+            const TextCore::Block block = Internal::PlaceTextBlock(&data->Text, {}, content, &view);
+            u32 first = 0;
+            u32 end = 0;
+            if (block.Layout) TextCore::VisibleLines(block, &first, &end);
+            const Rect32 padding = element.Geometry.PaddingRect;
+            const u16 inset = Sp(c_codeHeaderPadding);
+            i32 bottom = 0;
+            u32 gaps = 0;
+            BeginContainer(S("__copy_buttons"), ElementOptions{}.Column().Position(Position::Absolute)
+                .Inset(Inset(0, padding.Right - content.Right + inset, InsetAuto, InsetAuto)));
+            for (u32 row = first; row < end; ++row)
+            {
+                const u32 index = LineAt(state->Doc, block.Layout->LineAt(row).Start);
+                if (state->Doc.Lines.Data[index].Kind != BlockKind::FenceOpen) continue;
+
+                const u32 fence = state->Doc.Lines.Data[index].Start;
+                const u64 now = GetFrameTimeUs();
+                const bool copied = state->CopiedCode && state->CopiedCode.Value == fence && now < state->CopiedUntilUs;
+                if (copied) RequestFrameAfter(state->CopiedUntilUs - now);
+                const i32 top = TextCore::RowTop(block, row) + state->Em(Look::SpaceBefore(*state, index)) + inset - padding.Top;
+                while (bottom < top)
+                {
+                    const u16 gap = (u16)min(top - bottom, INT16_MAX);
+                    MakeElement(KeyedID(S("__gap"), gaps++), ElementOptions{}.Height(SizePixels(gap)).FlexShrink(0));
+                    bottom += gap;
+                }
+                bottom += state->CodeHeader - inset * 2;
+                const Button::IconResult button = Button::BuildIcon(KeyedID(S("__copy_code"), fence), copied ? Icons::Id::Checkmark : Icons::Id::Copy,
+                    CopyButton().Disabled(disabled).FlexShrink(0));
+                if (!button.Activated()) continue;
+
+                u32 last = index;
+                while (!Look::EndsBlock(state->Doc, last)) ++last;
+                const CodeBlock code = Paint::CodeBlockAt(*state, *block.Layout, { index, last + 1 });
+                CopyShown(state, code.Start, code.End);
+                state->CopiedCode = fence;
+                state->CopiedUntilUs = now + c_copiedUs;
+                RequestNextFrame(FrameReason::Input);
+            }
+            EndContainer();
+        }
+
         Size32 MeasureMarkdown(LayoutNode* node, Constraints constraints)
         {
             return Internal::MeasureTextBlock(node, &AsElement(node)->DataAs<Result>().Text, {}, constraints);
@@ -1292,6 +1383,9 @@ namespace UI::Markdown
             const TextCore::Block block = Internal::PlaceTextBlock(&data.Text, {}, content, &clip);
             if (!block.Layout) return;
             data.LineCount = block.LineCount;
+            const bool placed = content.Right - content.Left == data.ButtonArea.Right && clip.Top - content.Top >= data.ButtonArea.Top
+                && clip.Bottom - content.Top <= data.ButtonArea.Bottom;
+            if (data.View->CodeHeader && !placed) RequestNextFrame(FrameReason::Layout);
             u32 first = 0;
             u32 end = 0;
             TextCore::VisibleLines(block, &first, &end);
@@ -1334,7 +1428,7 @@ namespace UI::Markdown
                 case KeyboardOpKind::Edit:
                     if (op.Edit.Op == Input::EditOp::SelectAll) TextCore::Select(&state->Selection, state->Length(), 0, state->Length());
                     else if (op.Edit.Op != Input::EditOp::Copy) break;
-                    else if (!copyMarkdown) CopySelection(state);
+                    else if (!copyMarkdown) CopyShown(state, state->Selection.Low(), state->Selection.High());
                     else if (const TextEditor::TextView copied = SelectedMarkdown(state); copied.Length) Clipboard::SetText(copied.Data, copied.Length);
                     break;
                 case KeyboardOpKind::Navigate:
@@ -1817,6 +1911,7 @@ namespace UI::Markdown
         Typing::SetEditing(state, !options._ReadOnly);
         Sync::SetHideMarkers(state, !options._ShowMarkers);
         Sync::SetImages(state, options._Images, options._ImagesUserData);
+        Sync::SetCodeHeader(state, options._CodeHeaders && !state->Editing ? CodeHeaderHeight() : 0);
         if (state->Editing) return BuildEditor(id, state, options);
         Sync::Update(state);
 
@@ -1834,6 +1929,13 @@ namespace UI::Markdown
         Internal::InitRetainedText(&data.Text, state->Display, resolved, IsComponentPart(id) ? nullptr : &GetInheritedStyle());
         Sync::SetFonts(state, data.Text.Font);
         state->TextColor = data.Text.TextColor;
+
+        if (state->CodeHeader)
+        {
+            BeginParent(&element);
+            BuildCopyButtons(element, &data, disabled);
+            EndParent();
+        }
 
         Result result = MakeResult<Result>(ResultFromElement(&element));
         if (disabled)

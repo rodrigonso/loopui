@@ -140,7 +140,7 @@ namespace Harness::Cli::GalleryApp
 
             BeginStage(S("md_stage"), 260, false);
             auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).CopyMarkdown(g->CopyMarkdown).ShowMarkers(g->ShowMarkers).Shortcuts(g->Actions)
-                .Images(FindImage).CodeHighlights(CodeHighlighter::Highlight);
+                .Images(FindImage).CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
             if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
             const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
             if (document.ClickedUrl)

@@ -53,6 +53,7 @@ namespace UiTests
         static inline UI::Markdown::State* View = nullptr;
         static inline UI::Markdown::CodeHighlighter Highlighter = nullptr;
         static inline bool CopyMarkdown = false;
+        static inline bool CodeHeaders = false;
         static inline UI::Markdown::Actions Actions = {};
         static inline SChar Clicked[128] = {};
         static inline bool Editing = false;
@@ -68,6 +69,7 @@ namespace UiTests
             View = UI::Markdown::MakeState();
             Highlighter = nullptr;
             CopyMarkdown = false;
+            CodeHeaders = false;
             Actions = UI::Markdown::RegisterActions();
             Clicked[0] = 0;
             Editing = false;
@@ -103,7 +105,7 @@ namespace UiTests
             UI::BeginContainer(S("scroll"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8)
                 .Overflow(Editing ? UI::Overflow::Visible : UI::Overflow::Scroll));
             const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View,
-                UI::Markdown::Options{}.ReadOnly(!Editing).CopyMarkdown(CopyMarkdown).ShowMarkers(ShowMarkers).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
+                UI::Markdown::Options{}.ReadOnly(!Editing).CopyMarkdown(CopyMarkdown).CodeHeaders(CodeHeaders).ShowMarkers(ShowMarkers).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
             Changes += result.Changed;
             if (result.ClickedUrl) SStr_Format(Clicked, S("%ls"), result.ClickedUrl);
             UI::EndContainer();
@@ -127,9 +129,15 @@ namespace UiTests
         static bool Copies(Session* app, const SChar* expected)
         {
             DO(app->Engine, "key --action edit.copy");
+            return Copied(expected);
+        }
+
+        static bool Copied(const SChar* expected)
+        {
             const SArenaTemp scratch = SArena_BeginScratch();
             const SChar* text = Clipboard::GetText(scratch.Arena);
             const bool same = text && SStr_Compare(text, expected) == 0;
+
             SArena_EndScratch(scratch);
             return same;
         }
@@ -304,6 +312,98 @@ namespace UiTests
         DO(app->Engine, "click doc");
         DO(app->Engine, "key --action edit.selectAll");
         CHECK(MarkdownApp::Copies(app, S("A title\nsoft break < link\n\nquoted\n\n- [x] done\n1. one\n\nint x;")));
+        Close(app);
+    }
+
+    void Markdown_CodeHeaders_CopyTheirCode()
+    {
+        struct Case { const SChar* Text; const SChar* Click; const SChar* Code; };
+        const Case cases[] = {
+            { S("text\n```cpp main.cpp\nint x;\n\n  int *y*;\n```\nafter"), S("click __copy_code:5"), S("int x;\n\n  int *y*;") },
+            { S("> - item\n>\n>   ~~~\n>   one\n>     two\n>   ~~~"), S("click __copy_code:11"), S("one\n  two") },
+            { S("```\nstill streaming"), S("click __copy_code:0"), S("still streaming") },
+        };
+        Session* app = OpenFor<MarkdownApp>({ 360, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::CodeHeaders = true;
+        for (const Case& it : cases)
+        {
+            MarkdownApp::Load(app, it.Text);
+            Do(engine, it.Click, __LINE__);
+            CHECK(MarkdownApp::Copied(it.Code));
+            CHECK(UI::Markdown::SelectedMarkdown(MarkdownApp::View).Length == 0);
+        }
+
+        MarkdownApp::Load(app, S("```\n```\n\n    indented"));
+        DO(engine, "assert --type iconButton exists");
+        DO(engine, "click __copy_code:0");
+        CHECK(MarkdownApp::Copied(S("still streaming")));
+        MarkdownApp::Editing = true;
+        DO(engine, "step 2");
+        DO(engine, "assert __copy_code:0 missing");
+        CHECK(MarkdownApp::LooksFresh(app));
+        MarkdownApp::Editing = false;
+        DO(engine, "step 2");
+        DO(engine, "assert __copy_code:0");
+        Close(app);
+    }
+
+    void Markdown_CodeHeadersInLongText_FollowResizeAndScroll()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 360, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::CodeHeaders = true;
+        const SChar* code = S("```c\nlast;\n```");
+        MarkdownApp::Load(app, code);
+        const Rect32 shortDoc = QueryBorderBox(engine, S("doc"));
+        const Rect32 expected = QueryBorderBox(engine, S("__copy_code:0"));
+        CHECK(expected.Right < shortDoc.Right && expected.Right > shortDoc.Right - 20);
+
+        UI::Markdown::SetText(MarkdownApp::View, S(""), 0);
+        for (u32 i = 0; i < 2500; ++i) UI::Markdown::Append(MarkdownApp::View, S("paragraph\n\n"), 11);
+        UI::Markdown::Append(MarkdownApp::View, code, SStr_Length(code));
+        DO(engine, "step 2");
+        DO(engine, "assert __copy_code:27500 missing");
+        CHECK(MarkdownApp::Height(app) > INT16_MAX);
+        for (const SChar* resize : { S("resize 360x300 --wait"), S("resize 500x300 --wait"), S("resize 280x340 --wait") })
+        {
+            Do(engine, resize, __LINE__);
+            for (u32 i = 0; i < 10; ++i) DO(engine, "scroll scroll --by 0,10000 --wait");
+            const Rect32 doc = QueryBorderBox(engine, S("doc"));
+            const Rect32 button = QueryBorderBox(engine, S("__copy_code:27500"));
+            CHECK(doc.Right - button.Right == shortDoc.Right - expected.Right && doc.Bottom - button.Bottom == shortDoc.Bottom - expected.Bottom);
+            Clipboard::SetText(S("none"), 4);
+            DO(engine, "click __copy_code:27500");
+            CHECK(MarkdownApp::Copied(S("last;")));
+        }
+        Close(app);
+    }
+
+    void Markdown_CopiedCode_ShowsForAMoment()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 360, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::CodeHeaders = true;
+        MarkdownApp::Load(app, S("```\none\n```\n\n```\ntwo\n```\n\nend"));
+        DO(engine, "wait");
+        const Rect32 window = { 0, 0, 360, 300 };
+        DO(engine, "click doc");
+        DO(engine, "key tab");
+        DO(engine, "wait");
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const auto differs = [&](const Image::Pixels& before)
+        {
+            const Image::Pixels now = Host::ReadFrame(app->Host, window, scratch.Arena);
+            return memcmp(before.Data, now.Data, now.Stride * now.Height) != 0;
+        };
+        const Image::Pixels before = Host::ReadFrame(app->Host, window, scratch.Arena);
+        DO(engine, "key enter");
+        CHECK(MarkdownApp::Copied(S("one")));
+        DO(engine, "step 30");
+        CHECK(differs(before));
+        DO(engine, "step 90");
+        CHECK(!differs(before));
+        SArena_EndScratch(scratch);
         Close(app);
     }
 

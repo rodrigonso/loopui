@@ -44,6 +44,7 @@ namespace UI::Markdown
         Actions _Actions = {};
         u8 _ReadOnly : 1 = false;
         u8 _CopyMarkdown : 1 = false;
+        u8 _CodeHeaders : 1 = false;
         u8 _ShowMarkers : 1 = false;
         u8 _AutoFocus : 1 = false;
         u8 _Bare : 1 = false;
@@ -56,6 +57,11 @@ namespace UI::Markdown
         Options& CopyMarkdown(bool v = true)
         {
             _CopyMarkdown = v;
+            return *this;
+        }
+        Options& CodeHeaders(bool v = true)
+        {
+            _CodeHeaders = v;
             return *this;
         }
 

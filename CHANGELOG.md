@@ -24,8 +24,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   and lays out only what changed. `Append` and `Finish` show text as it arrives, such as a reply from
   a model. Tables wrap to fit, and an [`Images`](docs/ui.md#images-in-markdown) callback supplies images
   without anything moving when they arrive. Code blocks take colours from your own
-  [`CodeHighlights`](docs/ui.md#highlighting-code), and Gallery has a highlighter to copy. People can copy the text
-  as shown or, with `CopyMarkdown`, its source. See Gallery's **Markdown** page.
+  [`CodeHighlights`](docs/ui.md#highlighting-code), and Gallery has a highlighter to copy. `CodeHeaders`
+  adds a copy button to them. People can copy the text as shown or, with `CopyMarkdown`, its source. See Gallery's **Markdown** page.
 - `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type,
   and its markers stay hidden unless you set `ShowMarkers`. Enter, Backspace and Tab understand lists and
   quotes, `ToggleFormat` and `SetHeading` serve toolbars, and `RegisterActions` adds keyboard shortcuts.

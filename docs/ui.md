@@ -411,6 +411,8 @@ task lists, quotes, code blocks, rules, tables and images. HTML shows as text.
   or a quote button, and `Text` returns the whole source.
 - **Code blocks are plain** until you pass a highlighter to `CodeHighlights`. See
   [Highlighting code](#highlighting-code).
+- **Copying code.** `CodeHeaders` puts a row above fenced code while reading, with its language and a button
+  that copies it. The row is there from the start, so nothing moves while the code streams in.
 - **Tables** size their columns to the first 64 rows and wrap cells when they do not fit. They can have
   up to 32 columns, and one with more shows as text. Copying puts tabs between cells.
 
