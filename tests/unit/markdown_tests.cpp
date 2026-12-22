@@ -243,7 +243,7 @@ namespace UnitTests
                     looks[i] = out.Finish();
                 }
 
-                const SChar* piece = c_pieces[random(_countof(c_pieces))];
+                const SChar* piece = c_pieces[random(LoopUI::ArrayCount(c_pieces))];
                 Edit edit = { .Start = streaming ? length : random(length + 1), .NewLength = SStr_Length(piece) };
                 if (length + edit.NewLength > c_capacity || (!streaming && random(4) == 0))
                 {

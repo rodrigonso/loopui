@@ -101,7 +101,9 @@ namespace
     {
         const Json::Value& reply = Automation::Run(app->Engine, command);
         if (Automation::Succeeded(reply)) return;
-        printf("  %ls failed: ", (const wchar_t*)command);
+        char text[256];
+        SStr_ToUtf8(command, SStr_Length(command) + 1, text, sizeof(text));
+        printf("  %s failed: ", text);
         Print(reply);
         LoopTest::g_failures++;
     }
