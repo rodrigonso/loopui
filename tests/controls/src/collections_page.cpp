@@ -21,6 +21,7 @@ namespace Controls
             UI::TableView::State* Files = nullptr;
             UI::FilterableListView::State* Countries = nullptr;
             UI::CommandPalette::State* Palette = nullptr;
+            UI::ChatView::State* Chat = nullptr;
 
             u32 NoteOrder[6] = { 0, 1, 2, 3, 4, 5 };
             FileRow Rows[120] = {};
@@ -28,6 +29,8 @@ namespace Controls
             u64 FileRowIDs[120] = {};
             i32 SortCol = 0;
             UI::Collections::SortDirection SortDir = UI::Collections::SortDirection::Ascending;
+            u32 FirstMessage = 101;
+            u32 MessageCount = 40;
             SChar TreeEvent[64] = {};
             SChar Event[64] = {};
         };
@@ -327,6 +330,36 @@ namespace Controls
             EndSection();
         }
 
+        void Conversation()
+        {
+            BeginSection(S("conversation"), S("ChatView"));
+            UI::BeginContainer(S("row"), RowOptions());
+            if (UI::Button::Build(S("chat_add"), Label(S("Add message"))).Activated()) ++g->MessageCount;
+            if (UI::Button::Build(S("chat_latest"), Label(S("Jump to latest"))).Activated()) UI::ChatView::ScrollToEnd(g->Chat);
+            UI::EndContainer();
+
+            UI::ChatView::Begin(S("chat"), g->Chat,
+                { .Count = g->MessageCount, .KeyAt = [](i64 row, void*) { return g->FirstMessage + (u64)row; } },
+                UI::ChatView::Options{}.Height(UI::SizePixels(UI::Sp(190))));
+            for (i64 row; UI::ChatView::NextRow(g->Chat, &row);)
+            {
+                const u32 number = g->FirstMessage + (u32)row;
+                const SChar* endings[] = { S(""), S("\nwith a second line"), S("\nwith a second\nand a third line") };
+                SChar text[64];
+                SStr_Format(text, S("Message %u%s"), number, endings[number % 3]);
+                UI::ChatView::BeginRow(g->Chat, row);
+                UI::Text(S("text"), Label(text));
+                UI::ChatView::EndRow(g->Chat);
+            }
+            if (UI::ChatView::End(g->Chat).NearStart && g->FirstMessage > 1)
+            {
+                g->FirstMessage -= 20;
+                g->MessageCount += 20;
+                UI::RequestNextFrame(UI::FrameReason::Input);
+            }
+            EndSection();
+        }
+
         void Initialize(SArena* permanentArena)
         {
             g = SArena_Push<State>(permanentArena);
@@ -336,6 +369,7 @@ namespace Controls
             g->Files = UI::TableView::MakeState();
             g->Countries = UI::FilterableListView::MakeState();
             g->Palette = UI::CommandPalette::MakeState();
+            g->Chat = UI::ChatView::MakeState();
 
             const SChar* kinds[] = { S("PNG"), S("CPP"), S("MD"), S("JSON") };
             const SChar* exts[] = { S("png"), S("cpp"), S("md"), S("json") };
@@ -356,6 +390,7 @@ namespace Controls
             ListAndTree();
             TableAndPalette();
             Tiles();
+            Conversation();
         }
 
         void BuildLayers()
@@ -416,6 +451,7 @@ namespace Controls
             UI::TableView::ReleaseState(g->Files);
             UI::FilterableListView::ReleaseState(g->Countries);
             UI::CommandPalette::ReleaseState(g->Palette);
+            UI::ChatView::ReleaseState(g->Chat);
         }
     }
 

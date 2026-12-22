@@ -42,6 +42,7 @@ if(LOOPUI_BUILD_CLI)
         "${_generated}/st_mary_lake.h"
         cli/gallery/agent.cpp
         cli/gallery/app.cpp
+        cli/gallery/chat.cpp
         cli/gallery/desktop.cpp
         cli/gallery/documents.cpp
         cli/gallery/foundations.cpp

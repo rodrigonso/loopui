@@ -462,6 +462,42 @@ UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Shortcuts(g_Forma
 People can rebind them. If the app already uses one of these chords, register your own actions and put
 their handles in `UI::Markdown::Actions` instead.
 
+## Conversations
+
+`UI::ChatView` shows a transcript, such as a chat with an agent. You draw the messages, and it takes care
+of scrolling. A message is as tall as its content, and only those in view are built.
+
+```cpp
+UI::ChatView::State* chat = UI::ChatView::MakeState(); // keep it, and release it before shutdown
+
+UI::ChatView::Begin(S("chat"), chat, { .Count = messageCount, .KeyAt = MessageKey, .KeyContext = messages });
+for (i64 row; UI::ChatView::NextRow(chat, &row);)
+{
+    UI::ChatView::BeginRow(chat, row);
+    UI::Markdown::Build(S("text"), messages[row].Document, UI::Markdown::Options{}.ReadOnly());
+    UI::ChatView::EndRow(chat);
+}
+const auto result = UI::ChatView::End(chat);
+if (result.NearStart) LoadOlderMessages();
+if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
+```
+
+- **Following.** The transcript opens at the newest message and stays there while messages arrive or grow.
+  Once someone scrolls up nothing moves, until they scroll back to the end or you call `ScrollToEnd`.
+- **Keys** are how a message keeps its place when older ones are added above it. They have to stay with
+  their message, be unique and not be zero, so use an ID and not the index.
+- **History.** `NearStart` is true while there is less than one screen left above. It stays true until
+  older messages arrive, so check that you are not loading them already.
+- **Streaming.** Keep one `UI::Markdown` state for each message and [`Append`](#markdown) to the last one.
+  A frame costs the same however long the transcript is.
+- **Layout.** `RowGap` separates messages. Set padding, alignment and a maximum width on the rows, so that
+  the scrollbar stays at the edge. `EstimatedRowHeight` stands in for messages that were never in view.
+- **Keyboard.** The transcript scrolls with the arrow keys, Page Up, Page Down, Home and End. Tab goes on to
+  what is inside the messages.
+
+The message box, attachments and message styles are up to the app. Gallery's **ChatView** page puts
+them together with tool calls and a reply that streams.
+
 ## Text highlights
 
 `TextEditor` and `TextInput` take a callback that colours the visible text during `Build`:

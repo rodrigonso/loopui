@@ -205,6 +205,7 @@ namespace Harness::Cli::GalleryApp
         Toast,
 
         ListView,
+        ChatView,
         TreeView,
         TableView,
         Desktop,
@@ -234,6 +235,7 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule OverviewModule;
     extern const DomainModule FoundationsModule;
     extern const DomainModule DocumentsModule;
+    extern const DomainModule ChatModule;
     extern const DomainModule ControlsModule;
     extern const DomainModule InputsModule;
     extern const DomainModule PickersModule;

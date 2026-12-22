@@ -144,6 +144,7 @@ namespace UI::ListCore
 
     bool NextMeasuredRow(State* state, i64* rowIndex);
     void MeasureBuiltRow(State* state, Element* row, i64 rowIndex);
+    u64 MeasuredRowKey(const State* state, i64 rowIndex);
     void ScrollToEnd(State* state);
     bool FollowsEnd(const State* state);
 

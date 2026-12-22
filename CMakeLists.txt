@@ -204,6 +204,7 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/controls/checkbox.cpp
     loopui/ui/components/primitives/container.cpp
     loopui/ui/components/primitives/divider.cpp
+    loopui/ui/components/composites/collections/chat_view.cpp
     loopui/ui/components/composites/collections/command_palette.cpp
     loopui/ui/components/composites/collections/filterable_list_view.cpp
     loopui/ui/components/composites/pickers/combo_box.cpp

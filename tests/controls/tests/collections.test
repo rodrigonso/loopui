@@ -71,3 +71,26 @@ assert tree_event text == "Toggled 1 (open)"
 assert --type collectionRow --text file_095.json --in files missing
 click --text Size --in files --wait
 assert --type collectionRow --text file_095.json --in files
+
+test "a conversation stays at the newest message until you scroll up" --reduced-motion --size 1100x680
+scroll --into-view chat --wait
+click chat_add --wait
+assert chat atEnd == true
+assert --in chat --id __row:141 exists
+scroll chat --by 0,-300 --wait
+click chat_add --wait
+assert chat atEnd == false
+assert --in chat --id __row:142 missing
+click chat_latest --wait
+assert chat atEnd == true
+assert --in chat --id __row:142 exists
+
+test "scrolling to the start of a conversation brings in older messages" --reduced-motion --size 1100x680
+scroll --into-view chat --wait
+assert chat count == 40
+click --in chat --id __row:140
+key --action edit.moveDocumentStart
+wait
+assert chat count == 60
+assert --in chat --id __row:101 exists
+assert --in chat --id __row:81 missing

@@ -104,6 +104,7 @@
 #include "loopui/ui/components/composites/pickers/tree_select.h"
 #include "loopui/ui/components/composites/fields/number_field.h"
 #include "loopui/ui/components/composites/fields/tag_input.h"
+#include "loopui/ui/components/composites/collections/chat_view.h"
 #include "loopui/ui/components/composites/collections/collections.h"
 #include "loopui/ui/components/composites/collections/command_palette.h"
 #include "loopui/ui/components/composites/collections/filterable_list_view.h"

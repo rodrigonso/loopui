@@ -221,7 +221,7 @@ namespace
             checkSection(S("--in __item:8 --id section_icon"), S("--in nav_list --name ListView"), S("--in nav_list --name TableView"));
         } },
         { "Sidebar_CollapsedCategory_SearchOpensTheMatchingExample", [](Automation::Engine* engine) {
-            CHECK(QueryCount(engine, S("query --in nav_list --type button")) == 35);
+            CHECK(QueryCount(engine, S("query --in nav_list --type button")) == 36);
             DO(engine, "click --in nav_groups --name Controls --wait");
             DO(engine, "assert --in nav_list --name Buttons missing");
             DO(engine, "assert --in nav_list --name Slider");
@@ -765,6 +765,33 @@ namespace
             DO(engine, "key --action edit.moveDocumentStart");
             DO(engine, "click ctrl_md_edit --wait");
             DO(engine, "assert stage_markdown text contains '## Release notes'");
+        } },
+        { "ChatView_Reply_StreamsAtTheEndAndHistoryLoadsAbove", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::ChatView);
+            DO(engine, "wait");
+            DO(engine, "assert stage_chat atEnd == true");
+            DO(engine, "assert chat_latest missing");
+            MaybeCapture(engine, S("04_chat.png"));
+            DO(engine, "type chat_draft \"How do I follow a reply?\"");
+            DO(engine, "key enter");
+            DO(engine, "step 20");
+            DO(engine, "assert --in stage_chat --id running exists");
+            DO(engine, "step 90");
+            DO(engine, "assert stage_chat count == 33");
+            DO(engine, "assert stage_chat atEnd == true");
+            DO(engine, "prefer theme light");
+            MaybeCapture(engine, S("04_chat_stream.png"));
+            DO(engine, "scroll stage_chat --by 0,-120");
+            DO(engine, "step 30");
+            DO(engine, "assert stage_chat atEnd == false");
+            MaybeCapture(engine, S("04_chat_scrolled.png"));
+            DO(engine, "click chat_stop --wait");
+            DO(engine, "assert chat_send");
+            DO(engine, "scroll stage_chat --by 0,-10000 --wait");
+            DO(engine, "assert stage_chat count > 33");
+            DO(engine, "assert chat_loaded text contains 'messages loaded'");
+            DO(engine, "click chat_latest --wait");
+            DO(engine, "assert stage_chat atEnd == true");
         } },
         { "Icons_FilterByFolder_SelectsMatchingIcon", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Icons);

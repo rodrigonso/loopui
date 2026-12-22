@@ -1210,38 +1210,48 @@ namespace UI
             if (ctx->Input.Drag.SourceID == element->ID && !EligibleDragSource(element)) CancelDrag(element->ID);
         }
 
+        Element* KeyScrollTarget(const Element* scroller)
+        {
+            const KeyboardFocusInfo focus = GetKeyboardFocus();
+            Element* element = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : nullptr;
+            if (!element) element = GetElement(g_Context->Input.ScrollTargetID);
+            for (; element; element = VisualParentOf(element))
+                if (element == scroller || (element->OwnsScroll && element->Internal.Scrollable)) return element;
+            return nullptr;
+        }
+
+        bool ResolveScrollKey(const Event& event, f32 viewportHeight, ScrollKey* key)
+        {
+            if (!event.Action) return false;
+            auto move = Input::Internal::GetCommand(event.Action).Navigate;
+            if (event.Action == Input::Builtins::Activate) move = { true, Input::Unit::Page, 0, 1 };
+            if (!move.Valid || move.DeltaUnit == Input::Unit::Word) return false;
+
+            *key = {};
+            if (move.DeltaUnit == Input::Unit::Line || move.DeltaUnit == Input::Unit::Document)
+            {
+                key->Edge = move.DeltaX < 0 ? -1 : 1;
+                return true;
+            }
+            if (event.Modifiers & ~::Input::Modifier::Shift) return false;
+
+            const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
+            if (move.DeltaUnit == Input::Unit::Page) key->Y = move.DeltaY * max(viewportHeight * 0.875f, step);
+            else *key = { move.DeltaX * step, move.DeltaY * step };
+            return true;
+        }
+
         void FinishBuildInput()
         {
             auto* ctx = g_Context;
-            Element* target = nullptr;
-            bool resolved = false;
-            for (Event* evt = nullptr; NextEvent(&evt);)
+            const Element* target = KeyScrollTarget();
+            for (Event* evt = nullptr; target && NextEvent(&evt);)
             {
-                if (!evt->Action) continue;
-                auto move = Input::Internal::GetCommand(evt->Action).Navigate;
-                if (evt->Action == Input::Builtins::Activate) move = { true, Input::Unit::Page, 0, 1 };
-                if (!move.Valid || move.DeltaUnit == Input::Unit::Word) continue;
-                const bool edge = move.DeltaUnit == Input::Unit::Line || move.DeltaUnit == Input::Unit::Document;
-                if (!edge && (evt->Modifiers & ~::Input::Modifier::Shift)) continue;
-
-                if (!resolved)
-                {
-                    const KeyboardFocusInfo focus = GetKeyboardFocus();
-                    Element* start = focus.State != KeyboardFocusState::None ? GetElement(focus.TargetID) : GetElement(ctx->Input.ScrollTargetID);
-                    if (!start) start = GetElement(ctx->Input.ScrollTargetID);
-                    for (Element* el = start; el; el = VisualParentOf(el))
-                        if (el->OwnsScroll && el->Internal.Scrollable) { target = el; break; }
-                    resolved = true;
-                }
-                if (!target) break;
-
-                const f32 view = (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top);
-                const f32 step = ScrollPixelsFromDelta(1.0f, ::Input::ScrollUnit::Line);
-                f32 x = target->Scroll.TargetX, y = target->Scroll.TargetY;
-                if (edge) y = move.DeltaX < 0 ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
-                else if (move.DeltaUnit == Input::Unit::Page) y += move.DeltaY * max(view * 0.875f, step);
-                else { x += move.DeltaX * step; y += move.DeltaY * step; }
-                ScrollTo(target->ID, { (i32)x, (i32)y });
+                ScrollKey key = {};
+                if (!ResolveScrollKey(*evt, (f32)(target->Geometry.ContentRect.Bottom - target->Geometry.ContentRect.Top), &key)) continue;
+                f32 y = target->Scroll.TargetY + key.Y;
+                if (key.Edge) y = key.Edge < 0 ? 0.0f : (f32)target->Geometry.OverflowSize.Height;
+                ScrollTo(target->ID, { (i32)(target->Scroll.TargetX + key.X), (i32)y });
                 ConsumeEvent(evt);
             }
 

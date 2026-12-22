@@ -27,6 +27,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type,
   and only the markers around the caret are shown. Enter, Backspace and Tab understand lists and quotes,
   `ToggleFormat` and `SetHeading` serve toolbars, and `RegisterActions` adds keyboard shortcuts.
+- [`UI::ChatView`](docs/ui.md#conversations) shows a conversation of messages that size to their content.
+  It follows the newest one as it grows, stays put once you scroll up, and holds its place when older
+  messages are added. See Gallery's **ChatView** page.
 
 ### Changed
 

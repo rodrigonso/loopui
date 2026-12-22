@@ -44,6 +44,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/hotkeys_tests.cpp
     ui/icons_tests.cpp
     ui/layout_tests.cpp
+    ui/chat_view_tests.cpp
     ui/list_view_tests.cpp
     ui/menus_tests.cpp
     ui/navigation_tests.cpp

@@ -519,7 +519,7 @@ namespace UI::ListCore
             }
             state->_FrameBuiltBottom = state->_FrameHeldTop;
 
-            i64 first = top.Idx;
+            i64 first = max(0LL, top.Idx - 1);
             f32 above = top.Off;
             for (i64 row = top.Idx - 1; row >= 0 && above < max(viewport * 0.5f, assumed); --row)
             {
@@ -1140,7 +1140,8 @@ namespace UI::ListCore
         const i64 next = state->_FrameLastVisible;
         const bool toEnd = state->FollowEnd && state->Scroll.Debt == 0.0f;
         if (next >= state->ItemCount) return false;
-        if (!toEnd && next > state->_FrameHeldRow && state->_FrameBuiltBottom >= EffectiveViewportHeight(state)) return false;
+        if (!toEnd && next > state->_FrameHeldRow
+            && state->_FrameBuiltBottom - state->Extents.Extents[next - 1] >= EffectiveViewportHeight(state)) return false;
 
         MeasuredRow& row = state->MeasuredRows.Data[next];
         const u64 key = state->RowKeyAtFn(next, state->RowKeyContext);
@@ -1164,6 +1165,8 @@ namespace UI::ListCore
         }
         if (rowIndex >= state->_FrameHeldRow) state->_FrameBuiltBottom += state->Extents.Extents[rowIndex];
     }
+
+    u64 MeasuredRowKey(const State* state, i64 rowIndex) { return state->MeasuredRows.Data[rowIndex].Key; }
 
     void ScrollToEnd(State* state)
     {

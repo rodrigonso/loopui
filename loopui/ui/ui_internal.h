@@ -422,6 +422,15 @@ namespace UI::Internal
     void BeginBuildInput();
     void SyncElementInput(Element* element);
     void FinishBuildInput();
+
+    Element* KeyScrollTarget(const Element* scroller = nullptr);
+    struct ScrollKey
+    {
+        f32 X = 0.0f;
+        f32 Y = 0.0f;
+        i8 Edge = 0;
+    };
+    bool ResolveScrollKey(const Event& event, f32 viewportHeight, ScrollKey* key);
     void UpdatePostLayoutDrop();
     void SetInputModality(InputModality modality);
     ElementID PointerOrigin(::Input::PointerButton button);
