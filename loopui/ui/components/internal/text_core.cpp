@@ -193,585 +193,520 @@ namespace UI::TextCore
 
     namespace
     {
-        void ReleaseRun(Run* run);
-
-        void ReleaseShapes(Layout* layout)
+        namespace Flow
         {
-            if (!layout || !layout->Cache) return;
-            ParagraphCache& cache = *layout->Cache;
-            if (cache.IsEditor())
+            void ReleaseLayoutStorage(FlowCache& flow);
+            void ClearCachedLayouts();
+            void TrimCachedLayouts();
+        }
+
+        namespace Shaping
+        {
+            void EndLabelFrame();
+            void ShutdownLabels();
+
+            struct LayoutCache
             {
-                for (u32 i = 0; i < cache.Count; ++i) ReleaseRun(cache[cache.Indices[i]].Retained);
-            }
-            else
-                for (u32 i = 0; i < cache.Entries.Count; ++i) ReleaseRun(cache[i].Retained);
-            if (cache.Storage)
+                Internal::ArenaCache<CachedLayout> Cache = {};
+                u32 Generation = 0;
+                u32 FontGeneration = 0;
+            };
+
+            constexpr Bounds c_emptyBounds = { FLT_MAX, -FLT_MAX };
+            constexpr u32 c_storagePoolCapacity = 32;
+            constexpr size_t c_pooledStorageCommitBytes = 64u * 1024u;
+
+            constexpr size_t c_pooledStorageReserve = 1u << 20;
+
+            constexpr size_t c_storageBytesPerUnit = 256;
+            constexpr size_t c_storageSlackBytes = 64u * 1024u;
+            SArena* g_storagePool[c_storagePoolCapacity] = {};
+            u32 g_storagePoolCount = 0;
+
+            constexpr Internal::ArenaCacheConfig c_labelRunCacheConfig = {
+                .Name = "label runs",
+                .ReserveBytes = 4ULL << 30,
+                .BudgetBytes = 4u * 1024u * 1024u,
+                .GarbageFloor = 1024u * 1024u,
+                .MaxAge = 120,
+                .PressureMaxAge = 1,
+                .InitialCapacity = 16,
+            };
+
+            constexpr Internal::ArenaCacheConfig c_layoutCacheConfig = {
+                .Name = "cached text layouts",
+                .ReserveBytes = 256ull * 1024ull * 1024ull,
+                .BudgetBytes = 4u * 1024u * 1024u,
+                .GarbageFloor = 512u * 1024u,
+                .MaxAge = 120,
+                .PressureMaxAge = 1,
+                .InitialCapacity = 64,
+            };
+
+            constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
+            constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
+
+            SArena* g_frameTextArena = nullptr;
+            SArray<Run*> g_frameRuns = {};
+
+            RunCache g_labelRuns = {};
+            bool g_labelsInitialized = false;
+            u32 g_labelCheckedMetricsGen = 0;
+            u32 g_labelCheckedFontGen = 0;
+            LayoutCache g_layoutCache = {};
+
+            bool g_textCleanupRegistered = false;
+
+            void EnsureTextCleanup()
             {
-                SArray_ReleaseOwned(&cache.Entries);
-                SArena_Release(cache.Storage);
+                if (g_textCleanupRegistered) return;
+                UI::Internal::RegisterTextCleanup(EndLabelFrame, ShutdownLabels);
+                g_textCleanupRegistered = true;
             }
-        }
-
-        void ReleaseLayoutStorage(FlowCache& flow)
-        {
-            ReleaseShapes(flow.Current);
-            SArray_ReleaseOwned(&flow.Lines);
-            flow = {};
-        }
-
-        UI::Internal::StatePool<EditLog> g_editLogs("UI::TextCore::EditLog");
-
-        void DestroyState(State* state)
-        {
-            ReleaseLayoutStorage(state->Flow);
-            Document& doc = state->Doc;
-            SArray_ReleaseOwned(&doc.Paragraphs);
-            SArena_Release(doc.ContentArena);
-            SArena_Release(doc.History.Arena);
-            if (doc.Edits) g_editLogs.Free(doc.Edits);
-        }
-
-        UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TextCore::State");
-
-        struct RetiredLayout
-        {
-            SArray<Paragraph> Paragraphs;
-            FlowCache Flow;
-        };
-
-        void ReleaseRetiredLayout(void* ctx)
-        {
-            RetiredLayout* retired = (RetiredLayout*)ctx;
-            ReleaseLayoutStorage(retired->Flow);
-            SArray_ReleaseOwned(&retired->Paragraphs);
-        }
-
-        RetiredLayout* RetireLiveLayoutAndContent(State* state)
-        {
-            Document& doc = state->Doc;
-            RetiredLayout* retired = nullptr;
-            if (doc.Paragraphs.Data || state->Flow.Current)
-            {
-                retired = SArena_Push<RetiredLayout>(UI::GetArena());
-                retired->Paragraphs = doc.Paragraphs;
-                retired->Flow = state->Flow;
-                doc.Paragraphs = {};
-                state->Flow = {};
-                UI::Internal::DeferFrameCleanup(ReleaseRetiredLayout, retired);
-            }
-            if (doc.ContentArena) UI::Internal::DeferArenaRelease(doc.ContentArena);
-            doc.ContentArena = nullptr;
-            doc.Buffer = {};
-            state->PaintedFrame = 0;
-            return retired;
-        }
-
-        void ClearCachedLayouts();
-        void TrimCachedLayouts();
-        void EndLabelFrame();
-        void ShutdownLabels();
-        u32 LineIndexFromIndex(const Layout* layout, u32 index);
-        u32 LineStart(const Layout* layout, u32 lineIndex);
-        u32 LineEnd(const Layout* layout, u32 lineIndex);
-        u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr);
-
-        struct LayoutCache
-        {
-            Internal::ArenaCache<CachedLayout> Cache = {};
-            u32 Generation = 0;
-            u32 FontGeneration = 0;
-        };
-
-        constexpr Bounds c_emptyBounds = { FLT_MAX, -FLT_MAX };
-        constexpr u32 c_storagePoolCapacity = 32;
-        constexpr size_t c_pooledStorageCommitBytes = 64u * 1024u;
-        constexpr size_t c_pooledStorageReserve = 1u << 20;
-        constexpr size_t c_storageBytesPerUnit = 256;
-        constexpr size_t c_storageSlackBytes = 64u * 1024u;
-        SArena* g_storagePool[c_storagePoolCapacity] = {};
-        u32 g_storagePoolCount = 0;
-
-        constexpr Internal::ArenaCacheConfig c_labelRunCacheConfig = {
-            .Name = "label runs",
-            .ReserveBytes = 4ULL << 30,
-            .BudgetBytes = 4u * 1024u * 1024u,
-            .GarbageFloor = 1024u * 1024u,
-            .MaxAge = 120,
-            .PressureMaxAge = 1,
-            .InitialCapacity = 16,
-        };
-        constexpr Internal::ArenaCacheConfig c_layoutCacheConfig = {
-            .Name = "cached text layouts",
-            .ReserveBytes = 256ull * 1024ull * 1024ull,
-            .BudgetBytes = 4u * 1024u * 1024u,
-            .GarbageFloor = 512u * 1024u,
-            .MaxAge = 120,
-            .PressureMaxAge = 1,
-            .InitialCapacity = 64,
-        };
-        constexpr size_t c_frameTextRetainBytes = 256u * 1024u;
-        constexpr size_t c_frameTextTrimBytes = 1024u * 1024u;
-
-        SArena* g_frameTextArena = nullptr;
-        SArray<Run*> g_frameRuns = {};
-
-        RunCache g_labelRuns = {};
-        bool g_labelsInitialized = false;
-        u32 g_labelCheckedMetricsGen = 0;
-        u32 g_labelCheckedFontGen = 0;
-        LayoutCache g_layoutCache = {};
-
-        bool g_textCleanupRegistered = false;
-
-        void EnsureTextCleanup()
-        {
-            if (g_textCleanupRegistered) return;
-            UI::Internal::RegisterTextCleanup(EndLabelFrame, ShutdownLabels);
-            g_textCleanupRegistered = true;
-        }
 
 #if defined(_DEBUG)
-        u64 g_textThread = 0;
+            u64 g_textThread = 0;
 
-        void CheckThread()
-        {
-            const u64 self = SCurrentThreadId();
-            if (!g_textThread) g_textThread = self;
-            S_FAIL_IF(g_textThread != self, S("Text was used from a second thread. Run storage and the label cache belong to the process and "
-                                             "take no lock, so the thread that first used text keeps it until process shutdown: lay out, "
-                                             "shape and draw text on the UI thread."));
-        }
+            void CheckThread()
+            {
+                const u64 self = SCurrentThreadId();
+                if (!g_textThread) g_textThread = self;
+                S_FAIL_IF(g_textThread != self, S("Text was used from a second thread. Run storage and the label cache belong to the process and "
+                                                 "take no lock, so the thread that first used text keeps it until process shutdown: lay out, "
+                                                 "shape and draw text on the UI thread."));
+            }
 
-        void ForgetThread() { g_textThread = 0; }
+            void ForgetThread() { g_textThread = 0; }
 #else
-        inline void CheckThread() {}
-        inline void ForgetThread() {}
+            inline void CheckThread() {}
+            inline void ForgetThread() {}
 #endif
 
-        size_t StorageBytesFor(const Renderer::Text::ShapeRequest& request)
-        {
-            const size_t units = (size_t)request.Length + request.SpanCount;
-            return c_storageSlackBytes + units * c_storageBytesPerUnit;
-        }
-
-        RunStorage* MakeStorage(size_t reserve, const char* name = "text run")
-        {
-            CheckThread();
-            const bool standard = reserve <= c_pooledStorageReserve;
-            SArena* arena = standard && g_storagePoolCount
-                ? g_storagePool[--g_storagePoolCount]
-                : SArena_Create({ .Name = name, .Reserve = standard ? c_pooledStorageReserve : reserve });
-            RunStorage* storage = SArena_Push<RunStorage>(arena);
-            storage->Arena = arena;
-            return storage;
-        }
-
-        void ReleaseStorage(RunStorage* storage)
-        {
-            if (!storage) return;
-            CheckThread();
-            if (--storage->References) return;
-            SArena* arena = storage->Arena;
-            if (g_storagePoolCount < c_storagePoolCapacity && arena->Reserved == c_pooledStorageReserve)
+            size_t StorageBytesFor(const Renderer::Text::ShapeRequest& request)
             {
-                SArena_Reset(arena);
-                SArena_Trim(arena, c_pooledStorageCommitBytes);
-                g_storagePool[g_storagePoolCount++] = arena;
-                return;
+                const size_t units = (size_t)request.Length + request.SpanCount;
+                return c_storageSlackBytes + units * c_storageBytesPerUnit;
             }
-            SArena_Release(arena);
-        }
 
-        void ReleaseStoragePool()
-        {
-            while (g_storagePoolCount)
+            RunStorage* MakeStorage(size_t reserve, const char* name = "text run")
             {
-                SArena_Release(g_storagePool[--g_storagePoolCount]);
-                g_storagePool[g_storagePoolCount] = nullptr;
+                CheckThread();
+                const bool standard = reserve <= c_pooledStorageReserve;
+                SArena* arena = standard && g_storagePoolCount
+                    ? g_storagePool[--g_storagePoolCount]
+                    : SArena_Create({ .Name = name, .Reserve = standard ? c_pooledStorageReserve : reserve });
+                RunStorage* storage = SArena_Push<RunStorage>(arena);
+                storage->Arena = arena;
+                return storage;
             }
-        }
 
-        bool IsSpaceOrTab(u32 ch) { return ch == u' ' || ch == u'\t'; }
-
-        Bounds Unite(Bounds a, Bounds b)
-        {
-            return { min(a.Left, b.Left), max(a.Right, b.Right) };
-        }
-
-        u32 BoundaryIndex(const Run& run, u32 position)
-        {
-            position = min(position, run.Request.Length);
-            u32 low = 0;
-            u32 high = run.BoundaryCount;
-            while (low < high)
+            void ReleaseStorage(RunStorage* storage)
             {
-                const u32 mid = low + (high - low) / 2;
-                if (run.Boundaries[mid].Position < position) low = mid + 1;
-                else high = mid;
+                if (!storage) return;
+                CheckThread();
+                if (--storage->References) return;
+                SArena* arena = storage->Arena;
+                if (g_storagePoolCount < c_storagePoolCapacity && arena->Reserved == c_pooledStorageReserve)
+                {
+                    SArena_Reset(arena);
+                    SArena_Trim(arena, c_pooledStorageCommitBytes);
+                    g_storagePool[g_storagePoolCount++] = arena;
+                    return;
+                }
+                SArena_Release(arena);
             }
-            return low < run.BoundaryCount ? low : run.BoundaryCount - 1;
-        }
 
-        struct Range
-        {
-            u32 First;
-            u32 Last;
-        };
-
-        Range Normalize(const Run& run, u32 start, u32 length)
-        {
-            start = min(start, run.Request.Length);
-            const u32 end = start + min(length, run.Request.Length - start);
-            u32 first = BoundaryIndex(run, start);
-            if (run.Boundaries[first].Position > start) first--;
-            return { first, end == start ? first : BoundaryIndex(run, end) };
-        }
-
-        Bounds RangeBounds(const Run& run, Range range)
-        {
-            const u32 start = run.Boundaries[range.First].Position;
-            const u32 end = run.Boundaries[range.Last].Position;
-            if (start == end) return {};
-            if (start == 0 && end == run.Request.Length) return { 0.0f, run.Shaped.Width };
-
-            u32 first = run.Boundaries[range.First].LogicalCluster + run.Shaped.ClusterCount;
-            u32 last = run.Boundaries[range.Last].LogicalCluster + run.Shaped.ClusterCount;
-            Bounds bounds = c_emptyBounds;
-            for (; first < last; first /= 2, last /= 2)
+            void ReleaseStoragePool()
             {
-                if (first & 1) bounds = Unite(bounds, run.RangeTree[first++]);
-                if (last & 1) bounds = Unite(bounds, run.RangeTree[--last]);
+                while (g_storagePoolCount)
+                {
+                    SArena_Release(g_storagePool[--g_storagePoolCount]);
+                    g_storagePool[g_storagePoolCount] = nullptr;
+                }
             }
-            if (bounds.Left == FLT_MAX)
+
+            bool IsSpaceOrTab(u32 ch) { return ch == u' ' || ch == u'\t'; }
+
+            Bounds Unite(Bounds a, Bounds b)
             {
-                const f32 left = run.Shaped.CaretOffsets ? run.Shaped.CaretOffsets[start] : 0.0f;
-                const f32 right = run.Shaped.CaretOffsets ? run.Shaped.CaretOffsets[end] : left;
-                return { min(left, right), max(left, right) };
+                return { min(a.Left, b.Left), max(a.Right, b.Right) };
             }
-            bounds.Right = max(bounds.Left, bounds.Right);
-            return bounds;
-        }
 
-        SChar* CopyText(SArena* arena, const SChar* text, size_t length)
-        {
-            SChar* copy = SArena_PushArrayRaw<SChar>(arena, length + 1);
-            if (length) memcpy(copy, text, length * sizeof(SChar));
-            copy[length] = 0;
-            return copy;
-        }
-
-        void BuildIndex(Run* run)
-        {
-            if (run->BoundaryCount) return;
-            SArena* arena = run->Storage->Arena;
-            const size_t before = arena->Used;
-            auto& shaped = run->Shaped;
-            if (shaped.ClusterCount && !shaped.LogicalClusters)
+            u32 BoundaryIndex(const Run& run, u32 position)
             {
-                shaped.LogicalClusters = SArena_PushArrayRaw<u32>(arena, shaped.ClusterCount);
-                for (u32 i = 0; i < shaped.ClusterCount; i++) shaped.LogicalClusters[i] = i;
-                SArray_Sort(shaped.LogicalClusters, shaped.ClusterCount,
-                    [&shaped](u32 a, u32 b)
+                position = min(position, run.Request.Length);
+                u32 low = 0;
+                u32 high = run.BoundaryCount;
+                while (low < high)
+                {
+                    const u32 mid = low + (high - low) / 2;
+                    if (run.Boundaries[mid].Position < position) low = mid + 1;
+                    else high = mid;
+                }
+                return low < run.BoundaryCount ? low : run.BoundaryCount - 1;
+            }
+
+            struct Range
+            {
+                u32 First;
+                u32 Last;
+            };
+
+            Range Normalize(const Run& run, u32 start, u32 length)
+            {
+                start = min(start, run.Request.Length);
+                const u32 end = start + min(length, run.Request.Length - start);
+                u32 first = BoundaryIndex(run, start);
+                if (run.Boundaries[first].Position > start) first--;
+                return { first, end == start ? first : BoundaryIndex(run, end) };
+            }
+
+            Bounds RangeBounds(const Run& run, Range range)
+            {
+                const u32 start = run.Boundaries[range.First].Position;
+                const u32 end = run.Boundaries[range.Last].Position;
+                if (start == end) return {};
+                if (start == 0 && end == run.Request.Length) return { 0.0f, run.Shaped.Width };
+
+                u32 first = run.Boundaries[range.First].LogicalCluster + run.Shaped.ClusterCount;
+                u32 last = run.Boundaries[range.Last].LogicalCluster + run.Shaped.ClusterCount;
+                Bounds bounds = c_emptyBounds;
+                for (; first < last; first /= 2, last /= 2)
+                {
+                    if (first & 1) bounds = Unite(bounds, run.RangeTree[first++]);
+                    if (last & 1) bounds = Unite(bounds, run.RangeTree[--last]);
+                }
+                if (bounds.Left == FLT_MAX)
+                {
+                    const f32 left = run.Shaped.CaretOffsets ? run.Shaped.CaretOffsets[start] : 0.0f;
+                    const f32 right = run.Shaped.CaretOffsets ? run.Shaped.CaretOffsets[end] : left;
+                    return { min(left, right), max(left, right) };
+                }
+                bounds.Right = max(bounds.Left, bounds.Right);
+                return bounds;
+            }
+
+            SChar* CopyText(SArena* arena, const SChar* text, size_t length)
+            {
+                SChar* copy = SArena_PushArrayRaw<SChar>(arena, length + 1);
+                if (length) memcpy(copy, text, length * sizeof(SChar));
+                copy[length] = 0;
+                return copy;
+            }
+
+            void BuildIndex(Run* run)
+            {
+                if (run->BoundaryCount) return;
+                SArena* arena = run->Storage->Arena;
+                const size_t before = arena->Used;
+                auto& shaped = run->Shaped;
+                if (shaped.ClusterCount && !shaped.LogicalClusters)
+                {
+                    shaped.LogicalClusters = SArena_PushArrayRaw<u32>(arena, shaped.ClusterCount);
+                    for (u32 i = 0; i < shaped.ClusterCount; i++) shaped.LogicalClusters[i] = i;
+                    SArray_Sort(shaped.LogicalClusters, shaped.ClusterCount,
+                        [&shaped](u32 a, u32 b)
+                        {
+                            const auto& left = shaped.Clusters[a];
+                            const auto& right = shaped.Clusters[b];
+                            if (left.TextStart != right.TextStart) return left.TextStart < right.TextStart;
+                            return left.TextLength < right.TextLength;
+                        });
+                }
+
+                run->Boundaries = SArena_PushArrayRaw<Boundary>(arena, (size_t)run->Request.Length + 1);
+                run->Boundaries[run->BoundaryCount++] = {};
+                u32 logicalIndex = 0;
+                u32 coveredEnd = 0;
+                for (u32 position = 0; position < run->Request.Length;)
+                {
+                    u32 codepoint = 0;
+                    u32 units = 0;
+                    Emoji::DecodeUtf16(run->Request.Text, run->Request.Length, position, &codepoint, &units);
+                    const u32 emojiUnits = Emoji::MatchEmojiCluster(run->Request.Text, run->Request.Length, position);
+                    position += emojiUnits ? emojiUnits : max(units, 1u);
+                    while (logicalIndex < shaped.ClusterCount)
                     {
-                        const auto& left = shaped.Clusters[a];
-                        const auto& right = shaped.Clusters[b];
-                        if (left.TextStart != right.TextStart) return left.TextStart < right.TextStart;
-                        return left.TextLength < right.TextLength;
-                    });
-            }
-
-            run->Boundaries = SArena_PushArrayRaw<Boundary>(arena, (size_t)run->Request.Length + 1);
-            run->Boundaries[run->BoundaryCount++] = {};
-            u32 logicalIndex = 0;
-            u32 coveredEnd = 0;
-            for (u32 position = 0; position < run->Request.Length;)
-            {
-                u32 codepoint = 0;
-                u32 units = 0;
-                Emoji::DecodeUtf16(run->Request.Text, run->Request.Length, position, &codepoint, &units);
-                const u32 emojiUnits = Emoji::MatchEmojiCluster(run->Request.Text, run->Request.Length, position);
-                position += emojiUnits ? emojiUnits : max(units, 1u);
-                while (logicalIndex < shaped.ClusterCount)
-                {
-                    const auto& cluster = shaped.Clusters[shaped.LogicalClusters[logicalIndex]];
-                    if (cluster.TextStart >= position) break;
-                    const u32 start = min(cluster.TextStart, run->Request.Length);
-                    coveredEnd = max(coveredEnd, start + min((u32)cluster.TextLength, run->Request.Length - start));
-                    logicalIndex++;
+                        const auto& cluster = shaped.Clusters[shaped.LogicalClusters[logicalIndex]];
+                        if (cluster.TextStart >= position) break;
+                        const u32 start = min(cluster.TextStart, run->Request.Length);
+                        coveredEnd = max(coveredEnd, start + min((u32)cluster.TextLength, run->Request.Length - start));
+                        logicalIndex++;
+                    }
+                    if (position >= coveredEnd) run->Boundaries[run->BoundaryCount++] = { position, logicalIndex };
                 }
-                if (position >= coveredEnd) run->Boundaries[run->BoundaryCount++] = { position, logicalIndex };
-            }
 
-            const u32 count = shaped.ClusterCount;
-            if (count)
-            {
-                run->RangeTree = SArena_PushArrayRaw<Bounds>(arena, (size_t)count * 2);
-                for (u32 i = 0; i < count; i++)
+                const u32 count = shaped.ClusterCount;
+                if (count)
                 {
-                    const auto& cluster = shaped.Clusters[shaped.LogicalClusters[i]];
-                    run->RangeTree[count + i] = { cluster.X, cluster.X + cluster.Advance };
+                    run->RangeTree = SArena_PushArrayRaw<Bounds>(arena, (size_t)count * 2);
+                    for (u32 i = 0; i < count; i++)
+                    {
+                        const auto& cluster = shaped.Clusters[shaped.LogicalClusters[i]];
+                        run->RangeTree[count + i] = { cluster.X, cluster.X + cluster.Advance };
+                    }
+                    for (u32 i = count; --i > 0;)
+                        run->RangeTree[i] = Unite(run->RangeTree[i * 2], run->RangeTree[i * 2 + 1]);
                 }
-                for (u32 i = count; --i > 0;)
-                    run->RangeTree[i] = Unite(run->RangeTree[i * 2], run->RangeTree[i * 2 + 1]);
+                run->Bytes += arena->Used - before;
             }
-            run->Bytes += arena->Used - before;
-        }
 
-        void EnsureIndex(const Run& run)
-        {
-            if (!run.BoundaryCount) BuildIndex(const_cast<Run*>(&run));
-        }
-
-        Run* MakeRun(const Renderer::Text::ShapeRequest& request, RunStorage* storage = nullptr,
-            Renderer::Text::ShapeCacheMode mode = Renderer::Text::ShapeCacheMode::Shared)
-        {
-            if ((!request.Text && request.Length) || (!request.Spans && request.SpanCount))
+            void EnsureIndex(const Run& run)
             {
-                Log::Error("TextCore: invalid shape request");
-                return nullptr;
+                if (!run.BoundaryCount) BuildIndex(const_cast<Run*>(&run));
             }
-            if (!storage) storage = MakeStorage(StorageBytesFor(request));
-            storage->References++;
-            SArena* arena = storage->Arena;
-            const SArenaTemp start = SArena_BeginTemp(arena);
-            Run* owner = SArena_Push<Run>(arena);
-            Run& run = *owner;
-            run.References = 1;
-            run.Storage = storage;
-            run.Request = request;
-            run.Request.Text = CopyText(arena, request.Text, request.Length);
-            run.Request.Font = request.Font.Sanitized();
-            if (request.SpanCount)
+
+            Run* MakeRun(const Renderer::Text::ShapeRequest& request, RunStorage* storage = nullptr,
+                Renderer::Text::ShapeCacheMode mode = Renderer::Text::ShapeCacheMode::Shared)
             {
-                auto* spans = SArena_PushArrayRaw<Renderer::Text::StyleSpan>(arena, request.SpanCount);
-                for (u32 i = 0; i < request.SpanCount; i++)
+                if ((!request.Text && request.Length) || (!request.Spans && request.SpanCount))
                 {
-                    spans[i] = request.Spans[i];
-                    spans[i].Start = min(spans[i].Start, request.Length);
-                    spans[i].Length = min(spans[i].Length, request.Length - spans[i].Start);
-                    spans[i].Font = spans[i].Font.Sanitized();
+                    Log::Error("TextCore: invalid shape request");
+                    return nullptr;
                 }
-                run.Request.Spans = spans;
-            }
-            else run.Request.Spans = nullptr;
-            if (!Renderer::Text::ShapeOwned(run.Request, arena, &run.Shaped, mode))
-            {
-                Log::Error("TextCore: shaping failed (%u UTF16 units)", request.Length);
-                Renderer::Text::Release(&run.Shaped);
-                SArena_EndTemp(start);
-                ReleaseStorage(storage);
-                return nullptr;
-            }
-            run.Bytes = arena->Used - start.Used;
-            return owner;
-        }
-
-        void AddRef(Run* run) { if (run) run->References++; }
-
-        void ReleaseRun(Run* run)
-        {
-            if (!run || --run->References) return;
-            ReleaseRun(run->Ellipsis);
-            Renderer::Text::Release(&run->Shaped);
-            ReleaseStorage(run->Storage);
-        }
-
-        u32 BoundaryBefore(const Run& run, u32 position)
-        {
-            EnsureIndex(run);
-            if (!run.BoundaryCount) return 0;
-            const u32 index = BoundaryIndex(run, position);
-            return run.Boundaries[index].Position > position ? run.Boundaries[index - 1].Position : run.Boundaries[index].Position;
-        }
-
-        u32 NextBoundary(const Run& run, u32 position)
-        {
-            EnsureIndex(run);
-            if (!run.BoundaryCount) return 0;
-            u32 index = BoundaryIndex(run, position);
-            if (run.Boundaries[index].Position <= position && index + 1 < run.BoundaryCount) index++;
-            return run.Boundaries[index].Position;
-        }
-
-        u32 Fit(const Run& run, u32 start, u32 length, f32 width)
-        {
-            EnsureIndex(run);
-            if (!run.BoundaryCount) return 0;
-            const Range range = Normalize(run, start, length);
-            if (!(width > 0.0f)) return run.Boundaries[range.First].Position;
-            u32 low = range.First;
-            u32 high = range.Last;
-            while (low < high)
-            {
-                const u32 mid = low + (high - low + 1) / 2;
-                const Bounds bounds = RangeBounds(run, { range.First, mid });
-                if (bounds.Right - bounds.Left <= width) low = mid;
-                else high = mid - 1;
-            }
-            return run.Boundaries[low].Position;
-        }
-
-        u32 HitTest(const Run& run, u32 start, u32 length, f32 x)
-        {
-            EnsureIndex(run);
-            if (!run.BoundaryCount) return 0;
-            const Range range = Normalize(run, start, length);
-            start = run.Boundaries[range.First].Position;
-            const u32 end = run.Boundaries[range.Last].Position;
-            const u32 hit = Renderer::Text::HitTestRange(run.Shaped, start, end - start, x);
-            const u32 before = BoundaryBefore(run, hit);
-            if (before == hit) return hit;
-
-            const u32 first = BoundaryIndex(run, before);
-            const Bounds group = RangeBounds(run, { first, first + 1 });
-            const Bounds whole = RangeBounds(run, range);
-            const u32 logical = run.Boundaries[first].LogicalCluster;
-            const bool rtl = logical < run.Shaped.ClusterCount
-                && (run.Shaped.Clusters[run.Shaped.LogicalClusters[logical]].BidiLevel & 1);
-            const bool right = whole.Left + max(x, 0.0f) >= (group.Left + group.Right) * 0.5f;
-            return run.Boundaries[first + (right != rtl ? 1 : 0)].Position;
-        }
-
-        ShapedRange PrepareGeometry(Run* run, u32 start, u32 length)
-        {
-            if (!run) return {};
-            if (start == 0 && length >= run->Request.Length)
-            {
-                return { run, 0, run->Request.Length, 0.0f, max(0.0f, run->Shaped.Width), nullptr, 0 };
-            }
-            EnsureIndex(*run);
-            if (!run->BoundaryCount) return {};
-            const Range range = Normalize(*run, start, length);
-            start = run->Boundaries[range.First].Position;
-            length = run->Boundaries[range.Last].Position - start;
-            if (run->Prepared.Text && run->Prepared.Start == start && run->Prepared.Length == length) return run->Prepared;
-
-            const Bounds bounds = RangeBounds(*run, range);
-            ShapedRange prepared = { run, start, length, bounds.Left, max(0.0f, bounds.Right - bounds.Left) };
-            const u32 first = run->Boundaries[range.First].LogicalCluster;
-            const u32 last = run->Boundaries[range.Last].LogicalCluster;
-            if (first < last)
-            {
-                if (!run->VisualClusters)
+                if (!storage) storage = MakeStorage(StorageBytesFor(request));
+                storage->References++;
+                SArena* arena = storage->Arena;
+                const SArenaTemp start = SArena_BeginTemp(arena);
+                Run* owner = SArena_Push<Run>(arena);
+                Run& run = *owner;
+                run.References = 1;
+                run.Storage = storage;
+                run.Request = request;
+                run.Request.Text = CopyText(arena, request.Text, request.Length);
+                run.Request.Font = request.Font.Sanitized();
+                if (request.SpanCount)
                 {
-                    const size_t bytes = (size_t)run->Shaped.ClusterCount * sizeof(u32);
-                    run->VisualClusters = SArena_PushArrayRaw<u32>(run->Storage->Arena, run->Shaped.ClusterCount);
-                    run->Bytes += bytes;
+                    auto* spans = SArena_PushArrayRaw<Renderer::Text::StyleSpan>(arena, request.SpanCount);
+                    for (u32 i = 0; i < request.SpanCount; i++)
+                    {
+                        spans[i] = request.Spans[i];
+                        spans[i].Start = min(spans[i].Start, request.Length);
+                        spans[i].Length = min(spans[i].Length, request.Length - spans[i].Start);
+                        spans[i].Font = spans[i].Font.Sanitized();
+                    }
+                    run.Request.Spans = spans;
                 }
-                prepared.VisualClusters = run->VisualClusters;
-                prepared.VisualClusterCount = last - first;
-                memcpy(run->VisualClusters, run->Shaped.LogicalClusters + first, (size_t)(last - first) * sizeof(u32));
-                SArray_Sort(run->VisualClusters, prepared.VisualClusterCount, [](u32 a, u32 b) { return a < b; });
+                else run.Request.Spans = nullptr;
+                if (!Renderer::Text::ShapeOwned(run.Request, arena, &run.Shaped, mode))
+                {
+                    Log::Error("TextCore: shaping failed (%u UTF16 units)", request.Length);
+                    Renderer::Text::Release(&run.Shaped);
+                    SArena_EndTemp(start);
+                    ReleaseStorage(storage);
+                    return nullptr;
+                }
+                run.Bytes = arena->Used - start.Used;
+                return owner;
             }
-            run->Prepared = prepared;
-            return prepared;
-        }
 
-        void DrawNative(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
-            u8 decorations, const Renderer::Text::PaintSpan* paints, u32 paintCount, Opt<Color> decorationColor = {},
-            f32 decorationThickness = 0.0f)
-        {
-            Run* run = range.Text;
-            Renderer::Text::DrawRange(&run->Shaped, run->Request.Text, range.Start, range.Length, rect, color, align, overflow,
-                range.VisualClusters, range.VisualClusterCount, decorations, paints, paintCount, decorationColor, decorationThickness);
-        }
+            void AddRef(Run* run) { if (run) run->References++; }
 
-        bool EnsureOverflowMarker(Run* run, Renderer::TextOverflow overflow)
-        {
-            if (overflow != Renderer::TextOverflow::Ellipsis || run->Ellipsis) return true;
-            auto request = run->Request;
-            request.Text = S("\u2026");
-            request.Length = 1;
-            request.Spans = nullptr;
-            request.SpanCount = 0;
-            run->Ellipsis = MakeRun(request, run->Storage);
-            if (!run->Ellipsis) return false;
-            PrepareGeometry(run->Ellipsis, 0, request.Length);
-            return true;
-        }
-
-        PreparedRange* CopyRange(Run* run, u32 start, u32 length, SArena* arena)
-        {
-            const ShapedRange view = PrepareGeometry(run, start, length);
-            const size_t indexBytes = (size_t)view.VisualClusterCount * sizeof(u32);
-            PreparedRange* prepared = (PreparedRange*)SArena_AllocRaw(arena, sizeof(PreparedRange) + indexBytes, alignof(PreparedRange));
-            prepared->View = view;
-            if (indexBytes)
+            void ReleaseRun(Run* run)
             {
-                u32* indices = (u32*)(prepared + 1);
-                memcpy(indices, view.VisualClusters, indexBytes);
-                prepared->View.VisualClusters = indices;
+                if (!run || --run->References) return;
+                ReleaseRun(run->Ellipsis);
+                Renderer::Text::Release(&run->Shaped);
+                ReleaseStorage(run->Storage);
             }
-            return prepared;
-        }
 
-        u64 HashSpans(const Renderer::Text::StyleSpan* spans, u32 spanCount, u32 maxLength = UINT32_MAX)
-        {
-            u64 hash = 14695981039346656037ull;
-            const auto add = [&hash](u32 value) { hash = (hash ^ value) * 1099511628211ull; };
-            add(spanCount);
-            for (u32 i = 0; spans && i < spanCount; i++)
+            u32 BoundaryBefore(const Run& run, u32 position)
             {
-                const auto& span = spans[i];
-                const u32 start = min(span.Start, maxLength);
-                add(start);
-                add(min(span.Length, maxLength - start));
-                hash = Renderer::Text::HashFontSpec(span.Font, hash);
+                EnsureIndex(run);
+                if (!run.BoundaryCount) return 0;
+                const u32 index = BoundaryIndex(run, position);
+                return run.Boundaries[index].Position > position ? run.Boundaries[index - 1].Position : run.Boundaries[index].Position;
             }
-            return hash;
-        }
 
-        u64 HashTextSpec(const SChar* text, u32 length, const Renderer::FontSpec& font,
-            const Renderer::Text::StyleSpan* spans, u32 spanCount)
-        {
-            u64 hash = 14695981039346656037ull;
-            const auto add = [&hash](u32 value) { hash = (hash ^ value) * 1099511628211ull; };
-            for (u32 i = 0; i < length; i++) add((u16)text[i]);
-            add(length);
-            hash = Renderer::Text::HashFontSpec(font, hash);
-            if (spanCount)
+            u32 NextBoundary(const Run& run, u32 position)
             {
-                const u64 sh = HashSpans(spans, spanCount, length);
-                add((u32)sh);
-                add((u32)(sh >> 32));
+                EnsureIndex(run);
+                if (!run.BoundaryCount) return 0;
+                u32 index = BoundaryIndex(run, position);
+                if (run.Boundaries[index].Position <= position && index + 1 < run.BoundaryCount) index++;
+                return run.Boundaries[index].Position;
             }
-            return hash;
-        }
 
-        bool SameTextSpec(const SChar* textA, u32 lenA, const Renderer::FontSpec& fontA,
-            const Renderer::Text::StyleSpan* spansA, u32 spanCountA, const SChar* textB, u32 lenB, const Renderer::FontSpec& fontB,
-            const Renderer::Text::StyleSpan* spansB, u32 spanCountB)
-        {
-            if (lenA != lenB || fontA != fontB || spanCountA != spanCountB) return false;
-            if (lenA && textA != textB && memcmp(textA, textB, (size_t)lenA * sizeof(SChar)) != 0) return false;
-            for (u32 i = 0; i < spanCountA; i++)
+            u32 Fit(const Run& run, u32 start, u32 length, f32 width)
             {
-                const auto& x = spansA[i];
-                const auto& y = spansB[i];
-                const u32 start = min(y.Start, lenB);
-                if (x.Start != start || x.Length != min(y.Length, lenB - start) || x.Font != y.Font) return false;
+                EnsureIndex(run);
+                if (!run.BoundaryCount) return 0;
+                const Range range = Normalize(run, start, length);
+                if (!(width > 0.0f)) return run.Boundaries[range.First].Position;
+                u32 low = range.First;
+                u32 high = range.Last;
+                while (low < high)
+                {
+                    const u32 mid = low + (high - low + 1) / 2;
+                    const Bounds bounds = RangeBounds(run, { range.First, mid });
+                    if (bounds.Right - bounds.Left <= width) low = mid;
+                    else high = mid - 1;
+                }
+                return run.Boundaries[low].Position;
             }
-            return true;
-        }
 
-        u64 RequestHash(const Renderer::Text::ShapeRequest& r)
-        {
-            return HashTextSpec(r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
-        }
+            u32 HitTest(const Run& run, u32 start, u32 length, f32 x)
+            {
+                EnsureIndex(run);
+                if (!run.BoundaryCount) return 0;
+                const Range range = Normalize(run, start, length);
+                start = run.Boundaries[range.First].Position;
+                const u32 end = run.Boundaries[range.Last].Position;
+                const u32 hit = Renderer::Text::HitTestRange(run.Shaped, start, end - start, x);
+                const u32 before = BoundaryBefore(run, hit);
+                if (before == hit) return hit;
 
-        bool SameRequest(const Renderer::Text::ShapeRequest& a, const Renderer::Text::ShapeRequest& b)
-        {
-            return SameTextSpec(a.Text, a.Length, a.Font, a.Spans, a.SpanCount,
-                b.Text, b.Length, b.Font, b.Spans, b.SpanCount);
+                const u32 first = BoundaryIndex(run, before);
+                const Bounds group = RangeBounds(run, { first, first + 1 });
+                const Bounds whole = RangeBounds(run, range);
+                const u32 logical = run.Boundaries[first].LogicalCluster;
+                const bool rtl = logical < run.Shaped.ClusterCount
+                    && (run.Shaped.Clusters[run.Shaped.LogicalClusters[logical]].BidiLevel & 1);
+                const bool right = whole.Left + max(x, 0.0f) >= (group.Left + group.Right) * 0.5f;
+                return run.Boundaries[first + (right != rtl ? 1 : 0)].Position;
+            }
+
+            ShapedRange PrepareGeometry(Run* run, u32 start, u32 length)
+            {
+                if (!run) return {};
+                if (start == 0 && length >= run->Request.Length)
+                {
+                    return { run, 0, run->Request.Length, 0.0f, max(0.0f, run->Shaped.Width), nullptr, 0 };
+                }
+                EnsureIndex(*run);
+                if (!run->BoundaryCount) return {};
+                const Range range = Normalize(*run, start, length);
+                start = run->Boundaries[range.First].Position;
+                length = run->Boundaries[range.Last].Position - start;
+                if (run->Prepared.Text && run->Prepared.Start == start && run->Prepared.Length == length) return run->Prepared;
+
+                const Bounds bounds = RangeBounds(*run, range);
+                ShapedRange prepared = { run, start, length, bounds.Left, max(0.0f, bounds.Right - bounds.Left) };
+                const u32 first = run->Boundaries[range.First].LogicalCluster;
+                const u32 last = run->Boundaries[range.Last].LogicalCluster;
+                if (first < last)
+                {
+                    if (!run->VisualClusters)
+                    {
+                        const size_t bytes = (size_t)run->Shaped.ClusterCount * sizeof(u32);
+                        run->VisualClusters = SArena_PushArrayRaw<u32>(run->Storage->Arena, run->Shaped.ClusterCount);
+                        run->Bytes += bytes;
+                    }
+                    prepared.VisualClusters = run->VisualClusters;
+                    prepared.VisualClusterCount = last - first;
+                    memcpy(run->VisualClusters, run->Shaped.LogicalClusters + first, (size_t)(last - first) * sizeof(u32));
+                    SArray_Sort(run->VisualClusters, prepared.VisualClusterCount, [](u32 a, u32 b) { return a < b; });
+                }
+                run->Prepared = prepared;
+                return prepared;
+            }
+
+            void DrawNative(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+                u8 decorations, const Renderer::Text::PaintSpan* paints, u32 paintCount, Opt<Color> decorationColor = {},
+                f32 decorationThickness = 0.0f)
+            {
+                Run* run = range.Text;
+                Renderer::Text::DrawRange(&run->Shaped, run->Request.Text, range.Start, range.Length, rect, color, align, overflow,
+                    range.VisualClusters, range.VisualClusterCount, decorations, paints, paintCount, decorationColor, decorationThickness);
+            }
+
+            bool EnsureOverflowMarker(Run* run, Renderer::TextOverflow overflow)
+            {
+                if (overflow != Renderer::TextOverflow::Ellipsis || run->Ellipsis) return true;
+                auto request = run->Request;
+                request.Text = S("\u2026");
+                request.Length = 1;
+                request.Spans = nullptr;
+                request.SpanCount = 0;
+                run->Ellipsis = MakeRun(request, run->Storage);
+                if (!run->Ellipsis) return false;
+                PrepareGeometry(run->Ellipsis, 0, request.Length);
+                return true;
+            }
+
+            PreparedRange* CopyRange(Run* run, u32 start, u32 length, SArena* arena)
+            {
+                const ShapedRange view = PrepareGeometry(run, start, length);
+                const size_t indexBytes = (size_t)view.VisualClusterCount * sizeof(u32);
+                PreparedRange* prepared = (PreparedRange*)SArena_AllocRaw(arena, sizeof(PreparedRange) + indexBytes, alignof(PreparedRange));
+                prepared->View = view;
+                if (indexBytes)
+                {
+                    u32* indices = (u32*)(prepared + 1);
+                    memcpy(indices, view.VisualClusters, indexBytes);
+                    prepared->View.VisualClusters = indices;
+                }
+                return prepared;
+            }
+
+            u64 HashSpans(const Renderer::Text::StyleSpan* spans, u32 spanCount, u32 maxLength = UINT32_MAX)
+            {
+                u64 hash = 14695981039346656037ull;
+                const auto add = [&hash](u32 value) { hash = (hash ^ value) * 1099511628211ull; };
+                add(spanCount);
+                for (u32 i = 0; spans && i < spanCount; i++)
+                {
+                    const auto& span = spans[i];
+                    const u32 start = min(span.Start, maxLength);
+                    add(start);
+                    add(min(span.Length, maxLength - start));
+                    hash = Renderer::Text::HashFontSpec(span.Font, hash);
+                }
+                return hash;
+            }
+
+            u64 HashTextSpec(const SChar* text, u32 length, const Renderer::FontSpec& font,
+                const Renderer::Text::StyleSpan* spans, u32 spanCount)
+            {
+                u64 hash = 14695981039346656037ull;
+                const auto add = [&hash](u32 value) { hash = (hash ^ value) * 1099511628211ull; };
+                for (u32 i = 0; i < length; i++) add((u16)text[i]);
+                add(length);
+                hash = Renderer::Text::HashFontSpec(font, hash);
+                if (spanCount)
+                {
+                    const u64 sh = HashSpans(spans, spanCount, length);
+                    add((u32)sh);
+                    add((u32)(sh >> 32));
+                }
+                return hash;
+            }
+
+            bool SameTextSpec(const SChar* textA, u32 lenA, const Renderer::FontSpec& fontA,
+                const Renderer::Text::StyleSpan* spansA, u32 spanCountA, const SChar* textB, u32 lenB, const Renderer::FontSpec& fontB,
+                const Renderer::Text::StyleSpan* spansB, u32 spanCountB)
+            {
+                if (lenA != lenB || fontA != fontB || spanCountA != spanCountB) return false;
+                if (lenA && textA != textB && memcmp(textA, textB, (size_t)lenA * sizeof(SChar)) != 0) return false;
+                for (u32 i = 0; i < spanCountA; i++)
+                {
+                    const auto& x = spansA[i];
+                    const auto& y = spansB[i];
+                    const u32 start = min(y.Start, lenB);
+                    if (x.Start != start || x.Length != min(y.Length, lenB - start) || x.Font != y.Font) return false;
+                }
+                return true;
+            }
+
+            u64 RequestHash(const Renderer::Text::ShapeRequest& r)
+            {
+                return HashTextSpec(r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
+            }
+
+            bool SameRequest(const Renderer::Text::ShapeRequest& a, const Renderer::Text::ShapeRequest& b)
+            {
+                return SameTextSpec(a.Text, a.Length, a.Font, a.Spans, a.SpanCount,
+                    b.Text, b.Length, b.Font, b.Spans, b.SpanCount);
+            }
         }
     }
 
     f32 Measure(const Run& run, u32 start, u32 length)
     {
         if (start == 0 && length >= run.Request.Length) return max(0.0f, run.Shaped.Width);
-        EnsureIndex(run);
+        Shaping::EnsureIndex(run);
         if (!run.BoundaryCount) return 0.0f;
-        const Bounds bounds = RangeBounds(run, Normalize(run, start, length));
+        const Bounds bounds = Shaping::RangeBounds(run, Shaping::Normalize(run, start, length));
         return max(0.0f, bounds.Right - bounds.Left);
     }
 
@@ -781,281 +716,284 @@ namespace UI::TextCore
 
     namespace
     {
-        struct EllipsisLayout
+        namespace Shaping
         {
-            ShapedRange Prefix = {};
-            ShapedRange Marker = {};
-            Rect32 PrefixRect = {};
-            Rect32 MarkerRect = {};
-            Renderer::TextAlign LeftAlign = Renderer::TextAlign::MiddleLeft;
-            bool Ellipsized = false;
-        };
+            struct EllipsisLayout
+            {
+                ShapedRange Prefix = {};
+                ShapedRange Marker = {};
+                Rect32 PrefixRect = {};
+                Rect32 MarkerRect = {};
+                Renderer::TextAlign LeftAlign = Renderer::TextAlign::MiddleLeft;
+                bool Ellipsized = false;
+            };
 
-        bool ResolveEllipsisLayout(const ShapedRange& range, Rect32 rect, Renderer::TextAlign align, Renderer::TextOverflow overflow,
-            bool forceEllipsis, EllipsisLayout* out)
-        {
-            *out = {};
-            if (!range.Text || (!range.Length && !forceEllipsis)) return false;
-            Run* run = range.Text;
-            const f32 available = (f32)max(0, rect.Right - rect.Left);
-            const bool needsEllipsis = overflow == Renderer::TextOverflow::Ellipsis && (forceEllipsis || range.Width > available + 0.01f);
-            if (!needsEllipsis) return false;
-            if (!run->Ellipsis)
+            bool ResolveEllipsisLayout(const ShapedRange& range, Rect32 rect, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+                bool forceEllipsis, EllipsisLayout* out)
             {
-                Log::Error("TextCore: ellipsis must be prepared before drawing");
-                return false;
+                *out = {};
+                if (!range.Text || (!range.Length && !forceEllipsis)) return false;
+                Run* run = range.Text;
+                const f32 available = (f32)max(0, rect.Right - rect.Left);
+                const bool needsEllipsis = overflow == Renderer::TextOverflow::Ellipsis && (forceEllipsis || range.Width > available + 0.01f);
+                if (!needsEllipsis) return false;
+                if (!run->Ellipsis)
+                {
+                    Log::Error("TextCore: ellipsis must be prepared before drawing");
+                    return false;
+                }
+
+                Run* marker = run->Ellipsis;
+                const ShapedRange markerRange = PrepareGeometry(marker, 0, marker->Request.Length);
+                const i32 markerWidth = (i32)ceilf(markerRange.Width);
+                u32 end = range.Length ? Fit(*run, range.Start, range.Length, max(0.0f, available - (f32)markerWidth)) : range.Start;
+                if (forceEllipsis)
+                {
+                    while (end > range.Start && IsSpaceOrTab(run->Request.Text[end - 1]))
+                        end--;
+                }
+                const ShapedRange prefix = PrepareGeometry(run, range.Start, end - range.Start);
+                const i32 prefixWidth = (i32)ceilf(prefix.Width);
+                const i32 slack = max(0, (i32)available - prefixWidth - markerWidth);
+                i32 left = rect.Left;
+                switch (align)
+                {
+                case Renderer::TextAlign::TopCenter:
+                case Renderer::TextAlign::Center:
+                case Renderer::TextAlign::BottomCenter: left += slack / 2; break;
+                case Renderer::TextAlign::TopRight:
+                case Renderer::TextAlign::MiddleRight:
+                case Renderer::TextAlign::BottomRight: left += slack; break;
+                default: break;
+                }
+                Renderer::TextAlign leftAlign = align;
+                switch (align)
+                {
+                case Renderer::TextAlign::TopCenter:
+                case Renderer::TextAlign::TopRight: leftAlign = Renderer::TextAlign::TopLeft; break;
+                case Renderer::TextAlign::BottomCenter:
+                case Renderer::TextAlign::BottomRight: leftAlign = Renderer::TextAlign::BottomLeft; break;
+                case Renderer::TextAlign::Center:
+                case Renderer::TextAlign::MiddleRight: leftAlign = Renderer::TextAlign::MiddleLeft; break;
+                default: break;
+                }
+                bool rtl = false;
+                if (range.Length > 0)
+                {
+                    const u32 logical = run->Boundaries[BoundaryIndex(*run, range.Start)].LogicalCluster;
+                    rtl = logical < run->Shaped.ClusterCount
+                        && (run->Shaped.Clusters[run->Shaped.LogicalClusters[logical]].BidiLevel & 1);
+                }
+                Rect32 prefixRect = rect;
+                Rect32 markerRect = rect;
+                prefixRect.Left = left + (rtl ? markerWidth : 0);
+                prefixRect.Right = min(rect.Right, prefixRect.Left + prefixWidth);
+                markerRect.Left = rtl ? left : prefixRect.Right;
+                markerRect.Right = min(rect.Right, markerRect.Left + markerWidth);
+
+                out->Prefix = prefix;
+                out->Marker = markerRange;
+                out->PrefixRect = prefixRect;
+                out->MarkerRect = markerRect;
+                out->LeftAlign = leftAlign;
+                out->Ellipsized = true;
+                return true;
             }
 
-            Run* marker = run->Ellipsis;
-            const ShapedRange markerRange = PrepareGeometry(marker, 0, marker->Request.Length);
-            const i32 markerWidth = (i32)ceilf(markerRange.Width);
-            u32 end = range.Length ? Fit(*run, range.Start, range.Length, max(0.0f, available - (f32)markerWidth)) : range.Start;
-            if (forceEllipsis)
+            void DrawShaped(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
+                u8 decorations, const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, bool forceEllipsis = false,
+                Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
             {
-                while (end > range.Start && IsSpaceOrTab(run->Request.Text[end - 1]))
-                    end--;
-            }
-            const ShapedRange prefix = PrepareGeometry(run, range.Start, end - range.Start);
-            const i32 prefixWidth = (i32)ceilf(prefix.Width);
-            const i32 slack = max(0, (i32)available - prefixWidth - markerWidth);
-            i32 left = rect.Left;
-            switch (align)
-            {
-            case Renderer::TextAlign::TopCenter:
-            case Renderer::TextAlign::Center:
-            case Renderer::TextAlign::BottomCenter: left += slack / 2; break;
-            case Renderer::TextAlign::TopRight:
-            case Renderer::TextAlign::MiddleRight:
-            case Renderer::TextAlign::BottomRight: left += slack; break;
-            default: break;
-            }
-            Renderer::TextAlign leftAlign = align;
-            switch (align)
-            {
-            case Renderer::TextAlign::TopCenter:
-            case Renderer::TextAlign::TopRight: leftAlign = Renderer::TextAlign::TopLeft; break;
-            case Renderer::TextAlign::BottomCenter:
-            case Renderer::TextAlign::BottomRight: leftAlign = Renderer::TextAlign::BottomLeft; break;
-            case Renderer::TextAlign::Center:
-            case Renderer::TextAlign::MiddleRight: leftAlign = Renderer::TextAlign::MiddleLeft; break;
-            default: break;
-            }
-            bool rtl = false;
-            if (range.Length > 0)
-            {
-                const u32 logical = run->Boundaries[BoundaryIndex(*run, range.Start)].LogicalCluster;
-                rtl = logical < run->Shaped.ClusterCount
-                    && (run->Shaped.Clusters[run->Shaped.LogicalClusters[logical]].BidiLevel & 1);
-            }
-            Rect32 prefixRect = rect;
-            Rect32 markerRect = rect;
-            prefixRect.Left = left + (rtl ? markerWidth : 0);
-            prefixRect.Right = min(rect.Right, prefixRect.Left + prefixWidth);
-            markerRect.Left = rtl ? left : prefixRect.Right;
-            markerRect.Right = min(rect.Right, markerRect.Left + markerWidth);
-
-            out->Prefix = prefix;
-            out->Marker = markerRange;
-            out->PrefixRect = prefixRect;
-            out->MarkerRect = markerRect;
-            out->LeftAlign = leftAlign;
-            out->Ellipsized = true;
-            return true;
-        }
-
-        void DrawShaped(const ShapedRange& range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
-            u8 decorations, const Renderer::Text::PaintSpan* paints = nullptr, u32 paintCount = 0, bool forceEllipsis = false,
-            Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
-        {
-            if (!range.Text || (!range.Length && !forceEllipsis)
-                || !Renderer::Text::HasVisiblePaint(color, decorations, decorationColor, paintCount)) return;
-            EllipsisLayout el = {};
-            if (!ResolveEllipsisLayout(range, rect, align, overflow, forceEllipsis, &el))
-            {
-                if (overflow == Renderer::TextOverflow::Ellipsis && (forceEllipsis || range.Width > (f32)max(0, rect.Right - rect.Left) + 0.01f))
+                if (!range.Text || (!range.Length && !forceEllipsis)
+                    || !Renderer::Text::HasVisiblePaint(color, decorations, decorationColor, paintCount)) return;
+                EllipsisLayout el = {};
+                if (!ResolveEllipsisLayout(range, rect, align, overflow, forceEllipsis, &el))
+                {
+                    if (overflow == Renderer::TextOverflow::Ellipsis && (forceEllipsis || range.Width > (f32)max(0, rect.Right - rect.Left) + 0.01f))
+                        return;
+                    DrawNative(range, rect, color, align,
+                        overflow == Renderer::TextOverflow::Ellipsis ? Renderer::TextOverflow::Hidden : overflow, decorations, paints, paintCount,
+                        decorationColor, decorationThickness);
                     return;
-                DrawNative(range, rect, color, align,
-                    overflow == Renderer::TextOverflow::Ellipsis ? Renderer::TextOverflow::Hidden : overflow, decorations, paints, paintCount,
-                    decorationColor, decorationThickness);
-                return;
-            }
-
-            Color markerColor = color;
-            u8 markerDecorations = decorations;
-            Opt<Color> markerDecoColor = decorationColor;
-            f32 markerDecoThickness = decorationThickness;
-            const u32 end = el.Prefix.Start + el.Prefix.Length;
-            if (end > range.Start)
-            {
-                const u32 last = end - 1;
-                for (u32 i = 0; i < paintCount; i++)
-                {
-                    if (last < paints[i].Start || last - paints[i].Start >= paints[i].Length) continue;
-                    markerColor = paints[i].TextColor.Or(color);
-                    markerDecorations = paints[i].Decorations.Or(decorations);
-                    if (paints[i].DecorationColor) markerDecoColor = paints[i].DecorationColor;
-                    if (paints[i].DecorationThickness > 0.0f) markerDecoThickness = paints[i].DecorationThickness;
                 }
+
+                Color markerColor = color;
+                u8 markerDecorations = decorations;
+                Opt<Color> markerDecoColor = decorationColor;
+                f32 markerDecoThickness = decorationThickness;
+                const u32 end = el.Prefix.Start + el.Prefix.Length;
+                if (end > range.Start)
+                {
+                    const u32 last = end - 1;
+                    for (u32 i = 0; i < paintCount; i++)
+                    {
+                        if (last < paints[i].Start || last - paints[i].Start >= paints[i].Length) continue;
+                        markerColor = paints[i].TextColor.Or(color);
+                        markerDecorations = paints[i].Decorations.Or(decorations);
+                        if (paints[i].DecorationColor) markerDecoColor = paints[i].DecorationColor;
+                        if (paints[i].DecorationThickness > 0.0f) markerDecoThickness = paints[i].DecorationThickness;
+                    }
+                }
+                if (el.Prefix.Length)
+                {
+                    DrawNative(el.Prefix, el.PrefixRect, color, el.LeftAlign, Renderer::TextOverflow::Hidden, decorations, paints, paintCount,
+                        decorationColor, decorationThickness);
+                }
+                DrawNative(el.Marker, el.MarkerRect, markerColor, el.LeftAlign, Renderer::TextOverflow::Hidden, markerDecorations, nullptr, 0,
+                    markerDecoColor, markerDecoThickness);
             }
-            if (el.Prefix.Length)
+
+            PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena, Renderer::TextOverflow overflow)
             {
-                DrawNative(el.Prefix, el.PrefixRect, color, el.LeftAlign, Renderer::TextOverflow::Hidden, decorations, paints, paintCount,
-                    decorationColor, decorationThickness);
+                if (!run || !arena || !EnsureOverflowMarker(run, overflow)) return nullptr;
+                AddRef(run);
+                return CopyRange(run, start, length, arena);
             }
-            DrawNative(el.Marker, el.MarkerRect, markerColor, el.LeftAlign, Renderer::TextOverflow::Hidden, markerDecorations, nullptr, 0,
-                markerDecoColor, markerDecoThickness);
-        }
 
-        PreparedRange* PrepareRange(Run* run, u32 start, u32 length, SArena* arena, Renderer::TextOverflow overflow)
-        {
-            if (!run || !arena || !EnsureOverflowMarker(run, overflow)) return nullptr;
-            AddRef(run);
-            return CopyRange(run, start, length, arena);
-        }
-
-        void ReleasePreparedRange(PreparedRange* range)
-        {
-            if (!range) return;
-            ReleaseRun(range->View.Text);
-        }
-
-        void ClearRuns(RunCache* cache)
-        {
-            if (!cache) return;
-            Internal::ArenaCache_ClearEntries(&cache->Cache, [](Run* run) { ReleaseRun(run); });
-            ReleaseStorage(cache->RetainedStorage);
-            cache->RetainedStorage = nullptr;
-        }
-
-        Run* RetainRun(RunCache* cache, const Renderer::Text::ShapeRequest& request)
-        {
-            if (!cache || (!request.Text && request.Length) || (!request.Spans && request.SpanCount))
+            void ReleasePreparedRange(PreparedRange* range)
             {
-                Log::Error("TextCore: invalid retained text request");
-                return nullptr;
+                if (!range) return;
+                ReleaseRun(range->View.Text);
             }
-            const u32 generation = Renderer::GetFontMetricsGeneration();
-            const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
-            if (cache->RunGeneration != generation || cache->RunFontGeneration != fontGeneration) ClearRuns(cache);
-            cache->RunGeneration = generation;
-            cache->RunFontGeneration = fontGeneration;
-            if (!cache->RetainedStorage)
-            {
-                cache->RetainedStorage = MakeStorage(c_labelRunCacheConfig.ReserveBytes, c_labelRunCacheConfig.Name);
-                cache->RetainedStorage->References = 1;
-                cache->Cache.Table = SSparseSet_MakeInArena<Run*>(cache->RetainedStorage->Arena, c_labelRunCacheConfig.InitialCapacity);
-            }
-            const u64 hash = RequestHash(request);
-            if (Run* existing = Internal::ArenaCache_Find(&cache->Cache, hash, [&](const Run& c) { return SameRequest(c.Request, request); }))
-            {
-                Internal::ArenaCache_Touch(&cache->Cache, existing);
-                return existing;
-            }
-            Run* run = MakeRun(request, cache->RetainedStorage);
-            if (!run) return nullptr;
-            if (!Internal::ArenaCache_Insert(&cache->Cache, hash, run))
-            {
-                ReleaseRun(run);
-                Log::Error("TextCore: could not index retained text");
-                return nullptr;
-            }
-            return run;
-        }
 
-        void TouchRun(RunCache* cache, Run* run)
-        {
-            if (cache) Internal::ArenaCache_Touch(&cache->Cache, run);
-        }
-
-        void TrimLabelRuns(RunCache* cache)
-        {
-            if (!cache) return;
-            RunStorage* storage = cache->RetainedStorage;
-            Internal::ArenaCache_Trim(&cache->Cache, storage ? storage->Arena : nullptr, sizeof(RunStorage), c_labelRunCacheConfig,
-                [](Run* run) { ReleaseRun(run); },
-                [](const Run* run) { return run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0); },
-                [cache] { ClearRuns(cache); });
-        }
-
-        void EnsureFrameArrays()
-        {
-            CheckThread();
-            if (g_frameRuns.Arena) return;
-            if (!g_frameTextArena)
+            void ClearRuns(RunCache* cache)
             {
-                g_frameTextArena = SArena_Create({ .Name = "frame text", .Trim = SArenaTrim::Adaptive, .RetainFloor = c_frameTextRetainBytes,
-                    .TrimMinimum = c_frameTextTrimBytes });
+                if (!cache) return;
+                Internal::ArenaCache_ClearEntries(&cache->Cache, [](Run* run) { ReleaseRun(run); });
+                ReleaseStorage(cache->RetainedStorage);
+                cache->RetainedStorage = nullptr;
             }
-            g_frameRuns = SArray_Make<Run*>(g_frameTextArena);
-        }
 
-        RunCache* Labels()
-        {
-            CheckThread();
-            EnsureTextCleanup();
-            if (!g_labelsInitialized)
+            Run* RetainRun(RunCache* cache, const Renderer::Text::ShapeRequest& request)
             {
+                if (!cache || (!request.Text && request.Length) || (!request.Spans && request.SpanCount))
+                {
+                    Log::Error("TextCore: invalid retained text request");
+                    return nullptr;
+                }
+                const u32 generation = Renderer::GetFontMetricsGeneration();
+                const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
+                if (cache->RunGeneration != generation || cache->RunFontGeneration != fontGeneration) ClearRuns(cache);
+                cache->RunGeneration = generation;
+                cache->RunFontGeneration = fontGeneration;
+                if (!cache->RetainedStorage)
+                {
+                    cache->RetainedStorage = MakeStorage(c_labelRunCacheConfig.ReserveBytes, c_labelRunCacheConfig.Name);
+                    cache->RetainedStorage->References = 1;
+                    cache->Cache.Table = SSparseSet_MakeInArena<Run*>(cache->RetainedStorage->Arena, c_labelRunCacheConfig.InitialCapacity);
+                }
+                const u64 hash = RequestHash(request);
+                if (Run* existing = Internal::ArenaCache_Find(&cache->Cache, hash, [&](const Run& c) { return SameRequest(c.Request, request); }))
+                {
+                    Internal::ArenaCache_Touch(&cache->Cache, existing);
+                    return existing;
+                }
+                Run* run = MakeRun(request, cache->RetainedStorage);
+                if (!run) return nullptr;
+                if (!Internal::ArenaCache_Insert(&cache->Cache, hash, run))
+                {
+                    ReleaseRun(run);
+                    Log::Error("TextCore: could not index retained text");
+                    return nullptr;
+                }
+                return run;
+            }
+
+            void TouchRun(RunCache* cache, Run* run)
+            {
+                if (cache) Internal::ArenaCache_Touch(&cache->Cache, run);
+            }
+
+            void TrimLabelRuns(RunCache* cache)
+            {
+                if (!cache) return;
+                RunStorage* storage = cache->RetainedStorage;
+                Internal::ArenaCache_Trim(&cache->Cache, storage ? storage->Arena : nullptr, sizeof(RunStorage), c_labelRunCacheConfig,
+                    [](Run* run) { ReleaseRun(run); },
+                    [](const Run* run) { return run->Bytes + (run->Ellipsis ? run->Ellipsis->Bytes : 0); },
+                    [cache] { ClearRuns(cache); });
+            }
+
+            void EnsureFrameArrays()
+            {
+                CheckThread();
+                if (g_frameRuns.Arena) return;
+                if (!g_frameTextArena)
+                {
+                    g_frameTextArena = SArena_Create({ .Name = "frame text", .Trim = SArenaTrim::Adaptive, .RetainFloor = c_frameTextRetainBytes,
+                        .TrimMinimum = c_frameTextTrimBytes });
+                }
+                g_frameRuns = SArray_Make<Run*>(g_frameTextArena);
+            }
+
+            RunCache* Labels()
+            {
+                CheckThread();
+                EnsureTextCleanup();
+                if (!g_labelsInitialized)
+                {
+                    g_labelRuns = {};
+                    g_labelRuns.Cache.ClearEpoch = 1;
+                    g_labelsInitialized = true;
+                }
+                const u32 metricsGen = Renderer::GetFontMetricsGeneration();
+                const u32 fontGen = Renderer::GetDefaultFontGeneration();
+                if (g_labelCheckedMetricsGen != metricsGen || g_labelCheckedFontGen != fontGen)
+                {
+                    g_labelCheckedMetricsGen = metricsGen;
+                    g_labelCheckedFontGen = fontGen;
+                    if (g_layoutCache.Cache.OwnedArena && (g_layoutCache.Generation != metricsGen || g_layoutCache.FontGeneration != fontGen))
+                    {
+                        Flow::ClearCachedLayouts();
+                    }
+                    if (g_labelRuns.RetainedStorage && (g_labelRuns.RunGeneration != metricsGen || g_labelRuns.RunFontGeneration != fontGen))
+                    {
+                        ClearRuns(&g_labelRuns);
+                    }
+                }
+                return &g_labelRuns;
+            }
+
+            void EndLabelFrame()
+            {
+                if (!g_frameTextArena && !g_labelsInitialized && g_frameRuns.Count == 0 && !g_layoutCache.Cache.OwnedArena) return;
+                CheckThread();
+                for (u32 i = 0; i < g_frameRuns.Count; i++) ReleaseRun(g_frameRuns.Data[i]);
+                g_frameRuns = {};
+                Flow::TrimCachedLayouts();
+                if (g_labelsInitialized) TrimLabelRuns(&g_labelRuns);
+                SArena_Reset(g_frameTextArena);
+            }
+
+            void ShutdownLabels()
+            {
+                ForgetThread();
+                EndLabelFrame();
+                Flow::ClearCachedLayouts();
+                if (g_labelsInitialized) ClearRuns(&g_labelRuns);
                 g_labelRuns = {};
-                g_labelRuns.Cache.ClearEpoch = 1;
-                g_labelsInitialized = true;
+                g_labelsInitialized = false;
+                g_labelCheckedMetricsGen = 0;
+                g_labelCheckedFontGen = 0;
+                SArena_Release(g_frameTextArena);
+                g_frameTextArena = nullptr;
+                g_textCleanupRegistered = false;
+                ReleaseStoragePool();
+                ForgetThread();
             }
-            const u32 metricsGen = Renderer::GetFontMetricsGeneration();
-            const u32 fontGen = Renderer::GetDefaultFontGeneration();
-            if (g_labelCheckedMetricsGen != metricsGen || g_labelCheckedFontGen != fontGen)
-            {
-                g_labelCheckedMetricsGen = metricsGen;
-                g_labelCheckedFontGen = fontGen;
-                if (g_layoutCache.Cache.OwnedArena && (g_layoutCache.Generation != metricsGen || g_layoutCache.FontGeneration != fontGen))
-                {
-                    ClearCachedLayouts();
-                }
-                if (g_labelRuns.RetainedStorage && (g_labelRuns.RunGeneration != metricsGen || g_labelRuns.RunFontGeneration != fontGen))
-                {
-                    ClearRuns(&g_labelRuns);
-                }
-            }
-            return &g_labelRuns;
-        }
-
-        void EndLabelFrame()
-        {
-            if (!g_frameTextArena && !g_labelsInitialized && g_frameRuns.Count == 0 && !g_layoutCache.Cache.OwnedArena) return;
-            CheckThread();
-            for (u32 i = 0; i < g_frameRuns.Count; i++) ReleaseRun(g_frameRuns.Data[i]);
-            g_frameRuns = {};
-            TrimCachedLayouts();
-            if (g_labelsInitialized) TrimLabelRuns(&g_labelRuns);
-            SArena_Reset(g_frameTextArena);
-        }
-
-        void ShutdownLabels()
-        {
-            ForgetThread();
-            EndLabelFrame();
-            ClearCachedLayouts();
-            if (g_labelsInitialized) ClearRuns(&g_labelRuns);
-            g_labelRuns = {};
-            g_labelsInitialized = false;
-            g_labelCheckedMetricsGen = 0;
-            g_labelCheckedFontGen = 0;
-            SArena_Release(g_frameTextArena);
-            g_frameTextArena = nullptr;
-            g_textCleanupRegistered = false;
-            ReleaseStoragePool();
-            ForgetThread();
         }
     }
 
     void Draw(const PreparedRange* range, Rect32 rect, Color color, Renderer::TextAlign align, Renderer::TextOverflow overflow,
         u8 decorations, Opt<Color> decorationColor, f32 decorationThickness)
     {
-        if (range) DrawShaped(range->View, rect, color, align, overflow, decorations, nullptr, 0, false, decorationColor, decorationThickness);
+        if (range) Shaping::DrawShaped(range->View, rect, color, align, overflow, decorations, nullptr, 0, false, decorationColor, decorationThickness);
     }
 
     Run* AcquireLabelRun(const Renderer::Text::ShapeRequest& request, u32* outEpoch, LabelMetrics* outMetrics)
     {
-        RunCache* labels = Labels();
-        Run* run = RetainRun(labels, request);
+        RunCache* labels = Shaping::Labels();
+        Run* run = Shaping::RetainRun(labels, request);
         if (!run) return nullptr;
         if (!run->HasWholeMetrics)
         {
@@ -1066,7 +1004,7 @@ namespace UI::TextCore
             for (u32 i = 0; i < run->Request.Length; ++i)
             {
                 const SChar ch = run->Request.Text[i];
-                if (IsSpaceOrTab(ch) || ch == u'-' || ch == u'/' || ch >= 0x2000)
+                if (Shaping::IsSpaceOrTab(ch) || ch == u'-' || ch == u'/' || ch >= 0x2000)
                 {
                     hasBreak = true;
                     break;
@@ -1074,7 +1012,7 @@ namespace UI::TextCore
             }
             run->HasBreakOpportunity = hasBreak;
             const SChar last = run->Request.Length ? run->Request.Text[run->Request.Length - 1] : 0;
-            run->HasTrailingSpace = IsSpaceOrTab(last);
+            run->HasTrailingSpace = Shaping::IsSpaceOrTab(last);
             run->HasWholeMetrics = true;
         }
         if (outEpoch) *outEpoch = labels->Cache.ClearEpoch;
@@ -1084,22 +1022,22 @@ namespace UI::TextCore
             outMetrics->HasBreakOpportunity = run->HasBreakOpportunity;
             outMetrics->HasTrailingSpace = run->HasTrailingSpace;
         }
-        AddRef(run);
-        EnsureFrameArrays();
-        SArray_Push(&g_frameRuns, run);
+        Shaping::AddRef(run);
+        Shaping::EnsureFrameArrays();
+        SArray_Push(&Shaping::g_frameRuns, run);
         return run;
     }
 
     bool TryReuseLabelRun(Run* run, u32 epoch, const SChar* text, u32 length, LabelMetrics* outMetrics)
     {
         if (!run) return false;
-        RunCache* labels = Labels();
+        RunCache* labels = Shaping::Labels();
         if (epoch != labels->Cache.ClearEpoch || !run->HasWholeMetrics || run->Request.Length != length
             || (length && memcmp(run->Request.Text, text, (size_t)length * sizeof(SChar)) != 0))
         {
             return false;
         }
-        TouchRun(labels, run);
+        Shaping::TouchRun(labels, run);
         if (outMetrics)
         {
             outMetrics->Face = run->WholeMetrics;
@@ -1111,10 +1049,10 @@ namespace UI::TextCore
 
     PreparedRange* PrepareLabelWhole(Run* run, Renderer::TextOverflow overflow)
     {
-        if (!run || !EnsureOverflowMarker(run, overflow)) return nullptr;
+        if (!run || !Shaping::EnsureOverflowMarker(run, overflow)) return nullptr;
         if (!run->Whole)
         {
-            run->Whole = CopyRange(run, 0, run->Request.Length, run->Storage->Arena);
+            run->Whole = Shaping::CopyRange(run, 0, run->Request.Length, run->Storage->Arena);
             run->Bytes += sizeof(PreparedRange) + (size_t)run->Whole->View.VisualClusterCount * sizeof(u32);
         }
         return run->Whole;
@@ -1122,58 +1060,221 @@ namespace UI::TextCore
 
     namespace
     {
-        size_t ContentStorageBytes(u32 length)
+        namespace Content
         {
-            return sizeof(SStringData) + ((size_t)length + 1) * sizeof(SChar);
-        }
+            UI::Internal::StatePool<EditLog> g_editLogs("UI::TextCore::EditLog");
 
-        void ClearHistory(EditHistory& history)
-        {
-            history.RecordCount = history.RecordPosition = 0;
-            history.Records = nullptr;
-            SArena_Reset(history.Arena);
-        }
-
-        void EnsureParagraphs(State* state);
-
-        bool ReserveForLoad(State* state, u32 length)
-        {
-            SString buffer = state->Doc.Buffer;
-            SStringData* data = buffer.Data;
-            if (length < data->Capacity) return true;
-            const u32 headroom = min(length / 8, UINT32_MAX - length - 1);
-            if (state->Configuration.DocumentEditor && SStringInternal::ResizeCapacity(data, length + 1 + headroom)) return true;
-            return SString_Reserve(buffer, length + 1);
-        }
-
-        void TrimDocument(State* state)
-        {
-            SStringData* data = state->Doc.Buffer.Data;
-            const u32 capacity = max(state->Configuration.InitialCapacity, data->Length + 1);
-            if (capacity < data->Capacity / 4)
-                S_FAIL_IF(!SStringInternal::ResizeCapacity(data, capacity + capacity / 8));
-        }
-
-        void EnsureContent(State* state)
-        {
-            if (state->Doc.Buffer.Data) return;
-            if (state->Configuration.Editable)
+            void DestroyState(State* state)
             {
-                state->Doc.ContentArena = SArena_Create({ .Name = "text content", .Reserve = state->Configuration.BufferReserve });
-                state->Doc.Buffer = SStringInternal::MakeGrowableIn(state->Doc.ContentArena, state->Configuration.InitialCapacity);
+                Flow::ReleaseLayoutStorage(state->Flow);
+                Document& doc = state->Doc;
+                SArray_ReleaseOwned(&doc.Paragraphs);
+                SArena_Release(doc.ContentArena);
+                SArena_Release(doc.History.Arena);
+                if (doc.Edits) g_editLogs.Free(doc.Edits);
             }
-            else
+
+            UI::Internal::StatePool<State, DestroyState> g_statePool("UI::TextCore::State");
+
+            struct RetiredLayout
             {
-                state->Doc.ContentArena = SArena_Create({ .Name = "text content", .Reserve = ContentStorageBytes(0) });
-                state->Doc.Buffer = SString_MakeEmpty(state->Doc.ContentArena, 1);
+                SArray<Paragraph> Paragraphs;
+                FlowCache Flow;
+            };
+
+            void ReleaseRetiredLayout(void* ctx)
+            {
+                RetiredLayout* retired = (RetiredLayout*)ctx;
+                Flow::ReleaseLayoutStorage(retired->Flow);
+                SArray_ReleaseOwned(&retired->Paragraphs);
+            }
+
+            RetiredLayout* RetireLiveLayoutAndContent(State* state)
+            {
+                Document& doc = state->Doc;
+                RetiredLayout* retired = nullptr;
+                if (doc.Paragraphs.Data || state->Flow.Current)
+                {
+                    retired = SArena_Push<RetiredLayout>(UI::GetArena());
+                    retired->Paragraphs = doc.Paragraphs;
+                    retired->Flow = state->Flow;
+                    doc.Paragraphs = {};
+                    state->Flow = {};
+                    UI::Internal::DeferFrameCleanup(ReleaseRetiredLayout, retired);
+                }
+                if (doc.ContentArena) UI::Internal::DeferArenaRelease(doc.ContentArena);
+                doc.ContentArena = nullptr;
+                doc.Buffer = {};
+                state->PaintedFrame = 0;
+                return retired;
+            }
+
+            size_t ContentStorageBytes(u32 length)
+            {
+                return sizeof(SStringData) + ((size_t)length + 1) * sizeof(SChar);
+            }
+
+            void ClearHistory(EditHistory& history)
+            {
+                history.RecordCount = history.RecordPosition = 0;
+                history.Records = nullptr;
+                SArena_Reset(history.Arena);
+            }
+
+            bool ReserveForLoad(State* state, u32 length)
+            {
+                SString buffer = state->Doc.Buffer;
+                SStringData* data = buffer.Data;
+                if (length < data->Capacity) return true;
+                const u32 headroom = min(length / 8, UINT32_MAX - length - 1);
+                if (state->Configuration.DocumentEditor && SStringInternal::ResizeCapacity(data, length + 1 + headroom)) return true;
+                return SString_Reserve(buffer, length + 1);
+            }
+
+            void TrimDocument(State* state)
+            {
+                SStringData* data = state->Doc.Buffer.Data;
+                const u32 capacity = max(state->Configuration.InitialCapacity, data->Length + 1);
+                if (capacity < data->Capacity / 4)
+                    S_FAIL_IF(!SStringInternal::ResizeCapacity(data, capacity + capacity / 8));
+            }
+
+            void EnsureContent(State* state)
+            {
+                if (state->Doc.Buffer.Data) return;
+                if (state->Configuration.Editable)
+                {
+                    state->Doc.ContentArena = SArena_Create({ .Name = "text content", .Reserve = state->Configuration.BufferReserve });
+                    state->Doc.Buffer = SStringInternal::MakeGrowableIn(state->Doc.ContentArena, state->Configuration.InitialCapacity);
+                }
+                else
+                {
+                    state->Doc.ContentArena = SArena_Create({ .Name = "text content", .Reserve = ContentStorageBytes(0) });
+                    state->Doc.Buffer = SString_MakeEmpty(state->Doc.ContentArena, 1);
+                }
+            }
+
+            u32 CountLineBreaks(const SChar* text, u32 length)
+            {
+                u32 count = 0;
+                for (u32 i = 0; i < length; i++)
+                {
+                    if (text[i] == u'\n') count++;
+                }
+                return count;
+            }
+
+            void InitializeParagraphs(const SChar* text, u32 length, Paragraph* paragraphs, u32 count)
+            {
+                u32 offset = 0;
+                for (u32 i = 0; i < count; i++)
+                {
+                    u32 end = offset;
+                    while (end < length && text[end] != u'\n') end++;
+
+                    paragraphs[i] = { offset, end - offset };
+                    offset = end + 1;
+                }
+            }
+
+            template <typename T> void ReserveRows(SArray<T>* rows, u32 count, const char* name)
+            {
+                if (rows->Capacity >= count) return;
+                const u32 capacity = max(count, max(16u, rows->Capacity * 2));
+                const size_t bytes = (size_t)capacity * sizeof(T);
+                if (!rows->Data || !SArena_Extend(rows->Arena, rows->Data, (size_t)rows->Capacity * sizeof(T), bytes))
+                {
+                    SArena* arena = SArena_Create({ .Name = name, .Reserve = bytes * 2 < 65536 ? 65536 : bytes * 2 });
+                    SArray<T> next = SArray_Make<T>(arena, capacity);
+                    next.OwnedArena = arena;
+                    next.Count = rows->Count;
+                    if (rows->Count) memcpy(next.Data, rows->Data, (size_t)rows->Count * sizeof(T));
+                    SArray_ReleaseOwned(rows);
+                    *rows = next;
+                }
+                rows->Capacity = capacity;
+            }
+
+            template <typename T> void SpliceRows(SArray<T>& rows, u32 oldEnd, u32 newEnd, const char* name)
+            {
+                const u32 trailing = rows.Count - oldEnd;
+                ReserveRows(&rows, newEnd + trailing, name);
+                if (oldEnd != newEnd && trailing)
+                    memmove(rows.Data + newEnd, rows.Data + oldEnd, (size_t)trailing * sizeof(T));
+                rows.Count = newEnd + trailing;
+            }
+
+            template <typename T> void TrimRows(SArray<T>& rows)
+            {
+                if (rows.Capacity > 1024 && rows.Count < rows.Capacity / 4)
+                    SArray_ShrinkOwned(&rows, rows.Count * 2);
+            }
+
+            void EnsureParagraphs(State* state)
+            {
+                const SStringData& text = *state->Doc.Buffer.Data;
+                auto& paragraphs = state->Doc.Paragraphs;
+                if (paragraphs.Count)
+                {
+                    if (state->Doc.IndexedRevision == text.Revision) return;
+                    Flow::ReleaseLayoutStorage(state->Flow);
+                    SArray_ReleaseOwned(&paragraphs);
+                }
+                Perf::Count(Perf::Counter::TextIndexed, text.Length);
+                const u32 count = CountLineBreaks(text.Base, text.Length) + 1;
+                ReserveRows(&paragraphs, count, "text paragraphs");
+                paragraphs.Count = count;
+                InitializeParagraphs(text.Base, text.Length, paragraphs.Data, count);
+                state->Doc.IndexedRevision = text.Revision;
+            }
+
+            template <typename T> u32 IndexAtOffset(const T* rows, u32 count, u32 offset)
+            {
+                u32 low = 0;
+                u32 high = count;
+                while (low + 1 < high)
+                {
+                    const u32 mid = low + (high - low) / 2;
+                    if (rows[mid].Start > offset) high = mid;
+                    else low = mid;
+                }
+                return low;
+            }
+
+            TextEditDelta UpdateParagraphs(Document& doc, u32 start, u32 end, const SChar* text, u32 length)
+            {
+                auto& paragraphs = doc.Paragraphs;
+                const u32 first = IndexAtOffset(paragraphs.Data, paragraphs.Count, start);
+                const u32 last = IndexAtOffset(paragraphs.Data, paragraphs.Count, end);
+                const u32 added = CountLineBreaks(text, length);
+                const u32 next = first + added + 1;
+                const u32 tail = paragraphs.Data[last].Start + paragraphs.Data[last].Length - end;
+                u32 offset = paragraphs.Data[first].Start;
+                Perf::Count(Perf::Counter::TextIndexed, length);
+                SpliceRows(paragraphs, last + 1, next, "text paragraphs");
+                Paragraph* p = paragraphs.Data;
+                u32 index = first;
+                for (u32 i = 0; i < length && index < next - 1; ++i)
+                {
+                    if (text[i] != u'\n') continue;
+                    p[index++] = { offset, start + i - offset };
+                    offset = start + i + 1;
+                }
+                p[index] = { offset, start + length + tail - offset };
+                if (length != end - start)
+                    for (u32 i = next; i < paragraphs.Count; ++i) p[i].Start = p[i].Start - (end - start) + length;
+                TrimRows(paragraphs);
+                const TextEditDelta delta = { doc.Revision + 1, start, end - start, length, first, last - first, added };
+                if (doc.Edits) doc.Edits->Record(delta);
+                return delta;
             }
         }
     }
 
     State* MakeState(const Config& config)
     {
-        State* state = g_statePool.Alloc();
-        if (config.DocumentEditor) state->Doc.Edits = g_editLogs.Alloc();
+        State* state = Content::g_statePool.Alloc();
+        if (config.DocumentEditor) state->Doc.Edits = Content::g_editLogs.Alloc();
         SetConfig(state, config);
         return state;
     }
@@ -1199,7 +1300,7 @@ namespace UI::TextCore
     SString GetText(State* state)
     {
         if (!state) return {};
-        EnsureContent(state);
+        Content::EnsureContent(state);
         return state->Doc.Buffer;
     }
 
@@ -1237,7 +1338,7 @@ namespace UI::TextCore
             && SChar_IsLowSurrogate(text[length])) --length;
         if (UI::Internal::IsFrameDataActive() && state->PaintedFrame == UI::GetCurrentFrame())
         {
-            RetireLiveLayoutAndContent(state);
+            Content::RetireLiveLayoutAndContent(state);
             aliasOffset = UINT32_MAX;
         }
         if (aliasOffset != UINT32_MAX)
@@ -1247,7 +1348,7 @@ namespace UI::TextCore
         }
         else if (!state->Configuration.Editable)
         {
-            const size_t bytes = ContentStorageBytes(length);
+            const size_t bytes = Content::ContentStorageBytes(length);
             if (!state->Doc.ContentArena || state->Doc.ContentArena->Reserved < bytes)
             {
                 SArena_Release(state->Doc.ContentArena);
@@ -1258,8 +1359,8 @@ namespace UI::TextCore
         }
         else
         {
-            EnsureContent(state);
-            if (!ReserveForLoad(state, length))
+            Content::EnsureContent(state);
+            if (!Content::ReserveForLoad(state, length))
             {
                 Log::Error("TextCore: content exceeds the editing buffer reservation");
                 return;
@@ -1269,16 +1370,16 @@ namespace UI::TextCore
         }
         state->Sel.Cursor = state->Sel.Mark = length;
         state->Sel.DesiredXValid = false;
-        ReleaseLayoutStorage(state->Flow);
+        Flow::ReleaseLayoutStorage(state->Flow);
         SArray_ReleaseOwned(&state->Doc.Paragraphs);
         if (state->Configuration.DocumentEditor)
         {
-            TrimDocument(state);
-            EnsureParagraphs(state);
+            Content::TrimDocument(state);
+            Content::EnsureParagraphs(state);
         }
         state->Doc.Revision++;
         ResetEdits(state);
-        ClearHistory(state->Doc.History);
+        Content::ClearHistory(state->Doc.History);
     }
 
     void Clear(State* state) { SetText(state, nullptr, 0); }
@@ -1288,732 +1389,618 @@ namespace UI::TextCore
         if (state && UI::Internal::IsFrameDataActive()) state->PaintedFrame = UI::GetCurrentFrame();
     }
 
-    void ReleaseState(State* state) { g_statePool.Free(state); }
+    void ReleaseState(State* state) { Content::g_statePool.Free(state); }
 
     namespace
     {
-        bool IsBreakingSpace(u32 codepoint)
+        namespace Flow
         {
-            return IsSpaceOrTab(codepoint)
-                || codepoint == 0x1680
-                || (codepoint >= 0x2000 && codepoint <= 0x2006)
-                || codepoint == 0x2008
-                || codepoint == 0x2009
-                || codepoint == 0x200A
-                || codepoint == 0x205F
-                || codepoint == 0x3000;
-        }
-
-        bool IsBreakAfterChar(u32 codepoint)
-        {
-            return codepoint == u'-'
-                || codepoint == u'/'
-                || codepoint == 0x00AD
-                || codepoint == 0x2010
-                || codepoint == 0x2013
-                || codepoint == 0x2014;
-        }
-
-        bool IsCjk(u32 codepoint)
-        {
-            return (codepoint >= 0x1100 && codepoint <= 0x11FF) || (codepoint >= 0x2E80 && codepoint <= 0x303E)
-                || (codepoint >= 0x3041 && codepoint <= 0x33FF) || (codepoint >= 0x3400 && codepoint <= 0x4DBF)
-                || (codepoint >= 0x4E00 && codepoint <= 0x9FFF) || (codepoint >= 0xA000 && codepoint <= 0xA4CF)
-                || (codepoint >= 0xAC00 && codepoint <= 0xD7A3) || (codepoint >= 0xF900 && codepoint <= 0xFAFF)
-                || (codepoint >= 0xFF00 && codepoint <= 0xFF60) || (codepoint >= 0x20000 && codepoint <= 0x2FA1F);
-        }
-
-        bool IsNoBreakBefore(u32 codepoint)
-        {
-            return codepoint == 0x3001 || codepoint == 0x3002
-                || codepoint == 0x3009 || codepoint == 0x300B || codepoint == 0x300D
-                || codepoint == 0x300F || codepoint == 0x3011 || codepoint == 0x3015
-                || codepoint == 0xFF01 || codepoint == 0xFF09 || codepoint == 0xFF0C
-                || codepoint == 0xFF0E || codepoint == 0xFF1A || codepoint == 0xFF1B
-                || codepoint == 0xFF1F || codepoint == 0xFF3D || codepoint == 0xFF5D;
-        }
-
-        bool IsNoBreakAfter(u32 codepoint)
-        {
-            return codepoint == 0x3008
-                || codepoint == 0x300A
-                || codepoint == 0x300C
-                || codepoint == 0x300E
-                || codepoint == 0x3010
-                || codepoint == 0x3014
-                || codepoint == 0xFF08
-                || codepoint == 0xFF3B
-                || codepoint == 0xFF5B;
-        }
-
-        u32 CodepointAt(const SChar* text, u32 length, u32 index)
-        {
-            if (index >= length) return 0;
-            const u32 first = (u32)(u16)text[index];
-            if (first < 0xD800 || first > 0xDFFF) return first;
-            u32 codepoint = 0;
-            u32 units = 0;
-            Emoji::DecodeUtf16(text, length, index, &codepoint, &units);
-            return codepoint;
-        }
-
-        f32 CaretBoundaryX(const Renderer::Text::ShapedText& shaped, u32 index)
-        {
-            index = min(index, shaped.TextLength);
-            if (shaped.CaretOffsets) return shaped.CaretOffsets[index];
-
-            f32 left = 0.0f;
-            f32 right = 0.0f;
-            Renderer::Text::RangeBounds(shaped, 0, index, &left, &right);
-            return index ? right : left;
-        }
-
-        WrapUnitFlags ClassifyWrapUnit(u32 codepoint, u32 nextCodepoint, bool atEnd)
-        {
-            if (codepoint <= 0x7F)
+            void ReleaseShapes(Layout* layout)
             {
-                if (IsSpaceOrTab(codepoint)) return WrapUnit_BreakingSpace;
-                else if (atEnd || codepoint == u'-' || codepoint == u'/') return WrapUnit_BreakAfter;
-                return WrapUnit_None;
-            }
-            if (IsBreakingSpace(codepoint)) return WrapUnit_BreakingSpace;
-            if (atEnd || IsBreakAfterChar(codepoint)
-                || ((IsCjk(codepoint) || IsCjk(nextCodepoint)) && !IsNoBreakAfter(codepoint) && !IsNoBreakBefore(nextCodepoint)))
-            {
-                return WrapUnit_BreakAfter;
-            }
-            return WrapUnit_None;
-        }
-
-        void SetWrapUnitFlag(u8* packedFlags, u32 unitIndex, WrapUnitFlags flags)
-        {
-            const u32 shift = (unitIndex & 3u) * 2u;
-            u8& packed = packedFlags[unitIndex >> 2];
-            packed = (u8)((packed & ~(3u << shift)) | ((u32)flags << shift));
-        }
-
-        void ClassifyWrapUnits(const SChar* text, u32 length, const WrapUnit* units, u8* packedFlags, u32 unitCount)
-        {
-            u32 codepoint = unitCount ? CodepointAt(text, length, 0) : 0;
-            for (u32 i = 0; i < unitCount; i++)
-            {
-                const WrapUnit& unit = units[i];
-                const bool atEnd = unit.End >= length;
-                const u32 nextStart = unit.End;
-                const u32 nextCodepoint = !atEnd && i + 1 < unitCount ? CodepointAt(text, length, nextStart) : 0;
-                SetWrapUnitFlag(packedFlags, i, ClassifyWrapUnit(codepoint, nextCodepoint, atEnd));
-                codepoint = nextCodepoint;
-            }
-        }
-
-        void EnsureWrapMetrics(Run* run)
-        {
-            if (!run || run->HasWrapMetrics) return;
-            EnsureIndex(*run);
-            SArena* arena = run->Storage->Arena;
-            const size_t before = arena->Used;
-            const u32 count = run->BoundaryCount > 0 ? run->BoundaryCount - 1 : 0;
-            WrapUnit* units = count ? SArena_PushArrayRaw<WrapUnit>(arena, count) : nullptr;
-            for (u32 i = 0; i < count; i++)
-            {
-                const u32 end = run->Boundaries[i + 1].Position;
-                units[i] = { end, CaretBoundaryX(run->Shaped, end) };
-            }
-
-            const size_t flagBytes = WrapUnitFlagBytes(count);
-            u8* packedFlags = flagBytes ? SArena_PushArray<u8>(arena, flagBytes) : nullptr;
-            ClassifyWrapUnits(run->Request.Text, run->Request.Length, units, packedFlags, count);
-
-            run->Wrap = { units, packedFlags, count, CaretBoundaryX(run->Shaped, 0) };
-            run->HasWrapMetrics = true;
-            run->Bytes += arena->Used - before;
-        }
-
-        u32 CountLineBreaks(const SChar* text, u32 length)
-        {
-            u32 count = 0;
-            for (u32 i = 0; i < length; i++)
-            {
-                if (text[i] == u'\n') count++;
-            }
-            return count;
-        }
-
-        Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, const Paragraph& paragraph)
-        {
-            const u32 paraStart = paragraph.Start;
-            Renderer::Text::ShapeRequest request = { layout.Text + paraStart, paragraph.Length, layout.Font };
-            if (!layout.SpanCount || !paragraph.Length) return request;
-            const u32 paraEnd = paraStart + paragraph.Length;
-            const auto overlaps = [&](const Renderer::Text::StyleSpan& span)
-            {
-                return span.Length && span.Start < paraEnd && span.Start + span.Length > paraStart;
-            };
-            u32 count = 0;
-            for (u32 i = 0; i < layout.SpanCount; ++i)
-                if (overlaps(layout.Spans[i])) ++count;
-            if (count == 0) return request;
-            auto* sliced = SArena_PushArray<Renderer::Text::StyleSpan>(arena, count);
-            for (u32 i = 0; i < layout.SpanCount; ++i)
-            {
-                const auto& span = layout.Spans[i];
-                if (!overlaps(span)) continue;
-                const u32 start = max(span.Start, paraStart);
-                const u32 end = min(span.Start + span.Length, paraEnd);
-                sliced[request.SpanCount++] = { start - paraStart, end - start, span.Font };
-            }
-            request.Spans = sliced;
-            return request;
-        }
-
-        void InitializeParagraphs(const SChar* text, u32 length, Paragraph* paragraphs, u32 count)
-        {
-            u32 offset = 0;
-            for (u32 i = 0; i < count; i++)
-            {
-                u32 end = offset;
-                while (end < length && text[end] != u'\n') end++;
-
-                paragraphs[i] = { offset, end - offset };
-                offset = end + 1;
-            }
-        }
-
-        template <typename T> void ReserveRows(SArray<T>* rows, u32 count, const char* name)
-        {
-            if (rows->Capacity >= count) return;
-            const u32 capacity = max(count, max(16u, rows->Capacity * 2));
-            const size_t bytes = (size_t)capacity * sizeof(T);
-            if (!rows->Data || !SArena_Extend(rows->Arena, rows->Data, (size_t)rows->Capacity * sizeof(T), bytes))
-            {
-                SArena* arena = SArena_Create({ .Name = name, .Reserve = bytes * 2 < 65536 ? 65536 : bytes * 2 });
-                SArray<T> next = SArray_Make<T>(arena, capacity);
-                next.OwnedArena = arena;
-                next.Count = rows->Count;
-                if (rows->Count) memcpy(next.Data, rows->Data, (size_t)rows->Count * sizeof(T));
-                SArray_ReleaseOwned(rows);
-                *rows = next;
-            }
-            rows->Capacity = capacity;
-        }
-
-        template <typename T> void SpliceRows(SArray<T>& rows, u32 oldEnd, u32 newEnd, const char* name)
-        {
-            const u32 trailing = rows.Count - oldEnd;
-            ReserveRows(&rows, newEnd + trailing, name);
-            if (oldEnd != newEnd && trailing)
-                memmove(rows.Data + newEnd, rows.Data + oldEnd, (size_t)trailing * sizeof(T));
-            rows.Count = newEnd + trailing;
-        }
-
-        template <typename T> void TrimRows(SArray<T>& rows)
-        {
-            if (rows.Capacity > 1024 && rows.Count < rows.Capacity / 4)
-                SArray_ShrinkOwned(&rows, rows.Count * 2);
-        }
-
-        void EnsureParagraphs(State* state)
-        {
-            const SStringData& text = *state->Doc.Buffer.Data;
-            auto& paragraphs = state->Doc.Paragraphs;
-            if (paragraphs.Count)
-            {
-                if (state->Doc.IndexedRevision == text.Revision) return;
-                ReleaseLayoutStorage(state->Flow);
-                SArray_ReleaseOwned(&paragraphs);
-            }
-            Perf::Count(Perf::Counter::TextIndexed, text.Length);
-            const u32 count = CountLineBreaks(text.Base, text.Length) + 1;
-            ReserveRows(&paragraphs, count, "text paragraphs");
-            paragraphs.Count = count;
-            InitializeParagraphs(text.Base, text.Length, paragraphs.Data, count);
-            state->Doc.IndexedRevision = text.Revision;
-        }
-
-        template <typename T> u32 IndexAtOffset(const T* rows, u32 count, u32 offset)
-        {
-            u32 low = 0;
-            u32 high = count;
-            while (low + 1 < high)
-            {
-                const u32 mid = low + (high - low) / 2;
-                if (rows[mid].Start > offset) high = mid;
-                else low = mid;
-            }
-            return low;
-        }
-
-        void MarkDirty(FlowCache& flow, u32 first, u32 end, u32 next, u32 count)
-        {
-            const i64 shift = (i64)next - end;
-            u32 begin = 0;
-            while (begin < flow.DirtyCount && flow.Dirty[begin].End < first) ++begin;
-            u32 after = begin;
-            i64 previousDelta = 0;
-            while (after < flow.DirtyCount && flow.Dirty[after].First <= end)
-            {
-                const DirtyRange& range = flow.Dirty[after++];
-                first = min(first, range.First);
-                end = max(end, range.End);
-                previousDelta += (i64)range.PreviousCount - (range.End - range.First);
-            }
-            if (begin == after && flow.DirtyCount == LoopUI::ArrayCount(flow.Dirty))
-            {
-                flow.Dirty[0] = { 0, count, flow.Current->ParagraphCount };
-                flow.DirtyCount = 1;
-                return;
-            }
-            const u32 trailing = flow.DirtyCount - after;
-            if (trailing) memmove(flow.Dirty + begin + 1, flow.Dirty + after, trailing * sizeof(DirtyRange));
-            flow.DirtyCount = begin + 1 + trailing;
-            flow.Dirty[begin] = { first, (u32)(end + shift), (u32)(end - first + previousDelta) };
-            for (u32 i = begin + 1; i < flow.DirtyCount; ++i)
-            {
-                flow.Dirty[i].First = (u32)(flow.Dirty[i].First + shift);
-                flow.Dirty[i].End = (u32)(flow.Dirty[i].End + shift);
-            }
-        }
-
-        void DropRun(ParagraphCache& cache, ParagraphShape& shape)
-        {
-            if (!shape.Retained) return;
-            cache.RetainedBytes -= shape.Retained->RetainedBytes;
-            ReleaseRun(shape.Retained);
-            shape.Retained = nullptr;
-        }
-
-        void ReplaceShapes(Layout* layout, const SArray<Paragraph>& paragraphs, u32 first, u32 end, u32 next)
-        {
-            ParagraphCache& cache = *layout->Cache;
-            layout->NextWidth = min(layout->NextWidth, first);
-            u32 kept = 0;
-            for (u32 i = 0; i < cache.Count; ++i)
-            {
-                const u32 index = cache.Indices[i];
-                if (index < first) cache.Indices[kept++] = index;
-                else if (index >= end) cache.Indices[kept++] = index - end + next;
-            }
-            cache.Count = kept;
-            for (u32 i = first; i < end; ++i)
-            {
-                if (layout->ImplicitLines)
+                if (!layout || !layout->Cache) return;
+                ParagraphCache& cache = *layout->Cache;
+                if (cache.IsEditor())
                 {
-                    const f32 width = cache[i].NaturalWidth;
-                    if (width < 0) --layout->UnknownWidths;
-                    else if (width > 0 && width == layout->ContentWidth) layout->WidthDirty = true;
-                }
-                DropRun(cache, cache[i]);
-            }
-            SpliceRows(cache.Entries, end, next, "text shapes");
-            for (u32 i = first; i < next; ++i)
-            {
-                cache[i] = {};
-                if (!paragraphs.Data[i].Length) cache[i].NaturalWidth = 0;
-                else if (layout->ImplicitLines) ++layout->UnknownWidths;
-            }
-            TrimRows(cache.Entries);
-        }
-
-        TextEditDelta UpdateParagraphs(Document& doc, u32 start, u32 end, const SChar* text, u32 length)
-        {
-            auto& paragraphs = doc.Paragraphs;
-            const u32 first = IndexAtOffset(paragraphs.Data, paragraphs.Count, start);
-            const u32 last = IndexAtOffset(paragraphs.Data, paragraphs.Count, end);
-            const u32 added = CountLineBreaks(text, length);
-            const u32 next = first + added + 1;
-            const u32 tail = paragraphs.Data[last].Start + paragraphs.Data[last].Length - end;
-            u32 offset = paragraphs.Data[first].Start;
-            Perf::Count(Perf::Counter::TextIndexed, length);
-            SpliceRows(paragraphs, last + 1, next, "text paragraphs");
-            Paragraph* p = paragraphs.Data;
-            u32 index = first;
-            for (u32 i = 0; i < length && index < next - 1; ++i)
-            {
-                if (text[i] != u'\n') continue;
-                p[index++] = { offset, start + i - offset };
-                offset = start + i + 1;
-            }
-            p[index] = { offset, start + length + tail - offset };
-            if (length != end - start)
-                for (u32 i = next; i < paragraphs.Count; ++i) p[i].Start = p[i].Start - (end - start) + length;
-            TrimRows(paragraphs);
-            const TextEditDelta delta = { doc.Revision + 1, start, end - start, length, first, last - first, added };
-            if (doc.Edits) doc.Edits->Record(delta);
-            return delta;
-        }
-
-        struct LineBreak
-        {
-            u32 VisibleEnd;
-            f32 VisibleX;
-            u32 Next;
-            u32 NextUnit;
-        };
-
-        LineBreak FindLineBreak(const WrapMetrics& shape, u32 firstUnit, f32 startX, f32 wrapWidth, bool breakWords)
-        {
-            const WrapUnit* units = shape.WrapUnits;
-            const u32 count = shape.WrapUnitCount;
-            LineBreak fitting = {};
-            LineBreak previous = {};
-            for (u32 i = firstUnit; i < count;)
-            {
-                const WrapUnitFlags flags = WrapUnitFlagAt(shape.WrapFlags, i);
-                LineBreak end;
-                if (flags & WrapUnit_BreakingSpace)
-                {
-                    const WrapUnit before = i ? units[i - 1] : WrapUnit{ 0, shape.InitialCaret };
-                    do { i++; } while (i < count && (WrapUnitFlagAt(shape.WrapFlags, i) & WrapUnit_BreakingSpace));
-                    const WrapUnit& last = units[i - 1];
-                    if (i == count && fabsf(last.BoundaryX - startX) <= wrapWidth)
-                        return { last.End, last.BoundaryX, last.End, i };
-                    end = { before.End, before.BoundaryX, last.End, i };
+                    for (u32 i = 0; i < cache.Count; ++i) Shaping::ReleaseRun(cache[cache.Indices[i]].Retained);
                 }
                 else
+                    for (u32 i = 0; i < cache.Entries.Count; ++i) Shaping::ReleaseRun(cache[i].Retained);
+                if (cache.Storage)
                 {
-                    const WrapUnit& unit = units[i++];
-                    end = { unit.End, unit.BoundaryX, unit.End, i };
-                }
-
-                if (fabsf(end.VisibleX - startX) > wrapWidth)
-                {
-                    if (fitting.NextUnit) return fitting;
-                    if (flags != WrapUnit_None) return end;
-                    if (breakWords) return previous.NextUnit ? previous : end;
-                }
-                else if (flags != WrapUnit_None) fitting = end;
-                previous = end;
-            }
-            return fitting.NextUnit ? fitting : previous;
-        }
-
-        void WrapParagraph(SArray<Line>* lines, u32 index, const Paragraph& paragraph, f32 wrapWidth,
-            const WrapMetrics& shape, bool breakWords)
-        {
-            const u32 length = paragraph.Length;
-            const f32 endX = shape.WrapUnitCount ? shape.WrapUnits[shape.WrapUnitCount - 1].BoundaryX : shape.InitialCaret;
-            u32 start = 0;
-            u32 firstUnit = 0;
-            do
-            {
-                const f32 startX = firstUnit ? shape.WrapUnits[firstUnit - 1].BoundaryX : shape.InitialCaret;
-                const LineBreak end = wrapWidth > 0.0f && shape.WrapUnitCount
-                    ? FindLineBreak(shape, firstUnit, startX, wrapWidth, breakWords)
-                    : LineBreak{ length, endX, length, shape.WrapUnitCount };
-                Line line = {};
-                line.Start = paragraph.Start + start;
-                line.ParagraphIndex = index;
-                line.Length = end.VisibleEnd - start;
-                line.Left = min(startX, end.VisibleX);
-                line.Width = fabsf(end.VisibleX - startX);
-                line.HardBreak = end.Next >= length;
-                SArray_Push(lines, line);
-                start = end.Next;
-                firstUnit = end.NextUnit;
-            } while (start < length);
-        }
-
-        void KeepReflow(ParagraphCache& cache, ParagraphShape& shape, const Run& run)
-        {
-            if (shape.Reflow || !run.HasWrapMetrics) return;
-            SArena* arena = cache.Storage;
-            const WrapMetrics& source = run.Wrap;
-            const u32 count = source.WrapUnitCount;
-            const size_t flags = WrapUnitFlagBytes(count);
-            if (!count || arena->Used + sizeof(WrapMetrics) + alignof(WrapMetrics) + sizeof(WrapUnit) * count + flags
-                    > ReflowMetricMemoryBudget) return;
-            WrapMetrics* metrics = SArena_Push<WrapMetrics>(arena);
-            *metrics = source;
-            metrics->WrapUnits = SArena_PushCopy(arena, source.WrapUnits, count);
-            metrics->WrapFlags = SArena_PushCopy(arena, source.WrapFlags, flags);
-            shape.Reflow = metrics;
-        }
-
-        bool EvictRun(ParagraphCache& cache, u32 first, u32 last)
-        {
-            const u32 frame = UI::GetCurrentFrame();
-            u32 victim = cache.Count;
-            u32 oldest = 0;
-            u32 farthest = 0;
-            for (u32 i = 0; i < cache.Count; ++i)
-            {
-                const u32 index = cache.Indices[i];
-                if (index >= first && index <= last) continue;
-                const u32 distance = index < first ? first - index : index - last;
-                const u32 age = frame - cache[index].Retained->LastUsed;
-                if (age < oldest || (age == oldest && distance <= farthest)) continue;
-                oldest = age;
-                farthest = distance;
-                victim = i;
-            }
-            if (victim == cache.Count) return false;
-            ParagraphShape& shape = cache[cache.Indices[victim]];
-            cache.Indices[victim] = cache.Indices[--cache.Count];
-            KeepReflow(cache, shape, *shape.Retained);
-            DropRun(cache, shape);
-            Perf::Count(Perf::Counter::TextRunEvictions);
-            return true;
-        }
-
-        void KeepShape(const Layout* layout, u32 index, Run* run, u32 first = 0, u32 last = UINT32_MAX)
-        {
-            ParagraphCache& cache = *layout->Cache;
-            const size_t budget = cache.IsEditor() ? EditorShapeMemoryBudget : FullShapeMemoryBudget;
-            const size_t clusters = run->Shaped.ClusterCount;
-            size_t bytes = run->Storage->Arena->Used + clusters * sizeof(u32);
-            if (cache.IsEditor() && !run->BoundaryCount)
-                bytes += ((size_t)run->Request.Length + 1) * sizeof(Boundary) + clusters * (2 * sizeof(Bounds) + sizeof(u32));
-            if (cache.IsEditor() && !layout->ImplicitLines && !run->HasWrapMetrics && !cache[index].Reflow)
-                bytes += (size_t)run->Request.Length * sizeof(WrapUnit) + WrapUnitFlagBytes(run->Request.Length) + alignof(WrapUnit);
-            while (bytes > budget - cache.RetainedBytes || cache.Count == EditorRunLimit)
-            {
-                if (bytes <= budget && last != UINT32_MAX && EvictRun(cache, first, last)) continue;
-                KeepReflow(cache, cache[index], *run);
-                return;
-            }
-            if (cache.IsEditor()) cache.Indices[cache.Count++] = index;
-            cache.RetainedBytes += bytes;
-            run->RetainedBytes = bytes;
-            cache[index].Retained = run;
-            AddRef(run);
-        }
-
-        void CopyStyles(Layout* layout, SArena* arena, const Renderer::Text::StyleSpan* spans, u32 spanCount)
-        {
-            if (!spanCount) return;
-            auto* copied = SArena_PushCopy(arena, spans, spanCount);
-            for (u32 i = 0; i < spanCount; i++) copied[i].Font = copied[i].Font.Sanitized();
-            layout->Spans = copied;
-            layout->SpanCount = spanCount;
-        }
-
-        void AllocateLayout(FlowCache* flow, const Renderer::Text::StyleSpan* spans, u32 spanCount, bool editor)
-        {
-            SArena* storage = SArena_Create({ .Name = "text layout",
-                .Reserve = ReflowMetricMemoryBudget + sizeof(Layout) + (size_t)spanCount * sizeof(*spans) + 64 });
-            flow->Current = SArena_Push<Layout>(storage);
-            ParagraphCache* cache = SArena_Push<ParagraphCache>(storage);
-            cache->Storage = storage;
-            if (editor) cache->Indices = SArena_PushArrayRaw<u32>(storage, EditorRunLimit);
-            flow->Current->Cache = cache;
-            CopyStyles(flow->Current, storage, spans, spanCount);
-        }
-
-        Run* ShapeParagraph(const Layout* layout, const Paragraph& paragraph,
-            Renderer::Text::ShapeCacheMode mode = Renderer::Text::ShapeCacheMode::Shared)
-        {
-            const SArenaTemp scratch = SArena_BeginScratch();
-            Run* run = MakeRun(ParagraphRequest(scratch.Arena, *layout, paragraph), nullptr, mode);
-            SArena_EndScratch(scratch);
-            return run;
-        }
-
-        struct ParagraphScan
-        {
-            u32 Slots[256] = {};
-
-            ParagraphShape* FindDuplicate(const Layout& layout, u32 index)
-            {
-                if (layout.SpanCount) return nullptr;
-                const Paragraph& p = layout.Paragraphs[index];
-                const SChar* text = layout.Text + p.Start;
-                u32& slot = Slots[Hash64Chars(text, p.Length) % LoopUI::ArrayCount(Slots)];
-                const u32 previous = slot;
-                slot = index + 1;
-                if (!previous) return nullptr;
-                const Paragraph& candidate = layout.Paragraphs[previous - 1];
-                if (candidate.Length != p.Length || memcmp(text, layout.Text + candidate.Start, (size_t)p.Length * sizeof(SChar)))
-                    return nullptr;
-                return &(*layout.Cache)[previous - 1];
-            }
-        };
-
-        void LayoutParagraph(Layout* layout, SArray<Line>* lines, u32 i, f32 width, bool breakWords,
-            ParagraphScan* scan = nullptr)
-        {
-            const Paragraph& p = layout->Paragraphs[i];
-            ParagraphCache& cache = *layout->Cache;
-            ParagraphShape& shape = cache[i];
-            if (scan && !shape.Retained && !shape.Reflow && p.Length)
-            {
-                if (ParagraphShape* previous = scan->FindDuplicate(*layout, i))
-                {
-                    if (previous->Retained) KeepReflow(cache, *previous, *previous->Retained);
-                    shape.Reflow = previous->Reflow;
-                    shape.NaturalWidth = previous->NaturalWidth;
+                    SArray_ReleaseOwned(&cache.Entries);
+                    SArena_Release(cache.Storage);
                 }
             }
-            if ((width <= 0.0f && shape.NaturalWidth >= 0.0f) || !p.Length)
-            {
-                SArray_Push(lines, Line{ p.Start, p.Length, 0, max(0.0f, shape.NaturalWidth), i, true });
-                return;
-            }
-            if (shape.Reflow)
-            {
-                WrapParagraph(lines, i, p, width, *shape.Reflow, breakWords);
-                return;
-            }
-            using Renderer::Text::ShapeCacheMode;
-            const auto mode = scan ? ShapeCacheMode::LookupOnly : ShapeCacheMode::Shared;
-            Run* temporary = cache.Storage && !shape.Retained ? ShapeParagraph(layout, p, mode) : nullptr;
-            Run* run = temporary ? temporary : shape.Retained;
-            if (!run)
-            {
-                SArray_Push(lines, Line{ p.Start, p.Length, 0, 0, i, true });
-                return;
-            }
-            shape.NaturalWidth = run->Shaped.Width;
-            if (layout->SpanCount) layout->LineHeight = max(layout->LineHeight, run->Shaped.PrimaryMetrics.LineHeight);
-            if (width > 0.0f)
-            {
-                EnsureWrapMetrics(run);
-                WrapParagraph(lines, i, p, width, run->Wrap, breakWords);
-            }
-            else SArray_Push(lines, Line{ p.Start, p.Length, 0, shape.NaturalWidth, i, true });
-            if (temporary)
-            {
-                KeepShape(layout, i, run);
-                ReleaseRun(temporary);
-            }
-        }
 
-        void ReplaceStoredLines(State* state, SArena* scratch, f32 width, DirtyRange range, bool& lostWidest)
-        {
-            FlowCache& flow = state->Flow;
-            Layout* layout = flow.Current;
-            const u32 begin = FirstLineOfParagraph(layout, range.First);
-            const u32 end = FirstLineOfParagraph(layout, range.First + range.PreviousCount);
-
-            const SArenaTemp temp = SArena_BeginTemp(scratch);
-            Line local[8];
-            const u32 affected = range.End - range.First;
-            SArray<Line> changed = { local, 0, LoopUI::ArrayCount(local), scratch, nullptr };
-            if (affected > changed.Capacity) changed = SArray_Make<Line>(scratch, affected);
-            ParagraphScan scan;
-            const bool scanning = layout->Cache->IsEditor() && affected > 1;
-            for (u32 i = range.First; i < range.End; ++i)
-                LayoutParagraph(layout, &changed, i, width, state->Configuration.Editable, scanning ? &scan : nullptr);
-
-            auto& lines = flow.Lines;
-            const u32 next = begin + changed.Count;
-            for (u32 i = begin; !lostWidest && i < end; ++i)
-                lostWidest = layout->ContentWidth > 0 && lines.Data[i].Width == layout->ContentWidth;
-            SpliceRows(lines, end, next, "text rows");
-            if (next < lines.Count)
+            void ReleaseLayoutStorage(FlowCache& flow)
             {
-                const u32 offset = layout->Paragraphs[range.End].Start - lines.Data[next].Start;
-                const u32 shift = range.End - lines.Data[next].ParagraphIndex;
-                if (offset || shift)
+                ReleaseShapes(flow.Current);
+                SArray_ReleaseOwned(&flow.Lines);
+                flow = {};
+            }
+
+            bool IsBreakingSpace(u32 codepoint)
+            {
+                return Shaping::IsSpaceOrTab(codepoint)
+                    || codepoint == 0x1680
+                    || (codepoint >= 0x2000 && codepoint <= 0x2006)
+                    || codepoint == 0x2008
+                    || codepoint == 0x2009
+                    || codepoint == 0x200A
+                    || codepoint == 0x205F
+                    || codepoint == 0x3000;
+            }
+
+            bool IsBreakAfterChar(u32 codepoint)
+            {
+                return codepoint == u'-'
+                    || codepoint == u'/'
+                    || codepoint == 0x00AD
+                    || codepoint == 0x2010
+                    || codepoint == 0x2013
+                    || codepoint == 0x2014;
+            }
+
+            bool IsCjk(u32 codepoint)
+            {
+                return (codepoint >= 0x1100 && codepoint <= 0x11FF) || (codepoint >= 0x2E80 && codepoint <= 0x303E)
+                    || (codepoint >= 0x3041 && codepoint <= 0x33FF) || (codepoint >= 0x3400 && codepoint <= 0x4DBF)
+                    || (codepoint >= 0x4E00 && codepoint <= 0x9FFF) || (codepoint >= 0xA000 && codepoint <= 0xA4CF)
+                    || (codepoint >= 0xAC00 && codepoint <= 0xD7A3) || (codepoint >= 0xF900 && codepoint <= 0xFAFF)
+                    || (codepoint >= 0xFF00 && codepoint <= 0xFF60) || (codepoint >= 0x20000 && codepoint <= 0x2FA1F);
+            }
+
+            bool IsNoBreakBefore(u32 codepoint)
+            {
+                return codepoint == 0x3001 || codepoint == 0x3002
+                    || codepoint == 0x3009 || codepoint == 0x300B || codepoint == 0x300D
+                    || codepoint == 0x300F || codepoint == 0x3011 || codepoint == 0x3015
+                    || codepoint == 0xFF01 || codepoint == 0xFF09 || codepoint == 0xFF0C
+                    || codepoint == 0xFF0E || codepoint == 0xFF1A || codepoint == 0xFF1B
+                    || codepoint == 0xFF1F || codepoint == 0xFF3D || codepoint == 0xFF5D;
+            }
+
+            bool IsNoBreakAfter(u32 codepoint)
+            {
+                return codepoint == 0x3008
+                    || codepoint == 0x300A
+                    || codepoint == 0x300C
+                    || codepoint == 0x300E
+                    || codepoint == 0x3010
+                    || codepoint == 0x3014
+                    || codepoint == 0xFF08
+                    || codepoint == 0xFF3B
+                    || codepoint == 0xFF5B;
+            }
+
+            u32 CodepointAt(const SChar* text, u32 length, u32 index)
+            {
+                if (index >= length) return 0;
+                const u32 first = (u32)(u16)text[index];
+                if (first < 0xD800 || first > 0xDFFF) return first;
+                u32 codepoint = 0;
+                u32 units = 0;
+                Emoji::DecodeUtf16(text, length, index, &codepoint, &units);
+                return codepoint;
+            }
+
+            f32 CaretBoundaryX(const Renderer::Text::ShapedText& shaped, u32 index)
+            {
+                index = min(index, shaped.TextLength);
+                if (shaped.CaretOffsets) return shaped.CaretOffsets[index];
+
+                f32 left = 0.0f;
+                f32 right = 0.0f;
+                Renderer::Text::RangeBounds(shaped, 0, index, &left, &right);
+                return index ? right : left;
+            }
+
+            WrapUnitFlags ClassifyWrapUnit(u32 codepoint, u32 nextCodepoint, bool atEnd)
+            {
+                if (codepoint <= 0x7F)
                 {
-                    for (u32 i = next; i < lines.Count; ++i)
+                    if (Shaping::IsSpaceOrTab(codepoint)) return WrapUnit_BreakingSpace;
+                    else if (atEnd || codepoint == u'-' || codepoint == u'/') return WrapUnit_BreakAfter;
+                    return WrapUnit_None;
+                }
+                if (IsBreakingSpace(codepoint)) return WrapUnit_BreakingSpace;
+                if (atEnd || IsBreakAfterChar(codepoint)
+                    || ((IsCjk(codepoint) || IsCjk(nextCodepoint)) && !IsNoBreakAfter(codepoint) && !IsNoBreakBefore(nextCodepoint)))
+                {
+                    return WrapUnit_BreakAfter;
+                }
+                return WrapUnit_None;
+            }
+
+            void SetWrapUnitFlag(u8* packedFlags, u32 unitIndex, WrapUnitFlags flags)
+            {
+                const u32 shift = (unitIndex & 3u) * 2u;
+                u8& packed = packedFlags[unitIndex >> 2];
+                packed = (u8)((packed & ~(3u << shift)) | ((u32)flags << shift));
+            }
+
+            void ClassifyWrapUnits(const SChar* text, u32 length, const WrapUnit* units, u8* packedFlags, u32 unitCount)
+            {
+                u32 codepoint = unitCount ? CodepointAt(text, length, 0) : 0;
+                for (u32 i = 0; i < unitCount; i++)
+                {
+                    const WrapUnit& unit = units[i];
+                    const bool atEnd = unit.End >= length;
+                    const u32 nextStart = unit.End;
+                    const u32 nextCodepoint = !atEnd && i + 1 < unitCount ? CodepointAt(text, length, nextStart) : 0;
+                    SetWrapUnitFlag(packedFlags, i, ClassifyWrapUnit(codepoint, nextCodepoint, atEnd));
+                    codepoint = nextCodepoint;
+                }
+            }
+
+            void EnsureWrapMetrics(Run* run)
+            {
+                if (!run || run->HasWrapMetrics) return;
+                Shaping::EnsureIndex(*run);
+                SArena* arena = run->Storage->Arena;
+                const size_t before = arena->Used;
+                const u32 count = run->BoundaryCount > 0 ? run->BoundaryCount - 1 : 0;
+                WrapUnit* units = count ? SArena_PushArrayRaw<WrapUnit>(arena, count) : nullptr;
+                for (u32 i = 0; i < count; i++)
+                {
+                    const u32 end = run->Boundaries[i + 1].Position;
+                    units[i] = { end, CaretBoundaryX(run->Shaped, end) };
+                }
+
+                const size_t flagBytes = WrapUnitFlagBytes(count);
+                u8* packedFlags = flagBytes ? SArena_PushArray<u8>(arena, flagBytes) : nullptr;
+                ClassifyWrapUnits(run->Request.Text, run->Request.Length, units, packedFlags, count);
+
+                run->Wrap = { units, packedFlags, count, CaretBoundaryX(run->Shaped, 0) };
+                run->HasWrapMetrics = true;
+                run->Bytes += arena->Used - before;
+            }
+
+            Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, const Paragraph& paragraph)
+            {
+                const u32 paraStart = paragraph.Start;
+                Renderer::Text::ShapeRequest request = { layout.Text + paraStart, paragraph.Length, layout.Font };
+                if (!layout.SpanCount || !paragraph.Length) return request;
+                const u32 paraEnd = paraStart + paragraph.Length;
+                const auto overlaps = [&](const Renderer::Text::StyleSpan& span)
+                {
+                    return span.Length && span.Start < paraEnd && span.Start + span.Length > paraStart;
+                };
+                u32 count = 0;
+                for (u32 i = 0; i < layout.SpanCount; ++i)
+                    if (overlaps(layout.Spans[i])) ++count;
+                if (count == 0) return request;
+                auto* sliced = SArena_PushArray<Renderer::Text::StyleSpan>(arena, count);
+                for (u32 i = 0; i < layout.SpanCount; ++i)
+                {
+                    const auto& span = layout.Spans[i];
+                    if (!overlaps(span)) continue;
+                    const u32 start = max(span.Start, paraStart);
+                    const u32 end = min(span.Start + span.Length, paraEnd);
+                    sliced[request.SpanCount++] = { start - paraStart, end - start, span.Font };
+                }
+                request.Spans = sliced;
+                return request;
+            }
+
+            void MarkDirty(FlowCache& flow, u32 first, u32 end, u32 next, u32 count)
+            {
+                const i64 shift = (i64)next - end;
+                u32 begin = 0;
+                while (begin < flow.DirtyCount && flow.Dirty[begin].End < first) ++begin;
+                u32 after = begin;
+                i64 previousDelta = 0;
+                while (after < flow.DirtyCount && flow.Dirty[after].First <= end)
+                {
+                    const DirtyRange& range = flow.Dirty[after++];
+                    first = min(first, range.First);
+                    end = max(end, range.End);
+                    previousDelta += (i64)range.PreviousCount - (range.End - range.First);
+                }
+                if (begin == after && flow.DirtyCount == LoopUI::ArrayCount(flow.Dirty))
+                {
+                    flow.Dirty[0] = { 0, count, flow.Current->ParagraphCount };
+                    flow.DirtyCount = 1;
+                    return;
+                }
+                const u32 trailing = flow.DirtyCount - after;
+                if (trailing) memmove(flow.Dirty + begin + 1, flow.Dirty + after, trailing * sizeof(DirtyRange));
+                flow.DirtyCount = begin + 1 + trailing;
+                flow.Dirty[begin] = { first, (u32)(end + shift), (u32)(end - first + previousDelta) };
+                for (u32 i = begin + 1; i < flow.DirtyCount; ++i)
+                {
+                    flow.Dirty[i].First = (u32)(flow.Dirty[i].First + shift);
+                    flow.Dirty[i].End = (u32)(flow.Dirty[i].End + shift);
+                }
+            }
+
+            void DropRun(ParagraphCache& cache, ParagraphShape& shape)
+            {
+                if (!shape.Retained) return;
+                cache.RetainedBytes -= shape.Retained->RetainedBytes;
+                Shaping::ReleaseRun(shape.Retained);
+                shape.Retained = nullptr;
+            }
+
+            void ReplaceShapes(Layout* layout, const SArray<Paragraph>& paragraphs, u32 first, u32 end, u32 next)
+            {
+                ParagraphCache& cache = *layout->Cache;
+                layout->NextWidth = min(layout->NextWidth, first);
+                u32 kept = 0;
+                for (u32 i = 0; i < cache.Count; ++i)
+                {
+                    const u32 index = cache.Indices[i];
+                    if (index < first) cache.Indices[kept++] = index;
+                    else if (index >= end) cache.Indices[kept++] = index - end + next;
+                }
+                cache.Count = kept;
+                for (u32 i = first; i < end; ++i)
+                {
+                    if (layout->ImplicitLines)
                     {
-                        lines.Data[i].Start += offset;
-                        lines.Data[i].ParagraphIndex += shift;
+                        const f32 width = cache[i].NaturalWidth;
+                        if (width < 0) --layout->UnknownWidths;
+                        else if (width > 0 && width == layout->ContentWidth) layout->WidthDirty = true;
+                    }
+                    DropRun(cache, cache[i]);
+                }
+                Content::SpliceRows(cache.Entries, end, next, "text shapes");
+                for (u32 i = first; i < next; ++i)
+                {
+                    cache[i] = {};
+                    if (!paragraphs.Data[i].Length) cache[i].NaturalWidth = 0;
+                    else if (layout->ImplicitLines) ++layout->UnknownWidths;
+                }
+                Content::TrimRows(cache.Entries);
+            }
+
+            struct LineBreak
+            {
+                u32 VisibleEnd;
+                f32 VisibleX;
+                u32 Next;
+                u32 NextUnit;
+            };
+
+            LineBreak FindLineBreak(const WrapMetrics& shape, u32 firstUnit, f32 startX, f32 wrapWidth, bool breakWords)
+            {
+                const WrapUnit* units = shape.WrapUnits;
+                const u32 count = shape.WrapUnitCount;
+                LineBreak fitting = {};
+                LineBreak previous = {};
+                for (u32 i = firstUnit; i < count;)
+                {
+                    const WrapUnitFlags flags = WrapUnitFlagAt(shape.WrapFlags, i);
+                    LineBreak end;
+                    if (flags & WrapUnit_BreakingSpace)
+                    {
+                        const WrapUnit before = i ? units[i - 1] : WrapUnit{ 0, shape.InitialCaret };
+                        do { i++; } while (i < count && (WrapUnitFlagAt(shape.WrapFlags, i) & WrapUnit_BreakingSpace));
+                        const WrapUnit& last = units[i - 1];
+                        if (i == count && fabsf(last.BoundaryX - startX) <= wrapWidth)
+                            return { last.End, last.BoundaryX, last.End, i };
+                        end = { before.End, before.BoundaryX, last.End, i };
+                    }
+                    else
+                    {
+                        const WrapUnit& unit = units[i++];
+                        end = { unit.End, unit.BoundaryX, unit.End, i };
+                    }
+
+                    if (fabsf(end.VisibleX - startX) > wrapWidth)
+                    {
+                        if (fitting.NextUnit) return fitting;
+                        if (flags != WrapUnit_None) return end;
+                        if (breakWords) return previous.NextUnit ? previous : end;
+                    }
+                    else if (flags != WrapUnit_None) fitting = end;
+                    previous = end;
+                }
+                return fitting.NextUnit ? fitting : previous;
+            }
+
+            void WrapParagraph(SArray<Line>* lines, u32 index, const Paragraph& paragraph, f32 wrapWidth,
+                const WrapMetrics& shape, bool breakWords)
+            {
+                const u32 length = paragraph.Length;
+                const f32 endX = shape.WrapUnitCount ? shape.WrapUnits[shape.WrapUnitCount - 1].BoundaryX : shape.InitialCaret;
+                u32 start = 0;
+                u32 firstUnit = 0;
+                do
+                {
+                    const f32 startX = firstUnit ? shape.WrapUnits[firstUnit - 1].BoundaryX : shape.InitialCaret;
+                    const LineBreak end = wrapWidth > 0.0f && shape.WrapUnitCount
+                        ? FindLineBreak(shape, firstUnit, startX, wrapWidth, breakWords)
+                        : LineBreak{ length, endX, length, shape.WrapUnitCount };
+                    Line line = {};
+                    line.Start = paragraph.Start + start;
+                    line.ParagraphIndex = index;
+                    line.Length = end.VisibleEnd - start;
+                    line.Left = min(startX, end.VisibleX);
+                    line.Width = fabsf(end.VisibleX - startX);
+                    line.HardBreak = end.Next >= length;
+                    SArray_Push(lines, line);
+                    start = end.Next;
+                    firstUnit = end.NextUnit;
+                } while (start < length);
+            }
+
+            void KeepReflow(ParagraphCache& cache, ParagraphShape& shape, const Run& run)
+            {
+                if (shape.Reflow || !run.HasWrapMetrics) return;
+                SArena* arena = cache.Storage;
+                const WrapMetrics& source = run.Wrap;
+                const u32 count = source.WrapUnitCount;
+                const size_t flags = WrapUnitFlagBytes(count);
+                if (!count || arena->Used + sizeof(WrapMetrics) + alignof(WrapMetrics) + sizeof(WrapUnit) * count + flags
+                        > ReflowMetricMemoryBudget) return;
+                WrapMetrics* metrics = SArena_Push<WrapMetrics>(arena);
+                *metrics = source;
+                metrics->WrapUnits = SArena_PushCopy(arena, source.WrapUnits, count);
+                metrics->WrapFlags = SArena_PushCopy(arena, source.WrapFlags, flags);
+                shape.Reflow = metrics;
+            }
+
+            bool EvictRun(ParagraphCache& cache, u32 first, u32 last)
+            {
+                const u32 frame = UI::GetCurrentFrame();
+                u32 victim = cache.Count;
+                u32 oldest = 0;
+                u32 farthest = 0;
+                for (u32 i = 0; i < cache.Count; ++i)
+                {
+                    const u32 index = cache.Indices[i];
+                    if (index >= first && index <= last) continue;
+                    const u32 distance = index < first ? first - index : index - last;
+                    const u32 age = frame - cache[index].Retained->LastUsed;
+                    if (age < oldest || (age == oldest && distance <= farthest)) continue;
+                    oldest = age;
+                    farthest = distance;
+                    victim = i;
+                }
+                if (victim == cache.Count) return false;
+                ParagraphShape& shape = cache[cache.Indices[victim]];
+                cache.Indices[victim] = cache.Indices[--cache.Count];
+                KeepReflow(cache, shape, *shape.Retained);
+                DropRun(cache, shape);
+                Perf::Count(Perf::Counter::TextRunEvictions);
+                return true;
+            }
+
+            void KeepShape(const Layout* layout, u32 index, Run* run, u32 first = 0, u32 last = UINT32_MAX)
+            {
+                ParagraphCache& cache = *layout->Cache;
+                const size_t budget = cache.IsEditor() ? EditorShapeMemoryBudget : FullShapeMemoryBudget;
+                const size_t clusters = run->Shaped.ClusterCount;
+                size_t bytes = run->Storage->Arena->Used + clusters * sizeof(u32);
+                if (cache.IsEditor() && !run->BoundaryCount)
+                    bytes += ((size_t)run->Request.Length + 1) * sizeof(Boundary) + clusters * (2 * sizeof(Bounds) + sizeof(u32));
+                if (cache.IsEditor() && !layout->ImplicitLines && !run->HasWrapMetrics && !cache[index].Reflow)
+                    bytes += (size_t)run->Request.Length * sizeof(WrapUnit) + WrapUnitFlagBytes(run->Request.Length) + alignof(WrapUnit);
+                while (bytes > budget - cache.RetainedBytes || cache.Count == EditorRunLimit)
+                {
+                    if (bytes <= budget && last != UINT32_MAX && EvictRun(cache, first, last)) continue;
+                    KeepReflow(cache, cache[index], *run);
+                    return;
+                }
+                if (cache.IsEditor()) cache.Indices[cache.Count++] = index;
+                cache.RetainedBytes += bytes;
+                run->RetainedBytes = bytes;
+                cache[index].Retained = run;
+                Shaping::AddRef(run);
+            }
+
+            void CopyStyles(Layout* layout, SArena* arena, const Renderer::Text::StyleSpan* spans, u32 spanCount)
+            {
+                if (!spanCount) return;
+                auto* copied = SArena_PushCopy(arena, spans, spanCount);
+                for (u32 i = 0; i < spanCount; i++) copied[i].Font = copied[i].Font.Sanitized();
+                layout->Spans = copied;
+                layout->SpanCount = spanCount;
+            }
+
+            void AllocateLayout(FlowCache* flow, const Renderer::Text::StyleSpan* spans, u32 spanCount, bool editor)
+            {
+                SArena* storage = SArena_Create({ .Name = "text layout",
+                    .Reserve = ReflowMetricMemoryBudget + sizeof(Layout) + (size_t)spanCount * sizeof(*spans) + 64 });
+                flow->Current = SArena_Push<Layout>(storage);
+                ParagraphCache* cache = SArena_Push<ParagraphCache>(storage);
+                cache->Storage = storage;
+                if (editor) cache->Indices = SArena_PushArrayRaw<u32>(storage, EditorRunLimit);
+                flow->Current->Cache = cache;
+                CopyStyles(flow->Current, storage, spans, spanCount);
+            }
+
+            Run* ShapeParagraph(const Layout* layout, const Paragraph& paragraph,
+                Renderer::Text::ShapeCacheMode mode = Renderer::Text::ShapeCacheMode::Shared)
+            {
+                const SArenaTemp scratch = SArena_BeginScratch();
+                Run* run = Shaping::MakeRun(ParagraphRequest(scratch.Arena, *layout, paragraph), nullptr, mode);
+                SArena_EndScratch(scratch);
+                return run;
+            }
+
+            struct ParagraphScan
+            {
+                u32 Slots[256] = {};
+
+                ParagraphShape* FindDuplicate(const Layout& layout, u32 index)
+                {
+                    if (layout.SpanCount) return nullptr;
+                    const Paragraph& p = layout.Paragraphs[index];
+                    const SChar* text = layout.Text + p.Start;
+                    u32& slot = Slots[Hash64Chars(text, p.Length) % LoopUI::ArrayCount(Slots)];
+                    const u32 previous = slot;
+                    slot = index + 1;
+                    if (!previous) return nullptr;
+                    const Paragraph& candidate = layout.Paragraphs[previous - 1];
+                    if (candidate.Length != p.Length || memcmp(text, layout.Text + candidate.Start, (size_t)p.Length * sizeof(SChar)))
+                        return nullptr;
+                    return &(*layout.Cache)[previous - 1];
+                }
+            };
+
+            void LayoutParagraph(Layout* layout, SArray<Line>* lines, u32 i, f32 width, bool breakWords,
+                ParagraphScan* scan = nullptr)
+            {
+                const Paragraph& p = layout->Paragraphs[i];
+                ParagraphCache& cache = *layout->Cache;
+                ParagraphShape& shape = cache[i];
+                if (scan && !shape.Retained && !shape.Reflow && p.Length)
+                {
+                    if (ParagraphShape* previous = scan->FindDuplicate(*layout, i))
+                    {
+                        if (previous->Retained) KeepReflow(cache, *previous, *previous->Retained);
+                        shape.Reflow = previous->Reflow;
+                        shape.NaturalWidth = previous->NaturalWidth;
                     }
                 }
-            }
-            memcpy(lines.Data + begin, changed.Data, (size_t)changed.Count * sizeof(Line));
-            layout->StoredLines = lines.Data;
-            layout->LineCount = lines.Count;
-            for (u32 i = begin; !lostWidest && i < next; ++i)
-                layout->ContentWidth = max(layout->ContentWidth, lines.Data[i].Width);
-            SArena_EndTemp(temp);
-        }
-
-        void UpdateLines(State* state, SArena* scratch, f32 width, bool incremental)
-        {
-            FlowCache& flow = state->Flow;
-            Layout* layout = flow.Current;
-            layout->Paragraphs = state->Doc.Paragraphs.Data;
-            layout->ParagraphCount = state->Doc.Paragraphs.Count;
-            layout->Text = state->Doc.Buffer.Data->Base;
-            layout->TextLength = state->Doc.Buffer.Data->Length;
-            bool lostWidest = !incremental;
-            if (!incremental)
-            {
-                flow.Lines.Count = layout->LineCount = 0;
-                flow.Dirty[0] = { 0, layout->ParagraphCount, 0 };
-                flow.DirtyCount = 1;
-            }
-            for (u32 i = 0; i < flow.DirtyCount; ++i)
-            {
-                const DirtyRange& range = flow.Dirty[i];
-                Perf::Count(Perf::Counter::TextParagraphs, range.End - range.First);
-                if (!layout->ImplicitLines) ReplaceStoredLines(state, scratch, width, range, lostWidest);
-            }
-            flow.DirtyCount = 0;
-            if (layout->ImplicitLines)
-            {
-                layout->LineCount = layout->ParagraphCount;
-                if (layout->WidthDirty)
+                if ((width <= 0.0f && shape.NaturalWidth >= 0.0f) || !p.Length)
                 {
-                    layout->ContentWidth = UnwrappedContentWidth(layout);
-                    layout->WidthDirty = false;
+                    SArray_Push(lines, Line{ p.Start, p.Length, 0, max(0.0f, shape.NaturalWidth), i, true });
+                    return;
                 }
-                return;
+                if (shape.Reflow)
+                {
+                    WrapParagraph(lines, i, p, width, *shape.Reflow, breakWords);
+                    return;
+                }
+                using Renderer::Text::ShapeCacheMode;
+                const auto mode = scan ? ShapeCacheMode::LookupOnly : ShapeCacheMode::Shared;
+                Run* temporary = cache.Storage && !shape.Retained ? ShapeParagraph(layout, p, mode) : nullptr;
+                Run* run = temporary ? temporary : shape.Retained;
+                if (!run)
+                {
+                    SArray_Push(lines, Line{ p.Start, p.Length, 0, 0, i, true });
+                    return;
+                }
+                shape.NaturalWidth = run->Shaped.Width;
+                if (layout->SpanCount) layout->LineHeight = max(layout->LineHeight, run->Shaped.PrimaryMetrics.LineHeight);
+                if (width > 0.0f)
+                {
+                    EnsureWrapMetrics(run);
+                    WrapParagraph(lines, i, p, width, run->Wrap, breakWords);
+                }
+                else SArray_Push(lines, Line{ p.Start, p.Length, 0, shape.NaturalWidth, i, true });
+                if (temporary)
+                {
+                    KeepShape(layout, i, run);
+                    Shaping::ReleaseRun(temporary);
+                }
             }
-            auto& lines = flow.Lines;
-            TrimRows(lines);
-            if (lostWidest)
+
+            void ReplaceStoredLines(State* state, SArena* scratch, f32 width, DirtyRange range, bool& lostWidest)
             {
-                layout->ContentWidth = 0;
-                for (u32 i = 0; i < lines.Count; ++i)
+                FlowCache& flow = state->Flow;
+                Layout* layout = flow.Current;
+                const u32 begin = FirstLineOfParagraph(layout, range.First);
+                const u32 end = FirstLineOfParagraph(layout, range.First + range.PreviousCount);
+
+                const SArenaTemp temp = SArena_BeginTemp(scratch);
+                Line local[8];
+                const u32 affected = range.End - range.First;
+                SArray<Line> changed = { local, 0, LoopUI::ArrayCount(local), scratch, nullptr };
+                if (affected > changed.Capacity) changed = SArray_Make<Line>(scratch, affected);
+                ParagraphScan scan;
+                const bool scanning = layout->Cache->IsEditor() && affected > 1;
+                for (u32 i = range.First; i < range.End; ++i)
+                    LayoutParagraph(layout, &changed, i, width, state->Configuration.Editable, scanning ? &scan : nullptr);
+
+                auto& lines = flow.Lines;
+                const u32 next = begin + changed.Count;
+                for (u32 i = begin; !lostWidest && i < end; ++i)
+                    lostWidest = layout->ContentWidth > 0 && lines.Data[i].Width == layout->ContentWidth;
+                Content::SpliceRows(lines, end, next, "text rows");
+                if (next < lines.Count)
+                {
+                    const u32 offset = layout->Paragraphs[range.End].Start - lines.Data[next].Start;
+                    const u32 shift = range.End - lines.Data[next].ParagraphIndex;
+                    if (offset || shift)
+                    {
+                        for (u32 i = next; i < lines.Count; ++i)
+                        {
+                            lines.Data[i].Start += offset;
+                            lines.Data[i].ParagraphIndex += shift;
+                        }
+                    }
+                }
+                memcpy(lines.Data + begin, changed.Data, (size_t)changed.Count * sizeof(Line));
+                layout->StoredLines = lines.Data;
+                layout->LineCount = lines.Count;
+                for (u32 i = begin; !lostWidest && i < next; ++i)
                     layout->ContentWidth = max(layout->ContentWidth, lines.Data[i].Width);
+                SArena_EndTemp(temp);
             }
-        }
 
-        struct ShapedRangeLease
-        {
-            ShapedRange Range = {};
-            PreparedLines Prepared = {};
-        };
-
-        bool AcquireShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, SArena* arena, ShapedRangeLease* lease)
-        {
-            *lease = {};
-            if (GetShapedRange(layout, lineIndex, prepared, &lease->Range)) return true;
-            PrepareLines(layout, lineIndex, lineIndex + 1, &lease->Prepared, arena);
-            return GetShapedRange(layout, lineIndex, &lease->Prepared, &lease->Range);
-        }
-
-        void ReleaseShapedRange(ShapedRangeLease* lease)
-        {
-            ReleasePreparedLines(&lease->Prepared);
-            *lease = {};
-        }
-
-        bool LayoutMatchesText(const State* state)
-        {
-            const FlowCache& flow = state->Flow;
-            const SString buffer = state->Doc.Buffer;
-            return flow.Current && !flow.DirtyCount
-                && buffer.Data && state->Doc.IndexedRevision == SString_Revision(buffer);
-        }
-
-        u32 CaretStop(const Layout* layout, u32 index, bool forward, u32 fallback)
-        {
-            if (!layout || layout->LineCount == 0) return fallback;
-            u32 lineIndex = LineIndexFromIndex(layout, index);
-            if (!forward && lineIndex > 0 && layout->LineAt(lineIndex).Start == index) lineIndex--;
-            const Line line = layout->LineAt(lineIndex);
-            const u32 lineEnd = line.VisibleEnd();
-            if (forward ? (index < line.Start || index >= lineEnd) : (index <= line.Start || index > lineEnd)) return fallback;
-
-            const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
-            const u32 position = index - paragraphStart;
-            const u32 low = line.Start - paragraphStart;
-            const u32 high = lineEnd - paragraphStart;
-            u32 result = fallback;
-            const SArenaTemp scratch = SArena_BeginScratch();
-            ShapedRangeLease lease = {};
-            if (AcquireShapedRange(layout, lineIndex, nullptr, scratch.Arena, &lease) && lease.Range.Text)
+            void UpdateLines(State* state, SArena* scratch, f32 width, bool incremental)
             {
-                const u32 stop = forward ? min(NextBoundary(*lease.Range.Text, position), high) : max(BoundaryBefore(*lease.Range.Text, position - 1), low);
-                if (forward ? stop > position : stop < position) result = paragraphStart + stop;
+                FlowCache& flow = state->Flow;
+                Layout* layout = flow.Current;
+                layout->Paragraphs = state->Doc.Paragraphs.Data;
+                layout->ParagraphCount = state->Doc.Paragraphs.Count;
+                layout->Text = state->Doc.Buffer.Data->Base;
+                layout->TextLength = state->Doc.Buffer.Data->Length;
+                bool lostWidest = !incremental;
+                if (!incremental)
+                {
+                    flow.Lines.Count = layout->LineCount = 0;
+                    flow.Dirty[0] = { 0, layout->ParagraphCount, 0 };
+                    flow.DirtyCount = 1;
+                }
+                for (u32 i = 0; i < flow.DirtyCount; ++i)
+                {
+                    const DirtyRange& range = flow.Dirty[i];
+                    Perf::Count(Perf::Counter::TextParagraphs, range.End - range.First);
+                    if (!layout->ImplicitLines) ReplaceStoredLines(state, scratch, width, range, lostWidest);
+                }
+                flow.DirtyCount = 0;
+                if (layout->ImplicitLines)
+                {
+                    layout->LineCount = layout->ParagraphCount;
+                    if (layout->WidthDirty)
+                    {
+                        layout->ContentWidth = UnwrappedContentWidth(layout);
+                        layout->WidthDirty = false;
+                    }
+                    return;
+                }
+                auto& lines = flow.Lines;
+                Content::TrimRows(lines);
+                if (lostWidest)
+                {
+                    layout->ContentWidth = 0;
+                    for (u32 i = 0; i < lines.Count; ++i)
+                        layout->ContentWidth = max(layout->ContentWidth, lines.Data[i].Width);
+                }
             }
-            ReleaseShapedRange(&lease);
-            SArena_EndScratch(scratch);
-            return result;
+
+            struct ShapedRangeLease
+            {
+                ShapedRange Range = {};
+                PreparedLines Prepared = {};
+            };
+
+            bool AcquireShapedRange(const Layout* layout, u32 lineIndex, const PreparedLines* prepared, SArena* arena, ShapedRangeLease* lease)
+            {
+                *lease = {};
+                if (GetShapedRange(layout, lineIndex, prepared, &lease->Range)) return true;
+                PrepareLines(layout, lineIndex, lineIndex + 1, &lease->Prepared, arena);
+                return GetShapedRange(layout, lineIndex, &lease->Prepared, &lease->Range);
+            }
+
+            void ReleaseShapedRange(ShapedRangeLease* lease)
+            {
+                ReleasePreparedLines(&lease->Prepared);
+                *lease = {};
+            }
+
+            bool LayoutMatchesText(const State* state)
+            {
+                const FlowCache& flow = state->Flow;
+                const SString buffer = state->Doc.Buffer;
+                return flow.Current && !flow.DirtyCount
+                    && buffer.Data && state->Doc.IndexedRevision == SString_Revision(buffer);
+            }
         }
     }
 
@@ -2023,14 +2010,14 @@ namespace UI::TextCore
         if (!state || !scratch) return nullptr;
         font = font.Sanitized();
         const f32 resolvedLineHeightOverride = lineHeightOverride > 0.0f ? lineHeightOverride : 0.0f;
-        EnsureContent(state);
-        EnsureParagraphs(state);
+        Content::EnsureContent(state);
+        Content::EnsureParagraphs(state);
         FlowCache& flow = state->Flow;
         const bool implicitLines = deferUnwrapped && wrapWidth <= 0 && !spanCount;
         const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
         const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
-        const u64 spansHash = spanCount ? HashSpans(spans, spanCount, state->Doc.Buffer.Data->Length) : 0;
-        const bool sameText = LayoutMatchesText(state);
+        const u64 spansHash = spanCount ? Shaping::HashSpans(spans, spanCount, state->Doc.Buffer.Data->Length) : 0;
+        const bool sameText = Flow::LayoutMatchesText(state);
         const bool sameWrap = flow.WrapWidth == wrapWidth;
         const bool sameLineHeight = flow.LineHeightOverride == resolvedLineHeightOverride;
         const bool sameShape = flow.Current && flow.Current->Font == font && flow.MetricsGeneration == metricsGeneration
@@ -2040,16 +2027,16 @@ namespace UI::TextCore
 
         if (!sameShape)
         {
-            ReleaseShapes(flow.Current);
+            Flow::ReleaseShapes(flow.Current);
             if (implicitLines) SArray_ReleaseOwned(&flow.Lines);
-            AllocateLayout(&flow, spans, spanCount, state->Configuration.DocumentEditor);
+            Flow::AllocateLayout(&flow, spans, spanCount, state->Configuration.DocumentEditor);
             flow.Current->Font = font;
             flow.Current->ImplicitLines = implicitLines;
-            ReplaceShapes(flow.Current, state->Doc.Paragraphs, 0, 0, state->Doc.Paragraphs.Count);
+            Flow::ReplaceShapes(flow.Current, state->Doc.Paragraphs, 0, 0, state->Doc.Paragraphs.Count);
         }
         if (!sameShape || !sameLineHeight) flow.Current->LineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
         if (!sameText || !sameShape || !sameWrap)
-            UpdateLines(state, scratch, wrapWidth, sameShape && sameWrap);
+            Flow::UpdateLines(state, scratch, wrapWidth, sameShape && sameWrap);
         if (resolvedLineHeightOverride > 0) flow.Current->LineHeight = resolvedLineHeightOverride;
 
         flow.WrapWidth = wrapWidth;
@@ -2062,90 +2049,93 @@ namespace UI::TextCore
 
     namespace
     {
-        f32 NormalizeWrapWidth(f32 width) { return width <= 0.0f ? 0.0f : width; }
-
-        void ReleaseCachedLayoutRuns(CachedLayout* entry)
+        namespace Flow
         {
-            ReleaseShapes(&entry->Value);
-        }
+            f32 NormalizeWrapWidth(f32 width) { return width <= 0.0f ? 0.0f : width; }
 
-        void ClearCachedLayouts()
-        {
-            Internal::ArenaCache_Clear(&g_layoutCache.Cache, ReleaseCachedLayoutRuns);
-        }
-
-        SArena* EnsureLayoutCache()
-        {
-            const bool fresh = !g_layoutCache.Cache.OwnedArena;
-            SArena* arena = Internal::ArenaCache_Ensure(&g_layoutCache.Cache, c_layoutCacheConfig);
-            if (fresh)
+            void ReleaseCachedLayoutRuns(CachedLayout* entry)
             {
-                g_layoutCache.Generation = Renderer::GetFontMetricsGeneration();
-                g_layoutCache.FontGeneration = Renderer::GetDefaultFontGeneration();
+                ReleaseShapes(&entry->Value);
             }
-            return arena;
-        }
 
-        void TouchCachedLayout(RunCache* labels, CachedLayout* entry)
-        {
-            if (!Internal::ArenaCache_Touch(&g_layoutCache.Cache, entry)) return;
-            for (u32 i = 0; i < entry->Value.ParagraphCount; i++)
+            void ClearCachedLayouts()
             {
-                if (Run* run = (*entry->Value.Cache)[i].Retained) TouchRun(labels, run);
+                Internal::ArenaCache_Clear(&Shaping::g_layoutCache.Cache, ReleaseCachedLayoutRuns);
             }
-        }
 
-        void TrimCachedLayouts()
-        {
-            Internal::ArenaCache_Trim(&g_layoutCache.Cache, c_layoutCacheConfig, ReleaseCachedLayoutRuns);
-        }
+            SArena* EnsureLayoutCache()
+            {
+                const bool fresh = !Shaping::g_layoutCache.Cache.OwnedArena;
+                SArena* arena = Internal::ArenaCache_Ensure(&Shaping::g_layoutCache.Cache, Shaping::c_layoutCacheConfig);
+                if (fresh)
+                {
+                    Shaping::g_layoutCache.Generation = Renderer::GetFontMetricsGeneration();
+                    Shaping::g_layoutCache.FontGeneration = Renderer::GetDefaultFontGeneration();
+                }
+                return arena;
+            }
 
-        u64 LayoutRequestHash(const LayoutRequest& r)
-        {
-            u64 hash = HashTextSpec(r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
-            const f32 wrapWidth = NormalizeWrapWidth(r.WrapWidth);
-            u32 widthBits = 0;
-            memcpy(&widthBits, &wrapWidth, sizeof(widthBits));
-            return (hash ^ widthBits) * 1099511628211ull;
-        }
+            void TouchCachedLayout(RunCache* labels, CachedLayout* entry)
+            {
+                if (!Internal::ArenaCache_Touch(&Shaping::g_layoutCache.Cache, entry)) return;
+                for (u32 i = 0; i < entry->Value.ParagraphCount; i++)
+                {
+                    if (Run* run = (*entry->Value.Cache)[i].Retained) Shaping::TouchRun(labels, run);
+                }
+            }
 
-        bool SameLayoutContent(const CachedLayout& entry, const LayoutRequest& r)
-        {
-            const Layout& l = entry.Value;
-            return SameTextSpec(l.Text, l.TextLength, l.Font, l.Spans, l.SpanCount,
-                r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
-        }
+            void TrimCachedLayouts()
+            {
+                Internal::ArenaCache_Trim(&Shaping::g_layoutCache.Cache, Shaping::c_layoutCacheConfig, ReleaseCachedLayoutRuns);
+            }
 
-        bool SameLayoutRequest(const CachedLayout& entry, const LayoutRequest& request)
-        {
-            return entry.WrapWidth == NormalizeWrapWidth(request.WrapWidth) && SameLayoutContent(entry, request);
+            u64 LayoutRequestHash(const LayoutRequest& r)
+            {
+                u64 hash = Shaping::HashTextSpec(r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
+                const f32 wrapWidth = NormalizeWrapWidth(r.WrapWidth);
+                u32 widthBits = 0;
+                memcpy(&widthBits, &wrapWidth, sizeof(widthBits));
+                return (hash ^ widthBits) * 1099511628211ull;
+            }
+
+            bool SameLayoutContent(const CachedLayout& entry, const LayoutRequest& r)
+            {
+                const Layout& l = entry.Value;
+                return Shaping::SameTextSpec(l.Text, l.TextLength, l.Font, l.Spans, l.SpanCount,
+                    r.Text, r.Length, r.Font, r.Spans, r.SpanCount);
+            }
+
+            bool SameLayoutRequest(const CachedLayout& entry, const LayoutRequest& request)
+            {
+                return entry.WrapWidth == NormalizeWrapWidth(request.WrapWidth) && SameLayoutContent(entry, request);
+            }
         }
     }
 
     CachedLayout* AcquireLayout(const LayoutRequest& request, SArena* scratch, u32* outEpoch)
     {
         if (!scratch) return nullptr;
-        RunCache* labels = Labels();
-        SArena* arena = EnsureLayoutCache();
-        if (outEpoch) *outEpoch = g_layoutCache.Cache.ClearEpoch;
+        RunCache* labels = Shaping::Labels();
+        SArena* arena = Flow::EnsureLayoutCache();
+        if (outEpoch) *outEpoch = Shaping::g_layoutCache.Cache.ClearEpoch;
 
-        const u64 hash = LayoutRequestHash(request);
-        if (CachedLayout* existing = Internal::ArenaCache_Find(&g_layoutCache.Cache, hash,
-                [&](const CachedLayout& e) { return SameLayoutRequest(e, request); }))
+        const u64 hash = Flow::LayoutRequestHash(request);
+        if (CachedLayout* existing = Internal::ArenaCache_Find(&Shaping::g_layoutCache.Cache, hash,
+                [&](const CachedLayout& e) { return Flow::SameLayoutRequest(e, request); }))
         {
-            TouchCachedLayout(labels, existing);
+            Flow::TouchCachedLayout(labels, existing);
             return existing;
         }
 
         const size_t before = arena->Used;
         const Renderer::FontSpec font = request.Font.Sanitized();
-        const f32 wrapWidth = NormalizeWrapWidth(request.WrapWidth);
-        const SChar* ownedText = CopyText(arena, request.Text ? request.Text : S(""), request.Length);
+        const f32 wrapWidth = Flow::NormalizeWrapWidth(request.WrapWidth);
+        const SChar* ownedText = Shaping::CopyText(arena, request.Text ? request.Text : S(""), request.Length);
 
         const SArenaTemp scratchTemp = SArena_BeginTemp(scratch);
-        const u32 paragraphCount = CountLineBreaks(ownedText, request.Length) + 1;
+        const u32 paragraphCount = Content::CountLineBreaks(ownedText, request.Length) + 1;
         Paragraph* paragraphs = SArena_PushArray<Paragraph>(arena, paragraphCount);
-        InitializeParagraphs(ownedText, request.Length, paragraphs, paragraphCount);
+        Content::InitializeParagraphs(ownedText, request.Length, paragraphs, paragraphCount);
         CachedLayout* entry = SArena_Push<CachedLayout>(arena);
         entry->WrapWidth = wrapWidth;
         Layout& layout = entry->Value;
@@ -2157,16 +2147,16 @@ namespace UI::TextCore
         layout.Text = ownedText;
         layout.TextLength = request.Length;
         layout.LineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
-        CopyStyles(&layout, arena, request.Spans, request.SpanCount);
+        Flow::CopyStyles(&layout, arena, request.Spans, request.SpanCount);
         SArray<Line> lines = SArray_Make<Line>(scratch, paragraphCount);
         for (u32 i = 0; i < paragraphCount; i++)
         {
             const SArenaTemp temp = SArena_BeginTemp(scratch);
-            Run* run = RetainRun(labels, ParagraphRequest(scratch, layout, paragraphs[i]));
-            AddRef(run);
+            Run* run = Shaping::RetainRun(labels, Flow::ParagraphRequest(scratch, layout, paragraphs[i]));
+            Shaping::AddRef(run);
             SArray_Push(&layout.Cache->Entries, ParagraphShape{ run });
             SArena_EndTemp(temp);
-            LayoutParagraph(&layout, &lines, i, wrapWidth, false);
+            Flow::LayoutParagraph(&layout, &lines, i, wrapWidth, false);
         }
         layout.StoredLines = SArena_PushCopy(arena, lines.Data, lines.Count);
         layout.LineCount = lines.Count;
@@ -2174,25 +2164,25 @@ namespace UI::TextCore
         SArena_EndTemp(scratchTemp);
 
         entry->Bytes = arena->Used - before;
-        Internal::ArenaCache_Insert(&g_layoutCache.Cache, hash, entry);
+        Internal::ArenaCache_Insert(&Shaping::g_layoutCache.Cache, hash, entry);
         return entry;
     }
 
     bool TryReuseLayoutContent(CachedLayout* layout, u32 epoch, const LayoutRequest& request)
     {
-        RunCache* labels = Labels();
-        if (!layout || !g_layoutCache.Cache.OwnedArena || epoch != g_layoutCache.Cache.ClearEpoch) return false;
-        if (!SameLayoutContent(*layout, request)) return false;
-        TouchCachedLayout(labels, layout);
+        RunCache* labels = Shaping::Labels();
+        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch) return false;
+        if (!Flow::SameLayoutContent(*layout, request)) return false;
+        Flow::TouchCachedLayout(labels, layout);
         return true;
     }
 
     bool TryReuseLayoutWidth(CachedLayout* layout, u32 epoch, f32 wrapWidth)
     {
-        RunCache* labels = Labels();
-        if (!layout || !g_layoutCache.Cache.OwnedArena || epoch != g_layoutCache.Cache.ClearEpoch) return false;
-        if (layout->WrapWidth != NormalizeWrapWidth(wrapWidth)) return false;
-        TouchCachedLayout(labels, layout);
+        RunCache* labels = Shaping::Labels();
+        if (!layout || !Shaping::g_layoutCache.Cache.OwnedArena || epoch != Shaping::g_layoutCache.Cache.ClearEpoch) return false;
+        if (layout->WrapWidth != Flow::NormalizeWrapWidth(wrapWidth)) return false;
+        Flow::TouchCachedLayout(labels, layout);
         return true;
     }
 
@@ -2223,22 +2213,25 @@ namespace UI::TextCore
 
     namespace
     {
-        u32 LineIndexFromIndex(const Layout* layout, u32 index)
+        namespace Geometry
         {
-            if (!layout) return 0;
-            return layout->ImplicitLines ? IndexAtOffset(layout->Paragraphs, layout->ParagraphCount, index)
-                                         : IndexAtOffset(layout->StoredLines, layout->LineCount, index);
-        }
+            u32 LineIndexFromIndex(const Layout* layout, u32 index)
+            {
+                if (!layout) return 0;
+                return layout->ImplicitLines ? Content::IndexAtOffset(layout->Paragraphs, layout->ParagraphCount, index)
+                                             : Content::IndexAtOffset(layout->StoredLines, layout->LineCount, index);
+            }
 
-        u32 LineStart(const Layout* layout, u32 lineIndex)
-        {
-            return layout && lineIndex < layout->LineCount ? layout->LineAt(lineIndex).Start : 0;
-        }
+            u32 LineStart(const Layout* layout, u32 lineIndex)
+            {
+                return layout && lineIndex < layout->LineCount ? layout->LineAt(lineIndex).Start : 0;
+            }
 
-        u32 LineEnd(const Layout* layout, u32 lineIndex)
-        {
-            if (!layout || lineIndex >= layout->LineCount) return 0;
-            return layout->LineAt(lineIndex).VisibleEnd();
+            u32 LineEnd(const Layout* layout, u32 lineIndex)
+            {
+                if (!layout || lineIndex >= layout->LineCount) return 0;
+                return layout->LineAt(lineIndex).VisibleEnd();
+            }
         }
     }
 
@@ -2258,18 +2251,21 @@ namespace UI::TextCore
 
     namespace
     {
-        void RecordWidth(const Layout* layout, u32 index, f32 width)
+        namespace Geometry
         {
-            ParagraphShape& shape = (*layout->Cache)[index];
-            if (shape.NaturalWidth < 0) --layout->UnknownWidths;
-            shape.NaturalWidth = width;
-            layout->ContentWidth = max(layout->ContentWidth, width);
+            void RecordWidth(const Layout* layout, u32 index, f32 width)
+            {
+                ParagraphShape& shape = (*layout->Cache)[index];
+                if (shape.NaturalWidth < 0) --layout->UnknownWidths;
+                shape.NaturalWidth = width;
+                layout->ContentWidth = max(layout->ContentWidth, width);
+            }
         }
     }
 
     bool AdvanceContentWidth(const Layout* layout, f32 target)
     {
-        ParagraphScan scan;
+        Flow::ParagraphScan scan;
         u32 probes = 0;
         u32 units = 0;
         while (layout->ContentWidth < target && layout->HasUnmeasuredWidth() && probes < WidthProbeLimit)
@@ -2285,7 +2281,7 @@ namespace UI::TextCore
             if (const ParagraphShape* duplicate = scan.FindDuplicate(*layout, index)) width = duplicate->NaturalWidth;
             else if (!Renderer::Text::MeasureTransientWidth({ layout->Text + p.Start, p.Length, layout->Font }, width))
                 Log::Error("TextCore: width measurement failed (%u UTF16 units)", p.Length);
-            RecordWidth(layout, index, width);
+            Geometry::RecordWidth(layout, index, width);
             units += p.Length;
             if (units >= WidthUnitLimit) break;
         }
@@ -2323,11 +2319,11 @@ namespace UI::TextCore
             {
                 if (temporaryParagraph != line.ParagraphIndex)
                 {
-                    ReleaseRun(temporary);
-                    temporary = ShapeParagraph(layout, paragraph);
-                    if (temporary && layout->ImplicitLines) RecordWidth(layout, line.ParagraphIndex, temporary->Shaped.Width);
+                    Shaping::ReleaseRun(temporary);
+                    temporary = Flow::ShapeParagraph(layout, paragraph);
+                    if (temporary && layout->ImplicitLines) Geometry::RecordWidth(layout, line.ParagraphIndex, temporary->Shaped.Width);
                     if (temporary && layout->Cache->IsEditor())
-                        KeepShape(layout, line.ParagraphIndex, temporary,
+                        Flow::KeepShape(layout, line.ParagraphIndex, temporary,
                             layout->ParagraphAtLine(firstLine), layout->ParagraphAtLine(lastLine - 1));
                     temporaryParagraph = line.ParagraphIndex;
                 }
@@ -2338,12 +2334,12 @@ namespace UI::TextCore
             const u32 paraOffset = line.Start - paragraph.Start;
             const u32 rangeLength = clampLine ? (paragraph.Length - paraOffset) : line.Length;
             const Renderer::TextOverflow lineOverflow = clampLine ? Renderer::TextOverflow::Ellipsis : overflow;
-            PreparedRange* range = PrepareRange(run, paraOffset, rangeLength, arena, lineOverflow);
+            PreparedRange* range = Shaping::PrepareRange(run, paraOffset, rangeLength, arena, lineOverflow);
             if (!range) continue;
             if (!outPrepared->Leases) outPrepared->Leases = SArena_PushArray<PreparedRange*>(arena, lineCount);
             outPrepared->Leases[i - firstLine] = range;
         }
-        ReleaseRun(temporary);
+        Shaping::ReleaseRun(temporary);
     }
 
     void ReleasePreparedLines(PreparedLines* prepared)
@@ -2352,7 +2348,7 @@ namespace UI::TextCore
         if (prepared->Leases)
         {
             for (u32 i = 0; i < prepared->LineCount; ++i)
-                ReleasePreparedRange(prepared->Leases[i]);
+                Shaping::ReleasePreparedRange(prepared->Leases[i]);
         }
         *prepared = {};
     }
@@ -2375,7 +2371,7 @@ namespace UI::TextCore
         Run* run = (*layout->Cache)[line.ParagraphIndex].Retained;
         if (!run) return false;
         const u32 start = line.Start - paragraph.Start;
-        *outRange = PrepareGeometry(run, start, line.Length);
+        *outRange = Shaping::PrepareGeometry(run, start, line.Length);
         return true;
     }
 
@@ -2388,70 +2384,27 @@ namespace UI::TextCore
 
     namespace
     {
-        void DrawLineRange(const Layout* layout, u32 lineIndex, const ShapedRange& range, Rect32 rect, Color color,
-            Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount,
-            u8 decorations, bool forceEllipsis = false, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
+        namespace Geometry
         {
-            const u8 deco = Renderer::Text::SanitizeDecorations(decorations);
-            if (!paints || paintCount == 0)
+            u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr)
             {
-                return DrawShaped(range, rect, color, align, overflow, deco, nullptr, 0, forceEllipsis, decorationColor,
-                    decorationThickness);
-            }
+                if (!layout || layout->LineCount == 0) return 0;
+                const u32 clamped = min(lineIndex, layout->LineCount - 1);
+                const Line line = layout->LineAt(clamped);
+                if (line.Length == 0) return line.Start;
 
-            const Line line = layout->LineAt(lineIndex);
-            const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
-            const u32 rangeEnd = paragraphStart + range.Start + range.Length;
-            u32 lo = 0;
-            u32 hi = paintCount;
-            while (lo < hi)
-            {
-                const u32 mid = lo + (hi - lo) / 2;
-                if (paints[mid].Start + paints[mid].Length <= line.Start) lo = mid + 1;
-                else hi = mid;
-            }
-            if (lo >= paintCount || paints[lo].Start >= rangeEnd)
-            {
-                return DrawShaped(range, rect, color, align, overflow, deco, nullptr, 0, forceEllipsis, decorationColor,
-                    decorationThickness);
-            }
-
-            const SArenaTemp scratch = SArena_BeginScratch();
-            auto* local = SArena_PushArray<Renderer::Text::PaintSpan>(scratch.Arena, paintCount - lo);
-            u32 localCount = 0;
-            for (u32 i = lo; i < paintCount; i++)
-            {
-                if (paints[i].Start >= rangeEnd) break;
-                const u32 start = max(paints[i].Start, line.Start);
-                const u32 end = min(paints[i].Start + paints[i].Length, rangeEnd);
-                if (end > start)
+                u32 result = line.Start;
+                const SArenaTemp scratch = SArena_BeginScratch();
+                Flow::ShapedRangeLease lease = {};
+                if (Flow::AcquireShapedRange(layout, clamped, prepared, scratch.Arena, &lease))
                 {
-                    local[localCount++] = { start - paragraphStart, end - start, paints[i].TextColor, paints[i].Decorations,
-                        paints[i].DecorationColor, paints[i].DecorationThickness };
+                    const u32 offset = Shaping::HitTest(*lease.Range.Text, lease.Range.Start, lease.Range.Length, max(x, 0.0f));
+                    result = layout->Paragraphs[line.ParagraphIndex].Start + offset;
                 }
+                Flow::ReleaseShapedRange(&lease);
+                SArena_EndScratch(scratch);
+                return result;
             }
-            DrawShaped(range, rect, color, align, overflow, deco, local, localCount, forceEllipsis, decorationColor, decorationThickness);
-            SArena_EndScratch(scratch);
-        }
-
-        u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared)
-        {
-            if (!layout || layout->LineCount == 0) return 0;
-            const u32 clamped = min(lineIndex, layout->LineCount - 1);
-            const Line line = layout->LineAt(clamped);
-            if (line.Length == 0) return line.Start;
-
-            u32 result = line.Start;
-            const SArenaTemp scratch = SArena_BeginScratch();
-            ShapedRangeLease lease = {};
-            if (AcquireShapedRange(layout, clamped, prepared, scratch.Arena, &lease))
-            {
-                const u32 offset = HitTest(*lease.Range.Text, lease.Range.Start, lease.Range.Length, max(x, 0.0f));
-                result = layout->Paragraphs[line.ParagraphIndex].Start + offset;
-            }
-            ReleaseShapedRange(&lease);
-            SArena_EndScratch(scratch);
-            return result;
         }
     }
 
@@ -2459,25 +2412,25 @@ namespace UI::TextCore
     {
         Caret caret = {};
         if (!layout || layout->LineCount == 0) return caret;
-        caret.LineIndex = LineIndexFromIndex(layout, index);
+        caret.LineIndex = Geometry::LineIndexFromIndex(layout, index);
         const Line line = layout->LineAt(caret.LineIndex);
         if (line.Length == 0) return caret;
 
         const SArenaTemp scratch = SArena_BeginScratch();
-        ShapedRangeLease lease = {};
-        if (AcquireShapedRange(layout, caret.LineIndex, prepared, scratch.Arena, &lease))
+        Flow::ShapedRangeLease lease = {};
+        if (Flow::AcquireShapedRange(layout, caret.LineIndex, prepared, scratch.Arena, &lease))
         {
             const u32 offset = min(index, line.VisibleEnd()) - line.Start;
             caret.X = XFromIndex(lease.Range, offset);
         }
-        ReleaseShapedRange(&lease);
+        Flow::ReleaseShapedRange(&lease);
         SArena_EndScratch(scratch);
         return caret;
     }
 
     const Layout* GetLayout(const State* state)
     {
-        if (!state || !LayoutMatchesText(state)
+        if (!state || !Flow::LayoutMatchesText(state)
             || state->Flow.MetricsGeneration != Renderer::GetFontMetricsGeneration()
             || state->Flow.FontGeneration != Renderer::GetDefaultFontGeneration()) return nullptr;
         return state->Flow.Current;
@@ -2485,17 +2438,20 @@ namespace UI::TextCore
 
     namespace
     {
-        u8 HorizontalOf(Renderer::TextAlign align)
+        namespace Geometry
         {
-            switch (align)
+            u8 HorizontalOf(Renderer::TextAlign align)
             {
-            case Renderer::TextAlign::TopCenter:
-            case Renderer::TextAlign::Center:
-            case Renderer::TextAlign::BottomCenter: return 1;
-            case Renderer::TextAlign::TopRight:
-            case Renderer::TextAlign::MiddleRight:
-            case Renderer::TextAlign::BottomRight: return 2;
-            default: return 0;
+                switch (align)
+                {
+                case Renderer::TextAlign::TopCenter:
+                case Renderer::TextAlign::Center:
+                case Renderer::TextAlign::BottomCenter: return 1;
+                case Renderer::TextAlign::TopRight:
+                case Renderer::TextAlign::MiddleRight:
+                case Renderer::TextAlign::BottomRight: return 2;
+                default: return 0;
+                }
             }
         }
     }
@@ -2512,7 +2468,7 @@ namespace UI::TextCore
         block.Top = content.Top;
         block.LineCount = layout ? (maxLines > 0 ? min(layout->LineCount, maxLines) : layout->LineCount) : 0;
         block.LineHeight = lineHeight;
-        block.Align = c_lineAligns[HorizontalOf(align)];
+        block.Align = c_lineAligns[Geometry::HorizontalOf(align)];
         if (!layout) return block;
 
         const i32 slack = (content.Bottom - content.Top) - (i32)((f32)block.LineCount * lineHeight);
@@ -2527,18 +2483,21 @@ namespace UI::TextCore
 
     namespace
     {
-        u32 GapRowsBeforeParagraph(const LineMap& map, u32 paragraphIndex)
+        namespace Geometry
         {
-            if (map.GapCount == 0) return 0;
-            u32 lo = 0;
-            u32 hi = map.GapCount;
-            while (lo < hi)
+            u32 GapRowsBeforeParagraph(const LineMap& map, u32 paragraphIndex)
             {
-                const u32 mid = lo + (hi - lo) / 2;
-                if (map.Gaps[mid].BeforeLine <= paragraphIndex) lo = mid + 1;
-                else hi = mid;
+                if (map.GapCount == 0) return 0;
+                u32 lo = 0;
+                u32 hi = map.GapCount;
+                while (lo < hi)
+                {
+                    const u32 mid = lo + (hi - lo) / 2;
+                    if (map.Gaps[mid].BeforeLine <= paragraphIndex) lo = mid + 1;
+                    else hi = mid;
+                }
+                return map.GapPrefix[lo];
             }
-            return map.GapPrefix[lo];
         }
     }
 
@@ -2610,7 +2569,7 @@ namespace UI::TextCore
     u32 VisualRowOfLine(const LineMap& map, u32 wrappedLine)
     {
         if (map.IsIdentity() || !map.Layout || wrappedLine >= map.Layout->LineCount) return wrappedLine;
-        return wrappedLine + GapRowsBeforeParagraph(map, map.Layout->ParagraphAtLine(wrappedLine));
+        return wrappedLine + Geometry::GapRowsBeforeParagraph(map, map.Layout->ParagraphAtLine(wrappedLine));
     }
 
     void VisibleLineRange(const LineMap& map, i64 firstVRow, i64 lastVRow, u32 maxLines, u32* outFirst, u32* outLast)
@@ -2692,7 +2651,7 @@ namespace UI::TextCore
     f32 LineLeft(const Block& block, const ShapedRange& range)
     {
         const f32 slack = (f32)(block.Content.Right - block.Content.Left) - range.Width;
-        const u8 horizontal = HorizontalOf(block.Align);
+        const u8 horizontal = Geometry::HorizontalOf(block.Align);
         return (f32)block.Content.Left + (horizontal == 1 ? slack / 2.0f : horizontal == 2 ? slack : 0.0f);
     }
 
@@ -2700,8 +2659,8 @@ namespace UI::TextCore
     {
         const bool forceEllipsis = (lineIndex == block.EllipsizedLine);
         const Renderer::TextOverflow overflow = forceEllipsis ? Renderer::TextOverflow::Ellipsis : block.Overflow;
-        EllipsisLayout el = {};
-        if (ResolveEllipsisLayout(range, LineRect(block, lineIndex), block.Align, overflow, forceEllipsis, &el))
+        Shaping::EllipsisLayout el = {};
+        if (Shaping::ResolveEllipsisLayout(range, LineRect(block, lineIndex), block.Align, overflow, forceEllipsis, &el))
             return { el.Prefix, (f32)el.PrefixRect.Left, true };
         return { range, LineLeft(block, range), false };
     }
@@ -2755,7 +2714,7 @@ namespace UI::TextCore
         {
             const VisibleLine visible = ResolveVisibleLine(block, line, range);
             const u32 offset = visible.Range.Length > 0
-                ? HitTest(*visible.Range.Text, visible.Range.Start, visible.Range.Length, max((f32)point.X + block.ScrollX - visible.Left, 0.0f))
+                ? Shaping::HitTest(*visible.Range.Text, visible.Range.Start, visible.Range.Length, max((f32)point.X + block.ScrollX - visible.Left, 0.0f))
                 : visible.Range.Start;
             index = layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset;
         }
@@ -2770,163 +2729,243 @@ namespace UI::TextCore
         return OffsetAtPoint(block, point, true).Or(0);
     }
 
+    Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
+        Constraints constraints, u32 maxLines)
+    {
+        if (!layout) return {};
+        const u32 lineCount = maxLines > 0 ? min(layout->LineCount, maxLines) : layout->LineCount;
+        const u32 maxParagraphLines = maxLines > 0 ? min(layout->ParagraphCount, maxLines) : layout->ParagraphCount;
+        SetContentMaxSize(node, { (u32)ceilf(UnwrappedContentWidth(layout, maxLines)), maxParagraphLines * lineHeight });
+        SetContentBaseline(node, baseline, lineCount * lineHeight, BaselineAnchorOf(align));
+        const u32 width = (u32)ceilf(VisibleContentWidth(layout, maxLines));
+        const u32 height = lineCount * lineHeight;
+        return { constraints.MinContent ? width : min(width, constraints.MaxWidth),
+            constraints.MinContent ? height : min(height, constraints.MaxHeight) };
+    }
+
+    Block FrameBlock(const Frame& frame, const Rect32& content)
+    {
+        Block block = {};
+        block.Layout = frame.Layout;
+        block.Content = content;
+        block.Viewport = content;
+        block.Top = content.Top;
+        block.FirstLine = frame.Multiline ? frame.ScrollLine : 0;
+        block.LineCount = frame.Layout ? frame.Layout->LineCount : 0;
+        block.LineHeight = frame.Multiline ? (frame.Layout ? frame.Layout->LineHeight : 0.0f) : (f32)(content.Bottom - content.Top);
+        block.ScrollX = frame.ScrollX;
+        block.ScrollY = frame.ScrollOffsetY;
+        block.Align = Renderer::TextAlign::MiddleLeft;
+        block.Map = frame.Map.Layout ? frame.Map : BuildLineMap(nullptr, frame.Layout);
+        return block;
+    }
+
     namespace
     {
-        void FillLineRange(const Block& block, u32 lineIndex, const VisibleLine& visible, u32 start, u32 end, Color color,
-            u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false)
+        namespace Painting
         {
-            if (!block.Layout || lineIndex >= block.Layout->LineCount) return;
-            const Line line = block.Layout->LineAt(lineIndex);
-            const u32 visibleEnd = line.Start + visible.Range.Length;
-            const u32 from = max(start, line.Start);
-            const u32 to = min(end, visibleEnd);
-            const bool pastEnd = markNewline && !visible.Ellipsized && end > visibleEnd;
-            if (to < from || (to == from && !pastEnd)) return;
-
-            const f32 x0 = visible.Left + XFromIndex(visible.Range, from - line.Start);
-            const f32 x1 = visible.Left + XFromIndex(visible.Range, to - line.Start);
-            Rect32 rect = LineRect(block, lineIndex);
-            rect.Left = (i32)floorf(min(x0, x1) - (f32)padding);
-            rect.Right = (i32)ceilf(max(x0, x1) + (f32)padding);
-            if (pastEnd) rect.Right = max(rect.Right, rect.Left + (i32)(block.LineHeight * 0.35f));
-            if (rect.Right > rect.Left) Renderer::FillRect(rect, color, cornerRadius, cornerRadius, cornerRadius, cornerRadius);
-        }
-
-        void DrawTabArrow(f32 left, f32 right, f32 y, f32 size, Color color)
-        {
-            const f32 width = right - left;
-            const f32 inset = min(size * 0.15f, width * 0.2f);
-            const f32 tip = right - inset;
-            const f32 head = min(size * 0.18f, width * 0.3f);
-            using Kind = Renderer::PathCommandKind;
-            const Renderer::PathCommand arrow[] = {
-                { Kind::MoveTo, left + inset, y }, { Kind::LineTo, tip, y },
-                { Kind::MoveTo, tip - head, y - head }, { Kind::LineTo, tip, y }, { Kind::LineTo, tip - head, y + head },
-            };
-            Renderer::DrawPath({ arrow, LoopUI::ArrayCount(arrow) }, Renderer::PathStyle{}.Stroke(color, max(1.0f, size / 14.0f)));
-        }
-
-        Range WhitespaceRange(const Layout& layout, u32 lineIndex, Run& run, const PaintLayers& layers)
-        {
-            const Line line = layout.LineAt(lineIndex);
-            const u32 origin = layout.Paragraphs[line.ParagraphIndex].Start;
-            u32 start = line.Start;
-            u32 end = layout.ConsumedEnd(lineIndex);
-            if (layers.Whitespace == TextWhitespaceMode::Selection)
+            void DrawLineRange(const Layout* layout, u32 lineIndex, const ShapedRange& range, Rect32 rect, Color color,
+                Renderer::TextAlign align, Renderer::TextOverflow overflow, const Renderer::Text::PaintSpan* paints, u32 paintCount,
+                u8 decorations, bool forceEllipsis = false, Opt<Color> decorationColor = {}, f32 decorationThickness = 0.0f)
             {
-                start = max(start, layers.SelectionStart);
-                end = min(end, layers.SelectionEnd);
-                if (start >= end) return {};
-            }
-            else if (layers.Whitespace == TextWhitespaceMode::Trailing)
-            {
-                if (!line.HardBreak) return {};
-                if (run.TrailingStart == UINT32_MAX)
+                const u8 deco = Renderer::Text::SanitizeDecorations(decorations);
+                if (!paints || paintCount == 0)
                 {
-                    run.TrailingStart = run.Request.Length;
-                    while (run.TrailingStart && IsSpaceOrTab(run.Request.Text[run.TrailingStart - 1])) run.TrailingStart--;
+                    return Shaping::DrawShaped(range, rect, color, align, overflow, deco, nullptr, 0, forceEllipsis, decorationColor,
+                        decorationThickness);
                 }
-                start = max(start, origin + run.TrailingStart);
-            }
-            return { start - origin, end - origin };
-        }
 
-        void DrawWhitespaceMarkers(const Block& block, u32 lineIndex, const VisibleLine& visible, const PaintLayers& layers)
-        {
-            Run& run = *visible.Range.Text;
-            const Range range = WhitespaceRange(*block.Layout, lineIndex, run, layers);
-            if (range.First >= range.Last) return;
-
-            const f32* carets = run.Shaped.CaretOffsets;
-            if (!carets) return;
-            const SChar* text = run.Request.Text;
-            const f32 origin = visible.Left - visible.Range.Left;
-            const f32 left = (f32)block.Viewport.Left + block.ScrollX - origin;
-            const f32 right = (f32)block.Viewport.Right + block.ScrollX - origin;
-            u32 start = range.First;
-            if (!run.Shaped.HasRtl && carets[start] < left)
-            {
-                u32 hi = range.Last;
-                while (start < hi)
+                const Line line = layout->LineAt(lineIndex);
+                const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
+                const u32 rangeEnd = paragraphStart + range.Start + range.Length;
+                u32 lo = 0;
+                u32 hi = paintCount;
+                while (lo < hi)
                 {
-                    const u32 mid = start + (hi - start) / 2;
-                    if (carets[mid + 1] <= left) start = mid + 1;
+                    const u32 mid = lo + (hi - lo) / 2;
+                    if (paints[mid].Start + paints[mid].Length <= line.Start) lo = mid + 1;
                     else hi = mid;
                 }
+                if (lo >= paintCount || paints[lo].Start >= rangeEnd)
+                {
+                    return Shaping::DrawShaped(range, rect, color, align, overflow, deco, nullptr, 0, forceEllipsis, decorationColor,
+                        decorationThickness);
+                }
+
+                const SArenaTemp scratch = SArena_BeginScratch();
+                auto* local = SArena_PushArray<Renderer::Text::PaintSpan>(scratch.Arena, paintCount - lo);
+                u32 localCount = 0;
+                for (u32 i = lo; i < paintCount; i++)
+                {
+                    if (paints[i].Start >= rangeEnd) break;
+                    const u32 start = max(paints[i].Start, line.Start);
+                    const u32 end = min(paints[i].Start + paints[i].Length, rangeEnd);
+                    if (end > start)
+                    {
+                        local[localCount++] = { start - paragraphStart, end - start, paints[i].TextColor, paints[i].Decorations,
+                            paints[i].DecorationColor, paints[i].DecorationThickness };
+                    }
+                }
+                Shaping::DrawShaped(range, rect, color, align, overflow, deco, local, localCount, forceEllipsis, decorationColor, decorationThickness);
+                SArena_EndScratch(scratch);
             }
 
-            const Rect32 row = LineRect(block, lineIndex);
-            const f32 y = ((f32)row.Top + (f32)row.Bottom) * 0.5f;
-            const f32 size = min((f32)block.Layout->Font.Size, block.LineHeight);
-            for (u32 pos = start; pos < range.Last; pos++)
+            void FillLineRange(const Block& block, u32 lineIndex, const VisibleLine& visible, u32 start, u32 end, Color color,
+                u16 cornerRadius = 0, u16 padding = 0, bool markNewline = false)
             {
-                if (!run.Shaped.HasRtl && carets[pos] >= right) break;
-                if (!IsSpaceOrTab(text[pos])) continue;
-                if (layers.Whitespace == TextWhitespaceMode::Boundary && pos > 0 && pos + 1 < run.Request.Length
-                    && !IsSpaceOrTab(text[pos - 1]) && !IsSpaceOrTab(text[pos + 1])) continue;
+                if (!block.Layout || lineIndex >= block.Layout->LineCount) return;
+                const Line line = block.Layout->LineAt(lineIndex);
+                const u32 visibleEnd = line.Start + visible.Range.Length;
+                const u32 from = max(start, line.Start);
+                const u32 to = min(end, visibleEnd);
+                const bool pastEnd = markNewline && !visible.Ellipsized && end > visibleEnd;
+                if (to < from || (to == from && !pastEnd)) return;
 
-                const f32 x0 = min(carets[pos], carets[pos + 1]);
-                const f32 x1 = max(carets[pos], carets[pos + 1]);
-                if (x1 <= left || x0 >= right || x1 <= x0) continue;
-                if (text[pos] == u'\t') DrawTabArrow(origin + x0, origin + x1, y, size, layers.WhitespaceColor);
-                else
+                const f32 x0 = visible.Left + XFromIndex(visible.Range, from - line.Start);
+                const f32 x1 = visible.Left + XFromIndex(visible.Range, to - line.Start);
+                Rect32 rect = LineRect(block, lineIndex);
+                rect.Left = (i32)floorf(min(x0, x1) - (f32)padding);
+                rect.Right = (i32)ceilf(max(x0, x1) + (f32)padding);
+                if (pastEnd) rect.Right = max(rect.Right, rect.Left + (i32)(block.LineHeight * 0.35f));
+                if (rect.Right > rect.Left) Renderer::FillRect(rect, color, cornerRadius, cornerRadius, cornerRadius, cornerRadius);
+            }
+
+            void DrawTabArrow(f32 left, f32 right, f32 y, f32 size, Color color)
+            {
+                const f32 width = right - left;
+                const f32 inset = min(size * 0.15f, width * 0.2f);
+                const f32 tip = right - inset;
+                const f32 head = min(size * 0.18f, width * 0.3f);
+                using Kind = Renderer::PathCommandKind;
+                const Renderer::PathCommand arrow[] = {
+                    { Kind::MoveTo, left + inset, y }, { Kind::LineTo, tip, y },
+                    { Kind::MoveTo, tip - head, y - head }, { Kind::LineTo, tip, y }, { Kind::LineTo, tip - head, y + head },
+                };
+                Renderer::DrawPath({ arrow, LoopUI::ArrayCount(arrow) }, Renderer::PathStyle{}.Stroke(color, max(1.0f, size / 14.0f)));
+            }
+
+            Shaping::Range WhitespaceRange(const Layout& layout, u32 lineIndex, Run& run, const PaintLayers& layers)
+            {
+                const Line line = layout.LineAt(lineIndex);
+                const u32 origin = layout.Paragraphs[line.ParagraphIndex].Start;
+                u32 start = line.Start;
+                u32 end = layout.ConsumedEnd(lineIndex);
+                if (layers.Whitespace == TextWhitespaceMode::Selection)
                 {
-                    const f32 radius = min((x1 - x0) * 0.3f, max(0.8f, size * 0.065f));
-                    Renderer::FillEllipse(origin + (x0 + x1) * 0.5f, y, radius, radius, layers.WhitespaceColor);
+                    start = max(start, layers.SelectionStart);
+                    end = min(end, layers.SelectionEnd);
+                    if (start >= end) return {};
+                }
+                else if (layers.Whitespace == TextWhitespaceMode::Trailing)
+                {
+                    if (!line.HardBreak) return {};
+                    if (run.TrailingStart == UINT32_MAX)
+                    {
+                        run.TrailingStart = run.Request.Length;
+                        while (run.TrailingStart && Shaping::IsSpaceOrTab(run.Request.Text[run.TrailingStart - 1])) run.TrailingStart--;
+                    }
+                    start = max(start, origin + run.TrailingStart);
+                }
+                return { start - origin, end - origin };
+            }
+
+            void DrawWhitespaceMarkers(const Block& block, u32 lineIndex, const VisibleLine& visible, const PaintLayers& layers)
+            {
+                Run& run = *visible.Range.Text;
+                const Shaping::Range range = WhitespaceRange(*block.Layout, lineIndex, run, layers);
+                if (range.First >= range.Last) return;
+
+                const f32* carets = run.Shaped.CaretOffsets;
+                if (!carets) return;
+                const SChar* text = run.Request.Text;
+                const f32 origin = visible.Left - visible.Range.Left;
+                const f32 left = (f32)block.Viewport.Left + block.ScrollX - origin;
+                const f32 right = (f32)block.Viewport.Right + block.ScrollX - origin;
+                u32 start = range.First;
+                if (!run.Shaped.HasRtl && carets[start] < left)
+                {
+                    u32 hi = range.Last;
+                    while (start < hi)
+                    {
+                        const u32 mid = start + (hi - start) / 2;
+                        if (carets[mid + 1] <= left) start = mid + 1;
+                        else hi = mid;
+                    }
+                }
+
+                const Rect32 row = LineRect(block, lineIndex);
+                const f32 y = ((f32)row.Top + (f32)row.Bottom) * 0.5f;
+                const f32 size = min((f32)block.Layout->Font.Size, block.LineHeight);
+                for (u32 pos = start; pos < range.Last; pos++)
+                {
+                    if (!run.Shaped.HasRtl && carets[pos] >= right) break;
+                    if (!Shaping::IsSpaceOrTab(text[pos])) continue;
+                    if (layers.Whitespace == TextWhitespaceMode::Boundary && pos > 0 && pos + 1 < run.Request.Length
+                        && !Shaping::IsSpaceOrTab(text[pos - 1]) && !Shaping::IsSpaceOrTab(text[pos + 1])) continue;
+
+                    const f32 x0 = min(carets[pos], carets[pos + 1]);
+                    const f32 x1 = max(carets[pos], carets[pos + 1]);
+                    if (x1 <= left || x0 >= right || x1 <= x0) continue;
+                    if (text[pos] == u'\t') DrawTabArrow(origin + x0, origin + x1, y, size, layers.WhitespaceColor);
+                    else
+                    {
+                        const f32 radius = min((x1 - x0) * 0.3f, max(0.8f, size * 0.065f));
+                        Renderer::FillEllipse(origin + (x0 + x1) * 0.5f, y, radius, radius, layers.WhitespaceColor);
+                    }
                 }
             }
-        }
 
-        void FillLineBands(const Block& block, u32 firstLine, u32 lastLine, i32 left, i32 right, const LineBand* bands, u32 bandCount)
-        {
-            const Layout* layout = block.Layout;
-            if (!layout || !bands || bandCount == 0) return;
-            for (u32 i = firstLine; i < lastLine; i++)
+            void FillLineBands(const Block& block, u32 firstLine, u32 lastLine, i32 left, i32 right, const LineBand* bands, u32 bandCount)
             {
-                const u32 paragraph = layout->ParagraphAtLine(i);
-                const Rect32 row = LineRect(block, i);
-                for (u32 b = 0; b < bandCount; b++)
+                const Layout* layout = block.Layout;
+                if (!layout || !bands || bandCount == 0) return;
+                for (u32 i = firstLine; i < lastLine; i++)
                 {
-                    if (bands[b].ParagraphIndex == paragraph)
-                        Renderer::FillRect({ left, row.Top, right, row.Bottom }, bands[b].Fill);
+                    const u32 paragraph = layout->ParagraphAtLine(i);
+                    const Rect32 row = LineRect(block, i);
+                    for (u32 b = 0; b < bandCount; b++)
+                    {
+                        if (bands[b].ParagraphIndex == paragraph)
+                            Renderer::FillRect({ left, row.Top, right, row.Bottom }, bands[b].Fill);
+                    }
                 }
             }
-        }
 
-        void FillGapBands(const Block& block, i32 left, i32 right)
-        {
-            const LineMap& map = block.Map;
-            if (map.IsIdentity() || block.LineHeight <= 0.0f) return;
-
-            const Rect32 view = block.Viewport;
-            if (view.Right <= view.Left || view.Bottom <= view.Top) return;
-
-            const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
-            const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
-            const i64 firstVRow = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
-            const i64 lastVRow = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
-
-            u32 lo = 0, hi = map.GapCount;
-            while (lo < hi)
+            void FillGapBands(const Block& block, i32 left, i32 right)
             {
-                const u32 mid = lo + (hi - lo) / 2;
-                const i64 endVRow = (i64)map.GapStartVRow[mid] + (i64)map.Gaps[mid].Rows;
-                if (endVRow <= firstVRow) lo = mid + 1;
-                else hi = mid;
-            }
+                const LineMap& map = block.Map;
+                if (map.IsIdentity() || block.LineHeight <= 0.0f) return;
 
-            for (u32 j = lo; j < map.GapCount; j++)
-            {
-                const TextLineGap& gap = map.Gaps[j];
-                const i64 startVRow = (i64)map.GapStartVRow[j];
-                if (startVRow >= lastVRow) break;
-                if (!gap.Fill || gap.Fill.Value.A == 0) continue;
+                const Rect32 view = block.Viewport;
+                if (view.Right <= view.Left || view.Bottom <= view.Top) return;
 
-                const i64 relTop = startVRow - (i64)block.FirstLine;
-                const i64 relBot = (startVRow + (i64)gap.Rows) - (i64)block.FirstLine;
-                const i32 topY = block.Top + (i32)floorf((f32)relTop * block.LineHeight);
-                const i32 botY = block.Top + (i32)floorf((f32)relBot * block.LineHeight);
-                if (botY > topY) Renderer::FillRect({ left, topY, right, botY }, gap.Fill.Value);
+                const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
+                const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
+                const i64 firstVRow = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
+                const i64 lastVRow = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
+
+                u32 lo = 0, hi = map.GapCount;
+                while (lo < hi)
+                {
+                    const u32 mid = lo + (hi - lo) / 2;
+                    const i64 endVRow = (i64)map.GapStartVRow[mid] + (i64)map.Gaps[mid].Rows;
+                    if (endVRow <= firstVRow) lo = mid + 1;
+                    else hi = mid;
+                }
+
+                for (u32 j = lo; j < map.GapCount; j++)
+                {
+                    const TextLineGap& gap = map.Gaps[j];
+                    const i64 startVRow = (i64)map.GapStartVRow[j];
+                    if (startVRow >= lastVRow) break;
+                    if (!gap.Fill || gap.Fill.Value.A == 0) continue;
+
+                    const i64 relTop = startVRow - (i64)block.FirstLine;
+                    const i64 relBot = (startVRow + (i64)gap.Rows) - (i64)block.FirstLine;
+                    const i32 topY = block.Top + (i32)floorf((f32)relTop * block.LineHeight);
+                    const i32 botY = block.Top + (i32)floorf((f32)relBot * block.LineHeight);
+                    if (botY > topY) Renderer::FillRect({ left, topY, right, botY }, gap.Fill.Value);
+                }
             }
         }
     }
@@ -2941,7 +2980,7 @@ namespace UI::TextCore
         if (layers.LineBands && layers.LineBandCount > 0)
         {
             const i32 sx = (i32)floorf(block.ScrollX);
-            FillLineBands(block, prepared.FirstLine, endLine, block.Content.Left + sx, block.Content.Right + sx + 1,
+            Painting::FillLineBands(block, prepared.FirstLine, endLine, block.Content.Left + sx, block.Content.Right + sx + 1,
                 layers.LineBands, layers.LineBandCount);
         }
 
@@ -2975,7 +3014,7 @@ namespace UI::TextCore
                 {
                     const BackgroundBand& band = layers.Backgrounds[b];
                     if (band.Start >= visibleEnd) break;
-                    FillLineRange(block, i, visible, band.Start, band.Start + band.Length, band.Fill,
+                    Painting::FillLineRange(block, i, visible, band.Start, band.Start + band.Length, band.Fill,
                         band.CornerRadius, band.HorizontalPadding);
                 }
             }
@@ -2984,247 +3023,395 @@ namespace UI::TextCore
                 && (visible.Range.Length > 0 ? layers.SelectionEnd > line.Start
                                              : (layers.MarkSelectionNewline && !visible.Ellipsized && layers.SelectionEnd > visibleEnd)))
             {
-                FillLineRange(block, i, visible, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, 0, 0,
+                Painting::FillLineRange(block, i, visible, layers.SelectionStart, layers.SelectionEnd, layers.SelectionColor, 0, 0,
                     layers.MarkSelectionNewline);
             }
 
             if (drawText)
             {
-                DrawLineRange(layout, i, range, LineRect(block, i), color, block.Align,
+                Painting::DrawLineRange(layout, i, range, LineRect(block, i), color, block.Align,
                     forceEllipsis ? Renderer::TextOverflow::Ellipsis : overflow, layers.Paints, layers.PaintCount,
                     decorations, forceEllipsis, layers.DecorationColor, layers.DecorationThickness);
             }
-            if (drawWhitespace && visible.Range.Text) DrawWhitespaceMarkers(block, i, visible, layers);
+            if (drawWhitespace && visible.Range.Text) Painting::DrawWhitespaceMarkers(block, i, visible, layers);
         }
-    }
-
-    Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
-        Constraints constraints, u32 maxLines)
-    {
-        if (!layout) return {};
-        const u32 lineCount = maxLines > 0 ? min(layout->LineCount, maxLines) : layout->LineCount;
-        const u32 maxParagraphLines = maxLines > 0 ? min(layout->ParagraphCount, maxLines) : layout->ParagraphCount;
-        SetContentMaxSize(node, { (u32)ceilf(UnwrappedContentWidth(layout, maxLines)), maxParagraphLines * lineHeight });
-        SetContentBaseline(node, baseline, lineCount * lineHeight, BaselineAnchorOf(align));
-        const u32 width = (u32)ceilf(VisibleContentWidth(layout, maxLines));
-        const u32 height = lineCount * lineHeight;
-        return { constraints.MinContent ? width : min(width, constraints.MaxWidth),
-            constraints.MinContent ? height : min(height, constraints.MaxHeight) };
     }
 
     namespace
     {
-        bool IsWordCodePoint(u32 cp)
+        namespace Painting
         {
-            if (cp < 0x80) return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_';
-            if (cp <= 0xBF) return cp == 0xAA || cp == 0xB5 || cp == 0xBA;
-            if (cp == 0xD7 || cp == 0xF7 || cp == 0x037E || cp == 0x0387 || cp == 0x1680) return false;
-            if (cp >= 0x2000 && cp <= 0x2BFF) return false;
-            if (cp >= 0x2E00 && cp <= 0x2E7F) return false;
-            if ((cp >= 0x3000 && cp <= 0x3004) || (cp >= 0x3008 && cp <= 0x3020) || cp == 0x3030 || (cp >= 0x303D && cp <= 0x303F)
-                || cp == 0x30FB)
-                return false;
-            if (cp >= 0xFE10 && cp <= 0xFE1F) return false;
-            if (cp >= 0xFE30 && cp <= 0xFE6F) return false;
-            if (cp == 0xFEFF) return false;
-            if ((cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) || (cp >= 0xFF3B && cp <= 0xFF40 && cp != 0xFF3F)
-                || (cp >= 0xFF5B && cp <= 0xFF65))
-                return false;
-            if (cp >= 0xFFF0 && cp <= 0xFFFF) return false;
-            if (cp >= 0x1F000 && cp <= 0x1FAFF) return false;
-            if (cp >= 0xE0000 && cp <= 0xE007F) return false;
-            return true;
+            constexpr u64 c_caretBlinkUs = 530000;
+        }
+    }
+
+    void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    {
+        if (!data.Frame.Layout || data.Frame.Map.IsIdentity()) return;
+
+        Renderer::PushClipRect(bandBounds);
+        const bool translated = data.Frame.ScrollOffsetY != 0.0f;
+        if (translated)
+        {
+            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -data.Frame.ScrollOffsetY });
         }
 
-        bool IsExtender(u32 cp) { return cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF); }
+        const Block block = FrameBlock(data.Frame, lineOrigin);
+        Painting::FillGapBands(block, bandBounds.Left, bandBounds.Right);
 
-        u32 CodePointStart(const SChar* base, u32 length, u32 i)
+        if (translated) Renderer::PopMatrix();
+        Renderer::PopClipRect();
+    }
+
+    void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    {
+        const Layout* layout = data.Frame.Layout;
+        const PaintLayers& layers = data.Highlights;
+        if (!layout || !layers.LineBands || layers.LineBandCount == 0) return;
+
+        Renderer::PushClipRect(bandBounds);
+        const bool translated = data.Frame.ScrollOffsetY != 0.0f;
+        if (translated)
         {
-            if (i > 0 && i < length && SChar_IsLowSurrogate(base[i]) && SChar_IsHighSurrogate(base[i - 1])) return i - 1;
-            return i;
+            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -data.Frame.ScrollOffsetY });
         }
 
-        u32 CodePointAt(const SChar* base, u32 length, u32 start)
+        const Block block = FrameBlock(data.Frame, lineOrigin);
+        u32 firstLine = 0;
+        u32 lastLine = 0;
+        VisibleLines(block, &firstLine, &lastLine);
+        Painting::FillLineBands(block, firstLine, lastLine, bandBounds.Left, bandBounds.Right, layers.LineBands, layers.LineBandCount);
+
+        if (translated) Renderer::PopMatrix();
+        Renderer::PopClipRect();
+    }
+
+    void PaintEditContent(const EditRenderData& data, const Rect32& content)
+    {
+        const Frame& frame = data.Frame;
+        const Layout* layout = frame.Layout;
+        if (!layout) return;
+
+        bool hasText = layout->TextLength > 0;
+        bool hasSelection = frame.Cursor != frame.Mark;
+
+        Renderer::PushClipRect(content);
+
+        bool translated = frame.ScrollX != 0.0f || frame.ScrollOffsetY != 0.0f;
+        if (translated)
         {
-            if (start + 1 < length && SChar_IsHighSurrogate(base[start]) && SChar_IsLowSurrogate(base[start + 1]))
+            Renderer::PushMatrix({ 1, 0, 0, 1, -frame.ScrollX, -frame.ScrollOffsetY });
+        }
+
+        const Block block = FrameBlock(frame, content);
+        u32 firstLine = 0;
+        u32 lastLine = 0;
+        VisibleLines(block, &firstLine, &lastLine);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        PreparedLines prepared = {};
+        PrepareLines(layout, firstLine, lastLine, &prepared, scratch.Arena);
+
+        PaintLayers layers = data.Highlights;
+        layers.LineBands = nullptr;
+        layers.LineBandCount = 0;
+        if (!layers.DecorationColor) layers.DecorationColor = data.DecorationColor;
+        if (layers.DecorationThickness <= 0.0f) layers.DecorationThickness = data.DecorationThickness;
+        if (hasText && hasSelection && GetLogicalFocus().IsActive(data.EditorIdentity))
+        {
+            layers.SelectionStart = min(frame.Cursor, frame.Mark);
+            layers.SelectionEnd = max(frame.Cursor, frame.Mark);
+            layers.SelectionColor = data.Palette.Selection;
+            layers.MarkSelectionNewline = frame.Multiline;
+        }
+
+        if (hasText)
+        {
+            DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, layers, data.Decorations);
+        }
+        if (!hasText && frame.Placeholder)
+        {
+            u32 placeholderLength = (u32)SStr_Length(frame.Placeholder);
+            Renderer::DrawString(SString_Make(GetArena(), placeholderLength + 1, frame.Placeholder, placeholderLength),
+                LineRect(block, 0), data.Palette.Placeholder, layout->Font, block.Align,
+                Renderer::TextOverflow::Visible, data.Decorations, data.DecorationColor, data.DecorationThickness);
+        }
+
+        if (GetKeyboardFocus().IsActive(data.EditorIdentity))
+        {
+            const u64 nowUs = UI::GetFrameTimeUs();
+            const u64 sinceLastUs = nowUs - frame.LastActivityTimeUs;
+            const bool caretVisible = ((sinceLastUs / Painting::c_caretBlinkUs) % 2) == 0;
+            if (caretVisible)
             {
-                return SChar_DecodeSurrogatePair(base[start], base[start + 1]);
-            }
-            return (u32)(u16)base[start];
-        }
-
-        bool IsWordAt(const SChar* base, u32 length, u32 i)
-        {
-            u32 start = CodePointStart(base, length, i);
-            u32 cp = CodePointAt(base, length, start);
-            while (IsExtender(cp) && start > 0)
-            {
-                start = CodePointStart(base, length, start - 1);
-                cp = CodePointAt(base, length, start);
-            }
-            return IsWordCodePoint(cp);
-        }
-
-        u32 FindWordBoundaryLeft(const SChar* base, u32 length, u32 pos, bool multiline)
-        {
-            if (pos == 0) return 0;
-            if (multiline && base[pos - 1] == u'\n') return pos - 1;
-
-            u32 p = pos;
-            while (p > 0 && !IsWordAt(base, length, p - 1) && !(multiline && base[p - 1] == u'\n')) p--;
-            while (p > 0 && IsWordAt(base, length, p - 1)) p--;
-            return p;
-        }
-
-        u32 FindWordBoundaryRight(const SChar* base, u32 length, u32 pos, bool multiline)
-        {
-            if (pos >= length) return length;
-            if (multiline && base[pos] == u'\n') return pos + 1;
-
-            u32 p = pos;
-            while (p < length && IsWordAt(base, length, p)) p++;
-            while (p < length && !IsWordAt(base, length, p) && !(multiline && base[p] == u'\n')) p++;
-            return p;
-        }
-
-        void FindWordAtPosition(const SChar* base, u32 length, u32 pos, bool multiline, u32* outStart, u32* outEnd)
-        {
-            if (length == 0 || pos >= length)
-            {
-                *outStart = length;
-                *outEnd = length;
-                return;
-            }
-
-            bool wordRun = IsWordAt(base, length, pos);
-            u32 start = pos;
-            u32 end = pos;
-            while (start > 0 && IsWordAt(base, length, start - 1) == wordRun && !(multiline && base[start - 1] == u'\n')) start--;
-            while (end < length && IsWordAt(base, length, end) == wordRun && !(multiline && base[end] == u'\n')) end++;
-
-            *outStart = start;
-            *outEnd = end;
-        }
-
-        u32 StepCharacter(const SelectionText& text, u32 index, bool forward)
-        {
-            const u32 length = text.Length;
-            if (forward ? index >= length : index == 0) return index;
-            u32 next = forward ? index + 1 : index - 1;
-            if (next > 0 && next < length && SChar_IsHighSurrogate(text.Text[next - 1]) && SChar_IsLowSurrogate(text.Text[next]))
-            {
-                next = forward ? next + 1 : next - 1;
-            }
-            const Layout* layout = text.Layout;
-            if (!layout || layout->Text != text.Text || layout->TextLength != length) return next;
-            return CaretStop(layout, index, forward, next);
-        }
-
-        void MoveVertical(Selection* selection, const SelectionText& text, i8 deltaY, Input::Unit unit, bool keepMark)
-        {
-            const Layout* layout = text.Layout;
-            if (!layout || layout->LineCount == 0) return;
-
-            const u32 line = LineIndexFromIndex(layout, selection->Cursor);
-            if (!selection->DesiredXValid)
-            {
-                selection->DesiredX = CaretFromIndex(layout, selection->Cursor).X;
-                selection->DesiredXValid = true;
+                Renderer::FillRect(CaretRect(block, frame.Cursor, &prepared), data.Palette.Caret);
             }
 
-            i32 step = 1;
-            if (unit == Input::Unit::Page)
-            {
-                const f32 lineHeight = max(layout->LineHeight, 1.0f);
-                const f32 viewport = text.ViewportHeight > 0.0f ? text.ViewportHeight : lineHeight;
-                step = (i32)max(1.0f, floorf(viewport / lineHeight));
-            }
-
-            if (deltaY < 0 && line == 0)
-            {
-                selection->Cursor = 0;
-                selection->DesiredXValid = false;
-            }
-            else if (deltaY > 0 && line + 1 == layout->LineCount)
-            {
-                selection->Cursor = text.Length;
-                selection->DesiredXValid = false;
-            }
-            else
-            {
-                i64 target = (i64)line + (i64)step * (deltaY > 0 ? 1 : -1);
-                if (target < 0) target = 0;
-                if (target >= (i64)layout->LineCount) target = (i64)layout->LineCount - 1;
-                selection->Cursor = IndexFromLineX(layout, (u32)target, selection->DesiredX);
-            }
-
-            if (!keepMark) selection->Mark = selection->Cursor;
+            UI::RequestFrameAfter(Painting::c_caretBlinkUs - (sinceLastUs % Painting::c_caretBlinkUs));
         }
+        ReleasePreparedLines(&prepared);
+        SArena_EndScratch(scratch);
+        if (translated) Renderer::PopMatrix();
+        Renderer::PopClipRect();
+    }
 
-        void MoveToLineEdge(Selection* selection, const SelectionText& text, i8 direction)
+    void PaintEdit(const EditRenderData& data, const Rect32& content)
+    {
+        PaintGapBands(data, content, content);
+        PaintLineBands(data, content, content);
+        PaintEditContent(data, content);
+    }
+
+    Palette PaletteFor(Color text)
+    {
+        return { text, Theme::GetColor(Theme::ColorToken::TextMuted),
+            Theme::GetColor(Theme::ColorToken::Selection), Theme::GetColor(Theme::ColorToken::Text) };
+    }
+
+    namespace
+    {
+        namespace Navigation
         {
-            if (!text.Multiline || !text.Layout)
+            u32 CaretStop(const Layout* layout, u32 index, bool forward, u32 fallback)
             {
-                selection->Cursor = direction > 0 ? text.Length : 0;
-                return;
-            }
-            const u32 line = LineIndexFromIndex(text.Layout, selection->Cursor);
-            selection->Cursor = direction > 0 ? LineEnd(text.Layout, line) : LineStart(text.Layout, line);
-        }
-        void SelectWordAt(Selection* selection, const SelectionText& text, u32 index)
-        {
-            if (!selection || !text.Text || text.Length == 0) return;
-            if (text.Masked) return Select(selection, text.Length, 0, text.Length);
-            u32 start = 0;
-            u32 end = 0;
-            FindWordAtPosition(text.Text, text.Length, min(index, text.Length - 1), text.Multiline, &start, &end);
-            Select(selection, end, start, text.Length);
-        }
+                if (!layout || layout->LineCount == 0) return fallback;
+                u32 lineIndex = Geometry::LineIndexFromIndex(layout, index);
+                if (!forward && lineIndex > 0 && layout->LineAt(lineIndex).Start == index) lineIndex--;
+                const Line line = layout->LineAt(lineIndex);
+                const u32 lineEnd = line.VisibleEnd();
+                if (forward ? (index < line.Start || index >= lineEnd) : (index <= line.Start || index > lineEnd)) return fallback;
 
-        void SelectLineAt(Selection* selection, const SelectionText& text, u32 index)
-        {
-            if (!text.Layout) return Select(selection, text.Length, 0, text.Length);
-            const u32 line = LineIndexFromIndex(text.Layout, index);
-            Select(selection, LineEnd(text.Layout, line), LineStart(text.Layout, line), text.Length);
-        }
-
-        void Navigate(Selection* selection, const Input::NavigateInfo& navigate, const SelectionText& text)
-        {
-            if (!selection) return;
-            const bool keepMark = navigate.KeepMark;
-            const i8 dx = navigate.DeltaX;
-            const i8 dy = navigate.DeltaY;
-            const u32 length = text.Length;
-
-            if (dx != 0)
-            {
-                switch (navigate.DeltaUnit)
+                const u32 paragraphStart = layout->Paragraphs[line.ParagraphIndex].Start;
+                const u32 position = index - paragraphStart;
+                const u32 low = line.Start - paragraphStart;
+                const u32 high = lineEnd - paragraphStart;
+                u32 result = fallback;
+                const SArenaTemp scratch = SArena_BeginScratch();
+                Flow::ShapedRangeLease lease = {};
+                if (Flow::AcquireShapedRange(layout, lineIndex, nullptr, scratch.Arena, &lease) && lease.Range.Text)
                 {
-                case Input::Unit::Char:
-                    if (!keepMark && !selection->IsEmpty()) selection->Cursor = dx > 0 ? selection->High() : selection->Low();
-                    else selection->Cursor = StepCharacter(text, selection->Cursor, dx > 0);
-                    break;
-                case Input::Unit::Word:
-                    if (text.Masked) selection->Cursor = dx > 0 ? length : 0;
-                    else selection->Cursor = dx > 0 ? FindWordBoundaryRight(text.Text, length, selection->Cursor, text.Multiline)
-                                                    : FindWordBoundaryLeft(text.Text, length, selection->Cursor, text.Multiline);
-                    break;
-                case Input::Unit::Line:
-                    MoveToLineEdge(selection, text, dx);
-                    break;
-                case Input::Unit::Document:
-                    selection->Cursor = dx > 0 ? length : 0;
-                    break;
-                default:
-                    break;
+                    const u32 stop = forward
+                        ? min(Shaping::NextBoundary(*lease.Range.Text, position), high)
+                        : max(Shaping::BoundaryBefore(*lease.Range.Text, position - 1), low);
+                    if (forward ? stop > position : stop < position) result = paragraphStart + stop;
+                }
+                Flow::ReleaseShapedRange(&lease);
+                SArena_EndScratch(scratch);
+                return result;
+            }
+
+            bool IsWordCodePoint(u32 cp)
+            {
+                if (cp < 0x80) return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_';
+                if (cp <= 0xBF) return cp == 0xAA || cp == 0xB5 || cp == 0xBA;
+                if (cp == 0xD7 || cp == 0xF7 || cp == 0x037E || cp == 0x0387 || cp == 0x1680) return false;
+                if (cp >= 0x2000 && cp <= 0x2BFF) return false;
+                if (cp >= 0x2E00 && cp <= 0x2E7F) return false;
+                if ((cp >= 0x3000 && cp <= 0x3004) || (cp >= 0x3008 && cp <= 0x3020) || cp == 0x3030 || (cp >= 0x303D && cp <= 0x303F)
+                    || cp == 0x30FB)
+                    return false;
+                if (cp >= 0xFE10 && cp <= 0xFE1F) return false;
+                if (cp >= 0xFE30 && cp <= 0xFE6F) return false;
+                if (cp == 0xFEFF) return false;
+                if ((cp >= 0xFF01 && cp <= 0xFF0F) || (cp >= 0xFF1A && cp <= 0xFF20) || (cp >= 0xFF3B && cp <= 0xFF40 && cp != 0xFF3F)
+                    || (cp >= 0xFF5B && cp <= 0xFF65))
+                    return false;
+                if (cp >= 0xFFF0 && cp <= 0xFFFF) return false;
+                if (cp >= 0x1F000 && cp <= 0x1FAFF) return false;
+                if (cp >= 0xE0000 && cp <= 0xE007F) return false;
+                return true;
+            }
+
+            bool IsExtender(u32 cp) { return cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF); }
+
+            u32 CodePointStart(const SChar* base, u32 length, u32 i)
+            {
+                if (i > 0 && i < length && SChar_IsLowSurrogate(base[i]) && SChar_IsHighSurrogate(base[i - 1])) return i - 1;
+                return i;
+            }
+
+            u32 CodePointAt(const SChar* base, u32 length, u32 start)
+            {
+                if (start + 1 < length && SChar_IsHighSurrogate(base[start]) && SChar_IsLowSurrogate(base[start + 1]))
+                {
+                    return SChar_DecodeSurrogatePair(base[start], base[start + 1]);
+                }
+                return (u32)(u16)base[start];
+            }
+
+            bool IsWordAt(const SChar* base, u32 length, u32 i)
+            {
+                u32 start = CodePointStart(base, length, i);
+                u32 cp = CodePointAt(base, length, start);
+                while (IsExtender(cp) && start > 0)
+                {
+                    start = CodePointStart(base, length, start - 1);
+                    cp = CodePointAt(base, length, start);
+                }
+                return IsWordCodePoint(cp);
+            }
+
+            u32 FindWordBoundaryLeft(const SChar* base, u32 length, u32 pos, bool multiline)
+            {
+                if (pos == 0) return 0;
+                if (multiline && base[pos - 1] == u'\n') return pos - 1;
+
+                u32 p = pos;
+                while (p > 0 && !IsWordAt(base, length, p - 1) && !(multiline && base[p - 1] == u'\n')) p--;
+                while (p > 0 && IsWordAt(base, length, p - 1)) p--;
+                return p;
+            }
+
+            u32 FindWordBoundaryRight(const SChar* base, u32 length, u32 pos, bool multiline)
+            {
+                if (pos >= length) return length;
+                if (multiline && base[pos] == u'\n') return pos + 1;
+
+                u32 p = pos;
+                while (p < length && IsWordAt(base, length, p)) p++;
+                while (p < length && !IsWordAt(base, length, p) && !(multiline && base[p] == u'\n')) p++;
+                return p;
+            }
+
+            void FindWordAtPosition(const SChar* base, u32 length, u32 pos, bool multiline, u32* outStart, u32* outEnd)
+            {
+                if (length == 0 || pos >= length)
+                {
+                    *outStart = length;
+                    *outEnd = length;
+                    return;
                 }
 
-                selection->DesiredXValid = false;
+                bool wordRun = IsWordAt(base, length, pos);
+                u32 start = pos;
+                u32 end = pos;
+                while (start > 0 && IsWordAt(base, length, start - 1) == wordRun && !(multiline && base[start - 1] == u'\n')) start--;
+                while (end < length && IsWordAt(base, length, end) == wordRun && !(multiline && base[end] == u'\n')) end++;
+
+                *outStart = start;
+                *outEnd = end;
+            }
+
+            u32 StepCharacter(const SelectionText& text, u32 index, bool forward)
+            {
+                const u32 length = text.Length;
+                if (forward ? index >= length : index == 0) return index;
+                u32 next = forward ? index + 1 : index - 1;
+                if (next > 0 && next < length && SChar_IsHighSurrogate(text.Text[next - 1]) && SChar_IsLowSurrogate(text.Text[next]))
+                {
+                    next = forward ? next + 1 : next - 1;
+                }
+                const Layout* layout = text.Layout;
+                if (!layout || layout->Text != text.Text || layout->TextLength != length) return next;
+                return CaretStop(layout, index, forward, next);
+            }
+
+            void MoveVertical(Selection* selection, const SelectionText& text, i8 deltaY, Input::Unit unit, bool keepMark)
+            {
+                const Layout* layout = text.Layout;
+                if (!layout || layout->LineCount == 0) return;
+
+                const u32 line = Geometry::LineIndexFromIndex(layout, selection->Cursor);
+                if (!selection->DesiredXValid)
+                {
+                    selection->DesiredX = CaretFromIndex(layout, selection->Cursor).X;
+                    selection->DesiredXValid = true;
+                }
+
+                i32 step = 1;
+                if (unit == Input::Unit::Page)
+                {
+                    const f32 lineHeight = max(layout->LineHeight, 1.0f);
+                    const f32 viewport = text.ViewportHeight > 0.0f ? text.ViewportHeight : lineHeight;
+                    step = (i32)max(1.0f, floorf(viewport / lineHeight));
+                }
+
+                if (deltaY < 0 && line == 0)
+                {
+                    selection->Cursor = 0;
+                    selection->DesiredXValid = false;
+                }
+                else if (deltaY > 0 && line + 1 == layout->LineCount)
+                {
+                    selection->Cursor = text.Length;
+                    selection->DesiredXValid = false;
+                }
+                else
+                {
+                    i64 target = (i64)line + (i64)step * (deltaY > 0 ? 1 : -1);
+                    if (target < 0) target = 0;
+                    if (target >= (i64)layout->LineCount) target = (i64)layout->LineCount - 1;
+                    selection->Cursor = Geometry::IndexFromLineX(layout, (u32)target, selection->DesiredX);
+                }
+
                 if (!keepMark) selection->Mark = selection->Cursor;
             }
 
-            if (dy != 0 && text.Multiline) MoveVertical(selection, text, dy, navigate.DeltaUnit, keepMark);
-            else if (dx == 0 && !keepMark) selection->Mark = selection->Cursor;
+            void MoveToLineEdge(Selection* selection, const SelectionText& text, i8 direction)
+            {
+                if (!text.Multiline || !text.Layout)
+                {
+                    selection->Cursor = direction > 0 ? text.Length : 0;
+                    return;
+                }
+                const u32 line = Geometry::LineIndexFromIndex(text.Layout, selection->Cursor);
+                selection->Cursor = direction > 0 ? Geometry::LineEnd(text.Layout, line) : Geometry::LineStart(text.Layout, line);
+            }
+
+            void SelectWordAt(Selection* selection, const SelectionText& text, u32 index)
+            {
+                if (!selection || !text.Text || text.Length == 0) return;
+                if (text.Masked) return Select(selection, text.Length, 0, text.Length);
+                u32 start = 0;
+                u32 end = 0;
+                FindWordAtPosition(text.Text, text.Length, min(index, text.Length - 1), text.Multiline, &start, &end);
+                Select(selection, end, start, text.Length);
+            }
+
+            void SelectLineAt(Selection* selection, const SelectionText& text, u32 index)
+            {
+                if (!text.Layout) return Select(selection, text.Length, 0, text.Length);
+                const u32 line = Geometry::LineIndexFromIndex(text.Layout, index);
+                Select(selection, Geometry::LineEnd(text.Layout, line), Geometry::LineStart(text.Layout, line), text.Length);
+            }
+
+            void Navigate(Selection* selection, const Input::NavigateInfo& navigate, const SelectionText& text)
+            {
+                if (!selection) return;
+                const bool keepMark = navigate.KeepMark;
+                const i8 dx = navigate.DeltaX;
+                const i8 dy = navigate.DeltaY;
+                const u32 length = text.Length;
+
+                if (dx != 0)
+                {
+                    switch (navigate.DeltaUnit)
+                    {
+                    case Input::Unit::Char:
+                        if (!keepMark && !selection->IsEmpty()) selection->Cursor = dx > 0 ? selection->High() : selection->Low();
+                        else selection->Cursor = StepCharacter(text, selection->Cursor, dx > 0);
+                        break;
+                    case Input::Unit::Word:
+                        if (text.Masked) selection->Cursor = dx > 0 ? length : 0;
+                        else selection->Cursor = dx > 0 ? FindWordBoundaryRight(text.Text, length, selection->Cursor, text.Multiline)
+                                                        : FindWordBoundaryLeft(text.Text, length, selection->Cursor, text.Multiline);
+                        break;
+                    case Input::Unit::Line:
+                        MoveToLineEdge(selection, text, dx);
+                        break;
+                    case Input::Unit::Document:
+                        selection->Cursor = dx > 0 ? length : 0;
+                        break;
+                    default:
+                        break;
+                    }
+
+                    selection->DesiredXValid = false;
+                    if (!keepMark) selection->Mark = selection->Cursor;
+                }
+
+                if (dy != 0 && text.Multiline) MoveVertical(selection, text, dy, navigate.DeltaUnit, keepMark);
+                else if (dx == 0 && !keepMark) selection->Mark = selection->Cursor;
+            }
         }
     }
 
@@ -3241,11 +3428,11 @@ namespace UI::TextCore
         if (!selection) return;
         if (result.MouseTripleClicked(::Input::PointerButton::Left))
         {
-            if (selectLineOnTripleClick) SelectLineAt(selection, text, hit);
+            if (selectLineOnTripleClick) Navigation::SelectLineAt(selection, text, hit);
             else Select(selection, text.Length, 0, text.Length);
         }
         else if (result.MouseDoubleClicked(::Input::PointerButton::Left))
-            SelectWordAt(selection, text, hit);
+            Navigation::SelectWordAt(selection, text, hit);
         else if (result.Flags & LeftPressed)
             Select(selection, hit, (result.Modifiers & ::Input::Modifier::Shift) != 0 ? selection->Mark : hit, text.Length);
 
@@ -3260,541 +3447,46 @@ namespace UI::TextCore
         if (end > start) Clipboard::SetText(text.Text + start, end - start);
     }
 
-    void ResetEdits(State* state)
-    {
-        if (state->Doc.Edits) state->Doc.Edits->Count = 0;
-    }
-
-    Opt<u32> EditsSince(const State* state, u64 sinceRevision, TextEditDelta* out, u32 capacity)
-    {
-        if (!state || !state->Doc.Edits) return {};
-        const EditLog& log = *state->Doc.Edits;
-        const u64 current = state->Doc.Revision;
-        if (sinceRevision > current) return {};
-        const u64 count = current - sinceRevision;
-        if (count > log.Count || count > capacity || (count && !out)) return {};
-        for (u32 i = 0; i < count; i++) out[i] = log.Records[(sinceRevision + i + 1) % EditLog::Capacity];
-        return (u32)count;
-    }
-
     namespace
     {
-        SelectionText TextOf(State* state, const Layout* layout, f32 viewportHeight = 0.0f)
+        namespace Spans
         {
-            EnsureContent(state);
-            SelectionText text = {};
-            text.Text = state->Doc.Buffer.Data->Base;
-            text.Length = state->Doc.Buffer.Data->Length;
-            text.Layout = layout;
-            text.ViewportHeight = viewportHeight;
-            text.Multiline = state->Configuration.Multiline;
-            text.Masked = state->Configuration.Masked;
-            return text;
-        }
-        constexpr u32 c_undoMax = 128;
-        constexpr size_t c_undoRecordsBytes = (size_t)c_undoMax * sizeof(UndoRecord);
-        constexpr u32 c_undoInsertSlack = 64;
-        constexpr u64 c_undoCoalesceWindowUs = 2000000;
-        constexpr size_t c_undoMaxRecordBytes = 1u * 1024u * 1024u;
-        constexpr u64 c_caretBlinkUs = 530000;
-
-        SChar* CopyUndoText(SArena* arena, const SChar* text, u32 length, u32 capacity)
-        {
-            if (capacity == 0) return nullptr;
-            SChar* copy = SArena_PushArrayRaw<SChar>(arena, capacity);
-            SStr_CopyRaw(copy, text, length);
-            return copy;
-        }
-
-        SArena* EnsureUndoArena(EditHistory& history, size_t recordBytes)
-        {
-            const size_t budget = c_undoRecordsBytes + history.UndoBudgetBytes;
-            if (history.Arena && !history.Records)
-                history.Records = SArena_PushArray<UndoRecord>(history.Arena, c_undoMax);
-            if (history.Arena && history.Arena->Used + recordBytes <= budget) return history.Arena;
-
-            SArena* next = SArena_Create({ .Name = "text undo", .Reserve = budget, .Trim = SArenaTrim::Decommit });
-            UndoRecord* nextRecords = SArena_PushArray<UndoRecord>(next, c_undoMax);
-            for (u32 i = 0; i < history.RecordCount; i++)
+            template <typename T>
+            bool OptEqual(Opt<T> a, Opt<T> b)
             {
-                nextRecords[i] = history.Records[i];
-                UndoRecord& record = nextRecords[i];
-                record.Removed = CopyUndoText(next, record.Removed, record.RemovedLength, record.RemovedLength);
-                record.InsertedCapacity = record.InsertedLength;
-                record.Inserted = CopyUndoText(next, record.Inserted, record.InsertedLength, record.InsertedLength);
-                record.Coalescable = false;
+                return (bool)a == (bool)b && (!a || a.Value == b.Value);
             }
 
-            if (history.Arena) SArena_Trim(next, next->Used);
-            SArena_Release(history.Arena);
-            history.Arena = next;
-            history.Records = nextRecords;
-            return next;
-        }
-
-        size_t RecordBytes(const UndoRecord& record)
-        {
-            return ((size_t)record.RemovedLength + record.InsertedCapacity) * sizeof(SChar);
-        }
-
-        void PushRecord(EditHistory& history, u32 start, const SChar* removed, u32 removedLength, const SChar* inserted, u32 insertedLength,
-            const Selection& before, const Selection& after, bool coalescable)
-        {
-            const u64 nowUs = UI::GetFrameTimeUs();
-
-            if (coalescable && removedLength == 0 && insertedLength > 0 && history.RecordPosition > 0
-                && history.RecordPosition == history.RecordCount)
+            struct SweepEvent
             {
-                UndoRecord& previous = history.Records[history.RecordCount - 1];
-                if (previous.Coalescable && previous.Start + previous.InsertedLength == start
-                    && previous.InsertedLength + insertedLength <= previous.InsertedCapacity
-                    && nowUs - previous.TimeUs <= c_undoCoalesceWindowUs)
+                u32 Pos = 0;
+                u32 SpanIndex = 0;
+                u8 IsStart = 0;
+            };
+
+            void InsertActiveSorted(u32* active, u32* activeCount, u32 spanIndex)
+            {
+                u32 count = *activeCount;
+                u32 pos = count;
+                while (pos > 0 && active[pos - 1] > spanIndex)
                 {
-                    SStr_CopyRaw(previous.Inserted + previous.InsertedLength, inserted, insertedLength);
-                    previous.InsertedLength += insertedLength;
-                    previous.CursorAfter = after.Cursor;
-                    previous.MarkAfter = after.Mark;
-                    previous.TimeUs = nowUs;
+                    active[pos] = active[pos - 1];
+                    pos--;
+                }
+                active[pos] = spanIndex;
+                *activeCount = count + 1;
+            }
+
+            void RemoveActiveSorted(u32* active, u32* activeCount, u32 spanIndex)
+            {
+                u32 count = *activeCount;
+                for (u32 i = 0; i < count; i++)
+                {
+                    if (active[i] != spanIndex) continue;
+                    for (u32 j = i + 1; j < count; j++) active[j - 1] = active[j];
+                    *activeCount = count - 1;
                     return;
                 }
-            }
-
-            history.RecordCount = history.RecordPosition;
-
-            u32 insertedCapacity = insertedLength;
-            if (coalescable && removedLength == 0) insertedCapacity += c_undoInsertSlack;
-
-            const size_t recordBytes = ((size_t)removedLength + insertedCapacity) * sizeof(SChar);
-            if (recordBytes > c_undoMaxRecordBytes || recordBytes > history.UndoBudgetBytes)
-            {
-                ClearHistory(history);
-                return;
-            }
-
-            u32 drop = history.RecordCount == c_undoMax ? 1 : 0;
-            size_t liveBytes = 0;
-            for (u32 i = drop; i < history.RecordCount; i++) liveBytes += RecordBytes(history.Records[i]);
-            while (drop < history.RecordCount && liveBytes + recordBytes > history.UndoBudgetBytes)
-            {
-                liveBytes -= RecordBytes(history.Records[drop++]);
-            }
-            history.RecordCount -= drop;
-            if (drop && history.RecordCount)
-                memmove(history.Records, history.Records + drop, (size_t)history.RecordCount * sizeof(UndoRecord));
-
-            SArena* arena = EnsureUndoArena(history, recordBytes);
-            UndoRecord& record = history.Records[history.RecordCount++];
-            record = {};
-            record.Start = start;
-            record.Removed = CopyUndoText(arena, removed, removedLength, removedLength);
-            record.RemovedLength = removedLength;
-            record.Inserted = CopyUndoText(arena, inserted, insertedLength, insertedCapacity);
-            record.InsertedLength = insertedLength;
-            record.InsertedCapacity = insertedCapacity;
-            record.CursorBefore = before.Cursor;
-            record.MarkBefore = before.Mark;
-            record.CursorAfter = after.Cursor;
-            record.MarkAfter = after.Mark;
-            record.TimeUs = nowUs;
-            record.Coalescable = coalescable;
-            history.RecordPosition = history.RecordCount;
-        }
-
-        u32 ResolveInsertLength(State* state, u32 postDeleteLength, const SChar* text, u32 length)
-        {
-            SString buffer = state->Doc.Buffer;
-            u32 limit = length;
-
-            u32 maxLength = state->Configuration.MaxLength;
-            if (maxLength > 0)
-            {
-                u32 available = postDeleteLength < maxLength ? maxLength - postDeleteLength : 0;
-                if (limit > available) limit = available;
-            }
-
-            if (!SString_Reserve(buffer, postDeleteLength + limit + 1))
-            {
-                u32 headroom = buffer.Data->Capacity - 1 - postDeleteLength;
-                if (limit > headroom) limit = headroom;
-            }
-
-            if (limit > 0 && limit < length && SChar_IsHighSurrogate(text[limit - 1]))
-            {
-                limit--;
-            }
-            return limit;
-        }
-
-        void DetachPaintedText(State* state)
-        {
-            const SString buffer = state->Doc.Buffer;
-            const Layout* layout = state->Flow.Current;
-            const bool reuse = state->Configuration.DocumentEditor && LayoutMatchesText(state) && !layout->SpanCount;
-            const RetiredLayout* retired = RetireLiveLayoutAndContent(state);
-            EnsureContent(state);
-            S_FAIL_IF(!ReserveForLoad(state, buffer.Data->Length));
-            SString_InsertRange(state->Doc.Buffer, 0, buffer.Data->Base, buffer.Data->Length);
-            if (!reuse) return;
-
-            FlowCache& flow = state->Flow;
-            flow = retired->Flow;
-            flow.Lines = {};
-            AllocateLayout(&flow, nullptr, 0, true);
-            if (layout->StoredLines)
-            {
-                ReserveRows(&flow.Lines, layout->LineCount, "text rows");
-                memcpy(flow.Lines.Data, layout->StoredLines, (size_t)layout->LineCount * sizeof(Line));
-                flow.Lines.Count = layout->LineCount;
-            }
-            ReserveRows(&state->Doc.Paragraphs, layout->ParagraphCount, "text paragraphs");
-            state->Doc.Paragraphs.Count = layout->ParagraphCount;
-            memcpy(state->Doc.Paragraphs.Data, layout->Paragraphs, (size_t)layout->ParagraphCount * sizeof(Paragraph));
-            ParagraphCache& cache = *flow.Current->Cache;
-            const ParagraphCache& source = *layout->Cache;
-            ReserveRows(&cache.Entries, layout->ParagraphCount, "text shapes");
-            cache.Entries.Count = layout->ParagraphCount;
-            for (u32 i = 0; i < layout->ParagraphCount; ++i)
-            {
-                cache[i] = source[i];
-                cache[i].Reflow = nullptr;
-                AddRef(cache[i].Retained);
-            }
-            cache.Count = source.Count;
-            cache.RetainedBytes = source.RetainedBytes;
-            memcpy(cache.Indices, source.Indices, (size_t)source.Count * sizeof(u32));
-            *flow.Current = *layout;
-            flow.Current->Cache = &cache;
-            flow.Current->Text = state->Doc.Buffer.Data->Base;
-            flow.Current->Paragraphs = state->Doc.Paragraphs.Data;
-            flow.Current->StoredLines = flow.Lines.Data;
-            state->Doc.IndexedRevision = SString_Revision(state->Doc.Buffer);
-        }
-
-        void ApplyReplacement(State* state, u32 start, u32 end, const SChar* text, u32 length)
-        {
-            if (UI::Internal::IsFrameDataActive() && state->PaintedFrame == UI::GetCurrentFrame())
-                DetachPaintedText(state);
-            Document& doc = state->Doc;
-            if (state->Configuration.DocumentEditor || doc.Paragraphs.Count)
-            {
-                EnsureParagraphs(state);
-                const TextEditDelta delta = UpdateParagraphs(doc, start, end, text, length);
-                if (Layout* layout = state->Flow.Current)
-                {
-                    const u32 first = delta.StartLine;
-                    const u32 oldEnd = first + delta.OldLineCount + 1;
-                    const u32 newEnd = first + delta.NewLineCount + 1;
-                    MarkDirty(state->Flow, first, oldEnd, newEnd, doc.Paragraphs.Count);
-                    ReplaceShapes(layout, doc.Paragraphs, first, oldEnd, newEnd);
-                }
-            }
-            SStringInternal::ReplaceRange(doc.Buffer, start, end, text, length);
-            if (state->Configuration.DocumentEditor && length < end - start) TrimDocument(state);
-            doc.IndexedRevision = SString_Revision(doc.Buffer);
-            doc.Revision++;
-            state->Sel.DesiredXValid = false;
-        }
-
-        bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length, bool coalescable, SArena* scratch)
-        {
-            if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
-
-            SString buffer = state->Doc.Buffer;
-            u32 bufferLength = buffer.Data->Length;
-            start = min(start, bufferLength);
-            end = min(max(end, start), bufferLength);
-
-            u32 removedLength = end - start;
-            u32 insertLength = text && length > 0 ? ResolveInsertLength(state, bufferLength - removedLength, text, length) : 0;
-            if (insertLength == 0 && removedLength == 0) return false;
-
-            const Selection before = state->Sel;
-            const SChar* removed = removedLength ? SArena_PushCopy<SChar>(scratch, buffer.Data->Base + start, removedLength) : nullptr;
-            ApplyReplacement(state, start, end, text, insertLength);
-            state->Sel.Cursor = state->Sel.Mark = start + insertLength;
-            PushRecord(state->Doc.History, start, removed, removedLength, text, insertLength, before, state->Sel, coalescable);
-            return true;
-        }
-
-        bool ApplyHistory(State* state, bool redo)
-        {
-            if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
-            EditHistory& history = state->Doc.History;
-            if (redo ? history.RecordPosition >= history.RecordCount : history.RecordPosition == 0) return false;
-            UndoRecord& record = history.Records[redo ? history.RecordPosition : history.RecordPosition - 1];
-            const u32 length = state->Doc.Buffer.Data->Length;
-            const u32 start = min(record.Start, length);
-            const u32 end = min(start + (redo ? record.RemovedLength : record.InsertedLength), length);
-            ApplyReplacement(state, start, end, redo ? record.Inserted : record.Removed,
-                redo ? record.InsertedLength : record.RemovedLength);
-            state->Sel.Cursor = min(redo ? record.CursorAfter : record.CursorBefore, state->Doc.Buffer.Data->Length);
-            state->Sel.Mark = min(redo ? record.MarkAfter : record.MarkBefore, state->Doc.Buffer.Data->Length);
-            record.Coalescable = false;
-            if (redo) ++history.RecordPosition;
-            else --history.RecordPosition;
-            return true;
-        }
-
-        u32 NormalizeNewlines(const SChar* text, u32 length, bool multiline, SChar* out, bool* coalescable)
-        {
-            u32 count = 0;
-            for (u32 i = 0; i < length; i++)
-            {
-                SChar c = text[i];
-                if (c == u'\r')
-                {
-                    if (i + 1 < length && text[i + 1] == u'\n') continue;
-                    c = u'\n';
-                }
-                if (c == u'\n' && !multiline) continue;
-                if (c == u'\n') *coalescable = false;
-                if (c < 32 && c != u'\n' && c != u'\t') continue;
-                out[count++] = c;
-            }
-            return count;
-        }
-
-        bool ApplyInput(State* state, const SChar* text, u32 length, bool coalescable, SArena* scratch)
-        {
-            SChar* clean = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
-            const u32 cleanLength = NormalizeNewlines(text, length, state->Configuration.Multiline, clean, &coalescable);
-            coalescable = coalescable && cleanLength > 0;
-            return ReplaceRange(state, state->Sel.Low(), state->Sel.High(), clean, cleanLength, coalescable, scratch);
-        }
-    }
-
-    u32 GetCursor(const State* state) { return state ? state->Sel.Cursor : 0; }
-    u32 GetMark(const State* state) { return state ? state->Sel.Mark : 0; }
-
-    void SetSelection(State* state, u32 cursor, u32 mark)
-    {
-        if (!state) return;
-        EnsureContent(state);
-        Select(&state->Sel, cursor, mark, state->Doc.Buffer.Data->Length);
-    }
-
-    void ClampSelection(State* state)
-    {
-        if (!state) return;
-        EnsureContent(state);
-        u32 length = state->Doc.Buffer.Data->Length;
-        if (state->Sel.Cursor > length) state->Sel.Cursor = length;
-        if (state->Sel.Mark > length) state->Sel.Mark = length;
-    }
-
-    namespace
-    {
-        struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
-
-        bool ProcessKeyboard(State* state, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
-        {
-            S_FAIL_IF(!state);
-            S_FAIL_IF(!scratch);
-
-            if (!state->Configuration.Editable) return false;
-            EnsureContent(state);
-            bool changed = false;
-            bool multiline = state->Configuration.Multiline;
-            bool masked = state->Configuration.Masked;
-            SString buffer = state->Doc.Buffer;
-
-            switch (op.Kind)
-            {
-            case KeyboardOpKind::Navigate:
-                Navigate(&state->Sel, op.Navigate, TextOf(state, lines.Layout, lines.ViewportHeight));
-                break;
-            case KeyboardOpKind::Edit:
-            {
-                const Input::EditInfo& edit = op.Edit;
-
-                switch (edit.Op)
-                {
-                case Input::EditOp::Delete:
-                {
-                    if (state->Sel.Cursor != state->Sel.Mark)
-                    {
-                        changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), nullptr, 0, false, scratch) || changed;
-                    }
-                    else
-                    {
-                        i8 dx = edit.DeltaX;
-                        u32 length = buffer.Data->Length;
-                        if (dx > 0 && state->Sel.Cursor < length)
-                        {
-                            u32 end = edit.DeltaUnit == Input::Unit::Word
-                                          ? (masked ? length : FindWordBoundaryRight(buffer.Data->Base, length, state->Sel.Cursor, multiline))
-                                          : StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, true);
-                            changed = ReplaceRange(state, state->Sel.Cursor, end, nullptr, 0, false, scratch) || changed;
-                        }
-                        else if (dx < 0 && state->Sel.Cursor > 0)
-                        {
-                            u32 start = edit.DeltaUnit == Input::Unit::Word
-                                            ? (masked ? 0 : FindWordBoundaryLeft(buffer.Data->Base, length, state->Sel.Cursor, multiline))
-                                            : StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, false);
-                            changed = ReplaceRange(state, start, state->Sel.Cursor, nullptr, 0, false, scratch) || changed;
-                        }
-                    }
-                    break;
-                }
-                case Input::EditOp::Copy:
-                case Input::EditOp::Cut:
-                {
-                    if (state->Sel.Cursor != state->Sel.Mark && !masked)
-                    {
-                        u32 start = state->Sel.Low();
-                        u32 end = state->Sel.High();
-                        Clipboard::SetText(buffer.Data->Base + start, end - start);
-
-                        if (edit.Op == Input::EditOp::Cut)
-                        {
-                            changed = ReplaceRange(state, start, end, nullptr, 0, false, scratch) || changed;
-                        }
-                    }
-                    break;
-                }
-                case Input::EditOp::Paste:
-                {
-                    u32 clipboardLength = 0;
-                    SChar* clipboardText = Clipboard::GetText(scratch, &clipboardLength);
-                    if (clipboardText && clipboardLength > 0)
-                    {
-                        changed = ApplyInput(state, clipboardText, clipboardLength, false, scratch) || changed;
-                    }
-                    break;
-                }
-                case Input::EditOp::SelectAll:
-                    SetSelection(state, buffer.Data->Length, 0);
-                    break;
-                case Input::EditOp::Undo:
-                    changed = ApplyHistory(state, false) || changed;
-                    break;
-                case Input::EditOp::Redo:
-                    changed = ApplyHistory(state, true) || changed;
-                    break;
-                case Input::EditOp::None:
-                    break;
-                }
-                break;
-            }
-            case KeyboardOpKind::Submit:
-                if (insertLineBreak && multiline)
-                {
-                    const SChar newline[1] = { u'\n' };
-                    changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch) || changed;
-                }
-                break;
-            case KeyboardOpKind::Text:
-                if (!SString_IsEmpty(op.Text))
-                {
-                    changed = ApplyInput(state, op.Text.Data->Base, op.Text.Data->Length, true, scratch) || changed;
-                }
-                break;
-            case KeyboardOpKind::Cancel:
-            case KeyboardOpKind::Space:
-            case KeyboardOpKind::Tab:
-                break;
-            }
-
-            ClampSelection(state);
-            return changed;
-        }
-    }
-
-    bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)
-    {
-        if (!state) return false;
-        if (!text && length)
-        {
-            Log::Error("TextCore: invalid replacement range");
-            return false;
-        }
-        if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
-        EnsureContent(state);
-
-        const u32 bufferLength = state->Doc.Buffer.Data->Length;
-        const u32 clampedStart = min(start, bufferLength);
-        const u32 clampedEnd = min(max(end, clampedStart), bufferLength);
-        if (clampedStart == clampedEnd && length == 0) return false;
-
-        const SArenaTemp scratch = SArena_BeginScratch();
-        const SChar* insertText = text;
-        if (text && length > 0)
-        {
-            const uintptr_t p = (uintptr_t)text;
-            const uintptr_t first = (uintptr_t)state->Doc.Buffer.Data->Base;
-            const uintptr_t last = first + (size_t)bufferLength * sizeof(SChar);
-            if (p >= first && p <= last)
-            {
-                const size_t offset = (p - first) / sizeof(SChar);
-                if (length > bufferLength - offset)
-                {
-                    Log::Error("TextCore: aliased content exceeds the current buffer");
-                    SArena_EndScratch(scratch);
-                    return false;
-                }
-                insertText = SArena_PushCopy<SChar>(scratch.Arena, text, length);
-            }
-        }
-
-        const bool changed = ReplaceRange(state, clampedStart, clampedEnd, insertText, length, false, scratch.Arena);
-        SArena_EndScratch(scratch);
-        return changed;
-    }
-
-    Block FrameBlock(const Frame& frame, const Rect32& content)
-    {
-        Block block = {};
-        block.Layout = frame.Layout;
-        block.Content = content;
-        block.Viewport = content;
-        block.Top = content.Top;
-        block.FirstLine = frame.Multiline ? frame.ScrollLine : 0;
-        block.LineCount = frame.Layout ? frame.Layout->LineCount : 0;
-        block.LineHeight = frame.Multiline ? (frame.Layout ? frame.Layout->LineHeight : 0.0f) : (f32)(content.Bottom - content.Top);
-        block.ScrollX = frame.ScrollX;
-        block.ScrollY = frame.ScrollOffsetY;
-        block.Align = Renderer::TextAlign::MiddleLeft;
-        block.Map = frame.Map.Layout ? frame.Map : BuildLineMap(nullptr, frame.Layout);
-        return block;
-    }
-
-    namespace
-    {
-        template <typename T>
-        bool OptEqual(Opt<T> a, Opt<T> b)
-        {
-            return (bool)a == (bool)b && (!a || a.Value == b.Value);
-        }
-
-        struct SweepEvent
-        {
-            u32 Pos = 0;
-            u32 SpanIndex = 0;
-            u8 IsStart = 0;
-        };
-
-        void InsertActiveSorted(u32* active, u32* activeCount, u32 spanIndex)
-        {
-            u32 count = *activeCount;
-            u32 pos = count;
-            while (pos > 0 && active[pos - 1] > spanIndex)
-            {
-                active[pos] = active[pos - 1];
-                pos--;
-            }
-            active[pos] = spanIndex;
-            *activeCount = count + 1;
-        }
-
-        void RemoveActiveSorted(u32* active, u32* activeCount, u32 spanIndex)
-        {
-            u32 count = *activeCount;
-            for (u32 i = 0; i < count; i++)
-            {
-                if (active[i] != spanIndex) continue;
-                for (u32 j = i + 1; j < count; j++) active[j - 1] = active[j];
-                *activeCount = count - 1;
-                return;
             }
         }
     }
@@ -3811,7 +3503,7 @@ namespace UI::TextCore
         const f32 baseSpacing = baseFont.ResolvedLetterSpacing();
 
         const SArenaTemp scratch = SArena_BeginScratch(arena);
-        SweepEvent* events = SArena_PushArray<SweepEvent>(scratch.Arena, spanCount * 2);
+        Spans::SweepEvent* events = SArena_PushArray<Spans::SweepEvent>(scratch.Arena, spanCount * 2);
         u32 eventCount = 0;
         for (u32 i = 0; i < spanCount; i++)
         {
@@ -3830,7 +3522,7 @@ namespace UI::TextCore
             return;
         }
 
-        SArray_Sort(events, eventCount, [](const SweepEvent& a, const SweepEvent& b) {
+        SArray_Sort(events, eventCount, [](const Spans::SweepEvent& a, const Spans::SweepEvent& b) {
             if (a.Pos != b.Pos) return a.Pos < b.Pos;
             if (a.IsStart != b.IsStart) return a.IsStart < b.IsStart;
             return a.SpanIndex < b.SpanIndex;
@@ -3860,8 +3552,8 @@ namespace UI::TextCore
             const u32 pos = events[e].Pos;
             while (e < eventCount && events[e].Pos == pos)
             {
-                if (events[e].IsStart) InsertActiveSorted(active, &activeCount, events[e].SpanIndex);
-                else RemoveActiveSorted(active, &activeCount, events[e].SpanIndex);
+                if (events[e].IsStart) Spans::InsertActiveSorted(active, &activeCount, events[e].SpanIndex);
+                else Spans::RemoveActiveSorted(active, &activeCount, events[e].SpanIndex);
                 e++;
             }
             if (e >= eventCount || activeCount == 0) continue;
@@ -3939,8 +3631,8 @@ namespace UI::TextCore
                 const Opt<u8> paintDecorations =
                     decorations ? Opt<u8>(Renderer::Text::SanitizeDecorations(decorations.Value)) : Opt<u8>{};
                 Renderer::Text::PaintSpan* previous = (!linkId && !lastPaintHadLink && paintCount > 0) ? &paints[paintCount - 1] : nullptr;
-                if (previous && previous->Start + previous->Length == start && OptEqual(previous->TextColor, textColor)
-                    && OptEqual(previous->Decorations, paintDecorations) && OptEqual(previous->DecorationColor, decorationColor)
+                if (previous && previous->Start + previous->Length == start && Spans::OptEqual(previous->TextColor, textColor)
+                    && Spans::OptEqual(previous->Decorations, paintDecorations) && Spans::OptEqual(previous->DecorationColor, decorationColor)
                     && previous->DecorationThickness == decorationThickness)
                 {
                     previous->Length += end - start;
@@ -3985,126 +3677,654 @@ namespace UI::TextCore
         SArena_EndScratch(scratch);
     }
 
-    void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
+    namespace
     {
-        if (!data.Frame.Layout || data.Frame.Map.IsIdentity()) return;
-
-        Renderer::PushClipRect(bandBounds);
-        const bool translated = data.Frame.ScrollOffsetY != 0.0f;
-        if (translated)
+        namespace Spans
         {
-            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -data.Frame.ScrollOffsetY });
-        }
-
-        const Block block = FrameBlock(data.Frame, lineOrigin);
-        FillGapBands(block, bandBounds.Left, bandBounds.Right);
-
-        if (translated) Renderer::PopMatrix();
-        Renderer::PopClipRect();
-    }
-
-    void PaintLineBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin)
-    {
-        const Layout* layout = data.Frame.Layout;
-        const PaintLayers& layers = data.Highlights;
-        if (!layout || !layers.LineBands || layers.LineBandCount == 0) return;
-
-        Renderer::PushClipRect(bandBounds);
-        const bool translated = data.Frame.ScrollOffsetY != 0.0f;
-        if (translated)
-        {
-            Renderer::PushMatrix({ 1, 0, 0, 1, 0, -data.Frame.ScrollOffsetY });
-        }
-
-        const Block block = FrameBlock(data.Frame, lineOrigin);
-        u32 firstLine = 0;
-        u32 lastLine = 0;
-        VisibleLines(block, &firstLine, &lastLine);
-        FillLineBands(block, firstLine, lastLine, bandBounds.Left, bandBounds.Right, layers.LineBands, layers.LineBandCount);
-
-        if (translated) Renderer::PopMatrix();
-        Renderer::PopClipRect();
-    }
-
-    void PaintEditContent(const EditRenderData& data, const Rect32& content)
-    {
-        const Frame& frame = data.Frame;
-        const Layout* layout = frame.Layout;
-        if (!layout) return;
-
-        bool hasText = layout->TextLength > 0;
-        bool hasSelection = frame.Cursor != frame.Mark;
-
-        Renderer::PushClipRect(content);
-
-        bool translated = frame.ScrollX != 0.0f || frame.ScrollOffsetY != 0.0f;
-        if (translated)
-        {
-            Renderer::PushMatrix({ 1, 0, 0, 1, -frame.ScrollX, -frame.ScrollOffsetY });
-        }
-
-        const Block block = FrameBlock(frame, content);
-        u32 firstLine = 0;
-        u32 lastLine = 0;
-        VisibleLines(block, &firstLine, &lastLine);
-        const SArenaTemp scratch = SArena_BeginScratch();
-        PreparedLines prepared = {};
-        PrepareLines(layout, firstLine, lastLine, &prepared, scratch.Arena);
-
-        PaintLayers layers = data.Highlights;
-        layers.LineBands = nullptr;
-        layers.LineBandCount = 0;
-        if (!layers.DecorationColor) layers.DecorationColor = data.DecorationColor;
-        if (layers.DecorationThickness <= 0.0f) layers.DecorationThickness = data.DecorationThickness;
-        if (hasText && hasSelection && GetLogicalFocus().IsActive(data.EditorIdentity))
-        {
-            layers.SelectionStart = min(frame.Cursor, frame.Mark);
-            layers.SelectionEnd = max(frame.Cursor, frame.Mark);
-            layers.SelectionColor = data.Palette.Selection;
-            layers.MarkSelectionNewline = frame.Multiline;
-        }
-
-        if (hasText)
-        {
-            DrawLines(block, prepared, data.Palette.Text, Renderer::TextOverflow::Visible, layers, data.Decorations);
-        }
-        if (!hasText && frame.Placeholder)
-        {
-            u32 placeholderLength = (u32)SStr_Length(frame.Placeholder);
-            Renderer::DrawString(SString_Make(GetArena(), placeholderLength + 1, frame.Placeholder, placeholderLength),
-                LineRect(block, 0), data.Palette.Placeholder, layout->Font, block.Align,
-                Renderer::TextOverflow::Visible, data.Decorations, data.DecorationColor, data.DecorationThickness);
-        }
-
-        if (GetKeyboardFocus().IsActive(data.EditorIdentity))
-        {
-            const u64 nowUs = UI::GetFrameTimeUs();
-            const u64 sinceLastUs = nowUs - frame.LastActivityTimeUs;
-            const bool caretVisible = ((sinceLastUs / c_caretBlinkUs) % 2) == 0;
-            if (caretVisible)
+            template <typename T, u32 Cap>
+            struct ScratchList
             {
-                Renderer::FillRect(CaretRect(block, frame.Cursor, &prepared), data.Palette.Caret);
+                struct Chunk
+                {
+                    Chunk* Next = nullptr;
+                    u32 Count = 0;
+                    T Items[Cap];
+                };
+                Chunk* Head = nullptr;
+                Chunk* Tail = nullptr;
+                u32 Count = 0;
+
+                void Push(SArena* arena, const T& item)
+                {
+                    if (!Tail || Tail->Count == Cap)
+                    {
+                        Chunk* chunk = SArena_PushArray<Chunk>(arena, 1);
+                        chunk->Next = nullptr;
+                        chunk->Count = 0;
+                        if (Tail) Tail->Next = chunk;
+                        else Head = chunk;
+                        Tail = chunk;
+                    }
+                    Tail->Items[Tail->Count++] = item;
+                    Count++;
+                }
+
+                T* CopyTo(SArena* arena) const
+                {
+                    T* out = SArena_PushArray<T>(arena, Count);
+                    u32 offset = 0;
+                    for (const Chunk* chunk = Head; chunk; chunk = chunk->Next)
+                    {
+                        memcpy(out + offset, chunk->Items, (size_t)chunk->Count * sizeof(T));
+                        offset += chunk->Count;
+                    }
+                    return out;
+                }
+            };
+
+            struct HighlightCollector
+            {
+                SArena* Scratch = nullptr;
+                u32 RangeStart = 0;
+                u32 RangeEnd = 0;
+                u32 FirstLine = 0;
+                u32 LastLine = 0;
+                ScratchList<SpanInput, 64> Spans = {};
+                ScratchList<LineBand, 32> Lines = {};
+
+                static void AddSpan(void* context, const TextHighlight& h)
+                {
+                    auto* self = (HighlightCollector*)context;
+                    if (h.Length == 0 || self->RangeEnd <= self->RangeStart || h.Start >= self->RangeEnd) return;
+                    const u64 rawEnd = (u64)h.Start + h.Length;
+                    if (rawEnd <= self->RangeStart) return;
+                    const Opt<u8> decorations = h.Decorations ? Opt<u8>(Renderer::Text::SanitizeDecorations(h.Decorations.Value)) : Opt<u8>{};
+                    const f32 decorationThickness = Renderer::SanitizeDecorationThickness(h.DecorationThickness);
+                    if (!h.TextColor && !h.BackgroundColor && !decorations && !h.DecorationColor && decorationThickness <= 0.0f) return;
+
+                    SpanInput input = {};
+                    input.Start = h.Start;
+                    input.Length = h.Length;
+                    input.TextColor = h.TextColor;
+                    input.BackgroundColor = h.BackgroundColor;
+                    input.DecorationColor = h.DecorationColor;
+                    input.DecorationThickness = decorationThickness;
+                    input.Decorations = decorations;
+                    input.CornerRadius = h.CornerRadius;
+                    input.HorizontalPadding = h.HorizontalPadding;
+                    self->Spans.Push(self->Scratch, input);
+                }
+
+                static void AddLine(void* context, u32 lineIndex, Color color)
+                {
+                    auto* self = (HighlightCollector*)context;
+                    if (color.A == 0 || lineIndex < self->FirstLine || lineIndex >= self->LastLine) return;
+                    self->Lines.Push(self->Scratch, { lineIndex, color });
+                }
+            };
+        }
+    }
+
+    void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
+        TextHighlightCallback callback, void* userData)
+    {
+        if (!data) return;
+        data->Highlights = {};
+        const Layout* layout = data->Frame.Layout;
+        if (!edit || !layout || !callback) return;
+
+        const f32 visHeight = viewportHeight > 0.0f
+            ? viewportHeight + layout->LineHeight * 2.0f
+            : max(layout->LineHeight, 1.0f) * 64.0f;
+        Block visBlock = FrameBlock(data->Frame, { 0, 0, 1, max(1, (i32)ceilf(visHeight)) });
+        visBlock.LineHeight = layout->LineHeight;
+        visBlock.ScrollY = max(0.0f, visBlock.ScrollY);
+
+        u32 firstVis = 0;
+        u32 lastVis = 0;
+        VisibleLines(visBlock, &firstVis, &lastVis);
+
+        u32 rangeStart = 0;
+        u32 rangeEnd = 0;
+        u32 firstLogical = 0;
+        u32 lastLogical = 0;
+        if (firstVis < lastVis)
+        {
+            const Line first = layout->LineAt(firstVis);
+            const Line last = layout->LineAt(lastVis - 1);
+            rangeStart = first.Start;
+            rangeEnd = last.VisibleEnd();
+            firstLogical = first.ParagraphIndex;
+            lastLogical = last.ParagraphIndex + 1;
+        }
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        Spans::HighlightCollector collector = {};
+        collector.Scratch = scratch.Arena;
+        collector.RangeStart = rangeStart;
+        collector.RangeEnd = rangeEnd;
+        collector.FirstLine = firstLogical;
+        collector.LastLine = lastLogical;
+
+        TextHighlightSink sink = {};
+        sink._Context = &collector;
+        sink._Add = Spans::HighlightCollector::AddSpan;
+        sink._AddLineBackground = Spans::HighlightCollector::AddLine;
+
+        const TextVisibleRange visible = {
+            .Text = layout->Text,
+            .TextLength = layout->TextLength,
+            .Start = rangeStart,
+            .Length = rangeEnd - rangeStart,
+            .FirstLine = firstLogical,
+            .LastLine = lastLogical,
+            .Revision = GetRevision(edit),
+        };
+        callback(userData, visible, &sink);
+
+        if (collector.Spans.Count > 0)
+        {
+            FlattenedSpans flattened = {};
+            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {},
+                collector.Spans.CopyTo(scratch.Arena), collector.Spans.Count, false, &flattened);
+            data->Highlights.Paints = flattened.Paints;
+            data->Highlights.PaintCount = flattened.PaintCount;
+            data->Highlights.Backgrounds = flattened.Backgrounds;
+            data->Highlights.BackgroundCount = flattened.BackgroundCount;
+        }
+        if (collector.Lines.Count > 0)
+        {
+            data->Highlights.LineBands = collector.Lines.CopyTo(GetArena());
+            data->Highlights.LineBandCount = collector.Lines.Count;
+        }
+        SArena_EndScratch(scratch);
+    }
+
+    void ResetEdits(State* state)
+    {
+        if (state->Doc.Edits) state->Doc.Edits->Count = 0;
+    }
+
+    Opt<u32> EditsSince(const State* state, u64 sinceRevision, TextEditDelta* out, u32 capacity)
+    {
+        if (!state || !state->Doc.Edits) return {};
+        const EditLog& log = *state->Doc.Edits;
+        const u64 current = state->Doc.Revision;
+        if (sinceRevision > current) return {};
+        const u64 count = current - sinceRevision;
+        if (count > log.Count || count > capacity || (count && !out)) return {};
+        for (u32 i = 0; i < count; i++) out[i] = log.Records[(sinceRevision + i + 1) % EditLog::Capacity];
+        return (u32)count;
+    }
+
+    namespace
+    {
+        namespace Editing
+        {
+            SelectionText TextOf(State* state, const Layout* layout, f32 viewportHeight = 0.0f)
+            {
+                Content::EnsureContent(state);
+                SelectionText text = {};
+                text.Text = state->Doc.Buffer.Data->Base;
+                text.Length = state->Doc.Buffer.Data->Length;
+                text.Layout = layout;
+                text.ViewportHeight = viewportHeight;
+                text.Multiline = state->Configuration.Multiline;
+                text.Masked = state->Configuration.Masked;
+                return text;
             }
 
-            UI::RequestFrameAfter(c_caretBlinkUs - (sinceLastUs % c_caretBlinkUs));
+            constexpr u32 c_undoMax = 128;
+            constexpr size_t c_undoRecordsBytes = (size_t)c_undoMax * sizeof(UndoRecord);
+            constexpr u32 c_undoInsertSlack = 64;
+            constexpr u64 c_undoCoalesceWindowUs = 2000000;
+            constexpr size_t c_undoMaxRecordBytes = 1u * 1024u * 1024u;
+
+            SChar* CopyUndoText(SArena* arena, const SChar* text, u32 length, u32 capacity)
+            {
+                if (capacity == 0) return nullptr;
+                SChar* copy = SArena_PushArrayRaw<SChar>(arena, capacity);
+                SStr_CopyRaw(copy, text, length);
+                return copy;
+            }
+
+            SArena* EnsureUndoArena(EditHistory& history, size_t recordBytes)
+            {
+                const size_t budget = c_undoRecordsBytes + history.UndoBudgetBytes;
+                if (history.Arena && !history.Records)
+                    history.Records = SArena_PushArray<UndoRecord>(history.Arena, c_undoMax);
+                if (history.Arena && history.Arena->Used + recordBytes <= budget) return history.Arena;
+
+                SArena* next = SArena_Create({ .Name = "text undo", .Reserve = budget, .Trim = SArenaTrim::Decommit });
+                UndoRecord* nextRecords = SArena_PushArray<UndoRecord>(next, c_undoMax);
+                for (u32 i = 0; i < history.RecordCount; i++)
+                {
+                    nextRecords[i] = history.Records[i];
+                    UndoRecord& record = nextRecords[i];
+                    record.Removed = CopyUndoText(next, record.Removed, record.RemovedLength, record.RemovedLength);
+                    record.InsertedCapacity = record.InsertedLength;
+                    record.Inserted = CopyUndoText(next, record.Inserted, record.InsertedLength, record.InsertedLength);
+                    record.Coalescable = false;
+                }
+
+                if (history.Arena) SArena_Trim(next, next->Used);
+                SArena_Release(history.Arena);
+                history.Arena = next;
+                history.Records = nextRecords;
+                return next;
+            }
+
+            size_t RecordBytes(const UndoRecord& record)
+            {
+                return ((size_t)record.RemovedLength + record.InsertedCapacity) * sizeof(SChar);
+            }
+
+            void PushRecord(EditHistory& history, u32 start, const SChar* removed, u32 removedLength, const SChar* inserted, u32 insertedLength,
+                const Selection& before, const Selection& after, bool coalescable)
+            {
+                const u64 nowUs = UI::GetFrameTimeUs();
+
+                if (coalescable && removedLength == 0 && insertedLength > 0 && history.RecordPosition > 0
+                    && history.RecordPosition == history.RecordCount)
+                {
+                    UndoRecord& previous = history.Records[history.RecordCount - 1];
+                    if (previous.Coalescable && previous.Start + previous.InsertedLength == start
+                        && previous.InsertedLength + insertedLength <= previous.InsertedCapacity
+                        && nowUs - previous.TimeUs <= c_undoCoalesceWindowUs)
+                    {
+                        SStr_CopyRaw(previous.Inserted + previous.InsertedLength, inserted, insertedLength);
+                        previous.InsertedLength += insertedLength;
+                        previous.CursorAfter = after.Cursor;
+                        previous.MarkAfter = after.Mark;
+                        previous.TimeUs = nowUs;
+                        return;
+                    }
+                }
+
+                history.RecordCount = history.RecordPosition;
+
+                u32 insertedCapacity = insertedLength;
+                if (coalescable && removedLength == 0) insertedCapacity += c_undoInsertSlack;
+
+                const size_t recordBytes = ((size_t)removedLength + insertedCapacity) * sizeof(SChar);
+                if (recordBytes > c_undoMaxRecordBytes || recordBytes > history.UndoBudgetBytes)
+                {
+                    Content::ClearHistory(history);
+                    return;
+                }
+
+                u32 drop = history.RecordCount == c_undoMax ? 1 : 0;
+                size_t liveBytes = 0;
+                for (u32 i = drop; i < history.RecordCount; i++) liveBytes += RecordBytes(history.Records[i]);
+                while (drop < history.RecordCount && liveBytes + recordBytes > history.UndoBudgetBytes)
+                {
+                    liveBytes -= RecordBytes(history.Records[drop++]);
+                }
+                history.RecordCount -= drop;
+                if (drop && history.RecordCount)
+                    memmove(history.Records, history.Records + drop, (size_t)history.RecordCount * sizeof(UndoRecord));
+
+                SArena* arena = EnsureUndoArena(history, recordBytes);
+                UndoRecord& record = history.Records[history.RecordCount++];
+                record = {};
+                record.Start = start;
+                record.Removed = CopyUndoText(arena, removed, removedLength, removedLength);
+                record.RemovedLength = removedLength;
+                record.Inserted = CopyUndoText(arena, inserted, insertedLength, insertedCapacity);
+                record.InsertedLength = insertedLength;
+                record.InsertedCapacity = insertedCapacity;
+                record.CursorBefore = before.Cursor;
+                record.MarkBefore = before.Mark;
+                record.CursorAfter = after.Cursor;
+                record.MarkAfter = after.Mark;
+                record.TimeUs = nowUs;
+                record.Coalescable = coalescable;
+                history.RecordPosition = history.RecordCount;
+            }
+
+            u32 ResolveInsertLength(State* state, u32 postDeleteLength, const SChar* text, u32 length)
+            {
+                SString buffer = state->Doc.Buffer;
+                u32 limit = length;
+
+                u32 maxLength = state->Configuration.MaxLength;
+                if (maxLength > 0)
+                {
+                    u32 available = postDeleteLength < maxLength ? maxLength - postDeleteLength : 0;
+                    if (limit > available) limit = available;
+                }
+
+                if (!SString_Reserve(buffer, postDeleteLength + limit + 1))
+                {
+                    u32 headroom = buffer.Data->Capacity - 1 - postDeleteLength;
+                    if (limit > headroom) limit = headroom;
+                }
+
+                if (limit > 0 && limit < length && SChar_IsHighSurrogate(text[limit - 1]))
+                {
+                    limit--;
+                }
+                return limit;
+            }
+
+            void DetachPaintedText(State* state)
+            {
+                const SString buffer = state->Doc.Buffer;
+                const Layout* layout = state->Flow.Current;
+                const bool reuse = state->Configuration.DocumentEditor && Flow::LayoutMatchesText(state) && !layout->SpanCount;
+                const Content::RetiredLayout* retired = Content::RetireLiveLayoutAndContent(state);
+                Content::EnsureContent(state);
+                S_FAIL_IF(!Content::ReserveForLoad(state, buffer.Data->Length));
+                SString_InsertRange(state->Doc.Buffer, 0, buffer.Data->Base, buffer.Data->Length);
+                if (!reuse) return;
+
+                FlowCache& flow = state->Flow;
+                flow = retired->Flow;
+                flow.Lines = {};
+                Flow::AllocateLayout(&flow, nullptr, 0, true);
+                if (layout->StoredLines)
+                {
+                    Content::ReserveRows(&flow.Lines, layout->LineCount, "text rows");
+                    memcpy(flow.Lines.Data, layout->StoredLines, (size_t)layout->LineCount * sizeof(Line));
+                    flow.Lines.Count = layout->LineCount;
+                }
+                Content::ReserveRows(&state->Doc.Paragraphs, layout->ParagraphCount, "text paragraphs");
+                state->Doc.Paragraphs.Count = layout->ParagraphCount;
+                memcpy(state->Doc.Paragraphs.Data, layout->Paragraphs, (size_t)layout->ParagraphCount * sizeof(Paragraph));
+                ParagraphCache& cache = *flow.Current->Cache;
+                const ParagraphCache& source = *layout->Cache;
+                Content::ReserveRows(&cache.Entries, layout->ParagraphCount, "text shapes");
+                cache.Entries.Count = layout->ParagraphCount;
+                for (u32 i = 0; i < layout->ParagraphCount; ++i)
+                {
+                    cache[i] = source[i];
+                    cache[i].Reflow = nullptr;
+                    Shaping::AddRef(cache[i].Retained);
+                }
+                cache.Count = source.Count;
+                cache.RetainedBytes = source.RetainedBytes;
+                memcpy(cache.Indices, source.Indices, (size_t)source.Count * sizeof(u32));
+                *flow.Current = *layout;
+                flow.Current->Cache = &cache;
+                flow.Current->Text = state->Doc.Buffer.Data->Base;
+                flow.Current->Paragraphs = state->Doc.Paragraphs.Data;
+                flow.Current->StoredLines = flow.Lines.Data;
+                state->Doc.IndexedRevision = SString_Revision(state->Doc.Buffer);
+            }
+
+            void ApplyReplacement(State* state, u32 start, u32 end, const SChar* text, u32 length)
+            {
+                if (UI::Internal::IsFrameDataActive() && state->PaintedFrame == UI::GetCurrentFrame())
+                    DetachPaintedText(state);
+                Document& doc = state->Doc;
+                if (state->Configuration.DocumentEditor || doc.Paragraphs.Count)
+                {
+                    Content::EnsureParagraphs(state);
+                    const TextEditDelta delta = Content::UpdateParagraphs(doc, start, end, text, length);
+                    if (Layout* layout = state->Flow.Current)
+                    {
+                        const u32 first = delta.StartLine;
+                        const u32 oldEnd = first + delta.OldLineCount + 1;
+                        const u32 newEnd = first + delta.NewLineCount + 1;
+                        Flow::MarkDirty(state->Flow, first, oldEnd, newEnd, doc.Paragraphs.Count);
+                        Flow::ReplaceShapes(layout, doc.Paragraphs, first, oldEnd, newEnd);
+                    }
+                }
+                SStringInternal::ReplaceRange(doc.Buffer, start, end, text, length);
+                if (state->Configuration.DocumentEditor && length < end - start) Content::TrimDocument(state);
+                doc.IndexedRevision = SString_Revision(doc.Buffer);
+                doc.Revision++;
+                state->Sel.DesiredXValid = false;
+            }
+
+            bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length, bool coalescable, SArena* scratch)
+            {
+                if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
+
+                SString buffer = state->Doc.Buffer;
+                u32 bufferLength = buffer.Data->Length;
+                start = min(start, bufferLength);
+                end = min(max(end, start), bufferLength);
+
+                u32 removedLength = end - start;
+                u32 insertLength = text && length > 0 ? ResolveInsertLength(state, bufferLength - removedLength, text, length) : 0;
+                if (insertLength == 0 && removedLength == 0) return false;
+
+                const Selection before = state->Sel;
+                const SChar* removed = removedLength ? SArena_PushCopy<SChar>(scratch, buffer.Data->Base + start, removedLength) : nullptr;
+                ApplyReplacement(state, start, end, text, insertLength);
+                state->Sel.Cursor = state->Sel.Mark = start + insertLength;
+                PushRecord(state->Doc.History, start, removed, removedLength, text, insertLength, before, state->Sel, coalescable);
+                return true;
+            }
+
+            bool ApplyHistory(State* state, bool redo)
+            {
+                if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
+                EditHistory& history = state->Doc.History;
+                if (redo ? history.RecordPosition >= history.RecordCount : history.RecordPosition == 0) return false;
+                UndoRecord& record = history.Records[redo ? history.RecordPosition : history.RecordPosition - 1];
+                const u32 length = state->Doc.Buffer.Data->Length;
+                const u32 start = min(record.Start, length);
+                const u32 end = min(start + (redo ? record.RemovedLength : record.InsertedLength), length);
+                ApplyReplacement(state, start, end, redo ? record.Inserted : record.Removed,
+                    redo ? record.InsertedLength : record.RemovedLength);
+                state->Sel.Cursor = min(redo ? record.CursorAfter : record.CursorBefore, state->Doc.Buffer.Data->Length);
+                state->Sel.Mark = min(redo ? record.MarkAfter : record.MarkBefore, state->Doc.Buffer.Data->Length);
+                record.Coalescable = false;
+                if (redo) ++history.RecordPosition;
+                else --history.RecordPosition;
+                return true;
+            }
+
+            u32 NormalizeNewlines(const SChar* text, u32 length, bool multiline, SChar* out, bool* coalescable)
+            {
+                u32 count = 0;
+                for (u32 i = 0; i < length; i++)
+                {
+                    SChar c = text[i];
+                    if (c == u'\r')
+                    {
+                        if (i + 1 < length && text[i + 1] == u'\n') continue;
+                        c = u'\n';
+                    }
+                    if (c == u'\n' && !multiline) continue;
+                    if (c == u'\n') *coalescable = false;
+                    if (c < 32 && c != u'\n' && c != u'\t') continue;
+                    out[count++] = c;
+                }
+                return count;
+            }
+
+            bool ApplyInput(State* state, const SChar* text, u32 length, bool coalescable, SArena* scratch)
+            {
+                SChar* clean = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
+                const u32 cleanLength = NormalizeNewlines(text, length, state->Configuration.Multiline, clean, &coalescable);
+                coalescable = coalescable && cleanLength > 0;
+                return ReplaceRange(state, state->Sel.Low(), state->Sel.High(), clean, cleanLength, coalescable, scratch);
+            }
         }
-        ReleasePreparedLines(&prepared);
+    }
+
+    u32 GetCursor(const State* state) { return state ? state->Sel.Cursor : 0; }
+    u32 GetMark(const State* state) { return state ? state->Sel.Mark : 0; }
+
+    void SetSelection(State* state, u32 cursor, u32 mark)
+    {
+        if (!state) return;
+        Content::EnsureContent(state);
+        Select(&state->Sel, cursor, mark, state->Doc.Buffer.Data->Length);
+    }
+
+    void ClampSelection(State* state)
+    {
+        if (!state) return;
+        Content::EnsureContent(state);
+        u32 length = state->Doc.Buffer.Data->Length;
+        if (state->Sel.Cursor > length) state->Sel.Cursor = length;
+        if (state->Sel.Mark > length) state->Sel.Mark = length;
+    }
+
+    namespace
+    {
+        namespace Editing
+        {
+            struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
+
+            bool ProcessKeyboard(State* state, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
+            {
+                S_FAIL_IF(!state);
+                S_FAIL_IF(!scratch);
+
+                if (!state->Configuration.Editable) return false;
+                Content::EnsureContent(state);
+                bool changed = false;
+                bool multiline = state->Configuration.Multiline;
+                bool masked = state->Configuration.Masked;
+                SString buffer = state->Doc.Buffer;
+
+                switch (op.Kind)
+                {
+                case KeyboardOpKind::Navigate:
+                    Navigation::Navigate(&state->Sel, op.Navigate, TextOf(state, lines.Layout, lines.ViewportHeight));
+                    break;
+                case KeyboardOpKind::Edit:
+                {
+                    const Input::EditInfo& edit = op.Edit;
+
+                    switch (edit.Op)
+                    {
+                    case Input::EditOp::Delete:
+                    {
+                        if (state->Sel.Cursor != state->Sel.Mark)
+                        {
+                            changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), nullptr, 0, false, scratch) || changed;
+                        }
+                        else
+                        {
+                            i8 dx = edit.DeltaX;
+                            u32 length = buffer.Data->Length;
+                            if (dx > 0 && state->Sel.Cursor < length)
+                            {
+                                u32 end = edit.DeltaUnit == Input::Unit::Word
+                                              ? (masked ? length : Navigation::FindWordBoundaryRight(buffer.Data->Base, length, state->Sel.Cursor, multiline))
+                                              : Navigation::StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, true);
+                                changed = ReplaceRange(state, state->Sel.Cursor, end, nullptr, 0, false, scratch) || changed;
+                            }
+                            else if (dx < 0 && state->Sel.Cursor > 0)
+                            {
+                                u32 start = edit.DeltaUnit == Input::Unit::Word
+                                                ? (masked ? 0 : Navigation::FindWordBoundaryLeft(buffer.Data->Base, length, state->Sel.Cursor, multiline))
+                                                : Navigation::StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, false);
+                                changed = ReplaceRange(state, start, state->Sel.Cursor, nullptr, 0, false, scratch) || changed;
+                            }
+                        }
+                        break;
+                    }
+                    case Input::EditOp::Copy:
+                    case Input::EditOp::Cut:
+                    {
+                        if (state->Sel.Cursor != state->Sel.Mark && !masked)
+                        {
+                            u32 start = state->Sel.Low();
+                            u32 end = state->Sel.High();
+                            Clipboard::SetText(buffer.Data->Base + start, end - start);
+
+                            if (edit.Op == Input::EditOp::Cut)
+                            {
+                                changed = ReplaceRange(state, start, end, nullptr, 0, false, scratch) || changed;
+                            }
+                        }
+                        break;
+                    }
+                    case Input::EditOp::Paste:
+                    {
+                        u32 clipboardLength = 0;
+                        SChar* clipboardText = Clipboard::GetText(scratch, &clipboardLength);
+                        if (clipboardText && clipboardLength > 0)
+                        {
+                            changed = ApplyInput(state, clipboardText, clipboardLength, false, scratch) || changed;
+                        }
+                        break;
+                    }
+                    case Input::EditOp::SelectAll:
+                        SetSelection(state, buffer.Data->Length, 0);
+                        break;
+                    case Input::EditOp::Undo:
+                        changed = ApplyHistory(state, false) || changed;
+                        break;
+                    case Input::EditOp::Redo:
+                        changed = ApplyHistory(state, true) || changed;
+                        break;
+                    case Input::EditOp::None:
+                        break;
+                    }
+                    break;
+                }
+                case KeyboardOpKind::Submit:
+                    if (insertLineBreak && multiline)
+                    {
+                        const SChar newline[1] = { u'\n' };
+                        changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch) || changed;
+                    }
+                    break;
+                case KeyboardOpKind::Text:
+                    if (!SString_IsEmpty(op.Text))
+                    {
+                        changed = ApplyInput(state, op.Text.Data->Base, op.Text.Data->Length, true, scratch) || changed;
+                    }
+                    break;
+                case KeyboardOpKind::Cancel:
+                case KeyboardOpKind::Space:
+                case KeyboardOpKind::Tab:
+                    break;
+                }
+
+                ClampSelection(state);
+                return changed;
+            }
+        }
+    }
+
+    bool ReplaceRange(State* state, u32 start, u32 end, const SChar* text, u32 length)
+    {
+        if (!state) return false;
+        if (!text && length)
+        {
+            Log::Error("TextCore: invalid replacement range");
+            return false;
+        }
+        if (!state->Configuration.Editable || state->Configuration.ReadOnly) return false;
+        Content::EnsureContent(state);
+
+        const u32 bufferLength = state->Doc.Buffer.Data->Length;
+        const u32 clampedStart = min(start, bufferLength);
+        const u32 clampedEnd = min(max(end, clampedStart), bufferLength);
+        if (clampedStart == clampedEnd && length == 0) return false;
+
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const SChar* insertText = text;
+        if (text && length > 0)
+        {
+            const uintptr_t p = (uintptr_t)text;
+            const uintptr_t first = (uintptr_t)state->Doc.Buffer.Data->Base;
+            const uintptr_t last = first + (size_t)bufferLength * sizeof(SChar);
+            if (p >= first && p <= last)
+            {
+                const size_t offset = (p - first) / sizeof(SChar);
+                if (length > bufferLength - offset)
+                {
+                    Log::Error("TextCore: aliased content exceeds the current buffer");
+                    SArena_EndScratch(scratch);
+                    return false;
+                }
+                insertText = SArena_PushCopy<SChar>(scratch.Arena, text, length);
+            }
+        }
+
+        const bool changed = Editing::ReplaceRange(state, clampedStart, clampedEnd, insertText, length, false, scratch.Arena);
         SArena_EndScratch(scratch);
-        if (translated) Renderer::PopMatrix();
-        Renderer::PopClipRect();
-    }
-
-    void PaintEdit(const EditRenderData& data, const Rect32& content)
-    {
-        PaintGapBands(data, content, content);
-        PaintLineBands(data, content, content);
-        PaintEditContent(data, content);
-    }
-
-    Palette PaletteFor(Color text)
-    {
-        return { text, Theme::GetColor(Theme::ColorToken::TextMuted),
-            Theme::GetColor(Theme::ColorToken::Selection), Theme::GetColor(Theme::ColorToken::Text) };
+        return changed;
     }
 
     void CaptureEditData(SArena* arena, Json::Value* value, const EditRenderData& data, bool masked)
@@ -4197,166 +4417,6 @@ namespace UI::TextCore
         data->Highlights = {};
     }
 
-    namespace
-    {
-        template <typename T, u32 Cap>
-        struct ScratchList
-        {
-            struct Chunk
-            {
-                Chunk* Next = nullptr;
-                u32 Count = 0;
-                T Items[Cap];
-            };
-            Chunk* Head = nullptr;
-            Chunk* Tail = nullptr;
-            u32 Count = 0;
-
-            void Push(SArena* arena, const T& item)
-            {
-                if (!Tail || Tail->Count == Cap)
-                {
-                    Chunk* chunk = SArena_PushArray<Chunk>(arena, 1);
-                    chunk->Next = nullptr;
-                    chunk->Count = 0;
-                    if (Tail) Tail->Next = chunk;
-                    else Head = chunk;
-                    Tail = chunk;
-                }
-                Tail->Items[Tail->Count++] = item;
-                Count++;
-            }
-
-            T* CopyTo(SArena* arena) const
-            {
-                T* out = SArena_PushArray<T>(arena, Count);
-                u32 offset = 0;
-                for (const Chunk* chunk = Head; chunk; chunk = chunk->Next)
-                {
-                    memcpy(out + offset, chunk->Items, (size_t)chunk->Count * sizeof(T));
-                    offset += chunk->Count;
-                }
-                return out;
-            }
-        };
-
-        struct HighlightCollector
-        {
-            SArena* Scratch = nullptr;
-            u32 RangeStart = 0;
-            u32 RangeEnd = 0;
-            u32 FirstLine = 0;
-            u32 LastLine = 0;
-            ScratchList<SpanInput, 64> Spans = {};
-            ScratchList<LineBand, 32> Lines = {};
-
-            static void AddSpan(void* context, const TextHighlight& h)
-            {
-                auto* self = (HighlightCollector*)context;
-                if (h.Length == 0 || self->RangeEnd <= self->RangeStart || h.Start >= self->RangeEnd) return;
-                const u64 rawEnd = (u64)h.Start + h.Length;
-                if (rawEnd <= self->RangeStart) return;
-                const Opt<u8> decorations = h.Decorations ? Opt<u8>(Renderer::Text::SanitizeDecorations(h.Decorations.Value)) : Opt<u8>{};
-                const f32 decorationThickness = Renderer::SanitizeDecorationThickness(h.DecorationThickness);
-                if (!h.TextColor && !h.BackgroundColor && !decorations && !h.DecorationColor && decorationThickness <= 0.0f) return;
-
-                SpanInput input = {};
-                input.Start = h.Start;
-                input.Length = h.Length;
-                input.TextColor = h.TextColor;
-                input.BackgroundColor = h.BackgroundColor;
-                input.DecorationColor = h.DecorationColor;
-                input.DecorationThickness = decorationThickness;
-                input.Decorations = decorations;
-                input.CornerRadius = h.CornerRadius;
-                input.HorizontalPadding = h.HorizontalPadding;
-                self->Spans.Push(self->Scratch, input);
-            }
-
-            static void AddLine(void* context, u32 lineIndex, Color color)
-            {
-                auto* self = (HighlightCollector*)context;
-                if (color.A == 0 || lineIndex < self->FirstLine || lineIndex >= self->LastLine) return;
-                self->Lines.Push(self->Scratch, { lineIndex, color });
-            }
-        };
-    }
-
-    void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
-        TextHighlightCallback callback, void* userData)
-    {
-        if (!data) return;
-        data->Highlights = {};
-        const Layout* layout = data->Frame.Layout;
-        if (!edit || !layout || !callback) return;
-
-        const f32 visHeight = viewportHeight > 0.0f
-            ? viewportHeight + layout->LineHeight * 2.0f
-            : max(layout->LineHeight, 1.0f) * 64.0f;
-        Block visBlock = FrameBlock(data->Frame, { 0, 0, 1, max(1, (i32)ceilf(visHeight)) });
-        visBlock.LineHeight = layout->LineHeight;
-        visBlock.ScrollY = max(0.0f, visBlock.ScrollY);
-
-        u32 firstVis = 0;
-        u32 lastVis = 0;
-        VisibleLines(visBlock, &firstVis, &lastVis);
-
-        u32 rangeStart = 0;
-        u32 rangeEnd = 0;
-        u32 firstLogical = 0;
-        u32 lastLogical = 0;
-        if (firstVis < lastVis)
-        {
-            const Line first = layout->LineAt(firstVis);
-            const Line last = layout->LineAt(lastVis - 1);
-            rangeStart = first.Start;
-            rangeEnd = last.VisibleEnd();
-            firstLogical = first.ParagraphIndex;
-            lastLogical = last.ParagraphIndex + 1;
-        }
-
-        const SArenaTemp scratch = SArena_BeginScratch();
-        HighlightCollector collector = {};
-        collector.Scratch = scratch.Arena;
-        collector.RangeStart = rangeStart;
-        collector.RangeEnd = rangeEnd;
-        collector.FirstLine = firstLogical;
-        collector.LastLine = lastLogical;
-
-        TextHighlightSink sink = {};
-        sink._Context = &collector;
-        sink._Add = HighlightCollector::AddSpan;
-        sink._AddLineBackground = HighlightCollector::AddLine;
-
-        const TextVisibleRange visible = {
-            .Text = layout->Text,
-            .TextLength = layout->TextLength,
-            .Start = rangeStart,
-            .Length = rangeEnd - rangeStart,
-            .FirstLine = firstLogical,
-            .LastLine = lastLogical,
-            .Revision = GetRevision(edit),
-        };
-        callback(userData, visible, &sink);
-
-        if (collector.Spans.Count > 0)
-        {
-            FlattenedSpans flattened = {};
-            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {},
-                collector.Spans.CopyTo(scratch.Arena), collector.Spans.Count, false, &flattened);
-            data->Highlights.Paints = flattened.Paints;
-            data->Highlights.PaintCount = flattened.PaintCount;
-            data->Highlights.Backgrounds = flattened.Backgrounds;
-            data->Highlights.BackgroundCount = flattened.BackgroundCount;
-        }
-        if (collector.Lines.Count > 0)
-        {
-            data->Highlights.LineBands = collector.Lines.CopyTo(GetArena());
-            data->Highlights.LineBandCount = collector.Lines.Count;
-        }
-        SArena_EndScratch(scratch);
-    }
-
     EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view)
     {
         const u64 now = UI::GetFrameTimeUs();
@@ -4374,13 +4434,13 @@ namespace UI::TextCore
         if (frame.Layout && (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked)))
         {
             const u32 hit = IndexAt(FrameBlock(frame, view.TextRect), GetMousePositionInScrollSpace(view.TextElement));
-            ApplyPointer(&edit->Sel, result, TextOf(edit, frame.Layout), hit, frame.Multiline);
+            ApplyPointer(&edit->Sel, result, Editing::TextOf(edit, frame.Layout), hit, frame.Multiline);
         }
 
         bool hadText = false;
         if (result.IsKeyboardActive())
         {
-            LineContext lines = { frame.Layout, view.ViewportHeight };
+            Editing::LineContext lines = { frame.Layout, view.ViewportHeight };
             for (const KeyboardOp& op : result.Keyboard)
             {
                 if (op.Kind == KeyboardOpKind::Text && !SString_IsEmpty(op.Text)) hadText = true;
@@ -4394,7 +4454,7 @@ namespace UI::TextCore
                             flow.LineHeightOverride, flow.Current->ImplicitLines);
                 }
                 const bool insertLineBreak = op.Kind == KeyboardOpKind::Submit && !SubmitSurfaces(GetConfig(edit), op.Modifiers);
-                outcome.Changed |= ProcessKeyboard(edit, op, lines, GetArena(), insertLineBreak);
+                outcome.Changed |= Editing::ProcessKeyboard(edit, op, lines, GetArena(), insertLineBreak);
             }
         }
 
