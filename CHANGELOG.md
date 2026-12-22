@@ -32,7 +32,8 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [`UI::ChatView`](docs/ui.md#conversations) shows a conversation of messages that size to their content.
   It follows the newest one as it grows, stays put once you scroll up, and holds its place when older
   messages are added. `ScrollToRow` goes to any message by its key, and `ContentPadding` leaves room for a
-  header or message box that floats over the transcript. See Gallery's **ChatView** page.
+  header or message box that floats over the transcript. With `MarkdownAt`, people can select and copy text
+  across messages. See Gallery's **ChatView** page.
 
 ### Changed
 

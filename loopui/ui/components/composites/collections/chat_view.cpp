@@ -1,12 +1,26 @@
 #include "loopui/pch.h"
+#include "loopui/runtime/clipboard.h"
 #include "loopui/ui/components/composites/collections/chat_view.h"
 #include "loopui/ui/components/composites/internal/list_core.h"
+#include "loopui/ui/components/controls/markdown_internal.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/ui_internal.h"
 
 namespace UI::ChatView
 {
+    struct SelectionEnd
+    {
+        u64 Key = 0;
+        i64 Row = -1;
+    };
+
+    struct Reader
+    {
+        SelectionEnd Message = {};
+        Markdown::State* Document = nullptr;
+    };
+
     struct State
     {
         ListCore::State* Core = nullptr;
@@ -15,10 +29,17 @@ namespace UI::ChatView
         u64 PendingRow = 0;
         RowAlignment PendingAlignment = RowAlignment::Start;
         ElementID RevealedFocus = {};
+        bool FocusInRow = false;
+
+        SelectionEnd Anchor = {};
+        SelectionEnd Cursor = {};
+        bool Selecting = false;
+        bool CopyMarkdown = false;
 
         struct BuildFrame
         {
-            i64 Count = 0;
+            Params Rows = {};
+            SArray<Reader> Readers = {};
             u16 PaddingTop = 0;
             u16 PaddingBottom = 0;
             i64 RequestedRow = -1;
@@ -49,18 +70,22 @@ namespace UI::ChatView
             }
         }
 
-        void RevealKeyboardFocus(State* state)
+        void KeepKeyboardFocus(State* state)
         {
-            const ElementID focus = GetKeyboardFocus().TargetID;
-            if (focus == state->RevealedFocus) return;
-            state->RevealedFocus = focus;
-            if (!IsKeyboardModality()) return;
-
             const Element* scroll = ListCore::ScrollElement(state->Core);
+            const ElementID focus = GetKeyboardFocus().TargetID;
             const Element* target = GetElement(focus);
+            if (focus == state->RevealedFocus)
+            {
+                const bool built = target && target->State.LastFrameUsed == GetCurrentFrame();
+                if (state->FocusInRow && !built) SetKeyboardFocus(scroll->ID);
+                return;
+            }
+            state->RevealedFocus = focus;
             const Element* ancestor = VisualParentOf(target);
             while (ancestor && ancestor != scroll) ancestor = VisualParentOf(ancestor);
-            if (!ancestor) return;
+            state->FocusInRow = ancestor;
+            if (!ancestor || !IsKeyboardModality()) return;
 
             const Rect32 box = UI::Internal::WindowRect(target, target->Geometry.BorderRect);
             const Rect32 view = UI::Internal::WindowRect(scroll, scroll->Geometry.ContentRect);
@@ -80,6 +105,165 @@ namespace UI::ChatView
             state->PendingScroll = 0.0f;
             state->PendingEdge = 0;
             state->PendingRow = 0;
+        }
+
+        namespace Selection
+        {
+            constexpr u16 c_edgeDesign = 24;
+            constexpr u16 c_scrollSpeedDesign = 1200;
+
+            Markdown::State* DocumentAt(const State* state, i64 row)
+            {
+                const Params& rows = state->Frame.Rows;
+                Markdown::State* document = rows.MarkdownAt ? rows.MarkdownAt(row, rows.Context) : nullptr;
+                return document && !Markdown::Editor(document) ? document : nullptr;
+            }
+
+            void Fit(const State* state, Markdown::State* document, i64 row)
+            {
+                const u32 length = Markdown::ReaderLength(document);
+                TextCore::Selection* selection = Markdown::ReaderSelection(document);
+                const auto offsetOf = [&](const SelectionEnd& end, u32 own) { return end.Row == row ? own : end.Row < row ? 0 : length; };
+                TextCore::Select(selection, offsetOf(state->Cursor, selection->Cursor), offsetOf(state->Anchor, selection->Mark), length);
+            }
+
+            void Clear(State* state) { state->Anchor = state->Cursor = {}; }
+
+            void SelectAll(State* state)
+            {
+                const i64 last = state->Frame.Rows.Count - 1;
+                if (last < 0) return;
+                state->Anchor = { ListCore::MeasuredRowKey(state->Core, 0), 0 };
+                state->Cursor = { ListCore::MeasuredRowKey(state->Core, last), last };
+                if (Markdown::State* document = DocumentAt(state, 0)) Markdown::ReaderSelection(document)->Mark = 0;
+                if (Markdown::State* document = DocumentAt(state, last))
+                    Markdown::ReaderSelection(document)->Cursor = Markdown::ReaderLength(document);
+            }
+
+            void Copy(const State* state)
+            {
+                if (!state->Anchor.Key) return;
+                const SArenaTemp scratch = SArena_BeginScratch();
+                SArray<TextEditor::TextView> parts = SArray_Make<TextEditor::TextView>(scratch.Arena);
+                size_t capacity = 1;
+                for (i64 row = min(state->Anchor.Row, state->Cursor.Row); row <= max(state->Anchor.Row, state->Cursor.Row); ++row)
+                {
+                    Markdown::State* document = DocumentAt(state, row);
+                    if (!document) continue;
+                    Fit(state, document, row);
+                    const TextEditor::TextView part = Markdown::CopyOfSelection(document, state->CopyMarkdown, scratch.Arena);
+                    if (!part.Length) continue;
+                    SArray_Push(&parts, part);
+                    capacity += part.Length + 2;
+                }
+                SChar* text = SArena_PushArrayRaw<SChar>(scratch.Arena, capacity);
+                u32 length = 0;
+                for (u32 i = 0; i < parts.Count; ++i)
+                {
+                    for (u32 blank = 0; i && blank < 2; ++blank) text[length++] = u'\n';
+                    SStr_CopyRaw(text + length, parts.Data[i].Data, parts.Data[i].Length);
+                    length += parts.Data[i].Length;
+                }
+                if (length) Clipboard::SetText(text, length);
+                SArena_EndScratch(scratch);
+            }
+
+            void TakeKeys(State* state, const KeyboardOps& keys)
+            {
+                for (const KeyboardOp& op : keys)
+                {
+                    if (op.Kind == KeyboardOpKind::Cancel) Clear(state);
+                    else if (op.Kind != KeyboardOpKind::Edit) continue;
+                    else if (op.Edit.Op == Input::EditOp::SelectAll) SelectAll(state);
+                    else if (op.Edit.Op == Input::EditOp::Copy) Copy(state);
+                }
+            }
+
+            void TakePress(State* state, const Element& scroll)
+            {
+                state->Selecting = true;
+                UI::Internal::g_Context->Input.ActiveID[0] = scroll.ID;
+                SetKeyboardFocus(scroll.ID);
+            }
+
+            void FollowFocus(State* state, const Element& scroll, bool extend)
+            {
+                const ElementID focus = GetKeyboardFocus().TargetID;
+                for (u32 i = 0; i < state->Frame.Readers.Count; ++i)
+                {
+                    const Reader& reader = state->Frame.Readers.Data[i];
+                    if (Markdown::ReaderElement(reader.Document)->ID != focus) continue;
+                    const u64 key = reader.Message.Key;
+                    const bool pressed = UI::Internal::g_Context->Input.Mouse[0].Pressed
+                        && UI::Internal::PointerOrigin(::Input::PointerButton::Left) == focus;
+                    const bool arrived = !pressed && (state->Anchor.Key != key || state->Cursor.Key != key);
+                    state->Cursor = reader.Message;
+                    if (pressed && extend && state->Anchor.Key != key) return TakePress(state, scroll);
+                    state->Anchor = reader.Message;
+                    TextCore::Selection* selection = Markdown::ReaderSelection(reader.Document);
+                    if (arrived) selection->Mark = selection->Cursor;
+                    return;
+                }
+            }
+
+            void FollowDrag(State* state, const Element& scroll)
+            {
+                const ElementID active = GetActiveID(::Input::PointerButton::Left);
+                const Point32 mouse = GetMousePosition();
+                const Reader* dragged = nullptr;
+                const Reader* closest = nullptr;
+                for (u32 i = 0; i < state->Frame.Readers.Count; ++i)
+                {
+                    const Reader& reader = state->Frame.Readers.Data[i];
+                    const Element* element = Markdown::ReaderElement(reader.Document);
+                    if (element->ID == active) dragged = &reader;
+                    const Rect32 box = UI::Internal::WindowRect(element, element->Geometry.BorderRect);
+                    if (box.Bottom > box.Top && (!closest || box.Top <= mouse.Y)) closest = &reader;
+                }
+                if (!closest || (!state->Selecting && !dragged)) return;
+
+                const Rect32 view = UI::Internal::WindowRect(&scroll, scroll.Geometry.ContentRect);
+                const f32 step = UI::Internal::DragScrollStep(view.Top + state->Frame.PaddingTop, view.Bottom - state->Frame.PaddingBottom,
+                    mouse.Y, Sp(c_edgeDesign), c_scrollSpeedDesign);
+                if (!state->Selecting)
+                {
+                    const i32 moved = abs(mouse.Y - UI::Internal::g_Context->Input.PressPositionHistory[0][0].Y);
+                    const bool scrolls = step != 0.0f && moved > (i32)GetEnvironment().DragThreshold.Height
+                        && !Markdown::ReaderSelection(dragged->Document)->IsEmpty();
+                    if (closest == dragged && !scrolls) return;
+                    TakePress(state, scroll);
+                }
+                state->Cursor = closest->Message;
+                Markdown::ReaderSelection(closest->Document)->Cursor = Markdown::ReaderOffsetAt(closest->Document, mouse);
+
+                const bool canScroll = step < 0.0f ? ListCore::ScrollPixels(state->Core, FlexDirection::Column) > 0.0f
+                    : step > 0.0f && !ListCore::FollowsEnd(state->Core);
+                if (!canScroll) return;
+                state->PendingScroll += step;
+                UI::RequestNextFrame(UI::FrameReason::Animation);
+            }
+
+            void Update(State* state, const ElementResult& result)
+            {
+                if (!state->Frame.Rows.MarkdownAt) return;
+                ListCore::FindMeasuredRow(state->Core, state->Anchor.Key, &state->Anchor.Row);
+                ListCore::FindMeasuredRow(state->Core, state->Cursor.Key, &state->Cursor.Row);
+                if (state->Anchor.Row < 0 || state->Cursor.Row < 0) Clear(state);
+
+                const Element& scroll = *result.Box;
+                const bool extend = state->Anchor.Key && (UI::Internal::g_Context->Input.FrameModifiers & ::Input::Modifier::Shift);
+                TakeKeys(state, result.Keyboard);
+                if (result.Flags & LeftPressed)
+                {
+                    state->Selecting = extend;
+                    if (!extend) Clear(state);
+                }
+                state->Selecting &= GetActiveID(::Input::PointerButton::Left) == scroll.ID;
+                if (!state->Selecting) FollowFocus(state, scroll, extend);
+                FollowDrag(state, scroll);
+                for (u32 i = 0; i < state->Frame.Readers.Count; ++i)
+                    Fit(state, state->Frame.Readers.Data[i].Document, state->Frame.Readers.Data[i].Message.Row);
+            }
         }
     }
 
@@ -133,7 +317,7 @@ namespace UI::ChatView
         Element& outer = MakeElement<Result>(id, outerOptions);
         BeginParent(&outer);
 
-        state->Frame = { .Count = params.Count, .PaddingTop = options._PaddingTop, .PaddingBottom = options._PaddingBottom };
+        state->Frame = { .Rows = params, .Readers = SArray_Make<Reader>(GetArena()), .PaddingTop = options._PaddingTop, .PaddingBottom = options._PaddingBottom };
         ListCore::Begin(S("__chat_scroll"), state->Core,
             {
                 .ItemCount = params.Count,
@@ -142,7 +326,7 @@ namespace UI::ChatView
                 .PaddingTop = options._PaddingTop,
                 .PaddingBottom = options._PaddingBottom,
                 .RowKeyAt = params.KeyAt,
-                .RowKeyContext = params.KeyContext,
+                .RowKeyContext = params.Context,
             },
             {
                 .ScrollOptions = scrollOptions,
@@ -182,6 +366,13 @@ namespace UI::ChatView
         S_FAIL_IF(state->Frame.CurrentRow < 0 || !row->Is<Collections::RowResult>(), S("ChatView: unmatched EndRow"));
         EndParent();
         ListCore::MeasureBuiltRow(state->Core, row, state->Frame.CurrentRow);
+        Markdown::State* document = Selection::DocumentAt(state, state->Frame.CurrentRow);
+        if (document && Markdown::ReaderElement(document))
+        {
+            const u64 key = ListCore::MeasuredRowKey(state->Core, state->Frame.CurrentRow);
+            SArray_Push(&state->Frame.Readers, { { key, state->Frame.CurrentRow }, document });
+            state->CopyMarkdown = Markdown::CopiesMarkdown(document);
+        }
         state->Frame.CurrentRow = state->Frame.RequestedRow = -1;
         return ResultFromElement(row);
     }
@@ -190,15 +381,16 @@ namespace UI::ChatView
     {
         S_FAIL_IF(state->Frame.RequestedRow >= 0, S("ChatView: missing EndRow"));
         TakeScrollKeys(state);
-        RevealKeyboardFocus(state);
+        KeepKeyboardFocus(state);
         const ElementResult scroll = ListCore::End(state->Core, S("__chat_scrollbar"));
+        Selection::Update(state, scroll);
 
         Element* outer = GetCurrentParent();
         Result result = MakeResult<Result>(scroll, outer);
         const f32 viewport = ListCore::ViewportExtent(state->Core, FlexDirection::Column);
         result.AtEnd = ListCore::FollowsEnd(state->Core);
         result.NearStart = viewport > 0.0f && ListCore::ScrollPixels(state->Core, FlexDirection::Column) < viewport;
-        outer->DataAs<Result>() = { state->Frame.Count, max(0LL, ListCore::RowIndexAtViewportY(state->Core, 0.0f)),
+        outer->DataAs<Result>() = { state->Frame.Rows.Count, max(0LL, ListCore::RowIndexAtViewportY(state->Core, 0.0f)),
             ListCore::RowIndexAtViewportY(state->Core, max(0.0f, viewport - 1.0f)) + 1, result.AtEnd };
         EndParent();
         return result;

@@ -1,15 +1,17 @@
 #pragma once
-#include "loopui/ui/ui.h"
+#include "loopui/ui/components/controls/markdown.h"
 
 namespace UI::ChatView
 {
     using KeyFn = u64 (*)(i64 rowIndex, void* context);
+    using MarkdownFn = Markdown::State* (*)(i64 rowIndex, void* context);
 
     struct Params
     {
         i64 Count = 0;
         KeyFn KeyAt = nullptr;
-        void* KeyContext = nullptr;
+        MarkdownFn MarkdownAt = nullptr;
+        void* Context = nullptr;
     };
 
     struct Options : OptionsBase<Options, OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>

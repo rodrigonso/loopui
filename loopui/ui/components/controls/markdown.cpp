@@ -1,5 +1,5 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/controls/markdown_internal.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/text_editor_internal.h"
@@ -36,6 +36,7 @@ namespace UI::Markdown
         Opt<u32> HoveredLink = {};
         Internal::LinkPress Press = {};
 
+        ElementID Reader = {};
         TextCore::Selection Selection = {};
         Opt<u32> FocusedLink = {};
         Opt<u32> CopiedCode = {};
@@ -70,6 +71,7 @@ namespace UI::Markdown
         f32 EmbedWidth = 0.0f;
 
         bool HideMarkers = true;
+        bool CopyMarkdown = false;
         u16 CodeHeader = 0;
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
@@ -250,7 +252,7 @@ namespace UI::Markdown
                 case InlineKind::Code:
                     span.FontFamily = state.CodeFont;
                     span.FontSize = (u16)(fontSize * c_codeSize + 0.5f);
-                    span.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceControl);
+                    span.BackgroundColor = Theme::GetColor(Theme::ColorToken::SurfaceSubtle);
                     span.CornerRadius = Sp(4);
                     span.HorizontalPadding = Sp(2);
                     break;
@@ -1268,13 +1270,12 @@ namespace UI::Markdown
             return { TextCore::GetCursor(state->Shown()), TextCore::GetMark(state->Shown()) };
         }
 
-        void CopyShown(State* state, u32 low, u32 high)
+        TextEditor::TextView ShownText(State* state, u32 low, u32 high, SArena* arena)
         {
-            if (low == high) return;
+            if (low == high) return {};
             const SChar* text = state->Text();
             const LineRange lines = Look::LinesIn(state->Doc, low, high);
-            const SArenaTemp scratch = SArena_BeginScratch();
-            SChar* copy = SArena_PushArrayRaw<SChar>(scratch.Arena, (size_t)(high - low) + 1);
+            SChar* copy = SArena_PushArrayRaw<SChar>(arena, (size_t)(high - low) + 1);
             u32 length = 0;
             bool started = false;
             for (u32 i = lines.First; i < lines.End; ++i)
@@ -1302,14 +1303,18 @@ namespace UI::Markdown
                     if (start >= end) continue;
                     SChar* shown = copy + length;
                     SStr_CopyRaw(shown, text + start, end - start);
-                    const SArray<TextCore::TextReplacement> hidden = Look::ReplacementsIn(*state, text, { i, i + 1 }, start, end, scratch.Arena).Items;
+                    const SArray<TextCore::TextReplacement> hidden = Look::ReplacementsIn(*state, text, { i, i + 1 }, start, end, arena).Items;
                     TextCore::ApplyReplacements(shown, end - start, hidden.Data, hidden.Count);
                     for (u32 at = 0; at < end - start; ++at)
                         if (shown[at] != TextCore::HiddenChar) copy[length++] = shown[at];
                 }
             }
-            if (length) Clipboard::SetText(copy, length);
-            SArena_EndScratch(scratch);
+            return { copy, length };
+        }
+
+        void SetClipboard(TextEditor::TextView text)
+        {
+            if (text.Length) Clipboard::SetText(text.Data, text.Length);
         }
 
         Button::Options CopyButton() { return Button::Options{}.Ghost().Small(); }
@@ -1361,7 +1366,7 @@ namespace UI::Markdown
                 u32 last = index;
                 while (!Look::EndsBlock(state->Doc, last)) ++last;
                 const CodeBlock code = Paint::CodeBlockAt(*state, *block.Layout, { index, last + 1 });
-                CopyShown(state, code.Start, code.End);
+                SetClipboard(ShownText(state, code.Start, code.End, GetArena()));
                 state->CopiedCode = fence;
                 state->CopiedUntilUs = now + c_copiedUs;
                 RequestNextFrame(FrameReason::Input);
@@ -1414,7 +1419,7 @@ namespace UI::Markdown
             return Internal::ApplyLinkedTextPointer(element, &state->Press, &state->Selection, result, &data->Text, block, mouse, state->HoveredLink);
         }
 
-        Opt<u32> ProcessKeys(State* state, const Result& result, bool copyMarkdown)
+        Opt<u32> ProcessKeys(State* state, const Result& result)
         {
             Opt<u32> clicked = {};
             for (const KeyboardOp& op : result.Keyboard)
@@ -1427,9 +1432,7 @@ namespace UI::Markdown
                     break;
                 case KeyboardOpKind::Edit:
                     if (op.Edit.Op == Input::EditOp::SelectAll) TextCore::Select(&state->Selection, state->Length(), 0, state->Length());
-                    else if (op.Edit.Op != Input::EditOp::Copy) break;
-                    else if (!copyMarkdown) CopyShown(state, state->Selection.Low(), state->Selection.High());
-                    else if (const TextEditor::TextView copied = SelectedMarkdown(state); copied.Length) Clipboard::SetText(copied.Data, copied.Length);
+                    else if (op.Edit.Op == Input::EditOp::Copy) SetClipboard(CopyOfSelection(state, state->CopyMarkdown, GetArena()));
                     break;
                 case KeyboardOpKind::Navigate:
                 {
@@ -1850,9 +1853,41 @@ namespace UI::Markdown
     TextEditor::TextView SelectedMarkdown(State* state)
     {
         S_FAIL_IF(!state);
+        return CopyOfSelection(state, true, GetArena());
+    }
+
+    Element* ReaderElement(const State* state)
+    {
+        Element* element = GetElement(state->Reader);
+        return element && element->State.LastFrameUsed == GetCurrentFrame() ? element : nullptr;
+    }
+
+    TextCore::Selection* ReaderSelection(State* state) { return &state->Selection; }
+
+    u32 ReaderLength(State* state)
+    {
         Sync::Parse(state);
-        const MarkdownEdits::Source source = Look::SourceOf(*state, Text(state).Data);
-        const SChar* text = MarkdownEdits::Excerpt(source, SelectionOf(state), GetArena());
+        return state->Length();
+    }
+
+    u32 ReaderOffsetAt(State* state, Point32 point)
+    {
+        Element* element = ReaderElement(state);
+        const Rect32 content = element->Geometry.ContentRect;
+        point = TransformPoint(point, element->Geometry.CumulativeScrollTransform);
+        if (point.Y < content.Top) return 0;
+        if (point.Y >= content.Bottom) return state->Length();
+        return TextCore::IndexAt(Internal::PlaceTextBlock(&element->DataAs<Result>().Text, {}, content), point);
+    }
+
+    bool CopiesMarkdown(const State* state) { return state->CopyMarkdown; }
+
+    TextEditor::TextView CopyOfSelection(State* state, bool markdown, SArena* arena)
+    {
+        Sync::Parse(state);
+        const MarkdownEdits::Selection selection = SelectionOf(state);
+        if (!markdown) return ShownText(state, selection.Low(), selection.High(), arena);
+        const SChar* text = MarkdownEdits::Excerpt(Look::SourceOf(*state, Text(state).Data), selection, arena);
         return { text, SStr_Length(text) };
     }
 
@@ -1919,6 +1954,8 @@ namespace UI::Markdown
         ElementOptions resolved = options.WithDefaults(ElementOptions{}.Width(SizeFill()).LineHeight(1.5f));
         Internal::ApplyTextInteractionBehavior(&resolved.Behavior, !disabled, true);
         Element& element = MakeElement<Result>(id, resolved);
+        state->Reader = element.ID;
+        state->CopyMarkdown = options._CopyMarkdown;
         element.Style.RenderBackground = RenderMarkdown;
         element.Measure = MeasureMarkdown;
         element.ContentMinHeightIsNatural = 1;
@@ -1947,7 +1984,7 @@ namespace UI::Markdown
         if (disabled) return result;
 
         const Opt<u32> pressed = ProcessPointer(element, &data, result);
-        const Opt<u32> submitted = ProcessKeys(state, result, options._CopyMarkdown);
+        const Opt<u32> submitted = ProcessKeys(state, result);
         if (!options.Style.Cursor) Internal::SetElementCursor(element, state->HoveredLink ? Cursor::Hand : Cursor::IBeam);
         result.HoveredUrl = Links::UrlOf(state, state->HoveredLink, GetArena());
         result.ClickedUrl = Links::UrlOf(state, pressed ? pressed : submitted, GetArena());

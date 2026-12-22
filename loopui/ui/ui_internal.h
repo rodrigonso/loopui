@@ -431,6 +431,7 @@ namespace UI::Internal
         i8 Edge = 0;
     };
     bool ResolveScrollKey(const Event& event, f32 viewportHeight, ScrollKey* key);
+    f32 DragScrollStep(i32 start, i32 end, i32 pointer, i32 edge, u16 speed);
     void UpdatePostLayoutDrop();
     void SetInputModality(InputModality modality);
     ElementID PointerOrigin(::Input::PointerButton button);

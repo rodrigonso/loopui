@@ -486,7 +486,8 @@ of scrolling. A message is as tall as its content, and only those in view are bu
 ```cpp
 UI::ChatView::State* chat = UI::ChatView::MakeState(); // keep it, and release it before shutdown
 
-UI::ChatView::Begin(S("chat"), chat, { .Count = messageCount, .KeyAt = MessageKey, .KeyContext = messages });
+UI::ChatView::Begin(S("chat"), chat,
+    { .Count = messageCount, .KeyAt = MessageKey, .MarkdownAt = MessageDocument, .Context = messages });
 for (i64 row; UI::ChatView::NextRow(chat, &row);)
 {
     UI::ChatView::BeginRow(chat, row);
@@ -512,8 +513,14 @@ if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
   scrolls with them. Make it as tall as a header or message box that floats over the transcript, and update it
   when that grows: the newest message stays clear of it. Set side padding, alignment and a maximum width on the rows, so that
   the scrollbar stays at the edge. `EstimatedRowHeight` stands in for messages that were never in view.
-- **Keyboard.** The transcript scrolls with the arrow keys, Page Up, Page Down, Home and End. Tab goes on to
-  what is inside the messages.
+- **Selecting.** `MarkdownAt` returns the document that a message shows, or null if it has none. People can
+  then drag or Shift+click from one message to another, scroll by dragging past an edge, and copy it all with a
+  blank line between messages. Only read-only `UI::Markdown` takes part, so use it for prompts too. Copying asks
+  for messages out of view as well: make a document there if you do not have it yet. Without `MarkdownAt`,
+  text can only be selected inside one message.
+- **Keyboard.** The transcript scrolls with the arrow keys, Page Up, Page Down, Home and End. Select All takes
+  every message when the transcript has the focus, or one message when that has it. Tab goes on to what is
+  inside the messages.
 
 The message box, attachments and message styles are up to the app. Gallery's **ChatView** page puts
 them together with tool calls and a reply that streams.

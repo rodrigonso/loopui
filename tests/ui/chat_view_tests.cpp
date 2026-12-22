@@ -1,4 +1,5 @@
 #include "tests/ui/support.h"
+#include "loopui/runtime/clipboard.h"
 #include "loopui/ui/components/composites/collections/chat_view.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/controls/markdown.h"
@@ -48,13 +49,15 @@ namespace UiTests
         {
             g->KeyCalls = g->Built = 0;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::ChatView::Begin(S("chat"), g->Chat, { .Count = g->Count, .KeyAt = KeyAt },                 UI::ChatView::Options{}.RowGap(10).ContentPadding(g->PaddingTop, g->PaddingBottom));
+            UI::ChatView::Begin(S("chat"), g->Chat, { .Count = g->Count, .KeyAt = KeyAt },
+                UI::ChatView::Options{}.RowGap(10).ContentPadding(g->PaddingTop, g->PaddingBottom));
             for (i64 row; UI::ChatView::NextRow(g->Chat, &row); ++g->Built)
             {
                 const u64 key = g->First + (u64)row;
                 g->Rows[key] = UI::ChatView::BeginRow(g->Chat, row).ID;
                 if (key == c_streamKey) UI::Markdown::Build(S("reply"), g->Reply, UI::Markdown::Options{}.ReadOnly());
-                else UI::Button::Build(UI::KeyedID(S("message"), key), SString_Literal(UI::GetArena(), S("Message")), UI::Button::Options{}.Height(UI::SizePixels((u16)(24 + key * 37 % 171))));
+                else UI::Button::Build(UI::KeyedID(S("message"), key), SString_Literal(UI::GetArena(), S("Message")),
+                    UI::Button::Options{}.Height(UI::SizePixels((u16)(24 + key * 37 % 171))));
                 UI::ChatView::EndRow(g->Chat);
             }
             g->Result = UI::ChatView::End(g->Chat);
@@ -259,6 +262,246 @@ namespace UiTests
             const Rect32 shown = ShownRect(focused->ID);
             CHECK(shown.Top >= 0 && shown.Bottom <= 480);
         }
+        Close(app);
+    }
+
+    struct ChatSelectionApp
+    {
+        static constexpr u64 c_last = 29;
+
+        struct State
+        {
+            UI::ChatView::State* Chat = nullptr;
+            UI::Markdown::State* Documents[c_last + 1] = {};
+            UI::ElementID Rows[c_last + 1] = {};
+            UI::ElementID Shown[c_last + 1] = {};
+            u64 First = 1;
+            u64 Last = c_last;
+            bool CopyMarkdown = false;
+            u32 Clicks = 0;
+        };
+        static inline State* g = nullptr;
+
+        static void Initialize(SArena* permanentArena, SArena*, const SChar*)
+        {
+            g = SArena_Push<State>(permanentArena);
+            g->Chat = UI::ChatView::MakeState();
+        }
+        static void Shutdown()
+        {
+            for (UI::Markdown::State* document : g->Documents) UI::Markdown::ReleaseState(document);
+            UI::ChatView::ReleaseState(g->Chat);
+        }
+
+        static u64 KeyAt(i64 row, void*) { return g->First + (u64)row; }
+
+        static UI::Markdown::State* MarkdownAt(i64 row, void*)
+        {
+            const u64 key = KeyAt(row, nullptr);
+            if (key % 3 == 0) return nullptr;
+            UI::Markdown::State*& document = g->Documents[key];
+            if (!document)
+            {
+                SChar text[96];
+                document = UI::Markdown::MakeState();
+                UI::Markdown::SetText(document, text, SStr_Format(text, S("Message **%u**\n\n[link](https://example.com) here"), (u32)key));
+            }
+            return document;
+        }
+
+        static void Build()
+        {
+            UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
+            UI::ChatView::Begin(S("chat"), g->Chat, { .Count = (i64)(g->Last - g->First + 1), .KeyAt = KeyAt, .MarkdownAt = MarkdownAt },
+                UI::ChatView::Options{}.RowGap(10));
+            for (i64 row; UI::ChatView::NextRow(g->Chat, &row);)
+            {
+                const u64 key = KeyAt(row, nullptr);
+                g->Rows[key] = UI::ChatView::BeginRow(g->Chat, row).ID;
+                if (UI::Markdown::State* document = MarkdownAt(row, nullptr))
+                {
+                    const auto result = UI::Markdown::Build(UI::KeyedID(S("doc"), key), document,
+                        UI::Markdown::Options{}.ReadOnly().CopyMarkdown(g->CopyMarkdown));
+                    g->Shown[key] = result.Box->ID;
+                    g->Clicks += !!result.ClickedUrl;
+                }
+                else UI::Text(S("tool"), SString_Literal(UI::GetArena(), S("Ran a tool")));
+                UI::ChatView::EndRow(g->Chat);
+            }
+            UI::ChatView::End(g->Chat);
+            UI::EndContainer();
+        }
+
+        static Point32 StartOf(u64 key)
+        {
+            const Rect32 shown = ShownRect(g->Shown[key]);
+            return { shown.Left, shown.Top + 4 };
+        }
+        static Point32 EndOf(u64 key)
+        {
+            const Rect32 shown = ShownRect(g->Shown[key]);
+            return { shown.Right - 2, shown.Bottom - 4 };
+        }
+        static void Pointer(Session* app, const SChar* action, Point32 at, const SChar* rest = S(""))
+        {
+            SChar command[96];
+            SStr_Format(command, S("pointer %ls %d,%d %ls"), action, at.X, at.Y, rest);
+            Do(app->Engine, command, __LINE__);
+        }
+        static void Drag(Session* app, Point32 from, Point32 to)
+        {
+            Pointer(app, S("down"), from);
+            Pointer(app, S("move"), to);
+            Pointer(app, S("up"), to);
+        }
+        static bool Copies(Session* app, const SChar* expected)
+        {
+            Clipboard::SetText(S("nothing"), 7);
+            DO(app->Engine, "key --action edit.copy");
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const SChar* text = Clipboard::GetText(scratch.Arena);
+            const bool same = text && SStr_Compare(text, expected) == 0;
+
+            SArena_EndScratch(scratch);
+            return same;
+        }
+        static bool CopiesMessages(Session* app, u64 first, u64 last)
+        {
+            SChar expected[2048] = {};
+            u32 length = 0;
+            for (u64 key = first; key <= last; ++key)
+                if (key % 3) length += SStr_Format(expected + length, 64, S("%lsMessage %u\n\nlink here"), length ? S("\n\n") : S(""), (u32)key);
+            return Copies(app, expected);
+        }
+    };
+
+    void ChatView_DragAcrossMessages_CopiesThemInOrder()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        App::Drag(app, App::StartOf(25), App::EndOf(28));
+        CHECK(App::CopiesMessages(app, 25, 28));
+        App::Drag(app, App::EndOf(28), App::StartOf(25));
+        CHECK(App::CopiesMessages(app, 25, 28));
+
+        App::g->CopyMarkdown = true;
+        DO(app->Engine, "step 1");
+        CHECK(App::Copies(app, S("Message **25**\n\n[link](https://example.com) here\n\nMessage **26**\n\n[link](https://example.com) here\n\n"
+            "Message **28**\n\n[link](https://example.com) here")));
+        App::g->CopyMarkdown = false;
+
+        App::Drag(app, App::StartOf(25), App::EndOf(26));
+        App::Drag(app, App::StartOf(28), App::EndOf(28));
+        CHECK(App::CopiesMessages(app, 28, 28));
+        Close(app);
+    }
+
+    void ChatView_DragPastEdge_ScrollsAndSelectsMessagesOnTheWay()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        App::Pointer(app, S("down"), App::EndOf(29));
+        App::Pointer(app, S("move"), { 0, 0 });
+        DO(app->Engine, "step 240");
+        App::Pointer(app, S("up"), { 0, 0 });
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert chat firstVisibleRow == 0");
+        CHECK(App::CopiesMessages(app, 1, 29));
+        App::Pointer(app, S("down"), App::StartOf(1));
+        App::Pointer(app, S("move"), { 639, 500 });
+        DO(app->Engine, "step 240");
+        App::Pointer(app, S("up"), { 639, 500 });
+        DO(app->Engine, "assert chat atEnd == true");
+        CHECK(App::CopiesMessages(app, 1, 29));
+        Close(app);
+    }
+
+    void ChatView_ShiftClickInAnotherMessage_ExtendsSelection()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        App::Drag(app, App::StartOf(26), App::StartOf(26));
+        App::Pointer(app, S("down"), App::EndOf(29), S("--modifiers shift"));
+        App::Pointer(app, S("up"), App::EndOf(29));
+        CHECK(App::CopiesMessages(app, 26, 29));
+        App::Pointer(app, S("down"), App::EndOf(28), S("--modifiers shift"));
+        App::Pointer(app, S("up"), App::EndOf(28));
+        CHECK(App::CopiesMessages(app, 26, 28));
+        Close(app);
+    }
+
+    void ChatView_SelectAll_CopiesMessagesNeverBuilt()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        DO(app->Engine, "key tab");
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(App::CopiesMessages(app, 1, 29));
+        DO(app->Engine, "key escape");
+        CHECK(App::Copies(app, S("nothing")));
+
+        DO(app->Engine, "key --action edit.selectAll");
+        const Rect32 tool = ShownRect(App::g->Rows[27]);
+        App::Drag(app, { 600, tool.Top + 2 }, { 600, tool.Top + 2 });
+        CHECK(App::Copies(app, S("nothing")));
+
+        DO(app->Engine, "click doc:26");
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(App::CopiesMessages(app, 26, 26));
+        Close(app);
+    }
+
+    void ChatView_ConversationChangesWhileSelected_KeepsSelectedText()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        App::g->First = 13;
+        DO(app->Engine, "wait");
+        App::Drag(app, App::StartOf(25), App::EndOf(29));
+        UI::Markdown::Append(App::g->Documents[29], S(" and more"), 9);
+        App::g->First = 1;
+        DO(app->Engine, "step 2");
+        CHECK(App::CopiesMessages(app, 25, 29));
+
+        DO(app->Engine, "scroll chat --by 0,-10000 --wait");
+        CHECK(App::CopiesMessages(app, 25, 29));
+
+        App::g->Last = 28;
+        DO(app->Engine, "step 2");
+        CHECK(App::Copies(app, S("nothing")));
+        Close(app);
+    }
+
+    void ChatView_SelectedMessageScrolledAway_StillCopies()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        App::Drag(app, App::StartOf(28), App::EndOf(28));
+        DO(app->Engine, "scroll chat --by 0,-10000 --wait");
+        CHECK(App::CopiesMessages(app, 28, 28));
+        DO(app->Engine, "key --action edit.moveDocumentEnd");
+        DO(app->Engine, "wait");
+        DO(app->Engine, "assert chat atEnd == true");
+        CHECK(App::CopiesMessages(app, 28, 28));
+        Close(app);
+    }
+
+    void ChatView_LinkInMessage_OpensOnClickButNotAfterDrag()
+    {
+        using App = ChatSelectionApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        const Point32 link = { App::StartOf(28).X + 6, App::EndOf(28).Y };
+        App::Drag(app, link, link);
+        CHECK(App::g->Clicks == 1);
+        App::Drag(app, link, App::EndOf(29));
+        App::Drag(app, App::StartOf(29), link);
+        CHECK(App::g->Clicks == 1);
         Close(app);
     }
 }

@@ -524,10 +524,9 @@ namespace UI::ListCore
 
         i64 AlignedRow(const State* state)
         {
-            const auto& rows = state->MeasuredRows;
-            for (u32 row = 0; state->AlignedKey && row < rows.Count; ++row)
-                if (rows.Data[row].Key == state->AlignedKey) return row;
-            return -1;
+            i64 row = -1;
+            FindMeasuredRow(state, state->AlignedKey, &row);
+            return row;
         }
 
         ScrollCore::Pt AlignedPt(const State* state, i64 row)
@@ -1226,6 +1225,16 @@ namespace UI::ListCore
     }
 
     u64 MeasuredRowKey(const State* state, i64 rowIndex) { return state->MeasuredRows.Data[rowIndex].Key; }
+
+    void FindMeasuredRow(const State* state, u64 key, i64* row)
+    {
+        const auto& rows = state->MeasuredRows;
+        if (key && *row >= 0 && *row < rows.Count && rows.Data[*row].Key == key) return;
+        *row = -1;
+        if (!key) return;
+        for (u32 i = 0; i < rows.Count && *row < 0; ++i)
+            if (rows.Data[i].Key == key) *row = i;
+    }
 
     namespace
     {

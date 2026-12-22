@@ -1275,6 +1275,16 @@ namespace UI
         }
     }
 
+    f32 Internal::DragScrollStep(i32 start, i32 end, i32 pointer, i32 edge, u16 speed)
+    {
+        i32 depth = 0;
+        if (pointer < start + edge) depth = -min(edge, start + edge - pointer);
+        else if (pointer > end - edge) depth = min(edge, pointer - (end - edge));
+        if (depth == 0) return 0.0f;
+        const f32 step = (f32)Sp(speed) * (f32)depth / (f32)edge * GetFrameDeltaMs() / 1000.0f;
+        return depth > 0 ? max(step, 1.0f) : min(step, -1.0f);
+    }
+
     KeyboardOps TakeKeyboardInput(Element* element)
     {
         if (!element || !element->Behavior.KeyboardFocusable) return {};

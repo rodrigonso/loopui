@@ -109,6 +109,22 @@ namespace Harness::Cli::GalleryApp
 
         u64 KeyAt(i64 row, void*) { return g->First + (u64)row + 1; }
 
+        UI::Markdown::State* MarkdownAt(i64 row, void*)
+        {
+            Message& message = g->Messages.Data[g->First + (u32)row];
+            if (message.Type != Kind::Tool && !message.Document)
+            {
+                message.Document = UI::Markdown::MakeState();
+                UI::Markdown::SetText(message.Document, message.Text, SStr_Length(message.Text));
+            }
+            return message.Document;
+        }
+
+        UI::Markdown::Options DocumentOptions()
+        {
+            return UI::Markdown::Options{}.ReadOnly().CopyMarkdown().CodeHeaders().CodeHighlights(CodeHighlighter::Highlight);
+        }
+
         void Send()
         {
             const SString draft = UI::TextInput::Text(g->Draft);
@@ -149,13 +165,13 @@ namespace Harness::Cli::GalleryApp
             if (due == length) Stop();
         }
 
-        void BuildPrompt(const Message& message)
+        void BuildPrompt(UI::Markdown::State* document)
         {
             UI::BeginContainer(S("bubble"), UI::ElementOptions{}.MaxWidth(UI::SizePixels(UI::Sp(440)))
                 .Padding(UI::Padding(UI::Sp(UI::Theme::Spacing::M), UI::Sp(UI::Theme::Spacing::L)))
                 .BorderRadius(UI::BorderRadius(UI::PanelCornerRadius()))
                 .BackgroundColor(UI::Theme::GetColor(UI::Theme::ColorToken::AccentSubtle)));
-            UI::Text(S("text"), Label(message.Text), UI::TextOptions{}.TextWrap(UI::TextWrap::Wrap).Selectable());
+            UI::Markdown::Build(S("prompt"), document, DocumentOptions().Width(UI::SizeFit()));
             UI::EndContainer();
         }
 
@@ -170,19 +186,13 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        void BuildReply(Message* message, u64 promptKey, bool streaming)
+        void BuildReply(const Message& message, UI::Markdown::State* document, u64 promptKey, bool streaming)
         {
-            if (!message->Document)
-            {
-                message->Document = UI::Markdown::MakeState();
-                UI::Markdown::SetText(message->Document, message->Text, SStr_Length(message->Text));
-            }
-            UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown()
-                .CodeHeaders().CodeHighlights(CodeHighlighter::Highlight));
+            UI::Markdown::Build(S("reply"), document, DocumentOptions());
             if (streaming) return;
             UI::BeginContainer(S("actions"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0)));
             if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()).Activated())
-                Clipboard::SetText(message->Text, SStr_Length(message->Text));
+                Clipboard::SetText(message.Text, SStr_Length(message.Text));
             if (UI::Button::Build(S("question"), Label(S("Back to question")), UI::Button::Options{}.Ghost().Small()).Activated())
                 UI::ChatView::ScrollToRow(g->Chat, promptKey);
             UI::EndContainer();
@@ -192,19 +202,20 @@ namespace Harness::Cli::GalleryApp
         {
             const auto margin = UI::Padding(0, UI::Sp(UI::Theme::Spacing::XL));
             const u16 inset = UI::Sp(UI::Theme::Spacing::L);
-            UI::ChatView::Begin(S("stage_chat"), g->Chat, { .Count = g->Messages.Count - g->First, .KeyAt = KeyAt },
+            UI::ChatView::Begin(S("stage_chat"), g->Chat, { .Count = g->Messages.Count - g->First, .KeyAt = KeyAt, .MarkdownAt = MarkdownAt },
                 UI::ChatView::Options{}.ContentPadding(inset, inset));
             for (i64 row; UI::ChatView::NextRow(g->Chat, &row);)
             {
                 const u32 index = g->First + (u32)row;
-                Message& message = g->Messages.Data[index];
+                const Message& message = g->Messages.Data[index];
+                UI::Markdown::State* document = MarkdownAt(row, nullptr);
                 const bool prompt = message.Type == Kind::Prompt;
                 const bool working = g->Working && index + 1 == g->Messages.Count;
                 UI::ChatView::BeginRow(g->Chat, row, UI::ElementOptions{}.Padding(margin)
                     .AlignItems(prompt ? UI::AlignItems::End : UI::AlignItems::Stretch));
-                if (prompt) BuildPrompt(message);
+                if (prompt) BuildPrompt(document);
                 else if (message.Type == Kind::Tool) BuildTool(message, working);
-                else BuildReply(&message, KeyAt(row - 2, nullptr), working);
+                else BuildReply(message, document, KeyAt(row - 2, nullptr), working);
                 UI::ChatView::EndRow(g->Chat);
             }
             const auto result = UI::ChatView::End(g->Chat);
