@@ -31,6 +31,7 @@ namespace Perf
         TextRunHits,
         TextRunMisses,
         TextRunEvictions,
+        MarkdownLines,
         GlyphsRasterized,
         DrawCalls,
         DrawInstances,

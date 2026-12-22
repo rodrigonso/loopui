@@ -14,6 +14,7 @@ loopui_add_test(LoopUIUnitTests SOURCES
     unit/input_tests.cpp
     unit/json_tests.cpp
     unit/layout_tests.cpp
+    unit/markdown_tests.cpp
     unit/rendering_tests.cpp
     unit/settings_tests.cpp
     unit/string_tests.cpp)
