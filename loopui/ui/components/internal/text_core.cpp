@@ -112,6 +112,7 @@ namespace UI::TextCore
     {
         StyleProvider Styles = {};
         SArray<ParagraphShape> Entries = {};
+        SArray<ParagraphBox> Boxes = {};
         SArena* Storage = nullptr;
         size_t RetainedBytes = 0;
         u32* Indices = nullptr;
@@ -140,6 +141,7 @@ namespace UI::TextCore
     struct FlowCache
     {
         SArray<Line> Lines = {};
+        SArray<u32> RowTops = {};
         Layout* Current = nullptr;
         DirtyRange Dirty[8] = {};
         u32 DirtyCount = 0;
@@ -1410,6 +1412,7 @@ namespace UI::TextCore
                 if (cache.Storage)
                 {
                     SArray_ReleaseOwned(&cache.Entries);
+                    SArray_ReleaseOwned(&cache.Boxes);
                     SArena_Release(cache.Storage);
                 }
             }
@@ -1418,6 +1421,7 @@ namespace UI::TextCore
             {
                 ReleaseShapes(flow.Current);
                 SArray_ReleaseOwned(&flow.Lines);
+                SArray_ReleaseOwned(&flow.RowTops);
                 flow = {};
             }
 
@@ -1558,6 +1562,19 @@ namespace UI::TextCore
                 run->Bytes += arena->Used - before;
             }
 
+            const SChar* ApplyReplacements(SArena* arena, const SChar* text, u32 length, const ParagraphStyle& style)
+            {
+                if (!style.ReplacementCount || !length) return text;
+                SChar* display = SArena_PushCopy(arena, text, length);
+                for (u32 i = 0; i < style.ReplacementCount; ++i)
+                {
+                    const TextReplacement& replacement = style.Replacements[i];
+                    const u32 end = min(length, replacement.Start + replacement.Length);
+                    for (u32 at = replacement.Start; at < end; ++at) display[at] = replacement.Char;
+                }
+                return display;
+            }
+
             Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, u32 index)
             {
                 const Paragraph& paragraph = layout.Paragraphs[index];
@@ -1567,6 +1584,14 @@ namespace UI::TextCore
                 {
                     ParagraphStyle style = {};
                     styles.Resolve(styles.Context, { index, paraStart, paragraph.Length, request.Text }, arena, &style);
+                    ParagraphBox& box = layout.Cache->Boxes.Data[index];
+                    if (!box.LineHeight)
+                    {
+                        box = style.Box;
+                        if (!box.LineHeight) box.LineHeight = (u16)max(1.0f, ceilf(layout.LineHeight));
+                    }
+                    if (style.Box.FixedHeight) return {};
+                    request.Text = ApplyReplacements(arena, request.Text, request.Length, style);
                     request.Spans = style.Spans;
                     request.SpanCount = style.SpanCount;
                     return request;
@@ -1663,6 +1688,10 @@ namespace UI::TextCore
                     else if (layout->ImplicitLines) ++layout->UnknownWidths;
                 }
                 Content::TrimRows(cache.Entries);
+                if (!cache.Styles.Resolve) return;
+                Content::SpliceRows(cache.Boxes, end, next, "text boxes");
+                for (u32 i = first; i < next; ++i) cache.Boxes.Data[i] = {};
+                Content::TrimRows(cache.Boxes);
             }
 
             struct LineBreak
@@ -1711,7 +1740,7 @@ namespace UI::TextCore
             }
 
             void WrapParagraph(SArray<Line>* lines, u32 index, const Paragraph& paragraph, f32 wrapWidth,
-                const WrapMetrics& shape, bool breakWords)
+                const WrapMetrics& shape, bool breakWords, f32 inset)
             {
                 const u32 length = paragraph.Length;
                 const f32 endX = shape.WrapUnitCount ? shape.WrapUnits[shape.WrapUnitCount - 1].BoundaryX : shape.InitialCaret;
@@ -1728,7 +1757,7 @@ namespace UI::TextCore
                     line.ParagraphIndex = index;
                     line.Length = end.VisibleEnd - start;
                     line.Left = min(startX, end.VisibleX);
-                    line.Width = fabsf(end.VisibleX - startX);
+                    line.Width = fabsf(end.VisibleX - startX) + inset;
                     line.HardBreak = end.Next >= length;
                     SArray_Push(lines, line);
                     start = end.Next;
@@ -1826,7 +1855,8 @@ namespace UI::TextCore
                 Renderer::Text::ShapeCacheMode mode = Renderer::Text::ShapeCacheMode::Shared)
             {
                 const SArenaTemp scratch = SArena_BeginScratch();
-                Run* run = Shaping::MakeRun(ParagraphRequest(scratch.Arena, *layout, index), nullptr, mode);
+                const Renderer::Text::ShapeRequest request = ParagraphRequest(scratch.Arena, *layout, index);
+                Run* run = request.Length ? Shaping::MakeRun(request, nullptr, mode) : nullptr;
                 SArena_EndScratch(scratch);
                 return run;
             }
@@ -1857,6 +1887,19 @@ namespace UI::TextCore
                 const Paragraph& p = layout->Paragraphs[i];
                 ParagraphCache& cache = *layout->Cache;
                 ParagraphShape& shape = cache[i];
+                using Renderer::Text::ShapeCacheMode;
+                const auto mode = scan ? ShapeCacheMode::LookupOnly : ShapeCacheMode::Shared;
+                Run* temporary = nullptr;
+                f32 inset = 0.0f;
+                bool hasText = p.Length > 0;
+                if (cache.Boxes.Data)
+                {
+                    const ParagraphBox& box = cache.Boxes.Data[i];
+                    if (!box.LineHeight) temporary = ShapeParagraph(layout, i, mode);
+                    inset = (f32)(box.InsetLeft + box.InsetRight);
+                    if (width > 0.0f) width = max(1.0f, width - inset);
+                    hasText = hasText && !box.FixedHeight;
+                }
                 if (scan && !shape.Retained && !shape.Reflow && p.Length)
                 {
                     if (ParagraphShape* previous = scan->FindDuplicate(*layout, i))
@@ -1866,31 +1909,34 @@ namespace UI::TextCore
                         shape.NaturalWidth = previous->NaturalWidth;
                     }
                 }
-                if ((width <= 0.0f && shape.NaturalWidth >= 0.0f) || !p.Length)
+                if ((width <= 0.0f && shape.NaturalWidth >= 0.0f) || !hasText)
                 {
                     SArray_Push(lines, Line{ p.Start, p.Length, 0, max(0.0f, shape.NaturalWidth), i, true });
                     return;
                 }
                 if (shape.Reflow)
                 {
-                    WrapParagraph(lines, i, p, width, *shape.Reflow, breakWords);
+                    WrapParagraph(lines, i, p, width, *shape.Reflow, breakWords, inset);
                     return;
                 }
-                using Renderer::Text::ShapeCacheMode;
-                const auto mode = scan ? ShapeCacheMode::LookupOnly : ShapeCacheMode::Shared;
-                Run* temporary = cache.Storage && !shape.Retained ? ShapeParagraph(layout, i, mode) : nullptr;
+                if (cache.Storage && !shape.Retained && !temporary) temporary = ShapeParagraph(layout, i, mode);
                 Run* run = temporary ? temporary : shape.Retained;
                 if (!run)
                 {
                     SArray_Push(lines, Line{ p.Start, p.Length, 0, 0, i, true });
                     return;
                 }
-                shape.NaturalWidth = run->Shaped.Width;
+                shape.NaturalWidth = run->Shaped.Width + inset;
+                if (cache.Boxes.Data)
+                {
+                    u16& lineHeight = cache.Boxes.Data[i].LineHeight;
+                    lineHeight = max(lineHeight, (u16)ceilf(run->Shaped.PrimaryMetrics.LineHeight));
+                }
                 if (layout->SpanCount) layout->LineHeight = max(layout->LineHeight, run->Shaped.PrimaryMetrics.LineHeight);
                 if (width > 0.0f)
                 {
                     EnsureWrapMetrics(run);
-                    WrapParagraph(lines, i, p, width, run->Wrap, breakWords);
+                    WrapParagraph(lines, i, p, width, run->Wrap, breakWords, inset);
                 }
                 else SArray_Push(lines, Line{ p.Start, p.Length, 0, shape.NaturalWidth, i, true });
                 if (temporary)
@@ -1943,6 +1989,28 @@ namespace UI::TextCore
                 SArena_EndTemp(temp);
             }
 
+            u32 RowHeight(const Layout& layout, u32 row)
+            {
+                const Line& line = layout.StoredLines[row];
+                const ParagraphBox& box = layout.Boxes[line.ParagraphIndex];
+                u32 height = box.FixedHeight.Or(box.LineHeight);
+                if (line.Start == layout.Paragraphs[line.ParagraphIndex].Start) height += box.SpaceBefore;
+                if (line.HardBreak) height += box.SpaceAfter;
+                return height;
+            }
+
+            void UpdateRowTops(FlowCache& flow, u32 first)
+            {
+                Layout& layout = *flow.Current;
+                SArray<u32>& tops = flow.RowTops;
+                Content::SpliceRows(tops, tops.Count, layout.LineCount + 1, "text row tops");
+                Content::TrimRows(tops);
+                layout.Boxes = layout.Cache->Boxes.Data;
+                layout.RowTops = tops.Data;
+                if (!first) tops.Data[0] = 0;
+                for (u32 row = first; row < layout.LineCount; ++row) tops.Data[row + 1] = tops.Data[row] + RowHeight(layout, row);
+            }
+
             void UpdateLines(State* state, SArena* scratch, f32 width, bool incremental)
             {
                 FlowCache& flow = state->Flow;
@@ -1958,6 +2026,7 @@ namespace UI::TextCore
                     flow.Dirty[0] = { 0, layout->ParagraphCount, 0 };
                     flow.DirtyCount = 1;
                 }
+                const u32 firstChangedRow = flow.DirtyCount ? FirstLineOfParagraph(layout, flow.Dirty[0].First) : 0;
                 for (u32 i = 0; i < flow.DirtyCount; ++i)
                 {
                     const DirtyRange& range = flow.Dirty[i];
@@ -1977,6 +2046,7 @@ namespace UI::TextCore
                 }
                 auto& lines = flow.Lines;
                 Content::TrimRows(lines);
+                if (layout->Cache->Boxes.Data) UpdateRowTops(flow, firstChangedRow);
                 if (lostWidest)
                 {
                     layout->ContentWidth = 0;
@@ -2034,7 +2104,7 @@ namespace UI::TextCore
         const bool sameLineHeight = flow.LineHeightOverride == resolvedLineHeightOverride;
         const bool sameShape = flow.Current && flow.Current->Font == font && flow.MetricsGeneration == metricsGeneration
             && flow.FontGeneration == fontGeneration && flow.SpansHash == spansHash && flow.Current->ImplicitLines == implicitLines
-            && (!spanCount || (sameText && sameLineHeight));
+            && (!spanCount || sameText) && (sameLineHeight || (!spanCount && !state->Styles.Resolve));
         if (sameText && sameShape && sameWrap && sameLineHeight) return flow.Current;
 
         if (!sameShape)
@@ -2047,7 +2117,11 @@ namespace UI::TextCore
             flow.Current->Cache->Styles = state->Styles;
             Flow::ReplaceShapes(flow.Current, state->Doc.Paragraphs, 0, 0, state->Doc.Paragraphs.Count);
         }
-        if (!sameShape || !sameLineHeight) flow.Current->LineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
+        if (!sameShape || !sameLineHeight)
+        {
+            flow.Current->LineHeight = resolvedLineHeightOverride > 0 ? resolvedLineHeightOverride
+                                                                      : Renderer::MeasureFontMetrics(font).LineHeight;
+        }
         if (!sameText || !sameShape || !sameWrap)
             Flow::UpdateLines(state, scratch, wrapWidth, sameShape && sameWrap);
         if (resolvedLineHeightOverride > 0) flow.Current->LineHeight = resolvedLineHeightOverride;
@@ -2279,6 +2353,19 @@ namespace UI::TextCore
         return paragraph.Start + paragraph.Length;
     }
 
+    u32 Layout::RowAtPixel(u32 pixel) const
+    {
+        u32 low = 0;
+        u32 high = LineCount;
+        while (low + 1 < high)
+        {
+            const u32 mid = low + (high - low) / 2;
+            if (RowTops[mid] > pixel) high = mid;
+            else low = mid;
+        }
+        return low;
+    }
+
     namespace
     {
         namespace Geometry
@@ -2416,12 +2503,39 @@ namespace UI::TextCore
     {
         namespace Geometry
         {
+            u32 SkipHidden(const Layout* layout, u32 index, bool forward)
+            {
+                if (!layout || !layout->Cache->Styles.Resolve || !layout->LineCount) return index;
+                const u32 lineIndex = LineIndexFromIndex(layout, index);
+                const Paragraph& paragraph = layout->Paragraphs[layout->ParagraphAtLine(lineIndex)];
+                const SArenaTemp scratch = SArena_BeginScratch();
+                Flow::ShapedRangeLease lease = {};
+                if (Flow::AcquireShapedRange(layout, lineIndex, nullptr, scratch.Arena, &lease))
+                {
+                    const SChar* text = lease.Range.Text->Request.Text;
+                    const auto hidden = [&](u32 at) { return at < paragraph.Length && text[at] == HiddenChar; };
+                    u32 first = min(index - paragraph.Start, paragraph.Length);
+                    u32 last = first;
+                    if (hidden(first) && (!first || hidden(first - 1)))
+                    {
+                        while (first && hidden(first - 1)) --first;
+                        while (hidden(last)) ++last;
+                        const bool before = !forward && (first || paragraph.Start);
+                        index = before ? paragraph.Start + first - (first ? 0 : 1) : paragraph.Start + last;
+                    }
+                }
+                Flow::ReleaseShapedRange(&lease);
+                SArena_EndScratch(scratch);
+                return index;
+            }
+
             u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr)
             {
                 if (!layout || layout->LineCount == 0) return 0;
                 const u32 clamped = min(lineIndex, layout->LineCount - 1);
                 const Line line = layout->LineAt(clamped);
                 if (line.Length == 0) return line.Start;
+                x -= (f32)layout->BoxAt(clamped).InsetLeft;
 
                 u32 result = line.Start;
                 const SArenaTemp scratch = SArena_BeginScratch();
@@ -2433,7 +2547,7 @@ namespace UI::TextCore
                 }
                 Flow::ReleaseShapedRange(&lease);
                 SArena_EndScratch(scratch);
-                return result;
+                return SkipHidden(layout, result, true);
             }
         }
     }
@@ -2444,6 +2558,7 @@ namespace UI::TextCore
         if (!layout || layout->LineCount == 0) return caret;
         caret.LineIndex = Geometry::LineIndexFromIndex(layout, index);
         const Line line = layout->LineAt(caret.LineIndex);
+        caret.X = (f32)layout->BoxAt(caret.LineIndex).InsetLeft;
         if (line.Length == 0) return caret;
 
         const SArenaTemp scratch = SArena_BeginScratch();
@@ -2451,7 +2566,7 @@ namespace UI::TextCore
         if (Flow::AcquireShapedRange(layout, caret.LineIndex, prepared, scratch.Arena, &lease))
         {
             const u32 offset = min(index, line.VisibleEnd()) - line.Start;
-            caret.X = XFromIndex(lease.Range, offset);
+            caret.X += XFromIndex(lease.Range, offset);
         }
         Flow::ReleaseShapedRange(&lease);
         SArena_EndScratch(scratch);
@@ -2501,7 +2616,7 @@ namespace UI::TextCore
         block.Align = c_lineAligns[Geometry::HorizontalOf(align)];
         if (!layout) return block;
 
-        const i32 slack = (content.Bottom - content.Top) - (i32)((f32)block.LineCount * lineHeight);
+        const i32 slack = (content.Bottom - content.Top) - (i32)layout->HeightOf(block.LineCount, lineHeight);
         switch (BaselineAnchorOf(align))
         {
         case BaselineAnchor::Center: block.Top += slack / 2; break;
@@ -2660,14 +2775,58 @@ namespace UI::TextCore
         return hit;
     }
 
+    i32 RowTop(const Block& block, i64 visualRow)
+    {
+        if (const Layout* layout = block.Layout; layout && layout->RowTops)
+        {
+            const u32* tops = layout->RowTops;
+            return block.Top + (i32)(tops[max(0LL, min(visualRow, (i64)layout->LineCount))] - tops[min(block.FirstLine, layout->LineCount)]);
+        }
+        return block.Top + (i32)floorf((f32)(visualRow - (i64)block.FirstLine) * block.LineHeight);
+    }
+
     Rect32 LineRect(const Block& block, u32 lineIndex)
     {
         Rect32 rect = block.Content;
-        const i64 vrow = (i64)VisualRowOfLine(block.Map, lineIndex);
-        const i64 rel = vrow - (i64)block.FirstLine;
-        rect.Top = block.Top + (i32)floorf((f32)rel * block.LineHeight);
-        rect.Bottom = block.Top + (i32)floorf((f32)(rel + 1) * block.LineHeight);
+        const i64 row = (i64)VisualRowOfLine(block.Map, lineIndex);
+        rect.Top = RowTop(block, row);
+        rect.Bottom = RowTop(block, row + 1);
+        if (const Layout* layout = block.Layout; layout && layout->Boxes && lineIndex < layout->LineCount)
+        {
+            const ParagraphBox box = layout->BoxAt(lineIndex);
+            const Line line = layout->LineAt(lineIndex);
+            rect.Left += box.InsetLeft;
+            rect.Right -= box.InsetRight;
+            if (line.Start == layout->Paragraphs[line.ParagraphIndex].Start) rect.Top += box.SpaceBefore;
+            if (line.HardBreak) rect.Bottom -= box.SpaceAfter;
+        }
         return rect;
+    }
+
+    namespace
+    {
+        namespace Geometry
+        {
+            i64 RowAt(const Block& block, f32 y)
+            {
+                if (const Layout* layout = block.Layout; layout->RowTops)
+                {
+                    const f32 pixel = (f32)layout->RowTops[min(block.FirstLine, layout->LineCount)] + y;
+                    if (pixel < 0.0f) return -1;
+                    return pixel >= (f32)layout->RowTops[layout->LineCount] ? (i64)layout->LineCount : (i64)layout->RowAtPixel((u32)pixel);
+                }
+                return (i64)block.FirstLine + (i64)floorf(y / block.LineHeight);
+            }
+
+            void VisibleRows(const Block& block, i64* outFirst, i64* outLast)
+            {
+                const f32 origin = block.ScrollY - (f32)block.Top;
+                const f32 bottom = (f32)block.Viewport.Bottom + origin;
+                *outFirst = RowAt(block, (f32)block.Viewport.Top + origin);
+                *outLast = block.Layout->RowTops ? RowAt(block, ceilf(bottom) - 1.0f) + 1
+                                                 : (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
+            }
+        }
     }
 
     Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared)
@@ -2678,21 +2837,17 @@ namespace UI::TextCore
         return { x, row.Top, x + 1, row.Bottom };
     }
 
-    f32 LineLeft(const Block& block, const ShapedRange& range)
-    {
-        const f32 slack = (f32)(block.Content.Right - block.Content.Left) - range.Width;
-        const u8 horizontal = Geometry::HorizontalOf(block.Align);
-        return (f32)block.Content.Left + (horizontal == 1 ? slack / 2.0f : horizontal == 2 ? slack : 0.0f);
-    }
-
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range)
     {
         const bool forceEllipsis = (lineIndex == block.EllipsizedLine);
         const Renderer::TextOverflow overflow = forceEllipsis ? Renderer::TextOverflow::Ellipsis : block.Overflow;
+        const Rect32 rect = LineRect(block, lineIndex);
         Shaping::EllipsisLayout el = {};
-        if (Shaping::ResolveEllipsisLayout(range, LineRect(block, lineIndex), block.Align, overflow, forceEllipsis, &el))
+        if (Shaping::ResolveEllipsisLayout(range, rect, block.Align, overflow, forceEllipsis, &el))
             return { el.Prefix, (f32)el.PrefixRect.Left, true };
-        return { range, LineLeft(block, range), false };
+        const f32 slack = (f32)(rect.Right - rect.Left) - range.Width;
+        const u8 horizontal = Geometry::HorizontalOf(block.Align);
+        return { range, (f32)rect.Left + (horizontal == 1 ? slack / 2.0f : horizontal == 2 ? slack : 0.0f), false };
     }
 
     void VisibleLines(const Block& block, u32* outFirst, u32* outLast)
@@ -2711,10 +2866,9 @@ namespace UI::TextCore
             return;
         }
 
-        const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
-        const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
-        const i64 firstVRow = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
-        const i64 lastVRow = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
+        i64 firstVRow = 0;
+        i64 lastVRow = 0;
+        Geometry::VisibleRows(block, &firstVRow, &lastVRow);
         VisibleLineRange(block.Map, firstVRow, lastVRow, count, outFirst, outLast);
     }
 
@@ -2724,8 +2878,7 @@ namespace UI::TextCore
         const u32 count = layout ? (block.LineCount > 0 ? min(layout->LineCount, block.LineCount) : layout->LineCount) : 0;
         if (!layout || count == 0 || block.LineHeight <= 0.0f) return {};
         if (!clamp && !PointInRect(point, block.Viewport)) return {};
-        const f32 y = (f32)point.Y + block.ScrollY - (f32)block.Top;
-        const i64 vrow = (i64)block.FirstLine + (i64)floorf(y / block.LineHeight);
+        const i64 vrow = Geometry::RowAt(block, (f32)point.Y + block.ScrollY - (f32)block.Top);
         const LineHit hit = LineAtVisualRow(block.Map, vrow, count);
         if (!clamp && (vrow < 0 || vrow >= block.Map.TotalRows() || hit.InGap)) return {};
         if (hit.BeforeFirst) return layout->LineAt(0).Start;
@@ -2733,7 +2886,7 @@ namespace UI::TextCore
         const u32 line = hit.WrappedLine;
 
         const Line lineInfo = layout->LineAt(line);
-        if (lineInfo.Length == 0) return lineInfo.Start;
+        if (lineInfo.Length == 0 || layout->BoxAt(line).FixedHeight) return lineInfo.Start;
 
         const SArenaTemp scratch = SArena_BeginScratch();
         PreparedLines prepared = {};
@@ -2746,7 +2899,7 @@ namespace UI::TextCore
             const u32 offset = visible.Range.Length > 0
                 ? Shaping::HitTest(*visible.Range.Text, visible.Range.Start, visible.Range.Length, max((f32)point.X + block.ScrollX - visible.Left, 0.0f))
                 : visible.Range.Start;
-            index = layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset;
+            index = Geometry::SkipHidden(layout, layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset, true);
         }
         ReleasePreparedLines(&prepared);
         SArena_EndScratch(scratch);
@@ -2765,10 +2918,11 @@ namespace UI::TextCore
         if (!layout) return {};
         const u32 lineCount = maxLines > 0 ? min(layout->LineCount, maxLines) : layout->LineCount;
         const u32 maxParagraphLines = maxLines > 0 ? min(layout->ParagraphCount, maxLines) : layout->ParagraphCount;
-        SetContentMaxSize(node, { (u32)ceilf(UnwrappedContentWidth(layout, maxLines)), maxParagraphLines * lineHeight });
-        SetContentBaseline(node, baseline, lineCount * lineHeight, BaselineAnchorOf(align));
+        const u32 height = (u32)layout->HeightOf(lineCount, (f32)lineHeight);
+        SetContentMaxSize(node, { (u32)ceilf(UnwrappedContentWidth(layout, maxLines)),
+            layout->RowTops ? height : maxParagraphLines * lineHeight });
+        SetContentBaseline(node, baseline, height, BaselineAnchorOf(align));
         const u32 width = (u32)ceilf(VisibleContentWidth(layout, maxLines));
-        const u32 height = lineCount * lineHeight;
         return { constraints.MinContent ? width : min(width, constraints.MaxWidth),
             constraints.MinContent ? height : min(height, constraints.MaxHeight) };
     }
@@ -2969,10 +3123,9 @@ namespace UI::TextCore
                 const Rect32 view = block.Viewport;
                 if (view.Right <= view.Left || view.Bottom <= view.Top) return;
 
-                const f32 top = (f32)view.Top + block.ScrollY - (f32)block.Top;
-                const f32 bottom = (f32)view.Bottom + block.ScrollY - (f32)block.Top;
-                const i64 firstVRow = (i64)block.FirstLine + (i64)floorf(top / block.LineHeight);
-                const i64 lastVRow = (i64)block.FirstLine + (i64)ceilf(bottom / block.LineHeight);
+                i64 firstVRow = 0;
+                i64 lastVRow = 0;
+                Geometry::VisibleRows(block, &firstVRow, &lastVRow);
 
                 u32 lo = 0, hi = map.GapCount;
                 while (lo < hi)
@@ -2990,10 +3143,8 @@ namespace UI::TextCore
                     if (startVRow >= lastVRow) break;
                     if (!gap.Fill || gap.Fill.Value.A == 0) continue;
 
-                    const i64 relTop = startVRow - (i64)block.FirstLine;
-                    const i64 relBot = (startVRow + (i64)gap.Rows) - (i64)block.FirstLine;
-                    const i32 topY = block.Top + (i32)floorf((f32)relTop * block.LineHeight);
-                    const i32 botY = block.Top + (i32)floorf((f32)relBot * block.LineHeight);
+                    const i32 topY = RowTop(block, startVRow);
+                    const i32 botY = RowTop(block, startVRow + (i64)gap.Rows);
                     if (botY > topY) Renderer::FillRect({ left, topY, right, botY }, gap.Fill.Value);
                 }
             }
@@ -3335,6 +3486,24 @@ namespace UI::TextCore
                 return CaretStop(layout, index, forward, next);
             }
 
+            u32 VerticalTarget(const Layout& layout, u32 line, bool down, f32 page)
+            {
+                const u32 last = layout.LineCount - 1;
+                if (!layout.RowTops)
+                {
+                    const u32 step = (u32)max(1.0f, floorf(page / max(layout.LineHeight, 1.0f)));
+                    return down ? min(line + step, last) : line - min(line, step);
+                }
+                const u32* tops = layout.RowTops;
+                const u32 distance = (u32)max(0.0f, page);
+                u32 target = down ? layout.RowAtPixel(tops[line] + distance) : layout.RowAtPixel(tops[line] - min(tops[line], distance));
+                if (down) target = max(target, min(line + 1, last));
+                else target = min(target, line ? line - 1 : 0);
+                const auto collapsed = [&](u32 row) { return tops[row] == tops[row + 1]; };
+                while (collapsed(target) && target != (down ? last : 0)) down ? ++target : --target;
+                return collapsed(target) ? line : target;
+            }
+
             void MoveVertical(Selection* selection, const SelectionText& text, i8 deltaY, Input::Unit unit, bool keepMark)
             {
                 const Layout* layout = text.Layout;
@@ -3347,13 +3516,7 @@ namespace UI::TextCore
                     selection->DesiredXValid = true;
                 }
 
-                i32 step = 1;
-                if (unit == Input::Unit::Page)
-                {
-                    const f32 lineHeight = max(layout->LineHeight, 1.0f);
-                    const f32 viewport = text.ViewportHeight > 0.0f ? text.ViewportHeight : lineHeight;
-                    step = (i32)max(1.0f, floorf(viewport / lineHeight));
-                }
+                const u32 target = VerticalTarget(*layout, line, deltaY > 0, unit == Input::Unit::Page ? text.ViewportHeight : 0.0f);
 
                 if (deltaY < 0 && line == 0)
                 {
@@ -3367,10 +3530,7 @@ namespace UI::TextCore
                 }
                 else
                 {
-                    i64 target = (i64)line + (i64)step * (deltaY > 0 ? 1 : -1);
-                    if (target < 0) target = 0;
-                    if (target >= (i64)layout->LineCount) target = (i64)layout->LineCount - 1;
-                    selection->Cursor = Geometry::IndexFromLineX(layout, (u32)target, selection->DesiredX);
+                    selection->Cursor = Geometry::IndexFromLineX(layout, target, selection->DesiredX);
                 }
 
                 if (!keepMark) selection->Mark = selection->Cursor;
@@ -3435,6 +3595,7 @@ namespace UI::TextCore
                         break;
                     }
 
+                    selection->Cursor = Geometry::SkipHidden(text.Layout, selection->Cursor, dx > 0 || navigate.DeltaUnit == Input::Unit::Line);
                     selection->DesiredXValid = false;
                     if (!keepMark) selection->Mark = selection->Cursor;
                 }

@@ -1,12 +1,11 @@
 #include "loopui/pch.h"
-#include "loopui/ui/components/controls/text_editor.h"
+#include "loopui/ui/components/controls/text_editor_internal.h"
 #include "loopui/ui/components/controls/text_input.h"
 #include "loopui/ui/components/controls/button.h"
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/text.h"
 #include "loopui/ui/components/primitives/scrollbar.h"
 #include "loopui/ui/components/internal/scroll_core.h"
-#include "loopui/ui/components/internal/text_core.h"
 #include "loopui/ui/components/internal/component.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/ui_internal.h"
@@ -96,9 +95,27 @@ namespace UI::TextEditor
                 ScrollCore::Metrics metrics = {};
                 if (!map.Layout) return metrics;
                 metrics.RowCount = (i64)map.TotalRows();
-                metrics.Stride = map.LineHeight();
-                metrics.ViewportExtent = ScrollPastEnd ? min(Height, map.LineHeight()) : Height;
+                if (map.Layout->RowTops)
+                {
+                    metrics.Context = (void*)map.Layout;
+                    metrics.RowStart = [](i64 row, void* layout) { return (f32)((const TextCore::Layout*)layout)->RowTops[row]; };
+                    metrics.RowExtent = [](i64 row, void* layout)
+                    {
+                        const u32* tops = ((const TextCore::Layout*)layout)->RowTops;
+                        return (f32)(tops[row + 1] - tops[row]);
+                    };
+                    metrics.RowAtPixel = [](f32 pixel, void* layout) { return (i64)((const TextCore::Layout*)layout)->RowAtPixel((u32)pixel); };
+                }
+                else metrics.Stride = map.LineHeight();
+                metrics.ViewportExtent = ScrollPastEnd ? min(Height, LastRowHeight(map)) : Height;
                 return metrics;
+            }
+
+            static f32 LastRowHeight(const TextCore::LineMap& map)
+            {
+                const u32* tops = map.Layout->RowTops;
+                const u32 rows = map.TotalRows();
+                return tops && rows ? (f32)(tops[rows] - tops[rows - 1]) : map.LineHeight();
             }
 
             ScrollCore::Pt DisplayedPt(const TextCore::LineMap& map) const
@@ -117,7 +134,7 @@ namespace UI::TextEditor
                 if (!map.Layout) return 0.0f;
                 const f32 document = map.TotalHeight();
                 if (!ScrollPastEnd) return document;
-                return document + max(0.0f, Height - map.LineHeight());
+                return document + max(0.0f, Height - LastRowHeight(map));
             }
 
             f32 MaxScrollX(const TextCore::Layout* layout) const
@@ -181,12 +198,12 @@ namespace UI::TextEditor
                 const ScrollCore::Pt current = ScrollCore::Displayed(metrics, Vertical);
                 const i64 caretRow = (i64)TextCore::VisualRowOfLine(map, caret.LineIndex);
                 const i64 totalRows = (i64)map.TotalRows();
-                const f32 lineHeight = map.LineHeight();
-                const f32 lineTopInView = (f32)(caretRow - current.Idx) * lineHeight - current.Off;
+                const f32 lineHeight = ScrollCore::RowExtentAt(metrics, caretRow);
+                const f32 lineTopInView = ScrollCore::Distance(metrics, current, { caretRow, 0.0f });
 
                 if (programmaticReveal && alignment == RevealAlignment::Center)
                 {
-                    const f32 targetPixels = (f32)caretRow * lineHeight - (Height - lineHeight) * 0.5f;
+                    const f32 targetPixels = ScrollCore::ToPixels(metrics, { caretRow, 0.0f }) - (Height - lineHeight) * 0.5f;
                     ScrollCore::SnapToPixels(metrics, &Vertical, targetPixels);
                 }
                 else if (programmaticReveal && caretRow == totalRows - 1)
@@ -277,6 +294,8 @@ namespace UI::TextEditor
     }
 
     void ReleaseState(State* state) { g_statePool.Free(state); }
+
+    TextCore::State* EditState(State* state) { return state->Edit; }
 
     TextView Text(const State* state)
     {
@@ -545,8 +564,7 @@ namespace UI::TextEditor
                 if (!layout || layout->LineCount == 0) return g->LaneRect.Top;
                 if (beforeLine < layout->ParagraphCount)
                     return TextCore::LineRect(*g->Block, TextCore::FirstLineOfParagraph(layout, beforeLine)).Top;
-                const i64 rel = (i64)g->Block->Map.TotalRows() - (i64)g->Block->FirstLine;
-                return g->Block->Top + (i32)floorf((f32)rel * g->Block->LineHeight);
+                return TextCore::RowTop(*g->Block, (i64)g->Block->Map.TotalRows());
             }
         };
 
@@ -923,7 +941,7 @@ namespace UI::TextEditor
         const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, state->_FrameContentResult, view);
         UI::Internal::ApplyFocusedBorder(outer, state->Session.WasKeyboardActive);
 
-        if (outcome.Changed)
+        if (outcome.Changed || outcome.CaretMoved || state->RevealSelectionRequested)
         {
             layout = resolveLayout();
             lineMap = buildMap(layout);

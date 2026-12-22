@@ -246,10 +246,11 @@ namespace UiTests
             {
                 auto* self = (Headings*)context;
                 self->Resolved++;
-                if (paragraph.Text[0] != u'#') return;
+                if (!paragraph.Length || paragraph.Text[0] != u'#') return;
                 const Renderer::Text::StyleSpan bold = { 0, paragraph.Length, { nullptr, self->Size, Renderer::FontStyle_Bold } };
                 style->Spans = SArena_PushCopy(arena, &bold, 1);
                 style->SpanCount = 1;
+                style->Box = { .InsetLeft = 10, .SpaceBefore = 6, .SpaceAfter = 3 };
             }
         };
 
@@ -275,11 +276,13 @@ namespace UiTests
                 CHECK(headings.Resolved == resolved);
                 const SString text = GetText(document);
                 SetText(fresh, text.Data->Base, text.Data->Length);
-                CHECK(TextCoreReusedLinesApp::SameLines(actual, ResolveLayout(fresh, UI::GetArena(), 90, font)));
+                const Layout* expected = ResolveLayout(fresh, UI::GetArena(), 90, font);
+                CHECK(TextCoreReusedLinesApp::SameLines(actual, expected));
+                CHECK(memcmp(actual->RowTops, expected->RowTops, (actual->LineCount + 1) * sizeof(u32)) == 0);
             };
             const SChar* text = S("# a heading that wraps\nplain words that wrap too\n\n# another heading\nlast");
             SetText(document, text, SStr_Length(text));
-            check(4);
+            check(5);
             check(0);
             CHECK(ReplaceRange(document, 30, 30, S("x"), 1));
             check(1);

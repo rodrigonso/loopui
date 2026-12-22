@@ -5,8 +5,7 @@
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/composites/overlays/sheet.h"
 #include "loopui/ui/components/primitives/text.h"
-#include "loopui/ui/components/controls/text_editor.h"
-#include "loopui/ui/components/internal/text_core.h"
+#include "loopui/ui/components/controls/text_editor_internal.h"
 
 namespace UiTests
 {
@@ -125,6 +124,179 @@ namespace UiTests
         spaces.Right = App::Carets[12].Left;
         CHECK(App::MarkerColumns(frame, spaces) >= 4);
         CHECK(App::MarkerColumns(frame, { 0, 0, origin, 200 }) == 0);
+        SArena_EndScratch(scratch);
+        Close(app);
+    }
+
+    struct TextEditorStyledDocumentApp
+    {
+        static inline UI::TextEditor::State* Editor = nullptr;
+        static inline u32 Active = 0;
+
+        static u32 CaretParagraph(UI::TextCore::State* state)
+        {
+            const SString text = UI::TextCore::PeekText(state);
+            u32 paragraph = 0;
+            for (u32 i = 0; i < UI::TextCore::GetCursor(state); ++i) paragraph += text.Data->Base[i] == u'\n';
+            return paragraph;
+        }
+
+        static void Update(void*, UI::TextCore::State* state)
+        {
+            const u32 paragraph = CaretParagraph(state);
+            if (paragraph == Active) return;
+            UI::TextCore::MarkStylesDirty(state, Active, Active + 1);
+            UI::TextCore::MarkStylesDirty(state, paragraph, paragraph + 1);
+            Active = paragraph;
+        }
+
+        static void Resolve(void*, const UI::TextCore::ParagraphText& paragraph, SArena* arena, UI::TextCore::ParagraphStyle* style)
+        {
+            if (!paragraph.Length) return;
+            const SChar first = paragraph.Text[0];
+            if (first == u'%')
+            {
+                style->Box.FixedHeight = (u16)(paragraph.Length == 1 ? 0 : 40);
+                return;
+            }
+            if (first == u'#')
+            {
+                const Renderer::Text::StyleSpan heading = { 0, paragraph.Length, { nullptr, 28, Renderer::FontStyle_Bold } };
+                style->Spans = SArena_PushCopy(arena, &heading, 1);
+                style->SpanCount = 1;
+                style->Box = { .SpaceBefore = 12, .SpaceAfter = 4 };
+            }
+            if (first == u'-') style->Box = { .InsetLeft = 24 };
+
+            auto* hidden = SArena_PushArray<UI::TextCore::TextReplacement>(arena, paragraph.Length);
+            style->Replacements = hidden;
+            if (first == u'-') hidden[style->ReplacementCount++] = { 0, 2 };
+            if (paragraph.Index == Active) return;
+            if (first == u'#') hidden[style->ReplacementCount++] = { 0, 2 };
+            for (u32 i = 0; i + 1 < paragraph.Length; ++i)
+                if (paragraph.Text[i] == u'*' && paragraph.Text[i + 1] == u'*') hidden[style->ReplacementCount++] = { i++, 2 };
+        }
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Editor = UI::TextEditor::MakeState();
+            Active = 0;
+            UI::TextCore::SetStyleProvider(UI::TextEditor::EditState(Editor), { .Update = Update, .Resolve = Resolve });
+        }
+
+        static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
+
+        static void Build()
+        {
+            UI::TextEditor::Build(S("editor"), Editor, UI::TextEditor::Options{}
+                .Bare().Width(UI::SizePixels(200)).Height(UI::SizePixels(300)).Padding(0).FontSize(14));
+        }
+
+        static void Load(Session* app, const SChar* text)
+        {
+            UI::TextEditor::SetText(Editor, text, SStr_Length(text));
+            UI::TextEditor::SelectRange(Editor, 0, 0);
+            DO(app->Engine, "step 3");
+        }
+
+        static u32 Cursor() { return UI::TextCore::GetCursor(UI::TextEditor::EditState(Editor)); }
+        static Rect32 Caret(u32 offset) { return UI::TextEditor::CaretRect(Editor, offset).Or(Rect32{}); }
+    };
+
+    void TextEditor_HiddenMarkers_TakeNoSpaceAndOneCaretStep()
+    {
+        using App = TextEditorStyledDocumentApp;
+        Session* app = OpenFor<App>({ 220, 320 });
+        App::Load(app, S("top\n- a **b** c\n- a b c"));
+        const u32 marked = 4;
+        const u32 plain = 16;
+        CHECK(App::Caret(marked + 10).Left == App::Caret(plain + 6).Left);
+        CHECK(App::Caret(marked + 4).Left == App::Caret(marked + 6).Left);
+        CHECK(App::Caret(marked).Left == App::Caret(marked + 2).Left && App::Caret(marked).Left == App::Caret(0).Left + 24);
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const Image::Pixels frame = Host::ReadFrame(app->Host, { 0, 0, 220, 320 }, scratch.Arena);
+        const Rect32 row = App::Caret(marked);
+        const i32 below = App::Caret(plain).Top - row.Top;
+        for (i32 y = row.Top; y < row.Bottom; ++y)
+            CHECK(memcmp(frame.Data + y * frame.Stride, frame.Data + (y + below) * frame.Stride, frame.Width * 4) == 0);
+        SArena_EndScratch(scratch);
+
+        UI::TextEditor::SelectRange(App::Editor, plain, plain);
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "key left");
+        CHECK(App::Cursor() == plain - 1);
+        CHECK(App::Caret(marked + 4).Left < App::Caret(marked + 6).Left);
+        for (u32 i = 0; i < 9; ++i) DO(app->Engine, "key left");
+        CHECK(App::Cursor() == marked + 2);
+        DO(app->Engine, "key left");
+        CHECK(App::Cursor() == 3);
+        DO(app->Engine, "key right");
+        CHECK(App::Cursor() == marked + 2);
+        Close(app);
+    }
+
+    void TextEditor_StyledDocument_PlacesAndHitsRowsOfAnyHeight()
+    {
+        using App = TextEditorStyledDocumentApp;
+        Session* app = OpenFor<App>({ 220, 320 });
+        const SChar* text = S("plain\n# A heading that wraps over rows\n% gap\n- item words that wrap over rows\n%\nlast");
+        App::Load(app, text);
+        const u32 length = SStr_Length(text);
+        for (u32 i = 0; i <= length; ++i)
+        {
+            const Rect32 caret = App::Caret(i);
+            const Opt<u32> hit = UI::TextEditor::OffsetAtPoint(App::Editor, { caret.Left, (caret.Top + caret.Bottom) / 2 });
+
+            if (caret.Bottom > caret.Top) CHECK(hit && App::Caret(hit.Value).Left == caret.Left && App::Caret(hit.Value).Top == caret.Top);
+        }
+        const Rect32 plain = App::Caret(0);
+        const Rect32 heading = App::Caret(8);
+        CHECK(heading.Bottom - heading.Top > plain.Bottom - plain.Top);
+        CHECK(heading.Top == plain.Bottom + 12);
+
+        UI::TextEditor::SelectRange(App::Editor, length, length);
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "key arrow-up");
+        CHECK(App::Caret(App::Cursor()).Bottom == App::Caret(length).Top);
+        DO(app->Engine, "key arrow-down");
+        CHECK(App::Caret(App::Cursor()).Top == App::Caret(length).Top);
+
+        Close(app);
+    }
+
+    void TextEditor_StyledDocument_ScrollsByPixelsAndPages()
+    {
+        using App = TextEditorStyledDocumentApp;
+        Session* app = OpenFor<App>({ 220, 320 });
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const SChar* block = S("# A heading that wraps over rows\nsome plain words\n%\n- an item that wraps over rows\n");
+        const u32 blockLength = SStr_Length(block);
+        constexpr u32 c_blocks = 60;
+        SChar* text = SArena_PushArray<SChar>(scratch.Arena, blockLength * c_blocks + 1);
+        for (u32 i = 0; i < c_blocks; ++i) memcpy(text + i * blockLength, block, blockLength * sizeof(SChar));
+        App::Load(app, text);
+
+        const u32 probe = blockLength * 20;
+        Opt<i32> origin = {};
+        for (f32 scroll : { 1800.0f, 1807.0f, 1950.0f, 2011.0f })
+        {
+            UI::TextEditor::SetScrollY(App::Editor, scroll);
+            DO(app->Engine, "step 2");
+            CHECK(UI::TextEditor::Viewport(App::Editor).ScrollY == scroll);
+            const i32 documentY = App::Caret(probe).Top + (i32)scroll;
+            CHECK(!origin || origin.Value == documentY);
+            origin = documentY;
+        }
+
+        DO(app->Engine, "click editor");
+        const u32 before = App::Cursor();
+        const f32 scrolled = UI::TextEditor::Viewport(App::Editor).ScrollY;
+        DO(app->Engine, "key page-down");
+        const u32 after = App::Cursor();
+        CHECK(after > before);
+        const i32 moved = App::Caret(after).Top - App::Caret(before).Top;
+        CHECK(moved > 250 && moved <= 340);
+        CHECK(UI::TextEditor::Viewport(App::Editor).ScrollY > scrolled);
         SArena_EndScratch(scratch);
         Close(app);
     }

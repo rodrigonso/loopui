@@ -501,7 +501,7 @@ namespace UI
         const bool clampedLines = block.LineCount < layout->LineCount;
         data->Truncated = clampedLines
             || (clip
-                && ((i32)((f32)layout->LineCount * block.LineHeight) > max(0, content.Bottom - content.Top)
+                && ((i32)layout->HeightOf(layout->LineCount, block.LineHeight) > max(0, content.Bottom - content.Top)
                     || TextCore::VisibleContentWidth(layout, block.LineCount) > (f32)max(0, content.Right - content.Left) + 0.01f));
 
         u32 firstLine = 0;

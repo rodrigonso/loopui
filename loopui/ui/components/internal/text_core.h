@@ -97,9 +97,21 @@ namespace UI::TextCore
     };
     static_assert(sizeof(Line) == 24);
 
+    struct ParagraphBox
+    {
+        u16 InsetLeft = 0;
+        u16 InsetRight = 0;
+        u16 SpaceBefore = 0;
+        u16 SpaceAfter = 0;
+        u16 LineHeight = 0;
+        Opt<u16> FixedHeight = {};
+    };
+
     struct Layout
     {
         const Line* StoredLines = nullptr;
+        const ParagraphBox* Boxes = nullptr;
+        const u32* RowTops = nullptr;
         u32 LineCount = 0;
         f32 LineHeight = 0.0f;
         mutable f32 ContentWidth = 0.0f;
@@ -121,6 +133,10 @@ namespace UI::TextCore
         bool HasUnmeasuredWidth() const { return UnknownWidths != 0; }
 
         u32 ConsumedEnd(u32 lineIndex) const;
+
+        ParagraphBox BoxAt(u32 lineIndex) const { return Boxes ? Boxes[StoredLines[lineIndex].ParagraphIndex] : ParagraphBox{}; }
+        f32 HeightOf(u32 lineCount, f32 lineHeight) const { return RowTops ? (f32)RowTops[lineCount] : (f32)lineCount * lineHeight; }
+        u32 RowAtPixel(u32 pixel) const;
     };
 
     struct LayoutRequest
@@ -151,10 +167,22 @@ namespace UI::TextCore
         const SChar* Text = nullptr;
     };
 
+    inline constexpr SChar HiddenChar = 0x200B;
+
+    struct TextReplacement
+    {
+        u32 Start = 0;
+        u32 Length = 0;
+        SChar Char = HiddenChar;
+    };
+
     struct ParagraphStyle
     {
         const Renderer::Text::StyleSpan* Spans = nullptr;
         u32 SpanCount = 0;
+        const TextReplacement* Replacements = nullptr;
+        u32 ReplacementCount = 0;
+        ParagraphBox Box = {};
     };
 
     struct StyleProvider
@@ -200,7 +228,7 @@ namespace UI::TextCore
         u32 LineCount() const { return Layout ? Layout->LineCount : 0; }
         f32 LineHeight() const { return Layout ? Layout->LineHeight : 0.0f; }
         u32 TotalRows() const { return LineCount() + TotalGapRows; }
-        f32 TotalHeight() const { return (f32)TotalRows() * LineHeight(); }
+        f32 TotalHeight() const { return Layout ? Layout->HeightOf(TotalRows(), LineHeight()) : 0.0f; }
     };
 
     struct LineHit
@@ -301,9 +329,9 @@ namespace UI::TextCore
 
     Block PlaceBlock(const Layout* layout, const Rect32& content, f32 lineHeight, Renderer::TextAlign align,
         const Rect32* viewport = nullptr, u32 maxLines = 0);
+    i32 RowTop(const Block& block, i64 visualRow);
     Rect32 LineRect(const Block& block, u32 lineIndex);
     Rect32 CaretRect(const Block& block, u32 index, const PreparedLines* prepared = nullptr);
-    f32 LineLeft(const Block& block, const ShapedRange& range);
     VisibleLine ResolveVisibleLine(const Block& block, u32 lineIndex, const ShapedRange& range);
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
