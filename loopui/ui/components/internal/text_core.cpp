@@ -3337,6 +3337,7 @@ namespace UI::TextCore
         layers.LineBandCount = 0;
         if (!layers.DecorationColor) layers.DecorationColor = data.DecorationColor;
         if (layers.DecorationThickness <= 0.0f) layers.DecorationThickness = data.DecorationThickness;
+        if (data.Hooks && data.Hooks->Paint) data.Hooks->Paint(data.Hooks->Context, block, firstLine, lastLine, &layers);
         if (hasText && hasSelection && GetLogicalFocus().IsActive(data.EditorIdentity))
         {
             layers.SelectionStart = min(frame.Cursor, frame.Mark);
@@ -4403,14 +4404,13 @@ namespace UI::TextCore
         {
             struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
 
-            bool ProcessKeyboard(State* state, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
+            void ProcessKeyboard(State* state, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
             {
                 S_FAIL_IF(!state);
                 S_FAIL_IF(!scratch);
 
-                if (!state->Configuration.Editable) return false;
+                if (!state->Configuration.Editable) return;
                 Content::EnsureContent(state);
-                bool changed = false;
                 bool multiline = state->Configuration.Multiline;
                 bool masked = state->Configuration.Masked;
                 SString buffer = state->Doc.Buffer;
@@ -4430,7 +4430,7 @@ namespace UI::TextCore
                     {
                         if (state->Sel.Cursor != state->Sel.Mark)
                         {
-                            changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), nullptr, 0, false, scratch) || changed;
+                            ReplaceRange(state, state->Sel.Low(), state->Sel.High(), nullptr, 0, false, scratch);
                         }
                         else
                         {
@@ -4441,14 +4441,14 @@ namespace UI::TextCore
                                 u32 end = edit.DeltaUnit == Input::Unit::Word
                                               ? (masked ? length : Navigation::FindWordBoundaryRight(buffer.Data->Base, length, state->Sel.Cursor, multiline))
                                               : Navigation::StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, true);
-                                changed = ReplaceRange(state, state->Sel.Cursor, end, nullptr, 0, false, scratch) || changed;
+                                ReplaceRange(state, state->Sel.Cursor, end, nullptr, 0, false, scratch);
                             }
                             else if (dx < 0 && state->Sel.Cursor > 0)
                             {
                                 u32 start = edit.DeltaUnit == Input::Unit::Word
                                                 ? (masked ? 0 : Navigation::FindWordBoundaryLeft(buffer.Data->Base, length, state->Sel.Cursor, multiline))
                                                 : Navigation::StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, false);
-                                changed = ReplaceRange(state, start, state->Sel.Cursor, nullptr, 0, false, scratch) || changed;
+                                ReplaceRange(state, start, state->Sel.Cursor, nullptr, 0, false, scratch);
                             }
                         }
                         break;
@@ -4464,7 +4464,7 @@ namespace UI::TextCore
 
                             if (edit.Op == Input::EditOp::Cut)
                             {
-                                changed = ReplaceRange(state, start, end, nullptr, 0, false, scratch) || changed;
+                                ReplaceRange(state, start, end, nullptr, 0, false, scratch);
                             }
                         }
                         break;
@@ -4475,7 +4475,7 @@ namespace UI::TextCore
                         SChar* clipboardText = Clipboard::GetText(scratch, &clipboardLength);
                         if (clipboardText && clipboardLength > 0)
                         {
-                            changed = ApplyInput(state, clipboardText, clipboardLength, false, scratch) || changed;
+                            ApplyInput(state, clipboardText, clipboardLength, false, scratch);
                         }
                         break;
                     }
@@ -4483,10 +4483,10 @@ namespace UI::TextCore
                         SetSelection(state, buffer.Data->Length, 0);
                         break;
                     case Input::EditOp::Undo:
-                        changed = ApplyHistory(state, false) || changed;
+                        ApplyHistory(state, false);
                         break;
                     case Input::EditOp::Redo:
-                        changed = ApplyHistory(state, true) || changed;
+                        ApplyHistory(state, true);
                         break;
                     case Input::EditOp::None:
                         break;
@@ -4497,13 +4497,13 @@ namespace UI::TextCore
                     if (insertLineBreak && multiline)
                     {
                         const SChar newline[1] = { u'\n' };
-                        changed = ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch) || changed;
+                        ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch);
                     }
                     break;
                 case KeyboardOpKind::Text:
                     if (!SString_IsEmpty(op.Text))
                     {
-                        changed = ApplyInput(state, op.Text.Data->Base, op.Text.Data->Length, true, scratch) || changed;
+                        ApplyInput(state, op.Text.Data->Base, op.Text.Data->Length, true, scratch);
                     }
                     break;
                 case KeyboardOpKind::Cancel:
@@ -4513,7 +4513,6 @@ namespace UI::TextCore
                 }
 
                 ClampSelection(state);
-                return changed;
             }
         }
     }
@@ -4649,7 +4648,7 @@ namespace UI::TextCore
         data->Highlights = {};
     }
 
-    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view)
+    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view, const EditHooks* hooks)
     {
         const u64 now = UI::GetFrameTimeUs();
         if (result.Flags & (LeftPressed | KeyboardPressed))
@@ -4663,7 +4662,8 @@ namespace UI::TextCore
         EditOutcome outcome = {};
 
         const Frame& frame = view.Frame;
-        if (frame.Layout && (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked)))
+        const bool taken = hooks && hooks->Pointer && hooks->Pointer(hooks->Context, result, view);
+        if (!taken && frame.Layout && (result.Flags & (LeftPressed | LeftDragging | LeftDoubleClicked | LeftTripleClicked)))
         {
             const u32 hit = IndexAt(FrameBlock(frame, view.TextRect), GetMousePositionInScrollSpace(view.TextElement));
             ApplyPointer(&edit->Sel, result, Editing::TextOf(edit, frame.Layout), hit, frame.Multiline);
@@ -4686,7 +4686,10 @@ namespace UI::TextCore
                             flow.LineHeightOverride, flow.Current->ImplicitLines);
                 }
                 const bool insertLineBreak = op.Kind == KeyboardOpKind::Submit && !SubmitSurfaces(GetConfig(edit), op.Modifiers);
-                outcome.Changed |= Editing::ProcessKeyboard(edit, op, lines, GetArena(), insertLineBreak);
+                const u64 revision = edit->Doc.Revision;
+                if (!hooks || !hooks->Key || !hooks->Key(hooks->Context, op))
+                    Editing::ProcessKeyboard(edit, op, lines, GetArena(), insertLineBreak);
+                outcome.Changed |= edit->Doc.Revision != revision;
             }
         }
 

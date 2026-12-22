@@ -1,6 +1,6 @@
 #include "tests/unit/support.h"
 #include "loopui/core/perf_internal.h"
-#include "loopui/ui/components/internal/markdown_core.h"
+#include "loopui/ui/components/internal/markdown_edits.h"
 
 namespace UnitTests
 {
@@ -93,6 +93,16 @@ namespace UnitTests
             if (line.HardBreak) out->Add(S("<br>"));
         }
 
+        void ExpectText(const SChar* actual, const SChar* expected)
+        {
+            if (Expect(SStr_Compare(actual, expected) == 0, "the text is as expected")) return;
+            char text[1024];
+            SStr_ToUtf8(expected, SStr_Length(expected) + 1, text, sizeof(text));
+            printf("--- expected\n%s\n", text);
+            SStr_ToUtf8(actual, SStr_Length(actual) + 1, text, sizeof(text));
+            printf("--- actual\n%s\n", text);
+        }
+
         void ExpectReads(const SChar* source, const SChar* expected, bool streaming = false)
         {
             Document document = {};
@@ -105,13 +115,7 @@ namespace UnitTests
                 WriteLine(&out, &document, source, i);
             }
             Release(&document);
-            const SChar* actual = out.Finish();
-            if (Expect(SStr_Compare(actual, expected) == 0, "the source reads as expected")) return;
-            char text[1024];
-            SStr_ToUtf8(expected, SStr_Length(expected) + 1, text, sizeof(text));
-            printf("--- expected\n%s\n", text);
-            SStr_ToUtf8(actual, SStr_Length(actual) + 1, text, sizeof(text));
-            printf("--- actual\n%s\n", text);
+            ExpectText(out.Finish(), expected);
         }
 
         void ExpectInline(const SChar* source, const SChar* expected, bool streaming = false)
@@ -140,6 +144,7 @@ namespace UnitTests
         ExpectReads(S("- a\n  b\nlazy\n- c\n\n  d\n\ne"), S("-p a\n_+p b\n_+p lazy\n-p c\n_\n_p d\n_\np e"));
         ExpectReads(S("1. a\n1. b\n   - c\n5. d\n1) e"), S("1.p a\n2.p b\n_-p c\n3.p d\n1)p e"));
         ExpectReads(S("text\n2. no\n- yes\n-"), S("p text\n+p 2. no\n-p yes\n-"));
+        ExpectReads(S("a\n- \nb\n1. "), S("p a\n-\np b\n1."));
         ExpectReads(S("-\n\n  apart"), S("-\n\np apart"));
         ExpectReads(S("> a\nlazy\n> > b\n\n> c\nd\n---"), S(">p a\n>+p lazy\n>>p b\n\n>p c\n>+p d\nrule ---"));
         ExpectReads(S("- > a\n  > b\n- ```\n  x\ny"), S("->p a\n_>+p b\n-open\n_+code x\np y"));
@@ -312,5 +317,165 @@ namespace UnitTests
             Release(&document);
             SArena_EndTemp(temp);
         }
+    }
+
+    namespace
+    {
+        using namespace UI::MarkdownEdits;
+
+        template <typename Command> void ExpectEdit(const SChar* source, const SChar* expected, Command&& command)
+        {
+            Writer text = {};
+            Selection selection = {};
+            bool marked = false;
+            for (const SChar* c = source; *c; ++c)
+            {
+                if (*c == u'|') selection.Cursor = text.Text.Count;
+                else if (*c == u'^') selection.Mark = text.Text.Count;
+                else text.Add(*c);
+                marked = marked || *c == u'^';
+            }
+            if (!marked) selection.Mark = selection.Cursor;
+            const u32 length = text.Text.Count;
+            const SChar* chars = text.Finish();
+
+            Document document = {};
+            Update(&document, chars, length, { 0, 0, length }, false);
+            const Opt<Change> change = command(Source{ &document, chars, length }, selection);
+            Release(&document);
+            if (!expected || !change)
+            {
+                ExpectText(change ? S("(changed)") : S("(unchanged)"), expected ? expected : S("(unchanged)"));
+                return;
+            }
+
+            Writer result = {};
+            for (u32 i = 0; i < change->Start; ++i) result.Add(chars[i]);
+            for (u32 i = 0; i < change->Length; ++i) result.Add(change->Text[i]);
+            for (u32 i = change->End; i < length; ++i) result.Add(chars[i]);
+            Writer actual = {};
+            for (u32 i = 0; i <= result.Text.Count; ++i)
+            {
+                if (i == change->After.Cursor) actual.Add(u'|');
+                if (i == change->After.Mark && !change->After.IsEmpty()) actual.Add(u'^');
+                if (i < result.Text.Count) actual.Add(result.Text.Data[i]);
+            }
+            ExpectText(actual.Finish(), expected);
+        }
+
+        void ExpectBreak(const SChar* source, const SChar* expected)
+        {
+            ExpectEdit(source, expected, [](const Source& from, Selection selection) { return BreakLine(from, selection, g_arena); });
+        }
+
+        void ExpectDelete(const SChar* source, const SChar* expected, bool forward = false)
+        {
+            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return Delete(from, selection, forward, g_arena); });
+        }
+
+        void ExpectNest(const SChar* source, const SChar* expected, bool inward = true)
+        {
+            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return Nest(from, selection, inward, g_arena); });
+        }
+
+        void ExpectToggle(InlineKind kind, const SChar* source, const SChar* expected)
+        {
+            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return ToggleInline(from, selection, kind, g_arena); });
+        }
+
+        void ExpectHeading(u32 level, const SChar* source, const SChar* expected)
+        {
+            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return SetHeading(from, selection, level, g_arena); });
+        }
+    }
+
+    void Markdown_EnterKey_ContinuesOrEndsContainers()
+    {
+        ExpectBreak(S("text|"), nullptr);
+        ExpectBreak(S("- one|"), S("- one\n- |"));
+        ExpectBreak(S("- one| two"), S("- one\n- |two"));
+        ExpectBreak(S("- a^bc|d"), S("- a\n- |d"));
+        ExpectBreak(S("9) nine|"), S("9) nine\n10) |"));
+        ExpectBreak(S("- [x] done|"), S("- [x] done\n- [ ] |"));
+        ExpectBreak(S("> quote|"), S("> quote\n> |"));
+        ExpectBreak(S("> 1.  a\n>     - b|"), S("> 1.  a\n>     - b\n>     - |"));
+        ExpectBreak(S("- > a|"), S("- > a\n  > |"));
+        ExpectBreak(S("- a\n\n  b|"), S("- a\n\n  b\n- |"));
+        ExpectBreak(S("- ```\n  code|"), S("- ```\n  code\n  |"));
+        ExpectBreak(S("- a\n- |"), S("- a\n\n|"));
+        ExpectBreak(S("- a\n  - |"), S("- a\n- |"));
+        ExpectBreak(S("- a\n  - [ ] |"), S("- a\n- [ ] |"));
+        ExpectBreak(S("- [ ] |"), S("|"));
+        ExpectBreak(S("> a\n> |"), S("> a\n\n|"));
+        ExpectBreak(S("> - a\n> - |"), S("> - a\n>\n> |"));
+        ExpectBreak(S("- a\n|"), nullptr);
+    }
+
+    void Markdown_DeleteKeys_TakeHiddenMarkersWhole()
+    {
+        ExpectDelete(S("a\n|b"), nullptr);
+        ExpectDelete(S("- a|b"), nullptr);
+        ExpectDelete(S("- |a"), S("|a"));
+        ExpectDelete(S("- [x] |a"), S("|a"));
+        ExpectDelete(S("a\n- |b"), S("a\n\n|b"));
+        ExpectDelete(S("- a\n  - |b"), S("- a\n\n  |b"));
+        ExpectDelete(S("> > |a"), S("> |a"));
+        ExpectDelete(S("- a\n  |b"), S("- a|b"));
+        ExpectDelete(S("> a\n> |b"), S("> a|b"));
+        ExpectDelete(S("a\n  |b"), S("a|b"));
+        ExpectDelete(S("    |code"), S("|code"));
+        ExpectDelete(S("- a|\n- b"), S("- a|b"), true);
+        ExpectDelete(S("a|\nb"), nullptr, true);
+        ExpectDelete(S("- a|"), nullptr, true);
+    }
+
+    void Markdown_NestedItem_MovesWithItsContents()
+    {
+        ExpectNest(S("text|"), nullptr);
+        ExpectNest(S("- a|"), nullptr);
+        ExpectNest(S("- a\n- b|\n  - c\n\n  d\n- e"), S("- a\n  - b|\n    - c\n\n    d\n- e"));
+        ExpectNest(S("1. a\n2. ^b\n3. |c"), S("1. a\n   1. ^b\n   2. |c"));
+        ExpectNest(S("> - a\n> - b|"), S("> - a\n>   - b|"));
+        ExpectNest(S("- a\n- |"), S("- a\n  - |"));
+        ExpectNest(S("- a\n- [ ] |"), S("- a\n  - [ ] |"));
+        ExpectNest(S("- a|"), nullptr, false);
+        ExpectNest(S("- a\n  - b|\n    - c"), S("- a\n- b|\n  - c"), false);
+        ExpectNest(S("> - a\n>   - b|"), S("> - a\n> - b|"), false);
+        ExpectNest(S("> - |a"), nullptr, false);
+    }
+
+    void Markdown_InlineFormat_TogglesAroundSelection()
+    {
+        ExpectToggle(InlineKind::Strong, S("a ^word| b"), S("a **^word|** b"));
+        ExpectToggle(InlineKind::Strong, S("a **^word|** b"), S("a ^word| b"));
+        ExpectToggle(InlineKind::Strong, S("a wo|rd b"), S("a **wo|rd** b"));
+        ExpectToggle(InlineKind::Strong, S("a **wo|rd** b"), S("a wo|rd b"));
+        ExpectToggle(InlineKind::Strong, S("a^ word |b"), S("a^ **word** |b"));
+        ExpectToggle(InlineKind::Strong, S("^a **b** c|"), S("**^a b c|**"));
+        ExpectToggle(InlineKind::Strong, S("^one\n\n- two|"), S("**^one**\n\n- **two|**"));
+        ExpectToggle(InlineKind::Strong, S("^**one**\n\ntwo|"), S("**^one**\n\n**two|**"));
+        ExpectToggle(InlineKind::Strong, S("a `b^c|d` e"), S("a **`b^c|d`** e"));
+        ExpectToggle(InlineKind::Strong, S("|"), S("**|**"));
+        ExpectToggle(InlineKind::Strong, S("**|**"), S("|"));
+        ExpectToggle(InlineKind::Emphasis, S("**|**"), S("***|***"));
+        ExpectToggle(InlineKind::Emphasis, S("***|***"), S("**|**"));
+        ExpectToggle(InlineKind::Code, S("^x|"), S("`^x|`"));
+        ExpectToggle(InlineKind::Link, S("^site|"), S("[site](|)"));
+        ExpectToggle(InlineKind::Link, S("|"), S("[|]()"));
+        ExpectToggle(InlineKind::Link, S("[si|te](url)"), S("si|te"));
+        ExpectToggle(InlineKind::Strong, S("```\n^x|\n```"), nullptr);
+    }
+
+    void Markdown_HeadingCommand_ReplacesEitherSyntax()
+    {
+        ExpectHeading(2, S("te|xt"), S("## te|xt"));
+        ExpectHeading(2, S("# te|xt #"), S("## te|xt"));
+        ExpectHeading(2, S("## te|xt"), S("te|xt"));
+        ExpectHeading(0, S("## te|xt"), S("te|xt"));
+        ExpectHeading(0, S("te|xt"), nullptr);
+        ExpectHeading(3, S("|"), S("### |"));
+        ExpectHeading(3, S("- a|"), S("- ### a|"));
+        ExpectHeading(3, S("two\nli|nes\n===\nb"), S("### two li|nes\nb"));
+        ExpectHeading(1, S("^a\n\nb|"), S("# ^a\n\n# b|"));
     }
 }

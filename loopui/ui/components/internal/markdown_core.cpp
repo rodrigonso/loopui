@@ -230,7 +230,7 @@ namespace UI::MarkdownCore
 
                 marker.Advance(width);
                 const bool blank = marker.IsBlankAhead();
-                if (blank ? interruptsParagraph : !IsBlank(marker.Peek())) return false;
+                if (blank ? interruptsParagraph && marker.Peek() != u' ' : !IsBlank(marker.Peek())) return false;
                 const u32 spaces = marker.Indent();
                 const u32 padding = blank || spaces > 4 ? 1 : spaces;
                 marker.SkipIndent(padding);
@@ -257,9 +257,11 @@ namespace UI::MarkdownCore
             {
                 const SChar mark = cursor.Peek();
                 if (mark != u'-' && mark != u'=') return false;
+                const u32 length = RunLength(cursor.Text, cursor.Position, cursor.Length);
                 Cursor rest = cursor;
-                rest.Advance(RunLength(cursor.Text, cursor.Position, cursor.Length));
-                return rest.IsBlankAhead();
+                rest.Advance(length);
+                const bool emptyItem = mark == u'-' && length == 1 && rest.Peek() == u' ';
+                return rest.IsBlankAhead() && !emptyItem;
             }
 
             template <typename Visit> u32 ForEachCell(const SChar* text, u32 start, u32 end, Visit&& visit)

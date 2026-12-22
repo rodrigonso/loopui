@@ -262,6 +262,7 @@ namespace UI::TextEditor
         TextCore::State* Edit = nullptr;
         ViewportController View = {};
         TextCore::EditSession Session = {};
+        const TextCore::EditHooks* Hooks = nullptr;
 
         u8 SelectionRequested : 1 = false;
         u8 SelectionFocusRequested : 1 = false;
@@ -296,6 +297,7 @@ namespace UI::TextEditor
     void ReleaseState(State* state) { g_statePool.Free(state); }
 
     TextCore::State* EditState(State* state) { return state->Edit; }
+    void SetHooks(State* state, const TextCore::EditHooks* hooks) { state->Hooks = hooks; }
 
     TextView Text(const State* state)
     {
@@ -877,6 +879,7 @@ namespace UI::TextEditor
         Result::Data* renderData = &outer.DataAs<Result>();
         *renderData = {};
         renderData->Edit.ReadOnly = options._ReadOnly;
+        renderData->Edit.Hooks = state->Hooks;
         renderData->Edit.Decorations = decorations;
         renderData->Edit.DecorationColor = options.Text.DecorationColorOpt();
         renderData->Edit.DecorationThickness = options.Text.ResolvedDecorationThickness();
@@ -938,10 +941,10 @@ namespace UI::TextEditor
         view.Frame = state->View.TextFrame(lineMap);
         view.TextRect = textRect;
         view.ViewportHeight = state->View.Height;
-        const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, state->_FrameContentResult, view);
+        const TextCore::EditOutcome outcome = TextCore::ProcessEditInput(&state->Session, state->Edit, state->_FrameContentResult, view, state->Hooks);
         UI::Internal::ApplyFocusedBorder(outer, state->Session.WasKeyboardActive);
 
-        if (outcome.Changed || outcome.CaretMoved || state->RevealSelectionRequested)
+        if (outcome.Changed || outcome.CaretMoved || state->RevealSelectionRequested || state->Hooks)
         {
             layout = resolveLayout();
             lineMap = buildMap(layout);

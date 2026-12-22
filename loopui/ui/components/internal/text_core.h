@@ -390,6 +390,24 @@ namespace UI::TextCore
         u8 Multiline : 1 = false;
         LineMap Map = {};
     };
+
+    struct EditView
+    {
+        ElementID FocusTarget = {};
+        Element* TextElement = nullptr;
+        Frame Frame = {};
+        Rect32 TextRect = {};
+        f32 ViewportHeight = 0.0f;
+    };
+
+    struct EditHooks
+    {
+        void* Context = nullptr;
+        bool (*Pointer)(void* context, const ElementResult& result, const EditView& view) = nullptr;
+        bool (*Key)(void* context, const KeyboardOp& op) = nullptr;
+        void (*Paint)(void* context, const Block& block, u32 firstRow, u32 endRow, PaintLayers* layers) = nullptr;
+    };
+
     struct EditRenderData
     {
         SString Text = {};
@@ -401,6 +419,7 @@ namespace UI::TextCore
         f32 DecorationThickness = 0.0f;
         bool ReadOnly = false;
         PaintLayers Highlights = {};
+        const EditHooks* Hooks = nullptr;
     };
     Block FrameBlock(const Frame& frame, const Rect32& content);
     void PaintGapBands(const EditRenderData& data, const Rect32& bandBounds, const Rect32& lineOrigin);
@@ -429,19 +448,12 @@ namespace UI::TextCore
     void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
         TextHighlightCallback callback, void* userData);
 
-    struct EditView
-    {
-        ElementID FocusTarget = {};
-        Element* TextElement = nullptr;
-        Frame Frame = {};
-        Rect32 TextRect = {};
-        f32 ViewportHeight = 0.0f;
-    };
     struct EditOutcome
     {
         bool Changed = false;
         bool CaretMoved = false;
         bool BackspaceAtStart = false;
     };
-    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view);
+    EditOutcome ProcessEditInput(EditSession* session, State* edit, const ElementResult& result, const EditView& view,
+        const EditHooks* hooks = nullptr);
 }

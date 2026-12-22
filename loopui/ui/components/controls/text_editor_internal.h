@@ -5,4 +5,5 @@
 namespace UI::TextEditor
 {
     TextCore::State* EditState(State* state);
+    void SetHooks(State* state, const TextCore::EditHooks* hooks);
 }
