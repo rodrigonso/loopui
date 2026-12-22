@@ -496,7 +496,7 @@ namespace UI::Markdown
                 return {};
             }
 
-            TextCore::Selection SelectionOf(const State& state)
+            TextCore::Selection ShownSelection(const State& state)
             {
                 if (!state.Editing) return state.Selection;
                 if (!TextEditor::IsFocused(state.Editor)) return {};
@@ -512,7 +512,7 @@ namespace UI::Markdown
                 for (u32 i = 0; i < flat.PaintCount; ++i) flat.Paints[i].Start -= start;
                 for (u32 i = 0; i < flat.BackgroundCount; ++i) flat.Backgrounds[i].Start -= start;
 
-                const TextCore::Selection selection = SelectionOf(state);
+                const TextCore::Selection selection = ShownSelection(state);
                 TextCore::PaintLayers layers = {
                     .SelectionStart = max(selection.Low(), start) - start,
                     .SelectionEnd = max(min(selection.High(), end), start) - start,
@@ -567,7 +567,7 @@ namespace UI::Markdown
                     Renderer::DrawString(SString_Make(GetArena(), length + 1, text + picture.Image->TextStart, length), rect,
                         Theme::GetColor(Theme::ColorToken::TextSecondary), state.Font, Renderer::TextAlign::Center, Renderer::TextOverflow::Ellipsis);
                 }
-                const TextCore::Selection selection = SelectionOf(state);
+                const TextCore::Selection selection = ShownSelection(state);
                 if (selection.Low() < picture.Image->End && selection.High() > picture.Image->Start)
                     Renderer::FillRect(rect, Theme::GetColor(Theme::ColorToken::Selection), radius, radius, radius, radius);
                 if (picture.Link && state.FocusedLink && state.FocusedLink.Value == picture.Link->Start) DrawFocusRing(rect, { radius, radius, radius, radius }, 1.0f);
@@ -1479,7 +1479,7 @@ namespace UI::Markdown
                     const bool cut = op.Edit.Op == Input::EditOp::Cut;
                     if ((!cut && op.Edit.Op != Input::EditOp::Copy) || selection.IsEmpty() || !state->HideMarkers) return false;
                     const SChar* copied = MarkdownEdits::Copy(source, selection, GetArena());
-                    Clipboard::SetText(copied, (u32)SStr_Length(copied));
+                    Clipboard::SetText(copied, SStr_Length(copied));
                     const u32 low = selection.Low();
                     if (cut && !OnReplace(state, low, selection.High(), nullptr, 0))
                         Apply(state, MarkdownEdits::Change{ low, selection.High(), nullptr, 0, { low, low } });

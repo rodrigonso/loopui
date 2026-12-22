@@ -349,6 +349,7 @@ namespace UI::TextCore
 
         TextHighlightSink Sink();
     };
+
     void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
         Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
 

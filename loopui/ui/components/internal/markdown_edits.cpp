@@ -444,7 +444,7 @@ namespace UI::MarkdownEdits
             for (u32 i = 0; i < LoopUI::ArrayCount(c_kinds); ++i)
             {
                 const InlineKind kind = c_kinds[closing ? LoopUI::ArrayCount(c_kinds) - 1 - i : i];
-                if (added & FormatOf(kind)) Push(&out, MarkerOf(kind), (u32)SStr_Length(MarkerOf(kind)));
+                if (added & FormatOf(kind)) Push(&out, MarkerOf(kind), SStr_Length(MarkerOf(kind)));
             }
         };
 
@@ -480,10 +480,7 @@ namespace UI::MarkdownEdits
             rewrite.Replace(start, end, text, length);
             return rewrite.Finish();
         }
-    }
 
-    namespace
-    {
         struct CutMarkers
         {
             Markers Open = {};
@@ -876,7 +873,7 @@ namespace UI::MarkdownEdits
     {
         const bool link = kind == InlineKind::Link;
         const SChar* open = MarkerOf(kind);
-        const u32 length = (u32)SStr_Length(open);
+        const u32 length = SStr_Length(open);
 
         bool formatted = true;
         ForEachParagraph(source, selection, [&](const InlineBlock& inlines, TextRange range)

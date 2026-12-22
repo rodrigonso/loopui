@@ -8,7 +8,6 @@ namespace UI::MarkdownCore
     {
         bool IsBlank(SChar c) { return c == u' ' || c == u'\t' || c == u'\r'; }
 
-
         bool IsSpace(SChar c)
         {
             return SChar_IsSpaceAscii(c) || c == 0xA0 || (c >= 0x2000 && c <= 0x200A) || c == 0x202F || c == 0x205F || c == 0x3000;

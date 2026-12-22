@@ -25,11 +25,13 @@ namespace UI::Internal
     void ApplyTextInteractionBehavior(ElementBehaviorOptions* behavior, bool interactive, bool selectable);
     void ApplySelectableTextPointer(Element& element, TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, const TextCore::Block& block, Point32 mouse);
+
     struct LinkPress
     {
         Opt<u32> Link = {};
         bool Selected = false;
     };
+
     Opt<u32> ApplyLinkedTextPointer(Element& element, LinkPress* press, TextCore::Selection* selection, const ElementResult& result,
         const TextResult::Data* data, const TextCore::Block& block, Point32 mouse, Opt<u32> hoveredLink);
     void HandleSelectableTextKeys(TextCore::Selection* selection, const ElementResult& result,
