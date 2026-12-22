@@ -63,6 +63,7 @@ namespace Harness::Cli::GalleryApp
             { Group::Start, S("Overview"), {{ PageId::Overview, &OverviewModule }}, IconId::Home },
             { Group::Start, S("Theme Studio"), {{ PageId::ThemeStudio, &OverviewModule }}, IconId::Color },
             { Group::Foundations, S("Text"), {{ PageId::Text, &FoundationsModule }} },
+            { Group::Foundations, S("Markdown"), {{ PageId::Markdown, &DocumentsModule }} },
             { Group::Foundations, S("Icons"), {{ PageId::Icons, &FoundationsModule }} },
             { Group::Controls, S("Buttons"), {
                 { PageId::Button, &ControlsModule, S("Button") },
@@ -134,6 +135,7 @@ namespace Harness::Cli::GalleryApp
         const DomainModule* const c_modules[] = {
             &OverviewModule,
             &FoundationsModule,
+            &DocumentsModule,
             &ControlsModule,
             &InputsModule,
             &PickersModule,

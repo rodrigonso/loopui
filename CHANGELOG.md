@@ -20,6 +20,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   received the click.
 - Every `--wait` takes `--timeout-ms`, such as `click build --wait --timeout-ms 60000`. The limit is
   now up to 300000 ms.
+- [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text. `SetText` parses
+  and lays out only what changed. `Append` and `Finish` show text as it arrives, such as a reply from
+  a model. See Gallery's **Markdown** page.
 
 ### Changed
 

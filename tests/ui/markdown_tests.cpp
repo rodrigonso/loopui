@@ -86,6 +86,20 @@ namespace UiTests
             UI::Markdown::ReleaseState(old);
         }
 
+        static bool LooksFresh(Session* app)
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            const Rect32 window = { 0, 0, 360, 900 };
+            const Image::Pixels seen = Host::ReadFrame(app->Host, window, scratch.Arena);
+            Reopen();
+            DO(app->Engine, "step 2");
+            const Image::Pixels fresh = Host::ReadFrame(app->Host, window, scratch.Arena);
+            bool same = true;
+            for (u32 y = 0; y < seen.Height; ++y) same &= memcmp(seen.Data + y * seen.Stride, fresh.Data + y * fresh.Stride, seen.Width * 4) == 0;
+            SArena_EndScratch(scratch);
+            return same;
+        }
+
         static bool WasClicked(const SChar* url)
         {
             const bool same = SStr_Compare(Clicked, url) == 0;
@@ -96,7 +110,7 @@ namespace UiTests
 
     void Markdown_EditedText_LooksLikeTextSetAtOnce()
     {
-        Session* app = OpenFor<MarkdownApp>({ 360, 700 });
+        Session* app = OpenFor<MarkdownApp>({ 360, 900 });
         const SChar* texts[] = {
             S("one\ntwo\n\nthree"),
             S("one\ntwo\n\n\n\nthree"),
@@ -112,19 +126,37 @@ namespace UiTests
             S("***\n\n    a\n\n    b\n1. c"),
             S("***\n    a\n\n    b\n10000. c"),
         };
-        const SArenaTemp scratch = SArena_BeginScratch();
         for (const SChar* text : texts)
         {
             MarkdownApp::Load(app, text);
-            const Image::Pixels edited = Host::ReadFrame(app->Host, { 0, 0, 360, 700 }, scratch.Arena);
-            MarkdownApp::Reopen();
-            DO(app->Engine, "step 2");
-            const Image::Pixels fresh = Host::ReadFrame(app->Host, { 0, 0, 360, 700 }, scratch.Arena);
-            bool same = true;
-            for (u32 y = 0; y < edited.Height; ++y) same &= memcmp(edited.Data + y * edited.Stride, fresh.Data + y * fresh.Stride, edited.Width * 4) == 0;
-            CHECK(same);
+            CHECK(MarkdownApp::LooksFresh(app));
         }
-        SArena_EndScratch(scratch);
+        Close(app);
+    }
+
+    void Markdown_FinishedStream_LooksLikeTextSetAtOnce()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 360, 900 });
+        const u32 length = SStr_Length(MarkdownApp::c_sample);
+        for (u32 at = 0; at < length;)
+        {
+            const u32 chunk = min(1 + at % 7, length - at);
+            UI::Markdown::Append(MarkdownApp::View, MarkdownApp::c_sample + at, chunk);
+            at += chunk;
+            DO(app->Engine, "step 1");
+        }
+        UI::Markdown::Finish(MarkdownApp::View);
+        DO(app->Engine, "step 1");
+        CHECK(MarkdownApp::LooksFresh(app));
+
+        UI::Markdown::SetText(MarkdownApp::View, S("a\n\n"), 3);
+        UI::Markdown::Append(MarkdownApp::View, S("**"), 2);
+        DO(app->Engine, "step 2");
+        const i32 unfinished = QueryBorderBox(app->Engine, S("doc")).Bottom;
+        UI::Markdown::Finish(MarkdownApp::View);
+        DO(app->Engine, "step 2");
+        CHECK(QueryBorderBox(app->Engine, S("doc")).Bottom > unfinished);
+        CHECK(MarkdownApp::LooksFresh(app));
         Close(app);
     }
 
@@ -193,21 +225,23 @@ namespace UiTests
         Close(app);
     }
 
-    void Markdown_EditInLongDocument_LaysOutOnlyWhatChanged()
+    void Markdown_StreamIntoLongDocument_LaysOutOnlyTheLastBlock()
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
-        const SArenaTemp scratch = SArena_BeginScratch();
-        const u32 length = SStr_Length(MarkdownApp::c_sample);
-        constexpr u32 c_copies = 100;
-        SChar* text = SArena_PushArray<SChar>(scratch.Arena, (size_t)length * c_copies + 2);
-        for (u32 i = 0; i < c_copies; ++i) SStr_CopyRaw(text + i * length, MarkdownApp::c_sample, length);
-        MarkdownApp::Load(app, text);
+        for (u32 i = 0; i < 100; ++i) UI::Markdown::Append(MarkdownApp::View, MarkdownApp::c_sample, SStr_Length(MarkdownApp::c_sample));
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "click doc --count 2 --offset 20,10");
+        DO(app->Engine, "assert doc selectionEnd == 8");
         DO(app->Engine, "perf --reset");
-        text[length * c_copies] = u'x';
-        MarkdownApp::Load(app, text);
-        DO(app->Engine, "perf text.paragraphs <= 4");
-        DO(app->Engine, "perf text.shaped <= 100");
-        SArena_EndScratch(scratch);
+        for (u32 i = 0; i < 20; ++i)
+        {
+            UI::Markdown::Append(MarkdownApp::View, S("a *word* "), 9);
+            DO(app->Engine, "step 1");
+        }
+        DO(app->Engine, "perf text.markdownLines <= 40");
+        DO(app->Engine, "perf text.paragraphs <= 80");
+        DO(app->Engine, "perf text.shaped <= 80");
+        DO(app->Engine, "assert doc selectionEnd == 8");
         Close(app);
     }
 }

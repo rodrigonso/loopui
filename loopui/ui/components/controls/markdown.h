@@ -48,6 +48,8 @@ namespace UI::Markdown
     void ReleaseState(State* state);
 
     void SetText(State* state, const SChar* text, u32 length);
+    void Append(State* state, const SChar* text, u32 length);
+    void Finish(State* state);
     TextEditor::TextView Text(const State* state);
 
     Result Build(const SChar* id, State* state, const Options& options = {});

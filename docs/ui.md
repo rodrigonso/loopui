@@ -380,6 +380,34 @@ UI::Image(S("photo"), photo, UI::ImageOptions{}.Shader(dim));
 
 See the [examples](../harness/cli/gallery/shaders).
 
+## Markdown
+
+`UI::Markdown` shows Markdown source as formatted text. It is as tall as its content, so put it in
+a scrolling container when it can outgrow the window.
+
+```cpp
+UI::Markdown::State* notes = UI::Markdown::MakeState(); // keep it, and release it before shutdown
+UI::Markdown::SetText(notes, text, length);
+
+const auto result = UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}
+    .CodeHighlights(HighlightCode));
+if (result.ClickedUrl) OpenLink(result.ClickedUrl);
+```
+
+It covers headings, emphasis, strikethrough, inline code, links, autolinks, link references, lists,
+task lists, quotes, code blocks and rules. Tables show as source, and HTML as text.
+
+- **Updates are cheap.** `SetText` compares the new text with the old. Only the part that differs is
+  parsed, and only the paragraphs it affects are laid out again.
+- **Streaming.** Use `Append` for text that is still arriving, once per chunk or several times a frame,
+  and `Finish` when it is complete. Until then an open `**` or code fence is shown as if it were
+  closed, and a line that could still become several things stays hidden. A selection survives.
+- **Links are reported, not opened.** A document can come from anywhere, so check `ClickedUrl` before
+  you follow it. With the keyboard, the arrow keys move between links and Enter clicks one.
+- **Copying** gives the text as shown, without markup.
+- **`CodeHighlights`** colours code blocks. The callback runs while drawing, for the part of a block
+  that is in view, and gets the block's language. Its user data must last until the frame ends.
+
 ## Text highlights
 
 `TextEditor` and `TextInput` take a callback that colours the visible text during `Build`:

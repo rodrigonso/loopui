@@ -18,6 +18,7 @@ namespace UI::Markdown
     {
         SString Source = {};
         Edit Pending = {};
+        bool Streaming = false;
 
         Document Doc = {};
         TextCore::State* Display = nullptr;
@@ -266,6 +267,11 @@ namespace UI::Markdown
         {
             void Extend(Edit* edit, Edit next)
             {
+                if (!edit->OldLength && !edit->NewLength)
+                {
+                    *edit = next;
+                    return;
+                }
                 const u32 start = min(edit->Start, next.Start);
                 const u32 end = max(edit->Start + edit->NewLength, next.Start + next.OldLength);
                 edit->OldLength += edit->Start - start + end - (edit->Start + edit->NewLength);
@@ -288,8 +294,7 @@ namespace UI::Markdown
             {
                 if (!edit.OldLength && !edit.NewLength) return;
                 SStringInternal::ReplaceRange(state->Source, edit.Start, edit.Start + edit.OldLength, text, edit.NewLength);
-                if (state->Pending.OldLength || state->Pending.NewLength) Extend(&state->Pending, edit);
-                else state->Pending = edit;
+                Extend(&state->Pending, edit);
 
                 if (edit.Start < state->Selection.High()) state->Selection = {};
                 Opt<u32>* links[] = { &state->HoveredLink, &state->FocusedLink, &state->Press.Link };
@@ -325,10 +330,13 @@ namespace UI::Markdown
 
             void Update(State* state)
             {
-                const Edit edit = state->Pending;
-                if (state->Doc.Lines.Count && !edit.OldLength && !edit.NewLength) return;
+                const bool finished = state->Doc.Streaming && !state->Streaming;
+                Edit edit = state->Pending;
+                if (state->Doc.Lines.Count && !edit.OldLength && !edit.NewLength && !finished) return;
                 state->Pending = {};
-                const LineRange changed = MarkdownCore::Update(&state->Doc, state->Source.Data->Base, SString_Length(state->Source), edit);
+                const u32 length = SString_Length(state->Source);
+                if (finished) Extend(&edit, { .Start = length });
+                const LineRange changed = MarkdownCore::Update(&state->Doc, state->Source.Data->Base, length, edit, state->Streaming);
                 UpdateDisplay(state, edit, changed);
             }
 
@@ -396,6 +404,7 @@ namespace UI::Markdown
                 {
                     const u16 radius = ControlCornerRadius();
                     Renderer::FillRect(Rect, Theme::GetColor(Theme::ColorToken::SurfaceSunken), radius, radius, radius, radius);
+                    Renderer::DrawRect(Rect, Theme::GetColor(Theme::ColorToken::Border), 1, radius, radius, radius, radius);
                 }
             };
 
@@ -426,7 +435,7 @@ namespace UI::Markdown
                     if (line.Kind == BlockKind::Rule)
                     {
                         const i32 middle = (text.Top + text.Bottom) / 2;
-                        Renderer::FillRect({ inset, middle, right, middle + 1 }, Theme::GetColor(Theme::ColorToken::Border));
+                        Renderer::FillRect({ inset, middle, right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
                     }
                     for (u32 depth = 0; depth < line.Depth; ++depth)
                     {
@@ -434,7 +443,7 @@ namespace UI::Markdown
                         if (line.Containers[depth].Kind == ContainerKind::Quote)
                         {
                             const i32 bar = left + Look::Inset(state, line, depth);
-                            Renderer::FillRect({ bar, opens ? top : rowTop, bar + Sp(3), bottom }, Theme::GetColor(Theme::ColorToken::Border));
+                            Renderer::FillRect({ bar, opens ? top : rowTop, bar + Sp(3), bottom }, Theme::GetColor(Theme::ColorToken::BorderStrong));
                         }
                         else if (opens) DrawListMarker(state, block, line, depth, text);
                     }
@@ -697,6 +706,20 @@ namespace UI::Markdown
         Edit edit = { 0, SString_Length(state->Source), length };
         const u32 dropped = Sync::Trim(&edit, state->Source.Data->Base, text);
         Sync::ReplaceSource(state, edit, text + dropped);
+        state->Streaming = false;
+    }
+
+    void Append(State* state, const SChar* text, u32 length)
+    {
+        S_FAIL_IF(!state || (!text && length));
+        Sync::ReplaceSource(state, { .Start = SString_Length(state->Source), .NewLength = length }, text);
+        state->Streaming = true;
+    }
+
+    void Finish(State* state)
+    {
+        S_FAIL_IF(!state);
+        state->Streaming = false;
     }
 
     TextEditor::TextView Text(const State* state)

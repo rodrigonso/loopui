@@ -43,6 +43,7 @@ if(LOOPUI_BUILD_CLI)
         cli/gallery/agent.cpp
         cli/gallery/app.cpp
         cli/gallery/desktop.cpp
+        cli/gallery/documents.cpp
         cli/gallery/foundations.cpp
         cli/gallery/controls.cpp
         cli/gallery/feedback.cpp

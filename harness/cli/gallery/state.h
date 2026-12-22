@@ -159,6 +159,7 @@ namespace Harness::Cli::GalleryApp
         ThemeStudio,
 
         Text,
+        Markdown,
         Icons,
 
         Button,
@@ -232,6 +233,7 @@ namespace Harness::Cli::GalleryApp
     extern const DomainModule DesktopModule;
     extern const DomainModule OverviewModule;
     extern const DomainModule FoundationsModule;
+    extern const DomainModule DocumentsModule;
     extern const DomainModule ControlsModule;
     extern const DomainModule InputsModule;
     extern const DomainModule PickersModule;

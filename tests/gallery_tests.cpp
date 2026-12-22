@@ -221,7 +221,7 @@ namespace
             checkSection(S("--in __item:8 --id section_icon"), S("--in nav_list --name ListView"), S("--in nav_list --name TableView"));
         } },
         { "Sidebar_CollapsedCategory_SearchOpensTheMatchingExample", [](Automation::Engine* engine) {
-            CHECK(QueryCount(engine, S("query --in nav_list --type button")) == 34);
+            CHECK(QueryCount(engine, S("query --in nav_list --type button")) == 35);
             DO(engine, "click --in nav_groups --name Controls --wait");
             DO(engine, "assert --in nav_list --name Buttons missing");
             DO(engine, "assert --in nav_list --name Slider");
@@ -737,6 +737,18 @@ namespace
             DO(engine, "assert txt_scale_card geometry.border.width > 100");
             DO(engine, "assert stage_rich geometry.border.width > 100");
             MaybeCapture(engine, S("04_text.png"));
+        } },
+        { "Markdown_Stream_RebuildsTheDocument", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Markdown);
+            MaybeCapture(engine, S("04_markdown.png"));
+            const i32 height = QueryBorderBox(engine, S("stage_markdown")).Bottom;
+            DO(engine, "click ctrl_md_stream");
+            DO(engine, "step 60");
+            const i32 partial = QueryBorderBox(engine, S("stage_markdown")).Bottom;
+            CHECK(partial > 0 && partial < height);
+            MaybeCapture(engine, S("04_markdown_stream.png"));
+            DO(engine, "wait");
+            CHECK(QueryBorderBox(engine, S("stage_markdown")).Bottom == height);
         } },
         { "Icons_FilterByFolder_SelectsMatchingIcon", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Icons);
