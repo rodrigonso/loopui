@@ -59,6 +59,7 @@ namespace UI::MarkdownCore
         u8 Checked : 1 = false;
         u8 HasBracket : 1 = false;
         u8 Long : 1 = false;
+        u8 HardBreak : 1 = false;
 
         u32 End() const { return Start + Length; }
         bool operator==(const Line&) const = default;
@@ -70,7 +71,7 @@ namespace UI::MarkdownCore
         u32 End = 0;
     };
 
-    enum class InlineKind : u8 { Emphasis, Strong, Strike, Code, Link, Image, Escape, Entity, HardBreak };
+    enum class InlineKind : u8 { Emphasis, Strong, Strike, Code, Link, Image, Escape, Entity };
 
     struct Inline
     {
@@ -121,6 +122,7 @@ namespace UI::MarkdownCore
     u32 LineAt(const Document& document, u32 offset);
     LineRange ParagraphOf(const Document& document, u32 line);
     const InlineBlock& InlinesOf(Document* document, const SChar* text, u32 line);
+    const SChar* UrlOf(const SChar* text, const Inline& link, SArena* arena);
 
     struct Cell
     {

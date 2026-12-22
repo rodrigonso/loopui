@@ -74,6 +74,7 @@
 #include "loopui/ui/components/controls/file_drop_zone.h"
 #include "loopui/ui/components/controls/form_field.h"
 #include "loopui/ui/components/controls/link.h"
+#include "loopui/ui/components/controls/markdown.h"
 #include "loopui/ui/components/controls/pagination.h"
 #include "loopui/ui/components/controls/radio_group.h"
 #include "loopui/ui/components/controls/rich_text.h"

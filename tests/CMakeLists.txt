@@ -51,6 +51,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/performance_tests.cpp
     ui/pickers_tests.cpp
     ui/rendering_tests.cpp
+    ui/markdown_tests.cpp
     ui/rich_text_tests.cpp
     ui/support.cpp
     ui/tab_actions_tests.cpp

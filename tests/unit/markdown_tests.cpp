@@ -58,7 +58,7 @@ namespace UnitTests
                 {
                     const Inline& item = inlines.Items[i];
                     if (item.Kind == InlineKind::Entity && item.Start == at) out->Add(item.Char);
-                    if (item.Kind == InlineKind::HardBreak && item.Start == at) out->Add(S("<br>"));
+
                     if (item.TextStart != at || !TagOf(item.Kind)) continue;
                     out->Add(u'<');
                     out->Add(TagOf(item.Kind));
@@ -90,6 +90,7 @@ namespace UnitTests
             if (line.TextStart == line.TextEnd) return;
             out->Add(u' ');
             WriteInlines(out, document, text, line, index);
+            if (line.HardBreak) out->Add(S("<br>"));
         }
 
         void ExpectReads(const SChar* source, const SChar* expected, bool streaming = false)

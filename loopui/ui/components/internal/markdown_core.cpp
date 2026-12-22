@@ -537,6 +537,14 @@ namespace UI::MarkdownCore
                 for (u32 i = first; i < end; ++i) lines->Data[i].Long = true;
             }
 
+            bool EndsInHardBreak(const SChar* text, const Line& line)
+            {
+                if (line.Kind != BlockKind::Paragraph) return false;
+                const u32 end = line.Start + line.TextEnd;
+                const bool spaces = line.TextEnd + 2 <= line.Length && text[end] == u' ' && text[end + 1] == u' ';
+                return spaces || (line.TextEnd == line.Length && IsEscaped(text, line.Start + line.TextStart, end));
+            }
+
             bool HasBracket(const SChar* text, const Line& line)
             {
                 if (line.Kind == BlockKind::Code) return false;
@@ -665,8 +673,10 @@ namespace UI::MarkdownCore
             while (end < length && text[end] != u'\n') ++end;
             const Line before = fresh.Count ? *SArray_Last(&fresh) : first ? lines.Data[first - 1] : Line{};
             Blocks::ReadLine(&fresh, before, text, start, end, streaming && end == length);
-            fresh.Data[fresh.Count - 1].HasBracket = Blocks::HasBracket(text, fresh.Data[fresh.Count - 1]);
-            if (!fresh.Data[fresh.Count - 1].Continues) Blocks::MarkLong(&fresh, fresh.Count - 1);
+            Line& line = *SArray_Last(&fresh);
+            line.HasBracket = Blocks::HasBracket(text, line);
+            line.HardBreak = Blocks::EndsInHardBreak(text, line);
+            if (!line.Continues) Blocks::MarkLong(&fresh, fresh.Count - 1);
             if (end == length)
             {
                 resume = oldCount;
@@ -1075,18 +1085,13 @@ namespace UI::MarkdownCore
                 u32 ReadEscape(u32 at)
                 {
                     const SChar next = At(at + 1);
-                    if (at + 1 < Length && next == u'\n') SArray_Push(&Items, { InlineKind::HardBreak, 0, at, at + 1, at + 1, at + 1 });
+                    if (at + 1 < Length && next == u'\n') SArray_Push(&Items, { InlineKind::Escape, 0, at, at + 1, at + 1, at + 1 });
                     else if (IsAsciiPunctuation(next)) SArray_Push(&Items, { InlineKind::Escape, 0, at, at + 1, at + 2, at + 2 });
                     else return at + 1;
                     return at + 2;
                 }
 
-                void ReadLineEnd(u32 at)
-                {
-                    u32 spaces = at;
-                    while (spaces && Text[spaces - 1] == u' ') --spaces;
-                    if (at - spaces >= 2) SArray_Push(&Items, { InlineKind::HardBreak, 0, spaces, at, at, at });
-                }
+
 
                 void Run()
                 {
@@ -1107,7 +1112,7 @@ namespace UI::MarkdownCore
                         case u'<': at = ReadAngle(at); break;
                         case u'&': at = ReadEntity(at); break;
                         case u']': at = CloseBracket(at); break;
-                        case u'\n': ReadLineEnd(at++); break;
+
                         case u'!':
                         case u'[':
                         {
@@ -1164,11 +1169,6 @@ namespace UI::MarkdownCore
         {
             if (length)
             {
-                for (u32 at = lines[i - 1].TextEnd; at < lines[i - 1].Length; ++at)
-                {
-                    map[length] = lines[i - 1].Start + at;
-                    chars[length++] = text[lines[i - 1].Start + at];
-                }
                 map[length] = lines[i - 1].End();
                 chars[length++] = u'\n';
             }
@@ -1206,5 +1206,38 @@ namespace UI::MarkdownCore
         block.Count = parser.Items.Count;
         SArena_EndScratch(scratch);
         return block;
+    }
+
+    const SChar* UrlOf(const SChar* text, const Inline& link, SArena* arena)
+    {
+        const SChar* url = text + link.UrlStart;
+        const u32 length = link.UrlEnd - link.UrlStart;
+        const bool bare = link.UrlStart == link.TextStart;
+        const SChar* scheme = S("");
+        if (bare)
+        {
+            constexpr u32 c_wwwLength = 4;
+            bool address = false;
+            bool colon = false;
+            for (u32 i = 0; i < length; ++i)
+            {
+                address |= url[i] == u'@';
+                colon |= url[i] == u':';
+            }
+            if (length > c_wwwLength && SStr_EqualsCountedIgnoreCaseAscii(url, c_wwwLength, S("www."), c_wwwLength)) scheme = S("http://");
+            else if (address && !colon) scheme = S("mailto:");
+        }
+
+        const u32 schemeLength = SStr_Length(scheme);
+        SChar* out = SArena_PushArrayRaw<SChar>(arena, (size_t)schemeLength + length + 1);
+        SStr_CopyRaw(out, scheme, schemeLength);
+        u32 count = schemeLength;
+        for (u32 i = 0; i < length; ++i)
+        {
+            if (!bare && url[i] == u'\\' && i + 1 < length && IsAsciiPunctuation(url[i + 1])) ++i;
+            out[count++] = url[i];
+        }
+        out[count] = u'\0';
+        return out;
     }
 }
