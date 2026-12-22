@@ -328,8 +328,8 @@ namespace Harness::Cli
         if (ok && build && project.Found)
         {
             if (!StopApp()) return Emit(0);
-            SChar sdkDir[c_maxPath];
-            ok = BuildProject(project, buildOpts, appArg, &timing, sdkDir);
+            ResolvedSdk sdk;
+            ok = BuildProject(project, buildOpts, appArg, &timing, sdk);
             prebuilt = ok;
         }
         if (ok)
