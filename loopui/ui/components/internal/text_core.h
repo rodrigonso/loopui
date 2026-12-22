@@ -142,6 +142,30 @@ namespace UI::TextCore
         const Renderer::Text::StyleSpan* spans = nullptr, u32 spanCount = 0, f32 lineHeightOverride = 0.0f,
         bool deferUnwrapped = false);
     const Layout* GetLayout(const State* state);
+
+    struct ParagraphText
+    {
+        u32 Index = 0;
+        u32 Start = 0;
+        u32 Length = 0;
+        const SChar* Text = nullptr;
+    };
+
+    struct ParagraphStyle
+    {
+        const Renderer::Text::StyleSpan* Spans = nullptr;
+        u32 SpanCount = 0;
+    };
+
+    struct StyleProvider
+    {
+        void* Context = nullptr;
+        void (*Update)(void* context, State* state) = nullptr;
+        void (*Resolve)(void* context, const ParagraphText& paragraph, SArena* arena, ParagraphStyle* style) = nullptr;
+    };
+    void SetStyleProvider(State* state, const StyleProvider& provider);
+    void MarkStylesDirty(State* state, u32 firstParagraph, u32 endParagraph);
+
     bool AdvanceContentWidth(const Layout* layout, f32 target);
 
     f32 UnwrappedContentWidth(const Layout* layout, u32 maxParagraphs = 0);

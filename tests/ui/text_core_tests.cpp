@@ -234,6 +234,75 @@ namespace UiTests
         CHECK(TextCoreReusedLinesApp::Done && TextCoreReusedLinesApp::Matched);
         Close(app);
     }
+    struct TextCoreStyledParagraphsApp
+    {
+        struct Headings
+        {
+            u16 Size = 24;
+            u32 Resolved = 0;
+
+            static void Resolve(void* context, const UI::TextCore::ParagraphText& paragraph, SArena* arena,
+                UI::TextCore::ParagraphStyle* style)
+            {
+                auto* self = (Headings*)context;
+                self->Resolved++;
+                if (paragraph.Text[0] != u'#') return;
+                const Renderer::Text::StyleSpan bold = { 0, paragraph.Length, { nullptr, self->Size, Renderer::FontStyle_Bold } };
+                style->Spans = SArena_PushCopy(arena, &bold, 1);
+                style->SpanCount = 1;
+            }
+        };
+
+        static UI::TextCore::State* MakeDocument(Headings* headings)
+        {
+            UI::TextCore::State* state = UI::TextCore::MakeState({ .Editable = true, .Multiline = true, .DocumentEditor = true });
+            UI::TextCore::SetStyleProvider(state, { .Context = headings, .Resolve = Headings::Resolve });
+            return state;
+        }
+
+        static void Build()
+        {
+            using namespace UI::TextCore;
+            const Renderer::FontSpec font = { nullptr, 14 };
+            Headings headings;
+            Headings freshHeadings;
+            State* document = MakeDocument(&headings);
+            State* fresh = MakeDocument(&freshHeadings);
+            const auto check = [&](u32 resolved)
+            {
+                headings.Resolved = 0;
+                const Layout* actual = ResolveLayout(document, UI::GetArena(), 90, font);
+                CHECK(headings.Resolved == resolved);
+                const SString text = GetText(document);
+                SetText(fresh, text.Data->Base, text.Data->Length);
+                CHECK(TextCoreReusedLinesApp::SameLines(actual, ResolveLayout(fresh, UI::GetArena(), 90, font)));
+            };
+            const SChar* text = S("# a heading that wraps\nplain words that wrap too\n\n# another heading\nlast");
+            SetText(document, text, SStr_Length(text));
+            check(4);
+            check(0);
+            CHECK(ReplaceRange(document, 30, 30, S("x"), 1));
+            check(1);
+            CHECK(ReplaceRange(document, 0, 1, nullptr, 0));
+            check(1);
+            CHECK(ReplaceRange(document, 28, 28, S("\n# "), 3));
+            check(2);
+            headings.Size = freshHeadings.Size = 18;
+            MarkStylesDirty(document, 2, 3);
+            MarkStylesDirty(document, 4, UINT32_MAX);
+            check(3);
+            ReleaseState(fresh);
+            ReleaseState(document);
+        }
+    };
+
+    void TextCore_StyledParagraphs_LayOutOnlyWhatChanged()
+    {
+        Session* app = OpenFor<TextCoreStyledParagraphsApp>();
+        DO(app->Engine, "wait");
+        Close(app);
+    }
+
     struct TextCoreLayoutGrowthApp
     {
         static inline bool Done = false;

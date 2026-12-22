@@ -110,6 +110,7 @@ namespace UI::TextCore
 
     struct ParagraphCache
     {
+        StyleProvider Styles = {};
         SArray<ParagraphShape> Entries = {};
         SArena* Storage = nullptr;
         size_t RetainedBytes = 0;
@@ -186,6 +187,7 @@ namespace UI::TextCore
     {
         Config Configuration = {};
         Document Doc = {};
+        StyleProvider Styles = {};
         FlowCache Flow = {};
         Selection Sel = {};
         u32 PaintedFrame = 0;
@@ -1556,10 +1558,19 @@ namespace UI::TextCore
                 run->Bytes += arena->Used - before;
             }
 
-            Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, const Paragraph& paragraph)
+            Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, u32 index)
             {
+                const Paragraph& paragraph = layout.Paragraphs[index];
                 const u32 paraStart = paragraph.Start;
                 Renderer::Text::ShapeRequest request = { layout.Text + paraStart, paragraph.Length, layout.Font };
+                if (const StyleProvider& styles = layout.Cache->Styles; styles.Resolve)
+                {
+                    ParagraphStyle style = {};
+                    styles.Resolve(styles.Context, { index, paraStart, paragraph.Length, request.Text }, arena, &style);
+                    request.Spans = style.Spans;
+                    request.SpanCount = style.SpanCount;
+                    return request;
+                }
                 if (!layout.SpanCount || !paragraph.Length) return request;
                 const u32 paraEnd = paraStart + paragraph.Length;
                 const auto overlaps = [&](const Renderer::Text::StyleSpan& span)
@@ -1811,11 +1822,11 @@ namespace UI::TextCore
                 CopyStyles(flow->Current, storage, spans, spanCount);
             }
 
-            Run* ShapeParagraph(const Layout* layout, const Paragraph& paragraph,
+            Run* ShapeParagraph(const Layout* layout, u32 index,
                 Renderer::Text::ShapeCacheMode mode = Renderer::Text::ShapeCacheMode::Shared)
             {
                 const SArenaTemp scratch = SArena_BeginScratch();
-                Run* run = Shaping::MakeRun(ParagraphRequest(scratch.Arena, *layout, paragraph), nullptr, mode);
+                Run* run = Shaping::MakeRun(ParagraphRequest(scratch.Arena, *layout, index), nullptr, mode);
                 SArena_EndScratch(scratch);
                 return run;
             }
@@ -1826,7 +1837,7 @@ namespace UI::TextCore
 
                 ParagraphShape* FindDuplicate(const Layout& layout, u32 index)
                 {
-                    if (layout.SpanCount) return nullptr;
+                    if (layout.SpanCount || layout.Cache->Styles.Resolve) return nullptr;
                     const Paragraph& p = layout.Paragraphs[index];
                     const SChar* text = layout.Text + p.Start;
                     u32& slot = Slots[Hash64Chars(text, p.Length) % LoopUI::ArrayCount(Slots)];
@@ -1867,7 +1878,7 @@ namespace UI::TextCore
                 }
                 using Renderer::Text::ShapeCacheMode;
                 const auto mode = scan ? ShapeCacheMode::LookupOnly : ShapeCacheMode::Shared;
-                Run* temporary = cache.Storage && !shape.Retained ? ShapeParagraph(layout, p, mode) : nullptr;
+                Run* temporary = cache.Storage && !shape.Retained ? ShapeParagraph(layout, i, mode) : nullptr;
                 Run* run = temporary ? temporary : shape.Retained;
                 if (!run)
                 {
@@ -2012,8 +2023,9 @@ namespace UI::TextCore
         const f32 resolvedLineHeightOverride = lineHeightOverride > 0.0f ? lineHeightOverride : 0.0f;
         Content::EnsureContent(state);
         Content::EnsureParagraphs(state);
+        if (state->Styles.Update) state->Styles.Update(state->Styles.Context, state);
         FlowCache& flow = state->Flow;
-        const bool implicitLines = deferUnwrapped && wrapWidth <= 0 && !spanCount;
+        const bool implicitLines = deferUnwrapped && wrapWidth <= 0 && !spanCount && !state->Styles.Resolve;
         const u32 metricsGeneration = Renderer::GetFontMetricsGeneration();
         const u32 fontGeneration = Renderer::GetDefaultFontGeneration();
         const u64 spansHash = spanCount ? Shaping::HashSpans(spans, spanCount, state->Doc.Buffer.Data->Length) : 0;
@@ -2032,6 +2044,7 @@ namespace UI::TextCore
             Flow::AllocateLayout(&flow, spans, spanCount, state->Configuration.DocumentEditor);
             flow.Current->Font = font;
             flow.Current->ImplicitLines = implicitLines;
+            flow.Current->Cache->Styles = state->Styles;
             Flow::ReplaceShapes(flow.Current, state->Doc.Paragraphs, 0, 0, state->Doc.Paragraphs.Count);
         }
         if (!sameShape || !sameLineHeight) flow.Current->LineHeight = Renderer::MeasureFontMetrics(font).LineHeight;
@@ -2045,6 +2058,23 @@ namespace UI::TextCore
         flow.FontGeneration = fontGeneration;
         flow.SpansHash = spansHash;
         return flow.Current;
+    }
+
+    void SetStyleProvider(State* state, const StyleProvider& provider)
+    {
+        if (!state) return;
+        state->Styles = provider;
+        Flow::ReleaseLayoutStorage(state->Flow);
+    }
+
+    void MarkStylesDirty(State* state, u32 firstParagraph, u32 endParagraph)
+    {
+        if (!state || !state->Flow.Current) return;
+        const SArray<Paragraph>& paragraphs = state->Doc.Paragraphs;
+        endParagraph = min(endParagraph, paragraphs.Count);
+        if (firstParagraph >= endParagraph) return;
+        Flow::MarkDirty(state->Flow, firstParagraph, endParagraph, endParagraph, paragraphs.Count);
+        Flow::ReplaceShapes(state->Flow.Current, paragraphs, firstParagraph, endParagraph, endParagraph);
     }
 
     namespace
@@ -2152,7 +2182,7 @@ namespace UI::TextCore
         for (u32 i = 0; i < paragraphCount; i++)
         {
             const SArenaTemp temp = SArena_BeginTemp(scratch);
-            Run* run = Shaping::RetainRun(labels, Flow::ParagraphRequest(scratch, layout, paragraphs[i]));
+            Run* run = Shaping::RetainRun(labels, Flow::ParagraphRequest(scratch, layout, i));
             Shaping::AddRef(run);
             SArray_Push(&layout.Cache->Entries, ParagraphShape{ run });
             SArena_EndTemp(temp);
@@ -2320,7 +2350,7 @@ namespace UI::TextCore
                 if (temporaryParagraph != line.ParagraphIndex)
                 {
                     Shaping::ReleaseRun(temporary);
-                    temporary = Flow::ShapeParagraph(layout, paragraph);
+                    temporary = Flow::ShapeParagraph(layout, line.ParagraphIndex);
                     if (temporary && layout->ImplicitLines) Geometry::RecordWidth(layout, line.ParagraphIndex, temporary->Shaped.Width);
                     if (temporary && layout->Cache->IsEditor())
                         Flow::KeepShape(layout, line.ParagraphIndex, temporary,
@@ -4011,7 +4041,8 @@ namespace UI::TextCore
             {
                 const SString buffer = state->Doc.Buffer;
                 const Layout* layout = state->Flow.Current;
-                const bool reuse = state->Configuration.DocumentEditor && Flow::LayoutMatchesText(state) && !layout->SpanCount;
+                const bool reuse = state->Configuration.DocumentEditor && Flow::LayoutMatchesText(state) && !layout->SpanCount
+                    && !state->Styles.Resolve;
                 const Content::RetiredLayout* retired = Content::RetireLiveLayoutAndContent(state);
                 Content::EnsureContent(state);
                 S_FAIL_IF(!Content::ReserveForLoad(state, buffer.Data->Length));
