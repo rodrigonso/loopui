@@ -20,20 +20,13 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   received the click.
 - Every `--wait` takes `--timeout-ms`, such as `click build --wait --timeout-ms 60000`. The limit is
   now up to 300000 ms.
-- [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text. `SetText` parses
-  and lays out only what changed. `Append` and `Finish` show text as it arrives, such as a reply from
-  a model. Tables wrap to fit, and an [`Images`](docs/ui.md#images-in-markdown) callback supplies images
-  without anything moving when they arrive. Code blocks take colours from your own
-  [`CodeHighlights`](docs/ui.md#highlighting-code), and Gallery has a highlighter to copy. `CodeHeaders`
-  adds a copy button to them. People can copy the text as shown or, with `CopyMarkdown`, its source. See Gallery's **Markdown** page.
-- `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type,
-  and its markers stay hidden unless you set `ShowMarkers`. Enter, Backspace and Tab understand lists and
-  quotes, `ToggleFormat` and `SetHeading` serve toolbars, and `RegisterActions` adds keyboard shortcuts.
-- [`UI::ChatView`](docs/ui.md#conversations) shows a conversation of messages that size to their content.
-  It follows the newest one as it grows, stays put once you scroll up, and holds its place when older
-  messages are added. `ScrollToRow` goes to any message by its key, and `ContentPadding` leaves room for a
-  header or message box that floats over the transcript. With `MarkdownAt`, people can select and copy text
-  across messages. See Gallery's **ChatView** page.
+- [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text, with tables,
+  [images](docs/ui.md#images-in-markdown), your own [code colours](docs/ui.md#highlighting-code) and copy buttons
+  on code blocks. `Append` and `Finish` show text as it arrives, such as a reply from a model.
+- `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type, with
+  formatting functions for toolbars and optional keyboard shortcuts.
+- [`UI::ChatView`](docs/ui.md#conversations) shows a conversation. It follows the newest message as it grows,
+  stays put once you scroll up, and lets people select and copy text across messages.
 
 ### Changed
 
