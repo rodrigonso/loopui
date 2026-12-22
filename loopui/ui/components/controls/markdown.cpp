@@ -61,6 +61,10 @@ namespace UI::Markdown
         Element* EditorContent = nullptr;
         TextCore::EditHooks Hooks = {};
 
+        State* Newer = nullptr;
+        State* Older = nullptr;
+        u32 BuiltFrame = 0;
+
         Document Doc = {};
         Edit Pending = {};
         u64 EditorRevision = 0;
@@ -83,8 +87,8 @@ namespace UI::Markdown
         void* ImagesUserData = nullptr;
 
         TextCore::State* Shown() const { return Editing ? TextEditor::EditState(Editor) : Display; }
-        const SChar* Text() const { return TextCore::PeekText(Shown()).Data->Base; }
-        u32 Length() const { return SString_Length(TextCore::PeekText(Shown())); }
+        const SChar* Text() const { return Markdown::Text(this).Data; }
+        u32 Length() const { return Markdown::Text(this).Length; }
         u16 Em(f32 multiplier) const { return (u16)(Font.Size * multiplier + 0.5f); }
     };
 
@@ -864,6 +868,62 @@ namespace UI::Markdown
                     Extend(&state->Pending, { deltas[i].StartOffset, deltas[i].OldLength, deltas[i].NewLength });
             }
 
+            constexpr u32 c_maxAwake = 32;
+            State* g_newest = nullptr;
+            State* g_oldest = nullptr;
+            u32 g_awake = 0;
+
+            void Unlink(State* state)
+            {
+                (state->Older ? state->Older->Newer : g_oldest) = state->Newer;
+                (state->Newer ? state->Newer->Older : g_newest) = state->Older;
+                state->Newer = state->Older = nullptr;
+                --g_awake;
+            }
+
+            void Rest(State* state)
+            {
+                if (state->Display) Unlink(state);
+                TextCore::ReleaseState(state->Display);
+                state->Display = nullptr;
+                MarkdownCore::Release(&state->Doc);
+                SArray_ReleaseOwned(&state->Embeds);
+            }
+
+            void Wake(State* state)
+            {
+                const bool rested = !state->Display;
+                if (!rested) Unlink(state);
+                state->Older = g_newest;
+                (g_newest ? g_newest->Newer : g_oldest) = state;
+                g_newest = state;
+                ++g_awake;
+                state->BuiltFrame = GetCurrentFrame();
+                if (!rested) return;
+
+                state->Display = TextCore::MakeState({
+                    .Editable = true,
+                    .Multiline = true,
+                    .DocumentEditor = true,
+                    .BufferReserve = SString_DefaultGrowableReserve,
+                    .UndoBudgetBytes = 1,
+                });
+                TextCore::SetStyleProvider(state->Display, {
+                    .Context = state,
+                    .Update = [](void* context, f32 wrapWidth) { FitEmbeds((State*)context, wrapWidth); },
+                    .Resolve = Flow::ResolveParagraph,
+                    .OffsetInRow = Embeds::OffsetInRow,
+                });
+                state->Pending = { .NewLength = SString_Length(state->Source) };
+
+                for (State* other = g_oldest; other != state && g_awake > c_maxAwake;)
+                {
+                    State* next = other->Newer;
+                    if (other->BuiltFrame + 1 < GetCurrentFrame()) Rest(other);
+                    other = next;
+                }
+            }
+
             void Parse(State* state)
             {
                 if (state->Editing) TakeEdits(state);
@@ -875,6 +935,7 @@ namespace UI::Markdown
                 const TextEditor::TextView source = Markdown::Text(state);
                 if (finished) Extend(&edit, { .Start = source.Length });
                 const u32 oldCount = state->Doc.Lines.Count;
+                if (!state->Embeds.Data) state->Embeds = SArray_MakeOwned<Embed>(16, "markdown embeds");
                 if (!oldCount) SArray_Clear(&state->Embeds);
                 const LineRange changed = MarkdownCore::Update(&state->Doc, source.Data, source.Length, edit, streaming);
                 if (state->Opened)
@@ -1692,14 +1753,10 @@ namespace UI::Markdown
                     state->EditorRevision = TextEditor::Revision(state->Editor);
                     state->Pending = {};
                 }
-                else
-                {
-                    SStringInternal::ReplaceRange(state->Source, 0, SString_Length(state->Source), text.Data, text.Length);
-                    state->Pending = { 0, SString_Length(TextCore::GetText(state->Display)), text.Length };
-                }
+                else SStringInternal::ReplaceRange(state->Source, 0, SString_Length(state->Source), text.Data, text.Length);
                 state->Editing = editing;
                 static_cast<Interaction&>(*state) = {};
-                MarkdownCore::Release(&state->Doc);
+                Sync::Rest(state);
             }
 
             bool Command(State* state, const Opt<MarkdownEdits::Change>& change)
@@ -1788,9 +1845,7 @@ namespace UI::Markdown
         void DestroyState(State* state)
         {
             if (state->Editor) TextEditor::ReleaseState(state->Editor);
-            TextCore::ReleaseState(state->Display);
-            MarkdownCore::Release(&state->Doc);
-            SArray_ReleaseOwned(&state->Embeds);
+            Sync::Rest(state);
             SString_Release(state->Source);
         }
 
@@ -1801,20 +1856,6 @@ namespace UI::Markdown
     {
         State* state = g_statePool.Alloc();
         state->Source = SString_MakeGrowable();
-        state->Display = TextCore::MakeState({
-            .Editable = true,
-            .Multiline = true,
-            .DocumentEditor = true,
-            .BufferReserve = SString_DefaultGrowableReserve,
-            .UndoBudgetBytes = 1,
-        });
-        state->Embeds = SArray_MakeOwned<Embed>(16, "markdown embeds");
-        TextCore::SetStyleProvider(state->Display, {
-            .Context = state,
-            .Update = [](void* context, f32 wrapWidth) { Sync::FitEmbeds((State*)context, wrapWidth); },
-            .Resolve = Flow::ResolveParagraph,
-            .OffsetInRow = Embeds::OffsetInRow,
-        });
         return state;
     }
 
@@ -1864,11 +1905,7 @@ namespace UI::Markdown
 
     TextCore::Selection* ReaderSelection(State* state) { return &state->Selection; }
 
-    u32 ReaderLength(State* state)
-    {
-        Sync::Parse(state);
-        return state->Length();
-    }
+    u32 ReaderLength(const State* state) { return state->Length(); }
 
     u32 ReaderOffsetAt(State* state, Point32 point)
     {
@@ -1884,11 +1921,20 @@ namespace UI::Markdown
 
     TextEditor::TextView CopyOfSelection(State* state, bool markdown, SArena* arena)
     {
-        Sync::Parse(state);
+        const TextEditor::TextView source = Text(state);
+        const bool resting = !state->Editing && !state->Display;
+        if (resting) MarkdownCore::Update(&state->Doc, source.Data, source.Length, { .NewLength = source.Length }, state->Streaming);
+        else Sync::Parse(state);
         const MarkdownEdits::Selection selection = SelectionOf(state);
-        if (!markdown) return ShownText(state, selection.Low(), selection.High(), arena);
-        const SChar* text = MarkdownEdits::Excerpt(Look::SourceOf(*state, Text(state).Data), selection, arena);
-        return { text, SStr_Length(text) };
+        TextEditor::TextView copy = {};
+        if (!markdown) copy = ShownText(state, selection.Low(), selection.High(), arena);
+        else
+        {
+            copy.Data = MarkdownEdits::Excerpt(Typing::SourceOf(state), selection, arena);
+            copy.Length = SStr_Length(copy.Data);
+        }
+        if (resting) MarkdownCore::Release(&state->Doc);
+        return copy;
     }
 
     TextEditor::State* Editor(State* state)
@@ -1944,6 +1990,7 @@ namespace UI::Markdown
         state->CodeHighlights = options._CodeHighlights;
         state->CodeHighlightsUserData = options._CodeHighlightsUserData;
         Typing::SetEditing(state, !options._ReadOnly);
+        if (!state->Editing) Sync::Wake(state);
         Sync::SetHideMarkers(state, !options._ShowMarkers);
         Sync::SetImages(state, options._Images, options._ImagesUserData);
         Sync::SetCodeHeader(state, options._CodeHeaders && !state->Editing ? CodeHeaderHeight() : 0);

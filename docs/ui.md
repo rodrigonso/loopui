@@ -403,6 +403,8 @@ task lists, quotes, code blocks, rules, tables and images. HTML shows as text.
 - **Streaming.** Use `Append` for text that is still arriving, once per chunk or several times a frame,
   and `Finish` when it is complete. Until then an open `**` or code fence is shown as if it were
   closed, and a line that could still become several things stays hidden. A selection survives.
+- **Many documents** cost little more than their text. The layout is kept for the 32 that were read last,
+  and made again when another one returns.
 - **Links are reported, not opened.** A document can come from anywhere, so check `ClickedUrl` before
   you follow it. With the keyboard, the arrow keys move between links and Enter clicks one.
 - **Copying** gives the text as shown, without markup. With `CopyMarkdown` the copy shortcut takes Markdown
@@ -431,7 +433,8 @@ UI::Markdown::ImageSource FindImage(void* userData, const SChar* url)
 UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Images(FindImage, &photos));
 ```
 
-The callback is asked on every build until the image is ready. If you know the size before that, return
+The callback is asked on every build until the image is ready, and again when a document returns after
+many others were read, so keep what you have loaded. If you know the size before the image is ready, return
 it, so that the space is kept and nothing moves when the image arrives. Otherwise leave it at zero.
 Images that are wider than the text are scaled down. Images within a line show their description.
 

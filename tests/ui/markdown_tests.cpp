@@ -920,4 +920,52 @@ namespace UiTests
         CHECK(MarkdownApp::Shows(S("top\n\n|\n\nend")));
         Close(app);
     }
+
+    struct MarkdownPagesApp
+    {
+        static inline UI::Markdown::State* Pages[80] = {};
+        static inline u32 Page = 0;
+
+        static void Initialize(SArena*, SArena*, const SChar*)
+        {
+            Page = 0;
+            for (u32 i = 0; i < LoopUI::ArrayCount(Pages); ++i)
+            {
+                SChar text[64];
+                Pages[i] = UI::Markdown::MakeState();
+                UI::Markdown::SetText(Pages[i], text, SStr_Format(text, S("# Page %u\n\nSome **bold**\ntext"), i));
+            }
+        }
+        static void Shutdown()
+        {
+            for (UI::Markdown::State* page : Pages) UI::Markdown::ReleaseState(page);
+        }
+        static void Build() { UI::Markdown::Build(S("doc"), Pages[Page], UI::Markdown::Options{}.ReadOnly()); }
+
+        static void Read(Session* app, u32 first, u32 end)
+        {
+            for (Page = first; Page < end; ++Page) DO(app->Engine, "step 1");
+            Page = end - 1;
+        }
+    };
+
+    void Markdown_ManyDocumentsRead_KeepsOnlyTheTextOfOlderOnes()
+    {
+        using App = MarkdownPagesApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "click doc");
+        DO(app->Engine, "key --action edit.selectAll");
+        App::Read(app, 0, 40);
+        const u32 before = SArena_LiveCount();
+        App::Read(app, 40, 80);
+        CHECK(SArena_LiveCount() <= before + 4);
+
+        CHECK(SStr_Compare(UI::Markdown::SelectedMarkdown(App::Pages[0]).Data, S("# Page 0\n\nSome **bold**\ntext")) == 0);
+        UI::Markdown::Append(App::Pages[0], S(" and *more*"), 11);
+        App::Read(app, 0, 1);
+        CHECK(MarkdownApp::Copies(app, S("Page 0\n\nSome bold text")));
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(MarkdownApp::Copies(app, S("Page 0\n\nSome bold text and more")));
+        Close(app);
+    }
 }
