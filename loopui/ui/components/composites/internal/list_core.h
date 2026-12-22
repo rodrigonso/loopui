@@ -71,6 +71,8 @@ namespace UI::ListCore
         i64 ItemCount = 0;
         f32 RowHeight = 0.0f;
         u16 RowGap = 0;
+        u16 PaddingTop = 0;
+        u16 PaddingBottom = 0;
         Collections::BodyStyle Style = {};
         RowMetricsResolver ResolveRowMetrics = nullptr;
         void* RowMetricsContext = nullptr;
@@ -146,6 +148,7 @@ namespace UI::ListCore
     void MeasureBuiltRow(State* state, Element* row, i64 rowIndex);
     u64 MeasuredRowKey(const State* state, i64 rowIndex);
     void ScrollToEnd(State* state);
+    void ScrollToRow(State* state, u64 key, bool toEnd);
     bool FollowsEnd(const State* state);
 
     struct Body

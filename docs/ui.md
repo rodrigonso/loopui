@@ -498,13 +498,17 @@ if (!result.AtEnd && JumpButton()) UI::ChatView::ScrollToEnd(chat);
 
 - **Following.** The transcript opens at the newest message and stays there while messages arrive or grow.
   Once someone scrolls up nothing moves, until they scroll back to the end or you call `ScrollToEnd`.
+- **Jumping.** `ScrollToRow` goes to a message by its key, such as a search result or the previous prompt, and
+  shows it at the start or end of the view. It arrives even if the messages on the way were never measured.
 - **Keys** are how a message keeps its place when older ones are added above it. They have to stay with
   their message, be unique and not be zero, so use an ID and not the index.
 - **History.** `NearStart` is true while there is less than one screen left above. It stays true until
   older messages arrive, so check that you are not loading them already.
 - **Streaming.** Keep one `UI::Markdown` state for each message and [`Append`](#markdown) to the last one.
   A frame costs the same however long the transcript is.
-- **Layout.** `RowGap` separates messages. Set padding, alignment and a maximum width on the rows, so that
+- **Layout.** `RowGap` separates messages. `ContentPadding` adds space above the first and below the last that
+  scrolls with them. Make it as tall as a header or message box that floats over the transcript, and update it
+  when that grows: the newest message stays clear of it. Set side padding, alignment and a maximum width on the rows, so that
   the scrollbar stays at the edge. `EstimatedRowHeight` stands in for messages that were never in view.
 - **Keyboard.** The transcript scrolls with the arrow keys, Page Up, Page Down, Home and End. Tab goes on to
   what is inside the messages.

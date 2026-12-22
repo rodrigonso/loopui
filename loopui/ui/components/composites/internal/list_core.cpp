@@ -225,6 +225,7 @@ namespace UI::ListCore
         {
             u64 Key = 0;
             f32 Width = 0.0f;
+            f32 Height = 0.0f;
             u32 BuiltFrame = 0;
         };
 
@@ -275,6 +276,10 @@ namespace UI::ListCore
         u64 RowMetricsRevision = 0;
         ExtentIndex Extents = {};
         SArray<MeasuredRow> MeasuredRows = {};
+        f32 PaddingTop = 0.0f;
+        f32 PaddingBottom = 0.0f;
+        u64 AlignedKey = 0;
+        bool AlignedToEnd = false;
         RowKeyResolver RowKeyAtFn = nullptr;
         void* RowKeyContext = nullptr;
 
@@ -359,6 +364,13 @@ namespace UI::ListCore
             ExtentRebuild(&state->Extents);
         }
 
+        f32 SpaceAbove(const State* state, i64 row) { return row == 0 ? state->PaddingTop : 0.0f; }
+        f32 SpaceBelow(const State* state, i64 row) { return row + 1 == state->ItemCount ? state->PaddingBottom : state->RowGap; }
+        f32 MeasuredExtent(const State* state, i64 row)
+        {
+            return SpaceAbove(state, row) + state->MeasuredRows.Data[row].Height + SpaceBelow(state, row);
+        }
+
         struct RowLayout
         {
             f32 BodyOffset = 0.0f;
@@ -374,7 +386,8 @@ namespace UI::ListCore
 
             if (state->Measured)
             {
-                row.Height = state->Extents.Extents[rowIndex];
+                row.BodyOffset = SpaceAbove(state, rowIndex);
+                row.Height = state->MeasuredRows.Data[rowIndex].Height;
                 return row;
             }
 
@@ -446,12 +459,22 @@ namespace UI::ListCore
             const i64 count = max(0LL, params.ItemCount);
             auto& rows = state->MeasuredRows;
             const i64 oldCount = rows.Count;
+            const f32 oldPaddingTop = state->PaddingTop;
+            const bool sameGap = state->RowGap == (f32)params.RowGap;
             state->ItemCount = count;
-            if (count == oldCount && (count == 0 || (keyAt(0) == rows.Data[0].Key && keyAt(count - 1) == rows.Data[count - 1].Key))) return;
+            state->RowGap = params.RowGap;
+            state->PaddingTop = params.PaddingTop;
+            state->PaddingBottom = params.PaddingBottom;
+            if (count == oldCount && count == 0) return;
+            if (count == oldCount && sameGap && keyAt(0) == rows.Data[0].Key && keyAt(count - 1) == rows.Data[count - 1].Key)
+            {
+                ExtentUpdate(&state->Extents, 0, MeasuredExtent(state, 0));
+                ExtentUpdate(&state->Extents, count - 1, MeasuredExtent(state, count - 1));
+                return;
+            }
 
             const SArenaTemp scratch = SArena_BeginScratch();
             MeasuredRow* synced = SArena_PushArray<MeasuredRow>(scratch.Arena, (size_t)count);
-            f32* heights = SArena_PushArrayRaw<f32>(scratch.Arena, (size_t)count);
             for (i64 row = 0; row < count; ++row) synced[row].Key = keyAt(row);
 
             const i64 shared = min(count, oldCount);
@@ -472,8 +495,11 @@ namespace UI::ListCore
                     const i64* found = SSparseSet_Find(&moved, synced[row].Key);
                     old = found ? *found : -1;
                 }
-                heights[row] = old < 0 ? params.RowHeight : state->Extents.Extents[old];
-                if (old < 0) continue;
+                if (old < 0)
+                {
+                    synced[row].Height = params.RowHeight;
+                    continue;
+                }
                 synced[row] = rows.Data[old];
                 if (old >= top.Idx && old < keptOld)
                 {
@@ -481,7 +507,7 @@ namespace UI::ListCore
                     keptOld = old;
                 }
             }
-            f32 keptTop = -top.Off;
+            f32 keptTop = (keptOld == 0 ? oldPaddingTop : 0.0f) - top.Off;
             for (i64 row = top.Idx; kept >= 0 && row < keptOld; ++row) keptTop += state->Extents.Extents[row];
 
             if (!rows.OwnedArena) rows = SArray_MakeOwned<MeasuredRow>(64, "measured rows");
@@ -489,11 +515,27 @@ namespace UI::ListCore
             memcpy(rows.Data, synced, sizeof(MeasuredRow) * (size_t)count);
             rows.Count = (u32)count;
             ExtentResize(&state->Extents, count);
-            for (i64 row = 0; row < count; ++row) ExtentSet(&state->Extents, row, heights[row]);
+            for (i64 row = 0; row < count; ++row) ExtentSet(&state->Extents, row, MeasuredExtent(state, row));
             ExtentRebuild(&state->Extents);
             SArena_EndScratch(scratch);
 
-            if (kept >= 0) state->Scroll.Target = ScrollCore::Normalize(MakeMetrics(state), { kept, state->Scroll.Debt - keptTop });
+            if (kept >= 0) state->Scroll.Target = ScrollCore::Normalize(MakeMetrics(state), { kept, state->Scroll.Debt + SpaceAbove(state, kept) - keptTop });
+        }
+
+        i64 AlignedRow(const State* state)
+        {
+            const auto& rows = state->MeasuredRows;
+            for (u32 row = 0; state->AlignedKey && row < rows.Count; ++row)
+                if (rows.Data[row].Key == state->AlignedKey) return row;
+            return -1;
+        }
+
+        ScrollCore::Pt AlignedPt(const State* state, i64 row)
+        {
+            const f32 top = SpaceAbove(state, row);
+            const f32 bottom = top + state->MeasuredRows.Data[row].Height;
+            const f32 offset = state->AlignedToEnd ? bottom + state->PaddingBottom - EffectiveViewportHeight(state) : top - state->PaddingTop;
+            return ScrollCore::Clamp(MakeMetrics(state), { row, offset });
         }
 
         i64 BeginMeasuredRows(State* state, ScrollCore::Pt top)
@@ -532,9 +574,19 @@ namespace UI::ListCore
         f32 SettleMeasuredRows(State* state)
         {
             const ScrollCore::Metrics metrics = MakeMetrics(state);
-            state->Scroll.Target = state->FollowEnd
-                                       ? ScrollCore::MaxPt(metrics)
-                                       : ScrollCore::Normalize(metrics, { state->_FrameHeldRow, state->Scroll.Debt - state->_FrameHeldTop });
+            const i64 aligned = AlignedRow(state);
+            bool aligning = false;
+            if (aligned >= 0)
+            {
+                const ScrollCore::Pt target = AlignedPt(state, aligned);
+                aligning = state->_FrameNeedsMeasure || state->Scroll.Debt != 0.0f || ScrollCore::Compare(target, state->Scroll.Target) != 0;
+                if (aligning) UI::RequestNextFrame(UI::FrameReason::Layout);
+                state->Scroll.Target = target;
+                state->FollowEnd = TargetsEnd(state, metrics);
+            }
+            else if (state->FollowEnd) state->Scroll.Target = ScrollCore::MaxPt(metrics);
+            else state->Scroll.Target = ScrollCore::Normalize(metrics, { state->_FrameHeldRow, state->Scroll.Debt - state->_FrameHeldTop });
+            if (!aligning) state->AlignedKey = 0;
             RefreshMetrics(state);
 
             const ScrollCore::Pt top = ScrollCore::Displayed(metrics, state->Scroll);
@@ -705,6 +757,7 @@ namespace UI::ListCore
     bool ScrollVertical(State* state, f32 delta, bool animate, bool rowSnap)
     {
         if (!state || delta == 0.0f) return false;
+        state->AlignedKey = 0;
         const ScrollCore::Metrics metrics = MakeMetrics(state);
         const f32 applied = ScrollCore::ApplyDelta(metrics, &state->Scroll, delta, animate, rowSnap);
         SyncScrollPixels(state, metrics);
@@ -1068,6 +1121,7 @@ namespace UI::ListCore
             if (scrollbar.Changed)
             {
                 const ScrollCore::Metrics metrics = MakeMetrics(state);
+                state->AlignedKey = 0;
                 ScrollCore::SnapToPixels(metrics, &state->Scroll, scrollbar.ScrollPixels);
                 state->FollowEnd = TargetsEnd(state, metrics);
                 SyncScrollPixels(state, metrics);
@@ -1145,7 +1199,7 @@ namespace UI::ListCore
 
         MeasuredRow& row = state->MeasuredRows.Data[next];
         const u64 key = state->RowKeyAtFn(next, state->RowKeyContext);
-        if (row.Key != key) row = { .Key = key };
+        if (row.Key != key) row = { .Key = key, .Height = row.Height };
         *rowIndex = next;
         state->_FrameLastVisible++;
         state->_FrameBuildCount++;
@@ -1154,12 +1208,17 @@ namespace UI::ListCore
 
     void MeasureBuiltRow(State* state, Element* element, i64 rowIndex)
     {
+        const f32 above = SpaceAbove(state, rowIndex);
+        const f32 below = SpaceBelow(state, rowIndex);
+        element->Layout.Margin.Top += (u16)above;
+        element->Layout.Margin.Bottom += (u16)below;
         if (state->ViewportWidth > 0.0f)
         {
             const u32 width = (u32)state->ViewportWidth;
             LayoutMeasure(element, { .MinWidth = width, .MaxWidth = width, .TightWidth = true }, GetArena());
-            ExtentUpdate(&state->Extents, rowIndex, (f32)element->Geometry.DesiredSize.Height);
             MeasuredRow& row = state->MeasuredRows.Data[rowIndex];
+            row.Height = (f32)element->Geometry.DesiredSize.Height - above - below;
+            ExtentUpdate(&state->Extents, rowIndex, MeasuredExtent(state, rowIndex));
             row.Width = state->ViewportWidth;
             row.BuiltFrame = GetCurrentFrame();
         }
@@ -1168,14 +1227,30 @@ namespace UI::ListCore
 
     u64 MeasuredRowKey(const State* state, i64 rowIndex) { return state->MeasuredRows.Data[rowIndex].Key; }
 
+    namespace
+    {
+        void GlideTo(State* state, ScrollCore::Pt target)
+        {
+            const ScrollCore::Metrics metrics = MakeMetrics(state);
+            const f32 distance = ScrollCore::Distance(metrics, ScrollCore::Displayed(metrics, state->Scroll), target);
+            state->Scroll = { target, max(-metrics.ViewportExtent, min(distance, metrics.ViewportExtent)) };
+            UI::RequestNextFrame(UI::FrameReason::Input);
+        }
+    }
+
     void ScrollToEnd(State* state)
     {
-        const ScrollCore::Metrics metrics = MakeMetrics(state);
-        const ScrollCore::Pt end = ScrollCore::MaxPt(metrics);
-        const f32 distance = ScrollCore::Distance(metrics, ScrollCore::Displayed(metrics, state->Scroll), end);
-        state->Scroll = { end, min(distance, metrics.ViewportExtent) };
+        state->AlignedKey = 0;
+        GlideTo(state, ScrollCore::MaxPt(MakeMetrics(state)));
         state->FollowEnd = true;
-        UI::RequestNextFrame(UI::FrameReason::Input);
+    }
+
+    void ScrollToRow(State* state, u64 key, bool toEnd)
+    {
+        state->AlignedKey = key;
+        state->AlignedToEnd = toEnd;
+        const i64 row = AlignedRow(state);
+        if (row >= 0) GlideTo(state, AlignedPt(state, row));
     }
 
     bool FollowsEnd(const State* state) { return state->FollowEnd; }

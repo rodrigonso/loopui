@@ -12,12 +12,15 @@ namespace UI::ChatView
         ListCore::State* Core = nullptr;
         f32 PendingScroll = 0.0f;
         i8 PendingEdge = 0;
+        u64 PendingRow = 0;
+        RowAlignment PendingAlignment = RowAlignment::Start;
         ElementID RevealedFocus = {};
 
         struct BuildFrame
         {
             i64 Count = 0;
-            u16 RowGap = 0;
+            u16 PaddingTop = 0;
+            u16 PaddingBottom = 0;
             i64 RequestedRow = -1;
             i64 CurrentRow = -1;
         } Frame;
@@ -33,10 +36,11 @@ namespace UI::ChatView
         {
             const Element* scroll = ListCore::ScrollElement(state->Core);
             if (UI::Internal::KeyScrollTarget(scroll) != scroll) return;
+            const f32 page = ListCore::ViewportExtent(state->Core, FlexDirection::Column) - state->Frame.PaddingTop - state->Frame.PaddingBottom;
             for (Event* event = nullptr; NextEvent(&event);)
             {
                 UI::Internal::ScrollKey key = {};
-                if (!UI::Internal::ResolveScrollKey(*event, ListCore::ViewportExtent(state->Core, FlexDirection::Column), &key)) continue;
+                if (!UI::Internal::ResolveScrollKey(*event, max(page, 1.0f), &key)) continue;
                 if (!key.Edge && key.Y == 0.0f) continue;
                 state->PendingScroll = key.Edge ? 0.0f : state->PendingScroll + key.Y;
                 if (key.Edge) state->PendingEdge = key.Edge;
@@ -60,7 +64,7 @@ namespace UI::ChatView
 
             const Rect32 box = UI::Internal::WindowRect(target, target->Geometry.BorderRect);
             const Rect32 view = UI::Internal::WindowRect(scroll, scroll->Geometry.ContentRect);
-            const i32 above = box.Top - view.Top, below = box.Bottom - view.Bottom;
+            const i32 above = box.Top - view.Top - state->Frame.PaddingTop, below = box.Bottom - view.Bottom + state->Frame.PaddingBottom;
             if ((above < 0) == (below > 0)) return;
             state->PendingScroll += (f32)(above < 0 ? max(above, below) : min(above, below));
             UI::RequestNextFrame(UI::FrameReason::Input);
@@ -69,11 +73,13 @@ namespace UI::ChatView
         void ApplyPendingScroll(ListCore::State* core, void* context)
         {
             State* state = (State*)context;
+            if (state->PendingRow) ListCore::ScrollToRow(core, state->PendingRow, state->PendingAlignment == RowAlignment::End);
             if (state->PendingEdge > 0) ListCore::ScrollToEnd(core);
             else if (state->PendingEdge < 0) ListCore::ScrollVertical(core, -ListCore::ContentHeight(core), false);
             if (state->PendingScroll != 0.0f) ListCore::ScrollVertical(core, state->PendingScroll, true);
             state->PendingScroll = 0.0f;
             state->PendingEdge = 0;
+            state->PendingRow = 0;
         }
     }
 
@@ -103,6 +109,16 @@ namespace UI::ChatView
     {
         state->PendingScroll = 0.0f;
         state->PendingEdge = 1;
+        state->PendingRow = 0;
+        UI::RequestNextFrame(UI::FrameReason::Input);
+    }
+
+    void ScrollToRow(State* state, u64 key, RowAlignment alignment)
+    {
+        state->PendingScroll = 0.0f;
+        state->PendingEdge = 0;
+        state->PendingRow = key;
+        state->PendingAlignment = alignment;
         UI::RequestNextFrame(UI::FrameReason::Input);
     }
 
@@ -117,12 +133,14 @@ namespace UI::ChatView
         Element& outer = MakeElement<Result>(id, outerOptions);
         BeginParent(&outer);
 
-        const u16 gap = options._RowGap.Or(Sp(Theme::Spacing::L));
-        state->Frame = { .Count = params.Count, .RowGap = gap };
+        state->Frame = { .Count = params.Count, .PaddingTop = options._PaddingTop, .PaddingBottom = options._PaddingBottom };
         ListCore::Begin(S("__chat_scroll"), state->Core,
             {
                 .ItemCount = params.Count,
-                .RowHeight = (f32)options._EstimatedRowHeight.Or(Sp(80)) + (f32)gap,
+                .RowHeight = (f32)options._EstimatedRowHeight.Or(Sp(80)),
+                .RowGap = options._RowGap.Or(Sp(Theme::Spacing::L)),
+                .PaddingTop = options._PaddingTop,
+                .PaddingBottom = options._PaddingBottom,
                 .RowKeyAt = params.KeyAt,
                 .RowKeyContext = params.KeyContext,
             },
@@ -149,9 +167,7 @@ namespace UI::ChatView
         state->Frame.CurrentRow = rowIndex;
 
         ElementOptions rowOptions = options.WithDefaults(ElementOptions{}.Width(SizeFill()).Height(SizeFit()).Column());
-        Margin margin = rowOptions.Layout.Margin.Or(Margin{});
-        margin.Bottom = rowIndex + 1 < state->Frame.Count ? state->Frame.RowGap : (u16)0;
-        rowOptions.Layout.Margin = margin;
+
 
         const u64 key = ListCore::MeasuredRowKey(state->Core, rowIndex);
         Element& row = MakeElement<Collections::RowResult>(S("__row"), key, rowOptions);

@@ -170,7 +170,7 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        void BuildReply(Message* message, bool streaming)
+        void BuildReply(Message* message, u64 promptKey, bool streaming)
         {
             if (!message->Document)
             {
@@ -180,15 +180,20 @@ namespace Harness::Cli::GalleryApp
             UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown()
                 .CodeHighlights(CodeHighlighter::Highlight));
             if (streaming) return;
-            if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()
-                    .AlignSelf(UI::AlignSelf::Start).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0))).Activated())
+            UI::BeginContainer(S("actions"), RowOptions().Gap(UI::Sp(UI::Theme::Spacing::S)).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0)));
+            if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()).Activated())
                 Clipboard::SetText(message->Text, SStr_Length(message->Text));
+            if (UI::Button::Build(S("question"), Label(S("Back to question")), UI::Button::Options{}.Ghost().Small()).Activated())
+                UI::ChatView::ScrollToRow(g->Chat, promptKey);
+            UI::EndContainer();
         }
 
         void BuildTranscript()
         {
             const auto margin = UI::Padding(0, UI::Sp(UI::Theme::Spacing::XL));
-            UI::ChatView::Begin(S("stage_chat"), g->Chat, { .Count = g->Messages.Count - g->First, .KeyAt = KeyAt });
+            const u16 inset = UI::Sp(UI::Theme::Spacing::L);
+            UI::ChatView::Begin(S("stage_chat"), g->Chat, { .Count = g->Messages.Count - g->First, .KeyAt = KeyAt },
+                UI::ChatView::Options{}.ContentPadding(inset, inset));
             for (i64 row; UI::ChatView::NextRow(g->Chat, &row);)
             {
                 const u32 index = g->First + (u32)row;
@@ -199,7 +204,7 @@ namespace Harness::Cli::GalleryApp
                     .AlignItems(prompt ? UI::AlignItems::End : UI::AlignItems::Stretch));
                 if (prompt) BuildPrompt(message);
                 else if (message.Type == Kind::Tool) BuildTool(message, working);
-                else BuildReply(&message, working);
+                else BuildReply(&message, KeyAt(row - 2, nullptr), working);
                 UI::ChatView::EndRow(g->Chat);
             }
             const auto result = UI::ChatView::End(g->Chat);

@@ -16,10 +16,18 @@ namespace UI::ChatView
     {
         Opt<u16> _RowGap = {};
         Opt<u16> _EstimatedRowHeight = {};
+        u16 _PaddingTop = 0;
+        u16 _PaddingBottom = 0;
 
         Options& RowGap(u16 gap)
         {
             _RowGap = gap;
+            return *this;
+        }
+        Options& ContentPadding(u16 top, u16 bottom)
+        {
+            _PaddingTop = top;
+            _PaddingBottom = bottom;
             return *this;
         }
         Options& EstimatedRowHeight(u16 height)
@@ -50,6 +58,9 @@ namespace UI::ChatView
     void ReleaseState(State* state);
 
     void ScrollToEnd(State* state);
+
+    enum class RowAlignment : u8 { Start, End };
+    void ScrollToRow(State* state, u64 key, RowAlignment alignment = RowAlignment::Start);
 
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});
     bool NextRow(State* state, i64* rowIndex);

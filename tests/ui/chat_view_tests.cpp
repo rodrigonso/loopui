@@ -18,6 +18,8 @@ namespace UiTests
             UI::ChatView::Result Result = {};
             u64 First = 600;
             i64 Count = 600;
+            u16 PaddingTop = 0;
+            u16 PaddingBottom = 0;
             UI::ElementID Rows[c_keys] = {};
             u32 KeyCalls = 0;
             u32 Built = 0;
@@ -46,7 +48,7 @@ namespace UiTests
         {
             g->KeyCalls = g->Built = 0;
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()));
-            UI::ChatView::Begin(S("chat"), g->Chat, { .Count = g->Count, .KeyAt = KeyAt }, UI::ChatView::Options{}.RowGap(10));
+            UI::ChatView::Begin(S("chat"), g->Chat, { .Count = g->Count, .KeyAt = KeyAt },                 UI::ChatView::Options{}.RowGap(10).ContentPadding(g->PaddingTop, g->PaddingBottom));
             for (i64 row; UI::ChatView::NextRow(g->Chat, &row); ++g->Built)
             {
                 const u64 key = g->First + (u64)row;
@@ -68,6 +70,94 @@ namespace UiTests
             DO(app->Engine, "step 1");
         }
     };
+
+    void ChatView_ContentPadding_ScrollsWithRowsAndKeepsPlace()
+    {
+        using App = ChatViewApp;
+        Session* app = OpenFor<App>();
+        App::g->PaddingTop = 30;
+        App::g->PaddingBottom = 60;
+        DO(app->Engine, "wait");
+        CHECK(App::Bottom(App::c_streamKey) == 420);
+        App::g->PaddingBottom = 90;
+        App::Stream(app);
+        CHECK(App::Bottom(App::c_streamKey) == 390 && App::g->Result.AtEnd);
+
+        DO(app->Engine, "scroll chat --by 0,-100 --wait");
+        const i32 held = App::Bottom(1197);
+        --App::g->Count;
+        DO(app->Engine, "step 1");
+        ++App::g->Count;
+        DO(app->Engine, "step 1");
+        CHECK(App::Bottom(1197) == held);
+        CHECK(App::Top(1198) == held + 10);
+
+        UI::ChatView::ScrollToRow(App::g->Chat, 600);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(App::Top(600) == 30 && App::Top(601) == App::Bottom(600) + 10);
+        App::g->First -= 100;
+        App::g->Count += 100;
+        DO(app->Engine, "step 1");
+        CHECK(App::Top(600) == 30);
+        DO(app->Engine, "wait");
+        CHECK(App::Top(600) == 30 && App::Bottom(599) == 20);
+        Close(app);
+    }
+
+    void ChatView_ScrollToRow_AlignsRowsNeverBuiltBefore()
+    {
+        using App = ChatViewApp;
+        Session* app = OpenFor<App>();
+        App::g->PaddingTop = 30;
+        App::g->PaddingBottom = 60;
+        DO(app->Engine, "wait");
+        static constexpr u64 c_targets[] = { 700, 1100, 1095, 640, 641 };
+        for (const u64 key : c_targets)
+        {
+            UI::ChatView::ScrollToRow(App::g->Chat, key);
+            DO(app->Engine, "step 1");
+            DO(app->Engine, "wait");
+            CHECK(App::Top(key) == 30 && !App::g->Result.AtEnd);
+            UI::ChatView::ScrollToRow(App::g->Chat, key + 50, UI::ChatView::RowAlignment::End);
+            DO(app->Engine, "step 1");
+            DO(app->Engine, "wait");
+            CHECK(App::Bottom(key + 50) == 420 && !App::g->Result.AtEnd);
+        }
+
+        UI::ChatView::ScrollToRow(App::g->Chat, 5);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(App::Bottom(691) == 420);
+
+        UI::ChatView::ScrollToRow(App::g->Chat, App::c_streamKey);
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "wait");
+        CHECK(App::g->Result.AtEnd && App::Bottom(App::c_streamKey) == 420);
+        App::Stream(app);
+        CHECK(App::Bottom(App::c_streamKey) == 420);
+        Close(app);
+    }
+
+    void ChatView_ScrollToRowWhileStreaming_ArrivesUnlessScrolledAway()
+    {
+        using App = ChatViewApp;
+        Session* app = OpenFor<App>();
+        DO(app->Engine, "wait");
+        for (i32 step = 0; step < 20; ++step) App::Stream(app);
+        UI::ChatView::ScrollToRow(App::g->Chat, App::c_streamKey);
+        for (i32 step = 0; step < 90; ++step) App::Stream(app);
+        CHECK(App::Top(App::c_streamKey) == 0 && !App::g->Result.AtEnd);
+
+        UI::ChatView::ScrollToRow(App::g->Chat, 700);
+        DO(app->Engine, "step 3");
+        DO(app->Engine, "scroll chat --by 0,120 --wait");
+        CHECK(App::Top(700) != 0);
+        const i32 held = App::Top(702);
+        DO(app->Engine, "step 10");
+        CHECK(App::Top(702) == held);
+        Close(app);
+    }
 
     void ChatView_StreamedReply_StaysInViewWithBoundedWork()
     {
