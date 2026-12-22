@@ -101,12 +101,12 @@ namespace UI::Markdown
                     || line.Kind == BlockKind::Definition || line.Kind == BlockKind::Pending;
             }
 
+            bool HidesMarkers(const State& state) { return !state.Editing || state.HideMarkers; }
+
             MarkdownEdits::Source SourceOf(State& state, const SChar* text)
             {
-                return { &state.Doc, text, state.Length(), state.HideMarkers, state.Opened.Or(TextRange{}) };
+                return { &state.Doc, text, state.Length(), HidesMarkers(state), state.Opened.Or(TextRange{}) };
             }
-
-            bool HidesRule(const State& state) { return !state.Editing || state.HideMarkers; }
 
             const Embed* EmbedAt(const State& state, u32 line)
             {
@@ -193,7 +193,7 @@ namespace UI::Markdown
                 {
                     const Line& line = state.Doc.Lines.Data[i];
                     out.Add(line.Start, line.Start + (state.Editing ? MarkdownEdits::ContentStart(line, state.HideMarkers) : line.TextStart));
-                    if (line.Kind == BlockKind::Rule && HidesRule(state)) out.Add(line.Start, line.End());
+                    if (line.Kind == BlockKind::Rule && HidesMarkers(state)) out.Add(line.Start, line.End());
                     else if (!state.Editing) out.Add(line.Start + line.TextEnd, line.End());
                     if (IsTable(line) && !DrawnAt(state, i)) continue;
 
@@ -1042,7 +1042,7 @@ namespace UI::Markdown
 
                     if (IsCode(line))
                         panel.Add({ inset, top, right, bottom }, firstOfLine && !line.Continues, lastOfLine && Look::EndsBlock(state.Doc, index));
-                    if (line.Kind == BlockKind::Rule && Look::HidesRule(state))
+                    if (line.Kind == BlockKind::Rule && Look::HidesMarkers(state))
                     {
                         const i32 middle = (text.Top + text.Bottom) / 2;
                         Renderer::FillRect({ inset, middle, right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
@@ -1194,6 +1194,12 @@ namespace UI::Markdown
             }
         }
 
+        MarkdownEdits::Selection SelectionOf(const State* state)
+        {
+            if (!state->Editing) return { state->Selection.Cursor, state->Selection.Mark };
+            return { TextCore::GetCursor(state->Shown()), TextCore::GetMark(state->Shown()) };
+        }
+
         void CopySelection(State* state)
         {
             const u32 low = state->Selection.Low();
@@ -1282,7 +1288,7 @@ namespace UI::Markdown
             return Internal::ApplyLinkedTextPointer(element, &state->Press, &state->Selection, result, &data->Text, block, mouse, state->HoveredLink);
         }
 
-        Opt<u32> ProcessKeys(State* state, const Result& result)
+        Opt<u32> ProcessKeys(State* state, const Result& result, bool copyMarkdown)
         {
             Opt<u32> clicked = {};
             for (const KeyboardOp& op : result.Keyboard)
@@ -1295,7 +1301,9 @@ namespace UI::Markdown
                     break;
                 case KeyboardOpKind::Edit:
                     if (op.Edit.Op == Input::EditOp::SelectAll) TextCore::Select(&state->Selection, state->Length(), 0, state->Length());
-                    else if (op.Edit.Op == Input::EditOp::Copy) CopySelection(state);
+                    else if (op.Edit.Op != Input::EditOp::Copy) break;
+                    else if (!copyMarkdown) CopySelection(state);
+                    else if (const TextEditor::TextView copied = SelectedMarkdown(state); copied.Length) Clipboard::SetText(copied.Data, copied.Length);
                     break;
                 case KeyboardOpKind::Navigate:
                 {
@@ -1316,11 +1324,6 @@ namespace UI::Markdown
         namespace Typing
         {
             MarkdownEdits::Source SourceOf(State* state) { return Look::SourceOf(*state, state->Text()); }
-
-            MarkdownEdits::Selection SelectionOf(const State* state)
-            {
-                return { TextCore::GetCursor(state->Shown()), TextCore::GetMark(state->Shown()) };
-            }
 
             const Line& LineAtCaret(const State* state)
             {
@@ -1724,6 +1727,15 @@ namespace UI::Markdown
         return state->Editing ? TextEditor::Text(state->Editor) : TextEditor::TextView{ state->Source.Data->Base, SString_Length(state->Source) };
     }
 
+    TextEditor::TextView SelectedMarkdown(State* state)
+    {
+        S_FAIL_IF(!state);
+        Sync::Parse(state);
+        const MarkdownEdits::Source source = Look::SourceOf(*state, Text(state).Data);
+        const SChar* text = MarkdownEdits::Excerpt(source, SelectionOf(state), GetArena());
+        return { text, SStr_Length(text) };
+    }
+
     TextEditor::State* Editor(State* state)
     {
         S_FAIL_IF(!state);
@@ -1743,7 +1755,7 @@ namespace UI::Markdown
         S_FAIL_IF(!state || level > 6);
         if (!state->Editing) return;
         Sync::Update(state);
-        Typing::Command(state, MarkdownEdits::SetHeading(Typing::SourceOf(state), Typing::SelectionOf(state), level, GetArena()));
+        Typing::Command(state, MarkdownEdits::SetHeading(Typing::SourceOf(state), SelectionOf(state), level, GetArena()));
     }
 
     Actions RegisterActions()
@@ -1807,7 +1819,7 @@ namespace UI::Markdown
         if (disabled) return result;
 
         const Opt<u32> pressed = ProcessPointer(element, &data, result);
-        const Opt<u32> submitted = ProcessKeys(state, result);
+        const Opt<u32> submitted = ProcessKeys(state, result, options._CopyMarkdown);
         if (!options.Style.Cursor) Internal::SetElementCursor(element, state->HoveredLink ? Cursor::Hand : Cursor::IBeam);
         result.HoveredUrl = Links::UrlOf(state, state->HoveredLink, GetArena());
         result.ClickedUrl = Links::UrlOf(state, pressed ? pressed : submitted, GetArena());

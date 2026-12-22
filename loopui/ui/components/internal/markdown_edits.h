@@ -47,6 +47,7 @@ namespace UI::MarkdownEdits
     u32 CaretStop(const Source& source, u32 offset);
     Formats FormatsAt(const Source& source, u32 offset);
     const SChar* Copy(const Source& source, Selection selection, SArena* arena);
+    const SChar* Excerpt(const Source& source, Selection selection, SArena* arena);
 
     Opt<Change> Replace(const Source& source, Selection selection, const SChar* text, u32 length, Opt<Formats> formats, SArena* arena);
     Opt<Change> BreakLine(const Source& source, Selection selection, SArena* arena);

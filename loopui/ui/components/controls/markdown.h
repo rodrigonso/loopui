@@ -45,6 +45,7 @@ namespace UI::Markdown
         const SChar* _Placeholder = nullptr;
         Actions _Actions = {};
         u8 _ReadOnly : 1 = false;
+        u8 _CopyMarkdown : 1 = false;
         u8 _ShowMarkers : 1 = false;
         u8 _AutoFocus : 1 = false;
         u8 _Bare : 1 = false;
@@ -52,6 +53,11 @@ namespace UI::Markdown
         Options& ReadOnly(bool v = true)
         {
             _ReadOnly = v;
+            return *this;
+        }
+        Options& CopyMarkdown(bool v = true)
+        {
+            _CopyMarkdown = v;
             return *this;
         }
 
@@ -118,6 +124,7 @@ namespace UI::Markdown
     void Append(State* state, const SChar* text, u32 length);
     void Finish(State* state);
     TextEditor::TextView Text(const State* state);
+    TextEditor::TextView SelectedMarkdown(State* state);
 
     TextEditor::State* Editor(State* state);
 

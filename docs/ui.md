@@ -406,7 +406,10 @@ task lists, quotes, code blocks, rules, tables and images. HTML shows as text.
   closed, and a line that could still become several things stays hidden. A selection survives.
 - **Links are reported, not opened.** A document can come from anywhere, so check `ClickedUrl` before
   you follow it. With the keyboard, the arrow keys move between links and Enter clicks one.
-- **Copying** gives the text as shown, without markup.
+- **Copying** gives the text as shown, without markup. With `CopyMarkdown` the copy shortcut takes Markdown
+  that stands on its own instead, which suits replies that people paste elsewhere: formats are closed, table
+  rows bring their header, and links bring their definitions. `SelectedMarkdown` returns the same for a menu
+  or a quote button, and `Text` returns the whole source.
 - **`CodeHighlights`** colours code blocks. The callback runs while drawing, for the part of a block
   that is in view, and gets the block's language. Its user data must last until the frame ends.
 - **Tables** size their columns to the first 64 rows and wrap cells when they do not fit. They can have

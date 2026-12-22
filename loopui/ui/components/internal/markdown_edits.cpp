@@ -250,8 +250,9 @@ namespace UI::MarkdownEdits
             bool Joined = false;
             TextRange Low = {};
             TextRange High = {};
+            TextRange Shown = {};
 
-            RangeEnds(const Source& source, u32 low, u32 high, SArena* arena) : Low{ low, low }, High{ high, high }
+            RangeEnds(const Source& source, u32 low, u32 high, SArena* arena) : Low{ low, low }, High{ high, high }, Shown{ low, high }
             {
                 const u32 lines[] = { LineAt(*source.Document, low), LineAt(*source.Document, high) };
                 Joined = lines[1] < ParagraphOf(*source.Document, lines[0]).End;
@@ -271,6 +272,7 @@ namespace UI::MarkdownEdits
                     Last = Joined ? First : InlinesOf(source.Document, source.Text, lines[1]);
                     High = HiddenRun(source, Last, high);
                 }
+                if (Low.End < High.Start) Shown = { Low.End, High.Start };
             }
         };
 
@@ -481,32 +483,194 @@ namespace UI::MarkdownEdits
         }
     }
 
+    namespace
+    {
+        struct CutMarkers
+        {
+            Markers Open = {};
+            Markers Close = {};
+
+            CutMarkers(const Source& source, const RangeEnds& ends, TextRange range, SArena* arena)
+                : Open{ SArray_Make<Inline>(arena), false }, Close{ SArray_Make<Inline>(arena), true }
+            {
+                for (u32 i = 0; i < ends.First.Count; ++i)
+                {
+                    const Inline& item = ends.First.Items[i];
+                    if (IsHidden(source, ends.First, item) && IsSpan(item) && item.Start < range.Start && item.TextEnd > range.Start) Open.Add(item);
+                }
+                for (u32 i = 0; i < ends.Last.Count; ++i)
+                {
+                    const Inline& item = ends.Last.Items[i];
+                    if (IsHidden(source, ends.Last, item) && IsSpan(item) && item.End > range.End && item.TextStart < range.End) Close.Add(item);
+                }
+            }
+        };
+    }
+
     const SChar* Copy(const Source& source, Selection selection, SArena* arena)
     {
         const RangeEnds ends(source, selection.Low(), selection.High(), arena);
-        u32 start = selection.Low();
-        u32 end = selection.High();
-        if (source.HideMarkers && ends.Low.End < ends.High.Start)
+        const TextRange range = ends.Shown;
+        const CutMarkers markers(source, ends, range, arena);
+        SArray<SChar> out = SArray_Make<SChar>(arena, range.End - range.Start + 32);
+        markers.Open.CopyTo(&out, source.Text);
+        Push(&out, source.Text + range.Start, range.End - range.Start);
+        markers.Close.CopyTo(&out, source.Text);
+        SArray_Push(&out, (SChar)0);
+        return out.Data;
+    }
+
+    namespace
+    {
+        bool IsText(const Line& line)
         {
-            start = ends.Low.End;
-            end = ends.High.Start;
+            return line.Kind == BlockKind::Paragraph || line.Kind == BlockKind::Heading || line.Kind == BlockKind::Code;
         }
-        Markers open = { SArray_Make<Inline>(arena), false };
-        Markers close = { SArray_Make<Inline>(arena), true };
-        for (u32 i = 0; i < ends.First.Count; ++i)
+
+        bool IsPast(const Line& line, u32 offset)
         {
-            const Inline& item = ends.First.Items[i];
-            if (IsHidden(source, ends.First, item) && IsSpan(item) && item.Start < start && item.TextEnd > start) open.Add(item);
+            if (line.Kind == BlockKind::FenceClose || line.Kind == BlockKind::SetextUnderline) return true;
+            return line.Kind != BlockKind::Code && line.Kind != BlockKind::FenceOpen && offset >= line.Start + line.TextEnd;
         }
-        for (u32 i = 0; i < ends.Last.Count; ++i)
+
+        u32 BlockStart(const Line* lines, u32 line)
         {
-            const Inline& item = ends.Last.Items[i];
-            if (IsHidden(source, ends.Last, item) && IsSpan(item) && item.End > end && item.TextStart < end) close.Add(item);
+            while (lines[line].Continues) --line;
+            return line;
         }
-        SArray<SChar> out = SArray_Make<SChar>(arena, end - start + 32);
-        open.CopyTo(&out, source.Text);
-        Push(&out, source.Text + start, end - start);
-        close.CopyTo(&out, source.Text);
+
+        u32 LeadingBlanks(const SChar* text, const Line& line)
+        {
+            u32 count = 0;
+            while (count < line.PrefixEnd && IsBlank(text[line.Start + count])) ++count;
+            return count;
+        }
+
+        bool IsInOneCell(const SChar* text, const Line& line, TextRange range)
+        {
+            if (!IsTable(line)) return false;
+            TextRange cells[MaxColumns] = {};
+            const u32 count = SplitCells(text, line, cells);
+            for (u32 i = 0; i < count; ++i)
+                if (range.Start >= cells[i].Start && range.End <= cells[i].End) return true;
+            return false;
+        }
+
+        bool IsDefined(const Inline& item) { return item.UrlStart < item.Start || item.UrlStart >= item.End; }
+
+        bool IsIndivisible(const Inline& item)
+        {
+            if (!IsSpan(item)) return true;
+            if (item.Kind != InlineKind::Link && item.Kind != InlineKind::Image) return false;
+            return item.Start < item.TextStart && (IsDefined(item) || item.UrlStart < item.TextEnd);
+        }
+
+        SArray<u32> DefinitionsFor(const Source& source, LineRange lines, TextRange range, SArena* arena)
+        {
+            SArray<u32> found = SArray_Make<u32>(arena);
+            for (u32 i = lines.First; i < lines.End;)
+            {
+                const InlineBlock& inlines = InlinesOf(source.Document, source.Text, i);
+                for (u32 j = 0; j < inlines.Count; ++j)
+                {
+                    const Inline& item = inlines.Items[j];
+                    if ((item.Kind != InlineKind::Link && item.Kind != InlineKind::Image) || !IsDefined(item)) continue;
+                    if (item.End <= range.Start || item.Start >= range.End) continue;
+                    const u32 line = LineAt(*source.Document, item.UrlStart);
+                    if (line < lines.First || line >= lines.End) SArray_Push(&found, line);
+                }
+                i = max(i + 1, inlines.Lines.End);
+            }
+            SArray_Sort(found.Data, found.Count, [](u32 a, u32 b) { return a < b; });
+            u32 count = 0;
+            for (u32 i = 0; i < found.Count; ++i)
+                if (!count || found.Data[i] != found.Data[count - 1]) found.Data[count++] = found.Data[i];
+            found.Count = count;
+            return found;
+        }
+    }
+
+    const SChar* Excerpt(const Source& source, Selection selection, SArena* arena)
+    {
+        const SArray<Line>& lines = source.Document->Lines;
+        TextRange range = { selection.Low(), selection.High() };
+        u32 first = LineAt(*source.Document, range.Start);
+        u32 last = LineAt(*source.Document, range.End);
+        const auto hiddenRun = [&](u32 line, u32 offset) { return HiddenRun(source, InlinesOf(source.Document, source.Text, line), offset); };
+        while (first < last && IsPast(lines.Data[first], hiddenRun(first, range.Start).End)) range.Start = lines.Data[++first].Start;
+        while (first < last && (lines.Data[last].Kind == BlockKind::FenceOpen
+            || hiddenRun(last, range.End).Start <= lines.Data[last].Start + lines.Data[last].TextStart)) range.End = lines.Data[--last].End();
+        if (range.Start >= range.End) return S("");
+
+        const Line& top = lines.Data[first];
+        const Line& bottom = lines.Data[last];
+        const u32 textStart = top.Start + top.TextStart;
+        const RangeEnds ends(source, max(range.Start, textStart), max(range.End, textStart), arena);
+        range = ends.Shown;
+        const auto widen = [&](const InlineBlock& inlines)
+        {
+            for (u32 i = 0; i < inlines.Count; ++i)
+            {
+                const Inline& item = inlines.Items[i];
+                if (!IsHidden(source, inlines, item) || !IsIndivisible(item)) continue;
+                if (range.Start > item.Start && range.Start < item.End) range.Start = item.Start;
+                if (range.End > item.Start && range.End < item.End) range.End = item.End;
+            }
+        };
+        widen(ends.First);
+        widen(ends.Last);
+
+        const u32 block = BlockStart(lines.Data, first);
+        const bool onlyCode = top.Kind == BlockKind::Code && bottom.Kind == BlockKind::Code && block == BlockStart(lines.Data, last);
+        const bool wholeLines = ends.Low.Start <= textStart && ends.High.End >= bottom.Start + bottom.TextEnd;
+        const bool onlyText = first == last && (IsText(top) ? !wholeLines : top.Kind == BlockKind::FenceOpen || IsInOneCell(source.Text, top, range));
+        const bool blocks = !onlyCode && !onlyText;
+        if (blocks && !IsText(top)) range.Start = textStart;
+        if (blocks && !IsText(bottom)) range.End = bottom.End();
+
+        const BlockKind opener = lines.Data[block].Kind;
+        const u32 from = opener == BlockKind::FenceOpen || opener == BlockKind::TableHeader ? block : first;
+        const u32 indent = LeadingBlanks(source.Text, lines.Data[from]);
+        const u32 outdent = opener == BlockKind::Code ? indent - min(indent, 4u) : indent;
+        SArray<SChar> out = SArray_Make<SChar>(arena, range.End - range.Start + 64);
+        const auto add = [&](u32 start, u32 end)
+        {
+            for (u32 i = LineAt(*source.Document, start); start < end; ++i)
+            {
+                const Line& line = lines.Data[i];
+                if (start == line.Start) start += onlyCode ? line.TextStart : min(outdent, LeadingBlanks(source.Text, line));
+                const u32 next = min(end, line.End() + 1);
+                if (start < next) Push(&out, source.Text + start, next - start);
+                start = next;
+            }
+        };
+
+        for (u32 i = from; blocks && i < first; ++i)
+        {
+            const BlockKind kind = lines.Data[i].Kind;
+            if (kind == BlockKind::FenceOpen || kind == BlockKind::TableHeader || kind == BlockKind::TableDelimiter) add(lines.Data[i].Start, lines.Data[i + 1].Start);
+        }
+        if (blocks) add(top.Start, textStart);
+        const CutMarkers markers(source, ends, range, arena);
+        markers.Open.CopyTo(&out, source.Text);
+        add(range.Start, range.End);
+        markers.Close.CopyTo(&out, source.Text);
+        for (u32 i = last + 1; blocks && i < lines.Count && lines.Data[i].Continues; ++i)
+        {
+            const BlockKind kind = lines.Data[i].Kind;
+            if (kind != BlockKind::FenceClose && kind != BlockKind::TableDelimiter && kind != BlockKind::SetextUnderline) continue;
+            SArray_Push(&out, u'\n');
+            add(lines.Data[i].Start, lines.Data[i].End());
+            break;
+        }
+
+        const SArray<u32> definitions = DefinitionsFor(source, { first, last + 1 }, range, arena);
+        for (u32 i = 0; i < definitions.Count; ++i)
+        {
+            const Line& line = lines.Data[definitions.Data[i]];
+            Push(&out, S("\n\n"), i ? 1 : 2);
+            Push(&out, source.Text + line.Start + line.TextStart, line.TextEnd - line.TextStart);
+        }
         SArray_Push(&out, (SChar)0);
         return out.Data;
     }

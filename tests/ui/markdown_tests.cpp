@@ -52,6 +52,7 @@ namespace UiTests
 
         static inline UI::Markdown::State* View = nullptr;
         static inline UI::Markdown::CodeHighlighter Highlighter = nullptr;
+        static inline bool CopyMarkdown = false;
         static inline UI::Markdown::Actions Actions = {};
         static inline SChar Clicked[128] = {};
         static inline bool Editing = false;
@@ -66,6 +67,7 @@ namespace UiTests
         {
             View = UI::Markdown::MakeState();
             Highlighter = nullptr;
+            CopyMarkdown = false;
             Actions = UI::Markdown::RegisterActions();
             Clicked[0] = 0;
             Editing = false;
@@ -101,7 +103,7 @@ namespace UiTests
             UI::BeginContainer(S("scroll"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8)
                 .Overflow(Editing ? UI::Overflow::Visible : UI::Overflow::Scroll));
             const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View,
-                UI::Markdown::Options{}.ReadOnly(!Editing).ShowMarkers(ShowMarkers).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
+                UI::Markdown::Options{}.ReadOnly(!Editing).CopyMarkdown(CopyMarkdown).ShowMarkers(ShowMarkers).CodeHighlights(Highlighter).Images(Loader).Shortcuts(Actions).Bare());
             Changes += result.Changed;
             if (result.ClickedUrl) SStr_Format(Clicked, S("%ls"), result.ClickedUrl);
             UI::EndContainer();
@@ -302,6 +304,20 @@ namespace UiTests
         DO(app->Engine, "click doc");
         DO(app->Engine, "key --action edit.selectAll");
         CHECK(MarkdownApp::Copies(app, S("A title\nsoft break < link\n\nquoted\n\n- [x] done\n1. one\n\nint x;")));
+        Close(app);
+    }
+
+    void Markdown_CopyMarkdown_CopiesTheSelectedSource()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 400 });
+        MarkdownApp::CopyMarkdown = true;
+        MarkdownApp::ShowMarkers = true;
+        const SChar* text = S("**bold words** in a\nparagraph with a [link][to]\n\n```c\nint x;\n```\n\n[to]: https://a.example");
+        MarkdownApp::Load(app, text);
+        DO(app->Engine, "click doc --offset 10,10 --count 2");
+        CHECK(MarkdownApp::Copies(app, S("**bold**")));
+        DO(app->Engine, "key --action edit.selectAll");
+        CHECK(MarkdownApp::Copies(app, text));
         Close(app);
     }
 

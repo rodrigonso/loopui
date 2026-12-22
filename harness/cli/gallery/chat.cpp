@@ -161,14 +161,18 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        void BuildReply(Message* message)
+        void BuildReply(Message* message, bool streaming)
         {
             if (!message->Document)
             {
                 message->Document = UI::Markdown::MakeState();
                 UI::Markdown::SetText(message->Document, message->Text, SStr_Length(message->Text));
             }
-            UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly());
+            UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown());
+            if (streaming) return;
+            if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()
+                    .AlignSelf(UI::AlignSelf::Start).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0))).Activated())
+                Clipboard::SetText(message->Text, SStr_Length(message->Text));
         }
 
         void BuildTranscript()
@@ -180,11 +184,12 @@ namespace Harness::Cli::GalleryApp
                 const u32 index = g->First + (u32)row;
                 Message& message = g->Messages.Data[index];
                 const bool prompt = message.Type == Kind::Prompt;
+                const bool working = g->Working && index + 1 == g->Messages.Count;
                 UI::ChatView::BeginRow(g->Chat, row, UI::ElementOptions{}.Padding(margin)
                     .AlignItems(prompt ? UI::AlignItems::End : UI::AlignItems::Stretch));
                 if (prompt) BuildPrompt(message);
-                else if (message.Type == Kind::Tool) BuildTool(message, g->Working && index + 1 == g->Messages.Count);
-                else BuildReply(&message);
+                else if (message.Type == Kind::Tool) BuildTool(message, working);
+                else BuildReply(&message, working);
                 UI::ChatView::EndRow(g->Chat);
             }
             const auto result = UI::ChatView::End(g->Chat);

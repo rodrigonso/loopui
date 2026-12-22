@@ -416,6 +416,25 @@ namespace UnitTests
             });
         }
 
+        void ExpectExcerpt(const SChar* marked, const SChar* expected)
+        {
+            Writer text = {};
+            Selection selection = {};
+            bool found = false;
+            for (const SChar* c = marked; *c; ++c)
+            {
+                if (*c != u'^') text.Add(*c);
+                else (found ? selection.Cursor : selection.Mark) = text.Text.Count;
+                found = found || *c == u'^';
+            }
+            const u32 length = text.Text.Count;
+            const SChar* chars = text.Finish();
+            Document document = {};
+            Update(&document, chars, length, { 0, 0, length }, false);
+            ExpectText(Excerpt({ &document, chars, length, true }, selection, g_arena), expected);
+            Release(&document);
+        }
+
         void ExpectStops(const SChar* source, const SChar* expected)
         {
             ExpectEdit(source, nullptr, [=](const Source& from, Selection)
@@ -582,6 +601,46 @@ namespace UnitTests
         ExpectCopy(S("^**a**| b"), S("**a**"));
         g_hideMarkers = false;
         ExpectCopy(S("**b^ol|d**"), S("ol"));
+    }
+
+    void Markdown_Excerpt_KeepsFormatsAndBlocks()
+    {
+        ExpectExcerpt(S("a^^ b"), S(""));
+        ExpectExcerpt(S("a ^plain^ b"), S("plain"));
+        ExpectExcerpt(S("**b^ol^d**"), S("**ol**"));
+        ExpectExcerpt(S("a^ *b*\n^\nc"), S(" *b*"));
+        ExpectExcerpt(S("a \\^*^ b"), S("\\*"));
+        ExpectExcerpt(S("[li^nk^](url)"), S("[nk](url)"));
+        ExpectExcerpt(S("<https://^example^.com>"), S("<https://example.com>"));
+
+        ExpectExcerpt(S("## **^Ti^tle**"), S("**Ti**"));
+        ExpectExcerpt(S("## **^Title^**"), S("## **Title**"));
+        ExpectExcerpt(S("^Title^\n===\nb"), S("Title\n==="));
+        ExpectExcerpt(S("## Ti^tle\n\ntext^"), S("## tle\n\ntext"));
+        ExpectExcerpt(S("**bold^**\n\nnext^ one"), S("next"));
+        ExpectExcerpt(S("- a\n  - [x] ^b\n    c\n  - d\n- ^e"), S("- [x] b\n  c\n- d"));
+        ExpectExcerpt(S("- one ^two\n  - three^\n"), S("- two\n  - three"));
+        ExpectExcerpt(S("> on^e\n> two\n>\n> - th^ree"), S("> e\n> two\n>\n> - th"));
+        ExpectExcerpt(S("a^\n\n***\n\n^b"), S("***"));
+    }
+
+    void Markdown_Excerpt_BringsLinesItDependsOn()
+    {
+        ExpectExcerpt(S("> ```c\n> i^nt a;\n>   int^ b;\n> ```"), S("nt a;\n  int"));
+        ExpectExcerpt(S("^```c\nint a;\n```^"), S("```c\nint a;\n```"));
+        ExpectExcerpt(S("- x\n\n  ```c\n  int a;\n    in^t b;\n  ```\n  af^ter"), S("```c\nt b;\n```\naf"));
+        ExpectExcerpt(S("be^fore\n~~~\na\nb^c\n~~~"), S("fore\n~~~\na\nb\n~~~"));
+        ExpectExcerpt(S("be^fore\n~~~\na\nb^c"), S("fore\n~~~\na\nb"));
+        ExpectExcerpt(S("a\n\n      co^de\n\nb^"), S("    de\n\nb"));
+
+        ExpectExcerpt(S("| a | b |\n|---|---|\n| **o^n^e** | 2 |"), S("**n**"));
+        ExpectExcerpt(S("| a | b |\n|---|---|\n| 1 | 2 |\n| o^ne | t^wo |\n| 3 | 4 |"), S("| a | b |\n|---|---|\n| one | two |"));
+        ExpectExcerpt(S("| ^a | b^ |\n|---|---|\n| 1 | 2 |"), S("| a | b |\n|---|---|"));
+        ExpectExcerpt(S("te^xt\n\n| a |\n|---|\n| 1^ |\n| 2 |"), S("xt\n\n| a |\n|---|\n| 1 |"));
+
+        ExpectExcerpt(S("^[a] and [b][a]^ [c]\n\n[c]: x\n[a]: y"), S("[a] and [b][a]\n\n[a]: y"));
+        ExpectExcerpt(S("see [th^is one]^\n\n> [this one]: y"), S("[this one]\n\n[this one]: y"));
+        ExpectExcerpt(S("^[a]\n\n[a]: y^"), S("[a]\n\n[a]: y"));
     }
 
     void Markdown_KeysAtHiddenBlockMarkers_ActOnTheBlock()
