@@ -65,7 +65,7 @@ namespace UiTests
             if (panel.Open && panel.Opacity > 0.0 && !CHECK(panel.X == opened.X && panel.Y == opened.Y)) break;
             DO(engine, "wait --frames 1");
         }
-        DO(engine, "assert menu.open == false");
+        DO(engine, "assert menu open == false");
         Close(app);
     }
 
@@ -173,7 +173,7 @@ namespace UiTests
         auto* engine = app->Engine;
         DO(engine, "click open_menu");
         DO(engine, "wait --frames 1 --delta-us 60000");
-        DO(engine, "assert menu.style.opacity < 1");
+        DO(engine, "assert menu style.opacity < 1");
         DO(engine, "wait");
         Pointer(engine, S("move"), CenterOf(engine, S("menu_more")));
         DO(engine, "wait --frames 1 --delta-us 75000");
@@ -183,7 +183,7 @@ namespace UiTests
         Pointer(engine, S("move"), CenterOf(engine, S("menu_item")));
         DO(engine, "wait --frames 1 --delta-us 50000");
         DO(engine, "assert menu_more_item missing");
-        DO(engine, "assert menu.open == true");
+        DO(engine, "assert menu open == true");
         Close(app);
     }
 
@@ -251,27 +251,27 @@ namespace UiTests
         SStr_Copy(background, color(1));
         CHECK(SStr_Compare(selected, background) != 0);
         DO(engine, "key --action nav.contextMenu --wait");
-        DO(engine, "assert context.cursorIndex == 0");
+        DO(engine, "assert context cursorIndex == 0");
         CHECK(!SStr_Compare(selected, color(0)));
         CHECK(!SStr_Compare(background, color(1)));
         DO(engine, "key escape --wait");
         DO(engine, "click left --button right --wait");
         DO(engine, "key arrow-down --wait");
-        DO(engine, "assert context.cursorIndex == 0");
-        DO(engine, "assert __dm_content.state.keyboardFocus == active");
-        DO(engine, "assert left.selectionStart == 0");
-        DO(engine, "assert left.selectionEnd == 13");
+        DO(engine, "assert context cursorIndex == 0");
+        DO(engine, "assert __dm_content state.keyboardFocus == active");
+        DO(engine, "assert left selectionStart == 0");
+        DO(engine, "assert left selectionEnd == 13");
         CHECK(!SStr_Compare(selected, color(0)));
         DO(engine, "key arrow-right --wait");
         DO(engine, "assert copy");
         CHECK(!SStr_Compare(selected, color(0)));
         DO(engine, "key arrow-left --wait");
         DO(engine, "key escape --wait");
-        DO(engine, "assert --in left --id __te_content .state.keyboardFocus == active");
+        DO(engine, "assert --in left --id __te_content state.keyboardFocus == active");
         CHECK(!SStr_Compare(selected, color(0)));
         DO(engine, "click right --button right --wait");
         DO(engine, "key arrow-down --wait");
-        DO(engine, "assert context.cursorIndex == 0");
+        DO(engine, "assert context cursorIndex == 0");
         CHECK(!SStr_Compare(background, color(0)));
         CHECK(!SStr_Compare(selected, color(1)));
         DO(engine, "key escape --wait");
@@ -302,19 +302,19 @@ namespace UiTests
             CHECK(bottom ? panel.Y + panel.Height <= file.Y : panel.Y >= file.Y + file.Height);
             const Point32 crossing = { edit.X + 5, bottom ? edit.Y + 3 : edit.Y + edit.Height - 3 };
             Pointer(engine, S("move"), crossing);
-            DO(engine, "assert bar.openIndex == 0");
+            DO(engine, "assert bar openIndex == 0");
             Pointer(engine, S("move"), CenterOf(engine, bottom ? S("f_recent") : S("f_new")));
             DO(engine, "wait --frames 16");
-            DO(engine, "assert bar.openIndex == 0");
+            DO(engine, "assert bar openIndex == 0");
 
             Pointer(engine, S("move"), CenterOf(engine, S("file")));
             Pointer(engine, S("move"), crossing);
             DO(engine, "wait --frames 8");
             Pointer(engine, S("move"), { crossing.X + 1, crossing.Y });
             DO(engine, "wait --frames 5");
-            DO(engine, "assert bar.openIndex == 0");
+            DO(engine, "assert bar openIndex == 0");
             DO(engine, "wait --frames 1");
-            DO(engine, "assert bar.openIndex == 1");
+            DO(engine, "assert bar openIndex == 1");
             Close(app);
         }
     }
@@ -344,8 +344,8 @@ namespace UiTests
             const i32 direction = left ? -1 : 1;
             const Point32 crossing = { first.X + direction * QueryBox(engine, S("first")).Width / 3, second.Y };
             Pointer(engine, S("move"), crossing);
-            DO(engine, "assert second.state.hot == true");
-            DO(engine, "assert context.cursorIndex == 0");
+            DO(engine, "assert second state.hot == true");
+            DO(engine, "assert context cursorIndex == 0");
             Pointer(engine, S("move"), { crossing.X - direction, crossing.Y });
             DO(engine, "assert one");
             Pointer(engine, S("move"), child);
@@ -362,7 +362,7 @@ namespace UiTests
             DO(engine, "assert one");
             DO(engine, "assert other missing");
             Pointer(engine, S("move"), crossing);
-            DO(engine, "assert context.cursorIndex == 0");
+            DO(engine, "assert context cursorIndex == 0");
             Pointer(engine, S("down"), crossing);
             Pointer(engine, S("up"), crossing);
             DO(engine, "assert other");
@@ -376,46 +376,46 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "click before --wait");
         DO(engine, "key --action nav.focusMenuBar --wait");
-        DO(engine, "assert file.state.keyboardFocus == hot");
+        DO(engine, "assert file state.keyboardFocus == hot");
         DO(engine, "key arrow-right --wait");
-        DO(engine, "assert edit.state.keyboardFocus == hot");
+        DO(engine, "assert edit state.keyboardFocus == hot");
         DO(engine, "key arrow-down --wait");
-        DO(engine, "assert edit_menu.open == true");
-        DO(engine, "assert edit_menu.cursorIndex == 0");
+        DO(engine, "assert edit_menu open == true");
+        DO(engine, "assert edit_menu cursorIndex == 0");
         DO(engine, "key arrow-right --wait");
-        DO(engine, "assert view_menu.open == true");
-        DO(engine, "assert edit_menu.open == false");
+        DO(engine, "assert view_menu open == true");
+        DO(engine, "assert edit_menu open == false");
         DO(engine, "key arrow-right --wait");
-        DO(engine, "assert bar.openIndex == 0");
+        DO(engine, "assert bar openIndex == 0");
         DO(engine, "key arrow-down --wait");
         DO(engine, "key arrow-down --wait");
         DO(engine, "key arrow-right --wait");
         DO(engine, "assert f_r1");
-        DO(engine, "assert bar.openIndex == 0");
+        DO(engine, "assert bar openIndex == 0");
         DO(engine, "key arrow-left --wait");
         DO(engine, "key arrow-left --wait");
-        DO(engine, "assert bar.openIndex == 2");
+        DO(engine, "assert bar openIndex == 2");
         DO(engine, "key escape --wait");
-        DO(engine, "assert view_menu.open == false");
-        DO(engine, "assert view.state.keyboardFocus == hot");
+        DO(engine, "assert view_menu open == false");
+        DO(engine, "assert view state.keyboardFocus == hot");
         DO(engine, "key arrow-down --wait");
         Pointer(engine, S("move"), CenterOf(engine, S("edit")));
         DO(engine, "wait --frames 2");
-        DO(engine, "assert edit_menu.open == true");
+        DO(engine, "assert edit_menu open == true");
         DO(engine, "key escape --wait");
-        DO(engine, "assert edit.state.keyboardFocus == hot");
+        DO(engine, "assert edit state.keyboardFocus == hot");
         DO(engine, "key escape --wait");
-        DO(engine, "assert before.state.keyboardFocus != none");
+        DO(engine, "assert before state.keyboardFocus != none");
         DO(engine, "key --action nav.focusMenuBar --wait");
-        DO(engine, "assert file.state.keyboardFocus == hot");
+        DO(engine, "assert file state.keyboardFocus == hot");
         DO(engine, "key tab --wait");
-        DO(engine, "assert before.state.keyboardFocus == hot");
+        DO(engine, "assert before state.keyboardFocus == hot");
         if (S_PLATFORM_WINDOWS)
         {
             DO(engine, "key alt-left --wait");
-            DO(engine, "assert file.state.keyboardFocus == hot");
+            DO(engine, "assert file state.keyboardFocus == hot");
             DO(engine, "key alt-left --wait");
-            DO(engine, "assert before.state.keyboardFocus != none");
+            DO(engine, "assert before state.keyboardFocus != none");
         }
         Close(app);
     }
@@ -428,37 +428,37 @@ namespace UiTests
         Pointer(engine, S("move"), file);
         Pointer(engine, S("down"), file);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert file_menu.open == true");
+        DO(engine, "assert file_menu open == true");
         const Point32 open = CenterOf(engine, S("f_open"));
         Pointer(engine, S("move"), open);
         Pointer(engine, S("up"), open);
         DO(engine, "wait --frames 2");
         CHECK(!SStr_Compare(MenuBarNavigationApp::Picked, S("f_open")));
-        DO(engine, "assert file_menu.open == false");
+        DO(engine, "assert file_menu open == false");
 
         Pointer(engine, S("move"), file);
         Pointer(engine, S("down"), file);
         Pointer(engine, S("up"), file);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert file_menu.open == true");
+        DO(engine, "assert file_menu open == true");
         Pointer(engine, S("move"), CenterOf(engine, S("edit")));
         DO(engine, "wait --frames 1");
-        DO(engine, "assert bar.openIndex == 1");
-        DO(engine, "assert file_menu.open == false");
-        DO(engine, "assert edit_menu.open == true");
+        DO(engine, "assert bar openIndex == 1");
+        DO(engine, "assert file_menu open == false");
+        DO(engine, "assert edit_menu open == true");
         Pointer(engine, S("move"), CenterOf(engine, S("view")));
         DO(engine, "wait --frames 1");
-        DO(engine, "assert bar.openIndex == 2");
-        DO(engine, "assert edit_menu.open == false");
-        DO(engine, "assert view_menu.open == true");
+        DO(engine, "assert bar openIndex == 2");
+        DO(engine, "assert edit_menu open == false");
+        DO(engine, "assert view_menu open == true");
         Pointer(engine, S("move"), CenterOf(engine, S("edit")));
         DO(engine, "wait --frames 1");
         Pointer(engine, S("move"), file);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert bar.openIndex == 0");
-        DO(engine, "assert file_menu.open == true");
-        DO(engine, "assert edit_menu.open == false");
-        DO(engine, "assert view_menu.open == false");
+        DO(engine, "assert bar openIndex == 0");
+        DO(engine, "assert file_menu open == true");
+        DO(engine, "assert edit_menu open == false");
+        DO(engine, "assert view_menu open == false");
         DO(engine, "key escape --wait");
 
         Pointer(engine, S("move"), file);
@@ -476,7 +476,7 @@ namespace UiTests
         Pointer(engine, S("move"), { 600, 450 });
         Pointer(engine, S("up"), { 600, 450 });
         DO(engine, "wait --frames 2");
-        DO(engine, "assert file_menu.open == false");
+        DO(engine, "assert file_menu open == false");
 
         CHECK(UI::Settings::SetRoundnessPercent(320));
         const Point32 area = CenterOf(engine, S("area"));
@@ -484,7 +484,7 @@ namespace UiTests
         Pointer(engine, S("down"), area, S("right"));
         Pointer(engine, S("up"), area, S("right"));
         DO(engine, "wait --frames 2");
-        DO(engine, "assert context.open == true");
+        DO(engine, "assert context open == true");
         const auto panel = QueryBox(engine, S("context"));
         const auto compact = QueryBox(engine, S("c_two"));
         const i32 inset = compact.X - panel.X;
@@ -498,7 +498,7 @@ namespace UiTests
         Pointer(engine, S("up"), second, S("right"));
         DO(engine, "wait --frames 2");
         CHECK(!SStr_Compare(MenuBarNavigationApp::Picked, S("c_two")));
-        DO(engine, "assert context.open == false");
+        DO(engine, "assert context open == false");
         Close(app);
     }
 
@@ -514,7 +514,7 @@ namespace UiTests
         DO(app->Engine, "click open_menu --wait");
         DO(app->Engine, "key i --wait");
         DO(app->Engine, "key enter --wait");
-        DO(app->Engine, "assert menu.open == false");
+        DO(app->Engine, "assert menu open == false");
         Close(app);
     }
 

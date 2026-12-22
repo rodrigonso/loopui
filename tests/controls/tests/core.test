@@ -2,32 +2,32 @@ wait
 
 test "core controls update their borders when the theme changes" --reduced-motion
 click --in theme --text Dark --wait
-assert field.style.borderColor == "#ffffff07"
-assert read_only.style.borderColor == "#ffffff07"
-assert picker.style.borderColor == "#ffffff07"
-assert --path page/buttons/row/btn_secondary .style.borderColor == "#ffffff07"
-assert --path page/buttons/row/btn_primary .style.borderColor == "#ffffff07"
-assert --path page/buttons/row/btn_danger .style.borderColor == "#ffffff07"
-assert --path page/buttons/row/btn_outline .style.borderColor == "#ffffff0e"
-assert segmented.style.borderColor == "#ffffff07"
+assert field style.borderColor == "#ffffff07"
+assert read_only style.borderColor == "#ffffff07"
+assert picker style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_secondary style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_primary style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_danger style.borderColor == "#ffffff07"
+assert --path page/buttons/row/btn_outline style.borderColor == "#ffffff0e"
+assert segmented style.borderColor == "#ffffff07"
 click picker --wait
-assert picker_popup.expanded == true
-assert picker_popup.style.borderColor == "#ffffff0e"
+assert picker_popup expanded == true
+assert picker_popup style.borderColor == "#ffffff0e"
 key escape --wait
-assert picker_popup.expanded == false
+assert picker_popup expanded == false
 click --in theme --text Light --wait
-assert --in theme --name Light .behavior.selected == true
-assert field.style.borderColor == "#00000007"
-assert read_only.style.borderColor == "#00000007"
-assert picker.style.borderColor == "#00000007"
-assert --path page/buttons/row/btn_secondary .style.borderColor == "#00000007"
-assert --path page/buttons/row/btn_primary .style.borderColor == "#00000007"
-assert --path page/buttons/row/btn_danger .style.borderColor == "#00000007"
-assert --path page/buttons/row/btn_outline .style.borderColor == "#0000000e"
-assert segmented.style.borderColor == "#00000007"
+assert --in theme --name Light behavior.selected == true
+assert field style.borderColor == "#00000007"
+assert read_only style.borderColor == "#00000007"
+assert picker style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_secondary style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_primary style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_danger style.borderColor == "#00000007"
+assert --path page/buttons/row/btn_outline style.borderColor == "#0000000e"
+assert segmented style.borderColor == "#00000007"
 click --in surface --text Glass --wait
 click open_dialog --wait
-assert dialog.style.backdropShader == true
+assert dialog style.backdropShader == true
 screenshot
 key escape --wait
 click --in size --text Large --wait
@@ -36,67 +36,67 @@ screenshot
 test "Tab skips disabled and loading controls and Escape leaves a field editable" --reduced-motion
 click btn_danger
 key tab
-assert btn_toggled.state.keyboardFocus == hot
+assert btn_toggled state.keyboardFocus == hot
 click error_field
 key tab
-assert picker.state.keyboardFocus == hot
+assert picker state.keyboardFocus == hot
 key shift+tab
 key escape
 key x
-assert error_field.value == x
-assert disabled_input.value == Locked
+assert error_field value == x
+assert disabled_input value == Locked
 
 test "Up and Down open a focused combo without moving focus to another control" --reduced-motion
 click error_field
 key tab
 key arrow-down --wait
-assert picker_popup.expanded == true
-assert picker.selectedLabel == Apple
+assert picker_popup expanded == true
+assert picker selectedLabel == Apple
 key arrow-down
 key enter --wait
-assert picker.selectedLabel == Banana
+assert picker selectedLabel == Banana
 key arrow-up --wait
-assert picker_popup.expanded == true
+assert picker_popup expanded == true
 key escape --wait
-assert picker.state.keyboardFocus == hot
-assert picker.selectedLabel == Banana
+assert picker state.keyboardFocus == hot
+assert picker selectedLabel == Banana
 
 test "Tab exits a combo in either direction without selecting the highlighted row" --reduced-motion
 click picker --wait
 key arrow-down
 key tab --wait
-assert picker_popup.expanded == false
-assert picker.selectedLabel == Apple
-assert bare_picker.state.keyboardFocus == hot
+assert picker_popup expanded == false
+assert picker selectedLabel == Apple
+assert bare_picker state.keyboardFocus == hot
 key shift+tab
 key enter --wait
 key shift+tab --wait
-assert picker_popup.expanded == false
-assert error_field.state.keyboardFocus == active
+assert picker_popup expanded == false
+assert error_field state.keyboardFocus == active
 
 test "window materials and floating surfaces stay independent with offscreen fallback" --size 900x600 --theme dark --reduced-motion
 click --in backdrop --name Subtle --wait
-assert --in surface --name Solid .behavior.selected == true
+assert --in surface --name Solid behavior.selected == true
 key Right --wait
-assert --in backdrop --name Layered .state.keyboardFocus != none
+assert --in backdrop --name Layered state.keyboardFocus != none
 key Space --wait
 click --in surface --name Frost --wait
-assert --in backdrop --name Layered .behavior.selected == true
-assert app_bar.style.backgroundColor == "#15151aff"
+assert --in backdrop --name Layered behavior.selected == true
+assert app_bar style.backgroundColor == "#15151aff"
 click --in backdrop --name Frost --wait
-assert --in surface --name Frost .behavior.selected == true
+assert --in surface --name Frost behavior.selected == true
 prefer theme light --wait
-assert app_bar.style.backgroundColor == "#ffffffff"
+assert app_bar style.backgroundColor == "#ffffffff"
 
 test "buttons toggle on click and ignore drags past the click threshold" --reduced-motion
-assert btn_disabled.behavior.disabled == true
+assert btn_disabled behavior.disabled == true
 assert spinner
 click btn_toggled --wait
-assert btn_toggled.toggled == true
+assert btn_toggled toggled == true
 drag custom_button --by 12,0 --wait
-assert --in custom_button --id count .label == "0"
+assert --in custom_button --id count label == "0"
 drag custom_button --by 2,0 --wait
-assert --in custom_button --id count .label == "1"
+assert --in custom_button --id count label == "1"
 
 test "the dialog and toggle ignore modified Escape and Space" --reduced-motion
 click open_dialog --wait
@@ -106,99 +106,99 @@ assert dialog
 key escape --wait
 assert dialog missing
 click toggle --wait
-assert toggle.on == false
+assert toggle on == false
 key Shift+Space --wait
-assert toggle.on == false
+assert toggle on == false
 key Primary+Space --wait
-assert toggle.on == false
-assert toggle_disabled.behavior.disabled == true
+assert toggle on == false
+assert toggle_disabled behavior.disabled == true
 
 test "checkboxes toggle from checked and mixed states" --reduced-motion
 click checkbox --wait
-assert checkbox.checked == false
+assert checkbox checked == false
 click mixed_checkbox --wait
-assert mixed_checkbox.checked == true
-assert disabled_checkbox.behavior.disabled == true
+assert mixed_checkbox checked == true
+assert disabled_checkbox behavior.disabled == true
 click checkbox_button --wait
-assert checkbox_button.checked == true
+assert checkbox_button checked == true
 
 test "the core page shows capped badges and images" --reduced-motion
-assert badge_count.label == "99+"
+assert badge_count label == "99+"
 assert hotkey
-assert logo.data.ready == true
-assert logo_cover.data.fit == cover
-assert logo_cover.data.source.height == 512
+assert logo data.ready == true
+assert logo_cover data.fit == cover
+assert logo_cover data.source.height == 512
 assert image_fallback
 
 test "double and triple clicks select a word and a line before a click clears selection" --reduced-motion
 type field "hello world"
 click field --offset 20,10 --count 2 --wait
-assert field.selectionStart == 0
-assert field.selectionEnd == 5
+assert field selectionStart == 0
+assert field selectionEnd == 5
 click field --offset 20,10 --count 3 --wait
-assert field.selectionEnd == 11
+assert field selectionEnd == 11
 click field --offset 20,10 --wait
 click field --offset 120,10 --wait
-assert field.selectionEnd == null
-assert field.caret == 11
+assert field selectionEnd == null
+assert field caret == 11
 
 test "the core combo box selects by prefix and cycles on repeated letters" --reduced-motion
 click picker --wait
 key d --wait
 key enter --wait
-assert picker.selectedLabel == Damson
+assert picker selectedLabel == Damson
 click picker --wait
 key c
 key h --wait
 key enter --wait
-assert picker.selectedLabel == Cherry
+assert picker selectedLabel == Cherry
 click picker --wait
 key a --wait
 key enter --wait
-assert picker.selectedLabel == Apple
+assert picker selectedLabel == Apple
 
 test "word editing works in every script" --reduced-motion
 type field "привет мир"
 click field --offset 20,10 --count 2 --wait
-assert field.selectionStart == 0
-assert field.selectionEnd == 6
+assert field selectionStart == 0
+assert field selectionEnd == 6
 key end
 key --action edit.deleteWordPrevious
-assert field.value == "привет "
+assert field value == "привет "
 key Primary+a
 type "naïve test"
 key home
 key --action edit.moveWordNext --modifiers Shift
 key backspace
-assert field.value == "test"
+assert field value == "test"
 key Primary+a
 type "你好，世界"
 key --action edit.deleteWordPrevious
-assert field.value == "你好，"
+assert field value == "你好，"
 key Primary+a
 type "ab 𠀀𠀁 cd"
 key --action edit.deleteWordPrevious
 key --action edit.deleteWordPrevious
-assert field.value == "ab "
+assert field value == "ab "
 key Primary+a
 type "سلام می‌روم"
 key --action edit.deleteWordPrevious
-assert field.value == "سلام "
+assert field value == "سلام "
 key Primary+a
 type "a😀b"
 key arrow-left
 key arrow-left
-assert field.caret == 1
+assert field caret == 1
 key arrow-right
-assert field.caret == 3
+assert field caret == 3
 key backspace
-assert field.value == ab
+assert field value == ab
 key Primary+a
 type "x👍🏽é"
 key home
 key arrow-right
 key delete
-assert field.value == "xé"
+assert field value == "xé"
 key end
 key backspace
-assert field.value == x
+assert field value == x

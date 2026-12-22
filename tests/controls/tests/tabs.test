@@ -4,70 +4,70 @@ test "keyboard selection fades just the incoming document unless motion is reduc
 click --in page_transition --text Fade --wait
 click __tabs_item:2 --wait
 key --action tabs.next
-assert active_doc.text == "design.md"
-assert --in doc_content --id __tabs_transition .geometry.transform.translateX == 0
-assert --in doc_content --id __tabs_transition .style.opacity < 1
+assert active_doc text == "design.md"
+assert --in doc_content --id __tabs_transition geometry.transform.translateX == 0
+assert --in doc_content --id __tabs_transition style.opacity < 1
 prefer motion reduced
-assert --in doc_content --id __tabs_transition .style.opacity == 1
+assert --in doc_content --id __tabs_transition style.opacity == 1
 key --action tabs.next
-assert active_doc.text == "release.md"
-assert --in doc_content --id __tabs_transition .style.opacity == 1
+assert active_doc text == "release.md"
+assert --in doc_content --id __tabs_transition style.opacity == 1
 
 test "a reordered tab settles from its release point and loses elevation" --size 1280x1000
 drag __tabs_item:2 --by 190,0
-assert tabs_event.text == "Moved 1 -> 2"
-assert __tabs_item:2.style.layer == drag
-assert __tabs_item:2.style.boxShadow.blurRadius > 0
-assert __tabs_item:2.geometry.transform.translateX == 46
+assert tabs_event text == "Moved 1 -> 2"
+assert __tabs_item:2 style.layer == drag
+assert __tabs_item:2 style.boxShadow.blurRadius > 0
+assert __tabs_item:2 geometry.transform.translateX == 46
 wait --frames 2
-assert __tabs_item:2.geometry.transform.translateX > 0
-assert __tabs_item:2.geometry.transform.translateX < 46
+assert __tabs_item:2 geometry.transform.translateX > 0
+assert __tabs_item:2 geometry.transform.translateX < 46
 wait
-assert __tabs_item:2.geometry.transform.translateX == 0
-assert __tabs_item:2.style.layer == normal
-assert __tabs_item:2.style.boxShadow.blurRadius == 0
+assert __tabs_item:2 geometry.transform.translateX == 0
+assert __tabs_item:2 style.layer == normal
+assert __tabs_item:2 style.boxShadow.blurRadius == 0
 prefer motion reduced
 drag __tabs_item:2 --by -190,0
-assert tabs_event.text == "Moved 2 -> 1"
-assert __tabs_item:2.geometry.transform.translateX == 0
-assert __tabs_item:2.style.layer == normal
+assert tabs_event text == "Moved 2 -> 1"
+assert __tabs_item:2 geometry.transform.translateX == 0
+assert __tabs_item:2 style.layer == normal
 
 test "a tab reorders and settles without a drag shadow" --size 1280x1000
 click drag_shadow --wait
 drag __tabs_item:2 --by 190,0
-assert tabs_event.text == "Moved 1 -> 2"
-assert __tabs_item:2.style.layer == drag
-assert __tabs_item:2.style.boxShadow.blurRadius == 0
-assert __tabs_item:2.style.opacity == 1
+assert tabs_event text == "Moved 1 -> 2"
+assert __tabs_item:2 style.layer == drag
+assert __tabs_item:2 style.boxShadow.blurRadius == 0
+assert __tabs_item:2 style.opacity == 1
 wait
-assert __tabs_item:2.style.layer == normal
-assert documents.activeKey == 1
+assert __tabs_item:2 style.layer == normal
+assert documents activeKey == 1
 
 test "custom documents leave the model before their neighbors finish moving" --size 1280x1000
 click __tabs_item:2 --button middle
 wait --frames 1
-assert documents.count == 3
-assert --in __tabs_exit:2 --id __icon .color == "#30a46cff"
+assert documents count == 3
+assert --in __tabs_exit:2 --id __icon color == "#30a46cff"
 key --action tabs.close
 wait
-assert documents.count == 2
+assert documents count == 2
 click __tabs_newtab
 wait --frames 2
-assert __tabs_item:5.style.opacity < 1
+assert __tabs_item:5 style.opacity < 1
 wait
-assert documents.activeKey == 5
-assert __tabs_item:5.style.opacity == 1
+assert documents activeKey == 5
+assert __tabs_item:5 style.opacity == 1
 
 test "a brief trip off the expanded rail leaves it open"
 click collapse_rail --wait
 hover __tabs_item:100
 wait --frames 22
-assert --in rail --id __tabs_bar .geometry.border.width > 120
+assert --in rail --id __tabs_bar geometry.border.width > 120
 hover folder_effect
 wait --frames 14
-assert --in rail --id __tabs_bar .geometry.border.width > 120
+assert --in rail --id __tabs_bar geometry.border.width > 120
 wait --frames 14
-assert --in rail --id __tabs_bar .geometry.border.width < 60
+assert --in rail --id __tabs_bar geometry.border.width < 60
 
 test "detached documents can close to an empty strip and reopen" --reduced-motion
 click folder_effect --wait
@@ -75,65 +75,65 @@ click __tabs_item:4 --button middle --wait
 click __tabs_item:3 --button middle --wait
 click __tabs_item:2 --button middle --wait
 click __tabs_item:1 --button middle --wait
-assert documents.count == 0
-assert active_doc.text == "No open document"
+assert documents count == 0
+assert active_doc text == "No open document"
 click __tabs_newtab --wait
-assert documents.activeKey == 5
+assert documents activeKey == 5
 click folder_effect --wait
-assert active_doc.text == "Untitled 5"
+assert active_doc text == "Untitled 5"
 
 test "file tints follow tab identity through selection and reorder" --reduced-motion --size 1280x1000
-assert --in __tabs_item:1 --id file_icon .color == "#0090ffff"
-assert --in __tabs_item:2 --id file_icon .color == "#30a46cff"
+assert --in __tabs_item:1 --id file_icon color == "#0090ffff"
+assert --in __tabs_item:2 --id file_icon color == "#30a46cff"
 click __tabs_item:2 --wait
-assert documents.activeKey == 2
+assert documents activeKey == 2
 drag __tabs_item:1 --to __tabs_item:4 --wait
-assert tabs_event.text == "Moved 0 -> 3"
-assert --in __tabs_item:1 --id file_icon .color == "#0090ffff"
-assert --in __tabs_item:2 --id file_icon .color == "#30a46cff"
+assert tabs_event text == "Moved 0 -> 3"
+assert --in __tabs_item:1 --id file_icon color == "#0090ffff"
+assert --in __tabs_item:2 --id file_icon color == "#30a46cff"
 click --in __tabs_item:2 --id __tabs_close --wait
-assert documents.count == 3
-assert tabs_event.text == "Closed 2"
+assert documents count == 3
+assert tabs_event text == "Closed 2"
 
 test "minor movement selects; a reorder leaves selection alone" --reduced-motion --size 1280x1000
 drag __tabs_item:2 --by 2,0 --wait
-assert documents.activeKey == 2
+assert documents activeKey == 2
 drag __tabs_item:1 --to __tabs_item:4 --wait
-assert tabs_event.text == "Moved 0 -> 3"
-assert documents.activeKey == 2
+assert tabs_event text == "Moved 0 -> 3"
+assert documents activeKey == 2
 
 test "documents reorder, close and open" --reduced-motion
-assert documents.count == 4
-assert documents.activeKey == 1
+assert documents count == 4
+assert documents activeKey == 1
 drag __tabs_item:2 --by 300,0 --wait
-assert tabs_event.text == "Moved 1 -> 3"
-assert documents.activeKey == 1
+assert tabs_event text == "Moved 1 -> 3"
+assert documents activeKey == 1
 click __tabs_item:3 --button middle --wait
-assert documents.count == 3
-assert tabs_event.text == "Closed 3"
+assert documents count == 3
+assert tabs_event text == "Closed 3"
 click __tabs_newtab --wait
-assert documents.count == 4
-assert documents.activeKey == 5
+assert documents count == 4
+assert documents activeKey == 5
 
 test "the strip is one Tab stop" --reduced-motion
 click __tabs_item:3 --wait
 key shift+tab
 key tab
-assert __tabs_item:3.state.keyboardFocus == hot
+assert __tabs_item:3 state.keyboardFocus == hot
 key arrow-right
-assert __tabs_item:4.state.keyboardFocus == hot
+assert __tabs_item:4 state.keyboardFocus == hot
 key tab
-assert __tabs_newtab.state.keyboardFocus != none
+assert __tabs_newtab state.keyboardFocus != none
 key shift+tab
-assert __tabs_item:3.state.keyboardFocus == hot
+assert __tabs_item:3 state.keyboardFocus == hot
 key arrow-left
 key delete --wait
-assert documents.count == 3
-assert tabs_event.text == "Closed 2"
+assert documents count == 3
+assert tabs_event text == "Closed 2"
 key Primary+1 --wait
-assert documents.activeKey == 1
+assert documents activeKey == 1
 key Primary+w --wait
-assert documents.count == 2
+assert documents count == 2
 
 test "overflowing documents scroll" --reduced-motion
 click __tabs_newtab
@@ -152,12 +152,12 @@ click __tabs_newtab
 click __tabs_newtab
 click __tabs_newtab
 click __tabs_newtab --wait
-assert documents.count == 20
-assert documents.activeKey == 20
-assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
+assert documents count == 20
+assert documents activeKey == 20
+assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll scroll.x > 0
 click __tabs_item:20 --wait
 key Primary+1 --wait
-assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
+assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll scroll.x == 0
 click __tabs_item:1 --wait
 key arrow-right
 key arrow-right
@@ -171,17 +171,17 @@ key arrow-right
 key arrow-right
 key arrow-right
 key arrow-right --wait
-assert __tabs_item:13.state.keyboardFocus == hot
-assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll .scroll.x > 0
+assert __tabs_item:13 state.keyboardFocus == hot
+assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll scroll.x > 0
 click __tabs_item:13 --wait
-assert documents.activeKey == 13
+assert documents activeKey == 13
 scroll --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll --by 0,-2000 --wait
-assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
+assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll scroll.x == 0
 key Primary+1 --wait
-assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll .scroll.x == 0
+assert --path page/doc_tabs/documents/__tabs_bar/__tabs_scroll scroll.x == 0
 drag __tabs_item:1 --by 1100,0 --wait
-assert tabs_event.text contains "Moved 0 ->"
-assert documents.activeKey == 1
+assert tabs_event text contains "Moved 0 ->"
+assert documents activeKey == 1
 
 test "the rail reveals its active tab and expands on hover" --reduced-motion
 click __tabs_item:104 --wait
@@ -190,27 +190,27 @@ key arrow-down
 key arrow-down
 key arrow-down
 key enter --wait
-assert rail.activeKey == 108
-assert --path page/nav_rail/rail/__tabs_bar/__tabs_scroll .scroll.y > 0
+assert rail activeKey == 108
+assert --path page/nav_rail/rail/__tabs_bar/__tabs_scroll scroll.y > 0
 click collapse_rail --wait
-assert rail.collapsed == true
-assert --path page/nav_rail/rail/__tabs_bar .geometry.border.width < 60
+assert rail collapsed == true
+assert --path page/nav_rail/rail/__tabs_bar geometry.border.width < 60
 hover --path page/nav_rail/rail/__tabs_bar
 wait --frames 20
-assert --path page/nav_rail/rail/__tabs_bar .geometry.border.width > 120
+assert --path page/nav_rail/rail/__tabs_bar geometry.border.width > 120
 
 test "shortcuts follow focus between the rail and document strip" --reduced-motion
 click __tabs_item:103 --wait
 key arrow-down
 key --action tabs.next --wait
-assert rail.activeKey == 104
+assert rail activeKey == 104
 key Primary+2 --wait
-assert rail.activeKey == 101
-assert documents.activeKey == 1
+assert rail activeKey == 101
+assert documents activeKey == 1
 click __tabs_item:2 --wait
 key --action tabs.next --wait
-assert documents.activeKey == 3
-assert rail.activeKey == 101
+assert documents activeKey == 3
+assert rail activeKey == 101
 
 test "resizing reveals the active document without locking the scroll position" --size 1600x1000 --reduced-motion
 click __tabs_newtab
@@ -218,9 +218,9 @@ click __tabs_newtab
 click __tabs_newtab
 click __tabs_newtab
 click __tabs_newtab --wait
-assert documents.activeKey == 9
+assert documents activeKey == 9
 resize 800x900 --wait
-assert --in documents --id __tabs_scroll .scroll.x > 0
+assert --in documents --id __tabs_scroll scroll.x > 0
 click __tabs_item:9 --wait
 scroll --in documents --id __tabs_scroll --by 0,-2000 --wait
-assert --in documents --id __tabs_scroll .scroll.x == 0
+assert --in documents --id __tabs_scroll scroll.x == 0

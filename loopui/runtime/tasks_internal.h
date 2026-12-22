@@ -17,11 +17,15 @@ namespace Tasks
 
 namespace Tasks::Internal
 {
+    constexpr u32 c_maxNamed = 64;
+
     struct Activity
     {
         u32 InFlight = 0;            // Dispatched tasks, excluding native periodic timers.
         u32 Waiting = 0;             // One-shot timers waiting on the virtual clock.
         u64 NextDueUs = UINT64_MAX;  // Earliest virtual deadline, including periodic timers.
+        u32 NamedCount = 0;          // Work between Tasks::Begin and End.
+        const SChar* Named[c_maxNamed] = {};
     };
 
     Activity Snapshot(EventQueue::Queue* queue);

@@ -10,6 +10,8 @@
 namespace Automation
 {
     constexpr u32 DefaultFrameDeltaUs = 16667;
+    constexpr u32 DefaultTimeoutMs = 5000;
+    constexpr u32 MaxTimeoutMs = 300000;
 
     using ActionKind = Host::AutomationActionKind;
     enum class WindowAccess : u8 { Unsupported, Observe, Snapshot, Act };
@@ -130,8 +132,7 @@ namespace Automation
         u32 Frames = 0;
         bool UserIdle = false;
         u32 DeltaUs = DefaultFrameDeltaUs;
-        u32 MaxFrames = 600;
-        u32 TimeoutMs = 5000;
+        u32 TimeoutMs = 0; // 0 when not given.
         Size32 Size = {};
         const SChar* Out = nullptr;
         const SChar* Reference = nullptr;

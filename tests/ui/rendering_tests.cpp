@@ -1320,7 +1320,7 @@ namespace UiTests
             }
             SArena_EndScratch(scratch);
         }
-        DO(app->Engine, "assert panel.style.backdropShader == false");
+        DO(app->Engine, "assert panel style.backdropShader == false");
         Close(app);
     }
 
@@ -1394,7 +1394,7 @@ namespace UiTests
         check(SurfaceMaterial::Glass, Color(0x0000ff), Color(0xffff00));
         const auto solid = UI::Theme::GetColor(UI::Theme::ColorToken::SurfaceRaised);
         check(SurfaceMaterial::Solid, solid, solid);
-        DO(app->Engine, "assert light.style.backdropShader == false");
+        DO(app->Engine, "assert light style.backdropShader == false");
         CHECK(UI::Materials::ResetSurfacePreset(SurfaceMaterial::Glass, MaterialVariant::Heavy));
         CHECK(UI::Materials::GetGlassPreset(MaterialVariant::Heavy) == UI::GlassStyle::Heavy());
         check(SurfaceMaterial::Frost, Color(0xff0000), Color(0x00ff00));
@@ -1463,9 +1463,9 @@ namespace UiTests
         DO(app->Engine, "prefer theme dark --wait");
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "assert small.style.boxShadow.ambient.blurRadius < 20");
-        DO(app->Engine, "assert large.style.boxShadow.ambient.blurRadius > 20");
-        DO(app->Engine, "assert custom.style.boxShadow.blurRadius == 10");
+        DO(app->Engine, "assert small style.boxShadow.ambient.blurRadius < 20");
+        DO(app->Engine, "assert large style.boxShadow.ambient.blurRadius > 20");
+        DO(app->Engine, "assert custom style.boxShadow.blurRadius == 10");
         const auto sample = [&] {
             struct Shadows { int Small, Large, Custom; };
             const auto below = [&](i32 x, i32 bottom) { return 255 - InkAt(app->Engine, x, bottom + 8).R; };
@@ -1484,7 +1484,7 @@ namespace UiTests
         CHECK(regular.Custom == solid.Custom && clear.Custom == solid.Custom);
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Frost);
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "assert small.style.boxShadow.ambient.blurRadius > 20");
+        DO(app->Engine, "assert small style.boxShadow.ambient.blurRadius > 20");
         Close(app);
     }
 
@@ -1614,7 +1614,7 @@ namespace UiTests
         CHECK(App::ReadInk(app).Label > 230);
         background = Color(0x505050);
         DO(engine, "wait --frames 1");
-        DO(engine, "wait --max-frames 6");
+        DO(engine, "wait");
         CHECK(App::ReadInk(app).Label < 160);
         background = Color(0x383838);
         DO(engine, "wait --frames 7");

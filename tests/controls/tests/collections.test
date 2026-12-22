@@ -3,70 +3,70 @@ click --in page_nav --text Collections --wait
 test "a grid can reach offscreen tiles by keyboard" --reduced-motion --size 1280x1000
 scroll --into-view tiles --wait
 assert --in tiles --id __item:1000 missing
-assert --in __item:1 --id folder .icon == Folder
+assert --in __item:1 --id folder icon == Folder
 click --in tiles __item:1 --wait
-assert collections_event.text == "Item 1"
+assert collections_event text == "Item 1"
 key Shift+arrow-right --wait
-assert tiles.selectionCount == 2
+assert tiles selectionCount == 2
 key end --wait
 assert --in tiles --id __item:1 missing
-assert --in tiles --id __item:1000 .current == true
-assert tiles.selectionCount == 1
+assert --in tiles --id __item:1000 current == true
+assert tiles selectionCount == 1
 key enter --wait
-assert collections_event.text == "Item 1000"
+assert collections_event text == "Item 1000"
 
 test "drag selection spans grid rows after scrolling the page" --reduced-motion --size 1100x680
 scroll --into-view tiles --wait
 drag --in tiles __item:1 --to __item:7 --wait
-assert tiles.selectionCount == 7
-assert --in tiles --id __item:7 .current == true
+assert tiles selectionCount == 7
+assert --in tiles --id __item:7 current == true
 
 test "dragging a note moves it without needing a prior click" --reduced-motion --size 1280x1000
-assert --in notes --id __row:1 .index == 0
+assert --in notes --id __row:1 index == 0
 drag --in notes --id __row:1 --by 0,36 --wait
-assert --in notes --id __row:1 .index == 1
-assert collections_event.text == "Design review"
+assert --in notes --id __row:1 index == 1
+assert collections_event text == "Design review"
 
 test "Escape backs out of a palette page before closing the palette" --reduced-motion --size 1280x1000
 click open_palette --wait
 type "the"
 key enter --wait
-assert __cp_content.page == 1
+assert __cp_content page == 1
 key tab
-assert --in __cp_list --id __lv_scroll_content .state.keyboardFocus == active
+assert --in __cp_list --id __lv_scroll_content state.keyboardFocus == active
 key escape --wait
-assert __cp_content.page == 0
+assert __cp_content page == 0
 key escape --wait
 assert __cp_content missing
-assert open_palette.state.keyboardFocus == hot
+assert open_palette state.keyboardFocus == hot
 
 test "collections update selection, order and expansion after filtering and navigation" --reduced-motion --size 1280x1000
 click open_palette --wait
 type "zzz" --wait
-assert __cp_content.count == 0
-assert __cp_content.cursorIndex == -1
+assert __cp_content count == 0
+assert __cp_content cursorIndex == -1
 key backspace
 key backspace
 key backspace
 type "the"
 key enter --wait
-assert __cp_content.page == 1
+assert __cp_content page == 1
 key enter --wait
-assert collections_event.text == "Dark"
+assert collections_event text == "Dark"
 
 click --text Canada --in countries --wait
 key enter --wait
-assert collections_event.text == "Canada"
+assert collections_event text == "Canada"
 
 click --text "Design review" --in notes --wait
 key Alt+arrow-down --wait
-assert collections_event.text == "Design review"
+assert collections_event text == "Design review"
 
 click --text src --in tree --wait
 key arrow-left --wait
-assert tree_event.text == "Toggled 1 (closed)"
+assert tree_event text == "Toggled 1 (closed)"
 key arrow-right --wait
-assert tree_event.text == "Toggled 1 (open)"
+assert tree_event text == "Toggled 1 (open)"
 
 assert --type collectionRow --text file_095.json --in files missing
 click --text Size --in files --wait

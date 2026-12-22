@@ -101,7 +101,7 @@ namespace UiTests
         using App = ControlsComposedContentApp;
         Session* app = OpenFor<App>();
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert tip.open == false");
+        DO(app->Engine, "assert tip open == false");
         DO(app->Engine, "click check_label --wait");
         CHECK(App::Checked);
         DO(app->Engine, "click switch_label --wait");
@@ -111,11 +111,11 @@ namespace UiTests
         DO(app->Engine, "click __remove --in chip --wait");
         CHECK(App::Removed);
         DO(app->Engine, "hover link --wait");
-        DO(app->Engine, "assert link_text.data.style contains underline");
+        DO(app->Engine, "assert link_text data.style contains underline");
         DO(app->Engine, "assert tip_text");
         DO(app->Engine, "click link_text --wait");
         CHECK(App::Linked);
-        DO(app->Engine, "assert tip.open == false");
+        DO(app->Engine, "assert tip open == false");
         DO(app->Engine, "click __dismiss --in notice --wait");
         CHECK(App::Dismissed);
         DO(app->Engine, "click __browse --in zone --wait");
@@ -275,7 +275,7 @@ namespace UiTests
         DO(app->Engine, "click field_lead --wait");
         CHECK(App::LeadingClicked);
         DO(app->Engine, "type field abc");
-        DO(app->Engine, "assert field.value == abc");
+        DO(app->Engine, "assert field value == abc");
         DO(app->Engine, "assert field_trail");
         DO(app->Engine, "assert __text_input_clear_button --in field");
         DO(app->Engine, "assert number_unit");
@@ -286,10 +286,10 @@ namespace UiTests
         CHECK(UI::TagInput::Count(App::Tags) == 1);
 
         DO(app->Engine, "click combo_text --wait");
-        DO(app->Engine, "assert combo.expanded == true");
+        DO(app->Engine, "assert combo expanded == true");
         DO(app->Engine, "click __row:3 --in combo_popup --wait");
-        DO(app->Engine, "assert combo.expanded == false");
-        DO(app->Engine, "assert combo.selectedIndex == 2");
+        DO(app->Engine, "assert combo expanded == false");
+        DO(app->Engine, "assert combo selectedIndex == 2");
 
         DO(app->Engine, "assert chip_icon");
         DO(app->Engine, "click __remove --in multi --wait");
@@ -302,7 +302,7 @@ namespace UiTests
         DO(app->Engine, "click tree --wait");
         DO(app->Engine, "click __row:3 --in tree_popup --wait");
         CHECK(App::TreeSelected == 3);
-        DO(app->Engine, "assert tree_text.text == Cherry");
+        DO(app->Engine, "assert tree_text text == Cherry");
         Close(app);
     }
 

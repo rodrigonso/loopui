@@ -12,7 +12,7 @@ set(tree "${PROJECT}/build/cmake/${platform}")
 set(dir "${tree}/harness/Debug")
 file(MAKE_DIRECTORY "${dir}" "${PROJECT}/fixture/tests")
 file(WRITE "${PROJECT}/loopui.json" [=[{"app":"Fixture","sdk":{"version":"0.0.1"}}]=])
-file(WRITE "${PROJECT}/fixture/tests/launch.test" "assert count.text == 0\n")
+file(WRITE "${PROJECT}/fixture/tests/launch.test" "assert count text == 0\n")
 execute_process(COMMAND "${CLI}" version WORKING_DIRECTORY "${PROJECT}"
     OUTPUT_VARIABLE info COMMAND_ERROR_IS_FATAL ANY)
 string(JSON protocol GET "${info}" result protocolVersion)

@@ -10,7 +10,7 @@ namespace Automation
     {
         enum Option : u32
         {
-            OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OMaxFrames, OTimeoutMs,
+            OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OTimeoutMs,
             OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
             OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom, OUserIdle, OObserve,
@@ -19,7 +19,7 @@ namespace Automation
         constexpr OptionInfo c_options[OptionCount] = {
             { S("--frame"), true }, { S("--wait"), false }, { S("--id"), true }, { S("--type"), true }, { S("--name"), true },
             { S("--path"), true }, { S("--element"), true }, { S("--button"), true },
-            { S("--modifiers"), true }, { S("--delta-us"), true }, { S("--max-frames"), true }, { S("--timeout-ms"), true },
+            { S("--modifiers"), true }, { S("--delta-us"), true }, { S("--timeout-ms"), true },
             { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
             { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
             { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
@@ -33,7 +33,8 @@ namespace Automation
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
         constexpr u64 c_frame = Bit(OFrame);
-        constexpr u64 c_action = c_frame | Bit(OWait) | Bit(OObserve);
+        constexpr u64 c_settle = Bit(OWait) | Bit(OTimeoutMs);
+        constexpr u64 c_action = c_frame | c_settle | Bit(OObserve);
         constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
         constexpr u64 c_targetIdentity = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText);
         constexpr u64 c_target = c_targetIdentity | Bit(OIn);
@@ -230,41 +231,29 @@ namespace Automation
                 return parsed ? value : Text(text);
             }
 
+            bool Comparison(const SChar* const* words)
+            {
+                const SChar* op = words[1];
+                Json::Value names;
+                if (!SplitText(words[0], u'.', &names)) return Invalid(S("A property is names separated by '.', such as value or style.opacity."));
+                if (!IsOperator(op)) return Invalid(S("The operator is ==, !=, <, <=, >, >= or contains."));
+                const Json::Value value = Literal(words[2]);
+                if ((op[0] == u'<' || op[0] == u'>') && !Json::IsNumber(&value)) return Invalid(S("<, <=, > and >= compare with a number."));
+                Out->Condition = { names, op, value, words[2] };
+                return true;
+            }
+
             bool Condition()
             {
-                const bool options = HasAny(c_targetIdentity);
-                const SChar* subject = PositionalCount ? Positionals[0] : nullptr;
-                const SChar *id = nullptr, *path = nullptr;
-                u32 next = 0;
-                if (subject && (!options || subject[0] == u'.'))
-                {
-                    next = 1;
-                    const SChar* dot = subject;
-                    while (*dot && *dot != u'.') ++dot;
-                    if (*dot) path = dot + 1;
-                    if (subject[0] != u'.') id = *dot ? Slice(subject, dot) : subject;
-                    else if (!options) return Invalid(S("A .path goes with target options; with an id, write id.path."));
-                }
-                if (!Target(id)) return false;
-                const SChar* const* rest = Positionals + next;
-                const u32 remaining = PositionalCount - next;
-                if (!path)
-                {
-                    const bool keyword = remaining == 1 && (Is(rest[0], S("missing")) || Is(rest[0], S("exists")));
-                    if (remaining && !keyword)
-                        return Invalid(options ? S("With target options, a condition is missing, exists, or .path, an operator and a value.")
-                                               : S("A condition is missing, exists, or id.path, an operator and a value, such as field.value == Hello."));
-                    Out->Condition.Missing = keyword && Is(rest[0], S("missing"));
-                    return true;
-                }
-                Json::Value names;
-                if (!SplitText(path, u'.', &names)) return Invalid(S("A property is names separated by '.', such as field.value or field.style.opacity."));
-                if (remaining != 2) return Invalid(S("A property takes an operator and a value, such as field.value == Hello."));
-                if (!IsOperator(rest[0])) return Invalid(S("The operator is ==, !=, <, <=, >, >= or contains."));
-                const Json::Value value = Literal(rest[1]);
-                if ((rest[0][0] == u'<' || rest[0][0] == u'>') && !Json::IsNumber(&value)) return Invalid(S("<, <=, > and >= compare with a number."));
-                Out->Condition = { names, rest[0], value, rest[1] };
-                return true;
+                const u32 first = PositionalCount && !HasAny(c_targetIdentity) ? 1 : 0;
+                if (!Target(first ? Positionals[0] : nullptr)) return false;
+                const SChar* const* words = Positionals + first;
+                const u32 count = PositionalCount - first;
+                if (count == 3) return Comparison(words);
+                Out->Condition.Missing = count == 1 && Is(words[0], S("missing"));
+                return !count || Out->Condition.Missing || (count == 1 && Is(words[0], S("exists")))
+                    || Invalid(S("A condition is a target, then exists, missing, or a property, an operator and a value as separate "
+                                 "arguments: field value == Hello."));
             }
 
             bool Fields()
@@ -436,7 +425,7 @@ namespace Automation
                     if (PositionalCount == 2 && !ParseInteger(Positionals[1], 1, UINT32_MAX, &id))
                         return Invalid(S("http release takes the id of a held request, or nothing for all of them."));
                     Out->RequestId = (u32)id;
-                    return Only(c_frame | Bit(OWait), S("http release takes only --wait."));
+                    return Only(c_frame | c_settle, S("http release takes only --wait and --timeout-ms."));
                 }
                 if (PositionalCount != 1) return Invalid(c_usage);
                 if (Is(action, S("offline")) || Is(action, S("live")))
@@ -768,16 +757,12 @@ namespace Automation
 
             bool Wait()
             {
-                i64 frames = 0, delta = 0, maxFrames = 0, timeoutMs = 0;
+                i64 frames = 0, delta = 0;
                 if (!OptionInteger(OFrames, 1, 600, 0, &frames, S("--frames takes a count from 1 to 600."))
-                    || !OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000."))
-                    || !OptionInteger(OMaxFrames, 0, 600, Out->MaxFrames, &maxFrames, S("--max-frames takes a count from 0 to 600."))
-                    || !OptionInteger(OTimeoutMs, 1, 60000, Out->TimeoutMs, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 60000.")))
+                    || !OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000.")))
                     return false;
                 Out->Frames = (u32)frames;
                 Out->DeltaUs = (u32)delta;
-                Out->MaxFrames = (u32)maxFrames;
-                Out->TimeoutMs = (u32)timeoutMs;
                 const bool condition = PositionalCount || HasAny(c_target);
                 if (Has(OUserIdle))
                 {
@@ -787,8 +772,8 @@ namespace Automation
                     return Observe();
                 }
                 if (Has(OFrames))
-                    return (!condition && !HasAny(Bit(OMaxFrames) | Bit(OTimeoutMs)))
-                        || Invalid(S("--frames steps a fixed number of frames, so it takes no condition, --max-frames or --timeout-ms."));
+                    return (!condition && !Has(OTimeoutMs))
+                        || Invalid(S("--frames steps a fixed number of frames, so it takes no condition or --timeout-ms."));
                 if (Has(ODeltaUs)) return Invalid(S("--delta-us goes with --frames."));
                 return (!condition || Condition()) && Observe();
             }
@@ -820,27 +805,26 @@ namespace Automation
                     return Invalid(S("A perf assertion is [id] counter operator number, such as perf layout.computed < 500."));
                 if (HasAny(Bit(OTop) | Bit(OBy))) return Invalid(S("--top and --by shape a report, not an assertion."));
                 if (!Target(first ? Positionals[0] : nullptr)) return false;
-                const SChar* path = Positionals[first];
-                const SChar* op = Positionals[first + 1];
-                const SChar* operand = Positionals[first + 2];
-                Json::Value names;
-                if (!SplitText(path, u'.', &names)) return Invalid(S("A counter is names separated by '.', such as layout.computed."));
-                if (Is(Json::AsString(&names.ArrayValue.Items[0]), S("timings")))
+                if (!Comparison(Positionals + first)) return false;
+                const auto& count = Out->Condition;
+                if (Is(Json::AsString(count.Property.ArrayValue.Items), S("timings")))
                     return Invalid(S("Timings vary between machines and runs, so perf asserts counts only."));
-                if (!IsOperator(op) || Is(op, S("contains"))) return Invalid(S("perf compares counts with ==, !=, <, <=, > or >=."));
-                const Json::Value value = Literal(operand);
-                if (!Json::IsNumber(&value)) return Invalid(S("perf compares counts with a number."));
-                Out->Condition = { names, op, value, operand };
-                return true;
+                return (Json::IsNumber(&count.Value) && !Is(count.Operator, S("contains")))
+                    || Invalid(S("perf compares counts with a number, using ==, !=, <, <=, > or >=."));
             }
 
             bool CommonOptions()
             {
-                i64 frame = 0;
-                if (!OptionInteger(OFrame, 0, UINT32_MAX, 0, &frame, S("--frame takes a frame number."))) return false;
+                i64 frame = 0, timeoutMs = 0;
+                if (!OptionInteger(OFrame, 0, UINT32_MAX, 0, &frame, S("--frame takes a frame number."))
+                    || !OptionInteger(OTimeoutMs, 1, MaxTimeoutMs, 0, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 300000.")))
+                    return false;
                 Out->HasFrame = Has(OFrame);
                 Out->Frame = (u32)frame;
                 Out->Wait = Has(OWait);
+                Out->TimeoutMs = (u32)timeoutMs;
+                if (Out->TimeoutMs && !Out->Wait && Out->Run != Handlers::WaitCommand)
+                    return Invalid(S("--timeout-ms limits a wait, so an action needs --wait too."), S("--timeout-ms"));
                 Out->ObserveId = Value(OObserve);
                 if (Out->ObserveId && Out->ObserveId[0] == u'-' && Out->ObserveId[1] == u'-')
                     return Invalid(S("--observe needs an element id."), S("--observe"));
@@ -884,16 +868,16 @@ namespace Automation
                 c_action | Bit(OButton) | Bit(OModifiers), 2, 2 },
             { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Touch, c_action | Bit(OButton) | Bit(OModifiers), 3, 3 },
             { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, ActionKind::Wait, &Parser::Wait,
-                c_frame | c_target | Bit(OMaxFrames) | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle) | Bit(OObserve), 0, 3 },
-            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_frame | c_target, 0, 3 },
+                c_frame | c_target | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle) | Bit(OObserve), 0, 4 },
+            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_frame | c_target, 0, 4 },
             { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, ActionKind::Perf, &Parser::Perf,
                 c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
             { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, ActionKind::Preferences, &Parser::Prefer,
-                c_frame | Bit(OWait), 0, 2, Handlers::ReportPreferences },
+                c_frame | c_settle, 0, 2, Handlers::ReportPreferences },
             { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::DesktopResponse, c_frame, 1, 2 },
-            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, ActionKind::Clock, &Parser::Clock, c_frame | Bit(OWait), 0, 2, Handlers::ReportClock },
+            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, ActionKind::Clock, &Parser::Clock, c_frame | c_settle, 0, 2, Handlers::ReportClock },
             { S("http"), Handlers::HttpCommand, WindowAccess::Unsupported, ActionKind::HttpRequests, &Parser::HttpCommand,
-                c_frame | Bit(OWait) | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
+                c_frame | c_settle | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
                     | Bit(OCount) | Bit(OReset), 1, 2 },
             { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, ActionKind::FileChanges, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
         };

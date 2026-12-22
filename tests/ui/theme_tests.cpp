@@ -234,7 +234,7 @@ namespace UiTests
         app = OpenFor<ThemeStartupApp>(directory);
         CHECK(Settings::GetTheme() == ocean && Theme::FontSize() == 21);
         DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert sample.data.fontSize == 21");
+        DO(app->Engine, "assert sample data.fontSize == 21");
         CHECK(Settings::SetTheme(Theme::Dark));
         CHECK(Theme::Remove(ocean));
         CHECK(!Theme::Get(ocean, &stored) && Settings::GetTheme() == Theme::Dark);
@@ -329,13 +329,13 @@ namespace UiTests
         DO(app->Engine, "perf --reset");
         ThemeFrameApp::Editing = true;
         DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert before.data.fontSize == 13");
-        DO(app->Engine, "assert after.data.fontSize == 13");
+        DO(app->Engine, "assert before data.fontSize == 13");
+        DO(app->Engine, "assert after data.fontSize == 13");
         DO(app->Engine, "perf requested.layout == 1");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert before.data.fontSize == 22");
-        DO(app->Engine, "assert after.data.fontSize == 22");
+        DO(app->Engine, "assert before data.fontSize == 22");
+        DO(app->Engine, "assert after data.fontSize == 22");
         DO(app->Engine, "perf requested.layout == 0");
         ThemeFrameApp::Editing = false;
         Close(app);

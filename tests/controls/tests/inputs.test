@@ -1,45 +1,45 @@
 click --in page_nav --text Inputs --wait
 
 test "slider keys respect bounds and prevent range handles from crossing" --reduced-motion
-assert volume_slider.value == 40
+assert volume_slider value == 40
 click volume_slider --wait
 key home --wait
-assert volume_slider.value == 0
+assert volume_slider value == 0
 key end --wait
-assert volume_slider.value == 100
+assert volume_slider value == 100
 key arrow-left --wait
-assert volume_slider.value == 99
+assert volume_slider value == 99
 key page-down --wait
-assert volume_slider.value == 89
+assert volume_slider value == 89
 click rating_slider --wait
 key arrow-right --wait
-assert rating_slider.value == 4
-assert disabled_slider.behavior.disabled == true
+assert rating_slider value == 4
+assert disabled_slider behavior.disabled == true
 click --path page/sliders/row/price_range/__low --wait
 key end --wait
-assert price_range.low == 80
+assert price_range low == 80
 key tab --wait
 key home --wait
-assert price_range.high == 80
+assert price_range high == 80
 key end --wait
-assert price_range.high == 100
-assert vertical_slider.value == 50
+assert price_range high == 100
+assert vertical_slider value == 50
 
 test "radio groups select by click and wrap on arrow keys" --reduced-motion
 click --name Team --wait
-assert plan_radio.selected == 2
-assert plan_radio.value == Team
+assert plan_radio selected == 2
+assert plan_radio value == Team
 key arrow-down --wait
-assert plan_radio.selected == 0
+assert plan_radio selected == 0
 key arrow-up --wait
-assert plan_radio.selected == 2
-assert --name Enterprise .behavior.disabled == true
+assert plan_radio selected == 2
+assert --name Enterprise behavior.disabled == true
 click --in shipping_radio --name Express --wait
-assert shipping_radio.selected == 1
+assert shipping_radio selected == 1
 click --name Center --wait
 key arrow-right --wait
-assert align_radio.selected == 2
-assert disabled_radio.behavior.disabled == true
+assert align_radio selected == 2
+assert disabled_radio behavior.disabled == true
 
 test "number fields clamp input, reject invalid edits and disable steppers at limits" --reduced-motion
 scroll page --by 0,300 --wait
@@ -47,44 +47,44 @@ click --path page/number_fields/row/quantity_field/__field --wait
 key Primary+a
 type 12
 key enter --wait
-assert quantity_field.value == 10
-assert --path page/number_fields/row/quantity_field/__field/__steppers/__increment .behavior.disabled == true
+assert quantity_field value == 10
+assert --path page/number_fields/row/quantity_field/__field/__steppers/__increment behavior.disabled == true
 key arrow-down --wait
-assert quantity_field.value == 9
+assert quantity_field value == 9
 key Primary+a
 type abc
 key enter --wait
-assert quantity_field.value == 9
-assert --path page/number_fields/row/quantity_field/__field .value == 9
+assert quantity_field value == 9
+assert --path page/number_fields/row/quantity_field/__field value == 9
 click --path page/number_fields/row/price_field/__field/__steppers/__increment --wait
-assert price_field.value == 20.24
-assert --path page/number_fields/row/max_field/__field/__steppers/__increment .behavior.disabled == true
-assert --path page/number_fields/row/disabled_field/__field .behavior.disabled == true
+assert price_field value == 20.24
+assert --path page/number_fields/row/max_field/__field/__steppers/__increment behavior.disabled == true
+assert --path page/number_fields/row/disabled_field/__field behavior.disabled == true
 
 test "password fields mask typed text and toggle visibility" --reduced-motion
 scroll page --by 0,300 --wait
 type password_field secret
-assert password_field.masked == true
-assert password_field.caret == 6
-assert reveal_password.masked == true
+assert password_field masked == true
+assert password_field caret == 6
+assert reveal_password masked == true
 click --path page/password_fields/row/reveal_password/__text_input_trailing_cluster/__text_input_trailing_button --wait
-assert reveal_password.value == "open sesame"
+assert reveal_password value == "open sesame"
 click --path page/password_fields/row/reveal_password/__text_input_trailing_cluster/__text_input_trailing_button --wait
-assert reveal_password.masked == true
-assert disabled_password.behavior.disabled == true
+assert reveal_password masked == true
+assert disabled_password behavior.disabled == true
 
 test "form fields accept edits and show the document find bar" --reduced-motion --size 1280x1400
 assert ff_email
 assert ff_project
 click ff_toggle_error --wait
-assert ff_toggle_error.on == false
+assert ff_toggle_error on == false
 type ff_email_input "qa@loopui.dev"
-assert ff_email_input.value == "qa@loopui.dev"
+assert ff_email_input value == "qa@loopui.dev"
 click open_find --wait
 assert doc_find_bar
 key escape --wait
 type comment "Multi\nline"
-assert comment.value contains "Multi"
+assert comment value contains "Multi"
 assert document
 assert log
 assert bare_editor
@@ -94,55 +94,55 @@ click --in document --id __te_content
 key --action edit.selectAll
 click --in document --id __te_content --button right --wait
 key arrow-down --wait
-assert document_menu.cursorIndex == 0
-assert --in document_menu --id __dm_content .state.keyboardFocus == active
-assert document.selectionStart == 0
-assert document.selectionEnd == 49
+assert document_menu cursorIndex == 0
+assert --in document_menu --id __dm_content state.keyboardFocus == active
+assert document selectionStart == 0
+assert document selectionEnd == 49
 key enter --wait
-assert document_menu.open == false
-assert --in document --id __te_content .state.keyboardFocus == active
+assert document_menu open == false
+assert --in document --id __te_content state.keyboardFocus == active
 click --in bare_editor --id __te_content
 key --action edit.paste
-assert bare_editor.value == "alpha line one  \nbeta line two\t\nalpha  line three"
+assert bare_editor value == "alpha line one  \nbeta line two\t\nalpha  line three"
 
 test "the keyboard opens the editor context menu and Tab continues from the editor" --size 1280x1400
 click --in document --id __te_content
 key --action edit.selectAll
 key --action nav.contextMenu --wait
-assert document_menu.cursorIndex == 0
+assert document_menu cursorIndex == 0
 key escape --wait
-assert --in document --id __te_content .state.keyboardFocus == active
-assert document.selectionEnd == 49
+assert --in document --id __te_content state.keyboardFocus == active
+assert document selectionEnd == 49
 key --action nav.contextMenu --wait
 key tab --wait
-assert document_menu.open == false
-assert --in log --id __te_content .state.keyboardFocus == active
+assert document_menu open == false
+assert --in log --id __te_content state.keyboardFocus == active
 
 test "showing whitespace preserves the document and keyboard selection" --reduced-motion --size 1280x1400
-assert --in whitespace --name None .behavior.selected == true
+assert --in whitespace --name None behavior.selected == true
 click --in whitespace --text All --wait
-assert --in whitespace --name All .behavior.selected == true
-assert document.value contains "alpha  line three"
+assert --in whitespace --name All behavior.selected == true
+assert document value contains "alpha  line three"
 click --in whitespace --text Selection --wait
 click document --wait
 key --action edit.selectAll --wait
-assert document.selectionStart == 0
-assert document.selectionEnd == 49
+assert document selectionStart == 0
+assert document selectionEnd == 49
 
 test "tag input commits delimited tags and removes them by key or button" --reduced-motion --size 1280x1400
-assert tags.count == 4
+assert tags count == 4
 type --path page/tag_inputs/row/tags/__tag_input_field "ux\n" --wait
-assert tags.count == 5
+assert tags count == 5
 type "alpha,beta," --wait
-assert tags.count == 7
+assert tags count == 7
 key backspace --wait
-assert tags.count == 6
+assert tags count == 6
 click --path page/tag_inputs/row/tags/tag:0/__remove --wait
-assert tags.count == 5
-assert tags_disabled.count == 2
+assert tags count == 5
+assert tags_disabled count == 2
 
 test "the file drop zone filters files and counts browse requests" --reduced-motion --size 1280x1400
 drop file_drop_zone --files photo.png,notes.txt
-assert file_drop_status.text == "Accepted: 1 | Rejected: 1 | Browse: 0"
+assert file_drop_status text == "Accepted: 1 | Rejected: 1 | Browse: 0"
 click --in file_drop_zone --text "Browse files" --wait
-assert file_drop_status.text == "Accepted: 1 | Rejected: 1 | Browse: 1"
+assert file_drop_status text == "Accepted: 1 | Rejected: 1 | Browse: 1"

@@ -123,7 +123,8 @@ frame thread from `App::Shutdown()` is an error. Join app-owned workers before r
 Tasks and HTTP capture the destination queue when work starts. Their completions run on the
 originating context's frame thread. `Tasks::Internal::Snapshot(queue)` and
 `Http::Internal::Snapshot(queue, requests)` report outstanding work. The task snapshot includes
-waiting one-shot timers and the next virtual deadline, including periodic timers. See
+[work the app reports](services.md#work-the-app-runs-itself), waiting one-shot timers and the next
+virtual deadline, including periodic timers. See
 [Services](services.md) for details.
 
 App and UI code use `Clipboard::SetText` and

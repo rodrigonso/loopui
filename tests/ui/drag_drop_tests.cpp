@@ -236,11 +236,11 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "hover increment --wait");
-        DO(app->Engine, "assert increment.state.hot == true");
+        DO(app->Engine, "assert increment state.hot == true");
 
         EventQueue::Sink(Host::GetEvents(app->Host)).PointerMove(-32768, -32768);
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert increment.state.hot == false");
+        DO(app->Engine, "assert increment state.hot == false");
         Close(app);
     }
 
@@ -249,13 +249,13 @@ namespace UiTests
         Session* app = OpenFor<DropRoutingApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "drop inner --files C:/photos/a.png,C:/photos/b.png");
-        DO(engine, "assert last.text == \"inner files 2 C:/photos/a.png\"");
+        DO(engine, "assert last text == \"inner files 2 C:/photos/a.png\"");
         DO(engine, "drop zone_button --url https://example.com/cat.png");
-        DO(engine, "assert last.text == \"zone url https://example.com/cat.png\"");
+        DO(engine, "assert last text == \"zone url https://example.com/cat.png\"");
         DO(engine, "drop inner_label --plain hello");
-        DO(engine, "assert last.text == \"inner text hello\"");
+        DO(engine, "assert last text == \"inner text hello\"");
         DO(engine, "drop zone --offset 4,190 --plain corner");
-        DO(engine, "assert last.text == \"zone text corner\"");
+        DO(engine, "assert last text == \"zone text corner\"");
         FAILS(engine, "drop plain --plain nowhere", "not_drop_target");
         FAILS(engine, "drop open_dialog --plain nowhere", "not_drop_target");
         FAILS(engine, "drop zone", "invalid_arguments");
@@ -272,25 +272,25 @@ namespace UiTests
         Session* app = OpenFor<DropRoutingApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "drop inner --files C:/a.png --hold");
-        DO(engine, "assert hovering.text == inner");
-        DO(engine, "assert inner.state.dropTarget == true");
-        DO(engine, "assert zone.state.dropTarget == false");
-        DO(engine, "assert dragging.text == \"kinds 1 files 1\"");
+        DO(engine, "assert hovering text == inner");
+        DO(engine, "assert inner state.dropTarget == true");
+        DO(engine, "assert zone state.dropTarget == false");
+        DO(engine, "assert dragging text == \"kinds 1 files 1\"");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop zone --offset 4,190 --hold");
-        DO(engine, "assert hovering.text == zone");
+        DO(engine, "assert hovering text == zone");
         FAILS(engine, "drop plain", "not_drop_target");
         DO(engine, "assert hovering missing");
-        DO(engine, "assert dragging.text == \"\"");
+        DO(engine, "assert dragging text == \"\"");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop --leave");
         DO(engine, "assert hovering missing");
-        DO(engine, "assert inner.state.dropTarget == false");
-        DO(engine, "assert last.text == \"\"");
+        DO(engine, "assert inner state.dropTarget == false");
+        DO(engine, "assert last text == \"\"");
         DO(engine, "drop inner --plain held --hold");
         DO(engine, "drop zone --offset 4,190");
-        DO(engine, "assert last.text == \"zone text held\"");
+        DO(engine, "assert last text == \"zone text held\"");
         DO(engine, "assert hovering missing");
         Close(app);
     }
@@ -306,7 +306,7 @@ namespace UiTests
         DO(engine, "assert hovering missing");
         DO(engine, "key escape --wait");
         DO(engine, "drop zone --plain front");
-        DO(engine, "assert last.text == \"zone text front\"");
+        DO(engine, "assert last text == \"zone text front\"");
         Close(app);
     }
 
@@ -319,15 +319,15 @@ namespace UiTests
         CHECK(Input::Internal::Drop::AddFile(payload, S("C:/raw.png"), 10));
         EventQueue::Sink(events).DropEnter(60, 60, Input::Internal::Drop::Summarize(payload));
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert zone.state.dropTarget == true");
+        DO(app->Engine, "assert zone state.dropTarget == true");
         EventQueue::Sink(events).DropMove(500, 400);
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert zone.state.dropTarget == false");
+        DO(app->Engine, "assert zone state.dropTarget == false");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == 0);
         EventQueue::Sink(events).DropMove(60, 60);
         EventQueue::Sink(events).Drop(60, 60, payload);
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert last.text == \"zone files 1 C:/raw.png\"");
+        DO(app->Engine, "assert last text == \"zone files 1 C:/raw.png\"");
         EventQueue::Sink(events).Drop(60, 60, Input::Internal::Drop::Create());
         Close(app);
     }
@@ -337,26 +337,26 @@ namespace UiTests
         Session* app = OpenFor<DropRoutingApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "drop urls_only --files C:/photos/a.png --hold");
-        DO(engine, "assert files_only.state.dropTarget == true");
-        DO(engine, "assert urls_only.state.dropTarget == false");
+        DO(engine, "assert files_only state.dropTarget == true");
+        DO(engine, "assert urls_only state.dropTarget == false");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Files);
         DO(engine, "drop urls_only");
-        DO(engine, "assert last.text == \"files_only files 1 C:/photos/a.png\"");
+        DO(engine, "assert last text == \"files_only files 1 C:/photos/a.png\"");
 
         DO(engine, "drop urls_only --url https://example.com/x --hold");
-        DO(engine, "assert urls_only.state.dropTarget == true");
+        DO(engine, "assert urls_only state.dropTarget == true");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::Urls);
         DO(engine, "drop urls_only");
-        DO(engine, "assert last.text == \"urls_only url https://example.com/x\"");
+        DO(engine, "assert last text == \"urls_only url https://example.com/x\"");
 
         FAILS(engine, "drop files_only --plain nope", "not_drop_target");
 
         DO(engine, "drop dynamic_text --plain hello --hold");
-        DO(engine, "assert dynamic_text.state.dropTarget == true");
-        DO(engine, "assert hovering.text == dynamic_text");
+        DO(engine, "assert dynamic_text state.dropTarget == true");
+        DO(engine, "assert hovering text == dynamic_text");
         CHECK(Host::GetLastOutput(app->Host).DropAcceptedKinds == Input::DropKind::All);
         DO(engine, "drop dynamic_text");
-        DO(engine, "assert last.text == \"dynamic_text text hello\"");
+        DO(engine, "assert last text == \"dynamic_text text hello\"");
         FAILS(engine, "drop dynamic_text --files C:/a.png", "not_drop_target");
         Close(app);
     }

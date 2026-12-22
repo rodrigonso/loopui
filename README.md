@@ -124,7 +124,7 @@ the `loopui` CLI, in Debug and [Release](docs/harness.md#release-builds) alike. 
 $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui start Controls
 & $loopui type field "Typed by an agent"
-& $loopui assert field.value == "Typed by an agent"
+& $loopui assert field value == "Typed by an agent"
 & $loopui screenshot
 & $loopui stop
 ```
@@ -135,7 +135,7 @@ Leave a check behind as a regression test in the app's `tests` directory and run
 ```text
 test "the slider starts at 40"
 click --name Inputs --wait
-assert volume_slider.value == 40
+assert volume_slider value == 40
 ```
 
 An app that opts into `Host::AutomationMode::Attach` also supports

@@ -10,6 +10,29 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ## [Unreleased]
 
+### Added
+
+- [`Tasks::Begin` and `Tasks::End`](docs/services.md#work-the-app-runs-itself) report work on the app's own
+  threads or child processes, so `wait` and `--wait` hold for it and name it on a timeout.
+- `click`, `pointer up` and `touch up` return [`activated`](docs/harness.md#activated): whether a control
+  received the click.
+- Every `--wait` takes `--timeout-ms`, such as `click build --wait --timeout-ms 60000`. The limit is
+  now up to 300000 ms.
+
+### Changed
+
+- **Breaking:** conditions take the property as its own argument, so a target is written the same way
+  everywhere and an ID may contain dots: `assert field.value == Hello` is now
+  `assert field value == Hello`, and `assert --type modal .open == true` is now
+  `assert --type modal open == true`. This also applies to `.test` files.
+- **Breaking:** the automation protocol is now 4. Rebuild apps with the matching SDK.
+- Waiting for a condition lasts until its time limit instead of stopping after 600 frames, which could
+  pass in a fraction of a second offscreen.
+
+### Removed
+
+- **Breaking:** `wait --max-frames`. Use `--timeout-ms`, or `wait --frames N` for an exact count.
+
 ## [0.8.0] - 2026-12-21
 
 ### Added

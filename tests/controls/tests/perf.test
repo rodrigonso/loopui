@@ -15,12 +15,12 @@ perf memory.committedChange == 0
 test "a Light dialog follows the surface material and reuses its textures" --reduced-motion --scale 1
 perf --reset
 click open_dialog --wait
-assert dialog.style.backdropShader == false
+assert dialog style.backdropShader == false
 perf shader.snapshots == 0
 key escape --wait
 click --in surface --text Frost --wait
 click open_dialog --wait
-assert dialog.style.backdropShader == true
+assert dialog style.backdropShader == true
 perf --reset
 wait --frames 2
 perf shader.snapshots == 2
@@ -30,7 +30,7 @@ perf shader.surfaceReuses > 0
 key escape --wait
 click --in surface --text Glass --wait
 click open_dialog --wait
-assert dialog.style.backdropShader == true
+assert dialog style.backdropShader == true
 perf --reset
 wait --frames 2
 perf shader.snapshots == 2

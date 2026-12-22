@@ -180,47 +180,47 @@ namespace UiTests
         DO(app->Engine, "type __cb_search blu --wait");
         App::RowDisabled = true;
         DO(app->Engine, "key enter --wait");
-        DO(app->Engine, "assert cb.expanded == false");
-        DO(app->Engine, "assert cb.selectedIndex == 2");
-        DO(app->Engine, "assert cb.state.keyboardFocus == none");
+        DO(app->Engine, "assert cb expanded == false");
+        DO(app->Engine, "assert cb selectedIndex == 2");
+        DO(app->Engine, "assert cb state.keyboardFocus == none");
         CHECK(SString_IsEmpty(UI::ComboBox::SearchText(App::Combo)));
         Close(app);
     }
 
     static void CheckPickerValidation(Automation::Engine* engine)
     {
-        DO(engine, "assert cb.status == error");
-        DO(engine, "assert dp_range.status == success");
-        DO(engine, "assert dp_err.status == error");
-        DO(engine, "assert tp_warn.status == warning");
-        DO(engine, "assert cp_ok.status == success");
-        DO(engine, "assert ed_err.status == error");
+        DO(engine, "assert cb status == error");
+        DO(engine, "assert dp_range status == success");
+        DO(engine, "assert dp_err status == error");
+        DO(engine, "assert tp_warn status == warning");
+        DO(engine, "assert cp_ok status == success");
+        DO(engine, "assert ed_err status == error");
     }
 
     static void CheckComboBoxSearchAndClear(Automation::Engine* engine)
     {
-        DO(engine, "assert cb.selectedIndex == 2");
+        DO(engine, "assert cb selectedIndex == 2");
         DO(engine, "click --in cb __clear --wait");
-        DO(engine, "assert cb.selectedIndex == -1");
-        DO(engine, "assert cb.expanded == false");
+        DO(engine, "assert cb selectedIndex == -1");
+        DO(engine, "assert cb expanded == false");
         CHECK(PickerRangeSelectionApp::ComboCleared);
 
         DO(engine, "click cb --wait");
-        DO(engine, "assert cb.expanded == true");
+        DO(engine, "assert cb expanded == true");
         DO(engine, "type __cb_search blu --wait");
         CHECK(PickerRangeSelectionApp::ComboLastFiltered == 1);
         CHECK(UI::ComboBox::FilteredCount(PickerRangeSelectionApp::Combo) == 1);
         CHECK(UI::ComboBox::ItemIndex(PickerRangeSelectionApp::Combo, 0) == 3);
         CHECK(UI::ComboBox::ItemIndex(PickerRangeSelectionApp::Combo, 1) == -1);
         DO(engine, "key enter --wait");
-        DO(engine, "assert cb.expanded == false");
-        DO(engine, "assert cb.selectedIndex == 3");
+        DO(engine, "assert cb expanded == false");
+        DO(engine, "assert cb selectedIndex == 3");
         CHECK(SString_IsEmpty(UI::ComboBox::SearchText(PickerRangeSelectionApp::Combo)));
 
         DO(engine, "click cb --wait");
         DO(engine, "key escape --wait");
         DO(engine, "key delete --wait");
-        DO(engine, "assert cb.selectedIndex == -1");
+        DO(engine, "assert cb selectedIndex == -1");
 
         DO(engine, "click cb --wait");
         DO(engine, "type __cb_search zzz --wait");
@@ -232,7 +232,7 @@ namespace UiTests
         DO(engine, "pointer down 2,2");
         DO(engine, "pointer up 2,2");
         DO(engine, "wait");
-        DO(engine, "assert cb.expanded == false");
+        DO(engine, "assert cb expanded == false");
         CHECK(SString_IsEmpty(UI::ComboBox::SearchText(PickerRangeSelectionApp::Combo)));
         DO(engine, "click cb --wait");
         CHECK(UI::ComboBox::FilteredCount(PickerRangeSelectionApp::Combo) == 5);
@@ -259,11 +259,11 @@ namespace UiTests
         CHECK(PickerRangeSelectionApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 18 }) && !UI::Calendar::IsValid(PickerRangeSelectionApp::CalRange.End));
         DO(engine, "click range_cal:20240512 --wait");
         CHECK(PickerRangeSelectionApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 12 }) && PickerRangeSelectionApp::CalRange.End == (UI::Calendar::Date{ 2024, 5, 18 }));
-        DO(engine, "assert range_cal:20240512.selected == true");
-        DO(engine, "assert range_cal:20240515.inRange == true");
-        DO(engine, "assert range_cal:20240515.selected == false");
-        DO(engine, "assert range_cal:20240518.selected == true");
-        DO(engine, "assert range_cal:20240520.inRange == false");
+        DO(engine, "assert range_cal:20240512 selected == true");
+        DO(engine, "assert range_cal:20240515 inRange == true");
+        DO(engine, "assert range_cal:20240515 selected == false");
+        DO(engine, "assert range_cal:20240518 selected == true");
+        DO(engine, "assert range_cal:20240520 inRange == false");
         const auto* calendar = SingleResult(DO(engine, "query range_cal --interactive --depth 0"));
         CHECK(IsText(Json::Get(calendar, S("month")), S("2024-05")));
         CHECK(IsText(Json::Get(calendar, S("selected")), S("2024-05-12")));
@@ -273,18 +273,18 @@ namespace UiTests
         CHECK(PickerRangeSelectionApp::CalRange.Start == (UI::Calendar::Date{ 2024, 5, 22 }) && !UI::Calendar::IsValid(PickerRangeSelectionApp::CalRange.End));
 
         DO(engine, "click dp_range --wait");
-        DO(engine, "assert dp_range.expanded == true");
+        DO(engine, "assert dp_range expanded == true");
         DO(engine, "click dp_range_calendar:20240514 --wait");
-        DO(engine, "assert dp_range.expanded == false");
-        DO(engine, "assert dp_range.start == 2024-05-10");
-        DO(engine, "assert dp_range.end == 2024-05-14");
+        DO(engine, "assert dp_range expanded == false");
+        DO(engine, "assert dp_range start == 2024-05-10");
+        DO(engine, "assert dp_range end == 2024-05-14");
         const auto* range = SingleResult(DO(engine, "query dp_range --interactive --depth 0"));
         CHECK(IsText(Json::Get(range, S("start")), S("2024-05-10")));
         CHECK(IsText(Json::Get(range, S("end")), S("2024-05-14")));
         CHECK(!Json::AsBool(Json::Get(range, S("expanded")), true));
         DO(engine, "key delete --wait");
-        DO(engine, "assert dp_range.start == null");
-        DO(engine, "assert dp_range.end == null");
+        DO(engine, "assert dp_range start == null");
+        DO(engine, "assert dp_range end == null");
     }
 
     void Pickers_FilterAndRangeEdits_ResetSearchAndNormalizeDates()
@@ -363,19 +363,19 @@ namespace UiTests
         checkRange(S("query __ts_tree --fields data"), false);
         CHECK(QueryBox(engine, S("tree_flyout")).Height == popup.Height);
         DO(engine, "type __ts_search Leaf --wait");
-        DO(engine, "assert __ts_tree.count == 70");
+        DO(engine, "assert __ts_tree count == 70");
 
         auto* nodes = PickerVirtualizationApp::Nodes;
         const auto parent = nodes[1];
         nodes[1] = nodes[2];
         nodes[2] = parent;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __ts_tree.count == 70");
+        DO(engine, "assert __ts_tree count == 70");
         DO(engine, "type __ts_search Missing --wait");
         DO(engine, "assert __ts_empty");
         UI::TreeSelect::ClearSearch(PickerVirtualizationApp::Tree);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __ts_tree.count == 70");
+        DO(engine, "assert __ts_tree count == 70");
         Close(app);
     }
 
@@ -458,7 +458,7 @@ namespace UiTests
 
         const u64 fruitsHeightEmpty = QueryBorderDim(engine, S("fruits"), S("height"));
         DO(engine, "click fruits --wait");
-        DO(engine, "assert fruits.expanded == true");
+        DO(engine, "assert fruits expanded == true");
         const auto flyout = QueryBox(engine, S("fruits_flyout"));
         const auto row = QueryBox(engine, S("__row:1"));
         CHECK(flyout.Height == 2 * (row.X - flyout.X) + 5 * row.Height
@@ -466,12 +466,12 @@ namespace UiTests
         DO(engine, "click __row:1 --in fruits_flyout --wait");
         DO(engine, "click __row:3 --in fruits_flyout --wait");
         DO(engine, "click __row:4 --in fruits_flyout --wait");
-        DO(engine, "assert fruits.expanded == true");
+        DO(engine, "assert fruits expanded == true");
         CHECK(UI::MultiSelect::SelectionCount(PickerSelectionApp::Multi) == 3);
         CHECK(UI::MultiSelect::IsSelected(PickerSelectionApp::Multi, 0));
         CHECK(UI::MultiSelect::IsSelected(PickerSelectionApp::Multi, 2));
         CHECK(UI::MultiSelect::IsSelected(PickerSelectionApp::Multi, 3));
-        DO(engine, "assert __more.label == \"+1\"");
+        DO(engine, "assert __more label == \"+1\"");
         CHECK(QueryBorderDim(engine, S("fruits"), S("height")) == fruitsHeightEmpty);
 
         DO(engine, "type __ms_search Date --wait");
@@ -483,29 +483,29 @@ namespace UiTests
         DO(engine, "click __select_all --in fruits_flyout --wait");
         CHECK(UI::MultiSelect::SelectionCount(PickerSelectionApp::Multi) == 5);
         DO(engine, "key Escape --wait");
-        DO(engine, "assert fruits.expanded == false");
+        DO(engine, "assert fruits expanded == false");
         CHECK(SString_IsEmpty(UI::MultiSelect::SearchText(PickerSelectionApp::Multi)));
 
         DO(engine, "click --path root/fruits/__chips/__chip:0/__remove --wait");
         CHECK(!UI::MultiSelect::IsSelected(PickerSelectionApp::Multi, 0));
         CHECK(UI::MultiSelect::SelectionCount(PickerSelectionApp::Multi) == 4);
-        DO(engine, "assert fruits.expanded == false");
+        DO(engine, "assert fruits expanded == false");
 
         DO(engine, "click __clear --in fruits --wait");
         CHECK(UI::MultiSelect::SelectionCount(PickerSelectionApp::Multi) == 0);
 
         DO(engine, "click org --wait");
-        DO(engine, "assert org.expanded == true");
+        DO(engine, "assert org expanded == true");
         DO(engine, "click __row:1 --in org_flyout --wait");
-        DO(engine, "assert org.expanded == true");
+        DO(engine, "assert org expanded == true");
         CHECK(UI::TreeSelect::IsExpanded(PickerSelectionApp::Tree, 1));
         CHECK(UI::TreeSelect::SelectedNodeID(PickerSelectionApp::Tree) == 0);
 
         DO(engine, "type __ts_search UI --wait");
         DO(engine, "click __row:3 --in org_flyout --wait");
         CHECK(UI::TreeSelect::SelectedNodeID(PickerSelectionApp::Tree) == 3);
-        DO(engine, "assert org.expanded == false");
-        DO(engine, "assert org.selectedLabel == \"Engineering / Platform / UI\"");
+        DO(engine, "assert org expanded == false");
+        DO(engine, "assert org selectedLabel == \"Engineering / Platform / UI\"");
         const u64 orgRight = QueryBorderDim(engine, S("org"), S("x"))
             + QueryBorderDim(engine, S("org"), S("width"));
         const u64 chevronRight = QueryNumber(engine, S("query --path root/org/__icon --fields geometry.border"), { S("geometry"), S("border"), S("x") })

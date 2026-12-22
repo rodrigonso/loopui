@@ -164,6 +164,30 @@ void ScanDone(void* context)   // UI thread, in a frame
 Tasks::Submit(RunScan, ScanDone, g_scan);
 ```
 
+### Work the app runs itself
+
+The [harness](harness.md#how-it-drives-the-app) waits for tasks and HTTP requests, but can't see the app's own
+threads, child processes or sockets. Report that work with `Tasks::Begin` and `Tasks::End`, and
+`wait` and `--wait` hold until its result is on screen, or name it in `work` when they time out:
+
+```cpp
+g_checkout = Tasks::Begin(S("git checkout"));      // frame thread
+
+// on the app's own thread, when the command exits:
+EventQueue::Call(queue, ShowCheckout, result);     // hand back the result first
+Tasks::End(g_checkout);
+```
+
+- `Begin` runs on the context's frame thread and `End` on any thread. The name must stay valid until
+  `End`; a literal does.
+- Hand the result back before `End`. The work counts as finished in the frame that handles it, so a
+  wait never settles between the two.
+- `Cancel` drops the work at once. Work still open when the context closes is dropped too, and a late,
+  repeated or invalid `End` is ignored.
+- Up to 64 can be open at once, separately from tasks. Beyond that `Begin` returns
+  `Tasks::InvalidHandle` and the harness doesn't wait for the extra work.
+- Don't report work that never ends, such as a file watcher or an open connection.
+
 ## JSON
 
 See `loopui docs api JSON --raw` for `Json::Value` and all `Parse`/`Serialize`/`Make*`/`Is*`/`As*`

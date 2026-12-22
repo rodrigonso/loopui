@@ -196,39 +196,39 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
 
         DO(engine, "wait --frames 1");
-        DO(engine, "assert sf_input.value == hello");
-        DO(engine, "assert sf_editor.value == \"line 1\\nline 2\"");
-        DO(engine, "assert sf_rich.text == \"styled text\"");
-        DO(engine, "assert sf_toasts.count == 1");
+        DO(engine, "assert sf_input value == hello");
+        DO(engine, "assert sf_editor value == \"line 1\\nline 2\"");
+        DO(engine, "assert sf_rich text == \"styled text\"");
+        DO(engine, "assert sf_toasts count == 1");
 
         ComponentStateMutationApp::MutateAfterBuild = true;
         DO(engine, "wait --frames 1");
-        DO(engine, "assert sf_input.value == hello");
-        DO(engine, "assert sf_editor.value == \"line 1\\nline 2\"");
-        DO(engine, "assert sf_rich.text == \"styled text\"");
+        DO(engine, "assert sf_input value == hello");
+        DO(engine, "assert sf_editor value == \"line 1\\nline 2\"");
+        DO(engine, "assert sf_rich text == \"styled text\"");
         DO(engine, "wait --frames 1");
-        DO(engine, "assert sf_input.value == mutated_in");
-        DO(engine, "assert sf_editor.value == mutated_ed");
-        DO(engine, "assert sf_rich.text == mutated_rt");
+        DO(engine, "assert sf_input value == mutated_in");
+        DO(engine, "assert sf_editor value == mutated_ed");
+        DO(engine, "assert sf_rich text == mutated_rt");
 
         ComponentStateMutationApp::Current = ComponentStateMutationApp::Phase::ReleaseInBuild;
         DO(engine, "wait --frames 1");
-        DO(engine, "assert sf_input.value == mutated_in");
-        DO(engine, "assert sf_editor.value == mutated_ed");
-        DO(engine, "assert sf_rich.text == mutated_rt");
-        DO(engine, "assert sf_toasts.count == 1");
+        DO(engine, "assert sf_input value == mutated_in");
+        DO(engine, "assert sf_editor value == mutated_ed");
+        DO(engine, "assert sf_rich text == mutated_rt");
+        DO(engine, "assert sf_toasts count == 1");
 
         DO(engine, "wait --frames 1");
         DO(engine, "assert sf_input missing");
 
         ComponentStateMutationApp::Current = ComponentStateMutationApp::Phase::Recreate;
         DO(engine, "wait --frames 1");
-        DO(engine, "assert sf_input.value == hello");
+        DO(engine, "assert sf_input value == hello");
         ComponentStateMutationApp::Current = ComponentStateMutationApp::Phase::ReleaseInEnd;
         DO(engine, "wait --frames 1");
-        DO(engine, "assert sf_input.value == hello");
-        DO(engine, "assert sf_editor.value == \"line 1\\nline 2\"");
-        DO(engine, "assert sf_rich.text == \"styled text\"");
+        DO(engine, "assert sf_input value == hello");
+        DO(engine, "assert sf_editor value == \"line 1\\nline 2\"");
+        DO(engine, "assert sf_rich text == \"styled text\"");
         DO(engine, "wait --frames 1");
         DO(engine, "assert sf_input missing");
 

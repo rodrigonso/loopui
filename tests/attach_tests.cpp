@@ -538,14 +538,14 @@ namespace
             run(0, S("wait"), S("--user-idle"));
             run(0, S("query"), S("field"));
             run(0, S("assert"), S("shared"));
-            run(0, S("assert"), S("driver_status.label"), S("=="), S("Connected"));
+            run(0, S("assert"), S("driver_status"), S("label"), S("=="), S("Connected"));
             run(0, S("assert"), S("driver_pointer"), S("missing"));
             run(0, S("type"), S("field"), S("live"));
             run(0, S("key"), S("!"));
             run(0, S("assert"), S("driver_pointer"));
             run(1, S("click"), S("interrupt"));
             run(0, S("wait"), S("--user-idle"));
-            run(0, S("assert"), S("driver_status.label"), S("=="), S("Observing"));
+            run(0, S("assert"), S("driver_status"), S("label"), S("=="), S("Observing"));
             run(0, S("assert"), S("driver_pointer"), S("missing"));
             run(1, S("click"), S("action"));
             run(0, S("assert"), S("done"), S("missing"));
@@ -573,7 +573,7 @@ namespace
             run(0, S("detach"));
             run(0, S("attach"), pid);
             run(0, S("assert"), S("driver_pointer"), S("missing"));
-            run(0, S("assert"), S("field.value"), S("=="), S("live!"));
+            run(0, S("assert"), S("field"), S("value"), S("=="), S("live!"));
             run(0, S("stop"));
         }
         int exit = -1;

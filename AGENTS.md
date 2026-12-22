@@ -21,7 +21,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 
 # 2. Drive and check it (pipe multi-step sequences to `run -` to reuse one connection).
 & $loopui type field Hello
-& $loopui assert field.value == Hello
+& $loopui assert field value == Hello
 & $loopui click open_dialog --wait
 & $loopui wait dialog
 
@@ -85,8 +85,10 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 - **Virtual time:** The app only advances when the CLI steps it. Pass `--wait` after actions that
   animate (decorative effects like `Spinner` and indeterminate progress bars use
   `FrameReason::Decorative` and do not block settle; any custom continuous `FrameReason::Animation`
-  requester is reported in `requesters` on timeout); use `wait --frames N` (60 ≈ 1s) to step past
-  hover/tooltip timers; use `clock` / `clock set` to test dates.
+  requester is reported in `requesters` on timeout; work on the app's own threads is waited for only
+  between `Tasks::Begin` and `End`); add `--timeout-ms N` for slow work; use
+  `wait --frames N` (60 ≈ 1s) to step past hover/tooltip timers; use `clock` / `clock set` to test dates.
+- **`activated: false`** on a click means no control received it: check the state before retrying.
 - **Exit codes:** `0` ok; `1` app rejected command or assertion failed (app still running);
   `2` CLI/transport/build/crash error (`app_exited`, `build_failed`, `stale_build`,
   `unknown_property` with `suggestion`, `unknown_action`, `timeout`). A rejected action

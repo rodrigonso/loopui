@@ -114,7 +114,7 @@ namespace UiTests
         const u64 save = width(S("fallback"));
         const u64 wide = width(S("custom"));
         CHECK(native && save && wide);
-        DO(app->Engine, "assert reference.icon == glyph:0x57");
+        DO(app->Engine, "assert reference icon == glyph:0x57");
 
         DO(app->Engine, "perf --reset");
         App::Next.Build = [] { Icons::RegisterCatalog(Icons::SemanticCatalog, App::Chevron<'i'>); };
@@ -125,7 +125,7 @@ namespace UiTests
         const u64 narrow = width(chevron);
         CHECK(narrow > 0 && narrow < wide);
         CHECK(width(S("fallback")) == save && width(S("custom")) == wide);
-        DO(app->Engine, "assert --in picker --id __icon .icon == ChevronDown");
+        DO(app->Engine, "assert --in picker --id __icon icon == ChevronDown");
 
         DO(app->Engine, "perf --reset");
         App::Next.Build = []
@@ -240,8 +240,8 @@ namespace UiTests
     {
         Session* app = OpenFor<IconImageSourceApp>();
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert direct.icon == image");
-        DO(app->Engine, "assert semantic.icon == Save");
+        DO(app->Engine, "assert direct icon == image");
+        DO(app->Engine, "assert semantic icon == Save");
         CHECK(QueryBorderDim(app->Engine, S("semantic"), S("width")) == 80);
         CHECK(Json::IsObject(Json::Get(Automation::Result(DO(app->Engine, "ink semantic")), S("bounds"))));
         CHECK(RenderedBoxesEqual(app, S("direct"), S("semantic")));

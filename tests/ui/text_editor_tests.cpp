@@ -358,7 +358,7 @@ namespace UiTests
         DO(app->Engine, "wait --frames 1");
         DO(app->Engine, "type ! --wait");
         CHECK(TextEditorLargeEditApp::BuildBytes < 64 * 1024);
-        DO(app->Engine, "assert document.caret == 262145");
+        DO(app->Engine, "assert document caret == 262145");
         DO(app->Engine, "key --action edit.moveDocumentStart --wait");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "key x");
@@ -373,8 +373,8 @@ namespace UiTests
             && Json::AsString(value)[c_length - 1] == u'\n' && Json::AsString(value)[c_length] == u'!');
         UI::TextEditor::SetText(document, S("first\nsecond"), 12);
         DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert document.caret == 0");
-        DO(app->Engine, "assert document.firstVisibleLine == 0");
+        DO(app->Engine, "assert document caret == 0");
+        DO(app->Engine, "assert document firstVisibleLine == 0");
         Close(app);
     }
 
@@ -430,7 +430,7 @@ namespace UiTests
         UI::TextEditor::SetText(output, text, length);
         DO(app->Engine, "wait --frames 2");
         DO(app->Engine, "scroll output --by 0,10000 --wait");
-        DO(app->Engine, "assert page.scroll.y == 0");
+        DO(app->Engine, "assert page scroll.y == 0");
         const UI::TextEditor::ViewportInfo view = UI::TextEditor::Viewport(output);
         const f32 below = (f32)c_lines * view.LineHeight
             - ((f32)view.FirstVisibleLine * view.LineHeight + view.ScrollOffsetY);
@@ -789,8 +789,8 @@ namespace UiTests
 
     static void CheckRadioDescriptions(Automation::Engine* engine)
     {
-        DO(engine, "assert __item:0.description == \"Runs locally in milliseconds\"");
-        DO(engine, "assert __item:1.description == \"Full verification suite\"");
+        DO(engine, "assert __item:0 description == \"Runs locally in milliseconds\"");
+        DO(engine, "assert __item:1 description == \"Full verification suite\"");
         DO(engine, "click __item:1");
         CHECK(TextEditorFindBarApp::RadioSel == 1);
     }
@@ -798,10 +798,10 @@ namespace UiTests
     static void CheckTopSheet(Automation::Engine* engine)
     {
         DO(engine, "click open_sheet --wait");
-        DO(engine, "assert top_sheet.open == true");
-        DO(engine, "assert top_sheet.side == top");
-        DO(engine, "assert top_sheet.geometry.border.y == 0");
-        DO(engine, "assert top_sheet.geometry.border.width == 760");
+        DO(engine, "assert top_sheet open == true");
+        DO(engine, "assert top_sheet side == top");
+        DO(engine, "assert top_sheet geometry.border.y == 0");
+        DO(engine, "assert top_sheet geometry.border.width == 760");
         DO(engine, "click __close --in top_sheet --wait");
         DO(engine, "assert top_sheet missing");
     }
@@ -812,31 +812,31 @@ namespace UiTests
         DO(engine, "click open_find");
         CHECK(UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
         DO(engine, "type __find_query foo");
-        DO(engine, "assert find_bar.matchCount == 4");
-        DO(engine, "assert find_bar.currentMatch == 1");
+        DO(engine, "assert find_bar matchCount == 4");
+        DO(engine, "assert find_bar currentMatch == 1");
 
         DO(engine, "key Enter --wait");
-        DO(engine, "assert find_bar.currentMatch == 2");
-        DO(engine, "assert __find_count.text == \"2 of 4\"");
+        DO(engine, "assert find_bar currentMatch == 2");
+        DO(engine, "assert __find_count text == \"2 of 4\"");
         DO(engine, "key Shift+Enter --wait");
-        DO(engine, "assert find_bar.currentMatch == 1");
-        DO(engine, "assert __find_count.text == \"1 of 4\"");
+        DO(engine, "assert find_bar currentMatch == 1");
+        DO(engine, "assert __find_count text == \"1 of 4\"");
 
         DO(engine, "click __find_case");
-        DO(engine, "assert find_bar.caseSensitive == true");
-        DO(engine, "assert find_bar.matchCount == 3");
+        DO(engine, "assert find_bar caseSensitive == true");
+        DO(engine, "assert find_bar matchCount == 3");
         DO(engine, "click __find_word");
-        DO(engine, "assert find_bar.wholeWord == true");
-        DO(engine, "assert find_bar.matchCount == 2");
+        DO(engine, "assert find_bar wholeWord == true");
+        DO(engine, "assert find_bar matchCount == 2");
 
         DO(engine, "click __toggle_replace");
-        DO(engine, "assert find_bar.showReplace == true");
+        DO(engine, "assert find_bar showReplace == true");
         DO(engine, "type __replace_input baz");
         DO(engine, "click __replace_one");
-        DO(engine, "assert find_bar.matchCount == 1");
+        DO(engine, "assert find_bar matchCount == 1");
         CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorFindBarApp::Editor).Data, S("baz Foo foobar foo")) == 0);
         DO(engine, "click __replace_all");
-        DO(engine, "assert find_bar.matchCount == 0");
+        DO(engine, "assert find_bar matchCount == 0");
         CHECK(SStr_Compare(UI::TextEditor::Text(TextEditorFindBarApp::Editor).Data, S("baz Foo foobar baz")) == 0);
 
         DO(engine, "click __find_query");
@@ -844,7 +844,7 @@ namespace UiTests
         CHECK(!UI::TextEditor::IsFindBarOpen(TextEditorFindBarApp::FindBar));
         DO(engine, "assert find_bar missing");
         DO(engine, "click open_find");
-        DO(engine, "assert find_bar.showReplace == false");
+        DO(engine, "assert find_bar showReplace == false");
     }
 
     void TextEditor_FindBarNavigation_FiltersAndReplacesMatches()
@@ -1049,9 +1049,9 @@ namespace UiTests
         Session* app = OpenFor<TextEditorGutterScrollApp>({ 480, 240 });
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert ed.lineGaps == 3");
-        DO(engine, "assert ed.gutterColumns == 3");
-        DO(engine, "assert ed.lineNumbers == true");
+        DO(engine, "assert ed lineGaps == 3");
+        DO(engine, "assert ed gutterColumns == 3");
+        DO(engine, "assert ed lineNumbers == true");
 
         const UI::TextEditor::ViewportInfo vp0 = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
         CHECK(vp0.TotalVisualRows == 14);
@@ -1097,7 +1097,7 @@ namespace UiTests
         CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 18);
 
         TextEditorGutterScrollApp::PinOutOfRangeScroll = true;
-        DO(engine, "wait --max-frames 8");
+        DO(engine, "wait");
         const UI::TextEditor::ViewportInfo vpMax = UI::TextEditor::Viewport(TextEditorGutterScrollApp::Editor);
         CHECK(vpMax.ScrollY > vpFrac.ScrollY && vpMax.ScrollY <= vpMax.ContentHeight);
         CHECK(vpMax.ScrollX > 0.0f);
@@ -1128,7 +1128,7 @@ namespace UiTests
         CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 62);
         const i32 wrappedTop = TextEditorGutterScrollApp::Anchor->Top;
         DO(engine, "scroll root --by 0,12 --unit pixel --wait");
-        DO(engine, "assert root.scroll.y == 12");
+        DO(engine, "assert root scroll.y == 12");
         DO(engine, "wait --frames 1");
         CHECK(TextEditorGutterScrollApp::Anchor && TextEditorGutterScrollApp::Anchor->Top == wrappedTop - 12);
         CHECK(TextEditorGutterScrollApp::Hit.Or(UINT32_MAX) == 62);

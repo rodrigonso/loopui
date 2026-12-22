@@ -12,13 +12,13 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "click increment --wait");
-        DO(app->Engine, "assert count.text == 1");
+        DO(app->Engine, "assert count text == 1");
         DO(app->Engine, "key enter --wait");
-        DO(app->Engine, "assert count.text == 2");
+        DO(app->Engine, "assert count text == 2");
         DO(app->Engine, "key numpad-enter --wait");
-        DO(app->Engine, "assert count.text == 3");
+        DO(app->Engine, "assert count text == 3");
         DO(app->Engine, "key Primary+i --wait");
-        DO(app->Engine, "assert count.text == 4");
+        DO(app->Engine, "assert count text == 4");
         FAILS(app->Engine, "click missing_button", "missing_target");
         FAILS(app->Engine, "click --wait", "invalid_arguments");
         Close(app);

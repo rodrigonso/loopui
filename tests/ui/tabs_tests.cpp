@@ -148,12 +148,12 @@ namespace UiTests
         App::Probe = { first.Left + 2, (first.Top + first.Bottom) / 2 };
         App::First = 1;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert strip.count == 1");
+        DO(engine, "assert strip count == 1");
         CHECK(QueryCount(engine, S("query __tabs_item:1")) == 0);
         CHECK(QueryCount(engine, S("query __tabs_close")) == 1);
         CHECK(App::Hit.Index == -1 && App::Hit.OnBar);
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
-        DO(engine, "assert __tabs_transition.style.opacity < 1");
+        DO(engine, "assert __tabs_transition geometry.transform.translateX == 0");
+        DO(engine, "assert __tabs_transition style.opacity < 1");
         const Rect32 moving = QueryBorderBox(engine, S("__tabs_item:2"));
         CHECK(first.Left < moving.Left && moving.Left < second.Left);
         CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left - moving.Right == plus - second.Right);
@@ -175,12 +175,12 @@ namespace UiTests
 
         App::First = 0;
         DO(engine, "wait --frames 3");
-        DO(engine, "assert __tabs_item:1.style.opacity > 0");
-        DO(engine, "assert __tabs_item:1.style.opacity < 1");
+        DO(engine, "assert __tabs_item:1 style.opacity > 0");
+        DO(engine, "assert __tabs_item:1 style.opacity < 1");
         const i32 opening = QueryBorderBox(engine, S("__tabs_item:2")).Left;
         CHECK(first.Left < opening && opening < second.Left);
         DO(engine, "prefer motion reduced");
-        DO(engine, "assert __tabs_item:1.style.opacity == 1");
+        DO(engine, "assert __tabs_item:1 style.opacity == 1");
         CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == plus);
         App::First = 1;
         DO(engine, "wait --frames 1");
@@ -196,11 +196,11 @@ namespace UiTests
         App::Options.Content.Transition = UI::Tabs::PageTransition::SlideFade;
         App::Active = 1;
         DO(engine, "wait --frames 3");
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX > 0");
+        DO(engine, "assert __tabs_transition geometry.transform.translateX > 0");
         const auto before = App::PageOpacity(engine);
         App::Active = 0;
         DO(engine, "wait --frames 1");
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX < 0");
+        DO(engine, "assert __tabs_transition geometry.transform.translateX < 0");
         CHECK(App::PageOpacity(engine) > before);
         DO(engine, "wait");
         CHECK(App::PageOpacity(engine) == 1);
@@ -220,7 +220,7 @@ namespace UiTests
         App::Active = 1;
         DO(engine, "wait --frames 1");
         CHECK(fabs(App::PageOpacity(engine) - 0.6) < 0.001);
-        DO(engine, "assert __tabs_transition.geometry.transform.translateY == 0");
+        DO(engine, "assert __tabs_transition geometry.transform.translateY == 0");
         App::Active = 0;
         DO(engine, "wait --frames 1 --delta-us 100000");
         CHECK(fabs(App::PageOpacity(engine) - 0.9) < 0.001);
@@ -239,14 +239,14 @@ namespace UiTests
         App::Active = 1;
         DO(engine, "wait --frames 3");
         CHECK(App::PageOpacity(engine) == 1);
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+        DO(engine, "assert __tabs_transition geometry.transform.translateX == 0");
         const auto* label = SingleResult(DO(engine, "query --in __tabs_item:1 --id __label --fields color"));
         const Color mid = JsonColor(Json::Get(label, S("color")));
         CHECK(mid.R > 0 && mid.R < 255);
         App::Active = 0;
         DO(engine, "wait --frames 1");
         DO(engine, "wait");
-        DO(engine, "assert --in __tabs_item:1 --id __label .color == #ffffffff");
+        DO(engine, "assert --in __tabs_item:1 --id __label color == #ffffffff");
         Close(app);
     }
 
@@ -264,12 +264,12 @@ namespace UiTests
         DO(engine, "wait --frames 1");
         Pointer(engine, S("move"), { start.X, start.Y + 100 });
         DO(engine, "wait --frames 1");
-        DO(engine, "assert __tabs_item:1.style.opacity == 0");
-        DO(engine, "assert __tabs_newtab_group.geometry.transform.translateX < 0");
+        DO(engine, "assert __tabs_item:1 style.opacity == 0");
+        DO(engine, "assert __tabs_newtab_group geometry.transform.translateX < 0");
         Pointer(engine, S("move"), start);
         DO(engine, "wait --frames 1");
-        DO(engine, "assert __tabs_item:1.style.opacity == 1");
-        DO(engine, "assert __tabs_newtab_group.geometry.transform.translateX == 0");
+        DO(engine, "assert __tabs_item:1 style.opacity == 1");
+        DO(engine, "assert __tabs_newtab_group geometry.transform.translateX == 0");
         Pointer(engine, S("up"), start);
         Close(app);
     }
@@ -289,8 +289,8 @@ namespace UiTests
 
         App::Options.Disabled(false).Opacity(0.5f).Clickable(false).Hoverable(false);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert strip.style.opacity == 0.5");
-        DO(engine, "assert __tabs_item:1.reorderable == false");
+        DO(engine, "assert strip style.opacity == 0.5");
+        DO(engine, "assert __tabs_item:1 reorderable == false");
         for (const auto* id : { S("__tabs_item:2"), S("--id __tabs_close --in __tabs_item:1"), S("__tabs_newtab") })
         {
             const Rect32 box = QueryBorderBox(engine, id);
@@ -311,8 +311,8 @@ namespace UiTests
         Session* app = OpenFor<App>();
         App::Options.Orientation(UI::Tabs::Orientation::Vertical).Collapsed().AutoExpandOnHover(false);
         DO(app->Engine, "wait --frames 3");
-        DO(app->Engine, "assert --in __tabs_item:1 --id __glyph .text == \U0001F4C1");
-        DO(app->Engine, "assert --in __tabs_item:2 --id __glyph .text == ?");
+        DO(app->Engine, "assert --in __tabs_item:1 --id __glyph text == \U0001F4C1");
+        DO(app->Engine, "assert --in __tabs_item:2 --id __glyph text == ?");
         const Rect32 button = QueryBorderBox(app->Engine, S("__tabs_newtab"));
         CHECK(button.Bottom > button.Top && App::Bar.Geometry.ContentEnd == button.Bottom);
         const Rect32 item = QueryBorderBox(app->Engine, S("__tabs_item:1"));
@@ -553,7 +553,7 @@ namespace UiTests
         Pointer(engine, S("up"), at, S("middle"));
         CHECK(Host::GetLastOutput(app->Host).Reasons & UI::FrameReason::Layout);
         DO(engine, "wait --frames 1");
-        DO(engine, "assert strip.count == 2");
+        DO(engine, "assert strip count == 2");
         DO(engine, "assert __tabs_exit:2");
         DO(engine, "wait");
         DO(engine, "assert __tabs_exit:2 missing");
@@ -584,7 +584,7 @@ namespace UiTests
             Pointer(engine, S("move"), { at.X, 200 });
             DO(engine, "wait");
             CHECK(QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:5")).Left > target.Left);
-            DO(engine, "assert __tabs_scroll.scroll.x == 0");
+            DO(engine, "assert __tabs_scroll scroll.x == 0");
             Close(app);
         }
     }
@@ -596,8 +596,8 @@ namespace UiTests
         DO(engine, "wait");
         const Rect32 target = QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:7"));
         DO(engine, "click --in __tabs_item:7 --id __tabs_close --wait");
-        DO(engine, "assert strip.activeKey == 8");
-        DO(engine, "assert __tabs_scroll.scroll.x == 0");
+        DO(engine, "assert strip activeKey == 8");
+        DO(engine, "assert __tabs_scroll scroll.x == 0");
         CHECK(QueryBorderBox(engine, S("--id __tabs_close --in __tabs_item:8")).Left == target.Left);
         Close(app);
     }
@@ -795,14 +795,14 @@ namespace UiTests
         Pointer(engine, S("move"), center);
         Pointer(engine, S("down"), center);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX < 1");
+        DO(engine, "assert --in __tabs_newtab --id __icon geometry.transform.scaleX < 1");
         CHECK(QueryBorderBox(engine, S("__tabs_newtab")).Left == button.Left);
         Pointer(engine, S("up"), center);
         DO(engine, "wait");
-        DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX == 1");
+        DO(engine, "assert --in __tabs_newtab --id __icon geometry.transform.scaleX == 1");
         DO(engine, "prefer motion reduced");
         Pointer(engine, S("down"), center);
-        DO(engine, "assert --in __tabs_newtab --id __icon .geometry.transform.scaleX == 1");
+        DO(engine, "assert --in __tabs_newtab --id __icon geometry.transform.scaleX == 1");
         Pointer(engine, S("up"), center);
         Close(app);
     }
@@ -842,9 +842,9 @@ namespace UiTests
         const Point32 outside{ start.X, start.Y + 200 };
         Pointer(engine, S("move"), outside);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __tabs_item:1.style.layer == drag");
-        DO(engine, "assert __tabs_item:1.style.boxShadow.blurRadius == 0");
-        DO(engine, "assert __tabs_item:1.style.opacity < 1");
+        DO(engine, "assert __tabs_item:1 style.layer == drag");
+        DO(engine, "assert __tabs_item:1 style.boxShadow.blurRadius == 0");
+        DO(engine, "assert __tabs_item:1 style.opacity < 1");
         Pointer(engine, S("up"), outside);
         Close(app);
     }
@@ -904,7 +904,7 @@ namespace UiTests
         CHECK(App::Clicked && !App::Reordered);
         App::PinnedIndex = 0;
         DO(app->Engine, "wait --frames 2");
-        DO(app->Engine, "assert --in __tabs_item:1 --id __label .geometry.border.width > 0");
+        DO(app->Engine, "assert --in __tabs_item:1 --id __label geometry.border.width > 0");
         DO(app->Engine, "drag __tabs_item:1 --to __tabs_item:3 --wait");
         CHECK(!App::Reordered);
         App::PinnedIndex = 1;
@@ -1028,11 +1028,11 @@ namespace UiTests
         CHECK(App::Hit.Index == -1 && !App::Hit.OnBar);
         DO(engine, "key --action tabs.select9");
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX > 0");
+        DO(engine, "assert __tabs_transition geometry.transform.translateX > 0");
         DO(engine, "wait");
-        DO(engine, "assert strip.activeKey == 12");
-        DO(engine, "assert __tabs_scroll.scroll.x > 0");
-        DO(engine, "assert __tabs_transition.geometry.transform.translateX == 0");
+        DO(engine, "assert strip activeKey == 12");
+        DO(engine, "assert __tabs_scroll scroll.x > 0");
+        DO(engine, "assert __tabs_transition geometry.transform.translateX == 0");
         const Rect32 tab = QueryBorderBox(engine, S("__tabs_item:12"));
         const i32 x = (tab.Left + tab.Right) / 2;
         CHECK(InkAt(engine, x, page.Top) == Color(0x314457));

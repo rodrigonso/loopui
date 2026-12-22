@@ -15,7 +15,7 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "click submit_task");
-        DO(app->Engine, "wait completions.text == 1");
+        DO(app->Engine, "wait completions text == 1");
         Close(app);
     }
 
@@ -24,7 +24,7 @@ namespace UiTests
         Session* app = Open<0>({ 640, 480 }, false);
         DO(app->Engine, "click submit_spinning_task");
         DO(app->Engine, "assert busy");
-        DO(app->Engine, "wait completions.text == 1");
+        DO(app->Engine, "wait completions text == 1");
         DO(app->Engine, "assert busy missing");
         Close(app);
     }
@@ -52,7 +52,7 @@ namespace UiTests
         DO(b->Engine, "wait --timeout-ms 1000");
         Close(a);
         DO(b->Engine, "click submit_task");
-        DO(b->Engine, "wait completions.text == 1");
+        DO(b->Engine, "wait completions text == 1");
         Close(b);
     }
 
@@ -111,9 +111,9 @@ namespace UiTests
         CHECK(EventQueue::Post(queue, { .Kind = Input::EventKind::Text, .CodePoint = u'a' }, true));
         EventQueue::Sink(queue).Text(u'c');
         Host::Step(app->Host, 16667);
-        DO(app->Engine, "assert name.value == bac");
+        DO(app->Engine, "assert name value == bac");
         DO(app->Engine, "type d");
-        DO(app->Engine, "assert name.value == bacd");
+        DO(app->Engine, "assert name value == bacd");
         const auto driver = Host::GetAutomationState();
         CHECK(!driver.Authorized && !driver.Connected && !driver.HasPointer);
         FAILS(app->Engine, "query --frame 0", "stale_frame");
@@ -142,17 +142,17 @@ namespace UiTests
         CHECK(Host::GetAutomationState().Activity == AutomationActivity::Observing);
         const auto& observe = FAILS(engine, "type y", "observation_required");
         CHECK(Contains(Json::AsString(ErrorDetail(observe, S("message"))), S("query --interactive")));
-        DO(engine, "assert name.value == x");
+        DO(engine, "assert name value == x");
         FAILS(engine, "type y", "observation_required");
         CHECK(!Json::Get(&DO(engine, "query name"), S("hint")));
         CHECK(Host::GetAutomationState().Activity == AutomationActivity::Idle);
         DO(engine, "type y");
-        DO(engine, "assert name.value == xy");
+        DO(engine, "assert name value == xy");
 
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
         Host::Step(app->Host, 16667);
         Host::Step(app->Host, 600000);
-        FAILS(engine, "wait --user-idle --max-frames 0", "user_active");
+        FAILS(engine, "wait --user-idle --timeout-ms 1", "user_active");
         FAILS(engine, "click increment", "user_active");
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         const auto& idle = DO(engine, "wait --user-idle");
@@ -163,7 +163,7 @@ namespace UiTests
         FAILS(engine, "click increment", "observation_required");
         DO(engine, "query increment");
         DO(engine, "click increment");
-        DO(engine, "assert count.text == 1");
+        DO(engine, "assert count text == 1");
         FAILS(engine, "wait --user-idle --frames 1", "invalid_arguments");
         FAILS(engine, "wait --user-idle name", "invalid_arguments");
         Close(app);
@@ -179,7 +179,7 @@ namespace UiTests
         const auto& busy = DO(engine, "wait name --observe name");
         CHECK(Json::IsNull(Json::Get(Automation::Result(busy), S("observed"))));
         CHECK(Json::AsBool(Json::Get(Json::Get(&busy, S("hint")), S("userActive"))));
-        FAILS(engine, "wait --user-idle --observe name --max-frames 0", "user_active");
+        FAILS(engine, "wait --user-idle --observe name --timeout-ms 1", "user_active");
         DO(engine, "wait --user-idle --observe absent");
         FAILS(engine, "type y --observe name", "observation_required");
         EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'z');
@@ -188,7 +188,7 @@ namespace UiTests
         const auto* editor = Json::Get(Automation::Result(idle), S("observed"));
         CHECK(IsText(Json::Get(editor, S("value")), S("xz")));
         DO(engine, "type y");
-        DO(engine, "assert name.value == xzy");
+        DO(engine, "assert name value == xzy");
         Close(app);
     }
 
@@ -202,7 +202,7 @@ namespace UiTests
         CHECK(!UI::IsMouseButtonDown(Input::PointerButton::Left));
         const auto driver = Host::GetAutomationState();
         CHECK(driver.Activity == Host::AutomationActivity::Yielding && !driver.PointerButtons);
-        DO(app->Engine, "assert count.text == 0");
+        DO(app->Engine, "assert count text == 0");
         Host::Step(app->Host, 600000);
         FAILS(app->Engine, "click increment", "user_active");
         EventQueue::Sink(Host::GetEvents(app->Host)).InputReset();
@@ -352,7 +352,7 @@ namespace UiTests
         Host::Step(app->Host, 50000);
         Automation::SetConnected(engine, true);
         DO(engine, "query increment");
-        DO(engine, "assert count.text == 1");
+        DO(engine, "assert count text == 1");
         CHECK(UI::GetFrameTimeUs() < start + 300000);
         DO(engine, "key --action test.increment");
         CHECK(App::LastAtUs == start + 300000);
@@ -385,13 +385,13 @@ namespace UiTests
         DO(app->Engine, "type name a");
         intervene = true;
         FAILS(app->Engine, "type b", "user_active");
-        DO(app->Engine, "assert name.value == ax");
+        DO(app->Engine, "assert name value == ax");
         DO(app->Engine, "wait --user-idle");
         DO(app->Engine, "query name");
         DO(app->Engine, "type c");
         app->Driver.ExpiresUs = UI::GetFrameTimeUs() + 50000;
         FAILS(app->Engine, "type d", "authorization_expired");
-        DO(app->Engine, "assert name.value == axc");
+        DO(app->Engine, "assert name value == axc");
         Close(app);
     }
 
@@ -410,14 +410,14 @@ namespace UiTests
     {
         auto* app = OpenAttachedFor<AutomationFeedbackApp>();
         DO(app->Engine, "type field live");
-        DO(app->Engine, "assert driver_status.label == Typing");
+        DO(app->Engine, "assert driver_status label == Typing");
         Host::Step(app->Host, 600000);
-        DO(app->Engine, "assert driver_status.label == Connected");
+        DO(app->Engine, "assert driver_status label == Connected");
         DO(app->Engine, "key enter");
-        DO(app->Engine, "assert driver_status.label == \"Key press\"");
+        DO(app->Engine, "assert driver_status label == \"Key press\"");
         EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'x');
         Host::Step(app->Host, 1);
-        DO(app->Engine, "assert driver_status.label == \"Your turn\"");
+        DO(app->Engine, "assert driver_status label == \"Your turn\"");
         Close(app);
     }
 
@@ -431,7 +431,7 @@ namespace UiTests
         const auto& interrupted = FAILS(app->Engine, "type 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefSTOP", "interrupted");
         CHECK(Json::AsUInt(ErrorDetail(interrupted, S("completedCharacters"))) == 64);
         CHECK(Contains(Json::AsString(ErrorDetail(interrupted, S("message"))), S("query --interactive")));
-        DO(app->Engine, "assert name.value == 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef!");
+        DO(app->Engine, "assert name value == 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef!");
         Close(app);
     }
 
@@ -445,7 +445,7 @@ namespace UiTests
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
         FAILS(app->Engine, "click increment", "user_active");
-        DO(app->Engine, "assert count.text == 1");
+        DO(app->Engine, "assert count text == 1");
         Close(app);
     }
 
@@ -465,24 +465,24 @@ namespace UiTests
         DO(b->Engine, "click name");
         DO(a->Engine, "type alpha --wait");
         DO(b->Engine, "type beta --wait");
-        DO(a->Engine, "assert name.value == alpha");
-        DO(b->Engine, "assert name.value == beta");
+        DO(a->Engine, "assert name value == alpha");
+        DO(b->Engine, "assert name value == beta");
         DO(a->Engine, "key Primary+a --wait");
         DO(a->Engine, "key Primary+c --wait");
         DO(b->Engine, "click copy --wait");
         DO(b->Engine, "key Primary+v --wait");
-        DO(b->Engine, "assert copy.value == \"\"");
+        DO(b->Engine, "assert copy value == \"\"");
         DO(a->Engine, "key Primary+i --wait");
-        DO(a->Engine, "assert count.text == 1");
-        DO(b->Engine, "assert count.text == 0");
+        DO(a->Engine, "assert count text == 1");
+        DO(b->Engine, "assert count text == 0");
         Close(b);
         Close(a);
 
         Session* again = Open<0>();
-        DO(again->Engine, "assert count.text == 0");
-        DO(again->Engine, "assert name.value == \"\"");
+        DO(again->Engine, "assert count text == 0");
+        DO(again->Engine, "assert name value == \"\"");
         DO(again->Engine, "key Primary+i --wait");
-        DO(again->Engine, "assert count.text == 1");
+        DO(again->Engine, "assert count text == 1");
         Close(again);
     }
 
@@ -571,9 +571,9 @@ namespace UiTests
                 R"({"time":"10:42:15","command":"stop"})",
                 R"({"time":"10:42:15","command":"start Counter"})",
                 R"({"time":"10:42:15","command":"reload"})",
-                R"({"time":"10:42:15","command":"assert count.text == 2","frame":128})",
+                R"({"time":"10:42:15","command":"assert count text == 2","frame":128})",
                 R"({"time":"10:42:15","command":"screenshot"})",
-                R"({"time":"10:42:15","command":"assert count.text == 3","exit":1,"error":"assertion_failed","details":"{\"actual\":2}"})",
+                R"({"time":"10:42:15","command":"assert count text == 3","exit":1,"error":"assertion_failed","details":"{\"actual\":2}"})",
                 R"({"time":"10:42:15","command":"click \"Add one\" --session demo --wait"})",
                 R"({"time":"10:42:15","command":"key Enter"})",
                 R"({"time":"10:42:15","command":"wait --frames 30"})",
@@ -701,12 +701,12 @@ namespace UiTests
         for (u32 i = 0; i < 30; ++i) SStr_Append(entry.ResultSummary, S("row\n"));
         DO(engine, "click --text Wait --wait");
         DO(engine, "scroll code_block --by 0,2000 --wait");
-        DO(engine, "assert code_block.scroll.y > 0");
+        DO(engine, "assert code_block scroll.y > 0");
         const f32 before = UI::ListView::ScrollPixels(log.List);
         DO(engine, "scroll code_block --by 0,60 --wait");
         CHECK(UI::ListView::ScrollPixels(log.List) == before);
         entry.ResultSummary[0] = 0;
-        DO(engine, "wait code_block.scroll.overflowHeight == 0");
+        DO(engine, "wait code_block scroll.overflowHeight == 0");
         DO(engine, "scroll code_block --by 0,60 --wait");
         CHECK(UI::ListView::ScrollPixels(log.List) > before);
         Close(app);
@@ -716,24 +716,24 @@ namespace UiTests
     {
         auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 });
         auto* engine = app->Engine;
-        DO(engine, "assert run_err_icon.icon == Error");
+        DO(engine, "assert run_err_icon icon == Error");
         DO(engine, "assert --in log_list --text \"Current run\" exists");
-        DO(engine, "assert --in __row:4 --id headline .text == Assert");
-        DO(engine, "assert --in __row:4 --id subtitle .text == \"count.text == 2\"");
-        DO(engine, "assert --in __row:4 --id timestamp .text == \"10:42:15\"");
-        DO(engine, "assert --in __row:4 --id frame_number .text == \"Frame 128\"");
+        DO(engine, "assert --in __row:4 --id headline text == Assert");
+        DO(engine, "assert --in __row:4 --id subtitle text == \"count text == 2\"");
+        DO(engine, "assert --in __row:4 --id timestamp text == \"10:42:15\"");
+        DO(engine, "assert --in __row:4 --id frame_number text == \"Frame 128\"");
         const auto time = QueryBorderBox(engine, S("--in __row:4 --id timestamp"));
         const auto frame = QueryBorderBox(engine, S("--in __row:4 --id frame_number"));
         const auto chevron = QueryBorderBox(engine, S("--in __row:4 --id entry_chevron"));
         CHECK(time.Bottom < frame.Top && time.Right == frame.Right);
         CHECK(frame.Right < chevron.Left && time.Top < chevron.Top && chevron.Top < frame.Top);
-        DO(engine, "assert --in __row:4 --id event_icon .icon == Trackers");
-        DO(engine, "assert --in __row:5 --id timestamp .text == \"10:42:15\"");
+        DO(engine, "assert --in __row:4 --id event_icon icon == Trackers");
+        DO(engine, "assert --in __row:5 --id timestamp text == \"10:42:15\"");
         DO(engine, "assert --in __row:5 --id frame_number missing");
-        DO(engine, "assert --in __row:5 --id event_icon .icon == Camera");
-        DO(engine, "assert --in __row:9 --id event_icon .icon == Clock");
-        DO(engine, "assert --in __row:9 --id subtitle .text == \"30 frames\"");
-        DO(engine, "assert --in __row:7 --id subtitle .text == \"Add one\"");
+        DO(engine, "assert --in __row:5 --id event_icon icon == Camera");
+        DO(engine, "assert --in __row:9 --id event_icon icon == Clock");
+        DO(engine, "assert --in __row:9 --id subtitle text == \"30 frames\"");
+        DO(engine, "assert --in __row:7 --id subtitle text == \"Add one\"");
         auto checkConnectorGap = [&] {
             const auto icon = QueryBorderBox(engine, S("--in __row:4 --id event_icon"));
             CHECK(QueryBorderBox(engine, S("--in __row:4 --id connector_before")).Bottom == icon.Top);
@@ -745,7 +745,7 @@ namespace UiTests
         DO(engine, "click --in __row:4 entry_header --wait");
 
         DO(engine, "click --text \"Run 1\" --wait");
-        DO(engine, "assert log_list.count == 11");
+        DO(engine, "assert log_list count == 11");
         DO(engine, "assert --in __row:2 --id connector_after missing");
         DO(engine, "assert --in __row:1 --id connector_before missing");
         using Token = UI::Theme::ColorToken;
@@ -766,14 +766,14 @@ namespace UiTests
         const auto* line = SingleResult(DO(engine, "query --in __row:4 connector_after --fields style.backgroundColor"));
         CHECK(JsonColor(Json::Get(Json::Get(line, S("style")), S("backgroundColor"))) == UI::Theme::GetColor(Token::ControlTrack));
         DO(engine, "click __row:1 --wait");
-        DO(engine, "assert --in __row:1 --id command_block .text == \"$ stop\"");
-        DO(engine, "assert --in __row:1 --id entry_header .style.backgroundColor == \"#00000000\"");
+        DO(engine, "assert --in __row:1 --id command_block text == \"$ stop\"");
+        DO(engine, "assert --in __row:1 --id entry_header style.backgroundColor == \"#00000000\"");
         DO(engine, "hover --in __row:1 entry_header --wait");
-        DO(engine, "assert --in __row:1 --id entry_header .state.hot == true");
-        DO(engine, "assert __row:1.state.hot == false");
+        DO(engine, "assert --in __row:1 --id entry_header state.hot == true");
+        DO(engine, "assert __row:1 state.hot == false");
         DO(engine, "hover command_block --wait");
-        DO(engine, "assert --in __row:1 --id entry_header .state.hot == false");
-        DO(engine, "assert __row:1.state.hot == false");
+        DO(engine, "assert --in __row:1 --id entry_header state.hot == false");
+        DO(engine, "assert __row:1 state.hot == false");
         DO(engine, "click --in __row:1 entry_header --wait");
         DO(engine, "assert command_block missing");
         DO(engine, "click --text \"Run 1\" --wait");
@@ -786,12 +786,12 @@ namespace UiTests
         auto* app = OpenFor<LiveFrameTimelineApp>({ 1000, 720 });
         auto* engine = app->Engine;
         DO(engine, "wait");
-        DO(engine, "assert log_title.text == Timeline");
-        DO(engine, "assert log_title.fontSize == 18");
-        DO(engine, "assert log_header.style.borderColor != \"#00000000\"");
-        DO(engine, "assert log_clear.variant == secondary");
-        DO(engine, "assert --in log_header --id log_filter .icon == Filter");
-        DO(engine, "assert --in log_header --id log_clear .icon == Delete");
+        DO(engine, "assert log_title text == Timeline");
+        DO(engine, "assert log_title fontSize == 18");
+        DO(engine, "assert log_header style.borderColor != \"#00000000\"");
+        DO(engine, "assert log_clear variant == secondary");
+        DO(engine, "assert --in log_header --id log_filter icon == Filter");
+        DO(engine, "assert --in log_header --id log_clear icon == Delete");
         CHECK(QueryBorderBox(engine, S("log_filter")).Top == QueryBorderBox(engine, S("log_clear")).Top);
 
         const auto width = [&] { return QueryBorderDim(engine, S("log_panel"), S("width")); };
@@ -812,39 +812,39 @@ namespace UiTests
         DO(engine, "key Left --wait");
 
         DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_all.checked == true");
-        DO(engine, "assert filter_errors.label == \"Errors (1)\"");
+        DO(engine, "assert filter_all checked == true");
+        DO(engine, "assert filter_errors label == \"Errors (1)\"");
         DO(engine, "click filter_actions --wait");
-        DO(engine, "assert log_filter.toggled == true");
+        DO(engine, "assert log_filter toggled == true");
         DO(engine, "assert __row:9 missing");
-        DO(engine, "assert --in __row:7 --id event_icon .icon == Pointer");
-        DO(engine, "assert --in __row:8 --id event_icon .icon == Keyboard");
+        DO(engine, "assert --in __row:7 --id event_icon icon == Pointer");
+        DO(engine, "assert --in __row:8 --id event_icon icon == Keyboard");
         DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_actions.checked == true");
+        DO(engine, "assert filter_actions checked == true");
         DO(engine, "click filter_errors --wait");
-        DO(engine, "assert log_list.count == 2");
+        DO(engine, "assert log_list count == 2");
         DO(engine, "click toggle_activity --wait");
         DO(engine, "assert log_panel missing");
         DO(engine, "click toggle_activity --wait");
         CHECK(width() == initial + 70);
-        DO(engine, "assert log_list.count == 2");
+        DO(engine, "assert log_list count == 2");
         DO(engine, "assert __row:4 missing");
-        DO(engine, "assert --in __row:6 --id event_icon .icon == Error");
+        DO(engine, "assert --in __row:6 --id event_icon icon == Error");
         DO(engine, "click __row:6 --wait");
-        DO(engine, "assert result_block.text contains assertion_failed");
-        DO(engine, "assert result_block.text contains actual");
+        DO(engine, "assert result_block text contains assertion_failed");
+        DO(engine, "assert result_block text contains actual");
         DO(engine, "click --in __row:6 entry_header --wait");
         DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_errors.checked == true");
+        DO(engine, "assert filter_errors checked == true");
         DO(engine, "click filter_all --wait");
-        DO(engine, "assert log_filter.toggled == false");
+        DO(engine, "assert log_filter toggled == false");
         DO(engine, "click --count 2 --in timeline_split __handle --wait");
         CHECK(width() == initial);
         DO(engine, "click log_clear --wait");
         DO(engine, "assert log_clear missing");
-        DO(engine, "assert log_empty_text.text == \"No activity yet\"");
+        DO(engine, "assert log_empty_text text == \"No activity yet\"");
         DO(engine, "click log_filter --wait");
-        DO(engine, "assert filter_errors.label == Errors");
+        DO(engine, "assert filter_errors label == Errors");
         DO(engine, "key Escape --wait");
         DO(engine, "assert filter_errors missing");
         Close(app);
@@ -912,11 +912,11 @@ namespace UiTests
 
         zoom = 0.0f;
         DO(app->Engine, "wait --frames 1");
-        DO(app->Engine, "assert live_frame.sampling == linear");
-        DO(app->Engine, "assert live_frame.geometry.border.width == 160");
+        DO(app->Engine, "assert live_frame sampling == linear");
+        DO(app->Engine, "assert live_frame geometry.border.width == 160");
         DO(app->Engine, "prefer scale 1.25");
-        DO(app->Engine, "assert live_frame.geometry.border.width == 160");
-        DO(app->Engine, "assert live_frame.sampling == linear");
+        DO(app->Engine, "assert live_frame geometry.border.width == 160");
+        DO(app->Engine, "assert live_frame sampling == linear");
         Close(app);
     }
 

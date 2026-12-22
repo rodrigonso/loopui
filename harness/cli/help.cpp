@@ -10,10 +10,10 @@ namespace Harness::Cli
             "  Target: ID or --id, --type, --name, --text, --element 0x...; narrow with --in ID.\n"
             "  Or use --path a/b/c alone, starting at the root.\n";
         constexpr const char* c_condition =
-            "  Condition: target [exists|missing] or property OP value. Operators: == != < <= > >= contains.\n"
-            "  Examples: field.value == Hello, count.text >= 3, --type modal .open == true.\n"
+            "  Condition: target [exists | missing | property OP value]. Operators: == != < <= > >= contains.\n"
+            "  Examples: field value == Hello, count text >= 3, --type modal open == true, card style.opacity == 1.\n"
             "  Properties default to data (value means data.value) unless the element owns the field.\n";
-        constexpr const char* c_wait = "  --wait lets the app settle and reports result.settled.\n";
+        constexpr const char* c_wait = "  --wait [--timeout-ms N] lets the app settle and reports result.settled.\n";
         constexpr const char* c_observe =
             "  --observe ID returns result.observed. If null, check hint.observation; don't repeat the action.\n";
         constexpr const char* c_offset = "  --offset X,Y aims from the target's top-left instead of its centre.\n";
@@ -102,7 +102,7 @@ namespace Harness::Cli
             { nullptr, c_wait },
             { nullptr, c_observe },
             { S("click"), "  click <target> [--button right|middle] [--count 2|3] [--modifiers A+B]\n"
-                "    --count 2 is a double-click.\n", c_offsetAction },
+                "    --count 2 is a double-click. result.activated says whether the control received the click.\n", c_offsetAction },
             { S("hover"), "  hover <target>    Rest the pointer on the target.\n", c_offsetAction },
             { S("drag"), "  drag <target> (--to ID | --by DX,DY) [--modifiers A+B]\n"
                 "    Drag to another element or by a distance in logical pixels.\n"
@@ -125,8 +125,8 @@ namespace Harness::Cli
                 "    Send raw touch input; use distinct contact ids for multi-touch.\n", c_action },
 
             { nullptr, "\nTime and checks\n" },
-            { S("wait"), "  wait [condition] [--max-frames N] [--timeout-ms N]    Wait for a condition or an idle app.\n"
-                "  wait --user-idle [--max-frames N] [--timeout-ms N]    Wait for 500 ms of quiet in a live window.\n"
+            { S("wait"), "  wait [condition] [--timeout-ms N]    Wait for a condition or an idle app, up to 5 s by default.\n"
+                "  wait --user-idle [--timeout-ms N]    Wait for 500 ms of quiet in a live window.\n"
                 "    Inspect with --observe ID, query or screenshot before acting again.\n"
                 "  wait --frames N [--delta-us N]    Step exactly N frames of virtual time.\n",
                 { c_observe, c_condition, c_target } },

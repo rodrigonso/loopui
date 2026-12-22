@@ -1,7 +1,7 @@
 test "the harness applies the startup size and resizes the window at full motion" --size 900x600
-assert --id __root .geometry.border.width == 900
+assert __root geometry.border.width == 900
 type field "Smoke test"
-assert field.value == "Smoke test"
+assert field value == "Smoke test"
 click open_dialog
 wait dialog
 wait --frames 30
@@ -14,11 +14,11 @@ assert __debug_overlay
 key Primary+Alt+`
 assert __debug_overlay missing
 click --in page_nav --text Inputs --wait
-assert volume_slider.value == 40
+assert volume_slider value == 40
 query --type textInput --fields data.value
 query --depth 2 --fields type,name
 resize 1024x700 --wait
-assert --id __root .geometry.border.width == 1024
+assert __root geometry.border.width == 1024
 prefer scale 1.5 --wait
 prefer scale 1 --wait
 prefer theme light --wait
@@ -30,26 +30,26 @@ screenshot
 ink volume_slider
 ink --at 1,1
 click __maximize --wait
-wait --max-frames 120
+wait
 
 test "touch scrolling continues with momentum and reverses back to the top" --size 900x600
 click --in page_nav --text Inputs --wait
-assert page.scroll.y == 0
+assert page scroll.y == 0
 touch down 1 500,450
 touch move 1 500,390
 touch move 1 500,330
-assert page.scroll.y == 120
+assert page scroll.y == 120
 touch up 1 500,330 --wait
-assert page.scroll.y > 120
+assert page scroll.y > 120
 touch down 1 500,200
 touch move 1 500,250
 touch up 1 500,250 --wait
-assert page.scroll.y < 1400
+assert page scroll.y < 1400
 touch down 1 500,150
 touch move 1 500,250
 touch move 1 500,350
 touch up 1 500,350 --wait
-assert page.scroll.y == 0
+assert page scroll.y == 0
 click --in page_nav --text Collections --wait
 assert open_palette
 

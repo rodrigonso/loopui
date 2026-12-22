@@ -98,8 +98,8 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
 
-        DO(engine, "assert fit_multi.lineCount == 1");
-        DO(engine, "assert fit_multi.spanCount == 3");
+        DO(engine, "assert fit_multi lineCount == 1");
+        DO(engine, "assert fit_multi spanCount == 3");
 
         const u64 lines = QueryNumber(engine, S("query wrapped --fields data.lineCount"), { S("data"), S("lineCount") });
         CHECK(lines >= 3 && lines != UINT64_MAX);
@@ -107,7 +107,7 @@ namespace UiTests
         DO(engine, "hover wrapped --offset 48,8");
         CHECK(RichTextSelectionApp::LastHoveredLink && RichTextSelectionApp::LastHoveredLink.Value == 42u);
         CHECK(Host::GetLastOutput(app->Host).Cursor == UI::Cursor::Hand);
-        DO(engine, "assert wrapped.hoveredLink == 42");
+        DO(engine, "assert wrapped hoveredLink == 42");
 
         DO(engine, "hover wrapped --offset 12,8");
         CHECK(!RichTextSelectionApp::LastHoveredLink);
@@ -206,7 +206,7 @@ namespace UiTests
         CHECK(Json::IsNull(Json::Get(Automation::Result(DO(engine, "ink space_link")), S("bounds"))));
         DO(engine, "perf --reset");
         DO(engine, "hover space_link --offset 8,9");
-        DO(engine, "assert space_link.hoveredLink == 7");
+        DO(engine, "assert space_link hoveredLink == 7");
         const Json::Value* underline = Json::Get(Automation::Result(DO(engine, "ink space_link")), S("bounds"));
         CHECK(Json::IsObject(underline) && Json::AsUInt(Json::Get(underline, S("height")), 99) <= 3
             && Json::AsUInt(Json::Get(underline, S("width")), 0) > 10);
@@ -326,7 +326,7 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
 
         DO(engine, "wait --frames 2");
-        DO(engine, "assert rt_scroll.lineCount >= 120");
+        DO(engine, "assert rt_scroll lineCount >= 120");
 
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 1");
@@ -387,7 +387,7 @@ namespace UiTests
         RichTextViewportApp::ShowPlainText = false;
         RichTextViewportApp::ShowRetained = true;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert rt_retained.lineCount >= 120");
+        DO(engine, "assert rt_retained lineCount >= 120");
         DO(engine, "perf --reset");
         DO(engine, "wait --frames 2");
         DO(engine, "perf text.shaped == 0");
@@ -397,15 +397,15 @@ namespace UiTests
 
         UI::RichText::Set(RichTextViewportApp::Retained, SString_Literal(RichTextViewportApp::StateArena, S("Short updated text")));
         DO(engine, "wait --frames 2");
-        DO(engine, "assert rt_retained.lineCount == 1");
-        DO(engine, "assert rt_retained.text == 'Short updated text'");
+        DO(engine, "assert rt_retained lineCount == 1");
+        DO(engine, "assert rt_retained text == 'Short updated text'");
 
         RichTextViewportApp::ShowRetained = false;
         RichTextViewportApp::ShowTwoLinks = true;
         DO(engine, "wait --frames 2");
         DO(engine, "perf --reset");
         DO(engine, "hover link_a --offset 8,9");
-        DO(engine, "assert link_a.hoveredLink == 9");
+        DO(engine, "assert link_a hoveredLink == 9");
         DO(engine, "perf text.shaped == 0");
         CHECK(Json::IsObject(Json::Get(Automation::Result(DO(engine, "ink link_a")), S("bounds"))));
         CHECK(Json::IsNull(Json::Get(Automation::Result(DO(engine, "ink link_b")), S("bounds"))));

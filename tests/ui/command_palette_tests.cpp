@@ -117,7 +117,7 @@ namespace UiTests
         CHECK(InputPaletteNavigationApp::s_beginPings == 1);
 
         DO(engine, "click open_palette --wait");
-        DO(engine, "assert __cp_content.cursorIndex == 0");
+        DO(engine, "assert __cp_content cursorIndex == 0");
         auto downTwice = [&]
         {
             auto* queue = Host::GetEvents(app->Host);
@@ -126,31 +126,31 @@ namespace UiTests
             DO(engine, "wait --frames 1");
         };
         downTwice();
-        DO(engine, "assert __cp_content.cursorIndex == 2");
+        DO(engine, "assert __cp_content cursorIndex == 2");
         DO(engine, "type zzz --wait");
-        DO(engine, "assert __cp_content.count == 0");
-        DO(engine, "assert __cp_content.cursorIndex == -1");
+        DO(engine, "assert __cp_content count == 0");
+        DO(engine, "assert __cp_content cursorIndex == -1");
         DO(engine, "key backspace");
         DO(engine, "key backspace");
         DO(engine, "key backspace");
         DO(engine, "type gam --wait");
-        DO(engine, "assert __cp_content.count == 1");
-        DO(engine, "assert __cp_content.cursorIndex == 0");
+        DO(engine, "assert __cp_content count == 1");
+        DO(engine, "assert __cp_content cursorIndex == 0");
         DO(engine, "key enter --wait");
         CHECK(InputPaletteNavigationApp::s_palettePicked == 2);
         DO(engine, "key escape --wait");
 
         DO(engine, "type __flv_filter zzz --wait");
-        DO(engine, "assert flv.count == 0");
-        DO(engine, "assert flv.cursorIndex == -1");
+        DO(engine, "assert flv count == 0");
+        DO(engine, "assert flv cursorIndex == -1");
         UI::FilterableListView::ClearFilter(InputPaletteNavigationApp::s_list);
         DO(engine, "wait --frames 2");
-        DO(engine, "assert flv.count == 3");
-        DO(engine, "assert flv.cursorIndex == 0");
+        DO(engine, "assert flv count == 3");
+        DO(engine, "assert flv cursorIndex == 0");
         DO(engine, "key enter --wait");
         CHECK(InputPaletteNavigationApp::s_listPicked == 0);
         downTwice();
-        DO(engine, "assert flv.cursorIndex == 2");
+        DO(engine, "assert flv cursorIndex == 2");
         DO(engine, "click --text Beta --in flv --wait");
         CHECK(InputPaletteNavigationApp::s_listPicked == 1);
         DO(engine, "click open_palette --wait");
@@ -268,7 +268,7 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
 
-        DO(engine, "assert __cp_filter.layout.flexShrink == 0");
+        DO(engine, "assert __cp_filter layout.flexShrink == 0");
         const u64 filterHeight = QueryBorderDim(engine, S("__cp_filter"), S("height"));
         CHECK(filterHeight != UINT64_MAX && filterHeight > 0);
 

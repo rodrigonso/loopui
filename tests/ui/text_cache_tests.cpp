@@ -166,7 +166,7 @@ namespace UiTests
     {
         Session* app = OpenFor<ShapeCacheTruncatedLabelsApp>({ 1600, 1000 });
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert label:0.truncated == true");
+        DO(app->Engine, "assert label:0 truncated == true");
         DO(app->Engine, "perf --reset");
         DO(app->Engine, "wait --frames 3");
         DO(app->Engine, "perf text.shaped == 0");

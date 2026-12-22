@@ -47,20 +47,20 @@ namespace UiTests
         Session* app = OpenFor<GridViewTilesApp>();
         auto* engine = app->Engine;
         DO(engine, "wait");
-        DO(engine, "assert tiles.count == 10001");
+        DO(engine, "assert tiles count == 10001");
         CHECK(QueryCount(engine, S("query --type gridViewItem")) < 32);
         const auto width = QueryBorderDim(engine, S("__item:1"), S("width"));
         CHECK(QueryBorderDim(engine, S("__item:5"), S("y")) == QueryBorderDim(engine, S("__item:1"), S("y")) + 56);
         UI::GridView::RevealKey(GridViewTilesApp::Grid, 10001);
         DO(engine, "wait --frames 1");
         DO(engine, "assert __item:1 missing");
-        DO(engine, "assert tiles.lastVisibleItem == 10001");
+        DO(engine, "assert tiles lastVisibleItem == 10001");
         CHECK(QueryBorderDim(engine, S("__item:10001"), S("width")) == width);
         DO(engine, "click __item:10001 --wait");
         CHECK(GridViewTilesApp::Activated == 10000);
         GridViewTilesApp::Model.ItemCount = 0;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert tiles.cursorIndex == -1");
+        DO(engine, "assert tiles cursorIndex == -1");
         CHECK(QueryCount(engine, S("query --type gridViewItem")) == 0);
         GridViewTilesApp::Model.ItemCount = 7;
         DO(engine, "wait --frames 2");
@@ -80,15 +80,15 @@ namespace UiTests
         DO(engine, "key enter --wait");
         CHECK(GridViewTilesApp::Activated == 6);
         DO(engine, "key end --wait");
-        DO(engine, "assert __item:10001.current == true");
+        DO(engine, "assert __item:10001 current == true");
         DO(engine, "key arrow-up");
         DO(engine, "key space --wait");
         CHECK(GridViewTilesApp::Activated == 9996);
         GridViewTilesApp::Model.Columns = 3;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __item:9997.current == true");
+        DO(engine, "assert __item:9997 current == true");
         DO(engine, "key home --wait");
-        DO(engine, "assert __item:1.current == true");
+        DO(engine, "assert __item:1 current == true");
         GridViewTilesApp::Disabled = true;
         DO(engine, "wait --frames 2");
         FAILS(engine, "click __item:2", "disabled_target");
@@ -109,28 +109,28 @@ namespace UiTests
         DO(engine, "wait --frames 2");
         DO(engine, "key home --wait");
         DO(engine, "key Shift+arrow-right --wait");
-        DO(engine, "assert tiles.selectionCount == 2");
-        DO(engine, "assert __item:9.selected == false");
-        DO(engine, "assert __item:71.current == true");
+        DO(engine, "assert tiles selectionCount == 2");
+        DO(engine, "assert __item:9 selected == false");
+        DO(engine, "assert __item:71 current == true");
         CHECK(UI::GridView::IsSelected(grid, 32));
         items[2] = { 53 };
         items[4] = { 71 };
         ++model.ItemsRevision;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __item:71.index == 4");
-        DO(engine, "assert __item:71.selected == true");
-        DO(engine, "assert tiles.cursorIndex == 4");
+        DO(engine, "assert __item:71 index == 4");
+        DO(engine, "assert __item:71 selected == true");
+        DO(engine, "assert tiles cursorIndex == 4");
         DO(engine, "key enter --wait");
         CHECK(GridViewTilesApp::Activated == 4);
         items[4].Selectable = false;
         ++model.ItemsRevision;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert tiles.cursorIndex == -1");
-        DO(engine, "assert tiles.selectionCount == 1");
+        DO(engine, "assert tiles cursorIndex == -1");
+        DO(engine, "assert tiles selectionCount == 1");
         DO(engine, "key --action edit.selectAll --wait");
-        DO(engine, "assert tiles.selectionCount == 3");
+        DO(engine, "assert tiles selectionCount == 3");
         DO(engine, "key escape --wait");
-        DO(engine, "assert tiles.selectionCount == 0");
+        DO(engine, "assert tiles selectionCount == 0");
         Close(app);
     }
 
@@ -142,27 +142,27 @@ namespace UiTests
         auto& model = GridViewTilesApp::Model;
         model = { .ItemCount = 7, .MinItemWidth = 100, .ItemHeight = 40, .Gap = 10, .MultiSelect = true };
         DO(engine, "wait --frames 2");
-        DO(engine, "assert tiles.columns == 3");
-        DO(engine, "assert __item:1.geometry.border.width == 100");
-        DO(engine, "assert __item:3.geometry.border.width == 100");
-        DO(engine, "assert __item:7.geometry.border.width == 100");
+        DO(engine, "assert tiles columns == 3");
+        DO(engine, "assert __item:1 geometry.border.width == 100");
+        DO(engine, "assert __item:3 geometry.border.width == 100");
+        DO(engine, "assert __item:7 geometry.border.width == 100");
         CHECK(QueryBorderDim(engine, S("__item:3"), S("x")) == QueryBorderDim(engine, S("__item:1"), S("x")) + 220);
         GridViewTilesApp::Width = 319;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert tiles.columns == 2");
-        DO(engine, "assert __item:1.geometry.border.width == 154");
-        DO(engine, "assert __item:2.geometry.border.width == 155");
+        DO(engine, "assert tiles columns == 2");
+        DO(engine, "assert __item:1 geometry.border.width == 154");
+        DO(engine, "assert __item:2 geometry.border.width == 155");
         DO(engine, "drag __item:3 --offset 50,20 --by 114,0 --wait");
-        DO(engine, "assert __item:4.current == true");
-        DO(engine, "assert tiles.selectionCount == 2");
+        DO(engine, "assert __item:4 current == true");
+        DO(engine, "assert tiles selectionCount == 2");
         model.ItemCount = 3;
         model.MinItemWidth = 0;
         model.ItemWidth = 100;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __item:2.geometry.border.width == 100");
-        DO(engine, "assert tiles.selectionCount == 1");
-        DO(engine, "assert __item:3.selected == true");
-        DO(engine, "assert tiles.cursorIndex == -1");
+        DO(engine, "assert __item:2 geometry.border.width == 100");
+        DO(engine, "assert tiles selectionCount == 1");
+        DO(engine, "assert __item:3 selected == true");
+        DO(engine, "assert tiles cursorIndex == -1");
         Close(app);
     }
 
@@ -350,15 +350,15 @@ namespace UiTests
         DO(engine, "wait --frames 2");
         DO(engine, "click bogus_cursor");
         DO(engine, "key tab");
-        DO(engine, "assert __lv_scroll_content.state.keyboardFocus == active");
+        DO(engine, "assert __lv_scroll_content state.keyboardFocus == active");
         DO(engine, "key tab");
-        DO(engine, "assert __lv_scroll_content.state.keyboardFocus == active");
+        DO(engine, "assert __lv_scroll_content state.keyboardFocus == active");
         DO(engine, "key escape");
         DO(engine, "key tab");
-        DO(engine, "assert select_tree.state.keyboardFocus == hot");
+        DO(engine, "assert select_tree state.keyboardFocus == hot");
         DO(engine, "click __row:5001 --wait");
         DO(engine, "key arrow-down");
-        DO(engine, "assert table.cursorKey == 5002");
+        DO(engine, "assert table cursorKey == 5002");
         Close(app);
     }
 
@@ -439,7 +439,7 @@ namespace UiTests
         DragRow(engine, 2, 3, 40);
         CHECK(App::g->Moves == 1);
         CHECK(App::IndexOf(2) == 2 && App::IndexOf(3) == 1);
-        DO(engine, "assert __row:2.index == 2");
+        DO(engine, "assert __row:2 index == 2");
 
         DO(engine, "scroll list --by 0,10000");
         DO(engine, "scroll list --by 0,10000");
@@ -467,36 +467,36 @@ namespace UiTests
         const u64 sizedHeight = RowNumber(engine, 4001, S("geometry.border"), { S("geometry"), S("border"), S("height") });
         CHECK(sizedHeight != UINT64_MAX && sizedHeight > 0);
         CHECK(defaultHeight == sizedHeight);
-        DO(engine, "assert tree.count == 5");
+        DO(engine, "assert tree count == 5");
 
         DO(engine, "click select_tree --wait");
-        DO(engine, "assert tree.selectionCount == 5");
+        DO(engine, "assert tree selectionCount == 5");
         for (u64 key = 3001; key <= 3005; ++key)
         {
-            SStr_Format(line, S("assert __row:%llu.selected == true"), (unsigned long long)key);
+            SStr_Format(line, S("assert __row:%llu selected == true"), (unsigned long long)key);
             Do(engine, line, __LINE__);
         }
 
         DO(engine, "click __row:3001 --wait");
         DO(engine, "click __row:3002 --modifiers Control --wait");
         DO(engine, "click __row:3003 --modifiers Shift --wait");
-        DO(engine, "assert tree.selectionCount == 2");
-        DO(engine, "assert __row:3001.selected == false");
+        DO(engine, "assert tree selectionCount == 2");
+        DO(engine, "assert __row:3001 selected == false");
 
         DO(engine, "click __row:5002");
-        DO(engine, "assert table.selectionCount == 1");
+        DO(engine, "assert table selectionCount == 1");
         DO(engine, "wait --frames 5");
-        DO(engine, "assert table.selectionCount == 1");
+        DO(engine, "assert table selectionCount == 1");
         DO(engine, "key Primary+a");
-        DO(engine, "assert table.selectionCount == 50");
+        DO(engine, "assert table selectionCount == 50");
         DO(engine, "click drop_rows --wait");
-        DO(engine, "assert table.selectionCount == 40");
+        DO(engine, "assert table selectionCount == 40");
         DO(engine, "click restore_rows --wait");
         DO(engine, "wait --frames 3");
-        DO(engine, "assert table.selectionCount == 40");
-        DO(engine, "assert table.cursorKey == 5002");
+        DO(engine, "assert table selectionCount == 40");
+        DO(engine, "assert table cursorKey == 5002");
         DO(engine, "click bogus_cursor --wait");
-        DO(engine, "assert table.cursorKey == null");
+        DO(engine, "assert table cursorKey == null");
         Close(app);
     }
 
@@ -515,7 +515,7 @@ namespace UiTests
         if (first < (u64)App::c_tableRows)
         {
             SChar line[64];
-            SStr_Format(line, S("assert table.cursorKey == %llu"), (unsigned long long)App::g->TableIDs[first]);
+            SStr_Format(line, S("assert table cursorKey == %llu"), (unsigned long long)App::g->TableIDs[first]);
             Do(engine, line, __LINE__);
         }
         Close(app);
@@ -658,7 +658,7 @@ namespace UiTests
         EventQueue::Sink(queue).Key(Input::Keys::Tab, Input::KeyPhase::Press, 0);
         DO(engine, "wait");
         CHECK(UI::ListView::CursorIndex(CollectionsTypeAheadApp::List) == 2);
-        DO(engine, "assert list.state.keyboardFocus != active");
+        DO(engine, "assert list state.keyboardFocus != active");
         Close(app);
     }
 }

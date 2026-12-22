@@ -41,12 +41,12 @@ namespace UiTests
             CHECK(App::Clicks == before + activates);
         };
         DO(engine, "wait --frames 2");
-        DO(engine, "assert panel.geometry.border.width == 100");
+        DO(engine, "assert panel geometry.border.width == 100");
         click({ 2, 2 }, true);
         App::Clip = true;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert panel.geometry.border.width == 100");
-        DO(engine, "assert panel.layout.overflow == visible");
+        DO(engine, "assert panel geometry.border.width == 100");
+        DO(engine, "assert panel layout.overflow == visible");
         CHECK(IsText(Json::Get(Automation::Result(DO(engine, "ink --at 2,2")), S("color")), S("#000000ff")));
         click({ 2, 2 }, false);
         DO(engine, "pointer down 60,2");
@@ -107,7 +107,7 @@ namespace UiTests
 
         LayoutOutOfViewApp::Pushed = true;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert badge.geometry.border.width == 40");
+        DO(engine, "assert badge geometry.border.width == 40");
         const Json::Value* color = Json::Get(Automation::Result(Automation::Run(engine, S("ink --at 30,30"))), S("color"));
         CHECK(color && Json::IsString(color) && SStr_Compare(Json::AsString(color), S("#ff0000ff")) == 0);
         DO(engine, "pointer down 100,20");
@@ -137,9 +137,9 @@ namespace UiTests
         Session* app = OpenFor<LayoutAbsoluteTextApp>();
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
-        DO(engine, "assert note.geometry.border.width <= 80");
-        DO(engine, "assert words.truncated == false");
-        DO(engine, "assert words.geometry.border.height > 30");
+        DO(engine, "assert note geometry.border.width <= 80");
+        DO(engine, "assert words truncated == false");
+        DO(engine, "assert words geometry.border.height > 30");
         Close(app);
     }
 

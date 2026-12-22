@@ -91,15 +91,15 @@ namespace UiTests
         Session* app = OpenFor<TableCellDefaultsApp>({ 640, 400 });
         DO(app->Engine, "wait");
 
-        DO(app->Engine, "assert description.wrap == false");
-        DO(app->Engine, "assert description.overflow == ellipsis");
-        DO(app->Engine, "assert description.truncated == true");
-        DO(app->Engine, "assert description.alignment == middleLeft");
-        DO(app->Engine, "assert size.alignment == middleRight");
-        DO(app->Engine, "assert size.overflow == ellipsis");
+        DO(app->Engine, "assert description wrap == false");
+        DO(app->Engine, "assert description overflow == ellipsis");
+        DO(app->Engine, "assert description truncated == true");
+        DO(app->Engine, "assert description alignment == middleLeft");
+        DO(app->Engine, "assert size alignment == middleRight");
+        DO(app->Engine, "assert size overflow == ellipsis");
 
-        DO(app->Engine, "assert after.wrap == true");
-        DO(app->Engine, "assert after.overflow == hidden");
+        DO(app->Engine, "assert after wrap == true");
+        DO(app->Engine, "assert after overflow == hidden");
         Close(app);
     }
 
@@ -222,10 +222,10 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait --frames 2");
 
-        DO(engine, "assert __col_hdr:0.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:0 geometry.border.width > 0");
         DO(engine, "assert __col_hdr:1 missing");
-        DO(engine, "assert __col_hdr:2.geometry.border.width > 0");
-        DO(engine, "assert __col_hdr:3.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:2 geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:3 geometry.border.width > 0");
 
         DO(engine, "click select_all");
         CHECK(UI::TableView::SelectionCount(TableColumnReorderApp::Table) == 4);
@@ -253,7 +253,7 @@ namespace UiTests
 
         DO(engine, "click toggle_hide");
         DO(engine, "assert __col_hdr:1 exists");
-        DO(engine, "assert __col_hdr:1.geometry.border.width > 0");
+        DO(engine, "assert __col_hdr:1 geometry.border.width > 0");
 
         Close(app);
     }

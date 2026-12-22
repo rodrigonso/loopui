@@ -88,6 +88,37 @@ namespace UnitTests
         Queue::Destroy(queue);
     }
 
+    void Tasks_NamedWork_StaysActiveUntilTheQueueHandlesItsEnd()
+    {
+        auto* queue = Queue::Create(g_arena);
+        Runtime::Context context = { .Events = queue };
+        Runtime::Bind(&context);
+        Tasks::Initialize(g_arena);
+        const auto active = [queue] { return Tasks::Internal::Snapshot(queue).NamedCount; };
+
+        const auto first = Tasks::Begin(S("first"));
+        std::thread([first] { Tasks::End(first); Tasks::End(first); }).join();
+        Expect(active() == 1, "ended work counts until the frame thread handles it");
+        Expect(Queue::DrainCalls(queue) == 1 && !active(), "a second End is ignored");
+
+        const auto second = Tasks::Begin(S("second"));
+        Tasks::End(first);
+        Tasks::Cancel(second);
+        Tasks::End(second);
+        Expect(Queue::IsEmpty(queue) && !active(), "stale and canceled handles end nothing");
+
+        for (u32 i = 0; i < Tasks::Internal::c_maxNamed; ++i) Tasks::Begin(S("many"));
+        const auto extra = Tasks::Begin(S("extra"));
+        Tasks::End(extra);
+        Expect(!Tasks::IsValid(extra) && active() == Tasks::Internal::c_maxNamed, "a full table ignores more work");
+        Expect(Tasks::IsValid(Tasks::Submit(nullptr, nullptr, nullptr)), "named work takes no task slots");
+
+        Tasks::Shutdown();
+        Tasks::End(second);
+        Runtime::Bind(nullptr);
+        Queue::Destroy(queue);
+    }
+
     void EventQueue_LongStall_CoalescesMovesWithoutDroppingButtonsOrCalls()
     {
         Queue::Queue* queue = Queue::Create(g_arena);

@@ -211,7 +211,7 @@ namespace UiTests
         const u64 before = QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") });
         DO(engine, "click grow --wait");
         DO(engine, "wait --frames 2");
-        DO(engine, "assert __row:1.geometry.border.height == 90");
+        DO(engine, "assert __row:1 geometry.border.height == 90");
         CHECK(QueryBox(engine, S("__row:1")).X < insetRow.X);
         CHECK(QueryNumber(engine, S("query list --fields data"), { S("data"), S("lastVisibleRow") }) == before - 2);
         Close(app);

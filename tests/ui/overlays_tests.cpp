@@ -76,8 +76,8 @@ namespace UiTests
         UI::Popover::Toggle(PopoverReopenApp::Pop);
         DO(engine, "wait --frames 90");
         DO(engine, "assert inside");
-        DO(engine, "assert pop.open == true");
-        DO(engine, "assert inside.style.opacity == 1");
+        DO(engine, "assert pop open == true");
+        DO(engine, "assert inside style.opacity == 1");
         Close(app);
     }
 
@@ -175,24 +175,24 @@ namespace UiTests
         DO(app->Engine, "click show --wait");
         DO(app->Engine, "click show --wait");
         DO(app->Engine, "click show --wait");
-        DO(app->Engine, "assert toasts.count == 2");
+        DO(app->Engine, "assert toasts count == 2");
         DO(app->Engine, "assert toast:1 missing");
-        DO(app->Engine, "assert toast:2.title == \"Toast 2\"");
+        DO(app->Engine, "assert toast:2 title == \"Toast 2\"");
         SChar truncated[192];
-        u32 length = SStr_Format(truncated, S("assert toast:3.title == \"Toast 3"));
+        u32 length = SStr_Format(truncated, S("assert toast:3 title == \"Toast 3"));
         for (u32 i = 0; i < 127 - 7; ++i) truncated[length++] = u'x';
         truncated[length++] = u'"';
         truncated[length] = 0;
         Do(app->Engine, truncated, __LINE__);
         DO(app->Engine, "click toast_close:3 --wait");
-        DO(app->Engine, "assert toasts.count == 1");
+        DO(app->Engine, "assert toasts count == 1");
 
         DO(app->Engine, "click open_locked --wait");
         DO(app->Engine, "key escape --wait");
         DO(app->Engine, "pointer down 20,100");
         DO(app->Engine, "pointer up 20,100");
         DO(app->Engine, "wait");
-        DO(app->Engine, "assert locked.open == true");
+        DO(app->Engine, "assert locked open == true");
         DO(app->Engine, "click done --wait");
         DO(app->Engine, "assert locked missing");
         Close(app);
@@ -257,10 +257,10 @@ namespace UiTests
     {
         Session* app = OpenFor<ToastCustomContentApp>({ 640, 480 }, false);
         DO(app->Engine, "click show --wait");
-        DO(app->Engine, "assert toasts.count == 1");
-        DO(app->Engine, "assert toast:1.title == Copied");
-        DO(app->Engine, "assert toast:1.kind == success");
-        DO(app->Engine, "assert custom_title.text == Copied");
+        DO(app->Engine, "assert toasts count == 1");
+        DO(app->Engine, "assert toast:1 title == Copied");
+        DO(app->Engine, "assert toast:1 kind == success");
+        DO(app->Engine, "assert custom_title text == Copied");
 
         const u64 x = QueryBorderDim(app->Engine, S("toast:1"), S("x"));
         const u64 y = QueryBorderDim(app->Engine, S("toast:1"), S("y"));
@@ -271,10 +271,10 @@ namespace UiTests
 
         DO(app->Engine, "hover toast:1");
         DO(app->Engine, "wait --frames 30");
-        DO(app->Engine, "assert toasts.count == 1");
+        DO(app->Engine, "assert toasts count == 1");
 
         DO(app->Engine, "click custom_close:1 --wait");
-        DO(app->Engine, "assert toasts.count == 0");
+        DO(app->Engine, "assert toasts count == 0");
         CHECK(ToastCustomContentApp::g->Dismissed == 1);
         Close(app);
     }
