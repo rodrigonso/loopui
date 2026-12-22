@@ -161,8 +161,6 @@ namespace UI::TextInput
     State* MakeState(u32 initialCapacity = 256);
     void ReleaseState(State* state);
 
-    // The returned string aliases the live buffer: it is valid until the next edit, and never
-    // across frames. Copy it if it has to outlive the call.
     SString Text(State* state);
     u64 Revision(const State* state);
     void SetText(State* state, const SChar* text, u32 length);

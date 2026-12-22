@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <type_traits>
 
-// The shader build imports these declarations as WGSL constants.
 #define LOOPUI_ABI_CONST(name, value) inline constexpr unsigned int name = value
 #define LOOPUI_ABI_CONSTF(name, value) inline constexpr float name = value
 
@@ -132,7 +131,6 @@ struct LoopUIVertexAttribute
     unsigned int Offset;
 };
 
-// Array indices are WGSL @location numbers.
 inline constexpr LoopUIVertexAttribute LoopUIQuadAttributes[] = {
     { LoopUIBufferIndexQuadVertices, LoopUIVertexFormat::Float2, offsetof(LoopUIQuadVertex, X) },
     { LoopUIBufferIndexInstances, LoopUIVertexFormat::Float2, offsetof(LoopUIDrawInstance, PosX) },

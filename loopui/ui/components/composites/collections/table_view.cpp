@@ -19,8 +19,8 @@ namespace UI::TableView
         i64 ItemCount = 0;
         SArray<u64> RowIDStore = {};
         SArray<u8> RowSelectableStore = {};
-        u64* RowIDs = nullptr;      // RowIDStore's data, which never moves
-        u8* RowSelectable = nullptr; // RowSelectableStore's
+        u64* RowIDs = nullptr;
+        u8* RowSelectable = nullptr;
         i64 BuiltFirst = 0;
         i64 BuiltEnd = 0;
 

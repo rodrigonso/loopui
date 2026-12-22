@@ -28,7 +28,7 @@ namespace Desktop::Internal
         Options Input = {};
         Result Output = {};
         Windowing::Handle Owner = {};
-        void* Dialog = nullptr; // Native thread only.
+        void* Dialog = nullptr;
         u32 Cancelled = 0;
         SLock Lock = {};
         Dispatch::Target Events = {};
@@ -40,7 +40,6 @@ namespace Desktop::Internal
     SChar* AllocatePath(SArena* arena, size_t length);
     void Release(Request* request);
 
-    // Native thread. Present must call Complete exactly once, including after cancellation.
     void Present(Request* request);
     void Dismiss(Request* request);
     void Complete(Request* request, Status status, u32 error = 0);

@@ -108,7 +108,6 @@ add_subdirectory(controls)
 loopui_add_harness_test(LoopUIControlsTests COMMAND test Controls --session ctest-controls
     PROPERTIES TIMEOUT 300 RESOURCE_LOCK LoopUIBuild)
 
-# The app template loopui new copies, built and tested as an app named LoopUITemplateApp.
 loopui_add_app(LoopUITemplateApp
     SOURCES
         "${PROJECT_SOURCE_DIR}/templates/app/src/app.cpp"
@@ -156,7 +155,6 @@ if(LOOPUI_HOT_RELOAD AND TARGET LoopUICli)
     set_tests_properties(LoopUIHotReloadTests PROPERTIES TIMEOUT 120 RESOURCE_LOCK LoopUIBuild)
 endif()
 
-# Offscreen GPU/WARP tests contend heavily on 3-4 vCPU CI runners when run concurrently.
 set(_gpu_tests LoopUIUiTests LoopUICrashTests LoopUIControlsTests LoopUITemplateTests)
 if(APPLE)
     loopui_add_test(LoopUIAppBarTests SOURCES macos_app_bar_tests.mm)

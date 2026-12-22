@@ -136,8 +136,6 @@ namespace Renderer
         SArray<Pipeline> g_pipelines;
         SArray<ShaderSurface*> g_surfaces;
 
-        // The contrast decision stays on the GPU. Extend the frame budget only when
-        // the recorded backdrop changes, without reading pixels back or polling at rest.
         struct BackdropSignature
         {
             u32 Instances = 0, Clips = 0, Vertices = 0, Indices = 0, Commands = 0;
@@ -162,7 +160,6 @@ namespace Renderer
                     if (cmd.Kind == DrawCommandKind::Quads && !cmd.AdaptiveGlyphs)
                         Hash = Hash64Value((uintptr_t)cmd.Texture, Hash);
                     if (cmd.Kind != DrawCommandKind::Shader) continue;
-                    // Only external image identities matter, not recycled pass textures.
                     for (u32 i = 0; i < cmd.Pass->InputCount; ++i)
                         if (cmd.Pass->ImageInputs & (1u << i)) Hash = Hash64Value((uintptr_t)cmd.Pass->Inputs[i], Hash);
                     if (!cmd.Pass->Program || cmd.Pass->Feedback) continue;
@@ -188,7 +185,6 @@ namespace Renderer
 
             void BindPrevious(ShaderPass& pass) const
             {
-                // On first paint the shader samples only the backdrop.
                 if (!Surface) return;
                 pass.Inputs[1] = Surface->Texture;
                 Surface->Frame = g_frameState->FrameCounter;
@@ -197,7 +193,6 @@ namespace Renderer
 
             void Store(ShaderSurface* output, f32 threshold)
             {
-                // Skip hashing during continuous motion. Recheck once the scene can settle.
                 const u64 signature = Frame->FramePending ? 0 : Hash64Bytes(&threshold, sizeof(threshold), g_backdrop.Update());
                 Remaining = Surface && Signature != signature ? 1.0f : fmaxf(0, Remaining - Frame->Advance);
                 Frame->Animating |= Remaining > 0;
@@ -501,7 +496,6 @@ namespace Renderer
             auto instance = step->Node ? output : quad;
             if (step->Node) step->SetUniforms(instance, context);
             else if (step->Pass.Backdrop) PrepareBackdropQuad(instance, extent, *step);
-            // A direct batch already retains its input textures for the frame.
             if (step->Pass.Batchable && DrawListTryBatchShader(step->Pass, instance)) continue;
             step->BindInputs();
             if (step->Pass.Feedback) history->BindPrevious(step->Pass);

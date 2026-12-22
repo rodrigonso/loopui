@@ -10,11 +10,11 @@ namespace SPoolInternal
 
     struct Slab
     {
-        void* Free;     // freed slots, linked through their first bytes
+        void* Free;
         u32 Live;
-        u32 Bumped;     // slots handed out from the slab's start, freed or not
-        u32 Committed;  // bytes committed from the slab's start
-        u32 Prev;       // the list of slabs with room
+        u32 Bumped;
+        u32 Committed;
+        u32 Prev;
         u32 Next;
         u8 Listed;
     };
@@ -24,7 +24,7 @@ using SPoolInternal::Slab;
 
 struct SPool
 {
-    SArena* Meta; // holds this struct and, after it, the slab records, which grow in place
+    SArena* Meta;
     u8* Slabs;
     size_t SlabsReserved;
     size_t SlabBytes;
@@ -38,7 +38,7 @@ struct SPool
     u32 Head;
     u32 Tail;
     u32 Live;
-    u32 EmptyKept; // the one empty slab that keeps its pages, or None
+    u32 EmptyKept;
     const char* Name;
 };
 
@@ -116,7 +116,6 @@ namespace
         return index;
     }
 
-    // Commits from the slab's start to `bytes`, a page at a time and at least doubling.
     void CommitSlab(SPool* pool, u32 index, size_t bytes)
     {
         Slab& slab = pool->Records[index];
@@ -253,7 +252,6 @@ void SPool_Free(SPool* pool, void* slot)
     if (!slab.Listed) ListAtHead(pool, index);
     if (slab.Live) return;
 
-    // An empty slab gives its pages back and goes last in line, except the one kept for reuse.
     if (pool->EmptyKept == None)
     {
         pool->EmptyKept = index;

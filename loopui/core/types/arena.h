@@ -22,12 +22,12 @@ namespace SArenaFlag
 
 struct SArenaDesc
 {
-    const char* Name = nullptr; // Must outlive the arena.
-    size_t Reserve = 0;         // 0 defaults to 1 GB.
+    const char* Name = nullptr;
+    size_t Reserve = 0;
     SArenaTrim Trim = SArenaTrim::Keep;
     size_t RetainFloor = 256 * 1024;
     size_t TrimMinimum = 1024 * 1024;
-    const char* GuardResets = nullptr; // Debug only; must outlive the arena.
+    const char* GuardResets = nullptr;
     u32 Flags = 0;
 };
 
@@ -170,7 +170,6 @@ struct SArenaTemp
 inline SArenaTemp SArena_BeginTemp(SArena* a) { return { a, a->Used }; }
 void SArena_EndTemp(SArenaTemp temp);
 
-// Pass the output arena so scratch never aliases it.
 SArenaTemp SArena_BeginScratch(const SArena* avoid = nullptr);
 inline void SArena_EndScratch(SArenaTemp scratch) { SArena_EndTemp(scratch); }
 

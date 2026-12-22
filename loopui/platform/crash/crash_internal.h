@@ -6,14 +6,9 @@ namespace Crash
 {
     void Install(const SChar* appName, const SChar* directory);
 
-    // Gives the calling thread what it needs to report a stack overflow of its own. Install does
-    // this for its thread; each thread LoopUI starts calls it as it begins.
     void PrepareThread();
 }
 
-// The seam between the portable crash report (crash.cpp) and the backend that catches faults and
-// reads stacks. Everything here runs in a process that is already broken: no heap, no arena, and
-// no lock another thread may hold.
 namespace Crash::Internal
 {
     constexpr u32 MaxFrames = 64;

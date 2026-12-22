@@ -72,11 +72,9 @@ namespace UI
 
     namespace Materials
     {
-        // Colors use RGB. Omit opacity for the platform default, or set zero for no tint.
         WindowMaterialStyle GetWindowPreset(WindowMaterial material);
         bool SetWindowPreset(WindowMaterial material, const WindowMaterialStyle& style);
 
-        // Default starts at Regular but can be customized independently.
         FrostStyle GetFrostPreset(MaterialVariant variant = MaterialVariant::Default);
         GlassStyle GetGlassPreset(MaterialVariant variant = MaterialVariant::Default);
         bool SetFrostPreset(MaterialVariant variant, const FrostStyle& style);

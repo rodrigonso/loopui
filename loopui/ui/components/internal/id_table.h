@@ -7,18 +7,15 @@
 
 namespace UI
 {
-    // An open-addressing table from a u64 to a nonzero byte, for the sets collections keep: selected
-    // rows, expanded nodes. Its arena is created on the first insert and freed by IdTableRelease,
-    // after which the table can be used again. One made by IdTableIn lives in the caller's arena.
     struct IdTable
     {
         const char* Name = "id table";
         u64* IDs = nullptr;
-        u8* Values = nullptr; // 0 marks an empty slot
+        u8* Values = nullptr;
         u32 Capacity = 0;
         u32 Count = 0;
         SArena* Arena = nullptr;
-        bool Borrowed = false; // Arena is the caller's: growth leaves old blocks to it, and nothing is released
+        bool Borrowed = false;
     };
 
     namespace Internal
@@ -33,8 +30,6 @@ namespace UI
             return (u32)h & mask;
         }
 
-        // The slot holding the id, or the empty slot that ends its run. The table is at most three
-        // quarters full, so there is one.
         inline u32 IdTableProbe(const IdTable* table, u64 id)
         {
             const u32 mask = table->Capacity - 1;
@@ -50,8 +45,6 @@ namespace UI
             table->Capacity = capacity;
         }
 
-        // Doubles the table, rebuilding it from the start of its arena through scratch, or in a borrowed
-        // arena after what it holds.
         inline void IdTableGrow(IdTable* table)
         {
             if (table->Borrowed)
@@ -94,7 +87,6 @@ namespace UI
         }
     }
 
-    // A table in an arena the caller owns, such as a scratch scope, which frees it: never released.
     inline IdTable IdTableIn(SArena* arena, const char* name = "id table")
     {
         IdTable table = {};
@@ -110,7 +102,6 @@ namespace UI
         return table->Values[Internal::IdTableProbe(table, id)];
     }
 
-    // `value` must not be 0. True when the id was added rather than updated.
     inline bool IdTableSet(IdTable* table, u64 id, u8 value)
     {
         if (((u64)table->Count + 1) * 4 > (u64)table->Capacity * 3) Internal::IdTableGrow(table);
@@ -125,8 +116,6 @@ namespace UI
         return added;
     }
 
-    // Backward-shift deletion: an entry after the hole moves into it unless its home lies
-    // cyclically within (hole, next]. True when the id was there.
     inline bool IdTableRemove(IdTable* table, u64 id)
     {
         if (!table->Capacity) return false;

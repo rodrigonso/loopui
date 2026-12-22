@@ -429,7 +429,6 @@ namespace Harness::Cli::GalleryApp
             {
                 if (docked || reveal > 0.0f)
                 {
-                    // Slide the full-width pane offscreen without reflowing its labels.
                     const i32 x = (i32)roundf((reveal - 1.0f) * sidebarWidth);
                     BuildSidebar(find, UI::ElementOptions{}.Position(UI::Position::Absolute)
                         .Inset(UI::Inset(bar, UI::InsetAuto, rim, x)).Width(UI::SizePixels(sidebarWidth)));

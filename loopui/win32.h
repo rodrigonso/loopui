@@ -33,8 +33,6 @@ namespace Win32
         if (s_hr != S_OK) [[unlikely]] ::Win32::FailHresult(s_hr, #hr, __FILE_NAME__, __LINE__);                                           \
     } while (0)
 
-// SChar/wchar_t are layout-compatible on MSVC, so these casts are free. Kept explicit so the
-// portable/native boundary stays visible, and so a 32-bit-wchar_t target fails loudly here.
 static_assert(sizeof(wchar_t) == sizeof(SChar), "Win32 backend requires 16-bit wchar_t");
 
 inline const wchar_t* ToWide(const SChar* s) { return (const wchar_t*)s; }

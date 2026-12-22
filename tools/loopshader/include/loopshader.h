@@ -14,7 +14,6 @@ namespace LoopShader
         std::string text;
     };
 
-    // (WGSL group, binding) -> slot in the target's resource class.
     using Bindings = std::map<std::pair<unsigned, unsigned>, unsigned>;
 
     struct Result

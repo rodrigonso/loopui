@@ -522,7 +522,6 @@ namespace UiTests
         static void Build()
         {
             UI::BeginContainer(S("root"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Disabled(Disabled));
-            // A detached outline leaves the divider pixel clear when the active tab meets the button.
             UI::Tabs::Begin(S("strip"), Strip, UI::Tabs::Options{}.ShowCoverStrip(false).ShowCloseButtons().CloseOnMiddleClick()
                 .ShowNewTabButton().ShowNewTabDivider(Divider));
             UI::Tabs::BarResult bar = UI::Tabs::BuildBar(Strip, Items, Open, min((i32)Active, (i32)Open - 1));

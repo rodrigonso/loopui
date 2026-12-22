@@ -34,8 +34,6 @@ namespace LoopShader
 
     bool Writer::NeedsStatements(const Expr& e, bool conditional) const
     {
-        // Nested writes need ordered temporaries. Guard reads and division only
-        // when short-circuit evaluation might skip them.
         if (e.symbol == Expr::Symbol::Function && (conditional || module.functions.at(e.token.text).HasSideEffects())) return true;
         if (conditional && (e.kind == Expr::Index || e.token.text == "/" || e.token.text == "%" ||
                             (e.symbol == Expr::Symbol::Builtin && e.token.text.starts_with("texture"))))
@@ -187,7 +185,6 @@ namespace LoopShader
             return (e.symbol == Expr::Symbol::Global ? "g_" : "v_") + s;
         case Expr::Call: {
             const auto call = Call(e, pad);
-            // WGSL evaluates arguments (including both select values) in source order.
             if (e.symbol != Expr::Symbol::Function || !module.functions.at(s).HasSideEffects()) return call;
             const auto id = "wg_value" + std::to_string(temporary++);
             out << pad << "const " << Type(e.type) << " " << id << " = " << call << ";\n";
@@ -220,7 +217,6 @@ namespace LoopShader
             string op = s;
             if (metal && s == "%" && Base(e.type) == "f32")
                 return "fmod(" + lhs + ", " + rhs + ")";
-            // FXC evaluates both operands of && and ||. Avoid bool-to-int conversions.
             if (!metal && e.type == "bool" && (s == "&" || s == "|")) op += s;
             return "(" + lhs + " " + op + " " + rhs + ")";
         }
@@ -406,8 +402,6 @@ namespace LoopShader
             const unsigned align = width == 3 ? 4 : width;
             if (align > alignment) alignment = align;
             offset = (offset + align - 1) / align * align;
-            // Metal pads three-component vectors to four words. FXC only
-            // skips words when a cbuffer member would straddle registers.
             if (metal)
                 native = (native + align - 1) / align * align;
             else if (uniform && native % 4 + width > 4)

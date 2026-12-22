@@ -18,8 +18,6 @@ namespace UI::AppBar
             Content.Layout.Padding = p;
             return *this;
         }
-        // macOS only: overrides the native window buttons' left inset, in logical pixels.
-        // By default the left inset equals the top inset. Windows draws its own buttons and ignores it.
         Options& ControlInset(u16 inset)
         {
             PlatformControlInset = inset;

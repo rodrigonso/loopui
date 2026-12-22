@@ -1,6 +1,3 @@
-# Each test runs in a fresh app with fresh data. Run them with:
-#   loopui test __APP_NAME__
-
 test "count starts at zero, increments, and resets"
 assert count text == 0
 assert reset behavior.disabled == true

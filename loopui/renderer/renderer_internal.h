@@ -21,7 +21,6 @@ namespace Renderer
     void Initialize(SArena* permanentArena);
     void Shutdown();
 
-    // Without a window, the target renders to an offscreen texture.
     Target* CreateTarget(Windowing::Handle window = {});
     void DestroyTarget(Target* target);
 

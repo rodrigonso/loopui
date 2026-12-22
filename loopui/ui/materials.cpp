@@ -84,7 +84,6 @@ namespace UI::Materials
 
         struct BlurPlan
         {
-            // Blur passes read only RGB and write opaque pixels, so two alpha bits suffice.
             static constexpr auto c_format = Renderer::ShaderFormat::RGB10A2;
 
             u32 Passes;
@@ -97,7 +96,6 @@ namespace UI::Materials
 
             Renderer::ShaderInput Capture() const
             {
-                // Limit each reduction to 4:1 so the filter covers thin features.
                 f32 scale = fmaxf(Scale, c_minCaptureScale);
                 auto source = Renderer::ShaderSource().AtScale(scale).WithFormat(c_format);
                 while (scale > Scale)
@@ -134,7 +132,6 @@ namespace UI::Materials
             for (u32 i = 0;; ++i)
             {
                 const u32 n = passCounts[i];
-                // Kawase passes at radii 0.5 + i*s give a total variance of a*s^2 + b*s + n/2.
                 const f32 b = (f32)n * (n - 1) / 2;
                 const f32 a = b * (2 * n - 1) / 3;
                 const f32 c = 0.5f * n - variance;
@@ -153,7 +150,6 @@ namespace UI::Materials
             const bool frost = mode == BlurMode::Frost;
             if (frost && physicalSigma < 1)
             {
-                // Split subpixel variance between two bilinear filters. At zero just compose the tint.
                 return { physicalSigma == 0 ? 1u : 2u, 0, 1, 0.5f * physicalSigma * physicalSigma };
             }
             if (physicalSigma <= targetSigma) return PlanKawase(physicalSigma * physicalSigma, 1);
@@ -162,16 +158,10 @@ namespace UI::Materials
             const f32 target = wide ? wideSigma : targetSigma;
             const f32 scale = fmaxf(minScale, target / physicalSigma);
             const f32 sigma = fmaxf(target, physicalSigma * minScale);
-            // Box filtering and bilinear reconstruction contribute about 1/12 + 1/6
-            // texel squared per axis at the reduced resolution.
             const f32 variance = sigma * sigma - 0.25f;
             if (variance > 2) return PlanKawase(variance, scale);
-            // Below the glass prefilter threshold the lens still needs the
-            // intermediate soft image. Frost only needs the combined result.
             if (wide && (frost || scale >= c_minPrefilterScale)) return { 1, 0, scale, 0, true };
 
-            // Bilinear variance grows linearly between texel centers. Beyond tap
-            // distances (0.5, 1), widening both by delta adds (1 + 3) * delta.
             const f32 delta = fmaxf(0, variance - 1.5f) * 0.25f;
             return { 2, fminf(0.5f, variance - 1), scale, 0.5f + delta };
         }
@@ -194,7 +184,6 @@ namespace UI::Materials
 
         f32 ClearInkThreshold(const Shaders::LoopUIGlassParams& glass)
         {
-            // Invert clearTint at the ink cutoff, using the luma weights from contrast.wgsl.
             const auto& tint = glass.tint;
             const f32 luma = 0.3f * tint[0] + 0.59f * tint[1] + 0.11f * tint[2];
             const f32 transmitted = glass.clearGain * (1 - tint[3]);

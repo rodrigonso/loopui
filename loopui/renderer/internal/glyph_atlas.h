@@ -10,9 +10,6 @@ namespace Renderer::GlyphAtlas
     inline constexpr u32 c_subpixelPhaseCountX = 4;
     inline constexpr u32 c_subpixelPhaseCountY = 1;
 
-    // Pages are fixed-size so that quad UVs, which are normalized when the quad is recorded
-    // and consumed a whole frame later at submit, can use a compile-time reciprocal. A
-    // growable atlas makes every recorded UV a hostage to the next allocation.
     inline constexpr u16 c_pageDimension = 1024;
 
     inline constexpr u16 c_plotDimension = 256;
@@ -41,10 +38,6 @@ namespace Renderer::GlyphAtlas
         u8 IsColor : 1 = false;
     };
 
-    // FontId identifies the face for caching and must be stable for the life of the process;
-    // FontHandle is the backend's own font object, forwarded to the rasterizer on a miss and
-    // neither stored nor dereferenced by the atlas. The id keys, the handle draws — an id
-    // alone cannot be turned back into a face once the backend's font cache has evicted it.
     struct GlyphRequest
     {
         u64 FontId;
@@ -136,9 +129,6 @@ namespace Renderer::GlyphAtlas::Backend
 
     bool UploadPage(void* page, u16 x, u16 y, u16 width, u16 height, const u8* pixels, u32 bytesPerRow);
 
-    // false: cannot be rasterized, and the atlas will negative-cache it so the backend is
-    // not asked again. true with Width == 0: legitimately blank, cached as a resident entry
-    // with no pixels. Pixels must be allocated from the supplied arena.
     bool RasterizeGlyph(const GlyphRequest& request, SArena* arena, Raster* outRaster);
     bool RasterizeCluster(const ClusterRequest& request, SArena* arena, Raster* outRaster);
     bool RasterizeSymbol(const SymbolRequest& request, SArena* arena, Raster* outRaster);

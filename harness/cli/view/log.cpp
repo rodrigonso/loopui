@@ -59,7 +59,6 @@ namespace Harness::Cli::ViewApp
             dst.Verb[0] = SChar_ToUpperAscii(dst.Verb[0]);
             dst.Action = ActionForVerb(verb);
 
-            // Compact the arguments in place, keeping the original command for the expanded row.
             const SChar** args = tokens + 1;
             u32 argCount = 0;
             const SChar* actionArg = nullptr;

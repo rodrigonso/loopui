@@ -30,7 +30,6 @@ namespace
 
     u32 LatinLetterFallbackForKeyCode(u16 keyCode)
     {
-        // ANSI macOS keycodes 0..46 fallback for non-Latin layouts (Cyrillic, Greek, Arabic, CJK).
         static constexpr char c_letters[48] = {
             'a', 's', 'd', 'f', 'h', 'g', 'z', 'x', 'c', 'v', 0,   'b', 'q', 'w', 'e', 'r',
             'y', 't', 0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   'o',
@@ -221,11 +220,9 @@ Input::GesturePhase Input::Internal::TranslateEventPhase(u64 phase, u64 momentum
 
 Input::ScrollDelta Input::Internal::TranslateScrollDelta(f64 deltaX, f64 deltaY, bool precise, GesturePhase phase)
 {
-    // AppKit already applies the scrolling preference. Convert content motion to scroll offsets.
     return { (f32)-deltaX, (f32)-deltaY, precise ? ScrollUnit::Pixel : ScrollUnit::Line, phase };
 }
 
-// AppKit has no public system drag distance. Match the offscreen default in points.
 Size32 Input::GetDragThreshold() { return { 4, 4 }; }
 
 u32 Input::GetDoubleClickTimeMs()

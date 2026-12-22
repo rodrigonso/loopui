@@ -4,7 +4,6 @@
 
 namespace UI::TreeView
 {
-    // For isolated lookups (e.g. a closed picker's selected label), avoid building a table.
     inline i64 FindNodeIndex(const Node* nodes, i64 count, u64 id)
     {
         if (nodes && id != 0)
@@ -13,7 +12,6 @@ namespace UI::TreeView
         return -1;
     }
 
-    // Bulk lookups borrow the node array. Store index + 1 so zero marks an empty slot.
     struct TreeIndex
     {
         const Node* Nodes = nullptr;

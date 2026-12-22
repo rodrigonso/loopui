@@ -257,7 +257,6 @@ namespace Renderer
             {
                 if (count) CountShaderPasses(list, command);
                 const auto& pass = *command.Pass;
-                // Copies use the ordinary quad texture slot. Programs bind their own inputs.
                 const auto texture = pass.Program ? nullptr : (pass.Backdrop ? backdrop : pass.Inputs[0]);
                 drawQuads(command, texture, &pass);
                 break;
@@ -404,7 +403,6 @@ namespace Renderer
     {
         auto& dl = g_frameState->DrawList;
         if (dl.Antialiasing != TextAntialiasing::Adaptive || start == dl.Instances.Count) return;
-        // Split quads share the packed fill alpha, including inherited opacity.
         if ((dl.Instances.Data[start].Color & 0xffu) != 255) return;
         dl.OpaqueFill.Start = start;
         dl.OpaqueFill.Count = dl.Instances.Count - start;
@@ -489,7 +487,6 @@ namespace Renderer
         if (width == 0 || height == 0) return;
         if (cull && !PhysicalRectIntersectsCurrentClip(x, y, width, height)) return;
 
-        // Adaptive runs start with ClearType and fall back as a unit.
         const ShadingType monochrome = antialiasing == TextAntialiasing::Grayscale ? ShadingType::GlyphGrayscale : ShadingType::GlyphClearType;
         DrawList* dl = &g_frameState->DrawList;
         const u32 clipIndex = DrawListResolveClip(x, y, width, height);

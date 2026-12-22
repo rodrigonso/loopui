@@ -18,7 +18,6 @@ namespace Windowing
         bool operator!=(const Handle& other) const { return Value != other.Value; }
     };
 
-    // Intrusive work item. Storage must survive until Run; posted only by the frame thread.
     struct NativeWork
     {
         void (*Run)(void*) = nullptr;
@@ -36,7 +35,6 @@ namespace Windowing
         u32 AppIconPngSize = 0;
         Input::Sink Events = {};
         void (*OnShutdownRequested)(void* user) = nullptr;
-        // Win32-only: macOS has no ClearType setting-change message.
         void (*OnTextRenderingChanged)(void* user) = nullptr;
         void* User = nullptr;
     };
@@ -65,10 +63,8 @@ namespace Windowing
         Backdrop Native = Backdrop::Solid;
         BackdropTransition Transition = BackdropTransition::None;
 
-        // An opaque frame covers the handoff in either direction.
         Backdrop ForFrame() const { return Transition == BackdropTransition::None ? Native : Backdrop::Solid; }
 
-        // Only a reveal needs the plain theme background instead of the requested tint or fallback.
         Backdrop PresetForFrame() const { return Transition == BackdropTransition::Reveal ? Backdrop::Solid : Requested; }
 
         bool operator==(const BackdropState&) const = default;
@@ -77,7 +73,7 @@ namespace Windowing
     struct FrameToken
     {
         u32 Resize = 0;
-        u32 Backdrop = 0; // Nonzero only for an opaque handoff frame.
+        u32 Backdrop = 0;
     };
 
     struct FrameMetrics
@@ -102,17 +98,14 @@ namespace Windowing
     bool IsSystemThemeDark();
     bool IsReducedMotion();
 
-    // The window thread publishes the result in FrameMetrics after applying native policy.
     void SetAppearance(Appearance appearance);
 
-    // PlatformControlsInset sentinel for the platform default.
     inline constexpr u32 DefaultControlInset = UINT32_MAX;
 
     struct AppBarLayout
     {
         static constexpr u32 MaxAreas = 16;
 
-        // Logical pixels. The drag areas are valid until the next frame.
         const Rect32* DragAreas = nullptr;
         u32 DragAreaCount = 0;
         u32 PlatformControlsHeight = 0;
@@ -205,7 +198,6 @@ namespace Windowing::Internal
             return snapshot;
         }
 
-        // Arm under MetricsLock while publishing the new size, before waking the renderer.
         bool BeginResizeWaitLocked()
         {
             if (!RenderThreadActive || (i32)(PresentedGeneration - Metrics.Token.Resize) >= 0) return false;
@@ -253,7 +245,6 @@ namespace Windowing::Internal
             SLockRelease(&MetricsLock);
         }
 
-        // Only the window thread changes native materials. Never hold MetricsLock across native calls.
         void RequestBackdrop(Backdrop requested, auto apply, bool restore = false)
         {
             const bool allowed = requested == Backdrop::Solid || BackdropsAllowed();
@@ -291,7 +282,6 @@ namespace Windowing::Internal
             PublishBackdrop(next);
         }
 
-        // A dropped frame gets one automatic retry. Persistent failures must not keep an idle window rendering.
         void RetryBackdrop(u32 token)
         {
             SLockAcquire(&MetricsLock);

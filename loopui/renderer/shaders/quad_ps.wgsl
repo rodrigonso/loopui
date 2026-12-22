@@ -11,7 +11,6 @@ fn loopui_quad_flat(p: QuadFragment) -> @location(0) vec4f {
 @fragment
 fn loopui_quad_ring(f: QuadFragment) -> @location(0) vec4f {
     let p = (f.local - f.extent) * vec2f(1.0, f.extent.x / f.extent.y);
-    // Fold across the arc bisector so both round caps use the same endpoint.
     let bisector = f.extra.xy;
     let folded = vec2f(dot(p, bisector), abs(dot(p, vec2f(-bisector.y, bisector.x))));
     let radius = f.extent.x - 0.5 * f.border;
@@ -46,7 +45,6 @@ fn glyph_grayscale(mask: f32, color: vec4f, clip: f32) -> vec4f {
     return vec4f(color.rgb * alpha, alpha);
 }
 
-// Color glyphs are already premultiplied. Only opacity applies, not the text tint.
 fn shade_color_glyph(p: QuadFragment) -> vec4f {
     return textureSample(glyphs, point_clamp, p.uv) * p.color.a;
 }
@@ -79,7 +77,6 @@ fn shade(f: QuadFragment) -> vec4f {
     let extra = f.extra;
     let color = f.color;
     let kind = flags & ShadingTypeMask;
-    // Keep distances branch-local: a shared center stays live even on the texture path.
     var result: vec4f;
     if (flags & (ShadingTypeMask | DrawFlagNoSDF)) == DrawFlagNoSDF {
         result = color;
@@ -92,7 +89,6 @@ fn shade(f: QuadFragment) -> vec4f {
         let center = local - extent;
         let radius = quadrant_radius(center, radii);
         let q = abs(center) - extent + radius;
-        // Extra is (left, top, right, bottom); only the two adjacent edges matter.
         let widths = select(extra.xy, extra.zw, center > vec2f(0.0));
         var inner: f32;
         if all(q > vec2f(0.0)) && all(widths < vec2f(radius)) {
@@ -129,7 +125,6 @@ fn shade(f: QuadFragment) -> vec4f {
             p = f.position.xy - extra.xy;
         }
         let d = box_distance(p, original, radii);
-        // Remap the Gaussian to zero exactly at the edge of the shadow quad.
         let gauss = exp(-0.5 * (d * d) / (sigma * sigma));
         var alpha = select(saturate((gauss - ShadowEdgeCutoff) / (1.0 - ShadowEdgeCutoff)), 1.0, d <= 0.0);
         if (flags & DrawFlagShadowCutout) != 0u {

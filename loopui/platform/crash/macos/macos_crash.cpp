@@ -27,7 +27,6 @@ namespace Crash
             char Path[c_maxImagePath];
         };
 
-        // Populated outside signal context so FindModule never touches dyld locks during a crash.
         CachedImage g_images[c_maxImages] = {};
         u32 g_imageCount = 0;
         bool g_dyldHookRegistered = false;
@@ -193,7 +192,6 @@ namespace Crash
         static thread_local bool prepared = false;
         if (prepared) return;
         prepared = true;
-        // Warm thread-local thread ID outside signal context.
         (void)SCurrentThreadId();
         constexpr size_t size = 128 * 1024;
         void* memory = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);

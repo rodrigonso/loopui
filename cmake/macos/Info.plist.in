@@ -21,7 +21,6 @@
   <string>1.0</string>
   <key>CFBundleVersion</key>
   <string>1</string>
-  <!-- Windowed launches switch from agent to regular activation. -->
   <key>LSUIElement</key>
   <true/>
   <key>LSMinimumSystemVersion</key>

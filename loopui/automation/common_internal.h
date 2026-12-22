@@ -15,7 +15,6 @@ namespace Automation
 
     inline SChar FoldedPathChar(SChar c) { return c == u'\\' ? u'/' : SChar_ToLowerAscii(c); }
 
-    // Whether path is in directory, ignoring case and slash direction; rest gets what follows it.
     inline bool Under(const SChar* path, const SChar* directory, const SChar** rest)
     {
         if (!path || !directory || !directory[0]) return false;

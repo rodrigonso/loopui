@@ -46,7 +46,6 @@ namespace
 
     void Work(void*) {}
 
-    // Still running when the app shuts down: returns a while after it is cancelled.
     void Lingers(void* context)
     {
         auto* linger = (Linger*)context;
@@ -56,7 +55,6 @@ namespace
         SAtomicStore(&linger->Returned, 1);
     }
 
-    // Cancels itself from its own work: it must not wait on itself, and must still be freed.
     void CancelsItself(void*)
     {
         while (!SAtomicLoad(&g.SelfPublished)) {}
@@ -67,8 +65,6 @@ namespace
 
     void SelfCompleted(void*) { g.SelfCompleted = true; }
 
-    // A periodic task that ends by cancelling itself from its own completion, once the lingering
-    // tasks are running.
     void Poll(void*)
     {
         if (g.PollerCanceled)
@@ -135,7 +131,6 @@ int RunHeadlessTests(const SChar* dataDir)
     config.Begin = Begin;
     config.Shutdown = Shutdown;
     const int result = Host::RunHeadless(config);
-    // The app never cancelled this one: the framework must have waited for it before returning.
     const bool exitWaited = SAtomicLoad(&g.Abandoned.Returned) != 0;
 
     const bool selfCancel = g.CanceledInWork && !g.SelfCompleted && g.SelfFreed && g.PollsAfterCancel == 0;

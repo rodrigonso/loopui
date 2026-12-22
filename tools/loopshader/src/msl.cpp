@@ -49,8 +49,6 @@ namespace LoopShader
                 }
             }
 
-            // Flatten WGSL parameters into one stage_in plus separate builtins.
-            // Keep the original value types inside helpers, including float4 clip planes.
             void Entry(const Function& fn)
             {
                 const bool vertex = fn.attrs.Has("vertex");
@@ -155,7 +153,6 @@ namespace LoopShader
                     for (const auto& p : fn.params)
                         Append(params, Type(p.type) + " v_" + p.name.text);
                     Parameters(fn, params, false);
-                    // Internal linkage keeps shared modules local to each AIR file.
                     out << "static inline " << Type(fn.result.type) << " fn_" << name << "(" << params << ") ";
                     Block(fn.body, "");
                     out << "\n";

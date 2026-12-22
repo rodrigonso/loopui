@@ -842,7 +842,6 @@ namespace
             CHECK(mid.X == panel.X && mid.Y == panel.Y && mid.Width == panel.Width && mid.Height == panel.Height);
             const auto text = QueryBox(engine, S("tab_body"));
             CHECK(text.X == body.X && text.Y == body.Y && text.Height == body.Height);
-            // Click advances 16,667 us past selection. Check the last millisecond of the 100 ms fade.
             DO(engine, "step 1 --delta-us 82333");
             DO(engine, "assert __tabs_transition style.opacity < 1");
             DO(engine, "step 1 --delta-us 1000");

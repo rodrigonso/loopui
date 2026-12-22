@@ -9,7 +9,6 @@ namespace UI::Settings
         Internal::State* g_settings = nullptr;
 
         constexpr const SChar* c_motionNames[] = { S("System"), S("Full"), S("Reduced") };
-        // Persistent identifiers are independent of API and display names.
         constexpr const SChar* c_surfaceNames[] = { S("Solid"), S("Frost"), S("LiquidGlass") };
         constexpr const SChar* c_windowNames[] = { S("Solid"), S("Subtle"), S("Layered"), S("Frosted") };
         constexpr const SChar* c_componentSizeNames[] = { S("Small"), S("Medium"), S("Large") };

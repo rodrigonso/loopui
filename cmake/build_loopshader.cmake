@@ -1,5 +1,3 @@
-# A standalone host build keeps the app's cross target and no-exceptions
-# Release flags out of the compiler, including in source SDK projects.
 if(HOST_ARCH MATCHES "^(ARM64|arm64|aarch64)$")
     set(host ARM64)
 else()

@@ -32,7 +32,6 @@ namespace Host
         void (*WindowCommand)(void* userData, UI::WindowCommand command) = nullptr;
     };
 
-    // Owned by the live grant and read by the host on the frame thread.
     struct AutomationDriver
     {
         u64 Generation = 0;
@@ -125,10 +124,7 @@ namespace Host
         f32 Scale = 1.0f;
         bool SystemDark = true;
         bool ReducedMotion = false;
-        // The local time the app sees at its first frame, which then moves with frame time. Year 0
-        // takes the system's time. The clock is the process's: one instance at a time sets it.
         Time::DateTime Clock = {};
-        // Signalled when anything is posted to the event queue, from any thread.
         SEvent* Wake = nullptr;
     };
 
@@ -147,7 +143,6 @@ namespace Host
         bool Allowed = false;
     };
 
-    // The host updates the decision as frames run. Keep the executable alive while pending.
     const AutomationDecision& BeginAutomationRequest(Instance* instance, u64 processId, const SChar* executable);
     u64 AutomationGeneration(Instance* instance);
     AutomationState GetAutomationState(Instance* instance, u64* actionWaitUs = nullptr);
@@ -164,12 +159,10 @@ namespace Host
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 
-    // Moves an offscreen clock on without a frame, as when no frame was due.
     void AdvanceClock(Instance* instance, u64 deltaUs);
     const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);
-    // The window thread can publish a newer request while this frame is being rendered.
     Windowing::BackdropState GetFrameBackdrop(Instance* instance);
     Image::Pixels ReadFrame(Instance* instance, Rect32 region, SArena* arena);
 
@@ -177,11 +170,9 @@ namespace Host
     Size32 GetSize(Instance* instance);
     f32 GetScale(Instance* instance);
 
-    // The OS settings the app sees from the next frame, as when a person changes them.
     void SetSystemDark(Instance* instance, bool dark);
     void SetReducedMotion(Instance* instance, bool reduced);
 
-    // The app's local time: Time::GetLocalDateTime. Setting it moves it there; it keeps moving with frame time.
     void SetClock(Instance* instance, const Time::DateTime& time);
     Time::DateTime GetClock(Instance* instance);
 }

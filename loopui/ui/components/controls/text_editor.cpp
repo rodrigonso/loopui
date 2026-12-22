@@ -1169,7 +1169,6 @@ namespace UI::TextEditor
         findOpts.WholeWord = bar->WholeWord;
         findOpts.WrapAround = true;
 
-        // Find row.
         BeginContainer(S("__find_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(gap));
 
         if (options._AllowReplace)
@@ -1259,7 +1258,6 @@ namespace UI::TextEditor
 
         EndContainer();
 
-        // Replace row (when enabled and expanded).
         if (options._AllowReplace && bar->ShowReplace)
         {
             BeginContainer(S("__replace_row"), ElementOptions{}.Row().Width(SizeFill()).Height(SizeFit()).AlignItems(AlignItems::Center).Gap(gap));
@@ -1282,7 +1280,6 @@ namespace UI::TextEditor
             EndContainer();
         }
 
-        // Execute requested find/replace/close action.
         const SString rep = TextInput::Text(bar->Replace);
         const SChar* repData = rep.Data ? rep.Data->Base : S("");
         const u32 repLen = rep.Data ? rep.Data->Length : 0;

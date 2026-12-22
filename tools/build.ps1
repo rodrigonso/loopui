@@ -7,25 +7,18 @@ param(
 
     [string]$SourceDirectory,
 
-    # Configures even when the build tree already is, then stops.
     [switch]$ConfigureOnly,
 
-    # Builds only these targets, such as an app, instead of everything.
     [string[]]$Target,
 
-    # Runs the tests with CTest after building.
     [switch]$Test,
 
-    # Builds everything that can be built after an error, so that one run shows every error: for
-    # a change that touches many files.
     [switch]$KeepGoing,
 
     [switch]$HotReload,
 
-    # Optional CTest regex filter (-R) when -Test is set.
     [string]$TestFilter,
 
-    # Optional path to the loopui CLI executable, forwarded to CMake for CTest harness tests.
     [string]$Cli
 )
 
@@ -189,8 +182,6 @@ $env:LIB = $libDirectories -join [IO.Path]::PathSeparator
 $configurePreset = "windows-$architectureName"
 $buildRoot = Join-Path $sourceRoot "build\cmake\$configurePreset"
 
-# A build of one target is the edit loop's, run over and over by the loopui CLI, which shows the
-# end of this output when the build fails: only the build's own words belong in it.
 if (-not $Target) {
     Write-Host "CMake:      $cmake"
     Write-Host "Ninja:      $ninja"
@@ -200,8 +191,6 @@ if (-not $Target) {
     Write-Host "Source:     $sourceRoot"
 }
 
-# A step that fails has already said why. Exiting with its code, rather than throwing, keeps
-# PowerShell's account of the exception out of the output.
 function Stop-OnFailure {
     param([string]$Step)
 
@@ -211,8 +200,6 @@ function Stop-OnFailure {
     }
 }
 
-# A configured tree regenerates itself during the build when a CMake file changes, so
-# configuring again would only add time to every build, unless the hot-reload choice or SDK changed.
 $buildFile = Join-Path $buildRoot "build-$Configuration.ninja"
 $configured = Test-Path -LiteralPath $buildFile -PathType Leaf
 $hotReloadValue = if ($HotReload) { 'ON' } else { 'OFF' }

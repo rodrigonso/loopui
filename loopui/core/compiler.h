@@ -28,8 +28,6 @@
 #define S_NOINLINE
 #endif
 
-// Prefetch one cache line for reading. _mm_prefetch is x86-only, so clang is tested first and
-// clang-cl takes the portable builtin on every architecture.
 #if defined(__clang__) || defined(__GNUC__)
 #define S_PREFETCH(addr) __builtin_prefetch((const void*)(addr), 0, 3)
 #elif defined(_MSC_VER)
@@ -51,7 +49,6 @@
 #define S_PRINTF_FORMAT(fmtIdx, firstArgIdx)
 #endif
 
-// Wraps trailing zero-length array members, which MSVC warns about under C4200.
 #if defined(_MSC_VER) && !defined(__clang__)
 #define S_FLEXIBLE_ARRAY_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4200))
 #define S_FLEXIBLE_ARRAY_END __pragma(warning(pop))

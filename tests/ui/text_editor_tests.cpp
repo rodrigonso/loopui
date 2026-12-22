@@ -102,7 +102,6 @@ namespace UiTests
         UI::TextEditor::SetText(App::Editor, text, SStr_Length(text));
         DO(app->Engine, "step 3");
 
-        // The two spaces share a caret at the wrap but have distinct painted advances.
         const SArenaTemp scratch = SArena_BeginScratch();
         Rect32 spaces = App::Carets[10];
         spaces.Right = 280;
@@ -462,7 +461,6 @@ namespace UiTests
                 CHECK(current.RunBytes <= baseline.RunBytes + UI::TextCore::EditorShapeMemoryBudget);
                 CHECK(current.Used <= baseline.Used + document + UI::TextCore::EditorShapeMemoryBudget + 65536);
                 CHECK(current.Committed <= baseline.Committed + document + 6 * mb);
-                // The run pool can hold 32 idle arenas in addition to the retained viewport.
                 CHECK(current.Reserved <= baseline.Reserved + 2 * index + (UI::TextCore::EditorRunLimit + 34) * mb);
             };
             DO(app->Engine, "perf --reset");

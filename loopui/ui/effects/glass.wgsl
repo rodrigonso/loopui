@@ -61,25 +61,21 @@ fn geometry(shape: Contour, diffusion: f32) -> Surface {
     let span = min(16.0, min(size.x, size.y) * 0.125) * (1.0 - 0.75 * diffusion);
     let reach = DomeReach * span;
     let distance = shape.inset;
-    // The bevel only narrows at corners. Beyond its maximum reach the lens is flat.
     if distance >= reach {
         return Surface(vec3f(0.0, 0.0, 1.0), vec2f(0.0), span, DomeReach);
     }
 
-    // Smooth the distance field's diagonal crease only behind the corner arc.
     let sum = -edge.x - edge.y;
     let blend = clamp(min(sum - 2.0 * radius, reach - 0.5 * sum), 0.0, span);
     let seam = max(0.0, blend - abs(edge.x - edge.y));
     let inset = max(0.0, distance - 0.25 * seam * seam / max(blend, 1e-5));
 
-    // Taper the bevel into tight turns, blending through the straight-to-arc join.
     let distanceToArc = length(max(-edge - radius, vec2f(0.0)));
     let corner = 1.0 - smoothstep(0.0, max(span, reach - radius), distanceToArc);
     let curvature = span / max(radius, span);
     let width = span * (1.0 - 0.30 * corner * saturate(2.0 * curvature * curvature));
     let depth = inset / width;
 
-    // Roll from a grazing normal to a flat face with zero slope at the join.
     let radial = sign(shape.p) * max(edge + max(radius, reach), vec2f(0.0));
     let t = saturate(1.0 - depth / DomeReach);
     let tilt = t * sqrt(t);
@@ -90,7 +86,6 @@ fn geometry(shape: Contour, diffusion: f32) -> Surface {
 fn lens(uv: vec2f, surface: Surface, travel: f32) -> Lens {
     if travel == 0.0 || surface.depth >= DomeReach { return Lens(uv, 0.0); }
     let ray = refract(ViewRay, surface.normal, 1.0 / GlassIndex);
-    // Ease the bend out behind the lip without folding the image at full travel.
     let height = surface.normal.z;
     let taper = 1.0 - 0.22 * smoothstep(0.15, 1.6, surface.depth);
     let thickness = 2.7 * height * (1.0 + height) * taper;
@@ -114,7 +109,6 @@ fn transmission(ctx: ShaderContext, optics: Lens, normal: vec3f, footprint: vec2
         let inward = backdrop(sharp, optics.uv - offset);
         let outward = backdrop(sharp, optics.uv + offset);
         if !blur { return vec3f(outward.r, base.g, inward.b); }
-        // Bias the same filter taps in opposite directions for red and blue.
         let split = vec3f(-0.035, 0.0, 0.035) * dispersion;
         detail = mix(detail, 0.5 * (inward + outward), 0.6 * grazing) + (inward - outward) * split;
     }
@@ -148,7 +142,6 @@ fn lensLighting(ctx: ShaderContext, surface: Surface, glass: vec3f, rim: RimLigh
     let key = max(light, 0.0);
     let fill = max(-light, 0.0);
 
-    // The crest follows the slope of the glass, with a subpixel width floor.
     let vertical = surface.normal.y * surface.normal.y;
     let facing = surface.normal.z * surface.normal.z;
     let band = clamp(surface.rimWidth, 8.0, 12.0);
@@ -159,7 +152,6 @@ fn lensLighting(ctx: ShaderContext, surface: Surface, glass: vec3f, rim: RimLigh
     let shoulderDepth = surface.depth * band / 6.0;
     let shoulder = exp2(-4.0 * shoulderDepth * shoulderDepth);
 
-    // Let the key fall off toward the right and the opposing fill toward the left.
     let rake = dot(surface.normal.xy, ctx.uv.yx - 0.5);
     let directional = 1.0 - 0.85 * max(-rake, 0.0);
     let specular = crest * (0.04 + 2.05 * vertical + 1.25 * key * key + 0.10 * fill * fill);
@@ -223,7 +215,6 @@ fn clearHighlight(glass: vec3f, incident: vec3f, settings: Glass, lip: f32) -> v
     let dark = 0.15 + 0.42 * level + 2.3 * chroma;
     let light = 0.95 * (1.0 - level) + 0.3 * chroma;
     let reflection = mix(dark, light, settings.ambient);
-    // A dark tint can hide a bright backdrop that still needs a dark rim.
     let rim = mix(reflection, -0.32 * glass, smoothstep(0.72, 0.96, max(level, luma(incident))));
     return saturate(glass + rim * settings.highlight * lip);
 }
@@ -233,7 +224,6 @@ fn clearGlass(ctx: ShaderContext, shape: Contour, settings: Glass,
     let reach = min(20.0, min(shape.size.x, shape.size.y) * ClearReachFraction);
     let lip = saturate((0.8 - shape.inset) * ctx.scale + 0.5);
     var glass: vec3f;
-    // Separate texture reads keep FXC from evaluating the lens on the flat pane.
     if (settings.travel == 0.0 || shape.inset >= reach) && lip == 0.0 {
         glass = clearTint(backdrop(diffuse, ctx.uv), settings);
     } else {
@@ -259,7 +249,6 @@ fn regularGlass(ctx: ShaderContext, shape: Contour, params: Glass,
     }
     let surface = geometry(shape, settings.diffusion);
     let optics = lens(ctx.uv, surface, settings.travel);
-    // Evaluate derivatives before branching at the rim so edge quads stay coherent.
     let footprint = dpdx(optics.uv) * surface.normal.x + dpdy(optics.uv) * surface.normal.y;
     let base = backdrop(diffuse, optics.uv);
     var color = transmission(ctx, optics, surface.normal, footprint, settings, base, sharp, soft);
@@ -278,7 +267,6 @@ fn regularGlass(ctx: ShaderContext, shape: Contour, params: Glass,
         let delta = local - base;
         rim.incident = mix(base, mix(local, reflected, 0.35), edge);
         rim.contrast = mix(luma(delta), peak(delta), 0.6) * edge;
-        // Reflected rays bunch up at the turning point of their lateral sweep.
         let focus = exp2(-16.0 * ray.z * ray.z) * edge;
         rim.caustic = max(nearby - base, vec3f(0.0)) * focus;
     }
@@ -292,7 +280,6 @@ fn regularGlass(ctx: ShaderContext, shape: Contour, params: Glass,
 fn shade(ctx: ShaderContext, params: Glass,
          sharp: texture_2d<f32>, soft: texture_2d<f32>, diffuse: texture_2d<f32>, ink: texture_2d<f32>) -> vec4f {
     let shape = panelContour(ctx);
-    // Early returns here trigger FXC X4000.
     var color: vec3f;
     if params.clearGain > 0.0 {
         color = clearGlass(ctx, shape, params, soft, diffuse);

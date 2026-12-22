@@ -6,8 +6,6 @@
 #include <dcomp.h>
 #include <shobjidl.h>
 
-// windowsx.h defines IsMaximized/IsMinimized as macros aliasing IsZoomed/IsIconic,
-// which collides with Windowing::IsMaximized.
 #undef IsMaximized
 #undef IsMinimized
 #undef IsRestored
@@ -57,10 +55,7 @@ namespace
         SChar PendingHighSurrogate = 0;
         PressedNativeKey PressedKeys[c_maxPressedNativeKeys] = {};
         bool HasInputFocus = true;
-        // Set while this window releases its own mouse capture, so WM_CAPTURECHANGED can tell that
-        // from capture being taken away mid-press.
         bool ReleasingCapture = false;
-        // Written by the window thread on a settings change, read by the render thread.
         u32 SystemThemeDark = 1;
         u32 ReducedMotion = 0;
         Windowing::Internal::TouchContacts Touch = {};
@@ -226,7 +221,6 @@ namespace
                                     : uMsg == WM_POINTERUPDATE ? Input::EventKind::TouchMove
                                     : uMsg == WM_POINTERUP     ? Input::EventKind::TouchUp
                                                                : Input::EventKind::TouchCancel;
-        // Consume the whole ignored touch sequence so Windows can't promote part of it to mouse input.
         if (!g_state->Touch.Track(pointerId, kind)) return uMsg == WM_POINTERDOWN || IsTouchPointer(pointerId);
 
         POINT pt = { 0, 0 };
@@ -235,8 +229,6 @@ namespace
             pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ::ScreenToClient(hwnd, &pt);
         }
-        // Touch suppresses hover and overwrites UI's pointer position, so the next mouse move
-        // must be delivered even if it lands on the pre-touch coordinate.
         g_state->Pointer.Invalidate();
         Events().Touch(kind, pointerId, (i32)pt.x, (i32)pt.y, Input::Internal::QueryNativeModifiers());
         return true;
@@ -278,7 +270,6 @@ namespace
 
     void ExtendFrame(HWND hwnd)
     {
-        // A full frame extension makes DWM draw a second set of caption buttons.
         const MARGINS margins = { 0, 0, 1, 0 };
         const HRESULT hr = DwmExtendFrameIntoClientArea(hwnd, &margins);
         if (FAILED(hr)) Log::Warn(S("Windowing: could not extend the custom frame (0x%08X)"), (u32)hr);
@@ -306,8 +297,6 @@ namespace
         return SUCCEEDED(hr);
     }
 
-    // The frame thread never waits for the window thread. If its posted-message queue
-    // is full, a cross-thread notification still reaches the owner's modal message loop.
     bool NotifyOwner(HWND window, UINT message)
     {
         return ::PostMessageW(window, message, 0, 0) || ::SendNotifyMessageW(window, message, 0, 0);
@@ -360,7 +349,6 @@ void Windowing::NotifyFrameSubmitted(FrameToken token)
     Windowing::Internal::NotifyDirectManipulationFramePresented(g_state->MainWindow.Value);
     if (!token.Backdrop) return;
 
-    // Wait for the opaque present on the frame thread, never in the window procedure.
     const HRESULT hr = DwmFlush();
     if (FAILED(hr))
     {
@@ -448,7 +436,6 @@ void Windowing::SetCursor(Cursor cursor)
 
 bool Windowing::Post(Handle window, NativeWork* work)
 {
-    // Only a wake signal crosses the message boundary, never an executable pointer.
     SLockAcquire(&g_state->WorkLock);
     const bool posted = NotifyOwner((HWND)window.Value, c_msgWork);
     if (posted)
@@ -587,8 +574,6 @@ namespace
 
     void FinishDestroy(HWND hwnd)
     {
-        // A modal loop may still be running, or a notification may have overtaken
-        // posted work. Drain the frame thread's final requests before dropping the HWND.
         if (g_state->WorkDepth) return;
         SLockAcquire(&g_state->WorkLock);
         const bool empty = !g_state->First;
@@ -631,8 +616,6 @@ namespace
         }
         case WM_CAPTURECHANGED:
         {
-            // Capture taken away while a button is held (a system dialog, another window) means no
-            // button-up will come: reset, so no press or drag is left stuck.
             if (!g_state->ReleasingCapture && (HWND)lParam != hwnd) Events().InputReset();
             return 0;
         }
@@ -719,9 +702,6 @@ namespace
         case WM_NCMOUSELEAVE:
         case WM_MOUSELEAVE:
         {
-            // The pointer left the window (or moved between its client and frame, when the next move
-            // puts it back). Report it far outside, so nothing stays hovered, unless a held button
-            // keeps it captured for a drag.
             if (uMsg == WM_NCMOUSELEAVE) g_state->TrackingNonClientLeave = false;
             else g_state->TrackingClientLeave = false;
             g_state->Pointer.PostLeave(Events(), ::GetCapture() == hwnd);

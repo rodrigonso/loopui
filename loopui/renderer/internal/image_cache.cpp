@@ -66,7 +66,6 @@ namespace Renderer
         }
 
         ImageTexture& entry = g_imageResources->Textures[image.Index];
-        // Cache failures too, until device loss or a new handle generation.
         if (entry.HandleGeneration == image.Generation) return entry.Texture;
 
         bool mipmaps = false;

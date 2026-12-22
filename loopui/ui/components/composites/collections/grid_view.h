@@ -34,12 +34,9 @@ namespace UI::GridView
 
     struct Params
     {
-        // Unique nonzero keys. Omit the array for implicit keys 1..ItemCount.
         const ItemInfo* Items = nullptr;
         i64 ItemCount = 0;
-        // A nonzero revision lets the view reuse the same array until it changes.
         u64 ItemsRevision = 0;
-        // With a width, Columns caps the number that fit. Otherwise it fixes the count.
         u16 Columns = 0;
         u16 MinItemWidth = 0;
         u16 ItemWidth = 0;
@@ -85,7 +82,6 @@ namespace UI::GridView
     Element& Begin(const SChar* id, State* state, const Params& params, const Options& options = {});
     Result End(State* state);
 
-    // Build [FirstVisibleItem, LastVisibleItem) once, in order.
     Element& BeginItem(State* state, i64 index, const ElementOptions& options = {});
     ItemResult EndItem(State* state);
     ItemResult BuildItem(State* state, i64 index, SString label, const ElementOptions& options = {});

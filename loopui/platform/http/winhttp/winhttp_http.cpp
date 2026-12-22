@@ -14,9 +14,6 @@ namespace Http
             DWORD Value;
         };
 
-        // A request fails once it goes 15 seconds without progress, at any stage: resolving,
-        // connecting, sending, waiting for the answer or receiving it. This matches NSURLSession's one
-        // idle timeout on macOS. A transfer that keeps making progress has no limit.
         constexpr WinHTTPDwordOption c_sessionOptions[] = {
             { WINHTTP_OPTION_MAX_CONNS_PER_1_0_SERVER, Internal::c_maxRequestSlots },
             { WINHTTP_OPTION_MAX_CONNS_PER_SERVER, Internal::c_maxRequestSlots },
@@ -29,8 +26,6 @@ namespace Http
             { WINHTTP_OPTION_IPV6_FAST_FALLBACK, TRUE },
         };
 
-        // Windows credentials go only to intranet hosts, WinHTTP's own default; LOW would send them to
-        // any server that asks, which could then capture the user's NTLM hash.
         constexpr WinHTTPDwordOption c_requestOptions[] = {
             { WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_MEDIUM },
         };
@@ -318,7 +313,6 @@ namespace Http
         void CALLBACK WinHTTPCallback(HINTERNET requestHandle, DWORD_PTR context, DWORD status, LPVOID statusInformation,
             DWORD statusInformationLength)
         {
-            // The last callback a connection or request handle gets; the session's own has been removed.
             if (status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING)
             {
                 OnHandleClosing(requestHandle);
@@ -354,7 +348,6 @@ namespace Http
             SLock* lock = Internal::SystemLock();
             SLockAcquire(lock);
             NativeSlot& native = g_native[slot->Index];
-            // A nested callback can finish the request. Only the last callback may hand the slot back.
             --native.CallbackDepth;
             const bool queue = !native.CallbackDepth && slot->Claimed;
             HINTERNET handleToClose = native.CloseRequested ? TakeRequestHandleForCloseLocked(&native) : nullptr;
@@ -390,7 +383,6 @@ namespace Http
         void EnsureSessionLocked(const SChar* userAgent)
         {
             if (g_session) return;
-            // The system's proxy settings, including PAC and WPAD, as macOS's NSURLSession follows them.
             g_session = ::WinHttpOpen(ToWide(userAgent), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                 WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
             S_FAIL_IF(!g_session);
@@ -466,7 +458,6 @@ namespace Http
             }
             else if (!native.RequestHandleClosed && !native.RequestHandle)
             {
-                // No request handle to produce HANDLE_CLOSING: complete cancellation directly.
                 Internal::ClaimCompletionLocked(slot);
                 op.Id = slot->Public.Id;
             }
@@ -510,8 +501,6 @@ namespace Http
             SLockRelease(lock);
             if (!requestHandle) return nullptr;
 
-            // A header the server sent more than once comes back as its values joined with ", ", the
-            // combination RFC 9110 defines and the one Foundation makes on macOS.
             SChar* combined = nullptr;
             u32 combinedLength = 0;
             for (DWORD index = 0;;)
@@ -550,7 +539,6 @@ namespace Http
 
         bool Shutdown()
         {
-            // Closing a handle cancels what it is doing; its HANDLE_CLOSING callback comes last.
             HINTERNET handles[Internal::c_maxRequestSlots * 2] = {};
             u32 handleCount = 0;
 

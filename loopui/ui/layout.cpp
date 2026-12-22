@@ -12,7 +12,7 @@ namespace UI
     {
         if (!isfinite(value)) value = 0.0f;
         constexpr f32 c_min = -2147483648.0f;
-        constexpr f32 c_max = 2147483520.0f; // largest f32 <= INT32_MAX
+        constexpr f32 c_max = 2147483520.0f;
         if (value < c_min) value = c_min;
         else if (value > c_max) value = c_max;
 
@@ -1161,8 +1161,6 @@ namespace UI
                 else
                 {
                     sensitive |= cf.SizeSensitive;
-                    // On a SizeFit container probed with MinContent=1, mainAxis probes children with Unbounded
-                    // (so only X-axis MinContent text or Wrap shrinks mainAxis), while crossAxis passes Max=1.
                     contentShrink |= (cf.Shrinkable & crossBit);
                     if (mainAxis == 0) contentShrink |= (cf.Shrinkable & c_axisX);
                     if (!hasAutoMargin

@@ -39,16 +39,13 @@ namespace UI
         Size32 Viewport = {};
         f32 Scale = 1.0f;
         Windowing::AppBarMetrics AppBar = {};
-        // Material active for this frame. Offscreen and unsupported windows use Solid.
         UI::WindowMaterial WindowMaterial = UI::WindowMaterial::Solid;
         u32 DoubleClickTimeMs = 500;
         bool SystemDark = true;
         bool ReducedMotion = false;
         bool Maximized = false;
-        // The harness drives the app, offscreen: leave the desktop alone (don't open links, read the
-        // system clipboard or register hotkeys).
         bool Automated = false;
-        Size32 DragThreshold = { 4, 4 }; // Logical distance from the press, per axis.
+        Size32 DragThreshold = { 4, 4 };
     };
 
     enum class WindowCommand : u8

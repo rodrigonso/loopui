@@ -220,7 +220,6 @@ namespace UiTests
                     UI::TextEditor::Options{}.Bare().ReadOnly(i != 0).Width(UI::SizePixels(260)).Height(UI::SizePixels(120)));
                 if (i == 0) HandleContextMenu(Menu, result);
                 else if (result.MousePressed(Input::PointerButton::Right)) OpenAtMouse(Menu);
-                // Sample the space between words, away from glyphs and the caret.
                 if (const auto rect = UI::TextEditor::CaretRect(Editors[i], 8))
                     Probe[i] = { rect->Left + 2, (rect->Top + rect->Bottom) / 2 };
             }

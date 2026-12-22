@@ -8,17 +8,12 @@ namespace Http::Internal
     inline constexpr u32 c_timeoutMs = 15000;
     inline constexpr u32 c_drainTimeoutMs = 2000;
 
-    // A request's arena holds its copied request, its response body and whatever the parse
-    // callback allocates, such as the body decoded to UTF-16 and parsed. Reserving is only
-    // address space, committed as it's used, so it is generous: running out is fatal.
     inline constexpr size_t c_requestArenaReserveBytes = 4ull * 1024 * 1024 * 1024;
 
     inline constexpr size_t c_maxResponseBodyBytes = 32ull * 1024 * 1024;
 
-    // The URL, headers and body a request copies; past this, Start returns InvalidRequestId.
     inline constexpr size_t c_maxRequestBytes = 32ull * 1024 * 1024;
 
-    // Valid only during Start. Each native API retains or copies what it needs.
     struct PreparedRequest
     {
         const SChar* Verb;
@@ -94,8 +89,5 @@ namespace Http::Backend
 
     const SChar* GetResponseHeader(Internal::Slot* slot, const SChar* name);
 
-    // Cancels active native requests, waits up to c_drainTimeoutMs for callbacks to finish, and
-    // destroys the native session. Returns false if callbacks failed to drain and system memory
-    // must be left in place until process exit.
     bool Shutdown();
 }

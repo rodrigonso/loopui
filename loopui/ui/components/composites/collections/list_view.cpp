@@ -26,7 +26,6 @@ namespace UI::ListView
         f32 AnchorTop = 0.0f;
         f32 AnchorOffset = 0.0f;
 
-        // Keep Rows at a stable address: ListCore uses the metrics context as part of its revision key.
         struct BuildFrame
         {
             Model Rows = {};
@@ -126,7 +125,6 @@ namespace UI::ListView
             if (!state->Frame.Drag.SourceID.IsValid() || state->Frame.Drag.Cancelled) CancelReorder(state);
         }
 
-        // Use current row metrics for both ongoing drags and a complete gesture between builds.
         void UpdateReorder(State* state)
         {
             const auto& model = ReorderModel(state);

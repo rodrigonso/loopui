@@ -14,7 +14,7 @@ namespace
     {
         u16 Height;
         Action Run = Action::Check;
-        i32 Inset = -1; // Negative uses the default inset.
+        i32 Inset = -1;
     };
 
     constexpr Step c_steps[] = {
@@ -113,7 +113,6 @@ namespace
                 CheckButtons(window, step.Height, native);
             }
         }
-        // Model an AppKit relayout that resets one control before the next height change.
         if (step.Run == Action::ResetOneButton) [[window standardWindowButton:c_buttons[1]] setFrameOrigin:native[1].origin];
         if (step.Run != Action::ToggleFullScreen) return advance();
 
@@ -121,7 +120,6 @@ namespace
         __block __weak id observer;
         observer = [NSNotificationCenter.defaultCenter addObserverForName:name object:window queue:nil usingBlock:^(NSNotification*) {
             [NSNotificationCenter.defaultCenter removeObserver:observer];
-            // Let the window delegate finish before checking the new layout.
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (wasFullScreen) CheckButtons(window, step.Height, native);
                 else fullScreenFrames = ReadFrames(window);
@@ -138,7 +136,6 @@ namespace
         const Step step = c_steps[next++];
         auto* queue = EventQueue::Current();
         NSWindow* window = (__bridge NSWindow*)Host::GetNativeWindowHandle();
-        // Run after the host's queued window updates, without blocking the render thread during resize.
         dispatch_async(dispatch_get_main_queue(), ^{
             RunStep(window, step, ^{
                 EventQueue::Call(queue, [](void*) {

@@ -32,7 +32,6 @@ namespace SArenaInternal
 namespace
 {
     std::atomic<i64> g_committed{0};
-    // VirtualAlloc reserve scales with size (~5 us/GB on Windows), so default modestly.
     constexpr size_t c_defaultReserveSize = 1ULL << 30;
     constexpr size_t c_commitGranularity = 64 * 1024;
 
@@ -187,7 +186,6 @@ namespace
             {
                 if (!(g_registry.Entries[hole].Flags & SArenaFlag::Untracked)) g_registry.Tracked--;
                 g_registry.Count--;
-                // Backward-shift deletion: keep entries whose home lies cyclically in (hole, next].
                 for (u32 next = (hole + 1) & mask; g_registry.Entries[next].Key; next = (next + 1) & mask)
                 {
                     const u32 home = HomeSlot(g_registry.Entries[next].Key, mask);
@@ -455,7 +453,6 @@ SArena* SArena_Create(const SArenaDesc& desc)
 void SArena_Release(SArena* a)
 {
     if (!a) return;
-    // Validate before dereferencing 'a' so stale pointers fail cleanly instead of faulting.
     if (!Unregister(a))
     {
 #if defined(_DEBUG)
@@ -464,7 +461,6 @@ void SArena_Release(SArena* a)
         return;
 #endif
     }
-    // Header lives inside the reservation about to be unmapped; read fields first.
     u8* reservation = (u8*)a;
     const size_t totalBytes = ReservationBytesOf(a);
     const size_t totalCommitted = TotalCommittedOf(a);

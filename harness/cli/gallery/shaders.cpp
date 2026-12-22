@@ -36,7 +36,6 @@ namespace Harness::Cli::GalleryApp
                 UI::BeginContainer(S("color_row"), WrapRowOptions());
                 const bool wasOpen = UI::ColorPicker::IsOpen(Picker);
                 const auto picked = UI::ColorPicker::Build(id, Picker, color.Or(inherited).WithOpacity(1));
-                // Escape must restore theme inheritance, not just the RGB value at open.
                 if (!wasOpen && picked.Open) RestoreTheme = !color;
                 if (picked.Changed) color = picked.Value;
                 if (picked.Committed) RestoreTheme = false;

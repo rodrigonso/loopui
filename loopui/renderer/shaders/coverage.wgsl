@@ -2,7 +2,6 @@ fn clip_coverage(position: vec2f, first: u32) -> f32 {
     var mask = first;
     var alpha = 1.0;
     var depth = 0u;
-    // Evaluate both cheap predicates to avoid a short-circuit branch per clip.
     while (mask != 0u) & (depth < MaxClipDepth) {
         let clip = clips[mask];
         let offset = position - clip.shape.xy;

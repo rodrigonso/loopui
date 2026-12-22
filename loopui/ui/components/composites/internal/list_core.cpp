@@ -241,7 +241,7 @@ namespace UI::ListCore
         i64 _FrameFirstVisible = 0;
         i64 _FrameLastVisible = 0;
         i64* _FrameBuildRows = nullptr;
-        u32 _FrameBuildRowsFrame = 0; // _FrameBuildRows is frame memory, good only in this frame
+        u32 _FrameBuildRowsFrame = 0;
         i64 _FrameBuildCount = 0;
         f32 _FrameViewportOverride = 0.0f;
         f32 _FrameViewportAssumed = 0.0f;

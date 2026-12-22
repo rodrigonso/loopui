@@ -31,8 +31,6 @@
 
 namespace Renderer
 {
-    // The draw list holds a reference for as long as it names a texture, so a page
-    // freed mid-frame cannot be sampled.
     namespace Backend
     {
         TextureHandle RetainTexture(TextureHandle texture) { return g_rendererState ? MetalRetainObject(MetalObject(texture)) : texture; }
@@ -519,7 +517,6 @@ namespace Renderer
 
             if (target->NativeWindow)
             {
-                // The IOSurface already contains the clear; only opaque windows need a resize fill behind it.
                 g_rendererState->LayerBackground = background.Alpha == AlphaMode::Opaque ? background.Clear.WithOpacity(1) : Color{};
                 const u64 waitStart = Time::GetHighResTicks();
                 const u32 slotIndex = AcquireSurfaceSlot(target, size.Width, size.Height);
@@ -604,7 +601,6 @@ namespace Renderer
                 {
                     strongOwner->GpuTimeMs.store((float)((end - start) * 1000.0), std::memory_order_relaxed);
                 }
-                // The busy slot owns the surface until AppKit takes its reference.
                 if (activeSlot)
                 {
                     if (completed.status == MTLCommandBufferStatusCompleted) Windowing::Internal::PresentSurface(window, frame, resizeSync);
@@ -642,7 +638,6 @@ namespace Renderer
             Target* target = g_rendererState->CurrentTarget;
             SurfaceSlot* slot = target->ActiveSurfaceIndex < c_surfaceRingCount ? &target->Surfaces[target->ActiveSurfaceIndex] : nullptr;
             dispatch_semaphore_t semaphore = owner.FrameSemaphore;
-            // Atlas entries survive cancellation. Commit their uploads without drawing or presenting.
             if (owner.UploadEncoder)
             {
                 [owner.UploadEncoder endEncoding];

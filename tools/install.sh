@@ -1,9 +1,4 @@
 #!/bin/sh
-# Installs the LoopUI CLI (and its matching source SDK) into $LOOPUI_HOME (default: ~/.loopui),
-# and the agent skill for using it into ~/.agents/skills and, if Claude is set up, ~/.claude/skills.
-# Usage:
-#   curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh
-#   LOOPUI_VERSION=0.2.0 sh install.sh
 set -eu
 
 repo="${LOOPUI_REPO:-rodrigonso/loopui}"
@@ -58,7 +53,6 @@ xattr -d com.apple.quarantine "$bin_dir/loopui" 2>/dev/null || true
 
 echo "Installed $bin_dir/loopui ($tag)."
 
-# The skill must match the CLI, and releases up to 0.8.0 have none.
 skill="$tmp/extract/skills/loopui"
 for agent_root in "$HOME/.agents" "$HOME/.claude"; do
     if [ "$agent_root" = "$HOME/.claude" ] && [ ! -d "$agent_root" ]; then continue; fi

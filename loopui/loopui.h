@@ -1,10 +1,5 @@
 #pragma once
 
-// Public umbrella header for LoopUI applications.
-// Includes the entire portable public API
-// without exposing internal headers or native OS headers.
-
-// Core
 #include "loopui/core/compiler.h"
 #include "loopui/core/types/basictypes.h"
 #include "loopui/core/types/schar.h"
@@ -19,7 +14,6 @@
 #include "loopui/core/time.h"
 #include "loopui/core/utils.h"
 
-// Platform services
 #include "loopui/platform/desktop/desktop.h"
 #include "loopui/platform/filesystem/filesystem.h"
 #include "loopui/platform/http/http.h"
@@ -31,12 +25,10 @@
 #include "loopui/platform/text/text.h"
 #include "loopui/platform/windowing/windowing.h"
 
-// Runtime
 #include "loopui/runtime/clipboard.h"
 #include "loopui/runtime/event_queue.h"
 #include "loopui/runtime/tasks.h"
 
-// Renderer
 #include "loopui/renderer/family.h"
 #include "loopui/renderer/icons/icons.h"
 #include "loopui/renderer/image.h"
@@ -45,7 +37,6 @@
 #include "loopui/renderer/renderer.h"
 #include "loopui/renderer/shader.h"
 
-// UI foundation
 #include "loopui/ui/animations.h"
 #include "loopui/ui/frame.h"
 #include "loopui/ui/layout.h"
@@ -58,7 +49,6 @@
 #include "loopui/ui/input/drop.h"
 #include "loopui/ui/components/component.h"
 
-// UI components — primitives
 #include "loopui/ui/components/primitives/container.h"
 #include "loopui/ui/components/primitives/divider.h"
 #include "loopui/ui/components/primitives/icon.h"
@@ -69,7 +59,6 @@
 #include "loopui/ui/components/primitives/spinner.h"
 #include "loopui/ui/components/primitives/text.h"
 
-// UI components — controls
 #include "loopui/ui/components/controls/accordion.h"
 #include "loopui/ui/components/controls/alert.h"
 #include "loopui/ui/components/controls/app_bar.h"
@@ -97,7 +86,6 @@
 #include "loopui/ui/components/controls/toggle.h"
 #include "loopui/ui/components/controls/toolbar.h"
 
-// UI components — composites
 #include "loopui/ui/components/composites/overlays/overlay.h"
 #include "loopui/ui/components/composites/overlays/dropdown_menu.h"
 #include "loopui/ui/components/composites/overlays/menu_bar.h"
@@ -124,7 +112,6 @@
 #include "loopui/ui/components/composites/collections/tree_view.h"
 #include "loopui/ui/components/composites/tabs/tabs.h"
 
-// Host
 #include "loopui/host/app.h"
 #include "loopui/host/host.h"
 #include "loopui/host/settings.h"

@@ -193,8 +193,6 @@ namespace Desktop::Internal
 
     void Dismiss(Request* r)
     {
-        // Post to the dialog itself: a synchronous IFileDialog::Close from the owner's
-        // re-entrant window procedure can return S_OK without ending Show's modal loop.
         HWND window = (HWND)r->Dialog;
         if (r->Input.Op != Operation::Message)
         {

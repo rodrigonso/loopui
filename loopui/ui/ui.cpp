@@ -92,7 +92,6 @@ namespace UI
             const bool clear = *style.GlassShadow == GlassOptics::Clear;
             const f32 regularOpacity = Settings::IsEffectiveThemeDark() ? 0.27f : 1.0f;
             const f32 opacity = depth * (clear ? 0.06f : regularOpacity);
-            // Keep a faint ambient edge without exceeding the theme's own shadow.
             const f32 ambientFloor = clear ? 8.0f : 0.0f;
             const auto scale = [depth, opacity](Renderer::ShadowStyle shadow, f32 minAlpha = 0) {
                 const f32 alpha = shadow.ShadowColor.A;
@@ -612,7 +611,6 @@ namespace UI
             element->LogicalParent = nullptr;
             element->ChildLayerMask = 0;
             element->HasScrollExemptChild = 0;
-            // Branches skipped by painting (including zero opacity) can still receive input.
             element->MayHavePointerDescendants = true;
             element->OwnsScroll = 0;
             element->ScrollEnds = 0;
@@ -1045,7 +1043,6 @@ namespace UI
         Renderer::Internal::TrimBackdropHistory(backdrop);
         const u64 renderEnd = Time::GetHighResTicks();
         Perf::SetScope(Perf::NoElement);
-        // A continuously playing decorative backdrop must not block settling.
         if (layout.NeedsAnotherFrame || (backdrop.Animating && !IsFrameRequested()))
             RequestNextFrame(FrameReason::Animation);
 
@@ -1450,7 +1447,6 @@ namespace UI
         result.Behavior.MouseClickable = Behavior.MouseClickable.Or(defaults.Behavior.MouseClickable);
         result.Behavior.DropKinds = Behavior.DropKinds.Or(defaults.Behavior.DropKinds);
         result.Behavior.KeyboardFocusable = Behavior.KeyboardFocusable.Or(defaults.Behavior.KeyboardFocusable);
-        // Opting out of focus also opts out of default activation, not explicit activation.
         result.Behavior.KeyboardActivatable = Behavior.KeyboardActivatable.Or(
             Behavior.KeyboardFocusable.Or(true) ? defaults.Behavior.KeyboardActivatable : Opt<bool>(false));
         result.Behavior.ArrowNav = Behavior.ArrowNav.Or(defaults.Behavior.ArrowNav);

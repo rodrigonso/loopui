@@ -69,7 +69,6 @@ namespace UI::FileDropZone
             const i32 gap = (i32)Sp(Theme::Spacing::XS);
             const i32 t = (i32)stroke;
 
-            // Axis-aligned dashes batch directly into the instanced rect pass instead of CPU path tessellation.
             DrawHorizontalDashes(r.Left + crPx, r.Right - crPx, r.Top, t, dash, gap, strokeColor);
             DrawHorizontalDashes(r.Left + crPx, r.Right - crPx, r.Bottom - t, t, dash, gap, strokeColor);
             DrawVerticalDashes(r.Left, r.Top + crPx, r.Bottom - crPx, t, dash, gap, strokeColor);

@@ -115,7 +115,6 @@ namespace Image
                 index = system.NextIndex++;
                 if (index % c_recordsPerBatch == 0)
                 {
-                    // A pinned record can be read outside the lock, so growth must never move it.
                     const size_t bytes = sizeof(ImageRecord) * index;
                     S_FAIL_IF(!SArena_Extend(system.Storage, system.Records, bytes, bytes + sizeof(ImageRecord) * c_recordsPerBatch));
                 }
@@ -356,7 +355,6 @@ namespace Image
             record->PinCount++;
             if (!record->Buffer.Data)
             {
-                // The pin keeps the record and its immutable encoded source alive while decoding.
                 SLockRelease(&g_imageSystem->Lock);
                 Pixels decoded = {};
                 Image::Error error = Image::Error::None;

@@ -35,7 +35,6 @@ namespace UI::FileDropZone
             _BrowseLabel = label;
             return *this;
         }
-        // Comma-separated file extensions (e.g. ".png,.jpg,.pdf"). Empty accepts all files.
         Options& AcceptExtensions(SString extensions)
         {
             _AcceptExtensions = extensions;

@@ -159,8 +159,6 @@ namespace UI::ComboBox
     {
         S_FAIL_IF(!id || !state);
 
-        // Without a Trigger this frame, what an earlier one left points into that frame's memory,
-        // so the flyout closes and builds with nothing in it.
         if (!state->Scope.Current())
         {
             state->Scope.Push().Outcome.SelectedIndex = state->SelectedIndex;
@@ -168,8 +166,6 @@ namespace UI::ComboBox
         }
         BuildFrame& frame = state->Scope.BeginPopup();
         const Params& params = frame.Items;
-        // Flyouts reparent to the tree root, so this id must be unique across every combo box on
-        // screen. The nested list inherits the distinction.
         const auto popup = frame.BeginListFlyout(id, &state->Core, state->Search, options,
             { params.ItemCount, params.LabelAt ? S("__cb_search") : nullptr }, ElementTypeOf<Result>);
         Element& flyout = popup.Flyout;

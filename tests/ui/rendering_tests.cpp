@@ -601,7 +601,6 @@ namespace UiTests
         for (const auto row : { full, app.ReadRow(12, 128) })
         {
             if (!row.Data) return;
-            // At full refraction, four pixels can span less than one 8-bit gradient level.
             const auto value = [&](u32 x) { return row.Data[x * 4]; };
             for (u32 x = 12; x <= 120; x += 4)
             {
@@ -619,7 +618,6 @@ namespace UiTests
         Renderer::DrawBackdropShader(GlassLens(1), { 0, 0, 192, 96 }, { .CornerRadii = { 36, 36, 36, 36 } });
         Renderer::EndFrame();
 
-        // Both normals point left. The corner should sample less deeply than the straight edge.
         const auto column = app.Read({ 6, 36, 7, 49 });
         if (!column.Data) return;
         const auto value = [&](u32 y) { return column.Data[y * column.Stride]; };
@@ -769,7 +767,6 @@ namespace UiTests
             const auto light = render(UI::Theme::Light, height);
             const auto dark = render(UI::Theme::Dark, height);
             if (!light.Data || !dark.Data) return;
-            // A matching backdrop and tint should stay unchanged without a brightness boost.
             const auto* tinted = dark.Data + 96 * 4;
             const auto* white = light.Data + 96 * 4;
             CHECK(abs(tinted[2] - surface.R) <= 2 && abs(tinted[1] - surface.G) <= 2 && abs(tinted[0] - surface.B) <= 2);
@@ -960,7 +957,6 @@ namespace UiTests
             const auto& list = Renderer::Internal::CurrentDrawList();
             const u32 start = list.Commands.Count;
             Renderer::DrawBackdropShader(GlassLens(0.6f, sigma), { 0, 0, 256, 256 });
-            // Exclude the sharp capture and final draw from the blur budget.
             const u32 maxPasses = sigma <= 1 ? 3u : 4u;
             const u32 maxSide = sigma < 1 ? 161u : 128u;
             CHECK(list.Commands.Count > start + 2 && list.Commands.Count <= start + 2 + maxPasses);
@@ -978,7 +974,6 @@ namespace UiTests
                 CHECK(row.Data[i * 4] <= row.Data[(i - 1) * 4] + 1);
             const auto profile = MeasureBlur(row);
             if (!CHECK(fabsf(profile.Energy - 4 * 255) < 100)) return;
-            // The 256-DIP panel triples the base sigma, then renders at 2x.
             CHECK(fabsf(profile.Sigma() - 6 * sigma) < 0.6f);
         }
     }
@@ -1095,7 +1090,6 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 192, 64 }, 1, Color(0x808080));
-        // The refracted view misses the strips; only the lip sits over them.
         Renderer::FillRect({ 32, 0, 64, 2 }, Color(0xff0000));
         Renderer::FillRect({ 68, 0, 76, 2 }, Color(0x000000));
         Renderer::FillRect({ 80, 0, 112, 3 }, Color(0xffffff));
@@ -1123,7 +1117,6 @@ namespace UiTests
     {
         RendererTargetApp app;
         app.Begin({ 256, 256 }, 1, Color(0x333333));
-        // The wide reflection reaches the stripe first, then the focused reflection.
         Renderer::FillRect({ 48, 36, 112, 48 }, Color(0xffffff));
         const auto glass = UI::Materials::Glass({ .TintOpacity = 0, .BlurSigma = 1.2f });
         Renderer::DrawBackdropShader(glass, { 0, 0, 256, 128 });
@@ -1605,8 +1598,6 @@ namespace UiTests
         const auto end = App::ReadInk(app);
         CHECK(end.Label > 230 && end.Icon > 220);
 
-        // The Light preset's nominal cutoff is around 59/255. Keep the previous
-        // choice on both sides of it until the backdrop leaves the dead band.
         DO(engine, "perf --reset");
         background = Color(0x3d3d3d);
         DO(engine, "step 7");
@@ -2107,7 +2098,6 @@ namespace UiTests
         const auto& list = Renderer::Internal::CurrentDrawList();
         CHECK(list.Instances.Count == 3 && list.Commands.Count == 1);
 
-        // A recorded draw owns its texture even when a new image reuses the slot.
         const Image::Handle old = image;
         Image::Release(&image);
         image = Image::LoadFromPixels({ 1, 1, 4, pixels, Image::PixelFormat::BGRA8Premultiplied }).Image;

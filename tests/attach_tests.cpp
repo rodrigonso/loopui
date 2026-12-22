@@ -299,7 +299,6 @@ namespace
         config.Automation = Host::AutomationMode::Attach;
         config.Initialize = [](SArena*, SArena*, const SChar* directory)
         {
-            // Redirect discovery for this child only, before the transport thread starts.
             static const SChar* root = directory;
             FileSystem::Internal::Bind({ .Resolve = [](void*, SArena* arena, FileSystem::Directory) -> const SChar*
             {

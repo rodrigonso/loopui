@@ -96,8 +96,6 @@ namespace UI::Theme
             return { color, Color(color.R, color.G, color.B, appearance == Appearance::Dark ? 40 : 30), foreground };
         }
 
-        // Moves a colour toward black or white, whichever the background contrasts with more, until it
-        // reaches the ratio against that background.
         Color WithContrast(Color color, Color background, f32 ratio)
         {
             const Color black = Color(0, 0, 0, color.A);
@@ -111,8 +109,6 @@ namespace UI::Theme
             return result;
         }
 
-        // Finds the translucent alpha of pure black or white over opaque `base` that reaches the
-        // requested WCAG contrast ratio against `base`. Returns empty if `tint` adds no visible contrast.
         Color OverlayForContrast(Color base, Color tint, f32 ratio)
         {
             const f32 lb = Luminance(base);

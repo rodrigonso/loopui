@@ -37,7 +37,6 @@ namespace UI
     u16 CapsuleCornerRadius(i32 thickness);
     u16 ClampCornerRadius(u16 radius, f32 width, f32 height);
 
-    // A composite can report input from a child while its typed data belongs to the root.
     template <typename TResult> TResult MakeResult(const ElementResult& base, const Element* root)
     {
         S_FAIL_IF(!root || !root->Is<TResult>(), LOOPUI_S("Component result does not match its root type"));
@@ -70,7 +69,6 @@ namespace UI
         Color ContentOn(Color fill);
         Color ValidationColor(ValidationState status);
 
-        // Pass the caller's layout to respect explicit heights and custom borders before WithDefaults.
         ElementOptions Control(Opt<ComponentSize> size = {}, const ElementLayout& layout = {});
         ElementOptions FieldFrame(Opt<ComponentSize> size = {}, FieldStyle style = FieldStyle::Outlined,
             ValidationState status = ValidationState::None, const ElementLayout& layout = {});
@@ -92,7 +90,6 @@ namespace UI
             u16 RowRadius(f32 height) const;
         };
 
-        // Bounds include the surface border; optional content height excludes border and insets.
         RowRegion InsetRegion(const ElementOptionsData& surface, u16 maxWidth = UINT16_MAX, u16 maxHeight = UINT16_MAX, Opt<i32> contentHeight = {});
     }
 }

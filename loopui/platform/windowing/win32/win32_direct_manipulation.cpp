@@ -189,7 +189,6 @@ namespace
             }
             else if (Mode != GestureMode::Pinching)
             {
-                // A pinch gesture may begin with minor pan jitter before scale moves away from 1.0.
                 EndCurrentGesture(false);
                 Mode = GestureMode::Pinching;
             }
@@ -261,7 +260,6 @@ bool Windowing::Internal::InitializeDirectManipulation(
     ::GetClientRect(hwnd, &client);
     g_dm.Bounds = NormalizedBounds((u32)(client.right - client.left), (u32)(client.bottom - client.top));
 
-    // Explicitly omit RAILS_X / RAILS_Y so Windows Precision Touchpads pan freely in 2D.
     constexpr DIRECTMANIPULATION_CONFIGURATION c_config = DIRECTMANIPULATION_CONFIGURATION_INTERACTION
                                                         | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_X
                                                         | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_Y

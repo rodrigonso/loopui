@@ -12,7 +12,7 @@ namespace UI::TextEditor
 
     enum class GutterSide : u8
     {
-        LeftEdge,       // Paints behind line numbers from the editor's left edge; Width == 0 spans the gutter.
+        LeftEdge,
         BeforeNumbers,
         AfterNumbers,
     };
@@ -35,9 +35,6 @@ namespace UI::TextEditor
 
     using GutterDrawCallback = void (*)(void* userData, const GutterDrawContext& ctx);
 
-    // Custom column painted inside the editor gutter during the frame's render pass.
-    // `Gap` separates adjacent gutter items (trailing for BeforeNumbers, leading for AfterNumbers).
-    // `UserData` must remain valid until the current frame finishes rendering.
     struct GutterColumn
     {
         GutterSide Side = GutterSide::AfterNumbers;
@@ -195,7 +192,6 @@ namespace UI::TextEditor
         u32 Length = 0;
     };
 
-    // Borrowed UTF-16, valid until the next mutation or ReleaseState.
     TextView Text(const State* state);
     u64 Revision(const State* state);
     Opt<u32> EditsSince(const State* state, u64 sinceRevision, EditDelta* out, u32 capacity);

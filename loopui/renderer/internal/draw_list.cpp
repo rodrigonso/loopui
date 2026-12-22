@@ -10,7 +10,6 @@ namespace Renderer
             array.Clear();
             if (g_frameState->Shrink == ShrinkAction::Trim)
             {
-                // Metal's in-flight buffers consume the completed window on different frames.
                 array.ShrinkPeak = array.Peak;
                 SArray_ShrinkOwned(&array, array.NextCapacity(array.Capacity, true));
             }
@@ -54,8 +53,6 @@ namespace Renderer
         bool InsideCorner(f32 dx, f32 dy, f32 radius)
         {
             if (dx >= radius || dy >= radius) return true;
-            // Stay inside the curve, not just its bounding box. The nearest pixel center
-            // is half a pixel farther in on both axes, beyond the antialiasing fringe.
             dx = radius - dx;
             dy = radius - dy;
             return dx * dx + dy * dy <= radius * radius;
@@ -115,7 +112,6 @@ namespace Renderer
         bool CanCross(const DrawList& dl, const DrawInstance& quad, u32 first)
         {
             if (first == dl.Commands.Count) return true;
-            // Rounding the moving quad out to pixel edges also covers fractional edges of the other draws.
             const auto b = QuadBounds(dl, quad);
             const Rect32f pixels = { floorf(b.Left), floorf(b.Top), ceilf(b.Right), ceilf(b.Bottom) };
             const auto overlaps = [&](Rect32f other)
@@ -183,7 +179,6 @@ namespace Renderer
         if (!translationOnly) return TextAntialiasing::Grayscale;
         if (dl.Antialiasing != TextAntialiasing::Adaptive) return dl.Antialiasing;
         if (!dl.OpaqueFill.Count && !dl.OpaqueFill.Parent) return TextAntialiasing::Grayscale;
-        // A covered scissor guarantees the whole draw, including glyph overhangs.
         return DrawListIsOpaque(PhysicalBounds(scissor)) ? TextAntialiasing::ClearType : TextAntialiasing::Adaptive;
     }
 
@@ -249,7 +244,6 @@ namespace Renderer
             clip.ParentMask = parentMask;
             if (fade)
             {
-                // Keep the full scissor, but only elide the mask inside the opaque region.
                 const f32 scale = PhysicalLengthScale();
                 const f32 left = min(fadeLeft * scale, halfW);
                 const f32 right = min(fadeRight * scale, halfW);
@@ -310,7 +304,6 @@ namespace Renderer
     bool DrawListTryBatchShader(const ShaderPass& pass, const DrawInstance& quad)
     {
         auto& dl = g_frameState->DrawList;
-        // Bound both the search and the amount of instance data moved per draw.
         u32 budget = 256;
         for (u32 i = dl.Commands.Count; i-- > 0;)
         {
@@ -326,7 +319,6 @@ namespace Renderer
                 const u32 insert = cmd.Start + cmd.Count;
                 if (insert < dl.Instances.Count)
                 {
-                    // Active ClearType scopes reference the same instances as the shifted commands.
                     for (auto* fill = &dl.OpaqueFill; fill; fill = fill->Parent)
                     {
                         if (!fill->Count) continue;
@@ -436,7 +428,6 @@ namespace Renderer
             g_frameState->FrameCounter++;
             g_frameState->CurrentFrameSize = viewportSize;
             g_frameState->DpiScale = scale > 0.0f ? scale : 1.0f;
-            // Clears bypass blending, so store premultiplied RGB directly.
             const Color clear = background.Clear;
             const f32 a = background.Alpha == AlphaMode::Opaque ? 1.0f : clear.A / 255.0f;
             g_frameState->ClearColor[0] = clear.R / 255.0f * a;

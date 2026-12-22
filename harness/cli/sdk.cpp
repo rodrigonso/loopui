@@ -562,7 +562,6 @@ namespace Harness::Cli
             const bool last = !*end;
             *end = 0;
             if (end > line && end[-1] == u'\r') end[-1] = 0;
-            // Format: "<64-hex>  <filename>" or "<64-hex> *<filename>"
             SChar* sep = line;
             while (*sep && *sep != u' ' && *sep != u'\t') ++sep;
             if ((u32)(sep - line) == 64)
@@ -708,18 +707,15 @@ namespace Harness::Cli
             return FailTransport(S("sdk_missing"));
         };
 
-        // 1. Explicit --sdk override (directory or version)
         if (overrideSdk && overrideSdk[0])
         {
             if (IsSdkDirectory(overrideSdk) || !ValidVersionString(overrideSdk)) return finishLocal(overrideSdk);
             return ResolveRelease(overrideSdk, nullptr, lookup, sdk);
         }
 
-        // 2. LOOPUI_SDK_DIR env var
         SChar envSdk[c_maxPath];
         if (Platform::GetEnv(S("LOOPUI_SDK_DIR"), envSdk, c_maxPath)) return finishLocal(envSdk);
 
-        // 3. Project loopui.json
         if (project && project->Found)
         {
             if (project->SdkPath[0])
@@ -734,11 +730,9 @@ namespace Harness::Cli
             if (project->SdkVersion[0]) return ResolveRelease(project->SdkVersion, project->SdkSha256, lookup, sdk);
         }
 
-        // 4. Repo-built CLI running beside loopui-apps.json
         const Manifest manifest = LoadSelfManifest();
         if (manifest.Root[0] && IsSdkDirectory(manifest.Root)) return finishLocal(manifest.Root);
 
-        // 5. Installed SDK matching this CLI's version
         return ResolveRelease(c_version, nullptr, lookup, sdk);
     }
 
@@ -762,7 +756,6 @@ namespace Harness::Cli
 
         bool HasNinjaBuild(const Manifest& manifest, const Project& project, const BuildOptions& options)
         {
-            // Only the generated Ninja command accepts arbitrary targets and -k.
             SChar dir[c_maxPath], file[c_maxPath], ninjaFile[64];
             if (!Json::IsArray(&manifest.Build) || manifest.Build.ArrayValue.Count != 5
                 || !ProjectBuildDir(project, options.Arch, dir, c_maxPath) || !SameDirectory(manifest.BinaryDirectory, dir))

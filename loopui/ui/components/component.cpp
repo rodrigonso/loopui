@@ -145,7 +145,6 @@ namespace UI
             return LargestCorner(Internal::InsetCorners(InnerClipRadii(&surface), surface.Layout.Padding));
         }
 
-        // Distance from a square corner to the arc along either axis at 45 degrees.
         static f32 CornerInset(u16 radius) { return radius * (1.0f - std::numbers::sqrt2_v<f32> / 2); }
 
         u16 CornerClearance(u16 radius, u32 depth)
@@ -177,7 +176,6 @@ namespace UI
             const u16 limit = ClampCornerRadius(*Radius, (f32)MaxWidth, minHeight);
             if (limit == *Radius) return;
 
-            // A shorter row can't follow the full arc. Keep the minimum gap at the diagonal.
             const u16 outer = *Radius + Insets.Left;
             const u16 inset = MinInset + (u16)ceilf(CornerInset(outer - MinInset - limit));
             if (inset <= Insets.Left) return;
@@ -201,7 +199,6 @@ namespace UI
             i32 height = min(maxHeight, min(pixels(layout.Height), pixels(layout.MaxHeight))) - border.Top - border.Bottom;
             if (contentHeight)
             {
-                // With automatic insets a fully rounded popup fits its content along the 45-degree chord.
                 const i32 content = min(max(0, *contentHeight), (i32)UINT16_MAX);
                 const i32 fit = padding ? content + padding->Top + padding->Bottom : (i32)(content * std::numbers::sqrt2_v<f32>);
                 height = min(height, fit);

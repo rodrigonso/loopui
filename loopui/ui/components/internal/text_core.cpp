@@ -76,7 +76,7 @@ namespace UI::TextCore
         u32 LastUsed = 0;
         size_t Bytes = 0;
         Renderer::InlineMetrics WholeMetrics = {};
-        PreparedRange* Whole = nullptr; // in the run's storage, for as long as the run
+        PreparedRange* Whole = nullptr;
         WrapMetrics Wrap = {};
         size_t RetainedBytes = 0;
         u8 HasWholeMetrics : 1 = false;
@@ -285,16 +285,12 @@ namespace UI::TextCore
         constexpr Bounds c_emptyBounds = { FLT_MAX, -FLT_MAX };
         constexpr u32 c_storagePoolCapacity = 32;
         constexpr size_t c_pooledStorageCommitBytes = 64u * 1024u;
-        // A standard storage holds a paragraph of a few thousand characters and is pooled; a longer
-        // one gets a reservation sized to it. Shaping takes about 80 bytes for each UTF-16 unit,
-        // more for scripts that make several glyphs from one, so the estimate is generous.
         constexpr size_t c_pooledStorageReserve = 1u << 20;
         constexpr size_t c_storageBytesPerUnit = 256;
         constexpr size_t c_storageSlackBytes = 64u * 1024u;
         SArena* g_storagePool[c_storagePoolCapacity] = {};
         u32 g_storagePoolCount = 0;
 
-        // Retained label runs share one storage.
         constexpr Internal::ArenaCacheConfig c_labelRunCacheConfig = {
             .Name = "label runs",
             .ReserveBytes = 4ULL << 30,
@@ -694,7 +690,6 @@ namespace UI::TextCore
             return true;
         }
 
-        // A range with its own copy of the cluster order, which the run's next preparation overwrites.
         PreparedRange* CopyRange(Run* run, u32 start, u32 length, SArena* arena)
         {
             const ShapedRange view = PrepareGeometry(run, start, length);
@@ -1035,7 +1030,6 @@ namespace UI::TextCore
 
         void ShutdownLabels()
         {
-            // The process is shutting down after its UI threads: this thread takes text over, then lets go.
             ForgetThread();
             EndLabelFrame();
             ClearCachedLayouts();
@@ -1147,7 +1141,6 @@ namespace UI::TextCore
             SString buffer = state->Doc.Buffer;
             SStringData* data = buffer.Data;
             if (length < data->Capacity) return true;
-            // A known-size document needs editing headroom, not the next power of two.
             const u32 headroom = min(length / 8, UINT32_MAX - length - 1);
             if (state->Configuration.DocumentEditor && SStringInternal::ResizeCapacity(data, length + 1 + headroom)) return true;
             return SString_Reserve(buffer, length + 1);
@@ -1486,7 +1479,6 @@ namespace UI::TextCore
             }
         }
 
-        // Grow independently of the document's byte reservation: a newline can cost a whole row.
         template <typename T> void ReserveRows(SArray<T>* rows, u32 count, const char* name)
         {
             if (rows->Capacity >= count) return;
@@ -1505,7 +1497,6 @@ namespace UI::TextCore
             rows->Capacity = capacity;
         }
 
-        // Move the unchanged suffix to its new start. The caller fills the replaced rows.
         template <typename T> void SpliceRows(SArray<T>& rows, u32 oldEnd, u32 newEnd, const char* name)
         {
             const u32 trailing = rows.Count - oldEnd;
@@ -1528,7 +1519,6 @@ namespace UI::TextCore
             if (paragraphs.Count)
             {
                 if (state->Doc.IndexedRevision == text.Revision) return;
-                // TextInput still exposes a writable SString. External writes have no edit delta.
                 ReleaseLayoutStorage(state->Flow);
                 SArray_ReleaseOwned(&paragraphs);
             }
@@ -1553,8 +1543,6 @@ namespace UI::TextCore
             return low;
         }
 
-        // Ranges use current paragraph coordinates but remember how many old paragraphs
-        // their rows replace. Merge touching edits, including edits to newly inserted lines.
         void MarkDirty(FlowCache& flow, u32 first, u32 end, u32 next, u32 count)
         {
             const i64 shift = (i64)next - end;
@@ -1594,7 +1582,6 @@ namespace UI::TextCore
             shape.Retained = nullptr;
         }
 
-        // The document owns the logical ranges. Each layout keeps only their derived data.
         void ReplaceShapes(Layout* layout, const SArray<Paragraph>& paragraphs, u32 first, u32 end, u32 next)
         {
             ParagraphCache& cache = *layout->Cache;
@@ -1675,7 +1662,6 @@ namespace UI::TextCore
                 LineBreak end;
                 if (flags & WrapUnit_BreakingSpace)
                 {
-                    // A break consumes the whole space run but only displays it if it fits at paragraph end.
                     const WrapUnit before = i ? units[i - 1] : WrapUnit{ 0, shape.InitialCaret };
                     do { i++; } while (i < count && (WrapUnitFlagAt(shape.WrapFlags, i) & WrapUnit_BreakingSpace));
                     const WrapUnit& last = units[i - 1];
@@ -1743,8 +1729,6 @@ namespace UI::TextCore
             shape.Reflow = metrics;
         }
 
-        // Only demand preparation can displace runs. A reflow or a width probe must
-        // not sweep the viewport out of the cache just by walking the document.
         bool EvictRun(ParagraphCache& cache, u32 first, u32 last)
         {
             const u32 frame = UI::GetCurrentFrame();
@@ -1777,7 +1761,6 @@ namespace UI::TextCore
             const size_t budget = cache.IsEditor() ? EditorShapeMemoryBudget : FullShapeMemoryBudget;
             const size_t clusters = run->Shaped.ClusterCount;
             size_t bytes = run->Storage->Arena->Used + clusters * sizeof(u32);
-            // Hit testing may build the boundary and bounds indices after admission.
             if (cache.IsEditor() && !run->BoundaryCount)
                 bytes += ((size_t)run->Request.Length + 1) * sizeof(Boundary) + clusters * (2 * sizeof(Bounds) + sizeof(u32));
             if (cache.IsEditor() && !layout->ImplicitLines && !run->HasWrapMetrics && !cache[index].Reflow)
@@ -1825,8 +1808,6 @@ namespace UI::TextCore
             return run;
         }
 
-        // Only indices survive between iterations of this scan. Reuse layout-owned
-        // measurements without keeping renderer shapes alive or caching scan misses.
         struct ParagraphScan
         {
             u32 Slots[256] = {};
@@ -2286,8 +2267,6 @@ namespace UI::TextCore
         }
     }
 
-    // A horizontal seek can depend on a line outside the viewport. Stop as soon as
-    // the requested offset is attainable; only a seek past the end needs the exact maximum.
     bool AdvanceContentWidth(const Layout* layout, f32 target)
     {
         ParagraphScan scan;
@@ -2298,7 +2277,6 @@ namespace UI::TextCore
             const u32 index = layout->NextWidth;
             const Paragraph& p = layout->Paragraphs[index];
             const bool needsWidth = (*layout->Cache)[index].NaturalWidth < 0;
-            // Shaping is atomic: allow one oversized paragraph on its own to guarantee progress.
             if (needsWidth && units && p.Length > WidthUnitLimit - units) break;
             ++layout->NextWidth;
             ++probes;
@@ -2859,7 +2837,6 @@ namespace UI::TextCore
             const Range range = WhitespaceRange(*block.Layout, lineIndex, run, layers);
             if (range.First >= range.Last) return;
 
-            // Some spaces have no glyph cluster. Use paragraph carets, including those beyond the visible range.
             const f32* carets = run.Shaped.CaretOffsets;
             if (!carets) return;
             const SChar* text = run.Request.Text;
@@ -3037,9 +3014,6 @@ namespace UI::TextCore
 
     namespace
     {
-        // Letters, digits and marks of every script are word characters; whitespace, punctuation and
-        // symbols, emoji among them, separate words. Scripts written without spaces, such as Chinese
-        // or Thai, are one word per run.
         bool IsWordCodePoint(u32 cp)
         {
             if (cp < 0x80) return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9') || cp == '_';
@@ -3062,8 +3036,6 @@ namespace UI::TextCore
             return true;
         }
 
-        // Joiners and variation selectors belong to the character before them, so an emoji sequence
-        // or a word joined with ZWNJ is never split.
         bool IsExtender(u32 cp) { return cp == 0x200C || cp == 0x200D || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0100 && cp <= 0xE01EF); }
 
         u32 CodePointStart(const SChar* base, u32 length, u32 i)
@@ -3081,7 +3053,6 @@ namespace UI::TextCore
             return (u32)(u16)base[start];
         }
 
-        // Both halves of a surrogate pair take the class of their code point.
         bool IsWordAt(const SChar* base, u32 length, u32 i)
         {
             u32 start = CodePointStart(base, length, i);
@@ -3342,7 +3313,6 @@ namespace UI::TextCore
                 history.Records = SArena_PushArray<UndoRecord>(history.Arena, c_undoMax);
             if (history.Arena && history.Arena->Used + recordBytes <= budget) return history.Arena;
 
-            // Reclaim discarded records and unused typing slack only when the arena fills.
             SArena* next = SArena_Create({ .Name = "text undo", .Reserve = budget, .Trim = SArenaTrim::Decommit });
             UndoRecord* nextRecords = SArena_PushArray<UndoRecord>(next, c_undoMax);
             for (u32 i = 0; i < history.RecordCount; i++)
@@ -3466,7 +3436,6 @@ namespace UI::TextCore
             SString_InsertRange(state->Doc.Buffer, 0, buffer.Data->Base, buffer.Data->Length);
             if (!reuse) return;
 
-            // The pending paint owns the old arrays. Copy their index, sharing only ref-counted runs.
             FlowCache& flow = state->Flow;
             flow = retired->Flow;
             flow.Lines = {};

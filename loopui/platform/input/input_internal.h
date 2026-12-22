@@ -37,6 +37,5 @@ namespace Input::Internal
         return { .Kind = EventKind::Magnify, .Modifiers = modifiers, .GesturePhase = delta.Phase, .MagnifyDelta = delta.Delta };
     }
 
-    // Platform-specific display names for keys whose labels differ between Windows and macOS.
     const SChar* GetPlatformKeyCodeDisplayName(KeyCode code);
 }

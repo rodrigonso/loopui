@@ -1,8 +1,3 @@
-# Installs the LoopUI CLI (and its matching source SDK) into $env:LOOPUI_HOME (default: %LOCALAPPDATA%\loopui),
-# and the agent skill for using it into ~\.agents\skills and, if Claude is set up, ~\.claude\skills.
-# Usage:
-#   irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1 | iex
-#   .\install.ps1 -Version 0.2.0
 param(
     [string]$Version = '',
     [string]$Repo = 'rodrigonso/loopui',
@@ -61,7 +56,6 @@ try {
     $cli = Join-Path $binDir 'loopui.exe'
     Write-Host "Installed $cli ($tag)."
 
-    # The skill must match the CLI, and releases up to 0.8.0 have none.
     $skill = Join-Path $extractDir 'skills\loopui'
     foreach ($agentDir in '.agents', '.claude') {
         $agentRoot = Join-Path $env:USERPROFILE $agentDir

@@ -48,7 +48,6 @@ fn loopui_quad_fragment(p: QuadFragment) -> DualSource {
         let ink = glyph_color(p);
         let corrected = glyph_correct(glyph_enhance(mask, ink.rgb, text.contrast), ink.rgb);
         let gray = glyph_gray_coverage(glyph.a, ink.rgb);
-        // Attenuate the destination separately for each subpixel.
         let weights = mix(vec3f(gray), corrected, saturate(text.level)) * (ink.a * clip);
         let alpha = max(weights.r, max(weights.g, weights.b));
         return DualSource(vec4f(ink.rgb * weights, alpha), vec4f(weights, alpha));

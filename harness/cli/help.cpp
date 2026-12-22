@@ -29,7 +29,6 @@ namespace Harness::Cli
             std::initializer_list<const char*> Notes = {};
         };
 
-        // The full reference prints Text in order. A single topic also gets its shared notes.
         constexpr HelpEntry c_help[] = {
             { nullptr, "usage: loopui [--session NAME] <command> [arguments]\n"
                 "       loopui help <command> | loopui <command> --help\n\n"

@@ -13,7 +13,6 @@ namespace Image
         RGBA8Straight,
     };
 
-    // Borrowed input. Stride is in bytes, including any padding between rows.
     struct PixelView
     {
         u32 Width = 0;
@@ -23,7 +22,6 @@ namespace Image
         PixelFormat Format = PixelFormat::BGRA8Premultiplied;
     };
 
-    // Writable decode and readback results belong to the caller's arena.
     struct Pixels
     {
         u32 Width = 0;

@@ -574,7 +574,6 @@ namespace LoopUIArch
                         continue;
                     if (tok == "-Xclang" && i + 1 < tokens.size() && tokens[i + 1] == "-include-pch")
                     {
-                        // Clang emits: -Xclang -include-pch -Xclang <pch-path> (or -Xclang -include-pch <pch-path>)
                         i += 1;
                         if (i + 1 < tokens.size() && tokens[i + 1] == "-Xclang") i += 1;
                         if (i + 1 < tokens.size()) i += 1;
@@ -1245,8 +1244,6 @@ namespace LoopUIArch
                     return CXChildVisit_Continue;
                 }
 
-                // Track non-backend source definitions of header-declared symbols so cross-node
-                // split declarations ("declare in lower layer, define in higher layer") cannot hide edges.
                 if (EndsWithAny(srcRel, { ".cpp", ".cc", ".cxx", ".mm" }) && !IsBackendPath(srcRel) &&
                     (kind == CXCursor_FunctionDecl || kind == CXCursor_CXXMethod ||
                      kind == CXCursor_Constructor || kind == CXCursor_Destructor ||

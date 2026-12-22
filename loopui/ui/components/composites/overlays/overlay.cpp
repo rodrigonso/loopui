@@ -772,7 +772,6 @@ namespace UI::HoverIntent
         constexpr u64 c_maxDelayUs = 250000;
         if (panel.Left >= panel.Right || panel.Top >= panel.Bottom) return false;
 
-        // Put travel on X so both menu orientations use the same near-edge triangle.
         Point32 origin = state->Origin;
         Point32 point = state->Position;
         if (axis == Axis::Vertical)

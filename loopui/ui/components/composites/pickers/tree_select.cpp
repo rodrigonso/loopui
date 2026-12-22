@@ -85,8 +85,6 @@ namespace UI::TreeSelect
             const SArenaTemp scratch = SArena_BeginScratch(GetArena());
             u8* keep = nullptr;
 
-            // Follow parent IDs with at most one pass in each direction. Siblings reuse the
-            // cursor; only a second reversal (or a missing parent) needs the full index.
             TreeView::TreeIndex index = {};
             i64 cursor = 0;
             bool backwards = false;
@@ -118,7 +116,6 @@ namespace UI::TreeSelect
                 if (!SString_ContainsIgnoreCaseAscii(params.LabelAt(i, params.LabelContext), query)) continue;
                 if (!out.FirstMatch) out.FirstMatch = params.Nodes[i].ID;
                 if (!keep) keep = SArena_PushArray<u8>(scratch.Arena, (u64)params.NodeCount);
-                // Each ancestor is marked once, even for shared paths or malformed cycles.
                 for (i64 node = i; node >= 0 && !keep[node]; node = parentIndex(params.Nodes[node].ParentID))
                 {
                     keep[node] = 1;

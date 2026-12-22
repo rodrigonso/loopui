@@ -9,8 +9,6 @@ else()
 endif()
 set_source_files_properties(${_harness_platform} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
-# The reader of crash reports, the parser of build diagnostics, and the operating-system services
-# of the CLI. C++ tests link it beside the automation engine, which is part of LoopUI.
 add_library(LoopUIHarness STATIC crash.cpp diagnostics.cpp ${_harness_platform})
 add_library(LoopUI::Harness ALIAS LoopUIHarness)
 target_link_libraries(LoopUIHarness PUBLIC LoopUI::LoopUI)
@@ -20,8 +18,6 @@ endif()
 target_precompile_headers(LoopUIHarness PRIVATE "${_loopui_root}/loopui/pch.h")
 loopui_configure_compilation(LoopUIHarness)
 
-# The loopui CLI. Built when LoopUI is top-level (or when opted in with LOOPUI_BUILD_CLI=ON).
-# SDK-based apps use the globally installed `loopui` CLI, so they skip linking it.
 set(_loopui_cli_directory "${CMAKE_BINARY_DIR}/harness")
 option(LOOPUI_BUILD_CLI "Build the loopui CLI executable" ${PROJECT_IS_TOP_LEVEL})
 if(LOOPUI_BUILD_CLI OR LOOPUI_BUILD_TESTS)
@@ -59,7 +55,6 @@ if(LOOPUI_BUILD_CLI)
     target_link_libraries(LoopUIGallery PUBLIC LoopUI::LoopUI PRIVATE LoopUIGalleryShaders LoopUIStudioShaders)
     target_compile_definitions(LoopUIGallery PRIVATE "LOOPUI_GALLERY_VERSION=\"${_loopui_version}\"")
     target_precompile_headers(LoopUIGallery PRIVATE "${_loopui_root}/loopui/pch.h")
-    # Compile the custom component example without the framework's private precompiled headers.
     set_source_files_properties(cli/gallery/overview.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     loopui_configure_compilation(LoopUIGallery)
     target_include_directories(LoopUIGallery PRIVATE "${_generated}")
@@ -119,11 +114,6 @@ if(LOOPUI_BUILD_CLI)
     endif()
 endif()
 
-# Describes the build tree next to the CLI: every app's executable and source
-# directory, so `loopui start Controls` finds the app, rebuilds it when needed, and knows
-# when to: the command that builds a target, the framework's source directories, and the
-# build directory, which lies inside a source directory and is not source.
-# The framework's root is where `loopui new` finds the app template and the commit to pin.
 function(_loopui_json_escape value out_var)
     string(REPLACE "\\" "\\\\" _escaped "${value}")
     string(REPLACE "\"" "\\\"" _escaped "${_escaped}")
@@ -192,7 +182,6 @@ function(_loopui_write_app_manifest)
     _loopui_json_escape("${_root}" _root_json)
     _loopui_json_escape("${CMAKE_BINARY_DIR}" _bin_json)
 
-    # Skip scanning immutable installed SDKs (under .../sdk/vX.Y.Z) on every start/dev staleness check.
     if("${_root}" MATCHES "/sdk/v[0-9]")
         set(_sources_json "")
     else()

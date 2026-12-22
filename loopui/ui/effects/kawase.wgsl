@@ -10,7 +10,6 @@ fn kawase(ctx: ShaderContext, source: texture_2d<f32>, radius: f32) -> vec3f {
     return sample_box(source, ctx.uv, radius / ctx.resolution);
 }
 
-// Two Kawase passes at distances 0.625 and 1.125, combined with bilinear taps.
 fn wide_blur(ctx: ShaderContext, source: texture_2d<f32>) -> vec3f {
     let nearWeight = 35.0 + 47.0;
     let outerWeight = 41.0 + 5.0;

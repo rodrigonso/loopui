@@ -161,9 +161,6 @@ namespace Json
             bool Error;
         };
 
-        // Arrays and objects nested deeper than this fail to parse. Each level is a recursive
-        // call, so without a limit a document of a few thousand ['s, from a file or a server,
-        // would overflow the stack.
         constexpr u32 c_maxDepth = 256;
 
         f64 ParseDouble(const char* text)

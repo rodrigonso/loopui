@@ -28,7 +28,6 @@ namespace UI
         {
             if (el == scope || !IsValidFocusTarget(el)) return false;
             if (el->Internal.Visible) return true;
-            // Offscreen scroll targets can be revealed; a collapsed, clipped subtree cannot.
             for (const Element* p = VisualParentOf(el); p; p = VisualParentOf(p))
             {
                 if (p->Layout.Overflow != Overflow::Hidden) continue;
@@ -127,7 +126,6 @@ namespace UI
             return bestInScope ? bestInScope : best;
         }
 
-        // The scope itself marks both ends of the walk. Nested scopes are leaves.
         Element* StepTabOrder(Element* scope, Element* node, bool forward)
         {
             if (forward)
@@ -198,7 +196,6 @@ namespace UI
             }
             else
             {
-                // Leave the event for the focused control only when it owns the local edit.
                 if (!nav.Depth || current.Options.HoldsCancel) return;
                 const Element* panel = GetElement(current.ScopeID);
                 for (const Element* p = GetElement(current.Focus.TargetID); p && p != panel; p = VisualParentOf(p))
@@ -354,7 +351,6 @@ namespace UI
         {
             const auto& scope = nav.Scopes[i];
             if (scope.Options.Mode == FocusScopeMode::Independent) return scope.Focus;
-            // A context click need not have moved keyboard focus to its source.
             if (scope.Options.Origin.IsValid()) return FocusFor(FocusableAncestor(GetElement(scope.Options.Origin)));
         }
         return nav.Scopes[0].Focus;

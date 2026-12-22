@@ -150,8 +150,6 @@ namespace UI::Theme
 
         ElevationShadow Shadows[(u8)Elevation::Count] = {};
 
-        // The user's accent replaces Accent, AccentSubtle, AccentForeground, FocusRing, and
-        // BorderFocus. The built-in Dark and Light themes always follow it.
         bool FollowsAccent = false;
 
         constexpr bool operator==(const Definition&) const = default;

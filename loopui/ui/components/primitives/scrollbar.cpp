@@ -134,7 +134,6 @@ namespace UI
             }
         }
 
-        // As in CSS, the bar sits against the padding box, just inside the border: padding never moves it.
         ElementOptions ScrollbarOptions(bool isHorizontal, bool crossBar = false)
         {
             ElementOptions options = ElementOptions{}.Hoverable().Clickable().SuppressInteractionOverlays();

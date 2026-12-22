@@ -1872,8 +1872,6 @@ namespace LoopUIArch
                 }
             }
 
-            // Transitively inspect every header reachable from the umbrella so a public header
-            // cannot silently pull internal, backend, or infrastructure headers into apps.
             std::set<std::pair<std::string, std::string>> reportedTransitive;
             for (std::size_t head = 0; head < worklist.size(); ++head)
             {
@@ -2126,13 +2124,13 @@ namespace LoopUIArch
                            std::string_view baseLabel,
                            std::string_view viewerTemplate)
     {
-        const ArchTree curTree = BuildHierarchy(curRaw, /*compact=*/true);
+        const ArchTree curTree = BuildHierarchy(curRaw, true);
         JsonValue payload = JsonValue::MakeObject();
         payload.Set("tree", TreeToJson(curTree));
 
         if (baseRaw != nullptr)
         {
-            const ArchTree baseTree = BuildHierarchy(*baseRaw, /*compact=*/true);
+            const ArchTree baseTree = BuildHierarchy(*baseRaw, true);
             JsonValue baseObj = JsonValue::MakeObject();
             baseObj.Set("label", JsonValue::String(std::string(baseLabel)));
             baseObj.Set("tree", TreeToJson(baseTree));
@@ -2145,7 +2143,7 @@ namespace LoopUIArch
             payload.Set("nodeStatus", JsonValue::Null());
         }
 
-        const std::string payloadJson = DumpJson(payload, /*pretty=*/false, /*escapeScriptClose=*/true);
+        const std::string payloadJson = DumpJson(payload, false, true);
         const std::string_view marker = "__PAYLOAD__";
         const std::size_t pos = viewerTemplate.find(marker);
         if (pos == std::string_view::npos) return std::string(viewerTemplate);

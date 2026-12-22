@@ -59,7 +59,6 @@ namespace Automation
         Requests,
     };
 
-    // A system setting `prefer` changes in the running app, as a person would in the OS's settings.
     enum class Preference : u8
     {
         None,
@@ -113,7 +112,6 @@ namespace Automation
         const SChar* Text = nullptr;
         Input::Key Key = {};
         u16 Modifiers = 0;
-        // key --action: press the chord the action is bound to here, plus Modifiers.
         const SChar* ActionId = nullptr;
         PointerAction Action = PointerAction::Move;
         Input::EventKind TouchKind = Input::EventKind::TouchDown;
@@ -131,7 +129,7 @@ namespace Automation
         u32 Frames = 0;
         bool UserIdle = false;
         u32 DeltaUs = DefaultFrameDeltaUs;
-        u32 TimeoutMs = 0; // 0 when not given.
+        u32 TimeoutMs = 0;
         Size32 Size = {};
         const SChar* Out = nullptr;
         const SChar* Reference = nullptr;
@@ -177,11 +175,8 @@ namespace Automation
 
     bool ParseInteger(const SChar* text, i64 low, i64 high, i64* result);
     bool ParseSize(const SChar* text, Size32* size);
-    // A display scale from 1 to 4 with up to two decimals: 1, 1.25, 1.5, 2.
     bool ParseScale(const SChar* text, f32* scale);
-    // light or dark.
     bool ParseTheme(const SChar* text, bool* light);
-    // A local date and time from 1970 to 9999: 2026-01-15T09:30, with :SS optional, or a date alone for midnight.
     bool ParseClock(const SChar* text, Time::DateTime* time);
     constexpr const SChar* c_scaleMessage = LOOPUI_S("--scale takes a display scale from 1 to 4, such as 1.5 for 150%.");
     constexpr const SChar* c_themeMessage = LOOPUI_S("--theme takes light or dark.");
@@ -210,13 +205,12 @@ namespace Automation
         const SChar* Parse(const SChar* const* values);
         const Host::OffscreenDesc& Settings() const { return Resolved; }
         const SChar* Argument(u32 field) const { return Arguments[field]; }
-        bool Stepped() const; // Time stands still between commands.
+        bool Stepped() const;
         void Inherit(const LaunchOptions& other);
         bool operator==(const LaunchOptions& other) const;
 
     private:
         Host::OffscreenDesc Resolved = {};
-        // Preserve omitted options and the original spelling for session storage and argv.
         const SChar* Arguments[Count] = {};
     };
 

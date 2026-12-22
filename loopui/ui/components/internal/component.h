@@ -30,7 +30,6 @@ namespace UI
 
     namespace Internal
     {
-        // Keep the frame out of the Tab order when a child owns keyboard input.
         inline ElementBehaviorOptions TakeFocusOptions(ElementBehaviorOptions& frame)
         {
             ElementBehaviorOptions target = {
@@ -46,8 +45,6 @@ namespace UI
             return target;
         }
 
-        // inheritOverflow also hands `options.Text.Overflow` down, for grid cells: CSS doesn't inherit
-        // text-overflow, so containers don't.
         void ApplyInheritedStyle(Element& element, const ElementOptionsData& options, bool inheritOverflow = false);
     }
 
@@ -159,15 +156,12 @@ namespace UI
 
     inline TextOptions MergeTextOptions(const TextOptions& caller, const TextOptions& defaults)
     {
-        // Apply box defaults to the base only; constructing from ElementOptions would lose selection.
         TextOptions result = caller;
         static_cast<ElementOptionsData&>(result) = caller.WithDefaults(defaults);
         if (caller.Layout.AlignSelf && !caller.Layout.Width && result.Layout.Width.Or(SizeFit()).Kind == SizeKind::Fill) result.Layout.Width = SizeFit();
         return result;
     }
 
-    // A label inherits its owner's text, not its box or interaction options. Inline labels
-    // use the same resolution as child Text elements without copying the whole options object.
     inline ElementText ResolveLabelText(const ElementText& owner, const TextOptions& label, Color fallbackColor, u16 fallbackSize)
     {
         ElementText text = label.Text.WithDefaults(owner);

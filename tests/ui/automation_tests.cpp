@@ -201,7 +201,6 @@ namespace UiTests
         Close(app);
     }
 
-    // Work on the app's own thread, reported with Tasks::Begin or not.
     struct AppOwnedWorkApp
     {
         struct Job
@@ -261,7 +260,6 @@ namespace UiTests
         DO(engine, "assert job.finished text == 1");
         reported.Thread.join();
 
-        // Nothing reports this one, so only a condition can wait for it, however many idle frames pass.
         AppOwnedWorkApp::g_job = &hidden;
         DO(engine, "click job.hide --wait");
         DO(engine, "assert job.finished text == 1");

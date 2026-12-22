@@ -6,10 +6,6 @@
 
 #include <string.h>
 
-// A handle: a copy kept across a growth is stale. An array grows in place while it is the most
-// recent allocation in its arena, which an owned array always is; otherwise it moves, leaving the
-// old block to the arena.
-
 template <typename T> struct SArray
 {
     T* Data;
@@ -63,8 +59,6 @@ template <typename T> SArray<T> SArray_Make(::SArena* arena, u32 initialCapacity
     return result;
 }
 
-// An array in an arena of its own, which grows in place and gives memory back when shrunk or
-// released with SArray_ReleaseOwned.
 template <typename T> SArray<T> SArray_MakeOwned(u32 initialCapacity = 16, const char* name = "array")
 {
     SArray<T> result;
@@ -119,7 +113,6 @@ template <typename T> void SArray_RemoveAt(SArray<T>* arr, u32 index)
     arr->Count--;
 }
 
-// O(1), but moves the last item into the hole, so the order is lost.
 template <typename T> void SArray_SwapRemove(SArray<T>* arr, u32 index)
 {
     S_FAIL_IF(arr->Count == 0 || index >= arr->Count);
@@ -204,7 +197,6 @@ template <typename T> bool SArray_ShrinkOwned(SArray<T>* arr, u32 newCapacity)
     return true;
 }
 
-// Frees an SArray_MakeOwned array's arena and empties the array.
 template <typename T> void SArray_ReleaseOwned(SArray<T>* arr)
 {
     if (!arr || !arr->OwnedArena) return;

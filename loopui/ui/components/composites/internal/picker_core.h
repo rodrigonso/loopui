@@ -63,7 +63,6 @@ namespace UI::PickerCore
 
     Overlay::FlyoutResult EndListFlyout(Overlay::FlyoutState* core, SearchField& search);
 
-    // Display rows map to the original items. A null map is the unfiltered list.
     struct ListRows
     {
         i64 Count = 0;

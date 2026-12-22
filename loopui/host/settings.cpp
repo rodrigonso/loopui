@@ -94,8 +94,6 @@ namespace Host::Settings
             return FileState::Loaded;
         }
 
-        // The file and its UTF-16 copy are needed only while parsing, which copies what it keeps
-        // into the arena.
         FileState ReadSettingsFile(SArena* arena, const SChar* path, Json::Value* out)
         {
             if (!FileSystem::Exists(path)) return FileState::Missing;
@@ -111,7 +109,6 @@ namespace Host::Settings
             settings->Active.Write(settings->Path);
         }
 
-        // Called on the frame thread, both to start the first write and on each completion.
         void AdvanceWriter(void* user)
         {
             auto* settings = (Internal::State*)user;
@@ -132,7 +129,6 @@ namespace Host::Settings
         void StopWriter(bool flush)
         {
             if (!Tasks::IsValid(g_settings->Writer)) return;
-            // Cancel joins a running write but can also prevent it from starting.
             Tasks::Cancel(g_settings->Writer);
             g_settings->Writer = Tasks::InvalidHandle;
             auto& latest = g_settings->Pending.Storage ? g_settings->Pending : g_settings->Active;
@@ -150,7 +146,6 @@ namespace Host::Settings
             const u32 utf8Length = SStr_ToUtf8(json, jsonLength, nullptr, 0);
             if (utf8Length == 0) return false;
 
-            // Section callbacks and JSON belong to the frame thread. Only the bytes cross threads.
             if (deferred) g_settings->Pending.Release();
             SArena* storage = deferred ? SArena_Create({ .Name = "settings write", .Reserve = utf8Length }) : arena;
             char* utf8 = SArena_PushArrayRaw<char>(storage, utf8Length);

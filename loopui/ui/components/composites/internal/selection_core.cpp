@@ -124,7 +124,6 @@ namespace UI::SelectionCore
         }
         else
         {
-            // Positional keys need only a scan of the selection, not the virtual model.
             for (u32 slot = 0; slot < table.Capacity; ++slot)
             {
                 if (!table.Values[slot] || table.IDs[slot] > (u64)count) continue;

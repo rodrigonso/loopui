@@ -415,7 +415,6 @@ namespace UI::Slider
 
         Json::Value ThumbPosition(const TrackData& track, f32 fraction)
         {
-            // Hit testing uses the logical thumb, not the animated paint position.
             const i32 origin = track.TravelLeft - track.Config.ThumbDiameter / 2;
             return Json::MakeNumber(ThumbCenterAxis(track, fraction) - origin);
         }
