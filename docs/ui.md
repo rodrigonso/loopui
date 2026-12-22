@@ -433,15 +433,25 @@ Images that are wider than the text are scaled down. Images within a line show t
 
 ### Editing Markdown
 
-Without `ReadOnly`, the text can be edited while it stays formatted. Only the markers around the caret
-are shown, and a table or image shows its source while the caret is in it. `Result::Changed` says when the user changed the text, and `Text` returns the source.
+Without `ReadOnly`, the text can be edited while it stays formatted. `Result::Changed` says when the user
+changed the text, and `Text` returns the source.
+
+- **Markers are hidden**, and nothing moves when the caret passes one. Typing `**bold**` or `## ` formats the
+  text as soon as the marker is complete. Text typed at the end of bold text is bold too. Copying brings the
+  markers that the copied part needs. The fences of a code block stay visible, because they name its language.
+- **Tables and images** are selected whole. Enter or a double click opens the source, and Escape or moving
+  the caret away closes it. A table that you type is drawn once the caret leaves it.
+- **Links** show their source after the link shortcut, with the URL selected. Using it again removes the link.
+- **`ShowMarkers`** is for people who write Markdown by hand. All markers are visible and muted, tables are
+  shown as source, and images have their source above them.
 
 - Enter continues a list or quote, and leaves it from an empty item. Backspace at the start of an item
   removes its marker. Tab and Shift+Tab nest list items, and move the focus everywhere else.
 - A click on a task's box checks it. Ctrl+click (Cmd+click on macOS) reports a link.
-- `ToggleFormat` and `SetHeading` format the selection, for toolbars and menus.
+- `ToggleFormat` and `SetHeading` format the selection, for toolbars and menus. With nothing selected,
+  `ToggleFormat` formats the word at the caret, or else the text typed next.
 - `Editor` returns the `UI::TextEditor` state behind the text, so the find bar, selection, focus and
-  scrolling functions work with it. Copying gives the source.
+  scrolling functions work with it.
 - Switching `ReadOnly` on and off keeps the selection and undo history, unless the text changed meanwhile.
   `SetText` clears both.
 

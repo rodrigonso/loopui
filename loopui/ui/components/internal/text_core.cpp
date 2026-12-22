@@ -2519,30 +2519,10 @@ namespace UI::TextCore
     {
         namespace Geometry
         {
-            u32 SkipHidden(const Layout* layout, u32 index, bool forward)
+            u32 Settle(const Layout* layout, u32 index)
             {
-                if (!layout || !layout->Cache->Styles.Resolve || !layout->LineCount) return index;
-                const u32 lineIndex = LineIndexFromIndex(layout, index);
-                const Paragraph& paragraph = layout->Paragraphs[layout->ParagraphAtLine(lineIndex)];
-                const SArenaTemp scratch = SArena_BeginScratch();
-                Flow::ShapedRangeLease lease = {};
-                if (Flow::AcquireShapedRange(layout, lineIndex, nullptr, scratch.Arena, &lease))
-                {
-                    const SChar* text = lease.Range.Text->Request.Text;
-                    const auto hidden = [&](u32 at) { return at < paragraph.Length && text[at] == HiddenChar; };
-                    u32 first = min(index - paragraph.Start, paragraph.Length);
-                    u32 last = first;
-                    if (hidden(first) && (!first || hidden(first - 1)))
-                    {
-                        while (first && hidden(first - 1)) --first;
-                        while (hidden(last)) ++last;
-                        const bool before = !forward && (first || paragraph.Start);
-                        index = before ? paragraph.Start + first - (first ? 0 : 1) : paragraph.Start + last;
-                    }
-                }
-                Flow::ReleaseShapedRange(&lease);
-                SArena_EndScratch(scratch);
-                return index;
+                const StyleProvider* styles = layout ? &layout->Cache->Styles : nullptr;
+                return styles && styles->SettleCaret ? styles->SettleCaret(styles->Context, index) : index;
             }
 
             u32 IndexFromLineX(const Layout* layout, u32 lineIndex, f32 x, const PreparedLines* prepared = nullptr)
@@ -2563,7 +2543,7 @@ namespace UI::TextCore
                 }
                 Flow::ReleaseShapedRange(&lease);
                 SArena_EndScratch(scratch);
-                return SkipHidden(layout, result, true);
+                return Settle(layout, result);
             }
         }
     }
@@ -2921,7 +2901,7 @@ namespace UI::TextCore
             const u32 offset = visible.Range.Length > 0
                 ? Shaping::HitTest(*visible.Range.Text, visible.Range.Start, visible.Range.Length, max((f32)point.X + block.ScrollX - visible.Left, 0.0f))
                 : visible.Range.Start;
-            index = Geometry::SkipHidden(layout, layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset, true);
+            index = Geometry::Settle(layout, layout->Paragraphs[lineInfo.ParagraphIndex].Start + offset);
         }
         ReleasePreparedLines(&prepared);
         SArena_EndScratch(scratch);
@@ -3543,6 +3523,22 @@ namespace UI::TextCore
                 return CaretStop(layout, index, forward, next);
             }
 
+            u32 Step(const SelectionText& text, u32 index, Input::Unit unit, bool forward)
+            {
+                const u32 edge = forward ? text.Length : 0;
+                if (text.Masked && unit == Input::Unit::Word) return edge;
+                const u32 from = Geometry::Settle(text.Layout, index);
+                u32 stop = from;
+                while (stop == from && index != edge)
+                {
+                    if (unit != Input::Unit::Word) index = StepCharacter(text, index, forward);
+                    else if (forward) index = FindWordBoundaryRight(text.Text, text.Length, index, text.Multiline);
+                    else index = FindWordBoundaryLeft(text.Text, text.Length, index, text.Multiline);
+                    stop = Geometry::Settle(text.Layout, index);
+                }
+                return stop;
+            }
+
             u32 VerticalTarget(const Layout& layout, u32 line, bool down, f32 page)
             {
                 const u32 last = layout.LineCount - 1;
@@ -3635,12 +3631,10 @@ namespace UI::TextCore
                     {
                     case Input::Unit::Char:
                         if (!keepMark && !selection->IsEmpty()) selection->Cursor = dx > 0 ? selection->High() : selection->Low();
-                        else selection->Cursor = StepCharacter(text, selection->Cursor, dx > 0);
+                        else selection->Cursor = Step(text, selection->Cursor, navigate.DeltaUnit, dx > 0);
                         break;
                     case Input::Unit::Word:
-                        if (text.Masked) selection->Cursor = dx > 0 ? length : 0;
-                        else selection->Cursor = dx > 0 ? FindWordBoundaryRight(text.Text, length, selection->Cursor, text.Multiline)
-                                                        : FindWordBoundaryLeft(text.Text, length, selection->Cursor, text.Multiline);
+                        selection->Cursor = Step(text, selection->Cursor, navigate.DeltaUnit, dx > 0);
                         break;
                     case Input::Unit::Line:
                         MoveToLineEdge(selection, text, dx);
@@ -3652,7 +3646,7 @@ namespace UI::TextCore
                         break;
                     }
 
-                    selection->Cursor = Geometry::SkipHidden(text.Layout, selection->Cursor, dx > 0 || navigate.DeltaUnit == Input::Unit::Line);
+                    selection->Cursor = Geometry::Settle(text.Layout, selection->Cursor);
                     selection->DesiredXValid = false;
                     if (!keepMark) selection->Mark = selection->Cursor;
                 }
@@ -4384,14 +4378,6 @@ namespace UI::TextCore
                 }
                 return count;
             }
-
-            bool ApplyInput(State* state, const SChar* text, u32 length, bool coalescable, SArena* scratch)
-            {
-                SChar* clean = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
-                const u32 cleanLength = NormalizeNewlines(text, length, state->Configuration.Multiline, clean, &coalescable);
-                coalescable = coalescable && cleanLength > 0;
-                return ReplaceRange(state, state->Sel.Low(), state->Sel.High(), clean, cleanLength, coalescable, scratch);
-            }
         }
     }
 
@@ -4420,7 +4406,20 @@ namespace UI::TextCore
         {
             struct LineContext { const Layout* Layout = nullptr; f32 ViewportHeight = 0.0f; };
 
-            void ProcessKeyboard(State* state, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
+            void Replace(State* state, const EditHooks* hooks, u32 start, u32 end, const SChar* text, u32 length, bool coalescable, SArena* scratch)
+            {
+                if (hooks && hooks->Replace && !state->Configuration.ReadOnly && hooks->Replace(hooks->Context, start, end, text, length)) return;
+                ReplaceRange(state, start, end, text, length, coalescable, scratch);
+            }
+
+            void ApplyInput(State* state, const EditHooks* hooks, const SChar* text, u32 length, bool coalescable, SArena* scratch)
+            {
+                SChar* clean = SArena_PushArrayRaw<SChar>(scratch, (size_t)length + 1);
+                const u32 cleanLength = NormalizeNewlines(text, length, state->Configuration.Multiline, clean, &coalescable);
+                Replace(state, hooks, state->Sel.Low(), state->Sel.High(), clean, cleanLength, coalescable && cleanLength > 0, scratch);
+            }
+
+            void ProcessKeyboard(State* state, const EditHooks* hooks, const KeyboardOp& op, const LineContext& lines, SArena* scratch, bool insertLineBreak)
             {
                 S_FAIL_IF(!state);
                 S_FAIL_IF(!scratch);
@@ -4444,29 +4443,15 @@ namespace UI::TextCore
                     {
                     case Input::EditOp::Delete:
                     {
-                        if (state->Sel.Cursor != state->Sel.Mark)
+                        u32 start = state->Sel.Low();
+                        u32 end = state->Sel.High();
+                        if (start == end && edit.DeltaX)
                         {
-                            ReplaceRange(state, state->Sel.Low(), state->Sel.High(), nullptr, 0, false, scratch);
+                            const u32 target = Navigation::Step(TextOf(state, lines.Layout), start, edit.DeltaUnit, edit.DeltaX > 0);
+                            start = min(start, target);
+                            end = max(end, target);
                         }
-                        else
-                        {
-                            i8 dx = edit.DeltaX;
-                            u32 length = buffer.Data->Length;
-                            if (dx > 0 && state->Sel.Cursor < length)
-                            {
-                                u32 end = edit.DeltaUnit == Input::Unit::Word
-                                              ? (masked ? length : Navigation::FindWordBoundaryRight(buffer.Data->Base, length, state->Sel.Cursor, multiline))
-                                              : Navigation::StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, true);
-                                ReplaceRange(state, state->Sel.Cursor, end, nullptr, 0, false, scratch);
-                            }
-                            else if (dx < 0 && state->Sel.Cursor > 0)
-                            {
-                                u32 start = edit.DeltaUnit == Input::Unit::Word
-                                                ? (masked ? 0 : Navigation::FindWordBoundaryLeft(buffer.Data->Base, length, state->Sel.Cursor, multiline))
-                                                : Navigation::StepCharacter(TextOf(state, lines.Layout), state->Sel.Cursor, false);
-                                ReplaceRange(state, start, state->Sel.Cursor, nullptr, 0, false, scratch);
-                            }
-                        }
+                        if (start < end) Replace(state, hooks, start, end, nullptr, 0, false, scratch);
                         break;
                     }
                     case Input::EditOp::Copy:
@@ -4480,7 +4465,7 @@ namespace UI::TextCore
 
                             if (edit.Op == Input::EditOp::Cut)
                             {
-                                ReplaceRange(state, start, end, nullptr, 0, false, scratch);
+                                Replace(state, hooks, start, end, nullptr, 0, false, scratch);
                             }
                         }
                         break;
@@ -4491,7 +4476,7 @@ namespace UI::TextCore
                         SChar* clipboardText = Clipboard::GetText(scratch, &clipboardLength);
                         if (clipboardText && clipboardLength > 0)
                         {
-                            ApplyInput(state, clipboardText, clipboardLength, false, scratch);
+                            ApplyInput(state, hooks, clipboardText, clipboardLength, false, scratch);
                         }
                         break;
                     }
@@ -4513,13 +4498,13 @@ namespace UI::TextCore
                     if (insertLineBreak && multiline)
                     {
                         const SChar newline[1] = { u'\n' };
-                        ReplaceRange(state, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch);
+                        Replace(state, hooks, state->Sel.Low(), state->Sel.High(), newline, 1, false, scratch);
                     }
                     break;
                 case KeyboardOpKind::Text:
                     if (!SString_IsEmpty(op.Text))
                     {
-                        ApplyInput(state, op.Text.Data->Base, op.Text.Data->Length, true, scratch);
+                        ApplyInput(state, hooks, op.Text.Data->Base, op.Text.Data->Length, true, scratch);
                     }
                     break;
                 case KeyboardOpKind::Cancel:
@@ -4704,7 +4689,7 @@ namespace UI::TextCore
                 const bool insertLineBreak = op.Kind == KeyboardOpKind::Submit && !SubmitSurfaces(GetConfig(edit), op.Modifiers);
                 const u64 revision = edit->Doc.Revision;
                 if (!hooks || !hooks->Key || !hooks->Key(hooks->Context, op))
-                    Editing::ProcessKeyboard(edit, op, lines, GetArena(), insertLineBreak);
+                    Editing::ProcessKeyboard(edit, hooks, op, lines, GetArena(), insertLineBreak);
                 outcome.Changed |= edit->Doc.Revision != revision;
             }
         }

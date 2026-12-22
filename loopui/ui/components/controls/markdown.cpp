@@ -15,6 +15,16 @@ namespace UI::Markdown
 {
     using namespace MarkdownCore;
 
+    struct TextRange
+    {
+        u32 Start = 0;
+        u32 End = 0;
+
+        bool Touches(u32 start, u32 end) const { return start <= End && end >= Start; }
+    };
+
+    enum class CaretChange : u8 { None, Moved, Typed };
+
     struct Embed
     {
         LineRange Lines = {};
@@ -51,9 +61,14 @@ namespace UI::Markdown
         Opt<u32> FocusedLink = {};
         Opt<u32> ClickedLink = {};
 
-        Opt<u32> Reveal = {};
+        bool HideMarkers = true;
+        Opt<TextRange> Opened = {};
+        bool Opening = false;
+        CaretChange Change = CaretChange::None;
+        u32 MovedFrom = 0;
+        Opt<MarkdownEdits::Formats> Typing = {};
+        u32 TypingAt = 0;
         Opt<u32> PressedBox = {};
-        bool Pressed = false;
 
         Renderer::FontSpec Font = {};
         Font::Family CodeFont = {};
@@ -104,11 +119,13 @@ namespace UI::Markdown
                     || line.Kind == BlockKind::Definition || line.Kind == BlockKind::Pending;
             }
 
-            bool IsRevealed(const State& state, u32 start, u32 end)
+            MarkdownEdits::Source SourceOf(State& state, const SChar* text)
             {
-                return state.Editing && state.Reveal && state.Reveal.Value >= start && state.Reveal.Value <= end;
+                const TextRange opened = state.Opened ? state.Opened.Value : TextRange{};
+                return { &state.Doc, text, state.Length(), state.HideMarkers, opened.Start, opened.End };
             }
-            bool IsRevealed(const State& state, const Line& line) { return IsRevealed(state, line.Start, line.End()); }
+
+            bool HidesRule(const State& state) { return !state.Editing || state.HideMarkers; }
 
             const Embed* EmbedAt(const State& state, u32 line)
             {
@@ -129,7 +146,9 @@ namespace UI::Markdown
                 const Embed* embed = EmbedAt(state, line);
                 if (!embed || (!embed->IsTable && !embed->Image.Width)) return nullptr;
                 const Line* lines = state.Doc.Lines.Data;
-                return IsRevealed(state, lines[embed->Lines.First].Start, lines[embed->Lines.End - 1].End()) ? nullptr : embed;
+                const bool source = state.Editing && (!state.HideMarkers
+                    || (state.Opened && state.Opened->Touches(lines[embed->Lines.First].Start, lines[embed->Lines.End - 1].End())));
+                return source ? nullptr : embed;
             }
 
             bool JoinsPrevious(const Document& document, u32 line)
@@ -188,13 +207,13 @@ namespace UI::Markdown
             Replacements ReplacementsIn(State& state, const SChar* text, LineRange lines, u32 start, u32 end, SArena* arena)
             {
                 Replacements out = { SArray_Make<TextCore::TextReplacement>(arena), start, end };
+                const MarkdownEdits::Source source = SourceOf(state, text);
                 for (u32 i = lines.First; i < lines.End; ++i)
                 {
                     const Line& line = state.Doc.Lines.Data[i];
-                    const bool marked = line.Kind == BlockKind::Heading || line.Kind == BlockKind::Rule;
-                    const bool plain = !state.Editing || (marked && !IsRevealed(state, line));
-                    out.Add(line.Start, line.Start + (plain ? line.TextStart : MarkdownEdits::ContentStart(line)));
-                    if (plain) out.Add(line.Start + (line.Kind == BlockKind::Rule ? 0 : line.TextEnd), line.End());
+                    out.Add(line.Start, line.Start + (state.Editing ? MarkdownEdits::ContentStart(line, state.HideMarkers) : line.TextStart));
+                    if (line.Kind == BlockKind::Rule && HidesRule(state)) out.Add(line.Start, line.End());
+                    else if (!state.Editing) out.Add(line.Start + line.TextEnd, line.End());
                     if (IsTable(line) && !DrawnAt(state, i)) continue;
 
                     const InlineBlock& inlines = InlinesOf(&state.Doc, text, i);
@@ -202,7 +221,7 @@ namespace UI::Markdown
                     for (u32 j = 0; j < inlines.Count; ++j)
                     {
                         const Inline& item = inlines.Items[j];
-                        if (IsRevealed(state, item.Start, item.End)) continue;
+                        if (state.Editing && !MarkdownEdits::IsHidden(source, inlines, item)) continue;
                         if (item.Kind == InlineKind::Entity)
                         {
                             out.Add(item.Start, item.Start + 1, item.Char);
@@ -267,6 +286,7 @@ namespace UI::Markdown
 
             void AddSpans(State& state, const SChar* text, LineRange lines, SArray<TextSpan>* out)
             {
+                const MarkdownEdits::Source source = SourceOf(state, text);
                 for (u32 i = lines.First; i < lines.End; ++i)
                 {
                     const Line& line = state.Doc.Lines.Data[i];
@@ -290,7 +310,7 @@ namespace UI::Markdown
                     }
                     if (state.Editing && IsMarkup(line)) span.TextColor = Theme::GetColor(Theme::ColorToken::TextMuted);
                     SArray_Push(out, span);
-                    if (line.Kind == BlockKind::Heading && IsRevealed(state, line)) AddMarkers(line.Start, line.Start + line.TextStart, line.Start + line.TextEnd, line.End(), out);
+                    if (line.Kind == BlockKind::Heading && state.Editing) AddMarkers(line.Start, line.Start + line.TextStart, line.Start + line.TextEnd, line.End(), out);
                     if (tableSource) continue;
 
                     const InlineBlock& inlines = InlinesOf(&state.Doc, text, i);
@@ -298,8 +318,10 @@ namespace UI::Markdown
                     for (u32 j = 0; j < inlines.Count; ++j)
                     {
                         const Inline& item = inlines.Items[j];
+                        if (state.Editing && MarkdownEdits::IsUnfinished(source, inlines, item)) continue;
                         SArray_Push(out, SpanOf(state, item, fontSize));
-                        if (IsRevealed(state, item.Start, item.End) && item.Kind != InlineKind::Entity) AddMarkers(item.Start, item.TextStart, item.TextEnd, item.End, out);
+                        const bool shown = state.Editing && !MarkdownEdits::IsHidden(source, inlines, item);
+                        if (shown && item.Kind != InlineKind::Entity) AddMarkers(item.Start, item.TextStart, item.TextEnd, item.End, out);
                     }
                 }
             }
@@ -851,7 +873,11 @@ namespace UI::Markdown
                 const u32 oldCount = state->Doc.Lines.Count;
                 if (!oldCount) SArray_Clear(&state->Embeds);
                 const LineRange changed = MarkdownCore::Update(&state->Doc, source.Data, source.Length, edit, streaming);
-                if (state->Reveal) state->Reveal = min(Moved(state->Reveal.Value, edit), source.Length);
+                if (state->Opened)
+                {
+                    const u32 end = max(Moved(state->Opened->End, edit), state->Opened->End < edit.Start ? 0 : edit.Start + edit.NewLength);
+                    state->Opened = TextRange{ min(Moved(state->Opened->Start, edit), source.Length), min(end, source.Length) };
+                }
                 if (!state->Editing) UpdateDisplay(state, edit, changed);
                 FindEmbeds(state, changed, oldCount);
 
@@ -861,33 +887,64 @@ namespace UI::Markdown
                 Restyle(state, { changed.First ? changed.First - 1 : 0, min(last + 1, count) });
             }
 
-            void UpdateReveal(State* state)
+            TextRange RangeOf(const State& state, const Embed& embed)
             {
-                if (state->Pressed) return;
-                Opt<u32> reveal = {};
-                if (state->Editing && TextEditor::IsFocused(state->Editor)) reveal = TextCore::GetCursor(state->Shown());
-                if (reveal == state->Reveal) return;
-                const auto tableAt = [&](Opt<u32> caret) -> const Embed*
+                const Line* lines = state.Doc.Lines.Data;
+                const Line& first = lines[embed.Lines.First];
+                return { first.Start + MarkdownEdits::ContentStart(first, state.HideMarkers), lines[embed.Lines.End - 1].End() };
+            }
+
+            void Open(State* state, Opt<TextRange> range)
+            {
+                const Opt<TextRange> ranges[] = { state->Opened, range };
+                state->Opened = range;
+                if (ranges[0] && ranges[1] && ranges[0]->Start == ranges[1]->Start) return;
+                for (const Opt<TextRange>& changed : ranges)
+                    if (changed) Restyle(state, Look::LinesIn(state->Doc, changed->Start, changed->End));
+                state->EmbedsChanged = true;
+            }
+
+            void SelectWhole(State* state, u32 cursor, u32 mark)
+            {
+                const Embed* embeds[] = { Look::DrawnAt(*state, LineAt(state->Doc, cursor)), Look::DrawnAt(*state, LineAt(state->Doc, mark)) };
+                if (!embeds[0] && !embeds[1]) return;
+                const bool forward = cursor == mark ? cursor >= state->MovedFrom : cursor > mark;
+                const TextRange ranges[] = { embeds[0] ? RangeOf(*state, *embeds[0]) : TextRange{ cursor, cursor },
+                    embeds[1] ? RangeOf(*state, *embeds[1]) : TextRange{ mark, mark } };
+                TextCore::SetSelection(state->Shown(), forward ? ranges[0].End : ranges[0].Start, forward ? ranges[1].Start : ranges[1].End);
+            }
+
+            void UpdateOpened(State* state)
+            {
+                const CaretChange change = state->Change;
+                state->Change = CaretChange::None;
+                if (!state->Editing || !state->HideMarkers) return;
+                const u32 cursor = TextCore::GetCursor(state->Shown());
+                if (state->Opened)
                 {
-                    const Embed* embed = caret ? Look::EmbedAt(*state, LineAt(state->Doc, caret.Value)) : nullptr;
-                    return embed && embed->IsTable ? embed : nullptr;
-                };
-                const Opt<u32> carets[] = { state->Reveal, reveal };
-                state->Reveal = reveal;
-                if (tableAt(carets[0]) && tableAt(carets[0]) == tableAt(carets[1])) return;
-                for (const Opt<u32>& caret : carets)
-                {
-                    if (!caret) continue;
-                    const Embed* table = tableAt(caret);
-                    Restyle(state, table ? table->Lines : ParagraphOf(state->Doc, LineAt(state->Doc, caret.Value)));
-                    if (table) state->EmbedsChanged = true;
+                    const Embed* opened = Look::EmbedAt(*state, LineAt(state->Doc, state->Opened->Start));
+                    const bool below = opened && LineAt(state->Doc, cursor) > opened->Lines.End;
+                    if (below || !state->Opened->Touches(cursor, cursor)) Open(state, {});
                 }
+                const Embed* embed = state->Opened || change == CaretChange::Typed ? Look::EmbedAt(*state, LineAt(state->Doc, cursor)) : nullptr;
+                if (embed) Open(state, RangeOf(*state, *embed));
+                else if (change == CaretChange::Moved) SelectWhole(state, cursor, TextCore::GetMark(state->Shown()));
+            }
+
+            void SetHideMarkers(State* state, bool hide)
+            {
+                if (state->HideMarkers == hide) return;
+                state->HideMarkers = hide;
+                state->Opened = {};
+                state->Typing = {};
+                state->EmbedsChanged = true;
+                TextCore::MarkStylesDirty(state->Shown(), 0, UINT32_MAX);
             }
 
             void Update(State* state)
             {
                 Parse(state);
-                UpdateReveal(state);
+                UpdateOpened(state);
                 FindImages(state);
             }
 
@@ -995,7 +1052,7 @@ namespace UI::Markdown
 
                     if (Look::IsCode(line))
                         panel.Add({ inset, top, right, bottom }, firstOfLine && !line.Continues, lastOfLine && Look::EndsBlock(state.Doc, index));
-                    if (line.Kind == BlockKind::Rule && !Look::IsRevealed(state, line))
+                    if (line.Kind == BlockKind::Rule && Look::HidesRule(state))
                     {
                         const i32 middle = (text.Top + text.Bottom) / 2;
                         Renderer::FillRect({ inset, middle, right, middle + 1 }, Theme::GetColor(Theme::ColorToken::BorderStrong));
@@ -1271,7 +1328,7 @@ namespace UI::Markdown
 
         namespace Typing
         {
-            MarkdownEdits::Source SourceOf(State* state) { return { &state->Doc, state->Text(), state->Length() }; }
+            MarkdownEdits::Source SourceOf(State* state) { return Look::SourceOf(*state, state->Text()); }
 
             MarkdownEdits::Selection SelectionOf(const State* state)
             {
@@ -1288,7 +1345,76 @@ namespace UI::Markdown
                 if (!change) return false;
                 TextCore::ReplaceRange(state->Shown(), change->Start, change->End, change->Text, change->Length);
                 TextCore::SetSelection(state->Shown(), change->After.Cursor, change->After.Mark);
+                state->Change = CaretChange::Typed;
+                state->Typing = change->Typing;
+                state->TypingAt = change->After.Cursor;
                 return true;
+            }
+
+            const Embed* SelectedEmbed(const State* state)
+            {
+                const MarkdownEdits::Selection selection = SelectionOf(state);
+                const Embed* embed = selection.IsEmpty() ? nullptr : Look::DrawnAt(*state, LineAt(state->Doc, selection.Low()));
+                if (!embed) return nullptr;
+                const TextRange range = Sync::RangeOf(*state, *embed);
+                return selection.Low() == range.Start && selection.High() == range.End ? embed : nullptr;
+            }
+
+            void OpenEmbed(State* state, const Embed& embed, u32 caret)
+            {
+                Sync::Open(state, Sync::RangeOf(*state, embed));
+                TextCore::SetSelection(state->Shown(), caret, caret);
+            }
+
+            bool CloseOpened(State* state)
+            {
+                if (!state->Opened) return false;
+                state->MovedFrom = state->Opened->Start;
+                Sync::Open(state, {});
+                const u32 caret = MarkdownEdits::CaretStop(SourceOf(state), TextCore::GetCursor(state->Shown()));
+                TextCore::SetSelection(state->Shown(), caret, caret);
+                state->Change = CaretChange::Moved;
+                return true;
+            }
+
+            bool SelectNeighbor(State* state, bool forward)
+            {
+                const MarkdownEdits::Selection selection = SelectionOf(state);
+                if (!selection.IsEmpty()) return false;
+                u32 index = LineAt(state->Doc, selection.Cursor);
+                const Line& line = state->Doc.Lines.Data[index];
+                if (!Look::DrawnAt(*state, index))
+                {
+                    if (selection.Cursor != (forward ? line.End() : line.Start)) return false;
+                    index += forward ? 1 : -1;
+                }
+                if (index >= state->Doc.Lines.Count || !Look::DrawnAt(*state, index)) return false;
+                state->MovedFrom = selection.Cursor;
+                const u32 at = state->Doc.Lines.Data[index].Start;
+                Sync::SelectWhole(state, at, at);
+                state->Typing = {};
+                return true;
+            }
+
+            bool OnReplace(void* context, u32 start, u32 end, const SChar* text, u32 length)
+            {
+                State* state = (State*)context;
+                if (!state->HideMarkers) return false;
+                Sync::Parse(state);
+                state->Change = CaretChange::Typed;
+                const Embed* embed = start == end ? Look::DrawnAt(*state, LineAt(state->Doc, start)) : nullptr;
+                if (embed) Sync::Open(state, Sync::RangeOf(*state, *embed));
+
+                const bool pending = state->Typing && state->TypingAt == end;
+                const Opt<MarkdownEdits::Formats> formats = pending && start == end ? state->Typing : Opt<MarkdownEdits::Formats>{};
+                if (!embed && Apply(state, MarkdownEdits::Replace(SourceOf(state), { end, start }, text, length, formats, GetArena()))) return true;
+
+                bool blank = pending;
+                for (u32 i = 0; blank && i < length; ++i) blank = text[i] == u' ';
+                for (u32 i = start; blank && i < end; ++i) blank = state->Text()[i] == u' ';
+                if (blank) state->TypingAt = start + length;
+                else state->Typing = {};
+                return false;
             }
 
             bool OnKey(void* context, const KeyboardOp& op)
@@ -1298,7 +1424,7 @@ namespace UI::Markdown
 
                 MarkdownEdits::Selection selection = SelectionOf(state);
                 const Line& line = LineAtCaret(state);
-                const u32 start = line.Start + MarkdownEdits::ContentStart(line);
+                const u32 start = line.Start + MarkdownEdits::ContentStart(line, state->HideMarkers);
                 if (selection.IsEmpty() && selection.Cursor < start)
                 {
                     selection = { start, start };
@@ -1306,13 +1432,41 @@ namespace UI::Markdown
                 }
 
                 const MarkdownEdits::Source source = SourceOf(state);
+                const Embed* embed = SelectedEmbed(state);
                 switch (op.Kind)
                 {
+                case KeyboardOpKind::Navigate:
+                    state->Change = CaretChange::Moved;
+                    state->MovedFrom = selection.Cursor;
+                    state->Typing = {};
+                    if (embed && !op.Navigate.KeepMark)
+                    {
+                        const u32 edge = op.Navigate.DeltaX + op.Navigate.DeltaY > 0 ? selection.High() : selection.Low();
+                        TextCore::SetSelection(state->Shown(), edge, edge);
+                    }
+                    return false;
                 case KeyboardOpKind::Submit:
-                    return !TextCore::SubmitSurfaces(TextCore::GetConfig(state->Shown()), op.Modifiers)
-                        && Apply(state, MarkdownEdits::BreakLine(source, selection, GetArena()));
+                    if (TextCore::SubmitSurfaces(TextCore::GetConfig(state->Shown()), op.Modifiers)) return false;
+                    if (!embed) return Apply(state, MarkdownEdits::BreakLine(source, selection, GetArena()));
+                    OpenEmbed(state, *embed, selection.High());
+                    return true;
+                case KeyboardOpKind::Cancel: return CloseOpened(state);
                 case KeyboardOpKind::Edit:
-                    return op.DeletePressed() && Apply(state, MarkdownEdits::Delete(source, selection, op.Edit.DeltaX > 0, GetArena()));
+                {
+                    if (op.DeletePressed())
+                    {
+                        const bool forward = op.Edit.DeltaX > 0;
+                        return SelectNeighbor(state, forward) || Apply(state, MarkdownEdits::Delete(source, selection, forward, GetArena()));
+                    }
+                    const bool cut = op.Edit.Op == Input::EditOp::Cut;
+                    if ((!cut && op.Edit.Op != Input::EditOp::Copy) || selection.IsEmpty() || !state->HideMarkers) return false;
+                    const SChar* copied = MarkdownEdits::Copy(source, selection, GetArena());
+                    Clipboard::SetText(copied, (u32)SStr_Length(copied));
+                    const u32 low = selection.Low();
+                    if (cut && !OnReplace(state, low, selection.High(), nullptr, 0))
+                        Apply(state, MarkdownEdits::Change{ low, selection.High(), nullptr, 0, { low, low } });
+                    return true;
+                }
                 case KeyboardOpKind::Tab:
                     return Apply(state, MarkdownEdits::Nest(source, selection, op.TabDirection > 0, GetArena()));
                 default: return false;
@@ -1334,16 +1488,29 @@ namespace UI::Markdown
             {
                 State* state = (State*)context;
                 state->EditorContent = view.TextElement;
-                state->Pressed = result.Box->State.IsActive;
+                const bool pressed = result.Box->State.IsActive;
                 state->HoveredLink = {};
                 const bool clicked = result.Flags & LeftClicked;
+                if (result.Flags & (LeftPressed | LeftDragging))
+                {
+                    state->Change = CaretChange::Moved;
+                    state->MovedFrom = TextCore::GetCursor(state->Shown());
+                    state->Typing = {};
+                }
                 Opt<u32> box = {};
-                if (view.Frame.Layout && (result.Box->State.IsHot || state->Pressed || clicked))
+                if (view.Frame.Layout && (result.Box->State.IsHot || pressed || clicked))
                 {
                     const TextCore::Block block = TextCore::FrameBlock(view.Frame, view.TextRect);
                     const Point32 mouse = GetMousePositionInScrollSpace(view.TextElement);
                     box = BoxAt(*state, block, mouse);
                     if (!box && ::Input::HasPrimaryModifier(result.Modifiers)) state->HoveredLink = Links::At(state, block, mouse);
+                    if (result.Flags & LeftDoubleClicked)
+                    {
+                        const u32 hit = TextCore::IndexAt(block, mouse);
+                        const Embed* embed = Look::DrawnAt(*state, LineAt(state->Doc, hit));
+                        if (embed) OpenEmbed(state, *embed, embed->IsTable ? hit : Sync::RangeOf(*state, *embed).End);
+                        state->Opening = embed != nullptr;
+                    }
                 }
                 if (box || state->HoveredLink) Internal::SetElementCursor(*view.TextElement, Cursor::Hand);
 
@@ -1352,7 +1519,8 @@ namespace UI::Markdown
                     state->PressedBox = box;
                     state->Press = { state->HoveredLink };
                 }
-                const bool taken = state->PressedBox || state->Press.Link;
+                const bool taken = state->PressedBox || state->Press.Link || state->Opening;
+                state->Opening &= pressed;
                 if (!clicked) return taken;
                 if (state->PressedBox && box == state->PressedBox)
                 {
@@ -1386,7 +1554,7 @@ namespace UI::Markdown
                     if (!state->Editor)
                     {
                         state->Editor = TextEditor::MakeState();
-                        state->Hooks = { .Context = state, .Pointer = OnPointer, .Key = OnKey, .Paint = OnPaint };
+                        state->Hooks = { .Context = state, .Pointer = OnPointer, .Key = OnKey, .Replace = OnReplace, .Paint = OnPaint };
                         TextEditor::SetHooks(state->Editor, &state->Hooks);
                         TextCore::SetStyleProvider(TextEditor::EditState(state->Editor), {
                             .Context = state,
@@ -1397,6 +1565,11 @@ namespace UI::Markdown
                             },
                             .Resolve = Flow::ResolveParagraph,
                             .OffsetInRow = Embeds::OffsetInRow,
+                            .SettleCaret = [](void* context, u32 offset)
+                            {
+                                Sync::Parse((State*)context);
+                                return MarkdownEdits::CaretStop(SourceOf((State*)context), offset);
+                            },
                         });
                     }
                     const TextEditor::TextView edited = TextEditor::Text(state->Editor);
@@ -1411,16 +1584,64 @@ namespace UI::Markdown
                 }
                 state->Editing = editing;
                 state->Selection = {};
-                state->HoveredLink = state->FocusedLink = state->Reveal = state->PressedBox = {};
+                state->HoveredLink = state->FocusedLink = state->PressedBox = {};
+                state->Opened = {};
+                state->Typing = {};
+                state->Change = CaretChange::None;
                 state->Press = {};
-                state->Pressed = false;
+                state->Opening = false;
                 MarkdownCore::Release(&state->Doc);
             }
 
-            void Command(State* state, const Opt<MarkdownEdits::Change>& change)
+            bool Command(State* state, const Opt<MarkdownEdits::Change>& change)
             {
-                if (!Apply(state, change)) return;
+                if (!Apply(state, change)) return false;
                 TextEditor::SelectRange(state->Editor, change->After.Cursor, change->After.Mark);
+                return true;
+            }
+
+            void ToggleLink(State* state, const MarkdownEdits::Source& source, MarkdownEdits::Selection selection)
+            {
+                const InlineBlock& inlines = InlinesOf(&state->Doc, source.Text, LineAt(state->Doc, selection.Low()));
+                const Inline* link = nullptr;
+                for (u32 i = 0; i < inlines.Count; ++i)
+                {
+                    const Inline& item = inlines.Items[i];
+                    if (item.Kind == InlineKind::Link && item.Start <= selection.Low() && item.End >= selection.High()) link = &item;
+                }
+                if (link && link->Start == link->TextStart) return;
+                if (link && MarkdownEdits::IsHidden(source, inlines, *link))
+                {
+                    const bool here = link->UrlStart >= link->Start && link->UrlEnd <= link->End;
+                    const TextRange url = here ? TextRange{ link->UrlStart, link->UrlEnd } : TextRange{ link->End, link->End };
+                    Sync::Open(state, TextRange{ link->Start, link->End });
+                    TextEditor::SelectRange(state->Editor, url.End, url.Start);
+                    return;
+                }
+                const Opt<MarkdownEdits::Change> change = MarkdownEdits::ToggleInline(source, selection, InlineKind::Link, GetArena());
+                if (!Command(state, change)) return;
+                Sync::Parse(state);
+                Sync::Open(state, link ? Opt<TextRange>{} : TextRange{ change->Start, change->Start + change->Length });
+            }
+
+            void Toggle(State* state, InlineKind kind)
+            {
+                Sync::Update(state);
+                const MarkdownEdits::Source source = SourceOf(state);
+                const MarkdownEdits::Selection selection = SelectionOf(state);
+                if (state->HideMarkers && kind == InlineKind::Link) return ToggleLink(state, source, selection);
+                const u32 caret = selection.Cursor;
+                if (!state->HideMarkers || !selection.IsEmpty() || MarkdownEdits::IsInWord(source, caret))
+                {
+                    Command(state, MarkdownEdits::ToggleInline(source, selection, kind, GetArena()));
+                    return;
+                }
+                const MarkdownEdits::Formats around = MarkdownEdits::FormatsAt(source, caret);
+                const MarkdownEdits::Formats before = state->Typing && state->TypingAt == caret ? state->Typing.Value : around;
+                const MarkdownEdits::Formats formats = before ^ MarkdownEdits::FormatOf(kind);
+                state->Typing = formats == around ? Opt<MarkdownEdits::Formats>{} : formats;
+                state->TypingAt = caret;
+                TextEditor::SelectRange(state->Editor, caret, caret);
             }
 
             void UseActions(State* state, const Actions& actions, bool enabled)
@@ -1536,8 +1757,7 @@ namespace UI::Markdown
         S_FAIL_IF(!state);
         if (!state->Editing) return;
         constexpr InlineKind c_kinds[] = { InlineKind::Strong, InlineKind::Emphasis, InlineKind::Strike, InlineKind::Code, InlineKind::Link };
-        Sync::Update(state);
-        Typing::Command(state, MarkdownEdits::ToggleInline(Typing::SourceOf(state), Typing::SelectionOf(state), c_kinds[(u32)format], GetArena()));
+        Typing::Toggle(state, c_kinds[(u32)format]);
     }
 
     void SetHeading(State* state, u32 level)
@@ -1579,6 +1799,7 @@ namespace UI::Markdown
         state->CodeHighlights = options._CodeHighlights;
         state->CodeHighlightsUserData = options._CodeHighlightsUserData;
         Typing::SetEditing(state, !options._ReadOnly);
+        Sync::SetHideMarkers(state, !options._ShowMarkers);
         Sync::SetImages(state, options._Images, options._ImagesUserData);
         if (state->Editing) return BuildEditor(id, state, options);
         Sync::Update(state);

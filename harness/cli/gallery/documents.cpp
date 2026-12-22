@@ -48,6 +48,7 @@ namespace Harness::Cli::GalleryApp
             UI::Markdown::State* Document = nullptr;
             UI::Markdown::Actions Actions = {};
             bool Editing = false;
+            bool ShowMarkers = false;
             u64 StreamStartUs = 0;
             u32 Streamed = 0;
             bool Streaming = false;
@@ -129,7 +130,11 @@ namespace Harness::Cli::GalleryApp
 
             BeginControls();
             if (UI::Toggle::Build(S("ctrl_md_edit"), g->Editing, Label(S("Edit"))).Toggled) g->Editing = !g->Editing;
-            if (g->Editing) FormatButtons();
+            if (g->Editing)
+            {
+                if (UI::Toggle::Build(S("ctrl_md_markers"), g->ShowMarkers, Label(S("Show markers"))).Toggled) g->ShowMarkers = !g->ShowMarkers;
+                FormatButtons();
+            }
             if (UI::Button::Build(S("ctrl_md_stream"), Label(S("Stream it")), UI::Button::Options{}.Outline().Small()).Activated())
             {
                 UI::Markdown::SetText(g->Document, S(""), 0);
@@ -141,7 +146,8 @@ namespace Harness::Cli::GalleryApp
             EndControls();
 
             BeginStage(S("md_stage"), 260, false);
-            auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).Shortcuts(g->Actions).CodeHighlights(HighlightComments).Images(FindImage);
+            auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).ShowMarkers(g->ShowMarkers).Shortcuts(g->Actions)
+                .CodeHighlights(HighlightComments).Images(FindImage);
             if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
             const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
             if (document.ClickedUrl)

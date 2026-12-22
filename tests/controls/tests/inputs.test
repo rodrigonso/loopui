@@ -154,12 +154,28 @@ assert notes value == "# Plan\n- [ ] first\n- [ ] second"
 key tab
 type "s"
 assert notes value == "# Plan\n- [ ] first\n  - [ ] seconds"
+key --action edit.moveCharacterPrevious
 key --action markdown.bold
 assert notes value == "# Plan\n- [ ] first\n  - [ ] **seconds**"
 key --action edit.undo
 click notes_read --wait
 assert notes text == "# Plan\n- [ ] first\n  - [ ] seconds"
 assert notes lineCount == 3
+
+test "Markdown is written without its markers, unless they are switched on" --reduced-motion --size 1280x1400
+scroll page down 4000 --wait
+type notes "some "
+key --action markdown.bold
+type "bold"
+assert notes value == "some **bold**"
+key --action edit.moveCharacterPrevious
+key --action edit.moveCharacterNext
+type "er words"
+assert notes value == "some **bolder words**"
+click notes_markers --wait
+click notes --offset 300,20
+type "!"
+assert notes value == "some **bolder words**!"
 
 test "a Markdown table is laid out in columns whose text can be selected" --reduced-motion --size 1280x1400
 scroll page down 4000 --wait

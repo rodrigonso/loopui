@@ -336,6 +336,8 @@ namespace UnitTests
     {
         using namespace UI::MarkdownEdits;
 
+        bool g_hideMarkers = false;
+
         template <typename Command> void ExpectEdit(const SChar* source, const SChar* expected, Command&& command)
         {
             Writer text = {};
@@ -354,7 +356,7 @@ namespace UnitTests
 
             Document document = {};
             Update(&document, chars, length, { 0, 0, length }, false);
-            const Opt<Change> change = command(Source{ &document, chars, length }, selection);
+            const Opt<Change> change = command(Source{ &document, chars, length, g_hideMarkers }, selection);
             Release(&document);
             if (!expected || !change)
             {
@@ -394,6 +396,35 @@ namespace UnitTests
         void ExpectToggle(InlineKind kind, const SChar* source, const SChar* expected)
         {
             ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return ToggleInline(from, selection, kind, g_arena); });
+        }
+
+        void ExpectType(const SChar* typed, const SChar* source, const SChar* expected, Opt<Formats> formats = {})
+        {
+            ExpectEdit(source, expected, [=](const Source& from, Selection selection) { return Replace(from, selection, typed, SStr_Length(typed), formats, g_arena); });
+        }
+
+        void ExpectCopy(const SChar* source, const SChar* expected)
+        {
+            ExpectEdit(source, nullptr, [=](const Source& from, Selection selection)
+            {
+                ExpectText(Copy(from, selection, g_arena), expected);
+                return Opt<Change>{};
+            });
+        }
+
+        void ExpectStops(const SChar* source, const SChar* expected)
+        {
+            ExpectEdit(source, nullptr, [=](const Source& from, Selection)
+            {
+                Writer actual = {};
+                for (u32 i = 0; i <= from.Length; ++i)
+                {
+                    if (CaretStop(from, i) == i) actual.Add(u'|');
+                    if (i < from.Length) actual.Add(from.Text[i]);
+                }
+                ExpectText(actual.Finish(), expected);
+                return Opt<Change>{};
+            });
         }
 
         void ExpectHeading(u32 level, const SChar* source, const SChar* expected)
@@ -463,6 +494,10 @@ namespace UnitTests
         ExpectToggle(InlineKind::Strong, S("a **^word|** b"), S("a ^word| b"));
         ExpectToggle(InlineKind::Strong, S("a wo|rd b"), S("a **wo|rd** b"));
         ExpectToggle(InlineKind::Strong, S("a **wo|rd** b"), S("a wo|rd b"));
+        ExpectToggle(InlineKind::Strong, S("**a ^word| b**"), S("**a** ^word| **b**"));
+        ExpectToggle(InlineKind::Strong, S("**^word| b**"), S("^word| **b**"));
+        ExpectToggle(InlineKind::Strong, S("***a ^b|***"), S("***a** ^b|*"));
+        ExpectToggle(InlineKind::Strong, S("**a *b^c|d* e**"), S("a *b^c|d* e"));
         ExpectToggle(InlineKind::Strong, S("a^ word |b"), S("a^ **word** |b"));
         ExpectToggle(InlineKind::Strong, S("^a **b** c|"), S("**^a b c|**"));
         ExpectToggle(InlineKind::Strong, S("^one\n\n- two|"), S("**^one**\n\n- **two|**"));
@@ -490,5 +525,71 @@ namespace UnitTests
         ExpectHeading(3, S("- a|"), S("- ### a|"));
         ExpectHeading(3, S("two\nli|nes\n===\nb"), S("### two li|nes\nb"));
         ExpectHeading(1, S("^a\n\nb|"), S("# ^a\n\n# b|"));
+    }
+
+    void Markdown_HiddenMarkers_LeaveOneCaretStop()
+    {
+        g_hideMarkers = true;
+        ExpectStops(S("a **b** c"), S("|a| |**b|** |c|"));
+        ExpectStops(S("***b*** c"), S("|***b|*** |c|"));
+        ExpectStops(S("`b` [t](u)"), S("|`b`| |[t](u)|"));
+        ExpectStops(S("# Hi"), S("# |H|i|"));
+        ExpectStops(S("#"), S("|#|"));
+        ExpectStops(S("***"), S("***|"));
+        ExpectStops(S("a&amp;\\*"), S("|a|&amp;|\\*|"));
+        ExpectStops(S("**b*"), S("|*|*|b|*|"));
+        g_hideMarkers = false;
+        ExpectStops(S("- **b**"), S("- |*|*|b|*|*|"));
+    }
+
+    void Markdown_TextInHiddenMarkers_KeepsThemInPairs()
+    {
+        constexpr Formats strong = FormatOf(InlineKind::Strong);
+        g_hideMarkers = true;
+        ExpectType(S("x"), S("**bo|ld**"), nullptr);
+        ExpectType(S(" "), S("`code|`"), nullptr);
+        ExpectType(S(" "), S("**bold|**"), S("**bold** |"));
+        ExpectType(S("w"), S("**bold** |"), S("**bold w|**"), strong);
+        ExpectType(S("w"), S("**bold** |"), nullptr, (Formats)0);
+        ExpectType(S("x"), S("a|"), S("a**x|**"), strong);
+        ExpectType(S("x"), S("|**b**"), S("**x|b**"), strong);
+        ExpectType(S("x"), S("**bold|**"), S("**bold**x|"), (Formats)0);
+        ExpectType(S("x"), S("**bo|ld**"), S("**bo**x|**ld**"), (Formats)0);
+        ExpectType(S("\n"), S("**bo|ld**"), S("**bo**\n|**ld**"));
+
+        ExpectType(S("x"), S("**^bold|**"), S("**x|**"));
+        ExpectType(S("x"), S("a^b **c|d**"), S("ax|**d**"));
+        ExpectType(S(""), S("**^bold|** c"), S("| c"));
+        ExpectType(S(""), S("**one ^two|**"), S("**one** |"));
+        ExpectType(S(""), S("**^one| two**"), S("| **two**"));
+        ExpectType(S(""), S("**a^b** c **d|e**"), nullptr);
+        ExpectType(S(""), S("[te^xt](u) a|b"), S("[te|](u)b"));
+        ExpectType(S(""), S("**a^b**\n\n*c|d*"), S("**a|***d*"));
+        g_hideMarkers = false;
+        ExpectType(S(" "), S("**bold|**"), nullptr);
+    }
+
+    void Markdown_CopiedPart_BringsItsMarkers()
+    {
+        g_hideMarkers = true;
+        ExpectCopy(S("a ^plain| b"), S("plain"));
+        ExpectCopy(S("**b^ol|d**"), S("**ol**"));
+        ExpectCopy(S("**b^old** and *i|t*"), S("**old** and *i*"));
+        ExpectCopy(S("^**a**| b"), S("**a**"));
+        g_hideMarkers = false;
+        ExpectCopy(S("**b^ol|d**"), S("ol"));
+    }
+
+    void Markdown_KeysAtHiddenBlockMarkers_ActOnTheBlock()
+    {
+        g_hideMarkers = true;
+        ExpectDelete(S("# |Hi"), S("|Hi"));
+        ExpectDelete(S("a\n***|\nb"), S("a\n|\nb"));
+        ExpectDelete(S("***\n|b"), S("|b"));
+        ExpectDelete(S("a|\n***"), S("a|"), true);
+        ExpectBreak(S("# |Hi"), S("\n|# Hi"));
+        ExpectBreak(S("- # |Hi"), S("- \n- |# Hi"));
+        ExpectBreak(S("- **a|b**"), S("- **a**\n- |**b**"));
+        g_hideMarkers = false;
     }
 }

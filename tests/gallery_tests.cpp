@@ -762,7 +762,8 @@ namespace
             DO(engine, "assert stage_markdown value contains '### Release notes'");
             DO(engine, "click ctrl_md_heading");
             DO(engine, "assert stage_markdown value contains '## Release notes'");
-            DO(engine, "key --action edit.moveDocumentStart");
+            DO(engine, "click ctrl_md_markers --wait");
+            MaybeCapture(engine, S("04_markdown_markers.png"));
             DO(engine, "click ctrl_md_edit --wait");
             DO(engine, "assert stage_markdown text contains '## Release notes'");
         } },

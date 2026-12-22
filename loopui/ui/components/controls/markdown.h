@@ -45,12 +45,18 @@ namespace UI::Markdown
         const SChar* _Placeholder = nullptr;
         Actions _Actions = {};
         u8 _ReadOnly : 1 = false;
+        u8 _ShowMarkers : 1 = false;
         u8 _AutoFocus : 1 = false;
         u8 _Bare : 1 = false;
 
         Options& ReadOnly(bool v = true)
         {
             _ReadOnly = v;
+            return *this;
+        }
+        Options& ShowMarkers(bool v = true)
+        {
+            _ShowMarkers = v;
             return *this;
         }
         Options& Placeholder(const SChar* text)

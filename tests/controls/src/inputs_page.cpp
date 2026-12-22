@@ -48,6 +48,7 @@ namespace Controls
             UI::Markdown::State* Notes = nullptr;
             UI::Markdown::Actions Formatting = {};
             bool ReadNotes = false;
+            bool ShowMarkers = false;
 
             UI::TagInput::State* Tags = nullptr;
             UI::TagInput::State* TagsBare = nullptr;
@@ -407,7 +408,8 @@ namespace Controls
         {
             BeginSection(S("notes_section"), S("Markdown"));
             if (UI::Toggle::Build(S("notes_read"), g->ReadNotes, Label(S("Read only"))).Toggled) g->ReadNotes = !g->ReadNotes;
-            auto options = UI::Markdown::Options{}.ReadOnly(g->ReadNotes).Placeholder(S("Write something")).Shortcuts(g->Formatting);
+            if (UI::Toggle::Build(S("notes_markers"), g->ShowMarkers, Label(S("Show markers"))).Toggled) g->ShowMarkers = !g->ShowMarkers;
+            auto options = UI::Markdown::Options{}.ReadOnly(g->ReadNotes).ShowMarkers(g->ShowMarkers).Placeholder(S("Write something")).Shortcuts(g->Formatting);
             if (!g->ReadNotes) options.Height(UI::SizePixels(UI::Sp(160)));
             UI::Markdown::Build(S("notes"), g->Notes, options);
             EndSection();

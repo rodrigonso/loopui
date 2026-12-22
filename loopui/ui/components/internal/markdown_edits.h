@@ -9,6 +9,9 @@ namespace UI::MarkdownEdits
         MarkdownCore::Document* Document = nullptr;
         const SChar* Text = nullptr;
         u32 Length = 0;
+        bool HideMarkers = false;
+        u32 OpenStart = 0;
+        u32 OpenEnd = 0;
     };
 
     struct Selection
@@ -21,6 +24,9 @@ namespace UI::MarkdownEdits
         bool IsEmpty() const { return Cursor == Mark; }
     };
 
+    using Formats = u8;
+    constexpr Formats FormatOf(MarkdownCore::InlineKind kind) { return (Formats)(1u << (u32)kind); }
+
     struct Change
     {
         u32 Start = 0;
@@ -28,11 +34,21 @@ namespace UI::MarkdownEdits
         const SChar* Text = nullptr;
         u32 Length = 0;
         Selection After = {};
+        Opt<Formats> Typing = {};
     };
 
-    u32 ContentStart(const MarkdownCore::Line& line);
-    bool IsInList(const MarkdownCore::Line& line);
+    bool IsHidden(const Source& source, const MarkdownCore::InlineBlock& inlines, const MarkdownCore::Inline& item);
+    bool IsUnfinished(const Source& source, const MarkdownCore::InlineBlock& inlines, const MarkdownCore::Inline& item);
 
+    u32 ContentStart(const MarkdownCore::Line& line, bool hideMarkers);
+    bool IsInList(const MarkdownCore::Line& line);
+    bool IsInWord(const Source& source, u32 offset);
+
+    u32 CaretStop(const Source& source, u32 offset);
+    Formats FormatsAt(const Source& source, u32 offset);
+    const SChar* Copy(const Source& source, Selection selection, SArena* arena);
+
+    Opt<Change> Replace(const Source& source, Selection selection, const SChar* text, u32 length, Opt<Formats> formats, SArena* arena);
     Opt<Change> BreakLine(const Source& source, Selection selection, SArena* arena);
     Opt<Change> Delete(const Source& source, Selection selection, bool forward, SArena* arena);
 

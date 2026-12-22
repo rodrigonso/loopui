@@ -130,25 +130,407 @@ namespace UI::MarkdownEdits
             }
             add(kept);
             Rewrite rewrite(source, selection, arena);
-            rewrite.Replace(line.Start, line.Start + ContentStart(line), text.Data, text.Count);
+            rewrite.Replace(line.Start, line.Start + ContentStart(line, false), text.Data, text.Count);
             return rewrite.Finish();
         }
     }
 
-    u32 ContentStart(const Line& line)
+    u32 ContentStart(const Line& line, bool hideMarkers)
     {
-        if (!line.Depth && line.Kind != BlockKind::Code) return 0;
-        return line.Task ? line.TextStart : line.PrefixEnd;
+        const bool hidden = hideMarkers && line.Kind == BlockKind::Heading && !line.Setext && line.TextStart > line.PrefixEnd + line.Level;
+        if (hidden || line.Task) return line.TextStart;
+        return line.Depth || line.Kind == BlockKind::Code ? line.PrefixEnd : 0;
     }
 
     bool IsInList(const Line& line) { return (bool)InnermostList(line); }
+
+    bool IsInWord(const Source& source, u32 offset)
+    {
+        return offset && offset < source.Length && IsWordChar(source.Text[offset - 1]) && IsWordChar(source.Text[offset]);
+    }
+
+    namespace
+    {
+        bool IsSpan(const Inline& item) { return item.Kind != InlineKind::Escape && item.Kind != InlineKind::Entity; }
+        bool IsEmphasis(InlineKind kind) { return kind == InlineKind::Strong || kind == InlineKind::Emphasis || kind == InlineKind::Strike; }
+        bool IsFormat(InlineKind kind) { return IsEmphasis(kind) || kind == InlineKind::Code; }
+    }
+
+    bool IsUnfinished(const Source& source, const InlineBlock& inlines, const Inline& item)
+    {
+        if (!IsEmphasis(item.Kind) || !item.Start) return false;
+        const u32 before = item.Start - 1;
+        if (source.Text[before] != source.Text[item.Start]) return false;
+        for (u32 i = 0; i < inlines.Count; ++i)
+        {
+            const Inline& other = inlines.Items[i];
+            if ((before >= other.Start && before < other.TextStart) || (before >= other.TextEnd && before < other.End)) return false;
+        }
+        return true;
+    }
+
+    bool IsHidden(const Source& source, const InlineBlock& inlines, const Inline& item)
+    {
+        if (!source.HideMarkers || item.TextStart == item.TextEnd) return false;
+        const bool open = item.Start >= source.OpenStart && item.End <= source.OpenEnd;
+        return !open && !IsUnfinished(source, inlines, item);
+    }
+
+    namespace
+    {
+        const SChar* MarkerOf(InlineKind kind)
+        {
+            switch (kind)
+            {
+            case InlineKind::Strong: return S("**");
+            case InlineKind::Emphasis: return S("*");
+            case InlineKind::Strike: return S("~~");
+            case InlineKind::Code: return S("`");
+            default: return S("[");
+            }
+        }
+
+        Marker HiddenRun(const Source& source, const InlineBlock& inlines, u32 offset)
+        {
+            Marker run = { offset, offset };
+            for (bool again = true; again;)
+            {
+                again = false;
+                for (u32 i = 0; i < inlines.Count; ++i)
+                {
+                    const Inline& item = inlines.Items[i];
+                    if (!IsSpan(item) || !IsHidden(source, inlines, item)) continue;
+                    const Marker markers[] = { { item.Start, item.TextStart }, { item.TextEnd, item.End } };
+                    for (const Marker& marker : markers)
+                    {
+                        if (marker.End < run.Start || marker.Start > run.End || (marker.Start >= run.Start && marker.End <= run.End)) continue;
+                        run = { min(run.Start, marker.Start), max(run.End, marker.End) };
+                        again = true;
+                    }
+                }
+            }
+            return run;
+        }
+    }
+
+    u32 CaretStop(const Source& source, u32 offset)
+    {
+        const u32 index = LineAt(*source.Document, offset);
+        const Line& line = source.Document->Lines.Data[index];
+        if (source.HideMarkers && line.Kind == BlockKind::Rule) return line.End();
+        const u32 start = line.Start + ContentStart(line, source.HideMarkers);
+        if (offset <= start) return start;
+        if (!source.HideMarkers) return offset;
+
+        const InlineBlock& inlines = InlinesOf(source.Document, source.Text, index);
+        for (u32 i = 0; i < inlines.Count; ++i)
+        {
+            const Inline& item = inlines.Items[i];
+            if (IsSpan(item) || offset <= item.Start || offset >= item.End || !IsHidden(source, inlines, item)) continue;
+            offset = item.Kind == InlineKind::Entity ? item.End : item.Start;
+        }
+        const Marker run = HiddenRun(source, inlines, offset);
+        u32 stop = max(run.Start, start);
+        for (u32 i = 0; i < inlines.Count; ++i)
+        {
+            const Inline& item = inlines.Items[i];
+            if (IsSpan(item) && !IsEmphasis(item.Kind) && item.TextEnd >= run.Start && item.End <= run.End) stop = max(stop, item.End);
+        }
+        return stop;
+    }
+
+    Formats FormatsAt(const Source& source, u32 offset)
+    {
+        const InlineBlock& inlines = InlinesOf(source.Document, source.Text, LineAt(*source.Document, offset));
+        Formats formats = 0;
+        for (u32 i = 0; i < inlines.Count; ++i)
+        {
+            const Inline& item = inlines.Items[i];
+            if (IsFormat(item.Kind) && offset >= item.TextStart && offset <= item.TextEnd) formats |= FormatOf(item.Kind);
+        }
+        return formats;
+    }
+
+    namespace
+    {
+        struct RangeEnds
+        {
+            InlineBlock First = {};
+            InlineBlock Last = {};
+            bool Joined = false;
+            Marker Low = {};
+            Marker High = {};
+
+            RangeEnds(const Source& source, u32 low, u32 high, SArena* arena) : Low{ low, low }, High{ high, high }
+            {
+                const u32 lines[] = { LineAt(*source.Document, low), LineAt(*source.Document, high) };
+                Joined = lines[1] < ParagraphOf(*source.Document, lines[0]).End;
+                const auto hasInlines = [&](u32 line, u32 offset)
+                {
+                    const Line& at = source.Document->Lines.Data[line];
+                    return offset >= at.Start + ContentStart(at, source.HideMarkers);
+                };
+                if (hasInlines(lines[0], low))
+                {
+                    First = InlinesOf(source.Document, source.Text, lines[0]);
+                    First.Items = SArena_PushCopy<Inline>(arena, First.Items, First.Count);
+                    Low = HiddenRun(source, First, low);
+                }
+                if (hasInlines(lines[1], high))
+                {
+                    Last = Joined ? First : InlinesOf(source.Document, source.Text, lines[1]);
+                    High = HiddenRun(source, Last, high);
+                }
+            }
+        };
+
+        struct Markers
+        {
+            SArray<Inline> Items = {};
+            bool Close = false;
+
+            u32 Start(u32 i) const { return Close ? Items.Data[i].TextEnd : Items.Data[i].Start; }
+            u32 Length(u32 i) const { return (Close ? Items.Data[i].End : Items.Data[i].TextStart) - Start(i); }
+            Formats Kinds() const
+            {
+                Formats kinds = 0;
+                for (u32 i = 0; i < Items.Count; ++i) kinds |= FormatOf(Items.Data[i].Kind);
+                return kinds;
+            }
+            bool HasEmphasis() const
+            {
+                return Kinds() & (FormatOf(InlineKind::Strong) | FormatOf(InlineKind::Emphasis) | FormatOf(InlineKind::Strike));
+            }
+
+            void Add(const Inline& item)
+            {
+                SArray_Push(&Items, item);
+                if (!Close) return;
+                for (u32 i = Items.Count - 1; i && Items.Data[i - 1].TextEnd > item.TextEnd; --i)
+                {
+                    Items.Data[i] = Items.Data[i - 1];
+                    Items.Data[i - 1] = item;
+                }
+            }
+        };
+
+        void Join(const Source& source, Markers* closers, Markers* openers)
+        {
+            u32 joined = 0;
+            while (closers->Items.Count && joined < openers->Items.Count)
+            {
+                const u32 last = closers->Items.Count - 1;
+                const InlineKind kind = closers->Items.Data[last].Kind;
+                const u32 length = closers->Length(last);
+                if (!IsFormat(kind) || kind != openers->Items.Data[joined].Kind || length != openers->Length(joined)
+                    || source.Text[closers->Start(last)] != source.Text[openers->Start(joined)]) break;
+                --closers->Items.Count;
+                ++joined;
+            }
+            openers->Items.Count -= joined;
+            if (joined) memmove(openers->Items.Data, openers->Items.Data + joined, openers->Items.Count * sizeof(Inline));
+        }
+    }
+
+    Opt<Change> Replace(const Source& source, Selection selection, const SChar* text, u32 length, Opt<Formats> formats, SArena* arena)
+    {
+        if (!source.HideMarkers) return {};
+        const u32 low = selection.Low();
+        const u32 high = selection.High();
+        const RangeEnds ends(source, low, high, arena);
+        u32 start = ends.Low.Start;
+        u32 end = ends.High.End;
+
+        bool breaks = false;
+        for (u32 i = 0; i < length; ++i) breaks |= text[i] == u'\n';
+        u32 lead = 0;
+        while (!breaks && lead < length && IsBlank(text[lead])) ++lead;
+        u32 trail = 0;
+        while (!breaks && trail < length - lead && IsBlank(text[length - 1 - trail])) ++trail;
+        const u32 core = length - lead - trail;
+        const bool typing = low == high && !breaks;
+        if (typing && !formats && !lead && !trail) return {};
+
+        SArray<SChar> out = SArray_Make<SChar>(arena, length + 32);
+        const auto add = [&](const SChar* from, u32 count) { for (u32 i = 0; i < count; ++i) SArray_Push(&out, from[i]); };
+        const auto addMarkers = [&](const Markers& markers) { for (u32 i = 0; i < markers.Items.Count; ++i) add(source.Text + markers.Start(i), markers.Length(i)); };
+
+        if (typing && formats && core)
+        {
+            u32 at = low;
+            while (at && IsBlank(source.Text[at - 1])) --at;
+            const Marker run = HiddenRun(source, ends.First, at);
+            Formats closed = 0;
+            for (u32 i = 0; i < ends.First.Count; ++i)
+            {
+                const Inline& item = ends.First.Items[i];
+                if (IsFormat(item.Kind) && item.TextEnd >= run.Start && item.End <= at) closed |= FormatOf(item.Kind);
+            }
+            if (closed && closed == formats.Value && run.Start < at)
+            {
+                add(source.Text + at, low - at);
+                add(text, lead + core);
+                const u32 caret = run.Start + out.Count;
+                add(source.Text + run.Start, at - run.Start);
+                add(text + lead + core, trail);
+                const u32 after = trail ? run.Start + out.Count : caret;
+                return Change{ run.Start, low, out.Data, out.Count, { after, after }, trail ? formats : Opt<Formats>{} };
+            }
+        }
+
+        Markers before = { SArray_Make<Inline>(arena), true };
+        Markers after = { SArray_Make<Inline>(arena), false };
+        Markers open = { SArray_Make<Inline>(arena), false };
+        Markers close = { SArray_Make<Inline>(arena), true };
+        const u32 seen = typing || ends.Low.End >= high ? low : ends.Low.End;
+        const bool caret = typing || seen == low;
+        Formats around = 0;
+        Formats inherited = 0;
+        bool leaving = false;
+        const auto sort = [&](const InlineBlock& inlines, bool first, bool last)
+        {
+            for (u32 i = 0; i < inlines.Count; ++i)
+            {
+                const Inline& item = inlines.Items[i];
+                if (!IsSpan(item) || !IsHidden(source, inlines, item)) continue;
+                const bool isBefore = first && item.TextStart < start && item.End > start;
+                const bool isAfter = last && item.TextEnd > end && item.Start < end;
+
+                const bool covered = !isBefore && !isAfter && item.Start >= start && item.End <= end;
+                if (!isBefore && !isAfter && !covered) continue;
+                const bool contains = first && !breaks && item.TextStart <= seen && (caret ? item.TextEnd >= seen : item.TextEnd > seen);
+                if (contains && IsFormat(item.Kind)) inherited |= FormatOf(item.Kind);
+                leaving = leaving || (contains && formats && IsFormat(item.Kind) && !(formats.Value & FormatOf(item.Kind)));
+                const bool inside = contains && core && !leaving;
+                if (inside && IsFormat(item.Kind)) around |= FormatOf(item.Kind);
+                if (isBefore && isAfter)
+                {
+                    if (!breaks && !(leaving && core)) continue;
+                    before.Add(item);
+                    after.Add(item);
+                }
+                else if (isBefore) (inside ? close : before).Add(item);
+                else if (isAfter) (inside ? open : after).Add(item);
+                else if (inside)
+                {
+                    open.Add(item);
+                    close.Add(item);
+                }
+            }
+        };
+        sort(ends.First, true, ends.Joined);
+        if (!ends.Joined) sort(ends.Last, false, true);
+        if (typing && !core && !before.HasEmphasis()) return {};
+
+        Formats added = core && formats && !breaks ? (Formats)(formats.Value & ~around) : (Formats)0;
+        u32 blanksBefore = 0;
+        while (before.HasEmphasis() && start - blanksBefore > before.Items.Data[0].TextStart && IsBlank(source.Text[start - blanksBefore - 1])) ++blanksBefore;
+        u32 blanksAfter = 0;
+        while (after.HasEmphasis() && end + blanksAfter < after.Items.Data[after.Items.Count - 1].TextEnd && IsBlank(source.Text[end + blanksAfter])) ++blanksAfter;
+        if (added && added == after.Kinds() && !trail && !blanksAfter)
+        {
+            open = after;
+            after.Items = {};
+            added = 0;
+        }
+        if (!breaks)
+        {
+            const bool apart = blanksBefore || lead;
+            if (core && !apart && !added) Join(source, &before, &open);
+            if (core && !trail && !blanksAfter && !added) Join(source, &close, &after);
+            if (!core && !apart && !blanksAfter) Join(source, &before, &after);
+        }
+        const bool plain = !before.Items.Count && !after.Items.Count && !open.Items.Count && !close.Items.Count && !added;
+        if (plain && start == low && end == high) return {};
+
+        constexpr InlineKind c_kinds[] = { InlineKind::Strong, InlineKind::Emphasis, InlineKind::Strike, InlineKind::Code };
+        const auto addNew = [&](bool closing)
+        {
+            for (u32 i = 0; i < LoopUI::ArrayCount(c_kinds); ++i)
+            {
+                const InlineKind kind = c_kinds[closing ? LoopUI::ArrayCount(c_kinds) - 1 - i : i];
+                if (added & FormatOf(kind)) add(MarkerOf(kind), (u32)SStr_Length(MarkerOf(kind)));
+            }
+        };
+
+        const u32 origin = start - blanksBefore;
+        u32 cursor = origin;
+        addMarkers(before);
+        add(source.Text + origin, blanksBefore);
+        add(text, lead);
+        if (!core && out.Count && (blanksBefore || lead)) cursor = origin + out.Count;
+        addMarkers(open);
+        addNew(false);
+        add(text + lead, core);
+        if (core) cursor = origin + out.Count;
+        addNew(true);
+        addMarkers(close);
+        add(text + lead + core, trail);
+        if (trail) cursor = origin + out.Count;
+        add(source.Text + end, blanksAfter);
+        addMarkers(after);
+
+        Change change = { origin, end + blanksAfter, out.Data, out.Count, { cursor, cursor } };
+        const bool apart = trail || (!core && before.Items.Count && cursor > origin);
+        if (apart && !breaks) change.Typing = formats ? formats.Value : inherited;
+        return change;
+    }
+
+    namespace
+    {
+        Opt<Change> Splice(const Source& source, Selection selection, u32 start, u32 end, const SChar* text, u32 length, SArena* arena)
+        {
+            if (const Opt<Change> change = Replace(source, { end, start }, text, length, {}, arena)) return change;
+            Rewrite rewrite(source, selection, arena);
+            rewrite.Replace(start, end, text, length);
+            return rewrite.Finish();
+        }
+    }
+
+    const SChar* Copy(const Source& source, Selection selection, SArena* arena)
+    {
+        const RangeEnds ends(source, selection.Low(), selection.High(), arena);
+        u32 start = selection.Low();
+        u32 end = selection.High();
+        if (source.HideMarkers && ends.Low.End < ends.High.Start)
+        {
+            start = ends.Low.End;
+            end = ends.High.Start;
+        }
+        Markers open = { SArray_Make<Inline>(arena), false };
+        Markers close = { SArray_Make<Inline>(arena), true };
+        for (u32 i = 0; i < ends.First.Count; ++i)
+        {
+            const Inline& item = ends.First.Items[i];
+            if (IsHidden(source, ends.First, item) && IsSpan(item) && item.Start < start && item.TextEnd > start) open.Add(item);
+        }
+        for (u32 i = 0; i < ends.Last.Count; ++i)
+        {
+            const Inline& item = ends.Last.Items[i];
+            if (IsHidden(source, ends.Last, item) && IsSpan(item) && item.End > end && item.TextStart < end) close.Add(item);
+        }
+        SArray<SChar> out = SArray_Make<SChar>(arena, end - start + 32);
+        const auto add = [&](u32 from, u32 length) { for (u32 i = 0; i < length; ++i) SArray_Push(&out, source.Text[from + i]); };
+        for (u32 i = 0; i < open.Items.Count; ++i) add(open.Start(i), open.Length(i));
+        add(start, end - start);
+        for (u32 i = 0; i < close.Items.Count; ++i) add(close.Start(i), close.Length(i));
+        SArray_Push(&out, (SChar)0);
+        return out.Data;
+    }
 
     Opt<Change> BreakLine(const Source& source, Selection selection, SArena* arena)
     {
         const Line* lines = source.Document->Lines.Data;
         const u32 index = LineAt(*source.Document, selection.Low());
         const Line& line = lines[index];
-        if (!line.Depth || selection.Low() < line.Start + ContentStart(line)) return {};
+        const u32 marker = line.Start + line.PrefixEnd;
+        if (source.HideMarkers && line.Kind == BlockKind::Heading && line.TextStart < line.TextEnd
+            && selection.IsEmpty() && selection.Cursor > marker && selection.Cursor == line.Start + ContentStart(line, true))
+        {
+            selection = { marker, marker };
+            if (!line.Depth) return Splice(source, selection, marker, marker, S("\n"), 1, arena);
+        }
+        if (!line.Depth || selection.Low() < line.Start + ContentStart(line, false)) return {};
 
         const u32 depth = line.Depth - 1;
         const bool list = line.Containers[depth].Kind != ContainerKind::Quote;
@@ -162,46 +544,51 @@ namespace UI::MarkdownEdits
 
         const Line& opener = lines[OpenerOf(lines, index, depth)];
         const SChar* chars = source.Text + opener.Start;
-        const Marker marker = MarkerAt(source.Text, opener, depth);
+        const Marker item = MarkerAt(source.Text, opener, depth);
         const bool sibling = list && !IsCode(line);
         SArray<SChar> text = SArray_Make<SChar>(arena, 32);
         SArray_Push(&text, u'\n');
-        for (u32 i = 0; i < (sibling ? marker.Start : marker.End); ++i) SArray_Push(&text, chars[i] == u'>' || IsBlank(chars[i]) ? chars[i] : u' ');
+        for (u32 i = 0; i < (sibling ? item.Start : item.End); ++i) SArray_Push(&text, chars[i] == u'>' || IsBlank(chars[i]) ? chars[i] : u' ');
         if (sibling && line.Containers[depth].Kind == ContainerKind::Ordered)
         {
             SChar number[16] = {};
             const u32 digits = SStr_Format(number, S("%u"), (u32)line.Containers[depth].Number + 1);
             for (u32 i = 0; i < digits; ++i) SArray_Push(&text, number[i]);
         }
-        if (sibling) SArray_Push(&text, chars[marker.End - 1]);
-        if (list) for (u32 i = WidthOf(source.Text, opener, depth) - (marker.End - marker.Start); i--;) SArray_Push(&text, u' ');
+        if (sibling) SArray_Push(&text, chars[item.End - 1]);
+        if (list) for (u32 i = WidthOf(source.Text, opener, depth) - (item.End - item.Start); i--;) SArray_Push(&text, u' ');
         if (sibling && line.Task) for (u32 i = 0; i < 4; ++i) SArray_Push(&text, S("[ ] ")[i]);
 
         u32 end = selection.High();
         while (end < source.Length && IsBlank(source.Text[end])) ++end;
-        Rewrite rewrite(source, { end, end }, arena);
-        rewrite.Replace(selection.Low(), end, text.Data, text.Count);
-        return rewrite.Finish();
+        return Splice(source, { end, end }, selection.Low(), end, text.Data, text.Count, arena);
     }
 
     Opt<Change> Delete(const Source& source, Selection selection, bool forward, SArena* arena)
     {
         if (!selection.IsEmpty()) return {};
         const SArray<Line>& lines = source.Document->Lines;
+        const bool hide = source.HideMarkers;
         u32 index = LineAt(*source.Document, selection.Cursor);
+        const auto isRule = [&](u32 line) { return hide && line < lines.Count && lines.Data[line].Kind == BlockKind::Rule; };
+        const auto cut = [&](u32 start, u32 end) { return Splice(source, selection, start, end, nullptr, 0, arena); };
+        if (isRule(index)) return cut(lines.Data[index].Start + lines.Data[index].PrefixEnd, lines.Data[index].End());
         if (forward)
         {
             if (selection.Cursor != lines.Data[index].End() || ++index == lines.Count) return {};
+            if (isRule(index)) return cut(lines.Data[index - 1].End(), lines.Data[index].End());
         }
-        else if (selection.Cursor != lines.Data[index].Start + ContentStart(lines.Data[index])) return {};
+        else if (selection.Cursor != lines.Data[index].Start + ContentStart(lines.Data[index], hide)) return {};
 
         const Line& line = lines.Data[index];
-        if (!ContentStart(line)) return {};
-        if (!forward && !line.Continues) return RemoveMarker(source, index, selection, arena);
-
-        Rewrite rewrite(source, selection, arena);
-        rewrite.Replace(lines.Data[index - 1].End(), line.Start + ContentStart(line));
-        return rewrite.Finish();
+        const u32 start = ContentStart(line, hide);
+        if (!forward)
+        {
+            if (start > ContentStart(line, false)) return SetHeading(source, selection, 0, arena);
+            if (!start) return index && isRule(index - 1) ? cut(lines.Data[index - 1].Start, line.Start) : Opt<Change>{};
+            if (!line.Continues) return RemoveMarker(source, index, selection, arena);
+        }
+        return start ? cut(lines.Data[index - 1].End(), line.Start + start) : Opt<Change>{};
     }
 
     Opt<Change> Nest(const Source& source, Selection selection, bool inward, SArena* arena)
@@ -277,11 +664,8 @@ namespace UI::MarkdownEdits
             u32 End = 0;
         };
 
-        TextRange Formattable(const Source& source, Selection selection, const InlineBlock& inlines, LineRange paragraph)
+        TextRange Formattable(const Source& source, Selection selection, const InlineBlock& inlines, u32 low, u32 high)
         {
-            const Line* lines = source.Document->Lines.Data;
-            const u32 low = lines[paragraph.First].Start + lines[paragraph.First].TextStart;
-            const u32 high = lines[paragraph.End - 1].Start + lines[paragraph.End - 1].TextEnd;
             TextRange range = { max(selection.Low(), low), min(selection.High(), high) };
             if (selection.IsEmpty())
             {
@@ -303,18 +687,37 @@ namespace UI::MarkdownEdits
             return range;
         }
 
+        bool CanSplit(const InlineBlock& inlines, const Inline& item, TextRange range)
+        {
+            for (u32 i = 0; i < inlines.Count; ++i)
+            {
+                const Inline& other = inlines.Items[i];
+                if (&other != &item && other.Start >= item.TextStart && other.End <= item.TextEnd && other.TextStart <= range.Start && other.TextEnd >= range.End) return false;
+            }
+            return true;
+        }
+
         template <typename Visit> void ForEachParagraph(const Source& source, Selection selection, Visit&& visit)
         {
             const u32 last = LineAt(*source.Document, selection.High());
             for (u32 i = LineAt(*source.Document, selection.Low()); i <= last;)
             {
                 const LineRange paragraph = ParagraphOf(*source.Document, i);
-                const Line& line = source.Document->Lines.Data[i];
+                const Line* lines = source.Document->Lines.Data;
+                const Line& line = lines[i];
                 i = paragraph.End;
-                if (IsCode(line)) continue;
+                if (IsCode(line) || line.Kind == BlockKind::TableDelimiter) continue;
                 const InlineBlock& inlines = InlinesOf(source.Document, source.Text, paragraph.First);
-                const TextRange range = Formattable(source, selection, inlines, paragraph);
-                if (range.Start < range.End || selection.IsEmpty()) visit(inlines, range);
+                Cell parts[MaxColumns] = { { lines[paragraph.First].Start + lines[paragraph.First].TextStart,
+                    lines[paragraph.End - 1].Start + lines[paragraph.End - 1].TextEnd } };
+                const bool table = line.Kind == BlockKind::TableHeader || line.Kind == BlockKind::TableRow;
+                const u32 count = table ? SplitCells(source.Text, line, parts) : 1;
+                for (u32 j = 0; j < count; ++j)
+                {
+                    if (table && (selection.High() < parts[j].Start || selection.Low() > parts[j].End)) continue;
+                    const TextRange range = Formattable(source, selection, inlines, parts[j].Start, parts[j].End);
+                    if (range.Start < range.End || selection.IsEmpty()) visit(inlines, range);
+                }
             }
         }
     }
@@ -322,8 +725,7 @@ namespace UI::MarkdownEdits
     Opt<Change> ToggleInline(const Source& source, Selection selection, InlineKind kind, SArena* arena)
     {
         const bool link = kind == InlineKind::Link;
-        const SChar* open = link ? S("[") : kind == InlineKind::Strong ? S("**") : kind == InlineKind::Emphasis ? S("*")
-            : kind == InlineKind::Strike ? S("~~") : S("`");
+        const SChar* open = MarkerOf(kind);
         const u32 length = (u32)SStr_Length(open);
 
         bool formatted = true;
@@ -340,7 +742,20 @@ namespace UI::MarkdownEdits
         };
         ForEachParagraph(source, selection, [&](const InlineBlock& inlines, TextRange range)
         {
-            if (formatted) return unwrap(*Enclosing(inlines, kind, range.Start, range.End));
+            if (formatted)
+            {
+                const Inline& item = *Enclosing(inlines, kind, range.Start, range.End);
+                if (selection.IsEmpty() || !IsFormat(kind) || !CanSplit(inlines, item, range)) return unwrap(item);
+                u32 before = range.Start;
+                while (before > item.TextStart && IsBlank(source.Text[before - 1])) --before;
+                u32 after = range.End;
+                while (after < item.TextEnd && IsBlank(source.Text[after])) ++after;
+                if (before > item.TextStart) rewrite.Replace(before, before, source.Text + item.TextEnd, item.End - item.TextEnd);
+                else rewrite.Replace(item.Start, item.TextStart);
+                if (after < item.TextEnd) rewrite.Replace(after, after, source.Text + item.Start, item.TextStart - item.Start, true);
+                else rewrite.Replace(item.TextEnd, item.End);
+                return;
+            }
             if (range.Start == range.End && !link)
             {
                 const u32 at = range.Start;

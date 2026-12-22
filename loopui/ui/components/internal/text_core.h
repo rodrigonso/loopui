@@ -196,6 +196,7 @@ namespace UI::TextCore
         void (*Update)(void* context, f32 wrapWidth) = nullptr;
         void (*Resolve)(void* context, const ParagraphText& paragraph, SArena* arena, ParagraphStyle* style) = nullptr;
         u32 (*OffsetInRow)(void* context, const Block& block, u32 row, Point32 point) = nullptr;
+        u32 (*SettleCaret)(void* context, u32 offset) = nullptr;
     };
     void SetStyleProvider(State* state, const StyleProvider& provider);
     u32 ParagraphAt(State* state, u32 offset);
@@ -411,6 +412,7 @@ namespace UI::TextCore
         void* Context = nullptr;
         bool (*Pointer)(void* context, const ElementResult& result, const EditView& view) = nullptr;
         bool (*Key)(void* context, const KeyboardOp& op) = nullptr;
+        bool (*Replace)(void* context, u32 start, u32 end, const SChar* text, u32 length) = nullptr;
         void (*Paint)(void* context, const Block& block, u32 firstRow, u32 endRow, PaintLayers* layers) = nullptr;
     };
 

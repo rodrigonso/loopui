@@ -178,11 +178,20 @@ namespace UiTests
                 if (paragraph.Text[i] == u'*' && paragraph.Text[i + 1] == u'*') hidden[style->ReplacementCount++] = { i++, 2 };
         }
 
+        static u32 SettleCaret(void*, u32 offset)
+        {
+            UI::TextCore::State* state = UI::TextEditor::EditState(Editor);
+            const SChar* text = UI::TextCore::PeekText(state).Data->Base;
+            u32 start = offset;
+            while (start && text[start - 1] != u'\n') --start;
+            return text[start] == u'-' ? max(offset, start + 2) : offset;
+        }
+
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             Editor = UI::TextEditor::MakeState();
             Active = 0;
-            UI::TextCore::SetStyleProvider(UI::TextEditor::EditState(Editor), { .Update = Update, .Resolve = Resolve });
+            UI::TextCore::SetStyleProvider(UI::TextEditor::EditState(Editor), { .Update = Update, .Resolve = Resolve, .SettleCaret = SettleCaret });
         }
 
         static void Shutdown() { UI::TextEditor::ReleaseState(Editor); }
