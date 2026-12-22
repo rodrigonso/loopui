@@ -386,6 +386,29 @@ namespace
         SArena_EndScratch(scratch);
     }
 
+    void Session_BetweenCommands_RunsUnlessStepped(const SChar* self)
+    {
+        LoopTest::TempDir dir(S("live"));
+        SChar output[c_path], session[32];
+        if (!Expect(dir.Ready && dir.Join(S("cli.txt"), output, c_path), "live test paths")) return;
+        SStr_Format(session, S("live-%llu"), (unsigned long long)SCurrentProcessId());
+        auto run = [&](auto... words) { return RunCli(output, 0, S("--session"), session, words...); };
+        if (run(S("start"), self, S("--data-dir"), dir.Path))
+        {
+            run(S("click"), S("action"));
+            SThreadSleep(500);
+            run(S("assert"), S("done"));
+        }
+        if (run(S("start"), self, S("--data-dir"), dir.Path, S("--time"), S("stepped")))
+        {
+            run(S("click"), S("action"));
+            SThreadSleep(500);
+            run(S("assert"), S("done"), S("missing"));
+            run(S("wait"), S("done"));
+        }
+        run(S("stop"));
+    }
+
     void Cli_IncompatibleWindow_ReportsProtocolMismatch()
     {
         LoopTest::TempDir dir(S("protocol"));
@@ -563,7 +586,7 @@ namespace
             run(1, S("desktop"), S("cancel"));
             run(1, S("files"), S("put"), S("test"), S("--from"), image);
             run(1, S("clock"), S("set"), S("2026-01-01"));
-            run(1, S("wait"), S("--frames"), S("1"));
+            run(1, S("step"), S("1"));
             run(1, S("prefer"), S("theme"), S("light"));
             run(1, S("resize"), S("640x480"));
             run(1, S("reload"));
@@ -619,6 +642,7 @@ int main(int argc, char** argv)
         if (Expect(Platform::GetEnv(S("LOOPUI_TEST_CLI"), g_cli, c_path), "LOOPUI_TEST_CLI is set"))
         {
             Session_BusyOffscreenApp_RetainsSessionForStop(args.Values[0]);
+            Session_BetweenCommands_RunsUnlessStepped(args.Values[0]);
             Cli_IncompatibleWindow_ReportsProtocolMismatch();
             Cli_CommandHelp_ShowsOnlyRelevantUsage();
             Window_Attach_DrivesAndLeavesRunning(args.Values[0]);

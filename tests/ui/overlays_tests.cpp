@@ -27,7 +27,7 @@ namespace UiTests
         {
             DO(app->Engine, "click open_dialog --wait");
             DO(app->Engine, "key escape");
-            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "step 2");
         }
         DO(full->Engine, "assert dialog");
         DO(reduced->Engine, "assert dialog missing");
@@ -41,7 +41,7 @@ namespace UiTests
         Session* app = Open<0>({ 640, 480 }, false);
         DO(app->Engine, "click open_dialog --wait");
         DO(app->Engine, "key escape");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "key Primary+o --wait");
         DO(app->Engine, "assert dialog");
         DO(app->Engine, "key escape --wait");
@@ -72,9 +72,9 @@ namespace UiTests
         DO(engine, "click trigger --wait");
         DO(engine, "assert inside");
         DO(engine, "key escape");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         UI::Popover::Toggle(PopoverReopenApp::Pop);
-        DO(engine, "wait --frames 90");
+        DO(engine, "step 90");
         DO(engine, "assert inside");
         DO(engine, "assert pop open == true");
         DO(engine, "assert inside style.opacity == 1");
@@ -270,7 +270,7 @@ namespace UiTests
         CHECK(y + h == 480 - 60);
 
         DO(app->Engine, "hover toast:1");
-        DO(app->Engine, "wait --frames 30");
+        DO(app->Engine, "step 30");
         DO(app->Engine, "assert toasts count == 1");
 
         DO(app->Engine, "click custom_close:1 --wait");
@@ -336,7 +336,7 @@ namespace UiTests
         OverlayLifecycleApp::LastScale = -1.0f;
 
         Session* app = OpenFor<OverlayLifecycleApp>({ 320, 200 });
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(OverlayLifecycleApp::NativeHandleNull);
         CHECK(OverlayLifecycleApp::PlacementOk);
         CHECK(OverlayLifecycleApp::ClosedReturnedFalse);
@@ -471,7 +471,7 @@ namespace UiTests
         auto theme = UI::Theme::GetBuiltInDark();
         theme.Radii.Panel = 32;
         CHECK(UI::Theme::Set(UI::Theme::Dark, theme, false));
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         auto checkRows = [&](const SChar* popup) {
             const auto panel = QueryBox(engine, popup);
             const auto first = QueryBox(engine, S("__row:1"));
@@ -495,7 +495,7 @@ namespace UiTests
         DO(engine, "click combo --wait");
         CHECK(QueryBox(engine, S("__row:1")).Radius + initialInset == QueryBox(engine, S("combo_flyout")).Radius);
         UI::Settings::SetRoundedCornersEnabled(false);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const auto square = QueryBox(engine, S("__row:1"));
         CHECK(square.Radius == 0 && square.X == QueryBox(engine, S("combo_flyout")).X + initialInset);
         Close(app);
@@ -505,7 +505,7 @@ namespace UiTests
     {
         Session* app = OpenFor<PopupFocusRingApp>({ 640, 480 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         auto CheckPopup = [&](const SChar* openCmd, const SChar* expectedID, bool supportsOptIn)
         {
@@ -515,7 +515,7 @@ namespace UiTests
             if (supportsOptIn)
             {
                 PopupFocusRingApp::AllowRing = true;
-                DO(engine, "wait --frames 2");
+                DO(engine, "step 2");
                 CHECK(PopupFocusRingApp::FocusedName && !SStr_Compare(PopupFocusRingApp::FocusedName, expectedID));
                 CHECK(!PopupFocusRingApp::FocusedSuppressed);
                 PopupFocusRingApp::AllowRing = false;
@@ -528,7 +528,7 @@ namespace UiTests
         CheckPopup(S("click multi --wait"), S("__lv_scroll_content"), false);
         CheckPopup(S("click tree --wait"), S("__tv_scroll_content"), false);
         UI::TreeSelect::Close(PopupFocusRingApp::Tree);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "click open_palette --wait");
         const u64 filterX = QueryBorderDim(engine, S("__cp_filter"), S("x"))
             + QueryBorderDim(engine, S("__cp_filter"), S("width")) / 2;
@@ -545,11 +545,11 @@ namespace UiTests
         };
         const u64 suppressedEdge = SampleFilterEdge();
         PopupFocusRingApp::AllowRing = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const u64 focusedEdge = SampleFilterEdge();
         CHECK(suppressedEdge != focusedEdge);
         PopupFocusRingApp::AllowRing = false;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(SampleFilterEdge() == suppressedEdge);
         CheckPopup(S("key tab --wait"), S("__lv_scroll_content"), true);
 

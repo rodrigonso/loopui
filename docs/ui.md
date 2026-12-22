@@ -70,7 +70,7 @@ run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated
   from inside a `Modal` or `Sheet` must call `Begin`/`End` inside that modal/sheet scope
   so they inherit `Layer::Modal` instead of sitting behind it. `Modal` and `Sheet` trap keyboard
   focus and return it on close; `Toast` and `Tooltip` timers do not block `loopui wait` (step them
-  with `wait --frames`). Custom floating overlays can embed `UI::Overlay::State` and use
+  with `loopui step`). Custom floating overlays can embed `UI::Overlay::State` and use
   `UI::Overlay::ResolvePlacement`, `UI::Overlay::StepPresence`, and `UI::Overlay::ApplyPresence`
   for anchored placement and enter/exit presence animation.
 - **Virtualized collections** (`ListView`, `TreeView`, `TableView`) build only rows in
@@ -80,8 +80,7 @@ run `loopui docs api <Component> --raw` (included in packaged SDKs, or generated
 
 ### Virtualized grids
 
-To migrate from `BeginGrid` / `EndGrid` and `UI::GridOptions`, use a `Row().FlexWrap()` container
-for static layouts. For collections, create `grid` once with
+Use a `Row().FlexWrap()` container for static layouts. For collections, create `grid` once with
 `UI::GridView::MakeState()` and release it with `UI::GridView::ReleaseState(grid)`.
 Give it a bounded viewport and fixed `ItemHeight`. Build each index in the requested range
 once, in order, including the small overscan beyond the viewport.
@@ -462,10 +461,10 @@ if (UI::MultiSelect::AcceptsContent(targets))
 UI::MultiSelect::End(targets);
 ```
 
-## Scope migration
+## Component scopes
 
 `Begin*` returns an element when one always exists, otherwise `void`. Read interaction
-results from `End*`. The following patterns replace conditional and iterator-style calls:
+results from `End*`.
 
 | Component | How to build content |
 |---|---|
@@ -476,7 +475,7 @@ results from `End*`. The following patterns replace conditional and iterator-sty
 | DropdownMenu | `BeginSubmenu` opens a scope; `EndSubmenu` returns the child menu result. |
 | Accordion | `BeginItem(state, key)`, then `BuildHeader(state, title)` or `BeginHeader(state, options)` / `EndHeader(state)`. Guard only the body with `AcceptsContent(state)` and always call `EndItem`. |
 | Toast | Loop from zero to `VisibleItemCount(state)` (exclusive), calling `BeginItem(state, i, &item)` / `EndItem(state)`. Unlike `Count`, this includes exiting notifications. |
-| ListView, TreeView, TableView | Pass the explicit row to `BeginRow(state, row)` or `TableView::BeginRow(state, row, rowID)`. Pass the column to `BeginCell(state, col)`. `EndRow` and `EndCell` no longer advance a cursor. |
+| ListView, TreeView, TableView | Pass the explicit row to `BeginRow(state, row)` or `TableView::BeginRow(state, row, rowID)`. Pass the column to `BeginCell(state, col)`. |
 | GridView | Loop over `[FirstVisibleItem, LastVisibleItem)` using `BuildItem` or `BeginItem` / `EndItem`. |
 | ComboBox | Pass the filtered **row** to `BeginItem` or `BuildItem`. Use `ItemIndex(state, row)` to look up the source data. |
 
@@ -484,24 +483,6 @@ results from `End*`. The following patterns replace conditional and iterator-sty
 panel is open, moving along the rows or menu bar switches immediately. Moving
 diagonally toward the panel protects it for up to 250 ms, even if it opened to
 the left or above its trigger. Clicks and keyboard navigation bypass the delay.
-
-## Namespace migration
-
-Keep the same headers, arguments and element IDs. For previously flat controls and Tooltip,
-move the component name before `::` and use `Build`, `Begin` or `End`. Move related types
-into that namespace too: `UI::SegmentedButtonItem` becomes `UI::SegmentedButton::Item`.
-There are no compatibility aliases. These variants and helpers share their parent's namespace:
-
-| Former name (under `UI::`) | Replacement (under `UI::`) |
-|---|---|
-| `IconButton`, `IconButtonResult`, `ButtonAffix` | `Button::BuildIcon`, `Button::IconResult`, `Button::Affix` |
-| `IconButtonExtent`, `ResolveIconButtonPadding` | `Button::IconExtent`, `Button::ResolveIconPadding` |
-| `Banner`, `BadgeCount`, `HotKeyBadge` | `Alert::BuildBanner`, `Badge::BuildCount`, `Badge::BuildHotKey` |
-| `RangeSlider`, `SegmentedButtonMulti` | `Slider::BuildRange`, `SegmentedButton::BuildMulti` |
-| `CardHeader`, `ToolbarSpacer`, `ToolbarSeparator` | `Card::BuildHeader`, `Toolbar::Spacer`, `Toolbar::Separator` |
-| `StatusBarText`, `StatusBarItem` | `StatusBar::Text`, `StatusBar::BuildItem` |
-| `CheckState`, `StepState`, `RadioItemResult` | `Checkbox::CheckState`, `Stepper::StepState`, `RadioGroup::ItemResult` |
-| `AddAppBarControlArea`, `AddAppBarDragArea` | `AppBar::AddControlArea`, `AppBar::AddDragArea` |
 
 ## Element identity, state, and frame capture
 

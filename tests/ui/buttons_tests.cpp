@@ -94,10 +94,10 @@ namespace UiTests
         DO(app->Engine, "prefer scale 2 --wait");
         CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 46);
         AppBarPlatformControlsApp::Height = 38;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 38);
         AppBarPlatformControlsApp::Height = 0;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(Host::GetLastOutput(app->Host).AppBar.PlatformControlsHeight == 0);
         Close(app);
     }
@@ -146,7 +146,7 @@ namespace UiTests
         AppBarSpacerApp::RightClicks = 0;
         Session* app = OpenFor<AppBarSpacerApp>({ 800, 400 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const auto& bar = Host::GetLastOutput(app->Host).AppBar;
         CHECK(bar.PlatformControlsHeight == QueryBorderDim(engine, S("bar"), S("height")));
 
@@ -172,7 +172,7 @@ namespace UiTests
         CHECK(QueryCount(engine, S("query root --diagnostics --depth 0")) == 0);
 
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "perf spacer text.requests == 0");
         Close(app);
     }
@@ -180,7 +180,7 @@ namespace UiTests
     void AppBar_CustomContent_FillsDragRegionAndRoutesRowClicks()
     {
         Session* app = OpenFor<AppBarContentApp>();
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
 
         const u64 drag = QueryBorderDim(app->Engine, S("drag"), S("width"));
         CHECK(drag != UINT64_MAX && drag > 400);
@@ -221,7 +221,7 @@ namespace UiTests
     void IconButton_UniformPadding_KeepsButtonSquare()
     {
         Session* app = OpenFor<IconButtonPaddingApp>({ 400, 200 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         CHECK(QueryBorderDim(app->Engine, S("default_btn"), S("width")) == QueryBorderDim(app->Engine, S("default_btn"), S("height")));
         CHECK(QueryBorderDim(app->Engine, S("uniform_pad"), S("width")) == QueryBorderDim(app->Engine, S("uniform_pad"), S("height")));

@@ -105,7 +105,7 @@ namespace
             const auto expanded = workspaceX();
             const auto width = QueryBorderDim(engine, S("sidebar"), S("width"));
             DO(engine, "click toggle_sidebar");
-            DO(engine, "wait --frames 2");
+            DO(engine, "step 2");
             const auto closing = workspaceX();
             CHECK(closing < expanded);
             CHECK(QueryBorderDim(engine, S("sidebar"), S("width")) == width);
@@ -117,7 +117,7 @@ namespace
             CHECK(collapsed < closing);
 
             DO(engine, "key Primary+k");
-            DO(engine, "wait --frames 2");
+            DO(engine, "step 2");
             const auto opening = workspaceX();
             CHECK(collapsed < opening && opening < expanded);
             DO(engine, "wait");
@@ -125,11 +125,11 @@ namespace
             DO(engine, "assert page_search state.keyboardFocus == active");
 
             DO(engine, "click toggle_sidebar");
-            DO(engine, "wait --frames 1");
+            DO(engine, "step 1");
             DO(engine, "click toggle_sidebar");
             const auto reversed = workspaceX();
             CHECK(collapsed < reversed && reversed < expanded);
-            DO(engine, "wait --frames 2");
+            DO(engine, "step 2");
             CHECK(workspaceX() > reversed);
             DO(engine, "wait");
             CHECK(workspaceX() == expanded);
@@ -192,7 +192,7 @@ namespace
             for (auto size : { UI::ComponentSize::Small, UI::ComponentSize::Large })
             {
                 UI::Settings::SetDefaultComponentSize(size);
-                DO(engine, "wait --frames 2");
+                DO(engine, "step 2");
                 checkRows();
             }
             DO(engine, "prefer scale 1.25 --wait");
@@ -596,7 +596,7 @@ namespace
         { "CustomShaders_Glass_AppliesPresetsAndReusesTextures", [](Automation::Engine* engine) {
             const auto checkTextureReuse = [engine] {
                 DO(engine, "perf --reset");
-                DO(engine, "wait --frames 2");
+                DO(engine, "step 2");
                 DO(engine, "perf shader.surfaceCreates == 0");
                 DO(engine, "perf shader.surfaceReuses > 0");
             };
@@ -704,17 +704,17 @@ namespace
             DO(engine, "click scene_play --wait");
             const auto backdropX = [&] { return QueryBorderDim(engine, S("scene_bloom"), S("x")); };
             const u64 start = backdropX();
-            DO(engine, "wait --frames 20");
+            DO(engine, "step 20");
             CHECK(backdropX() != start);
             DO(engine, "click scene_play --wait");
             const u64 paused = backdropX();
-            DO(engine, "wait --frames 20");
+            DO(engine, "step 20");
             CHECK(backdropX() == paused);
             DO(engine, "click scene_play --wait");
             DO(engine, "prefer motion reduced --wait");
             DO(engine, "assert scene_play behavior.disabled == true");
             const u64 still = backdropX();
-            DO(engine, "wait --frames 20");
+            DO(engine, "step 20");
             CHECK(backdropX() == still);
             NarrowViewport(engine, S("scene_canvas"));
             CHECK(QueryBorderDim(engine, S("studio_card"), S("width")) < QueryBorderDim(engine, S("scene_canvas"), S("width")));
@@ -843,9 +843,9 @@ namespace
             const auto text = QueryBox(engine, S("tab_body"));
             CHECK(text.X == body.X && text.Y == body.Y && text.Height == body.Height);
             // Click advances 16,667 us past selection. Check the last millisecond of the 100 ms fade.
-            DO(engine, "wait --frames 1 --delta-us 82333");
+            DO(engine, "step 1 --delta-us 82333");
             DO(engine, "assert __tabs_transition style.opacity < 1");
-            DO(engine, "wait --frames 1 --delta-us 1000");
+            DO(engine, "step 1 --delta-us 1000");
             DO(engine, "assert __tabs_transition style.opacity == 1");
             DO(engine, "click __tabs_item:3");
             DO(engine, "click __tabs_item:2");
@@ -890,7 +890,7 @@ namespace
             {
                 DO(engine, "click ctrl_rail_expand --wait");
                 DO(engine, "hover __tabs_item:10");
-                DO(engine, "wait --frames 30");
+                DO(engine, "step 30");
                 CHECK(railWidth() == expected);
             }
         } },
@@ -987,7 +987,7 @@ namespace
             for (auto size : { UI::ComponentSize::Medium, UI::ComponentSize::Large })
             {
                 UI::Settings::SetDefaultComponentSize(size);
-                DO(engine, "wait --frames 2");
+                DO(engine, "step 2");
                 const auto metrics = UI::GetControlMetrics(size);
                 const auto step = QueryBox(engine, S("__step:1"));
                 const auto indicator = QueryBox(engine, S("__indicator --in __step:1"));
@@ -1006,7 +1006,7 @@ namespace
                 MaybeCapture(engine, size == UI::ComponentSize::Medium ? S("roundness_navigation.png") : S("roundness_navigation_large.png"));
             }
             UI::Settings::SetRoundedCornersEnabled(false);
-            DO(engine, "wait --frames 2");
+            DO(engine, "step 2");
             DO(engine, "assert --in __step:1 __indicator style.borderRadius == 0");
             DO(engine, "assert __step:1 style.borderRadius == 0");
             DO(engine, "assert __crumb:1 style.borderRadius == 0");
@@ -1150,13 +1150,13 @@ namespace
             DO(engine, "assert aurora_sky data.animated == true");
             MaybeCapture(engine, S("16_aurora.png"));
             const auto still = CenterColor(engine, S("aurora_sky"));
-            DO(engine, "wait --frames 10");
+            DO(engine, "step 10");
             CHECK(CenterColor(engine, S("aurora_sky")) == still);
             DO(engine, "hover aurora_sky");
             CHECK(CenterColor(engine, S("aurora_sky")) != still);
             DO(engine, "prefer motion full --wait");
             const auto firstFrame = CenterColor(engine, S("aurora_sky"));
-            DO(engine, "wait --frames 30");
+            DO(engine, "step 30");
             CHECK(CenterColor(engine, S("aurora_sky")) != firstFrame);
             DO(engine, "click ember --wait");
             DO(engine, "assert hue value > 0.9");
@@ -1183,13 +1183,13 @@ namespace
             DO(engine, "assert scanlines value == 0");
             CHECK(CenterColor(engine, S("crt_screen")) != filtered);
             DO(engine, "perf --reset");
-            DO(engine, "wait --frames 1");
+            DO(engine, "step 1");
             DO(engine, "perf shader.surfaceCreates == 0");
             DO(engine, "perf shader.surfaceReuses == 0");
             MaybeCapture(engine, S("18_sunset.png"));
             DO(engine, "click vhs --wait");
             DO(engine, "assert fringing value == 4");
-            DO(engine, "wait --frames 1");
+            DO(engine, "step 1");
             DO(engine, "perf shader.surfaceReuses > 0");
         } },
     };
@@ -1204,7 +1204,7 @@ namespace
         auto* engine = app->Engine;
         DO(engine, "prefer scale 1.25 --wait");
         const auto& escaped = Host::BeginAutomationRequest(app->Host, 314, executable);
-        DO(engine, "wait --frames 20");
+        DO(engine, "step 20");
         DO(engine, "assert access text == \"loopui.exe wants to view and control this window. It can also take screenshots.\"");
         const auto checkCollapsed = [&] {
             DO(engine, "assert agent_executable missing");
@@ -1230,7 +1230,7 @@ namespace
 
         Host::SetReducedMotion(app->Host, true);
         const auto& denied = Host::BeginAutomationRequest(app->Host, 315, S("second.exe"));
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert access text contains second.exe");
         checkCollapsed();
         DO(engine, "click __header --in request_details --wait");
@@ -1241,16 +1241,16 @@ namespace
         CHECK(!denied.Pending.Id && !denied.Allowed);
 
         const auto& allowed = Host::BeginAutomationRequest(app->Host, 316, S("third.exe"));
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "click agent_allow --wait");
         CHECK(!allowed.Pending.Id && allowed.Allowed);
         DO(engine, "assert agent_allow missing");
 
         const auto& revoked = Host::BeginAutomationRequest(app->Host, 317, S("revoked.exe"));
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert agent_allow");
         Host::RevokeAutomation();
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert agent_allow missing");
         CHECK(!revoked.Pending.Id && !revoked.Allowed);
         OpenPage(engine, PageId::Automation);
@@ -1492,7 +1492,7 @@ namespace
         LoopTest::TempDir dataDir(S("gallery"));
         if (!CHECK(dataDir.Ready)) return;
         Session* app = OpenApp(Harness::Cli::GalleryApp::CreateConfig(), { 1360, 860 }, true, dataDir.Path, g_shotDir);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         test.Run(app->Engine);
         Close(app);
     }

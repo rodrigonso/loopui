@@ -34,21 +34,21 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "type name abc");
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
         for (u32 i = 0; i < 3; i++) EventQueue::Sink(queue).Key(Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert name caret == 0");
 
         DO(app->Engine, "key end --wait");
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'y');
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert name value == abcy");
 
         for (u32 i = 0; i < 2; i++) EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert name value == ab");
         DO(app->Engine, "assert name state.keyboardFocus == active");
 
@@ -56,13 +56,13 @@ namespace UiTests
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
         for (u32 i = 0; i < 300; ++i) EventQueue::Sink(queue).Key(Input::Keys::Character(u'z'), Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'q');
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert name value == q");
         EventQueue::Sink(queue).Text(0x1f600);
         EventQueue::Sink(queue).Key(Input::Keys::ArrowLeft, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(Input::Keys::Delete, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert name value == qx");
         DO(app->Engine, "key backspace --wait");
         CHECK(Input::IsTextKey(Input::Keys::Space, Input::Modifier::Shift));
@@ -72,12 +72,12 @@ namespace UiTests
         DO(app->Engine, "key numpad-equals --wait");
         DO(app->Engine, "assert name value == q7=");
 
-        DO(app->Engine, "wait --frames 130");
+        DO(app->Engine, "step 130");
         EventQueue::Sink(queue).Text(u'h');
         EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u' ');
         EventQueue::Sink(queue).Text(u'i');
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert name value == \"q7=h i\"");
         DO(app->Engine, "key --action edit.undo --wait");
         DO(app->Engine, "assert name value == q7=");
@@ -104,7 +104,7 @@ namespace UiTests
                 EventQueue::Sink(queue).Key(Input::Keys::Space, Input::KeyPhase::Press, 0);
                 EventQueue::Sink(queue).Text(u' ');
             }
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             return UI::GetArena()->Used;
         };
         const size_t small = burst(1024);
@@ -243,7 +243,7 @@ namespace UiTests
         CHECK(QueryNumber(engine, scroll, { S("data"), S("scrollPixels") }) == 0);
 
         DO(engine, "scroll notes --by 0,40 --wait");
-        DO(engine, "wait --frames 5");
+        DO(engine, "step 5");
         const u64 wheeled = QueryNumber(engine, scroll, { S("data"), S("scrollPixels") });
         CHECK(wheeled > 0 && wheeled != UINT64_MAX);
 

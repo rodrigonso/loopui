@@ -52,7 +52,7 @@ namespace UiTests
         TextLabelOptionsApp::Selectable = false;
         Session* app = OpenFor<TextLabelOptionsApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert --path parts/card/__title data.selectable == true");
         DO(engine, "assert --path parts/check/__label data.selectable == true");
         DO(engine, "assert --path parts/toggle/__label data.selectable == true");
@@ -67,7 +67,7 @@ namespace UiTests
         DO(engine, "click button --wait");
         CHECK(TextLabelOptionsApp::Clicks == 1);
         TextLabelOptionsApp::Selectable = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert --path parts/button/__label data.selectable == true");
         DO(engine, "assert --path parts/button/__label fontSize == 17");
         DO(engine, "assert --path parts/button/__label data.fontFamily == monospace");
@@ -77,7 +77,7 @@ namespace UiTests
         DO(engine, "assert --path parts/button/__label data.selectionEnd == 7");
         CHECK(TextLabelOptionsApp::Clicks == 1);
         TextLabelOptionsApp::Selectable = false;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(QueryCount(engine, S("query __label --in button")) == 0);
         Close(app);
     }
@@ -114,7 +114,7 @@ namespace UiTests
     void Text_InheritedStyle_RespectsLocalOverrides()
     {
         Session* app = OpenFor<TextInheritanceApp>({ 640, 600 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         DO(app->Engine, "assert plain color == #ff0000ff");
         DO(app->Engine, "assert plain fontSize == 20");
@@ -273,7 +273,7 @@ namespace UiTests
         }
 
         Session* app = OpenFor<FontWeightComparisonApp>({ 400, 400 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         DO(app->Engine, "assert bold_italic fontWeight == 700");
         DO(app->Engine, "assert bold_italic data.style contains bold");
@@ -366,7 +366,7 @@ namespace UiTests
     void Text_LineLimit_TruncatesAtParagraphBoundaries()
     {
         Session* app = OpenFor<TextLineLimitApp>({ 320, 480 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         const u64 singleH = QueryBorderDim(app->Engine, S("single"), S("height"));
         const u64 clampedH = QueryBorderDim(app->Engine, S("clamped_2"), S("height"));
@@ -532,7 +532,7 @@ namespace UiTests
         }
 
         Session* app = OpenFor<TypographyFeaturesApp>({ 480, 1120 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         CHECK(QueryBorderDim(app->Engine, S("lh_two_lines"), S("height")) == 64);
         CHECK(QueryBorderDim(app->Engine, S("lh_mult"), S("height")) == 80);
@@ -598,10 +598,10 @@ namespace UiTests
         DO(app->Engine, "key Primary+a --wait");
         DO(app->Engine, "assert sel_text data.selectionEnd == 11");
         TypographyFeaturesApp::TextSelectable = false;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert sel_text data.selectionStart == null");
         TypographyFeaturesApp::TextSelectable = true;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert sel_text data.selectionStart == null");
 
         CHECK(QueryBorderDim(app->Engine, S("tab_8"), S("width")) > QueryBorderDim(app->Engine, S("tab_2"), S("width")));
@@ -658,7 +658,7 @@ namespace UiTests
     void Text_CapitalLetters_CenterInkVertically()
     {
         Session* app = OpenFor<TextCapHeightApp>({ 240, 120 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         const SChar* ids[] = { S("sans_cap"), S("mono_cap") };
         for (const SChar* id : ids)

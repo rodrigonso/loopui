@@ -16,7 +16,7 @@ namespace UiTests
         DO(app->Engine, "query");
         DO(app->Engine, "perf frames == 0");
         DO(app->Engine, "perf elements.built == 0");
-        DO(app->Engine, "wait --frames 5");
+        DO(app->Engine, "step 5");
         DO(app->Engine, "perf frames == 5");
         DO(app->Engine, "perf elements.created == 0");
         DO(app->Engine, "perf count elements.built == 5");
@@ -31,7 +31,7 @@ namespace UiTests
         const Json::Value& failed = FAILS(app->Engine, "perf root elements.built > 0", "assertion_failed");
         const Json::Value* busiest = ErrorDetail(failed, S("busiest"));
         CHECK(busiest == nullptr);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const Json::Value& counted = FAILS(app->Engine, "perf elements.built == 0", "assertion_failed");
         CHECK(Json::AsUInt(ErrorDetail(counted, S("expected")), UINT32_MAX) == 0);
         busiest = ErrorDetail(counted, S("busiest"));
@@ -77,7 +77,7 @@ namespace UiTests
     {
         Session* app = OpenFor<PerfShaderBatchApp>();
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "perf draw.calls == 2");
         DO(app->Engine, "perf draw.instances == 300");
         DO(app->Engine, "perf shader.passes == 150");
@@ -102,7 +102,7 @@ namespace UiTests
     {
         Session* app = OpenFor<PerfShaderApp>();
         auto* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "perf --reset");
 
         DO(engine, "prefer motion full");
@@ -115,7 +115,7 @@ namespace UiTests
         DO(engine, "perf shader.passes == 0");
         DO(engine, "perf memory.shaderTextures == 700");
         DO(engine, "perf memory.shaderTexturesPeak == 700");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "perf shader.passes == 4");
         DO(engine, "perf shader.pixels == 350");
         DO(engine, "perf shader.snapshots == 2");
@@ -124,7 +124,7 @@ namespace UiTests
         DO(engine, "perf shader.surfaceReuses == 4");
 
         DO(engine, "prefer motion reduced");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "perf shader.surfaceReleases == 2");
         DO(engine, "perf memory.shaderTextures == 0");
         DO(engine, "perf memory.shaderTexturesPeak == 700");
@@ -135,7 +135,7 @@ namespace UiTests
         DO(engine, "prefer motion full");
         DO(engine, "perf memory.shaderTextures == 480");
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "perf shader.surfaceReuses == 4");
         DO(engine, "perf memory.shaderTexturesPeak == 480");
         PerfShaderApp::HalfFloat = false;
@@ -213,7 +213,7 @@ namespace UiTests
         DO(app->Engine, "perf states.change == 0");
         DO(app->Engine, "perf states.live == 0");
 
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf states.live == 0");
         Close(app);
     }

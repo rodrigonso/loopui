@@ -1,6 +1,6 @@
 # UI composition contract
 
-This is the standard for new and migrated core components, not a list of APIs available
+This is the standard for core components, not a list of APIs available
 in the current SDK. For current usage see [Building UI](ui.md#components) and the
 [public headers](../loopui/ui/components/).
 
@@ -66,7 +66,7 @@ clipping and virtualization. Only build the rows the collection requests.
 
 ## Component inventory
 
-These are **content boundaries**, independent of naming and lifecycle migration. A component
+These are **content boundaries**, independent of naming and lifecycle. A component
 can already expose one region and still need another. Update this inventory when those
 boundaries change.
 

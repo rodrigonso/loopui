@@ -19,7 +19,7 @@ assert tabs_event text == "Moved 1 -> 2"
 assert __tabs_item:2 style.layer == drag
 assert __tabs_item:2 style.boxShadow.blurRadius > 0
 assert __tabs_item:2 geometry.transform.translateX == 46
-wait --frames 2
+step 2
 assert __tabs_item:2 geometry.transform.translateX > 0
 assert __tabs_item:2 geometry.transform.translateX < 46
 wait
@@ -45,14 +45,14 @@ assert documents activeKey == 1
 
 test "custom documents leave the model before their neighbors finish moving" --size 1280x1000
 click __tabs_item:2 --button middle
-wait --frames 1
+step 1
 assert documents count == 3
 assert --in __tabs_exit:2 --id __icon color == "#30a46cff"
 key --action tabs.close
 wait
 assert documents count == 2
 click __tabs_newtab
-wait --frames 2
+step 2
 assert __tabs_item:5 style.opacity < 1
 wait
 assert documents activeKey == 5
@@ -61,12 +61,12 @@ assert __tabs_item:5 style.opacity == 1
 test "a brief trip off the expanded rail leaves it open"
 click collapse_rail --wait
 hover __tabs_item:100
-wait --frames 22
+step 22
 assert --in rail --id __tabs_bar geometry.border.width > 120
 hover folder_effect
-wait --frames 14
+step 14
 assert --in rail --id __tabs_bar geometry.border.width > 120
-wait --frames 14
+step 14
 assert --in rail --id __tabs_bar geometry.border.width < 60
 
 test "detached documents can close to an empty strip and reopen" --reduced-motion
@@ -196,7 +196,7 @@ click collapse_rail --wait
 assert rail collapsed == true
 assert --path page/nav_rail/rail/__tabs_bar geometry.border.width < 60
 hover --path page/nav_rail/rail/__tabs_bar
-wait --frames 20
+step 20
 assert --path page/nav_rail/rail/__tabs_bar geometry.border.width > 120
 
 test "shortcuts follow focus between the rail and document strip" --reduced-motion

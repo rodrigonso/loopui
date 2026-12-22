@@ -175,7 +175,7 @@ namespace UiTests
         const auto gridRow = QueryBox(engine, S("__row:1"));
         CHECK(gridRow.X == left + 1 && gridRow.X == QueryBox(engine, S("__col_hdr:0")).X && gridRow.Radius == 0);
         DO(engine, "click drop_columns --wait");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert __col_hdr:1 missing");
         DO(engine, "assert tree count == 2");
         const auto row = QueryBox(engine, S("__row:1"));
@@ -190,7 +190,7 @@ namespace UiTests
         TreeColumnRemovalApp::Columns = false;
         TreeColumnRemovalApp::Compact = true;
         CHECK(UI::Settings::SetRoundnessPercent(320));
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const auto panel = QueryBox(engine, S("tree"));
         const auto row = QueryBox(engine, S("__row:1"));
         CHECK(row.Height == 12 && row.Radius == row.Height / 2);

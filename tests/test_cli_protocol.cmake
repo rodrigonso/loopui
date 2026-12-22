@@ -13,13 +13,16 @@ set(dir "${tree}/harness/Debug")
 file(MAKE_DIRECTORY "${dir}" "${PROJECT}/fixture/tests")
 file(WRITE "${PROJECT}/loopui.json" [=[{"app":"Fixture","sdk":{"version":"0.0.1"}}]=])
 file(WRITE "${PROJECT}/fixture/tests/launch.test" "assert count text == 0\n")
+# Newer than the app, but in the build directory, so not one of its sources.
+file(WRITE "${PROJECT}/fixture/build/seed/main.cpp" "")
+file(REMOVE "${PROJECT}/fixture/main.cpp")
 execute_process(COMMAND "${CLI}" version WORKING_DIRECTORY "${PROJECT}"
     OUTPUT_VARIABLE info COMMAND_ERROR_IS_FATAL ANY)
 string(JSON protocol GET "${info}" result protocolVersion)
 math(EXPR newer "${protocol} + 1")
 
 function(check_manifest version expected)
-    set(manifest "{\"apps\":{\"Fixture\":{\"executable\":\"${APP}\",\"sources\":\"${PROJECT}/fixture\"}}}")
+    set(manifest "{\"apps\":{\"Fixture\":{\"executable\":\"${APP}\",\"sources\":\"${PROJECT}/fixture\"}},\"binaryDir\":\"${PROJECT}/fixture/build/cmake/preset\"}")
     if(NOT "${version}" STREQUAL "")
         string(JSON manifest SET "${manifest}" protocolVersion "${version}")
     endif()
@@ -57,6 +60,8 @@ endif()
 check_manifest(${newer} protocol_mismatch test Fixture)
 check_manifest(${protocol}.5 protocol_error start Fixture)
 check_manifest(${protocol} ok test Fixture)
+file(WRITE "${PROJECT}/fixture/main.cpp" "")
+check_manifest(${protocol} stale_build start Fixture)
 
 # A configured SDK tree needs no build wrapper. A mode or SDK change must not
 # reuse its Ninja command, even if the target exists in both configurations.

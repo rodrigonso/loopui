@@ -8,7 +8,6 @@ namespace Harness::Cli
         struct StartOptions
         {
             const SChar* App = nullptr;
-            const SChar* Script = nullptr;
             const SChar* DataDirectory = nullptr;
             bool Restart = false;
             BuildOptions Build = {};
@@ -45,11 +44,8 @@ namespace Harness::Cli
             if (!ParseBuildOptions(&options->Build)) return false;
             if (const SChar* error = options->Launch.Parse(g_values)) return Invalid(error);
             options->App = g_positionalCount ? g_positionals[0] : nullptr;
-            options->Script = g_values[OScript];
             options->DataDirectory = g_values[ODataDir];
             options->Restart = Has(ORestart);
-            if (Has(OScript) && Is(g_values[OScript], S("-")))
-                return Invalid(S("--script takes a file."));
             if (options->App && IsPath(options->App))
             {
                 if (options->Restart || options->Build.HasConfig || options->Build.HasArch || options->Build.Sdk)
@@ -201,14 +197,12 @@ namespace Harness::Cli
     int StartCmd(const Platform::Arguments& arguments)
     {
         Reset();
-        const u32 allowed = Bit(ONoBuild) | Bit(ORestart) | Bit(OScript) | Bit(ODataDir)
-            | c_buildOptions | c_launchOptions;
+        const u32 allowed = Bit(ONoBuild) | Bit(ORestart) | Bit(ODataDir) | c_buildOptions | c_launchOptions;
         StartOptions options;
         if (!Parse(arguments, allowed, 0, 1) || !ParseStartOptions(&options)) return Usage();
         RunStart(options);
         Record(arguments, g_session.Name);
-        int code = Emit(0);
-        if (!code && options.Script) code = RunLines(options.Script, false);
+        const int code = Emit(0);
         Disconnect();
         return code;
     }

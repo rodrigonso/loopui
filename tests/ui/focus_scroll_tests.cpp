@@ -32,7 +32,7 @@ namespace UiTests
     {
         using App = FocusRevealApp;
         Session* app = OpenFor<App>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         auto Box = [&](const SChar* line, i64* top, i64* bottom)
         {
@@ -242,7 +242,7 @@ namespace UiTests
         DO(engine, "click __tag_input_field --wait");
         DO(engine, "assert __tag_input_field state.keyboardFocus == active");
         App::Focusable = false;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "click before");
         DO(engine, "key tab");
         DO(engine, "assert capture state.keyboardFocus == hot");
@@ -284,7 +284,7 @@ namespace UiTests
     void Focus_EmptyModalScope_StopsTabWithoutEscaping()
     {
         Session* app = OpenFor<FocusEmptyScopeApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "key tab --wait");
         DO(app->Engine, "key Shift+tab --wait");
         DO(app->Engine, "assert bg_btn state.keyboardFocus == none");
@@ -329,25 +329,25 @@ namespace UiTests
         auto* engine = app->Engine;
         DO(engine, "click origin --wait");
         App::ShowParent = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert first state.keyboardFocus == hot");
         App::ShowChild = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert second state.keyboardFocus == hot");
         CHECK(App::LogicalTarget == App::ParentTarget);
         App::ShowParent = false;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert second state.keyboardFocus == hot");
         DO(engine, "key escape --wait");
         DO(engine, "assert origin state.keyboardFocus == hot");
 
         App::ShowParent = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         App::ShowTarget = false;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "key escape --wait");
         App::ShowTarget = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert origin state.keyboardFocus == none");
         Close(app);
     }
@@ -464,7 +464,7 @@ namespace UiTests
     {
         using App = ScrollRoutingApp;
         Session* app = OpenFor<App>({ 900, 480 });
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         auto Scroll = [&](const SChar* id, const SChar* axis)
         {
             SChar line[64];
@@ -529,7 +529,7 @@ namespace UiTests
     void Scrollbar_DragThumb_ScrollsContent()
     {
         Session* app = OpenFor<ScrollbarDragApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "drag --type scrollbar --in rail --offset 4,4 --by 0,40 --wait");
         DO(app->Engine, "assert log scroll.y > 0");
         Close(app);
@@ -552,7 +552,7 @@ namespace UiTests
     void Scrollbar_PaddedContainer_AlignsToBorder()
     {
         Session* app = OpenFor<ScrollbarPaddingApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         auto Border = [&](const SChar* selector, const SChar* field) { return QueryBorderDim(app->Engine, selector, field); };
         const SChar* box = S("padded");
         const SChar* bar = S("--type scrollbar --in padded");

@@ -152,7 +152,7 @@ namespace UiTests
 
         Session* app = OpenFor<TabsAndToastActionsApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         CheckPinnedAndDisabledTabs(engine);
         CheckToastUpdate(engine);

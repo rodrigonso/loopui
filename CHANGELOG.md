@@ -21,17 +21,30 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
+- [`loopui start`](docs/harness.md#how-it-drives-the-app) keeps the app running in real time between
+  commands, so work, timers and animations finish without counting frames. Pass `--time stepped` to hold
+  time still between commands. `.test` files are unaffected.
 - **Breaking:** conditions take the property as its own argument, so a target is written the same way
   everywhere and an ID may contain dots: `assert field.value == Hello` is now
   `assert field value == Hello`, and `assert --type modal .open == true` is now
   `assert --type modal open == true`. This also applies to `.test` files.
+- **Breaking:** `wait --frames N` is now [`step N`](docs/harness.md#commands), so `wait` always waits for
+  something. This also applies to `.test` files.
 - **Breaking:** the automation protocol is now 4. Rebuild apps with the matching SDK.
 - Waiting for a condition lasts until its time limit instead of stopping after 600 frames, which could
   pass in a fraction of a second offscreen.
 
 ### Removed
 
-- **Breaking:** `wait --max-frames`. Use `--timeout-ms`, or `wait --frames N` for an exact count.
+- **Breaking:** `wait --max-frames`. Use `--timeout-ms`, or `step N` for an exact count.
+- **Breaking:** `start --script FILE`. Run `loopui run FILE` after `start`.
+- **Breaking:** `--frame N` and its `stale_frame` error. Actions already check that their target is still
+  there and in place.
+
+### Fixed
+
+- Files an app or script writes under the project's `build` directory no longer cause `stale_build`.
+- `loopui reload` keeps the app's local time moving instead of returning it to the launch time.
 
 ## [0.8.0] - 2026-12-21
 
@@ -161,7 +174,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `MultiSelect::Params::ShowSelectAll`. Use [view options](docs/ui.md#collection-styling) for
   collection styling and palette sizing: `.Padding(...)` replaces `ListPadding` and `BodyPadding`,
   and `.Width(...)` and `.MaxHeight(...)` replace `WidthSp` and `MaxHeightPx`.
-- **Breaking:** Removed `BeginGrid` / `EndGrid` and `UI::GridOptions`. [Migrate to `UI::GridView`
+- **Breaking:** Removed `BeginGrid` / `EndGrid` and `UI::GridOptions`. [Use `UI::GridView`
   for virtualized tiles or a wrapping row for static layouts](docs/ui.md#virtualized-grids).
 - Gallery and View share an inset workspace and responsive sidebars that respect reduced motion.
   Gallery adds searchable example tabs, collapsible categories, grid/list previews and a Settings dialog.
@@ -397,11 +410,11 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
   `Tabs::TabResult` is now `Tabs::ItemResult`.
 - **Breaking:** pair every `Begin*` with `End*`, including closed overlays. Use
   `AcceptsContent` to guard children, access child states explicitly and pass row, cell
-  and toast indices when building items. See [scope migration](docs/ui.md#scope-migration).
+  and toast indices when building items. See [component scopes](docs/ui.md#component-scopes).
 - **Breaking:** controls and composites now use component namespaces. Replace `UI::Button(...)`
   with `UI::Button::Build(...)`, `UI::ButtonOptions` with `UI::Button::Options`, and
   `UI::BeginButton` / `UI::EndButton` with `UI::Button::Begin` / `UI::Button::End`.
-  Primitives stay flat. See the [migration table](docs/ui.md#namespace-migration).
+  Primitives stay flat.
 - Reorderable list rows, column headers and draggable tabs now use the shared drag threshold.
   Small movements still click or sort. List rows also honor custom drag options when built-in
   reordering is off.

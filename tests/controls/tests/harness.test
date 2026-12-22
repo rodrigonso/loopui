@@ -4,7 +4,7 @@ type field "Smoke test"
 assert field value == "Smoke test"
 click open_dialog
 wait dialog
-wait --frames 30
+step 30
 assert dialog
 key escape
 wait dialog missing

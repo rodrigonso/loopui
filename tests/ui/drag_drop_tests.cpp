@@ -120,14 +120,14 @@ namespace UiTests
         auto* queue = Host::GetEvents(app->Host);
         EventQueue::Sink(queue).PointerMove(20, 20);
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, true, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(DragModeApp::Result.DragStarted() && DragModeApp::Drag.DragID.IsValid());
         CHECK(DragModeApp::Drag.PressPosition.X == 20 && DragModeApp::Drag.Position.X == 20);
         EventQueue::Sink(queue).PointerMove(40, 20);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(!DragModeApp::Result.DragStarted() && DragModeApp::Drag.Position.X == 40);
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(DragModeApp::Result.DragEnded() && DragModeApp::Drag.Released && DragModeApp::Result.Activated());
         Close(app);
     }
@@ -152,7 +152,7 @@ namespace UiTests
         App::Threshold = true;
         Session* app = OpenFor<App>();
         auto* queue = Host::GetEvents(app->Host);
-        auto step = [&] { DO(app->Engine, "wait --frames 1"); };
+        auto step = [&] { DO(app->Engine, "step 1"); };
         auto move = [&](i32 x, i32 y = 20) { EventQueue::Sink(queue).PointerMove(x, y); };
         auto down = [&] { move(20); EventQueue::Sink(queue).PointerButton(left, true, 0); };
         auto up = [&] { EventQueue::Sink(queue).PointerButton(left, false, 0); };
@@ -262,7 +262,7 @@ namespace UiTests
         CHECK(DropRoutingApp::g->Drops == 4);
         const u32 live = SArena_LiveCount();
         DO(engine, "drop zone --plain again");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(SArena_LiveCount() == live);
         Close(app);
     }
@@ -391,7 +391,7 @@ namespace UiTests
         Session* app = OpenFor<App>();
         auto checkPointerDescendants = [&](bool expected)
         {
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             const auto* row = UI::FindChild(UI::GetRootElement(), S("row"));
             CHECK(row && row->MayHavePointerDescendants == expected);
         };
@@ -464,14 +464,14 @@ namespace UiTests
         CHECK(App::Right == 1 && App::Middle == 1 && App::Left == 0);
         DO(app->Engine, "click target --count 2");
         CHECK(App::Left == 2 && App::Double == 1 && App::Triple == 0);
-        DO(app->Engine, "wait --frames 60");
+        DO(app->Engine, "step 60");
         DO(app->Engine, "click target --count 3");
         CHECK(App::Double == 3 && App::Triple == 1);
-        DO(app->Engine, "wait --frames 60");
+        DO(app->Engine, "step 60");
         DO(app->Engine, "click target --modifiers Shift");
         CHECK(App::Shifted == 1);
 
-        DO(app->Engine, "wait --frames 60");
+        DO(app->Engine, "step 60");
         const u32 doubles = App::Double;
         DO(app->Engine, "click target --offset 2,2");
         DO(app->Engine, "click target --offset 40,2");
@@ -530,13 +530,13 @@ namespace UiTests
             for (u32 frame = 0; frame < 30; ++frame)
             {
                 if (App::Engaged < lowest) lowest = App::Engaged;
-                DO(app->Engine, "wait --frames 1");
+                DO(app->Engine, "step 1");
             }
         }
         CHECK(lowest > 0.99f);
 
         DO(app->Engine, "pointer move 620,460");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(App::Engaged > 0.0f && App::Engaged < 1.0f);
         DO(app->Engine, "wait");
         CHECK(App::Engaged == 0.0f);

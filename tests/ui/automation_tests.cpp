@@ -117,7 +117,7 @@ namespace UiTests
             CHECK(IsText(Json::Get(problem, S("code")), code));
         };
         checkProblem(DO(engine, "click increment --observe absent"), S("missing_target"));
-        checkProblem(DO(engine, "wait --frames 1 --observe __text_input_text_area"), S("ambiguous_target"));
+        checkProblem(DO(engine, "step 1 --observe __text_input_text_area"), S("ambiguous_target"));
         DO(engine, "assert count text == 2");
         CHECK(!Json::Get(Automation::Result(DO(engine, "click increment --wait")), S("observed")));
         Close(app);
@@ -149,7 +149,7 @@ namespace UiTests
         FAILS(app->Engine, "assert count gone", "invalid_arguments");
         FAILS(app->Engine, "assert text == 1", "invalid_arguments");
         FAILS(app->Engine, "click increment --timeout-ms 50", "invalid_arguments");
-        FAILS(app->Engine, "wait count missing --frames 2", "invalid_arguments");
+        FAILS(app->Engine, "wait count missing --delta-us 2", "invalid_arguments");
         Close(app);
     }
 
@@ -270,6 +270,27 @@ namespace UiTests
         Close(app);
     }
 
+    void Harness_BetweenCommands_RunsOnlyDueFramesAndLeavesPerfAlone()
+    {
+        AppOwnedWorkApp::Job job;
+        Session* app = OpenFor<AppOwnedWorkApp>();
+        auto* engine = app->Engine;
+        AppOwnedWorkApp::g_job = &job;
+        DO(engine, "click job.report");
+        DO(engine, "step 60");
+        CHECK(Automation::RunIdle(engine, 60000000) == UINT64_MAX);
+        DO(engine, "perf --reset");
+
+        SEventSignal(&job.Release);
+        job.Thread.join();
+        const u64 rest = Automation::RunIdle(engine, 0);
+        CHECK(rest && rest != UINT64_MAX);
+        CHECK(Automation::RunIdle(engine, 3000000) == 0);
+        DO(engine, "assert job.finished text == 1");
+        DO(engine, "perf frames == 0");
+        Close(app);
+    }
+
     struct PressCanceledApp
     {
         static void Build()
@@ -321,6 +342,7 @@ namespace UiTests
         };
         Session* app = OpenApp(config, { 640, 480 }, false);
         const Json::Value* result = Automation::Result(DO(app->Engine, "wait"));
+        CHECK(Automation::RunIdle(app->Engine, 60000000) == UINT64_MAX);
         const Json::Value* decorative = result ? Json::Get(result, S("decorative")) : nullptr;
         if (CHECK(decorative && Json::IsArray(decorative) && decorative->ArrayValue.Count == 2))
         {
@@ -332,7 +354,7 @@ namespace UiTests
 
         DO(app->Engine, "pointer move 500,400 --wait");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf requested.decorative >= 2");
         DO(app->Engine, "perf requested.animation == 0");
 
@@ -354,7 +376,7 @@ namespace UiTests
         Session* app = OpenApp(config, { 64, 64 });
         auto* engine = app->Engine;
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "perf draw.pathTriangles == 0");
         DO(engine, "perf requested.decorative == 0");
         auto inkColor = [](const Json::Value& reply) { return Json::Get(Automation::Result(reply), S("color")); };
@@ -453,7 +475,7 @@ namespace UiTests
             case 3: SStr_Format(line, S("type \"r%u\""), next(1000)); break;
             case 4: SStr_Format(line, S("click %s"), c_targets[next(LoopUI::ArrayCount(c_targets))]); break;
             case 5: SStr_Format(line, S("scroll root --by 0,%d"), (i32)next(400) - 200); break;
-            default: SStr_Format(line, S("wait --frames %u"), 1 + next(5)); break;
+            default: SStr_Format(line, S("step %u"), 1 + next(5)); break;
             }
             const Json::Value& reply = Automation::Run(app->Engine, line);
             if (Json::AsBool(Json::Get(&reply, S("fatal"))))
@@ -578,12 +600,12 @@ namespace UiTests
         SChar rest[16], hovered[16], pressed[16];
         colorAt(rest);
         DO(engine, "hover bare");
-        DO(engine, "wait --frames 30");
+        DO(engine, "step 30");
         colorAt(hovered);
         SChar down[48];
         SStr_Format(down, S("pointer down %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
         Do(engine, down, __LINE__);
-        DO(engine, "wait --frames 30");
+        DO(engine, "step 30");
         colorAt(pressed);
         SStr_Format(down, S("pointer up %llu,%llu"), (unsigned long long)(x + 4), (unsigned long long)(y + h / 2));
         Do(engine, down, __LINE__);

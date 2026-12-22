@@ -58,11 +58,11 @@ namespace UiTests
     {
         Session* app = Open<0>();
         const u64 before = NumberText(app->Engine, S("query time --fields data.text"));
-        DO(app->Engine, "wait --frames 3 --delta-us 1000");
+        DO(app->Engine, "step 3 --delta-us 1000");
         const u64 after = NumberText(app->Engine, S("query time --fields data.text"));
         CHECK(before != UINT64_MAX && after == before + 3000);
-        FAILS(app->Engine, "wait time --frames 1", "invalid_arguments");
-        FAILS(app->Engine, "wait --delta-us 1000", "invalid_arguments");
+        FAILS(app->Engine, "step", "invalid_arguments");
+        FAILS(app->Engine, "step 601", "invalid_arguments");
         Close(app);
     }
 
@@ -195,7 +195,7 @@ namespace UiTests
         const auto delayed = Tasks::Internal::Snapshot(events);
         CHECK(delayed.Waiting == 1 && delayed.InFlight == 0);
 
-        DO(app->Engine, "wait --frames 240");
+        DO(app->Engine, "step 240");
         DO(app->Engine, "assert done text == 0");
         CHECK(FramesTaken(DO(app->Engine, "wait done text == 1")) <= 5);
         CHECK(StartsWith(ClockNow(app->Engine), S("2026-01-15T09:30:05")));
@@ -227,7 +227,7 @@ namespace UiTests
         CHECK(now.Year == 2026 && now.Month == 1 && now.Day == 15 && now.Hour == 9 && now.Minute == 30);
 
         DO(app->Engine, "clock set 2024-02-29T23:59:59");
-        DO(app->Engine, "wait --frames 61");
+        DO(app->Engine, "step 61");
         CHECK(StartsWith(ClockNow(app->Engine), S("2024-03-01T00:00:00")));
         DO(app->Engine, "assert today text == 2024-03-01");
 

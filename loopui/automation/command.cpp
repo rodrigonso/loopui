@@ -10,18 +10,18 @@ namespace Automation
     {
         enum Option : u32
         {
-            OFrame, OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OTimeoutMs,
-            OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OFrames, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
+            OWait, OId, OType, OName, OPath, OElement, OButton, OModifiers, ODeltaUs, OTimeoutMs,
+            OFields, ODepth, OOut, OReference, OOrigin, OTolerance, OAt, OReset, OTop, OBy, OCount, OTo, OOffset, OText, OIn,
             OAction, OFiles, OVirtual, OUrl, OPlain, OHtml, OImage, OHold, OLeave, ODiagnostics, OInteractive,
             OUnit, OPhase, ODelta, OIntoView, OMethod, OStatus, OBody, OJson, OHeaders, OTimes, OFrom, OUserIdle, OObserve,
             OptionCount
         };
         constexpr OptionInfo c_options[OptionCount] = {
-            { S("--frame"), true }, { S("--wait"), false }, { S("--id"), true }, { S("--type"), true }, { S("--name"), true },
+            { S("--wait"), false }, { S("--id"), true }, { S("--type"), true }, { S("--name"), true },
             { S("--path"), true }, { S("--element"), true }, { S("--button"), true },
             { S("--modifiers"), true }, { S("--delta-us"), true }, { S("--timeout-ms"), true },
             { S("--fields"), true }, { S("--depth"), true }, { S("--out"), true }, { S("--reference"), true },
-            { S("--origin"), true }, { S("--tolerance"), true }, { S("--frames"), true }, { S("--at"), true },
+            { S("--origin"), true }, { S("--tolerance"), true }, { S("--at"), true },
             { S("--reset"), false }, { S("--top"), true }, { S("--by"), true }, { S("--count"), true }, { S("--to"), true },
             { S("--offset"), true }, { S("--text"), true }, { S("--in"), true }, { S("--action"), true }, { S("--files"), true },
             { S("--virtual"), true }, { S("--url"), true }, { S("--plain"), true }, { S("--html"), true }, { S("--image"), true },
@@ -32,9 +32,8 @@ namespace Automation
         };
         static_assert(OptionCount <= 64, "Options are bits of a u64.");
         constexpr u64 Bit(Option option) { return 1ull << option; }
-        constexpr u64 c_frame = Bit(OFrame);
         constexpr u64 c_settle = Bit(OWait) | Bit(OTimeoutMs);
-        constexpr u64 c_action = c_frame | c_settle | Bit(OObserve);
+        constexpr u64 c_action = c_settle | Bit(OObserve);
         constexpr u64 c_payload = Bit(OFiles) | Bit(OVirtual) | Bit(OUrl) | Bit(OPlain) | Bit(OHtml) | Bit(OImage);
         constexpr u64 c_targetIdentity = Bit(OId) | Bit(OType) | Bit(OName) | Bit(OPath) | Bit(OElement) | Bit(OText);
         constexpr u64 c_target = c_targetIdentity | Bit(OIn);
@@ -374,7 +373,7 @@ namespace Automation
 
             bool HttpCommand()
             {
-                constexpr u64 c_rule = c_frame | Bit(OMethod) | Bit(OTimes);
+                constexpr u64 c_rule = Bit(OMethod) | Bit(OTimes);
                 constexpr u64 c_response = c_rule | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders);
                 const SChar* action = Positionals[0];
                 constexpr const SChar* c_usage = S("http takes route, fail or hold and a URL pattern, release [ID], offline, live or requests.");
@@ -425,18 +424,18 @@ namespace Automation
                     if (PositionalCount == 2 && !ParseInteger(Positionals[1], 1, UINT32_MAX, &id))
                         return Invalid(S("http release takes the id of a held request, or nothing for all of them."));
                     Out->RequestId = (u32)id;
-                    return Only(c_frame | c_settle, S("http release takes only --wait and --timeout-ms."));
+                    return Only(c_settle, S("http release takes only --wait and --timeout-ms."));
                 }
                 if (PositionalCount != 1) return Invalid(c_usage);
                 if (Is(action, S("offline")) || Is(action, S("live")))
                 {
                     Out->Http = Is(action, S("live")) ? HttpAction::Live : HttpAction::Offline;
-                    return Only(c_frame, S("http offline and live take no options."));
+                    return Only(0, S("http offline and live take no options."));
                 }
                 if (!Is(action, S("requests"))) return Invalid(c_usage);
                 Out->Http = HttpAction::Requests;
                 Out->Access = WindowAccess::Observe;
-                if (!Only(c_frame | Bit(OUrl) | Bit(OCount) | Bit(OReset), S("http requests takes --url, --count and --reset."))) return false;
+                if (!Only(Bit(OUrl) | Bit(OCount) | Bit(OReset), S("http requests takes --url, --count and --reset."))) return false;
                 Out->Pattern = Value(OUrl);
                 Out->Reset = Has(OReset);
                 i64 count = 0;
@@ -452,11 +451,11 @@ namespace Automation
                 if (Is(action, S("changes")) && PositionalCount == 1)
                 {
                     Out->Reset = Has(OReset);
-                    return Only(c_frame | Bit(OReset), S("files changes takes only --reset.")) && Observe();
+                    return Only(Bit(OReset), S("files changes takes only --reset.")) && Observe();
                 }
                 if (!Is(action, S("put")) || PositionalCount != 2 || !Has(OFrom))
                     return Invalid(S("files takes changes [--reset], or put PATH --from FILE."));
-                if (!Only(c_frame | Bit(OFrom), S("files put takes only --from."))) return false;
+                if (!Only(Bit(OFrom), S("files put takes only --from."))) return false;
                 Out->PutFile = true;
                 Out->Path = Positionals[1];
                 Out->From = Value(OFrom);
@@ -757,25 +756,25 @@ namespace Automation
 
             bool Wait()
             {
-                i64 frames = 0, delta = 0;
-                if (!OptionInteger(OFrames, 1, 600, 0, &frames, S("--frames takes a count from 1 to 600."))
-                    || !OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000.")))
-                    return false;
-                Out->Frames = (u32)frames;
-                Out->DeltaUs = (u32)delta;
                 const bool condition = PositionalCount || HasAny(c_target);
                 if (Has(OUserIdle))
                 {
-                    if (condition || HasAny(Bit(OFrames) | Bit(ODeltaUs)))
-                        return Invalid(S("--user-idle cannot be combined with a condition, --frames or --delta-us."));
+                    if (condition) return Invalid(S("--user-idle cannot be combined with a condition."));
                     Out->UserIdle = true;
                     return Observe();
                 }
-                if (Has(OFrames))
-                    return (!condition && !Has(OTimeoutMs))
-                        || Invalid(S("--frames steps a fixed number of frames, so it takes no condition or --timeout-ms."));
-                if (Has(ODeltaUs)) return Invalid(S("--delta-us goes with --frames."));
                 return (!condition || Condition()) && Observe();
+            }
+
+            bool Step()
+            {
+                i64 frames = 0, delta = 0;
+                if (!ParseInteger(Positionals[0], 1, 600, &frames)) return Invalid(S("step takes a number of frames from 1 to 600."));
+                if (!OptionInteger(ODeltaUs, 1, 1000000, DefaultFrameDeltaUs, &delta, S("--delta-us takes microseconds from 1 to 1000000.")))
+                    return false;
+                Out->Frames = (u32)frames;
+                Out->DeltaUs = (u32)delta;
+                return true;
             }
 
             bool Assert()
@@ -815,12 +814,9 @@ namespace Automation
 
             bool CommonOptions()
             {
-                i64 frame = 0, timeoutMs = 0;
-                if (!OptionInteger(OFrame, 0, UINT32_MAX, 0, &frame, S("--frame takes a frame number."))
-                    || !OptionInteger(OTimeoutMs, 1, MaxTimeoutMs, 0, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 300000.")))
+                i64 timeoutMs = 0;
+                if (!OptionInteger(OTimeoutMs, 1, MaxTimeoutMs, 0, &timeoutMs, S("--timeout-ms takes milliseconds from 1 to 300000.")))
                     return false;
-                Out->HasFrame = Has(OFrame);
-                Out->Frame = (u32)frame;
                 Out->Wait = Has(OWait);
                 Out->TimeoutMs = (u32)timeoutMs;
                 if (Out->TimeoutMs && !Out->Wait && Out->Run != Handlers::WaitCommand)
@@ -847,10 +843,10 @@ namespace Automation
         constexpr VerbInfo c_verbs[] = {
             { S("resize"), Handlers::ResizeCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Resize, c_action, 0, 2, Handlers::ReportSize },
             { S("query"), Handlers::QueryCommand, WindowAccess::Snapshot, ActionKind::Query, &Parser::Query,
-                c_frame | c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
+                c_target | Bit(OFields) | Bit(ODepth) | Bit(ODiagnostics) | Bit(OInteractive), 0, 1 },
             { S("screenshot"), Handlers::ScreenshotCommand, WindowAccess::Snapshot, ActionKind::Screenshot, &Parser::Screenshot,
-                c_frame | c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
-            { S("ink"), Handlers::InkCommand, WindowAccess::Observe, ActionKind::Ink, &Parser::Ink, c_frame | c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
+                c_target | Bit(OOut) | Bit(OReference) | Bit(OOrigin) | Bit(OTolerance), 0, 1 },
+            { S("ink"), Handlers::InkCommand, WindowAccess::Observe, ActionKind::Ink, &Parser::Ink, c_target | Bit(OTolerance) | Bit(OAt), 0, 1 },
             { S("click"), Handlers::ClickCommand, WindowAccess::Act, ActionKind::Click, &Parser::Click,
                 c_action | c_target | Bit(OButton) | Bit(OCount) | Bit(OModifiers) | Bit(OOffset), 0, 1 },
             { S("hover"), Handlers::HoverCommand, WindowAccess::Act, ActionKind::Hover, &Parser::Hover, c_action | c_target | Bit(OOffset), 0, 1 },
@@ -868,18 +864,19 @@ namespace Automation
                 c_action | Bit(OButton) | Bit(OModifiers), 2, 2 },
             { S("touch"), Handlers::TouchCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Touch, c_action | Bit(OButton) | Bit(OModifiers), 3, 3 },
             { S("wait"), Handlers::WaitCommand, WindowAccess::Unsupported, ActionKind::Wait, &Parser::Wait,
-                c_frame | c_target | Bit(OTimeoutMs) | Bit(OFrames) | Bit(ODeltaUs) | Bit(OUserIdle) | Bit(OObserve), 0, 4 },
-            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_frame | c_target, 0, 4 },
+                c_target | Bit(OTimeoutMs) | Bit(OUserIdle) | Bit(OObserve), 0, 4 },
+            { S("step"), Handlers::StepCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::Step, Bit(ODeltaUs) | Bit(OObserve), 1, 1 },
+            { S("assert"), Handlers::AssertCommand, WindowAccess::Observe, ActionKind::Assert, &Parser::Assert, c_target, 0, 4 },
             { S("perf"), Handlers::PerfCommand, WindowAccess::Observe, ActionKind::Perf, &Parser::Perf,
-                c_frame | c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
+                c_target | Bit(OReset) | Bit(OTop) | Bit(OBy), 0, 4 },
             { S("prefer"), Handlers::PreferCommand, WindowAccess::Unsupported, ActionKind::Preferences, &Parser::Prefer,
-                c_frame | c_settle, 0, 2, Handlers::ReportPreferences },
-            { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::DesktopResponse, c_frame, 1, 2 },
-            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, ActionKind::Clock, &Parser::Clock, c_frame | c_settle, 0, 2, Handlers::ReportClock },
+                c_settle, 0, 2, Handlers::ReportPreferences },
+            { S("desktop"), Handlers::DesktopCommand, WindowAccess::Unsupported, ActionKind::None, &Parser::DesktopResponse, 0, 1, 2 },
+            { S("clock"), Handlers::ClockCommand, WindowAccess::Unsupported, ActionKind::Clock, &Parser::Clock, c_settle, 0, 2, Handlers::ReportClock },
             { S("http"), Handlers::HttpCommand, WindowAccess::Unsupported, ActionKind::HttpRequests, &Parser::HttpCommand,
-                c_frame | c_settle | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
+                c_settle | Bit(OMethod) | Bit(OStatus) | Bit(OBody) | Bit(OJson) | Bit(OHeaders) | Bit(OTimes) | Bit(OUrl)
                     | Bit(OCount) | Bit(OReset), 1, 2 },
-            { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, ActionKind::FileChanges, &Parser::FilesCommand, c_frame | Bit(OReset) | Bit(OFrom), 1, 2 },
+            { S("files"), Handlers::FilesCommand, WindowAccess::Unsupported, ActionKind::FileChanges, &Parser::FilesCommand, Bit(OReset) | Bit(OFrom), 1, 2 },
         };
 
         const VerbInfo* FindVerb(const SChar* name)
@@ -1058,12 +1055,15 @@ namespace Automation
         if (values[Scale] && !ParseScale(values[Scale], &desc.Scale)) return c_scaleMessage;
         if (values[Theme] && !ParseTheme(values[Theme], &light)) return c_themeMessage;
         if (values[Clock] && !ParseClock(values[Clock], &desc.Clock)) return c_clockMessage;
+        if (values[Pace] && !Is(values[Pace], S("live")) && !Is(values[Pace], S("stepped"))) return S("--time must be live or stepped.");
         desc.SystemDark = !light;
         desc.ReducedMotion = values[ReducedMotion] != nullptr;
         Resolved = desc;
         for (u32 i = 0; i < Count; ++i) Arguments[i] = values[i];
         return nullptr;
     }
+
+    bool LaunchOptions::Stepped() const { return Is(Arguments[Pace], S("stepped")); }
 
     void LaunchOptions::Inherit(const LaunchOptions& other)
     {
@@ -1080,7 +1080,8 @@ namespace Automation
             && a.SystemDark == b.SystemDark && a.ReducedMotion == b.ReducedMotion
             && a.Clock.Year == b.Clock.Year && a.Clock.Month == b.Clock.Month && a.Clock.Day == b.Clock.Day
             && a.Clock.Hour == b.Clock.Hour && a.Clock.Minute == b.Clock.Minute && a.Clock.Second == b.Clock.Second
-            && a.Clock.Milliseconds == b.Clock.Milliseconds && Offline == other.Offline && Preflight == other.Preflight;
+            && a.Clock.Milliseconds == b.Clock.Milliseconds && Offline == other.Offline && Preflight == other.Preflight
+            && Stepped() == other.Stepped();
     }
 
     bool ReadArguments(const SChar* const* words, u32 count, const OptionInfo* options, u32 optionCount, u64 allowed,

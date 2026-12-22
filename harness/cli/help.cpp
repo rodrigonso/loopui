@@ -35,12 +35,14 @@ namespace Harness::Cli
                 "       loopui help <command> | loopui <command> --help\n\n"
                 "Session (--session NAME may appear before or after the command)\n" },
             { S("start"), "  start [app|path] [--no-build] [--restart] [--config Debug|Release] [--arch x64|arm64]\n"
-                "        [--sdk VER|PATH] [--script FILE] [--data-dir DIR]\n"
-                "        [--size WxH] [--scale N] [--theme light|dark] [--clock TIME] [--reduced-motion]\n"
+                "        [--sdk VER|PATH] [--data-dir DIR]\n"
+                "        [--size WxH] [--scale N] [--theme light|dark] [--time live|stepped]\n"
+                "        [--clock TIME] [--reduced-motion]\n"
                 "    Build and launch offscreen (1280x800 logical pixels, scale 1, dark theme by default).\n"
                 "    Re-running keeps data and launch options, hot-reloading app changes when available.\n"
                 "    --restart forces a fresh process. --no-build uses an existing binary or fails with\n"
-                "    stale_build if sources are newer. Example local time: --clock 2026-01-15T09:30.\n" },
+                "    stale_build if sources are newer. Example local time: --clock 2026-01-15T09:30.\n"
+                "    The app keeps running between commands; --time stepped holds time still instead.\n" },
             { S("stop"), "  stop    Quit a launched app, or detach from a window.\n" },
             { S("reload"), "  reload    Run App::Shutdown and App::Initialize in place, keeping data and process.\n"
                 "    Hot-reload builds also unload and reload the app module.\n" },
@@ -58,7 +60,7 @@ namespace Harness::Cli
                 "    Use --wait to settle theme crossfades.\n" },
             { S("desktop"), "  desktop files PATH[,PATH...] | button INDEX | cancel | fail | accept\n"
                 "    Answer the next desktop request.\n" },
-            { S("clock"), "  clock [set TIME] [--wait]    Read or set local time. It advances with frame time.\n"
+            { S("clock"), "  clock [set TIME] [--wait]    Read or set local time.\n"
                 "    Example: clock set 2026-01-15T09:30\n" },
             { S("http"), "  http route PATTERN [--method M] [--times N] [--status N] [--json TEXT | --body FILE] [--headers JSON]\n"
                 "  http fail|hold PATTERN [--method M] [--times N]\n"
@@ -127,9 +129,9 @@ namespace Harness::Cli
             { nullptr, "\nTime and checks\n" },
             { S("wait"), "  wait [condition] [--timeout-ms N]    Wait for a condition or an idle app, up to 5 s by default.\n"
                 "  wait --user-idle [--timeout-ms N]    Wait for 500 ms of quiet in a live window.\n"
-                "    Inspect with --observe ID, query or screenshot before acting again.\n"
-                "  wait --frames N [--delta-us N]    Step exactly N frames of virtual time.\n",
+                "    Inspect with --observe ID, query or screenshot before acting again.\n",
                 { c_observe, c_condition, c_target } },
+            { S("step"), "  step N [--delta-us N]    Skip exactly N frames ahead, 60 to a second. To see a result, use wait.\n", { c_observe } },
             { S("assert"), "  assert <condition>    Check a condition once.\n", { c_condition, c_target } },
             { S("perf"), "  perf [target] [--top N] [--by COUNTER]    Report counts, busiest elements and frame times.\n"
                 "    Counts cover the app or target subtree since startup or the last --reset.\n"
@@ -139,7 +141,6 @@ namespace Harness::Cli
             { nullptr, "\nShared options\n" },
             { nullptr, c_target },
             { nullptr, c_condition },
-            { nullptr, "  Offscreen only: --frame N fails with stale_frame if the UI has moved on.\n" },
         };
 
         bool Write(const char* text) { return Platform::WriteOutput(text, (u32)strlen(text)); }

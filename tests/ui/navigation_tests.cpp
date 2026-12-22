@@ -202,7 +202,7 @@ namespace UiTests
     static void CheckCollapsibleLayouts(Automation::Engine* engine)
     {
         UI::SplitView::ToggleCollapse(ControlsNavigationApp::Split, 0);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert sv collapsedPane == 0");
         CHECK(UI::SplitView::IsCollapsed(ControlsNavigationApp::Split, 0));
         DO(engine, "click --count 2 --in sv __handle --wait");
@@ -220,7 +220,7 @@ namespace UiTests
     {
         Session* app = OpenFor<ControlsNavigationApp>({ 760, 560 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
 
         CheckSegmentAndSliderNavigation(engine);
         CheckToolbarAndFallbackLayout(engine);
@@ -281,7 +281,7 @@ namespace UiTests
 
         Session* app = OpenFor<PaginationStepperApp>({ 720, 480 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         DO(engine, "assert pager page == 1");
         DO(engine, "assert pager pageCount == 10");
@@ -320,7 +320,7 @@ namespace UiTests
         CHECK(step1X() == xBefore && step1W() == wBefore);
 
         PaginationStepperApp::AllowFuture = true;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "click --path root/stepper/__step:2 --wait");
         CHECK(PaginationStepperApp::ActiveStep == 2 && PaginationStepperApp::LastStepClick == 2);
         CHECK(step1X() == xBefore && step1W() == wBefore);

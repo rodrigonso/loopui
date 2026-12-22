@@ -25,8 +25,11 @@ wait dialog
 & $loopui stop
 ```
 
-The app keeps running between commands until `stop`. Use `run FILE` or `run -` (stdin)
-to execute several commands over one connection.
+The app keeps running in real time between commands until `stop`, so there is no need to sleep and
+then step frames. A toast or tooltip may be gone by the next command: `wait` for it in the same `run`
+script, or use `start --time stepped`, which holds time still between commands.
+
+Use `run FILE` or `run -` (stdin) to execute several commands over one connection.
 
 ## Commands
 
@@ -43,7 +46,7 @@ loopui [--session NAME] <command> [arguments]
 
 | Command | Does |
 |---|---|
-| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--script FILE] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--clock TIME] [--reduced-motion]` | [Builds and starts or reloads](#edit-build-look) an offscreen app and waits for its first frame. Defaults: 1280x800 logical pixels, scale 1 (range 1–4), dark theme. |
+| `start [app\|path] [--no-build] [--restart] [--config Debug\|Release] [--arch x64\|arm64] [--sdk VER\|PATH] [--data-dir DIR] [--size WxH] [--scale N] [--theme light\|dark] [--time live\|stepped] [--clock TIME] [--reduced-motion]` | [Builds and starts or reloads](#edit-build-look) an offscreen app and waits for its first frame. Defaults: 1280x800 logical pixels, scale 1 (range 1–4), dark theme, `--time live`. |
 | `windows` | List opted-in windows for this user across projects without requesting access. |
 | `attach PID` | Ask to drive a [live window](#driving-a-live-window) by process ID. |
 | `attach APP` | Ask to drive the one running window named APP. If none is registered, open the built app. |
@@ -65,7 +68,7 @@ loopui [--session NAME] <command> [arguments]
 | `resize WxH` | Resizes the app's viewport, in logical pixels, and returns the size it took. |
 | `prefer [theme light\|dark \| scale N \| motion full\|reduced]` | Changes one system setting while the app runs, as a person would in the OS's settings, and returns them all: `systemTheme`, `effectiveTheme`, `themeOverridden` (plus `appTheme` when the app overrides the system theme), `scale`, and `motion`. An app that follows the system switches theme; one set to its own theme keeps it and reports `themeOverridden: true`. `scale` (1 to 4, such as 1.5) keeps the logical size, so screenshots grow. Without arguments, it only reports. Takes `--wait`. The settings last until the app restarts; `start` takes them as options. LoopUI has no text-size or locale setting to vary. |
 | `desktop files PATH[,PATH...]`, `desktop button INDEX`, `desktop cancel`, `desktop fail`, `desktop accept` | Script the next desktop request. Button indices are zero-based; `accept` is for opening or revealing external targets. A later command replaces an unused response. Without a script the result is `Unsupported`. No native windows or external apps open. |
-| `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). The clock moves with frame time, so `wait --frames 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
+| `clock [set TIME]` | Reports the app's local time, `{"now":"2026-01-15T09:30:00.016"}`, or sets it: `clock set 2026-01-15T09:30` (`:SS` optional, or a date alone for midnight). It moves with [the app's time](#how-it-drives-the-app), so `step 60` moves it a second. `start --clock TIME` sets it from the first frame; otherwise it starts at the system's time. Takes `--wait`. |
 | `http route PATTERN [--method M] [--status N] [--json TEXT \| --body FILE] [--headers JSON] [--times N]`, `http fail PATTERN`, `http hold PATTERN`, `http release [ID]`, `http offline \| live`, `http requests [--url PATTERN] [--count N] [--reset]` | Answer, fail or hold the app's HTTP requests, and list them. See [HTTP and files](#http-and-files). |
 | `files changes [--reset]`, `files put PATH --from FILE` | List the files the app wrote, renamed or deleted, or put a file in the data directory. See [HTTP and files](#http-and-files). |
 | `run <file\|-> [--keep-going]` | Runs commands from a file, or stdin with `-`, one per line, over one connection. |
@@ -88,7 +91,7 @@ loopui [--session NAME] <command> [arguments]
 | `touch <down\|move\|up\|cancel> <id> X,Y [--modifiers A+B]` | Raw touch contact input in logical pixels (contact `id` 1-65535), for testing 1-finger touch scroll/momentum, taps, `TouchAction::None` surfaces, and 2-finger pinch/pan gestures. `up` returns [`activated`](#activated). |
 | `wait [condition] [--timeout-ms N]` | Steps until the condition holds, or with none until the app [settles](#how-it-drives-the-app). `--timeout-ms` takes up to 300000 and defaults to 5000. Returns `{"frames":N}`. |
 | `wait --user-idle [--observe ID] [--timeout-ms N]` | In a [live window](#driving-a-live-window), wait for human gestures to end and 500 ms of quiet. Returns `frames` and, if requested, `observed`, or `user_active` at the limit. |
-| `wait --frames N [--delta-us N]` | Steps exactly 1-600 frames of virtual time (default 16667 µs each), whatever happens. Takes no condition. Returns `{"frames":N}`. |
+| `step N [--delta-us N]` | Skips exactly 1-600 frames ahead (default 16667 µs each), whatever happens. To see a result, use `wait`. Returns `{"frames":N}`. |
 | `assert <condition>` | Checks the condition once, without stepping. |
 | `perf [target] [--top N] [--by COUNT]` | Reports the work the app has done since it started or the last reset, the elements that did the most of it, and frame times. With a target, the counts of the elements in its subtree. See [Perf](#perf). |
 | `perf [target] <count> <op> <number>` | Checks one count, once, without stepping: `perf text.shaped == 0`. |
@@ -129,8 +132,7 @@ guessing a frame count. The result then says whether the app got there:
 `{"settled":true,"frames":N}`, or `{"settled":false,"frames":600,"reasons":[...],"requesters":[...]}` when
 it was still busy at the [limit](#how-it-drives-the-app). For slower work, give the wait its own:
 `click build --wait --timeout-ms 60000`. An app that never settles is not an error, since the
-action happened; a plain `wait` that runs out is. In offscreen sessions, `--frame N` fails
-with `stale_frame` unless N is still the current frame.
+action happened; a plain `wait` that runs out is.
 
 <a id="activated"></a>
 **`activated`** in the result of `click`, `pointer up` and `touch up` says whether a control
@@ -300,15 +302,14 @@ don't invalidate it. Nothing replays automatically.
 Targets and action checks are the same as for `start`.
 
 - `wait` and `--wait` run on real time, without advancing timers. `perf` counts real frames and
-  is not deterministic. Live windows advance between commands, so `--frame` is rejected with
-  `attach_unsupported`.
+  is not deterministic.
 - `screenshot` and `ink` read the app's last rendered frame, not the desktop. Without `--out`,
   captures go to `loopui-attach-PID` in the temporary directory. Watch the window itself;
   the shared-memory viewer and automatic activity log are for offscreen sessions.
 - `clock` and `prefer` report only. `http requests` and `files changes` observe operations while
   connected, not a history of the user's activity before attach. Window request URLs omit query
-  and fragment. `reload`, `resize`, `logs`, `desktop`, `clock set`, preference changes, `wait
-  --frames`, HTTP scripting, `files put`, raw `pointer`, `touch` and external `drop` are refused
+  and fragment. `reload`, `resize`, `logs`, `desktop`, `clock set`, preference changes, `step`,
+  HTTP scripting, `files put`, raw `pointer`, `touch` and external `drop` are refused
   (`attach_unsupported`).
 
 ## Edit, build, look
@@ -316,14 +317,14 @@ Targets and action checks are the same as for `start`.
 After changing code, one command brings the running app up to date:
 
 ```powershell
-& $loopui start Controls --script nav.txt
+& $loopui start Controls
+& $loopui run nav.txt      # go back to the screen you are editing
 ```
 
 `start` rebuilds the named target and restarts the app or [hot-reloads](#hot-reload) it.
 Omit the name to reuse the session's last app or the project's `app` in `loopui.json`.
 Both paths reset in-memory state (`App::Shutdown` → `App::Initialize`) but keep the app's
-data directory and launch settings unless you override them. Use `--script` with a `run`
-script to navigate back to the screen you're editing.
+data directory and launch settings unless you override them.
 
 For SDK projects, `build`, `start` and `test` invoke Ninja directly when the configured
 tree matches the SDK, architecture, configuration and hot-reload mode. The SDK build
@@ -332,6 +333,7 @@ still builds all default targets; `build <app>` builds just that target and its 
 
 `--no-build` or an executable path skips the build. For apps in `loopui-apps.json`, a newer
 source, build file or declared `RESOURCES` file causes `stale_build`; `changed` names the file.
+Files under the project's `build` directory don't count.
 
 ### Hot reload
 
@@ -344,7 +346,7 @@ A successful hot reload returns `"reloaded":true` alongside `"pid"` and `"buildM
 automatically falls back to a full stop, rebuild and restart when:
 
 - `--restart` is passed (for example after changing `.rc` resources, manifests or CMake files),
-- a launch setting changed (`--size`, `--scale`, `--theme`, `--clock`, `--reduced-motion`,
+- a launch setting changed (`--size`, `--scale`, `--theme`, `--time`, `--clock`, `--reduced-motion`,
   `--data-dir`); equivalent values such as `--scale 1.5` and `--scale 1.50` reuse the process,
 - a framework source file changed (in a framework checkout),
 - the previous process is no longer running, or
@@ -357,7 +359,6 @@ how CMake forwards libraries, includes, defines and `.rc` files between `<App>` 
 ### Build diagnostics
 
 `start` reports `buildMs` and, if applicable, `compilerWarnings` and `compilerWarningCount`.
-With `--script`, it then prints one result per command and returns the worst exit code.
 `build_failed` leaves the app stopped and includes the build's `exitCode`, `compilerErrors`,
 `compilerErrorCount`, warnings and full log `outputPath`. If no diagnostic could be parsed,
 look at the tail in `output`.
@@ -388,8 +389,8 @@ assert volume_slider value == 100
 A test is a `test "name"` line and the commands under it, up to the next one; the lines are the
 ones `run` takes, except `start` and `stop`, since the runner starts and stops each test's app.
 `--size WxH`, `--scale N`, `--theme light|dark`, `--clock TIME` and `--reduced-motion` start that test's app as
-`start`'s options do. A file with no `test` line is one test, named after the file. A relative `--out` or
-`--reference` path is relative to the test file, so a reference image can sit beside it.
+`start`'s options do; time is always stepped. A file with no `test` line is one test, named after the
+file. A relative `--out` or `--reference` path is relative to the test file, so a reference image can sit beside it.
 
 ```powershell
 & $loopui test Controls                          # every .test file in the app's tests directory
@@ -485,8 +486,6 @@ The same [automation setting](writing-an-app.md#automation) controls Release and
 
 **Match automation protocols, not release numbers.** `loopui version` shows `protocolVersion`.
 The CLI checks it in `loopui-apps.json` before launching a listed app and on every connection.
-Protocol 4 changed how [conditions](#targets-and-conditions) are written and removed
-`wait --max-frames`; see the [changelog](../CHANGELOG.md).
 
 On `protocol_mismatch` (exit 2), compare `error.cliVersion` and `error.appVersion` (protocol
 numbers). Stop running sessions, then update the older CLI or upgrade the SDK and rebuild.
@@ -541,7 +540,7 @@ additional metadata:
 & $loopui assert --text "Saved"                 # the element showing exactly this text or label
 & $loopui click --type collectionRow --text media --in dir_tree   # the row holding that text, in dir_tree
 & $loopui query --path page/fields/row/field
-& $loopui click --element 0x0123456789abcdef --frame 42
+& $loopui click --element 0x0123456789abcdef
 ```
 
 `--text` matches an element whose own `text` or `label` is exactly the text. With `--type`, it
@@ -605,15 +604,15 @@ value, the `operator` and the `expected` value.
 
 ## Perf
 
-`perf` counts the work the app does in the frames the harness steps: frames, elements built and
-laid out, text shaped, glyphs rasterized, draws recorded. A count depends only on what the app did,
+`perf` counts the work the app does in the frames that commands run, not those between commands:
+frames, elements built and laid out, text shaped, glyphs rasterized, draws recorded. A count depends only on what the app did,
 not on the machine or how busy it was, so the same steps give the same counts on every run and
 every computer, and a test can hold the app to a budget:
 
 ```text
 test "an idle frame does no new work" --reduced-motion
 perf --reset
-wait --frames 30
+step 30
 perf elements.created == 0
 perf text.shaped == 0
 
@@ -862,7 +861,7 @@ nothing else to do, `wait` steps straight to it in one frame (reason `timers` wh
 `settle_timeout` and lists the busy `reasons` along with the `requesters` (element `id`, `type`,
 `path`, `reasons`) that kept requesting frames and the names of reported `work`; after an action's
 `--wait`, the same fields come back in its result with `settled: false`. Settling does not wait out the UI's own timers (for
-example a tooltip's hover delay); step past them with `wait --frames` instead.
+example a tooltip's hover delay); wait for what they show, or step past them with `step N`.
 [Decorative animations](styling.md#motion--surface-material) request `UI::FrameReason::Decorative`
 without blocking `wait` or `--wait`. A standalone `wait` lists active effects in `decorative`, including
 cursor feedback, spinners and indeterminate progress bars and rings. Custom components that
@@ -912,7 +911,12 @@ another app is over the window, `drop` holds its logical position, the `kinds` i
 its `fileCount` and `virtualFileCount`, the `target` that would take it and the `hit` a click
 there would reach; otherwise it is null.
 
-The harness controls input and time; it only reads what the app rendered. Frame time drives
+**Time.** During a command, time moves only with the frames it steps. Between commands an offscreen app
+keeps real time, running a frame only when one is due, at up to 60 a second. Decorative animations alone
+run none. With `--time stepped`, and in `.test` files, time stands still instead, so a sequence repeats
+exactly.
+
+The harness controls input; it only reads what the app rendered. Frame time drives
 animations, delayed and periodic tasks, and the local clock (`Time::GetLocalDateTime`, which
 `UI::Calendar::Today` reads): it starts at the system's time, or at `--clock`, and `clock set` moves it.
 Task work runs for real; HTTP and the user's folders are the harness's to script

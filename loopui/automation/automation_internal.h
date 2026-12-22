@@ -38,6 +38,10 @@ namespace Automation
     const Json::Value& Execute(Engine* engine, const SChar* const* words, u32 count);
     const Json::Value& Run(Engine* engine, const SChar* line);
 
+    // Between commands, runs a frame if one is due elapsedUs after the engine last ran, moving the clock that far, and
+    // returns 0. Otherwise does nothing and returns how long until one is due, or UINT64_MAX. Decorative frames never are.
+    u64 RunIdle(Engine* engine, u64 elapsedUs);
+
     bool Succeeded(const Json::Value& reply);
     const SChar* ErrorCode(const Json::Value& reply);
     const Json::Value* Result(const Json::Value& reply);

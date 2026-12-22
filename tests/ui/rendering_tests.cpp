@@ -32,7 +32,7 @@ namespace UiTests
     void Renderer_EllipseAndGradient_PreservesEdgeCoverageAndDirection()
     {
         Session* app = OpenFor<RendererShapeShadingApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         auto grey = [&](u32 x, u32 y)
         {
             SChar command[48];
@@ -94,7 +94,7 @@ namespace UiTests
     void Renderer_SplitRoundedClip_PaintsOpaqueFillWithoutSeams()
     {
         Session* app = OpenFor<RendererRoundedClipApp>();
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         auto hexAt = [&](u32 x, u32 y) -> const SChar*
         {
@@ -341,7 +341,7 @@ namespace UiTests
         Session* app = OpenFor<RendererTargetApp>();
         const auto checkBackground = [&](Color expected)
         {
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             const auto scratch = SArena_BeginScratch();
             const auto row = Host::ReadFrame(app->Host, { 0, 0, 1, 1 }, scratch.Arena);
             CHECK(MatchRow(row)(0, expected.R, expected.G, expected.B));
@@ -1281,7 +1281,7 @@ namespace UiTests
         {
             UI::Settings::SetSurfaceMaterial(material);
             DO(app->Engine, "perf --reset");
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             return Host::ReadFrame(app->Host, { 0, 20, 240, 21 }, arena);
         }
     };
@@ -1382,7 +1382,7 @@ namespace UiTests
         CHECK(UI::Materials::SetFrostPreset(MaterialVariant::Regular, { .TintColor = Color(0x654321), .TintOpacity = 1 }));
         const auto check = [&](SurfaceMaterial material, Color light, Color heavy) {
             UI::Settings::SetSurfaceMaterial(material);
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             CHECK(InkAt(app->Engine, 20, 20) == light);
             CHECK(InkAt(app->Engine, 60, 20) == heavy);
             CHECK(InkAt(app->Engine, 100, 20) == Color(0x0000ff));
@@ -1462,7 +1462,7 @@ namespace UiTests
         Session* app = OpenFor<RendererGlassShadowApp>({ 680, 240 });
         DO(app->Engine, "prefer theme dark --wait");
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Glass);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "assert small style.boxShadow.ambient.blurRadius < 20");
         DO(app->Engine, "assert large style.boxShadow.ambient.blurRadius > 20");
         DO(app->Engine, "assert custom style.boxShadow.blurRadius == 10");
@@ -1473,17 +1473,17 @@ namespace UiTests
         };
         const auto regular = sample();
         CHECK(UI::Materials::SetGlassPreset(UI::MaterialVariant::Default, UI::GlassStyle::Light()));
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const auto clear = sample();
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Solid);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const auto solid = sample();
         CHECK(regular.Large > regular.Small + 12);
         CHECK(regular.Large * 2 < solid.Large);
         CHECK(clear.Large * 2 < regular.Large);
         CHECK(regular.Custom == solid.Custom && clear.Custom == solid.Custom);
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Frost);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "assert small style.boxShadow.ambient.blurRadius > 20");
         Close(app);
     }
@@ -1556,14 +1556,14 @@ namespace UiTests
         DO(app->Engine, "prefer theme light --wait");
         DO(app->Engine, "prefer scale 2 --wait");
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf shader.snapshots == 4");
         DO(app->Engine, "perf shader.passes == 12");
         DO(app->Engine, "perf shader.surfaceCreates == 0");
         DO(app->Engine, "prefer scale 1 --wait");
         CHECK(UI::Materials::SetGlassPreset(UI::MaterialVariant::Default, { .BlurSigma = 0 }));
         DO(app->Engine, "perf --reset");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "perf shader.snapshots == 4");
         DO(app->Engine, "perf shader.passes == 10");
         const auto scratch = SArena_BeginScratch();
@@ -1594,14 +1594,14 @@ namespace UiTests
         CHECK(UI::Materials::SetGlassPreset(UI::MaterialVariant::Default, UI::GlassStyle::Light()));
         DO(engine, "prefer theme light --wait");
         background = Color(0x000000);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         const auto start = App::ReadInk(app);
         CHECK(start.Label < 100 && start.Icon < 100);
-        DO(engine, "wait --frames 1 --delta-us 40000");
+        DO(engine, "step 1 --delta-us 40000");
         const auto mid = App::ReadInk(app);
         CHECK(mid.Label > 165 && mid.Label < 215);
         CHECK(mid.Icon > 160 && mid.Icon < 215);
-        DO(engine, "wait --frames 1 --delta-us 40000");
+        DO(engine, "step 1 --delta-us 40000");
         const auto end = App::ReadInk(app);
         CHECK(end.Label > 230 && end.Icon > 220);
 
@@ -1609,15 +1609,15 @@ namespace UiTests
         // choice on both sides of it until the backdrop leaves the dead band.
         DO(engine, "perf --reset");
         background = Color(0x3d3d3d);
-        DO(engine, "wait --frames 7");
+        DO(engine, "step 7");
         DO(engine, "perf shader.surfaceCreates == 0");
         CHECK(App::ReadInk(app).Label > 230);
         background = Color(0x505050);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "wait");
         CHECK(App::ReadInk(app).Label < 160);
         background = Color(0x383838);
-        DO(engine, "wait --frames 7");
+        DO(engine, "step 7");
         CHECK(App::ReadInk(app).Label < 160);
         background = Color(0x000000);
         DO(engine, "prefer motion reduced");
@@ -1637,12 +1637,12 @@ namespace UiTests
         DO(engine, "prefer theme dark --wait");
         DO(engine, "perf --reset");
         App::Background = Color(0xffffff);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "perf requested.animation == 1");
 
         UI::Settings::SetSurfaceMaterial(UI::SurfaceMaterial::Frost);
         DO(engine, "perf --reset");
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "perf requested.animation == 0");
         const auto ink = App::ReadInk(app);
         CHECK(ink.Label > 230 && ink.Icon > 220);
@@ -1698,7 +1698,7 @@ namespace UiTests
         for (auto material : { UI::SurfaceMaterial::Frost, UI::SurfaceMaterial::Glass })
         {
             UI::Settings::SetSurfaceMaterial(material);
-            DO(app->Engine, "wait --frames 2");
+            DO(app->Engine, "step 2");
             const auto scratch = SArena_BeginScratch();
             const auto frame = Host::ReadFrame(app->Host, { 0, 0, 100, 40 }, scratch.Arena);
             if (CHECK(frame.Data && frame.Width == 100 && frame.Height == 40))
@@ -2041,7 +2041,7 @@ namespace UiTests
             UI::EndContainer();
         };
         Session* app = OpenApp(config);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         const auto* ink = Automation::Result(DO(app->Engine, "ink --at 20,15"));
         CHECK(ink && IsText(Json::Get(ink, S("color")), S("#00461eff")));
         Close(app);
@@ -2170,7 +2170,7 @@ namespace UiTests
             UI::EndContainer();
         };
         Session* app = OpenApp(config, { 200, 200 });
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
 
         auto pixelR = [](const Image::Pixels& frame, u32 x, u32 y) -> u8
         {

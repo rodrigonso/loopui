@@ -37,7 +37,7 @@ with a command-line harness that lets an agent or a script build, drive and test
   settings and logging.
 - **Predictable memory.** Arena allocation throughout, with frame arenas for per-frame work.
 - **Agent-drivable.** The `loopui` CLI builds an app, starts it offscreen, sends real input,
-  steps virtual time, queries the UI tree, asserts on state, takes screenshots and counts the work
+  controls time, queries the UI tree, asserts on state, takes screenshots and counts the work
   each frame did. The same commands become `.test` files that run in CI.
 - **Crash reports that point at your code.** Faults and failed checks report the line of your
   app, the phase and element it was building, and the command that led there.

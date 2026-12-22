@@ -26,7 +26,7 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
 & $loopui wait dialog
 
 # 3. After any code change, `start` again (rebuilds only the app target, ~2s, or <1s with -HotReload; keeps dataDir).
-& $loopui start --script nav.txt
+& $loopui start
 
 # 4. Always stop it when done, including after a failure (a running exe blocks linking on Windows).
 & $loopui stop
@@ -82,12 +82,14 @@ $loopui = '.\build\cmake\windows-x64\harness\Debug\loopui.exe'
   source rather than guessing. Narrow ambiguous targets with `--type`, `--name`, `--text`,
   `--in ID`, `--path a/b/c`, or `--element 0x...`. Avoid bare `query` without `--depth` and
   `--fields` (it dumps the entire tree).
-- **Virtual time:** The app only advances when the CLI steps it. Pass `--wait` after actions that
-  animate (decorative effects like `Spinner` and indeterminate progress bars use
-  `FrameReason::Decorative` and do not block settle; any custom continuous `FrameReason::Animation`
-  requester is reported in `requesters` on timeout; work on the app's own threads is waited for only
-  between `Tasks::Begin` and `End`); add `--timeout-ms N` for slow work; use
-  `wait --frames N` (60 ≈ 1s) to step past hover/tooltip timers; use `clock` / `clock set` to test dates.
+- **Time:** The app keeps running in real time between commands, so never sleep and then step frames:
+  use `wait <condition>`. Toasts and tooltips can expire while you think; check them in the same `run`
+  script, or `start --time stepped` to hold time still (`.test` files always do).
+- **Settling:** Pass `--wait` after actions that animate (decorative effects like `Spinner` and
+  indeterminate progress bars use `FrameReason::Decorative` and do not block settle; any custom
+  continuous `FrameReason::Animation` requester is reported in `requesters` on timeout; work on the
+  app's own threads is waited for only between `Tasks::Begin` and `End`); add `--timeout-ms N` for slow work; use
+  `step N` (60 ≈ 1s) to skip ahead; use `clock` / `clock set` to test dates.
 - **`activated: false`** on a click means no control received it: check the state before retrying.
 - **Exit codes:** `0` ok; `1` app rejected command or assertion failed (app still running);
   `2` CLI/transport/build/crash error (`app_exited`, `build_failed`, `stale_build`,

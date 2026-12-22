@@ -61,7 +61,7 @@ key space
 key r --wait
 assert file_menu open == true
 assert file_menu cursorIndex == 2
-wait --frames 70
+step 70
 key space --wait
 key arrow-down --wait
 key space --wait
@@ -99,13 +99,13 @@ click --in menu_bar --id file --wait
 hover m_recent
 wait
 assert m_r1 missing
-wait --frames 4
+step 4
 assert m_r1
 
 test "moving straight to another row closes the submenu immediately" --reduced-motion
 click --in menu_bar --id file --wait
 hover m_recent
-wait --frames 5
+step 5
 assert m_r1
 hover m_wrap
 assert m_recent style.backgroundColor == "#00000000"
@@ -116,16 +116,16 @@ test "keyboard navigation cancels a pending submenu hover" --reduced-motion
 click --in menu_bar --id file --wait
 hover m_recent
 key arrow-down
-wait --frames 6
+step 6
 assert file_menu cursorIndex == 4
 assert m_r1 missing
 
 test "leaving a nested trigger closes only its submenu" --reduced-motion
 click --in menu_bar --id file --wait
 hover m_recent
-wait --frames 5
+step 5
 hover m_more
-wait --frames 5
+step 5
 assert m_r3
 hover m_r2
 assert m_r3 missing

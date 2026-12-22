@@ -116,7 +116,6 @@ namespace UiTests
         DO(app->Engine, "assert name value == bacd");
         const auto driver = Host::GetAutomationState();
         CHECK(!driver.Authorized && !driver.Connected && !driver.HasPointer);
-        FAILS(app->Engine, "query --frame 0", "stale_frame");
         FAILS(app->Engine, "wait --user-idle", "invalid_arguments");
         Close(app);
     }
@@ -158,13 +157,9 @@ namespace UiTests
         const auto& idle = DO(engine, "wait --user-idle");
         CHECK(Json::AsBool(Json::Get(Json::Get(&idle, S("hint")), S("observationRequired"))));
         FAILS(engine, "click increment", "observation_required");
-        const auto& rejected = FAILS(engine, "query --frame 1", "attach_unsupported");
-        CHECK(Contains(Json::AsString(ErrorDetail(rejected, S("message"))), S("--frame")));
-        FAILS(engine, "click increment", "observation_required");
         DO(engine, "query increment");
         DO(engine, "click increment");
         DO(engine, "assert count text == 1");
-        FAILS(engine, "wait --user-idle --frames 1", "invalid_arguments");
         FAILS(engine, "wait --user-idle name", "invalid_arguments");
         Close(app);
     }
@@ -173,7 +168,7 @@ namespace UiTests
     {
         auto* app = OpenAttachedFor<HarnessInteractionApp<0>>();
         auto* engine = app->Engine;
-        FAILS(engine, "wait --frames 1 --observe name", "attach_unsupported");
+        FAILS(engine, "step 1 --observe name", "attach_unsupported");
         DO(engine, "click name");
         EventQueue::Sink(Host::GetEvents(app->Host)).Text(u'x');
         const auto& busy = DO(engine, "wait name --observe name");
@@ -306,7 +301,7 @@ namespace UiTests
         const auto& first = Host::BeginAutomationRequest(app->Host, 123, S("client"));
         const auto request = Host::GetAutomationState().PendingRequest;
         CHECK(!first.Allowed && request.Id && request.ProcessId == 123);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "click --name Deny --wait");
         CHECK(!first.Pending.Id && !first.Allowed);
 
@@ -314,7 +309,7 @@ namespace UiTests
         const u64 id = second.Pending.Id;
         CHECK(!Host::RespondToAutomationRequest(request.Id, true));
         Host::SetAutomationPermissionMode(Mode::Deny);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "click --name \"Allow control\" --wait");
         CHECK(!second.Pending.Id && second.Allowed);
         CHECK(!Host::RespondToAutomationRequest(id, false));
@@ -328,7 +323,7 @@ namespace UiTests
         const auto& decision = Host::BeginAutomationRequest(app->Host, 123, S("client"));
         const u64 id = decision.Pending.Id;
         const u64 deadline = UI::GetFrameTimeUs() + 60000000;
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         DO(app->Engine, "assert --name \"Allow control\"");
         const auto& last = Host::Step(app->Host, deadline - UI::GetFrameTimeUs() - 1);
         CHECK(last.WakeAtUs == deadline && decision.Pending.Id == id);
@@ -452,7 +447,7 @@ namespace UiTests
     void Host_OffscreenFrame_CreatesNoWindow()
     {
         Session* app = Open<0>();
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(!Windowing::GetMainWindow().IsValid());
         Close(app);
     }
@@ -527,14 +522,14 @@ namespace UiTests
         CHECK(Desktop::OpenUrl(S("https://example.org"), callback, &calls).IsValid());
         CHECK(!Desktop::OpenUrl(S("not a URL")).IsValid());
         CHECK(calls == 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(calls == 1);
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(calls == 3);
         const Desktop::MessageButton buttons[] = { { S("Okay") }, { S("Cancel"), Desktop::ButtonRole::Cancel } };
         DO(app->Engine, "desktop button 1");
         CHECK(Desktop::ShowMessage({ .Message = S("Confirm?"), .Buttons = buttons, .ButtonCount = 2 }, callback, &calls).IsValid());
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(calls == 4);
 
         Host::AppServices services = {};
@@ -550,7 +545,7 @@ namespace UiTests
         const Desktop::FileFilter filter = { S("Images"), extensions, 1 };
         CHECK(Desktop::OpenFile({ .Title = title, .Filters = &filter, .FilterCount = 1 }, nullptr).IsValid());
         title[0] = ext[0] = 0;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(Desktop::SaveFile({}, callback, &calls).IsValid());
         Close(app);
         CHECK(calls == 4);
@@ -576,7 +571,7 @@ namespace UiTests
                 R"({"time":"10:42:15","command":"assert count text == 3","exit":1,"error":"assertion_failed","details":"{\"actual\":2}"})",
                 R"({"time":"10:42:15","command":"click \"Add one\" --session demo --wait"})",
                 R"({"time":"10:42:15","command":"key Enter"})",
-                R"({"time":"10:42:15","command":"wait --frames 30"})",
+                R"({"time":"10:42:15","command":"step 30"})",
             };
             for (const char* entry : entries) Log->AppendLine(scratch, entry, (u32)strlen(entry));
         }
@@ -614,13 +609,13 @@ namespace UiTests
             CHECK(edge > open && edge <= panel.Left && panel.Left - edge <= 12);
         };
         DO(engine, "click toggle_activity");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         checkSlide();
         DO(engine, "click toggle_activity");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         checkSlide();
         const auto reversing = preview();
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(preview() < reversing);
         DO(engine, "wait");
         CHECK(preview() == open);
@@ -629,16 +624,16 @@ namespace UiTests
         DO(engine, "assert timeline_split missing");
         CHECK(preview() == 988);
         DO(engine, "click toggle_activity");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         checkSlide();
         DO(engine, "wait");
         CHECK(preview() == open);
         DO(engine, "prefer motion reduced");
         DO(engine, "click toggle_activity");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert log_panel missing");
         DO(engine, "click toggle_activity");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         CHECK(preview() == open);
         DO(engine, "resize 720x720 --wait");
         DO(engine, "assert timeline_split missing");
@@ -657,7 +652,7 @@ namespace UiTests
         const i32 closed = entryHeight();
         const i32 start = nextY();
         DO(engine, "click __row:6");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const i32 opening = entryHeight();
         const i32 detail = QueryBox(engine, S("detail")).Height;
         CHECK(closed < opening && opening < closed + detail);
@@ -665,7 +660,7 @@ namespace UiTests
         DO(engine, "wait");
         CHECK(entryHeight() == closed + detail);
         DO(engine, "click --in __row:6 entry_header");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const i32 closing = entryHeight();
         CHECK(closed < closing && closing < closed + detail);
         CHECK(QueryBox(engine, S("detail")).Height == detail);
@@ -676,7 +671,7 @@ namespace UiTests
         const auto previousRunY = [&] { return QueryBox(engine, S("--text \"Run 1\"")).Y; };
         const i32 expanded = previousRunY();
         DO(engine, "click --text \"Current run\"");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         const i32 midway = previousRunY();
         CHECK(QueryBox(engine, S("__row:9")).Height == closed);
         DO(engine, "wait");
@@ -684,10 +679,10 @@ namespace UiTests
         CHECK(previousRunY() < midway && midway < expanded);
         DO(engine, "prefer motion reduced");
         DO(engine, "click --text \"Current run\"");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         CHECK(previousRunY() == expanded);
         DO(engine, "click __row:6");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         CHECK(entryHeight() == closed + detail);
         Close(app);
     }
@@ -699,7 +694,7 @@ namespace UiTests
         auto& log = *LiveFrameTimelineApp::Log;
         auto& entry = log.EntryAt(log.EntryCount - 1);
         for (u32 i = 0; i < 30; ++i) SStr_Append(entry.ResultSummary, S("row\n"));
-        DO(engine, "click --text Wait --wait");
+        DO(engine, "click --text Step --wait");
         DO(engine, "scroll code_block --by 0,2000 --wait");
         DO(engine, "assert code_block scroll.y > 0");
         const f32 before = UI::ListView::ScrollPixels(log.List);
@@ -882,7 +877,7 @@ namespace UiTests
         UI::Settings::SetRoundedCornersEnabled(false);
         auto checkPixels = [&](f32 dpi, u32 multiple = 1)
         {
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             const i32 w = (i32)(size.Width * multiple), h = (i32)(size.Height * multiple);
             const i32 x = (i32)roundf(centerX * dpi - (f32)w * 0.5f);
             const i32 y = (i32)roundf(centerY * dpi - (f32)h * 0.5f);
@@ -911,7 +906,7 @@ namespace UiTests
         checkPixels(2.0f, 2);
 
         zoom = 0.0f;
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert live_frame sampling == linear");
         DO(app->Engine, "assert live_frame geometry.border.width == 160");
         DO(app->Engine, "prefer scale 1.25");
@@ -924,7 +919,7 @@ namespace UiTests
     {
         Session* app = Open<0>();
         DO(app->Engine, "resize 320x240");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
 
         LoopTest::TempDir dir(S("live_frame"));
         CHECK(dir.Ready);
@@ -959,14 +954,14 @@ namespace UiTests
         CHECK(memcmp(ref.Data, got.Pixels, (size_t)ref.Stride * ref.Height) == 0);
 
         CHECK(!sub.Read(&got, subArena));
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(pub.Publish(app->Host, true));
         SArena_Reset(subArena);
         CHECK(sub.Read(&got, subArena));
         CHECK(got.FrameNumber == currentFrame());
 
         DO(app->Engine, "resize 1600x1000");
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(pub.Publish(app->Host, true));
         SArena_Reset(subArena);
         CHECK(sub.Read(&got, subArena));
@@ -976,7 +971,7 @@ namespace UiTests
         Automation::LiveFrame::Publisher pub2 = {};
         CHECK(pub2.Open(prefix));
         sub.TouchHeartbeat(Time::GetTickCountUs());
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(pub2.Publish(app->Host, true));
         SArena_Reset(subArena);
         CHECK(sub.Read(&got, subArena));

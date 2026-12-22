@@ -94,7 +94,7 @@ namespace UiTests
     void Hotkey_Capture_UpdatesOnlyAcceptedChords()
     {
         Session* app = OpenFor<HotkeyBindingApp>();
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
         DO(app->Engine, "key Primary+l --wait");
         UI::Input::CaptureResult result = UI::Input::GetCaptureResult();
@@ -129,17 +129,17 @@ namespace UiTests
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
         EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Cancelled);
         EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Repeat, 0);
         EventQueue::Sink(queue).Key(Input::Keys::Escape, Input::KeyPhase::Release, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert capture_field state.keyboardFocus == active");
 
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_save));
         const Input::Key key = Input::Keys::Character(u'x');
         EventQueue::Sink(queue).Key(key, Input::KeyPhase::Press, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(UI::Input::GetCaptureResult().State == UI::Input::CaptureState::Applied);
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(key, Input::KeyPhase::Repeat, 0);
@@ -151,7 +151,7 @@ namespace UiTests
         EventQueue::Sink(queue).Text(u'c');
         EventQueue::Sink(queue).Key(Input::Keys::Character(u't'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
         EventQueue::Sink(queue).Text(u'd');
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert capture_field value == abcd");
         Close(app);
     }
@@ -159,7 +159,7 @@ namespace UiTests
     void Hotkey_QueuedPresses_DispatchInOrder()
     {
         Session* app = OpenFor<HotkeyBindingApp>();
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
         const u16 primary = Input::GetPrimaryModifier();
         for (u32 i = 0; i < 3; i++)
@@ -167,9 +167,9 @@ namespace UiTests
             EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
             EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(HotkeyBindingApp::s_rawSaves == 3);
-        DO(app->Engine, "wait --frames 5");
+        DO(app->Engine, "step 5");
         DO(app->Engine, "assert saves text == 3");
 
         HotkeyBindingApp::s_disableFindFirst = true;
@@ -182,7 +182,7 @@ namespace UiTests
             EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Press, primary);
             EventQueue::Sink(queue).Key(Input::Keys::Character(u'j'), Input::KeyPhase::Release, primary);
         }
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert saves text == 4");
         CHECK(UI::Input::BeginCapture(HotkeyBindingApp::s_find));
         DO(app->Engine, "wait");
@@ -203,9 +203,9 @@ namespace UiTests
         EventQueue::Sink(queue).Key(Input::Keys::Character(u'k'), Input::KeyPhase::Press, Input::GetPrimaryModifier());
         EventQueue::Sink(queue).Key(Input::Keys::Tab, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Text(u'x');
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(HotkeyBindingApp::s_saves == 1 && HotkeyBindingApp::s_finds == 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(HotkeyBindingApp::s_saves == 2 && HotkeyBindingApp::s_finds == 1);
         DO(app->Engine, "assert capture_field state.keyboardFocus == none");
         DO(app->Engine, "wait");

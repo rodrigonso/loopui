@@ -2677,10 +2677,7 @@ namespace Automation
 
         bool PrepareLiveCommand(const Command& c)
         {
-            if (c.HasFrame || c.Access == WindowAccess::Unsupported)
-                return Fail(S("attach_unsupported"), c.HasFrame
-                    ? S("--frame requires an offscreen session. A live window advances between commands.")
-                    : S("This command requires an offscreen session."));
+            if (c.Access == WindowAccess::Unsupported) return Fail(S("attach_unsupported"), S("This command requires an offscreen session."));
             if (c.Access == WindowAccess::Observe && !c.UserIdle) return true;
 
             for (;;)
@@ -2706,7 +2703,6 @@ namespace Automation
             auto* driver = g->Driver;
             if (driver && !PrepareLiveCommand(c)) return;
             if (c.UserIdle && !driver) return (void)Invalid(S("wait --user-idle requires an attached window."));
-            if (c.HasFrame && c.Frame != g->Frame) return (void)Fail(S("stale_frame"));
 
             const bool action = driver && c.Access == WindowAccess::Act;
             if (action) driver->InputAction = c.Kind;
@@ -3082,13 +3078,10 @@ namespace Automation
             Follow();
         }
 
-        void WaitCommand(const Command& c)
+        void WaitCommand(const Command& c) { WaitFor(c); }
+
+        void StepCommand(const Command& c)
         {
-            if (!c.Frames)
-            {
-                WaitFor(c);
-                return;
-            }
             for (u32 i = 0; i < c.Frames; ++i)
                 if (!Step(c.DeltaUs)) return;
             Set(&g->Result, S("frames"), Json::MakeNumber(c.Frames));
@@ -3339,6 +3332,31 @@ namespace Automation
         engine->Reply = MakeReply();
         g = nullptr;
         return engine->Reply;
+    }
+
+    u64 RunIdle(Engine* engine, u64 elapsedUs)
+    {
+        g = engine;
+        const Report report = Current();
+        g = nullptr;
+        const u64 lastUs = EventQueue::Now(Host::GetEvents(engine->Host));
+        const bool requested = report.Output.Reasons & ~FrameReason::Decorative;
+        u64 dueUs = report.Output.WakeAtUs ? report.Output.WakeAtUs : UINT64_MAX;
+        if (report.Tasks.NextDueUs < dueUs) dueUs = report.Tasks.NextDueUs;
+        if (requested || report.Events || dueUs < lastUs + DefaultFrameDeltaUs) dueUs = lastUs + DefaultFrameDeltaUs;
+        if (dueUs == UINT64_MAX) return UINT64_MAX;
+        if (dueUs > lastUs + elapsedUs) return dueUs - lastUs - elapsedUs;
+
+        // After a rest the clock jumps, but an animation that starts now begins at its first frame.
+        const u64 deltaUs = requested ? elapsedUs : DefaultFrameDeltaUs;
+        Host::AdvanceClock(engine->Host, elapsedUs - deltaUs);
+        // Perf counts the frames that commands run, so its counts do not depend on how long the caller took.
+        const bool counting = Perf::IsEnabled();
+        Perf::Enable(false);
+        Host::Step(engine->Host, deltaUs);
+        Perf::Enable(counting);
+        if (engine->OnFrame) engine->OnFrame(engine->OnFrameUser);
+        return 0;
     }
 
     bool Succeeded(const Json::Value& reply)

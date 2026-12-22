@@ -200,7 +200,7 @@ namespace UiTests
         DO(engine, "assert nf value == 0");
         EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Key(Input::Keys::ArrowUp, Input::KeyPhase::Press, 0);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert nf value == 2");
     }
 
@@ -211,7 +211,7 @@ namespace UiTests
         DO(engine, "assert tags count == 2");
         EventQueue::Sink(queue).Text(u'x');
         EventQueue::Sink(queue).Key(Input::Keys::Backspace, Input::KeyPhase::Press, 0);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert tags count == 2");
         DO(engine, "key backspace --wait");
         DO(engine, "assert tags count == 1");

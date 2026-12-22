@@ -49,7 +49,7 @@ namespace UiTests
         Automation::Engine* engine = app->Engine;
         DO(engine, "wait");
         DO(engine, "click combo --wait");
-        DO(engine, "wait --frames 4");
+        DO(engine, "step 4");
         DO(engine, "assert combo missing");
         CHECK(UI::ComboBox::FilteredCount(ComboBoxHiddenTriggerApp::Combo) == 0);
         CHECK(UI::ComboBox::ItemIndex(ComboBoxHiddenTriggerApp::Combo, 0) == -1);
@@ -243,7 +243,7 @@ namespace UiTests
         DO(engine, "pointer move 2,2");
         DO(engine, "pointer down 2,2");
         DO(engine, "pointer up 2,2");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         CHECK(!SString_IsEmpty(UI::ComboBox::SearchText(PickerRangeSelectionApp::Combo)));
         UI::ComboBox::Open(PickerRangeSelectionApp::Combo);
         DO(engine, "wait");
@@ -292,7 +292,7 @@ namespace UiTests
         CheckDateRangeNormalization();
         Session* app = OpenFor<PickerRangeSelectionApp>({ 960, 640 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         CheckPickerValidation(engine);
         CheckComboBoxSearchAndClear(engine);
@@ -369,12 +369,12 @@ namespace UiTests
         const auto parent = nodes[1];
         nodes[1] = nodes[2];
         nodes[2] = parent;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert __ts_tree count == 70");
         DO(engine, "type __ts_search Missing --wait");
         DO(engine, "assert __ts_empty");
         UI::TreeSelect::ClearSearch(PickerVirtualizationApp::Tree);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert __ts_tree count == 70");
         Close(app);
     }
@@ -454,7 +454,7 @@ namespace UiTests
     {
         Session* app = OpenFor<PickerSelectionApp>({ 700, 520 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         const u64 fruitsHeightEmpty = QueryBorderDim(engine, S("fruits"), S("height"));
         DO(engine, "click fruits --wait");
@@ -517,9 +517,9 @@ namespace UiTests
 
         UI::MultiSelect::Open(PickerSelectionApp::Multi);
         UI::TreeSelect::Open(PickerSelectionApp::Tree);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         PickerSelectionApp::ReleaseMidFrame = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         CHECK(!PickerSelectionApp::Alive);
 
         Close(app);

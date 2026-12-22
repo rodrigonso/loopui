@@ -2,7 +2,7 @@ click --in page_nav --text Overlays --wait
 
 test "tooltips appear on hover or focus and close on Escape" --reduced-motion
 hover tip_above
-wait --frames 40
+step 40
 assert above_tip open == true
 assert above_tip text == "Shown above the button"
 key escape
@@ -13,7 +13,7 @@ wait
 click tip_start
 pointer move 700,650
 key tab
-wait --frames 40
+step 40
 assert end_tip open == true
 key escape
 wait
@@ -21,7 +21,7 @@ assert end_tip open == false
 
 test "tooltips resume during fade-out but wait again after closing"
 hover tip_above
-wait --frames 40
+step 40
 assert above_tip open == true
 pointer move 700,650
 assert above_tip open == false
@@ -31,7 +31,7 @@ pointer move 700,650
 wait
 hover tip_above
 assert above_tip open == false
-wait --frames 40
+step 40
 assert above_tip open == true
 
 test "the filters popover closes on Escape and outside clicks" --reduced-motion
@@ -63,7 +63,7 @@ assert toast:3 title == "Note restored"
 click toast_close:3 --wait
 click toast_info --wait
 assert toast:4
-wait --frames 250
+step 250
 wait
 assert toast:4 missing
 
@@ -112,7 +112,7 @@ assert dlg_confirm state.keyboardFocus != none
 click dlg_toast --wait
 click toast_close:1 --wait
 assert dlg open == true
-wait --frames 30
+step 30
 assert dlg_toast state.keyboardFocus != none
 key escape --wait
 assert dlg missing

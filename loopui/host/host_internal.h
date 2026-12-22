@@ -128,6 +128,8 @@ namespace Host
         // The local time the app sees at its first frame, which then moves with frame time. Year 0
         // takes the system's time. The clock is the process's: one instance at a time sets it.
         Time::DateTime Clock = {};
+        // Signalled when anything is posted to the event queue, from any thread.
+        SEvent* Wake = nullptr;
     };
 
     Instance* CreateOffscreen(const OffscreenDesc& desc);
@@ -162,6 +164,8 @@ namespace Host
     EventQueue::Queue* GetEvents(Instance* instance);
     Context* GetContext(Instance* instance);
 
+    // Moves an offscreen clock on without a frame, as when no frame was due.
+    void AdvanceClock(Instance* instance, u64 deltaUs);
     const FrameOutput& Step(Instance* instance, u64 deltaUs);
     const FrameOutput& GetLastOutput(Instance* instance);
     const UI::Environment& GetEnvironment(Instance* instance);

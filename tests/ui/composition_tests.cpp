@@ -438,7 +438,7 @@ namespace UiTests
             for (u32 percent : { 0u, 100u, 320u })
             {
                 CHECK(Settings::SetRoundnessPercent(percent));
-                DO(app->Engine, "wait --frames 2");
+                DO(app->Engine, "step 2");
                 const auto custom = QueryBox(app->Engine, S("custom"));
                 const auto metrics = GetControlMetrics(size);
                 CHECK(custom.Height == metrics.Height);
@@ -466,7 +466,7 @@ namespace UiTests
         }
         Settings::SetDefaultComponentSize(ComponentSize::Large);
         CHECK(Settings::SetTypography(Font::FamilyOf(S("Arial, sans-serif")), 13));
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(QueryBox(app->Engine, S("check")).Height == QueryBox(app->Engine, S("custom")).Height);
         Close(app);
     }
@@ -554,7 +554,7 @@ namespace UiTests
     {
         ComponentOptionDefaultsApp::Passed = false;
         Session* app = OpenFor<ComponentOptionDefaultsApp>({ 320, 200 });
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(ComponentOptionDefaultsApp::Passed);
 
         const auto panel = CustomWidgetOptions{}.Padding(0).Border(2).MaxWidth(UI::SizePixels(24))

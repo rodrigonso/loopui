@@ -94,7 +94,7 @@ namespace UiTests
     {
         Session* app = OpenFor<FormUploadApp>({ 640, 560 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         DO(engine, "assert email_field label == Email");
         DO(engine, "assert email_field required == true");
@@ -229,7 +229,7 @@ namespace UiTests
     {
         Session* app = OpenFor<FieldSurfaceShadowApp>({ 400, 360 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         CHECK(FieldSurfaceShadowApp::OptionsMergeOk);
         CHECK(FieldSurfaceShadowApp::ElementStylesOk);

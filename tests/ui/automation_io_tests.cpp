@@ -288,7 +288,7 @@ namespace UiTests
         DO(app->Engine, "assert seed text == no");
         SStr_Format(command, S("files put folders/Documents/seed.txt --from '%s'"), seed);
         Do(app->Engine, command, __LINE__);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         DO(app->Engine, "assert seed text == yes");
         DO(app->Engine, "screenshot");
         CHECK(HasCount(DO(app->Engine, "files changes"), 0));

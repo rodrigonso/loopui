@@ -205,6 +205,6 @@ namespace UiTests
         EventQueue::Sink(queue).PointerMove(x + dx, y + dy);
         if (returnToOrigin) EventQueue::Sink(queue).PointerMove(x, y);
         EventQueue::Sink(queue).PointerButton(Input::PointerButton::Left, false, 0);
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
     }
 }

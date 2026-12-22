@@ -162,6 +162,7 @@ namespace Harness::Cli
             const auto& launch = g_session.Launch;
             const auto& desc = launch.Settings();
             Set(&info, S("reducedMotion"), Json::MakeBool(desc.ReducedMotion));
+            Set(&info, S("time"), Text(launch.Stepped() ? S("stepped") : S("live")));
             if (launch.Argument(L::Size))
             {
                 auto size = Object();

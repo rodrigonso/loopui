@@ -52,18 +52,18 @@ namespace UiTests
         const auto width = QueryBorderDim(engine, S("__item:1"), S("width"));
         CHECK(QueryBorderDim(engine, S("__item:5"), S("y")) == QueryBorderDim(engine, S("__item:1"), S("y")) + 56);
         UI::GridView::RevealKey(GridViewTilesApp::Grid, 10001);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert __item:1 missing");
         DO(engine, "assert tiles lastVisibleItem == 10001");
         CHECK(QueryBorderDim(engine, S("__item:10001"), S("width")) == width);
         DO(engine, "click __item:10001 --wait");
         CHECK(GridViewTilesApp::Activated == 10000);
         GridViewTilesApp::Model.ItemCount = 0;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert tiles cursorIndex == -1");
         CHECK(QueryCount(engine, S("query --type gridViewItem")) == 0);
         GridViewTilesApp::Model.ItemCount = 7;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert __item:7");
         Close(app);
     }
@@ -85,12 +85,12 @@ namespace UiTests
         DO(engine, "key space --wait");
         CHECK(GridViewTilesApp::Activated == 9996);
         GridViewTilesApp::Model.Columns = 3;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert __item:9997 current == true");
         DO(engine, "key home --wait");
         DO(engine, "assert __item:1 current == true");
         GridViewTilesApp::Disabled = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         FAILS(engine, "click __item:2", "disabled_target");
         DO(engine, "key enter");
         CHECK(GridViewTilesApp::Activated == 9996);
@@ -106,7 +106,7 @@ namespace UiTests
         auto& model = GridViewTilesApp::Model;
         model = { .Items = items, .ItemCount = 5, .ItemsRevision = 1, .Columns = 3, .ItemHeight = 50, .MultiSelect = true };
         UI::GridView::RequestFocus(grid);
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "key home --wait");
         DO(engine, "key Shift+arrow-right --wait");
         DO(engine, "assert tiles selectionCount == 2");
@@ -116,7 +116,7 @@ namespace UiTests
         items[2] = { 53 };
         items[4] = { 71 };
         ++model.ItemsRevision;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert __item:71 index == 4");
         DO(engine, "assert __item:71 selected == true");
         DO(engine, "assert tiles cursorIndex == 4");
@@ -124,7 +124,7 @@ namespace UiTests
         CHECK(GridViewTilesApp::Activated == 4);
         items[4].Selectable = false;
         ++model.ItemsRevision;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert tiles cursorIndex == -1");
         DO(engine, "assert tiles selectionCount == 1");
         DO(engine, "key --action edit.selectAll --wait");
@@ -141,14 +141,14 @@ namespace UiTests
         GridViewTilesApp::Width = 320;
         auto& model = GridViewTilesApp::Model;
         model = { .ItemCount = 7, .MinItemWidth = 100, .ItemHeight = 40, .Gap = 10, .MultiSelect = true };
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert tiles columns == 3");
         DO(engine, "assert __item:1 geometry.border.width == 100");
         DO(engine, "assert __item:3 geometry.border.width == 100");
         DO(engine, "assert __item:7 geometry.border.width == 100");
         CHECK(QueryBorderDim(engine, S("__item:3"), S("x")) == QueryBorderDim(engine, S("__item:1"), S("x")) + 220);
         GridViewTilesApp::Width = 319;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert tiles columns == 2");
         DO(engine, "assert __item:1 geometry.border.width == 154");
         DO(engine, "assert __item:2 geometry.border.width == 155");
@@ -158,7 +158,7 @@ namespace UiTests
         model.ItemCount = 3;
         model.MinItemWidth = 0;
         model.ItemWidth = 100;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "assert __item:2 geometry.border.width == 100");
         DO(engine, "assert tiles selectionCount == 1");
         DO(engine, "assert __item:3 selected == true");
@@ -347,7 +347,7 @@ namespace UiTests
         Session* app = CollectionsSelectionApp::Open();
         auto* engine = app->Engine;
         CollectionsSelectionApp::g->SkipCollections = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "click bogus_cursor");
         DO(engine, "key tab");
         DO(engine, "assert __lv_scroll_content state.keyboardFocus == active");
@@ -398,7 +398,7 @@ namespace UiTests
             SStr_Format(line, S("pointer move %d,%d"), cx, cy + dy * step / 4);
             Do(engine, line, __LINE__);
         }
-        DO(engine, "wait --frames 10");
+        DO(engine, "step 10");
         CHECK(RowTop(engine, key) == (f64)y + dy);
         CHECK(RowTop(engine, passedKey) == (f64)y);
         SStr_Format(line, S("pointer up %d,%d"), cx, cy + dy);
@@ -485,14 +485,14 @@ namespace UiTests
 
         DO(engine, "click __row:5002");
         DO(engine, "assert table selectionCount == 1");
-        DO(engine, "wait --frames 5");
+        DO(engine, "step 5");
         DO(engine, "assert table selectionCount == 1");
         DO(engine, "key Primary+a");
         DO(engine, "assert table selectionCount == 50");
         DO(engine, "click drop_rows --wait");
         DO(engine, "assert table selectionCount == 40");
         DO(engine, "click restore_rows --wait");
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         DO(engine, "assert table selectionCount == 40");
         DO(engine, "assert table cursorKey == 5002");
         DO(engine, "click bogus_cursor --wait");
@@ -615,7 +615,7 @@ namespace UiTests
     {
         Session* app = OpenFor<CollectionsTypeAheadApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         DO(engine, "wait");
 
         DO(engine, "click --text Apple --in list --wait");
@@ -627,7 +627,7 @@ namespace UiTests
         CHECK(UI::ListView::CursorIndex(CollectionsTypeAheadApp::List) == 2);
         DO(engine, "key b --wait");
         CHECK(UI::ListView::CursorIndex(CollectionsTypeAheadApp::List) == 3);
-        DO(engine, "wait --frames 70");
+        DO(engine, "step 70");
         DO(engine, "key c --wait");
         CHECK(UI::ListView::CursorIndex(CollectionsTypeAheadApp::List) == 4);
 
@@ -636,11 +636,11 @@ namespace UiTests
         DO(engine, "key b --wait");
         CHECK(UI::TreeView::CursorNodeID(CollectionsTypeAheadApp::Tree) == 3);
         CHECK(UI::TreeView::IsSelected(CollectionsTypeAheadApp::Tree, 3));
-        DO(engine, "wait --frames 70");
+        DO(engine, "step 70");
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::CursorNodeID(CollectionsTypeAheadApp::Tree) == 3);
         UI::TreeView::SetExpanded(CollectionsTypeAheadApp::Tree, 4, true);
-        DO(engine, "wait --frames 70");
+        DO(engine, "step 70");
         DO(engine, "key c --wait");
         CHECK(UI::TreeView::CursorNodeID(CollectionsTypeAheadApp::Tree) == 5);
 
@@ -649,7 +649,7 @@ namespace UiTests
         EventQueue::Queue* queue = Host::GetEvents(app->Host);
         EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
         EventQueue::Sink(queue).Key(Input::Keys::ArrowDown, Input::KeyPhase::Press, 0);
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         CHECK(UI::ListView::CursorIndex(CollectionsTypeAheadApp::List) == 3);
 
         DO(engine, "click --text Apple --in list --wait");

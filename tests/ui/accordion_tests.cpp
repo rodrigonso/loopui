@@ -171,7 +171,7 @@ namespace UiTests
         u32 frames = 0;
         while (frames < 4 && QueryCount(app->Engine, S("query owned_body")) == 0)
         {
-            DO(app->Engine, "wait --frames 1");
+            DO(app->Engine, "step 1");
             ++frames;
         }
         CHECK(frames < 4);
@@ -244,7 +244,7 @@ namespace UiTests
         DO(app->Engine, "click --path root/outer/__item:1/__clip/__content/inner/__item:2/__header --wait");
         CHECK(QueryCount(app->Engine, S("query inner_body")) == 1);
         DO(app->Engine, "click field --wait");
-        DO(app->Engine, "wait --frames 2");
+        DO(app->Engine, "step 2");
         CHECK(UI::TextInput::IsFocused(App::Field));
         DO(app->Engine, "type field typed --wait");
         CHECK(!SStr_Compare(SString_Cstr(UI::TextInput::Text(App::Field)), S("typed")));

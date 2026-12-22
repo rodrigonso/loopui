@@ -195,41 +195,41 @@ namespace UiTests
         Session* app = OpenFor<ComponentStateMutationApp>({ 640, 600 });
         Automation::Engine* engine = app->Engine;
 
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input value == hello");
         DO(engine, "assert sf_editor value == \"line 1\\nline 2\"");
         DO(engine, "assert sf_rich text == \"styled text\"");
         DO(engine, "assert sf_toasts count == 1");
 
         ComponentStateMutationApp::MutateAfterBuild = true;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input value == hello");
         DO(engine, "assert sf_editor value == \"line 1\\nline 2\"");
         DO(engine, "assert sf_rich text == \"styled text\"");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input value == mutated_in");
         DO(engine, "assert sf_editor value == mutated_ed");
         DO(engine, "assert sf_rich text == mutated_rt");
 
         ComponentStateMutationApp::Current = ComponentStateMutationApp::Phase::ReleaseInBuild;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input value == mutated_in");
         DO(engine, "assert sf_editor value == mutated_ed");
         DO(engine, "assert sf_rich text == mutated_rt");
         DO(engine, "assert sf_toasts count == 1");
 
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input missing");
 
         ComponentStateMutationApp::Current = ComponentStateMutationApp::Phase::Recreate;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input value == hello");
         ComponentStateMutationApp::Current = ComponentStateMutationApp::Phase::ReleaseInEnd;
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input value == hello");
         DO(engine, "assert sf_editor value == \"line 1\\nline 2\"");
         DO(engine, "assert sf_rich text == \"styled text\"");
-        DO(engine, "wait --frames 1");
+        DO(engine, "step 1");
         DO(engine, "assert sf_input missing");
 
         Close(app);
@@ -306,13 +306,13 @@ namespace UiTests
         ElementIDLifecycleApp::FloatingRootsValid = false;
 
         Session* app = OpenFor<ElementIDLifecycleApp>({ 320, 200 });
-        DO(app->Engine, "wait --frames 1");
+        DO(app->Engine, "step 1");
         CHECK(ElementIDLifecycleApp::InvalidTextNull);
         CHECK(ElementIDLifecycleApp::LiveTextMatches);
         CHECK(ElementIDLifecycleApp::FloatingRootsValid);
 
         ElementIDLifecycleApp::EmitEphemeral = false;
-        DO(app->Engine, "wait --frames 3");
+        DO(app->Engine, "step 3");
         CHECK(ElementIDLifecycleApp::PrunedTextNull);
 
         Close(app);
@@ -462,10 +462,10 @@ namespace UiTests
     {
         Session* app = OpenFor<ComponentStateReleaseApp>();
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(ComponentStateReleaseApp::Alive);
         ComponentStateReleaseApp::ReleaseNextFrame = true;
-        DO(engine, "wait --frames 3");
+        DO(engine, "step 3");
         CHECK(!ComponentStateReleaseApp::Alive);
         Close(app);
     }

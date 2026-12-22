@@ -35,6 +35,7 @@ namespace Automation
         Handler PointerCommand;
         Handler TouchCommand;
         Handler WaitCommand;
+        Handler StepCommand;
         Handler AssertCommand;
         Handler PerfCommand;
         Handler PreferCommand;
@@ -99,8 +100,6 @@ namespace Automation
         void (*Report)() = nullptr;
         WindowAccess Access = WindowAccess::Unsupported;
         ActionKind Kind = ActionKind::None;
-        bool HasFrame = false;
-        u32 Frame = 0;
         bool Wait = false;
         const SChar* ObserveId = nullptr;
 
@@ -200,10 +199,10 @@ namespace Automation
     };
     struct LaunchOptions
     {
-        enum Field : u32 { Size, Scale, Theme, Clock, ReducedMotion, Count };
+        enum Field : u32 { Size, Scale, Theme, Clock, ReducedMotion, Pace, Count };
         static constexpr OptionInfo Fields[Count] = {
             { LOOPUI_S("--size"), true }, { LOOPUI_S("--scale"), true }, { LOOPUI_S("--theme"), true },
-            { LOOPUI_S("--clock"), true }, { LOOPUI_S("--reduced-motion"), false },
+            { LOOPUI_S("--clock"), true }, { LOOPUI_S("--reduced-motion"), false }, { LOOPUI_S("--time"), true },
         };
         bool Offline = false;
         bool Preflight = false;
@@ -211,6 +210,7 @@ namespace Automation
         const SChar* Parse(const SChar* const* values);
         const Host::OffscreenDesc& Settings() const { return Resolved; }
         const SChar* Argument(u32 field) const { return Arguments[field]; }
+        bool Stepped() const; // Time stands still between commands.
         void Inherit(const LaunchOptions& other);
         bool operator==(const LaunchOptions& other) const;
 

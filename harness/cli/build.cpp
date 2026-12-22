@@ -232,6 +232,12 @@ namespace Harness::Cli
             for (u32 i = 0; Json::IsArray(&manifest.Sources) && i < manifest.Sources.ArrayValue.Count; ++i)
                 if (String(&manifest.Sources.ArrayValue.Items[i])) add(Json::AsString(&manifest.Sources.ArrayValue.Items[i]));
             sources->HasSkip = manifest.BinaryDirectory[0] && Platform::FullPath(manifest.BinaryDirectory, sources->Skip, c_maxPath);
+            // With our own build/cmake/PRESET layout, all of build is output, such as test data that a script keeps there.
+            if (!sources->HasSkip) return;
+            SChar cmake[c_maxPath], build[c_maxPath];
+            ParentDirectory(sources->Skip, cmake);
+            ParentDirectory(cmake, build);
+            if (Is(LastComponent(cmake), S("cmake")) && Is(LastComponent(build), S("build"))) SStr_Copy(sources->Skip, build);
         }
 
         Platform::Tree Scan(const Sources& sources)

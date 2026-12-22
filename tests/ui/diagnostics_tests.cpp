@@ -171,11 +171,11 @@ namespace UiTests
     {
         Session* app = OpenFor<HarnessLayoutDiagnosticsApp>({ 640, 480 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         CHECK(QueryCount(engine, S("query --diagnostics")) == 0);
 
         HarnessLayoutDiagnosticsApp::IncludeBroken = true;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
         const Json::Value* flagged = Automation::Result(Automation::Run(engine, S("query --diagnostics --fields diagnostics")));
         CHECK(flagged && Json::IsArray(flagged) && flagged->ArrayValue.Count >= 4);
         bool foundCollapsed = false, foundHiddenClip = false, foundCrossAxisClip = false, foundScrolledZero = false;
@@ -236,7 +236,7 @@ namespace UiTests
         HarnessTargetGuidanceApp::BottomClicks = 0;
         Session* app = OpenFor<HarnessTargetGuidanceApp>({ 480, 360 });
         Automation::Engine* engine = app->Engine;
-        DO(engine, "wait --frames 2");
+        DO(engine, "step 2");
 
         {
             const Json::Value& exactName = FAILS(engine, "click Controls", "missing_target");
