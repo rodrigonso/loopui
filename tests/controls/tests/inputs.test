@@ -146,3 +146,17 @@ drop file_drop_zone --files photo.png,notes.txt
 assert file_drop_status text == "Accepted: 1 | Rejected: 1 | Browse: 0"
 click --in file_drop_zone --text "Browse files" --wait
 assert file_drop_status text == "Accepted: 1 | Rejected: 1 | Browse: 1"
+
+test "Markdown is formatted while it is written and reads the same afterwards" --reduced-motion --size 1280x1400
+scroll page down 4000 --wait
+type notes "# Plan\n- [ ] first\nsecond"
+assert notes value == "# Plan\n- [ ] first\n- [ ] second"
+key tab
+type "s"
+assert notes value == "# Plan\n- [ ] first\n  - [ ] seconds"
+key --action markdown.bold
+assert notes value == "# Plan\n- [ ] first\n  - [ ] **seconds**"
+key --action edit.undo
+click notes_read --wait
+assert notes text == "# Plan\n- [ ] first\n  - [ ] seconds"
+assert notes lineCount == 3

@@ -401,6 +401,7 @@ namespace UI
         ElementID TargetID = {};
         KeyboardFocusState State = KeyboardFocusState::None;
         bool TabCaptured = false;
+        bool TabReleased = false;
 
         bool IsActive(ElementID id) const { return TargetID == id && State == KeyboardFocusState::Active; }
     };

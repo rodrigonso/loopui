@@ -1,6 +1,7 @@
 #include "tests/ui/support.h"
 #include "loopui/runtime/clipboard.h"
 #include "loopui/ui/components/controls/markdown.h"
+#include "loopui/ui/components/controls/text_editor.h"
 #include "loopui/ui/components/primitives/container.h"
 
 namespace UiTests
@@ -51,22 +52,30 @@ namespace UiTests
 
         static inline UI::Markdown::State* View = nullptr;
         static inline UI::Markdown::CodeHighlighter Highlighter = nullptr;
+        static inline UI::Markdown::Actions Actions = {};
         static inline SChar Clicked[128] = {};
+        static inline bool Editing = false;
+        static inline u32 Changes = 0;
 
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             View = UI::Markdown::MakeState();
             Highlighter = nullptr;
+            Actions = UI::Markdown::RegisterActions();
             Clicked[0] = 0;
+            Editing = false;
+            Changes = 0;
         }
 
         static void Shutdown() { UI::Markdown::ReleaseState(View); }
 
         static void Build()
         {
-            UI::BeginContainer(S("scroll"),
-                UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8).Overflow(UI::Overflow::Scroll));
-            const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View, UI::Markdown::Options{}.CodeHighlights(Highlighter));
+            UI::BeginContainer(S("scroll"), UI::ElementOptions{}.Width(UI::SizeFill()).Height(UI::SizeFill()).Padding(8)
+                .Overflow(Editing ? UI::Overflow::Visible : UI::Overflow::Scroll));
+            const UI::Markdown::Result result = UI::Markdown::Build(S("doc"), View,
+                UI::Markdown::Options{}.ReadOnly(!Editing).CodeHighlights(Highlighter).Shortcuts(Actions).Bare());
+            Changes += result.Changed;
             if (result.ClickedUrl) SStr_Format(Clicked, S("%ls"), result.ClickedUrl);
             UI::EndContainer();
         }
@@ -75,6 +84,34 @@ namespace UiTests
         {
             UI::Markdown::SetText(View, text, SStr_Length(text));
             DO(app->Engine, "step 2");
+        }
+
+        static void Edit(Session* app, const SChar* marked)
+        {
+            const SArenaTemp scratch = SArena_BeginScratch();
+            SChar* text = SArena_PushArray<SChar>(scratch.Arena, SStr_Length(marked) + 1);
+            u32 length = 0;
+            u32 caret = 0;
+            for (const SChar* at = marked; *at; ++at)
+                if (*at == u'|') caret = length;
+                else text[length++] = *at;
+            Editing = true;
+            UI::Markdown::SetText(View, text, length);
+            DO(app->Engine, "step 1");
+            UI::TextEditor::SelectRange(UI::Markdown::Editor(View), caret, caret);
+            DO(app->Engine, "step 2");
+            SArena_EndScratch(scratch);
+        }
+
+        static bool Shows(const SChar* marked)
+        {
+            const auto text = UI::Markdown::Text(View);
+            const u32 caret = UI::TextEditor::Selection(UI::Markdown::Editor(View)).End;
+            const u32 length = SStr_Length(marked);
+
+            if (length != text.Length + 1 || marked[caret] != u'|') return false;
+            return memcmp(marked, text.Data, caret * sizeof(SChar)) == 0
+                && memcmp(marked + caret + 1, text.Data + caret, (text.Length - caret) * sizeof(SChar)) == 0;
         }
 
         static void Reopen()
@@ -90,6 +127,11 @@ namespace UiTests
         {
             const SArenaTemp scratch = SArena_BeginScratch();
             const Rect32 window = { 0, 0, 360, 900 };
+            if (Editing)
+            {
+                UI::ClearKeyboardFocus();
+                DO(app->Engine, "step 2");
+            }
             const Image::Pixels seen = Host::ReadFrame(app->Host, window, scratch.Arena);
             Reopen();
             DO(app->Engine, "step 2");
@@ -242,6 +284,162 @@ namespace UiTests
         DO(app->Engine, "perf text.paragraphs <= 80");
         DO(app->Engine, "perf text.shaped <= 80");
         DO(app->Engine, "assert doc selectionEnd == 8");
+        Close(app);
+    }
+
+    void Markdown_TypedText_LooksLikeTextSetAtOnce()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 360, 900 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::Edit(app, S("|"));
+        DO(engine, "type \"# A *title*\\nSome **text**\\n\\n1. one\\n\"");
+        DO(engine, "key tab");
+        DO(engine, "type \"a\\n\\n\\n```\\ncode\\n```\\nend\"");
+        CHECK(MarkdownApp::Shows(S("# A *title*\nSome **text**\n\n1. one\n   1. a\n\n```\ncode\n```\nend|")));
+        DO(engine, "key arrow-up");
+        DO(engine, "key --action edit.deleteWordPrevious");
+        CHECK(MarkdownApp::LooksFresh(app));
+        DO(engine, "key --action edit.undo");
+        DO(engine, "key --action edit.selectAll");
+        DO(engine, "key delete");
+        DO(engine, "key --action edit.undo");
+        CHECK(MarkdownApp::LooksFresh(app));
+        Close(app);
+    }
+
+    void Markdown_EditingKeys_ContinueAndLeaveBlocks()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::Edit(app, S("- [x] one|"));
+        DO(engine, "key enter");
+        CHECK(MarkdownApp::Shows(S("- [x] one\n- [ ] |")));
+        DO(engine, "key tab");
+        CHECK(MarkdownApp::Shows(S("- [x] one\n  - [ ] |")));
+        DO(engine, "key shift+tab");
+        CHECK(MarkdownApp::Shows(S("- [x] one\n- [ ] |")));
+        CHECK(MarkdownApp::Changes == 3);
+        DO(engine, "type two");
+        DO(engine, "key --action edit.moveLineStart");
+        DO(engine, "type a");
+        CHECK(MarkdownApp::Shows(S("- [x] one\n- [ ] a|two")));
+
+        MarkdownApp::Edit(app, S("plain|"));
+        DO(engine, "key tab");
+        CHECK(MarkdownApp::Shows(S("plain|")));
+        Close(app);
+    }
+
+    void Markdown_Caret_RevealsMarkersAroundIt()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::Edit(app, S("|x\na **bold** b"));
+        UI::TextEditor::State* editor = UI::Markdown::Editor(MarkdownApp::View);
+        const auto end = [&] { return UI::TextEditor::CaretRect(editor, 14).Or(Rect32{}); };
+        const Rect32 hidden = end();
+        DO(engine, "key arrow-down");
+        CHECK(end().Left == hidden.Left);
+        DO(engine, "key arrow-right");
+        DO(engine, "key arrow-right");
+        CHECK(end().Left > hidden.Left + 10);
+        DO(engine, "key arrow-up");
+        CHECK(end().Left == hidden.Left);
+
+        const Rect32 target = UI::TextEditor::CaretRect(editor, 6).Or(Rect32{});
+        const auto pointer = [&](const SChar* kind)
+        {
+            SChar line[64];
+            SStr_Format(line, S("pointer %ls %d,%d"), kind, target.Left, (target.Top + target.Bottom) / 2);
+            Do(engine, line, __LINE__);
+            DO(engine, "step 1");
+        };
+        pointer(S("move"));
+        pointer(S("down"));
+        CHECK(UI::TextEditor::Selection(editor).Start > 2 && end().Left == hidden.Left);
+        pointer(S("up"));
+        CHECK(end().Left > hidden.Left + 10);
+        Close(app);
+    }
+
+    void Markdown_EditorPointer_ChecksTasksAndFollowsLinks()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        Automation::Engine* engine = app->Engine;
+        MarkdownApp::Edit(app, S("- [ ] task\n\n[link](https://a.example)|"));
+
+        DO(engine, "click doc --offset 21,14");
+        CHECK(MarkdownApp::Shows(S("- [x] task\n\n[link](https://a.example)|")));
+        DO(engine, "step 60");
+        DO(engine, "click doc --offset 21,14");
+        CHECK(MarkdownApp::Shows(S("- [ ] task\n\n[link](https://a.example)|")));
+        CHECK(MarkdownApp::Changes == 2);
+        DO(engine, "step 60");
+        DO(engine, "click doc --offset 24,55");
+        CHECK(MarkdownApp::WasClicked(S("")));
+        DO(engine, "step 60");
+        DO(engine, "click doc --offset 24,55 --modifiers primary");
+        CHECK(MarkdownApp::WasClicked(S("https://a.example")));
+        Close(app);
+    }
+
+    void Markdown_FormatCommands_WorkFromShortcutsAndCode()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        MarkdownApp::Edit(app, S("some wo|rd"));
+        DO(app->Engine, "key --action markdown.bold");
+        DO(app->Engine, "step 1");
+        const auto text = UI::Markdown::Text(MarkdownApp::View);
+        CHECK(text.Length == 13 && memcmp(text.Data, S("some **word**"), 26) == 0);
+        DO(app->Engine, "key --action markdown.bold");
+        DO(app->Engine, "key --action markdown.heading2");
+        DO(app->Engine, "step 1");
+        CHECK(UI::Markdown::Text(MarkdownApp::View).Length == 12);
+        UI::Markdown::SetHeading(MarkdownApp::View, 0);
+        CHECK(UI::Markdown::Text(MarkdownApp::View).Length == 9);
+        CHECK(MarkdownApp::Changes == 3);
+        Close(app);
+    }
+
+    void Markdown_ReadingAndBack_KeepsUndoAndSelection()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        MarkdownApp::Edit(app, S("# one|"));
+        DO(app->Engine, "type s");
+        MarkdownApp::Editing = false;
+        DO(app->Engine, "step 2");
+        CHECK(!UI::Markdown::Editor(MarkdownApp::View));
+        DO(app->Engine, "assert doc text == '# ones'");
+        MarkdownApp::Editing = true;
+        DO(app->Engine, "step 2");
+        CHECK(MarkdownApp::Shows(S("# ones|")));
+        UI::TextEditor::RequestFocus(UI::Markdown::Editor(MarkdownApp::View));
+        DO(app->Engine, "step 1");
+        DO(app->Engine, "key --action edit.undo");
+        CHECK(MarkdownApp::Shows(S("# one|")));
+
+        UI::Markdown::Append(MarkdownApp::View, S("\nmore"), 5);
+        CHECK(MarkdownApp::Shows(S("# one|\nmore")));
+        Close(app);
+    }
+
+    void Markdown_TypeInLongDocument_LaysOutOnlyTheLine()
+    {
+        Session* app = OpenFor<MarkdownApp>({ 400, 300 });
+        const SArenaTemp scratch = SArena_BeginScratch();
+        const u32 sample = SStr_Length(MarkdownApp::c_sample);
+        SChar* text = SArena_PushArray<SChar>(scratch.Arena, sample * 100 + 1);
+        for (u32 i = 0; i < 100; ++i) memcpy(text + i * sample, MarkdownApp::c_sample, sample * sizeof(SChar));
+        text[sample * 100] = 0;
+        MarkdownApp::Edit(app, text);
+        UI::TextEditor::SelectRange(UI::Markdown::Editor(MarkdownApp::View), 8, 8);
+        DO(app->Engine, "step 2");
+        DO(app->Engine, "perf --reset");
+        for (u32 i = 0; i < 20; ++i) DO(app->Engine, "type a");
+        DO(app->Engine, "perf text.markdownLines <= 120");
+        DO(app->Engine, "perf text.paragraphs <= 200");
+        DO(app->Engine, "perf text.shaped <= 200");
+        SArena_EndScratch(scratch);
         Close(app);
     }
 }

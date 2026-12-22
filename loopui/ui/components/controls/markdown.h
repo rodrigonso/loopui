@@ -15,11 +15,53 @@ namespace UI::Markdown
     };
     using CodeHighlighter = void (*)(void* userData, const CodeBlock& code, TextHighlightSink* sink);
 
+    struct Actions
+    {
+        Input::ActionHandle Bold = {};
+        Input::ActionHandle Italic = {};
+        Input::ActionHandle Strikethrough = {};
+        Input::ActionHandle Code = {};
+        Input::ActionHandle Link = {};
+        Input::ActionHandle Headings[7] = {};
+    };
+    Actions RegisterActions();
+
     struct Options : OptionsBase<Options,
         OptionCap::Text | OptionCap::Box | OptionCap::Place | OptionCap::Surface | OptionCap::Interaction>
     {
         CodeHighlighter _CodeHighlights = nullptr;
         void* _CodeHighlightsUserData = nullptr;
+        const SChar* _Placeholder = nullptr;
+        Actions _Actions = {};
+        u8 _ReadOnly : 1 = false;
+        u8 _AutoFocus : 1 = false;
+        u8 _Bare : 1 = false;
+
+        Options& ReadOnly(bool v = true)
+        {
+            _ReadOnly = v;
+            return *this;
+        }
+        Options& Placeholder(const SChar* text)
+        {
+            _Placeholder = text;
+            return *this;
+        }
+        Options& AutoFocus(bool v = true)
+        {
+            _AutoFocus = v;
+            return *this;
+        }
+        Options& Bare(bool v = true)
+        {
+            _Bare = v;
+            return *this;
+        }
+        Options& Shortcuts(const Actions& actions)
+        {
+            _Actions = actions;
+            return *this;
+        }
 
         Options& CodeHighlights(CodeHighlighter highlighter, void* userData = nullptr)
         {
@@ -39,6 +81,7 @@ namespace UI::Markdown
         const SChar* ClickedUrl = nullptr;
         u32 SelectionStart = 0;
         u32 SelectionEnd = 0;
+        bool Changed = false;
 
         bool HasSelection() const { return SelectionStart != SelectionEnd; }
     };
@@ -51,6 +94,12 @@ namespace UI::Markdown
     void Append(State* state, const SChar* text, u32 length);
     void Finish(State* state);
     TextEditor::TextView Text(const State* state);
+
+    TextEditor::State* Editor(State* state);
+
+    enum class Format : u8 { Bold, Italic, Strikethrough, Code, Link };
+    void ToggleFormat(State* state, Format format);
+    void SetHeading(State* state, u32 level);
 
     Result Build(const SChar* id, State* state, const Options& options = {});
 }

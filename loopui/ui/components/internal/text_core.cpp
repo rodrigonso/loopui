@@ -2144,6 +2144,7 @@ namespace UI::TextCore
     u32 ParagraphAt(State* state, u32 offset)
     {
         if (!state) return 0;
+        Content::EnsureContent(state);
         Content::EnsureParagraphs(state);
         return Content::IndexAtOffset(state->Doc.Paragraphs.Data, state->Doc.Paragraphs.Count, offset);
     }

@@ -135,7 +135,11 @@ namespace UI::MarkdownEdits
         }
     }
 
-    u32 ContentStart(const Line& line) { return line.Task ? line.TextStart : line.Kind == BlockKind::Blank && !line.Depth ? 0 : line.PrefixEnd; }
+    u32 ContentStart(const Line& line)
+    {
+        if (!line.Depth && line.Kind != BlockKind::Code) return 0;
+        return line.Task ? line.TextStart : line.PrefixEnd;
+    }
 
     bool IsInList(const Line& line) { return (bool)InnermostList(line); }
 
@@ -193,8 +197,7 @@ namespace UI::MarkdownEdits
 
         const Line& line = lines.Data[index];
         if (!ContentStart(line)) return {};
-        const bool plain = !line.Depth && line.Kind != BlockKind::Code;
-        if (!forward && !line.Continues && (!index || !plain)) return RemoveMarker(source, index, selection, arena);
+        if (!forward && !line.Continues) return RemoveMarker(source, index, selection, arena);
 
         Rewrite rewrite(source, selection, arena);
         rewrite.Replace(lines.Data[index - 1].End(), line.Start + ContentStart(line));

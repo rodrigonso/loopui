@@ -750,6 +750,20 @@ namespace
             DO(engine, "wait");
             CHECK(QueryBorderBox(engine, S("stage_markdown")).Bottom == height);
         } },
+        { "Markdown_Editing_FormatsFromTheKeyboardAndButtons", [](Automation::Engine* engine) {
+            OpenPage(engine, PageId::Markdown);
+            DO(engine, "click ctrl_md_edit --wait");
+            DO(engine, "click stage_markdown --offset 80,60");
+            DO(engine, "key --action edit.moveDocumentStart");
+            MaybeCapture(engine, S("04_markdown_edit.png"));
+            DO(engine, "key --action markdown.heading3");
+            DO(engine, "assert stage_markdown value contains '### Release notes'");
+            DO(engine, "click ctrl_md_heading");
+            DO(engine, "assert stage_markdown value contains '## Release notes'");
+            DO(engine, "key --action edit.moveDocumentStart");
+            DO(engine, "click ctrl_md_edit --wait");
+            DO(engine, "assert stage_markdown text contains '## Release notes'");
+        } },
         { "Icons_FilterByFolder_SelectsMatchingIcon", [](Automation::Engine* engine) {
             OpenPage(engine, PageId::Icons);
             DO(engine, "assert icons_grid geometry.border.width > 100");

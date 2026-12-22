@@ -382,14 +382,14 @@ See the [examples](../harness/cli/gallery/shaders).
 
 ## Markdown
 
-`UI::Markdown` shows Markdown source as formatted text. It is as tall as its content, so put it in
-a scrolling container when it can outgrow the window.
+`UI::Markdown` shows Markdown source as formatted text, to read or to edit in place.
 
 ```cpp
 UI::Markdown::State* notes = UI::Markdown::MakeState(); // keep it, and release it before shutdown
 UI::Markdown::SetText(notes, text, length);
 
 const auto result = UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}
+    .ReadOnly(!editing)
     .CodeHighlights(HighlightCode));
 if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 ```
@@ -397,8 +397,10 @@ if (result.ClickedUrl) OpenLink(result.ClickedUrl);
 It covers headings, emphasis, strikethrough, inline code, links, autolinks, link references, lists,
 task lists, quotes, code blocks and rules. Tables show as source, and HTML as text.
 
+- **Size.** With `ReadOnly` it is as tall as its content, so put it in a scrolling container when it
+  can outgrow the window. While editing it fills its parent and scrolls by itself.
 - **Updates are cheap.** `SetText` compares the new text with the old. Only the part that differs is
-  parsed, and only the paragraphs it affects are laid out again.
+  parsed, and only the paragraphs it affects are laid out again. Typing works the same way.
 - **Streaming.** Use `Append` for text that is still arriving, once per chunk or several times a frame,
   and `Finish` when it is complete. Until then an open `**` or code fence is shown as if it were
   closed, and a line that could still become several things stays hidden. A selection survives.
@@ -407,6 +409,37 @@ task lists, quotes, code blocks and rules. Tables show as source, and HTML as te
 - **Copying** gives the text as shown, without markup.
 - **`CodeHighlights`** colours code blocks. The callback runs while drawing, for the part of a block
   that is in view, and gets the block's language. Its user data must last until the frame ends.
+
+### Editing Markdown
+
+Without `ReadOnly`, the text can be edited while it stays formatted. Only the markers around the caret
+are shown. `Result::Changed` says when the user changed the text, and `Text` returns the source.
+
+- Enter continues a list or quote, and leaves it from an empty item. Backspace at the start of an item
+  removes its marker. Tab and Shift+Tab nest list items, and move the focus everywhere else.
+- A click on a task's box checks it. Ctrl+click (Cmd+click on macOS) reports a link.
+- `ToggleFormat` and `SetHeading` format the selection, for toolbars and menus.
+- `Editor` returns the `UI::TextEditor` state behind the text, so the find bar, selection, focus and
+  scrolling functions work with it. Copying gives the source.
+- Switching `ReadOnly` on and off keeps the selection and undo history, unless the text changed meanwhile.
+  `SetText` clears both.
+
+Keyboard shortcuts for formatting are optional, because they share chords with the rest of the app:
+
+```cpp
+g_Formatting = UI::Markdown::RegisterActions(); // once, in App::Initialize
+
+UI::Markdown::Build(S("notes"), notes, UI::Markdown::Options{}.Shortcuts(g_Formatting));
+```
+
+| Format | Windows | macOS |
+|---|---|---|
+| Bold, italic, inline code | Ctrl+B, Ctrl+I, Ctrl+E | Cmd+B, Cmd+I, Cmd+E |
+| Strikethrough, link | Ctrl+Shift+X, Ctrl+Shift+K | Cmd+Shift+X, Cmd+Shift+K |
+| Heading 1 to 6, plain text | Ctrl+Shift+1 to 6, Ctrl+Shift+0 | Cmd+Option+1 to 6, Cmd+Option+0 |
+
+People can rebind them. If the app already uses one of these chords, register your own actions and put
+their handles in `UI::Markdown::Actions` instead.
 
 ## Text highlights
 

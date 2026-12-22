@@ -23,6 +23,9 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - [`UI::Markdown`](docs/ui.md#markdown) shows Markdown as formatted, selectable text. `SetText` parses
   and lays out only what changed. `Append` and `Finish` show text as it arrives, such as a reply from
   a model. See Gallery's **Markdown** page.
+- `UI::Markdown` also [edits in place](docs/ui.md#editing-markdown): text stays formatted while you type,
+  and only the markers around the caret are shown. Enter, Backspace and Tab understand lists and quotes,
+  `ToggleFormat` and `SetHeading` serve toolbars, and `RegisterActions` adds keyboard shortcuts.
 
 ### Changed
 
@@ -38,6 +41,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 - **Breaking:** the automation protocol is now 4. Rebuild apps with the matching SDK.
 - Waiting for a condition lasts until its time limit instead of stopping after 600 frames, which could
   pass in a fraction of a second offscreen.
+- A control can turn `CaptureTab` on while it has the focus. It used to take effect only once the focus moved.
 
 ### Removed
 

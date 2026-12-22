@@ -23,7 +23,7 @@ namespace Harness::Cli::GalleryApp
             "```cpp\n"
             "// The state outlives the frame.\n"
             "UI::Markdown::SetText(view, text, length);\n"
-            "UI::Markdown::Build(S(\"notes\"), view);\n"
+            "UI::Markdown::Build(S(\"notes\"), view, UI::Markdown::Options{}.ReadOnly());\n"
             "```\n"
             "\n"
             "***\n"
@@ -35,6 +35,8 @@ namespace Harness::Cli::GalleryApp
         {
             GalleryHost* Host = nullptr;
             UI::Markdown::State* Document = nullptr;
+            UI::Markdown::Actions Actions = {};
+            bool Editing = false;
             u64 StreamStartUs = 0;
             u32 Streamed = 0;
             bool Streaming = false;
@@ -46,6 +48,7 @@ namespace Harness::Cli::GalleryApp
             g = SArena_Push<State>(arena);
             g->Host = host;
             g->Document = UI::Markdown::MakeState();
+            g->Actions = UI::Markdown::RegisterActions();
             UI::Markdown::SetText(g->Document, c_document, SStr_Length(c_document));
         }
 
@@ -75,24 +78,41 @@ namespace Harness::Cli::GalleryApp
             }
         }
 
+        void FormatButtons()
+        {
+            constexpr const SChar* c_names[] = { S("Bold"), S("Italic"), S("Strikethrough"), S("Code"), S("Link") };
+            UI::BeginContainer(S("ctrl_md_formats"), WrapRowOptions());
+            for (u32 i = 0; i < LoopUI::ArrayCount(c_names); ++i)
+                if (UI::Button::Build(UI::KeyedID(S("ctrl_md_format"), i), Label(c_names[i]), UI::Button::Options{}.Outline().Small()).Activated())
+                    UI::Markdown::ToggleFormat(g->Document, (UI::Markdown::Format)i);
+            if (UI::Button::Build(S("ctrl_md_heading"), Label(S("Heading")), UI::Button::Options{}.Outline().Small()).Activated())
+                UI::Markdown::SetHeading(g->Document, 2);
+            UI::EndContainer();
+        }
+
         void BuildMarkdownPage()
         {
-            StoryHeader(S("Formatted documents from Markdown source, whether the text is complete or still arriving."));
+            StoryHeader(S("Formatted documents from Markdown source, to read, stream or edit in place."));
             Stream();
 
             BeginStage(S("md_stage"), 260, false);
-            const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, UI::Markdown::Options{}.CodeHighlights(HighlightComments));
+            auto options = UI::Markdown::Options{}.ReadOnly(!g->Editing).Shortcuts(g->Actions).CodeHighlights(HighlightComments);
+            if (g->Editing) options.Height(UI::SizePixels(UI::Sp(440))).AutoFocus();
+            const auto document = UI::Markdown::Build(S("stage_markdown"), g->Document, options);
             if (document.ClickedUrl)
                 UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Link clicked")), .Message = Label(document.ClickedUrl), .Kind = UI::Toast::Kind::Info });
             EndStage();
 
             BeginControls();
+            if (UI::Toggle::Build(S("ctrl_md_edit"), g->Editing, Label(S("Edit"))).Toggled) g->Editing = !g->Editing;
+            if (g->Editing) FormatButtons();
             if (UI::Button::Build(S("ctrl_md_stream"), Label(S("Stream it")), UI::Button::Options{}.Outline().Small()).Activated())
             {
                 UI::Markdown::SetText(g->Document, S(""), 0);
                 g->StreamStartUs = UI::GetFrameTimeUs();
                 g->Streamed = 0;
                 g->Streaming = true;
+                g->Editing = false;
             }
             EndControls();
         }

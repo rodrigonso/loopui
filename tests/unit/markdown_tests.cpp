@@ -422,7 +422,7 @@ namespace UnitTests
         ExpectDelete(S("> > |a"), S("> |a"));
         ExpectDelete(S("- a\n  |b"), S("- a|b"));
         ExpectDelete(S("> a\n> |b"), S("> a|b"));
-        ExpectDelete(S("a\n  |b"), S("a|b"));
+
         ExpectDelete(S("    |code"), S("|code"));
         ExpectDelete(S("- a|\n- b"), S("- a|b"), true);
         ExpectDelete(S("a|\nb"), nullptr, true);
