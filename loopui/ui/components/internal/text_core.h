@@ -192,6 +192,7 @@ namespace UI::TextCore
         void (*Resolve)(void* context, const ParagraphText& paragraph, SArena* arena, ParagraphStyle* style) = nullptr;
     };
     void SetStyleProvider(State* state, const StyleProvider& provider);
+    u32 ParagraphAt(State* state, u32 offset);
     void MarkStylesDirty(State* state, u32 firstParagraph, u32 endParagraph);
 
     bool AdvanceContentWidth(const Layout* layout, f32 target);
@@ -324,6 +325,7 @@ namespace UI::TextCore
         u32 LinkCount = 0;
     };
 
+    SpanInput SpanFrom(const TextHighlight& highlight);
     void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
         Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
 
@@ -336,6 +338,7 @@ namespace UI::TextCore
     void VisibleLines(const Block& block, u32* first, u32* last);
     u32 IndexAt(const Block& block, Point32 point);
     Opt<u32> OffsetAtPoint(const Block& block, Point32 point, bool clamp = false);
+    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Point32 point);
     void DrawLines(const Block& block, const PreparedLines& prepared, Color color, Renderer::TextOverflow overflow,
         const PaintLayers& layers = {}, u8 decorations = Renderer::TextDecoration_None);
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,

@@ -2141,6 +2141,13 @@ namespace UI::TextCore
         Flow::ReleaseLayoutStorage(state->Flow);
     }
 
+    u32 ParagraphAt(State* state, u32 offset)
+    {
+        if (!state) return 0;
+        Content::EnsureParagraphs(state);
+        return Content::IndexAtOffset(state->Doc.Paragraphs.Data, state->Doc.Paragraphs.Count, offset);
+    }
+
     void MarkStylesDirty(State* state, u32 firstParagraph, u32 endParagraph)
     {
         if (!state || !state->Flow.Current) return;
@@ -2910,6 +2917,39 @@ namespace UI::TextCore
     u32 IndexAt(const Block& block, Point32 point)
     {
         return OffsetAtPoint(block, point, true).Or(0);
+    }
+
+    Opt<u32> LinkAtPoint(const Block& block, const LinkMark* links, u32 linkCount, Point32 point)
+    {
+        if (!linkCount || !block.Layout || block.LineHeight <= 0.0f) return {};
+        const i64 row = Geometry::RowAt(block, (f32)point.Y + block.ScrollY - (f32)block.Top);
+        if (row < 0 || row >= (i64)block.LineCount) return {};
+
+        const u32 lineIndex = (u32)row;
+        const Line line = block.Layout->LineAt(lineIndex);
+        const f32 x = (f32)point.X + block.ScrollX;
+        const SArenaTemp scratch = SArena_BeginScratch();
+        PreparedLines prepared = {};
+        PrepareLines(block.Layout, lineIndex, lineIndex + 1, &prepared, scratch.Arena, block.Overflow, block.EllipsizedLine);
+        ShapedRange range = {};
+        Opt<u32> hit = {};
+        if (GetShapedRange(block.Layout, lineIndex, &prepared, &range))
+        {
+            const VisibleLine visible = ResolveVisibleLine(block, lineIndex, range);
+            for (u32 i = 0; i < linkCount && !hit; i++)
+            {
+                const u32 start = max(links[i].Start, line.Start);
+                const u32 end = min(links[i].Start + links[i].Length, line.Start + visible.Range.Length);
+                if (end <= start) continue;
+                const f32 x0 = visible.Left + XFromIndex(visible.Range, start - line.Start);
+                const f32 x1 = visible.Left + XFromIndex(visible.Range, end - line.Start);
+                const f32 padding = (f32)links[i].HorizontalPadding;
+                if (x >= min(x0, x1) - padding && x <= max(x0, x1) + padding) hit = links[i].LinkId;
+            }
+        }
+        ReleasePreparedLines(&prepared);
+        SArena_EndScratch(scratch);
+        return hit;
     }
 
     Size32 MeasureBlock(LayoutNode* node, const Layout* layout, u32 lineHeight, u32 baseline, Renderer::TextAlign align,
@@ -3682,6 +3722,21 @@ namespace UI::TextCore
         }
     }
 
+    SpanInput SpanFrom(const TextHighlight& highlight)
+    {
+        return {
+            .Start = highlight.Start,
+            .Length = highlight.Length,
+            .TextColor = highlight.TextColor,
+            .BackgroundColor = highlight.BackgroundColor,
+            .DecorationColor = highlight.DecorationColor,
+            .DecorationThickness = highlight.DecorationThickness,
+            .Decorations = highlight.Decorations,
+            .CornerRadius = highlight.CornerRadius,
+            .HorizontalPadding = highlight.HorizontalPadding,
+        };
+    }
+
     void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
         Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out)
     {
@@ -3928,22 +3983,7 @@ namespace UI::TextCore
                     auto* self = (HighlightCollector*)context;
                     if (h.Length == 0 || self->RangeEnd <= self->RangeStart || h.Start >= self->RangeEnd) return;
                     const u64 rawEnd = (u64)h.Start + h.Length;
-                    if (rawEnd <= self->RangeStart) return;
-                    const Opt<u8> decorations = h.Decorations ? Opt<u8>(Renderer::Text::SanitizeDecorations(h.Decorations.Value)) : Opt<u8>{};
-                    const f32 decorationThickness = Renderer::SanitizeDecorationThickness(h.DecorationThickness);
-                    if (!h.TextColor && !h.BackgroundColor && !decorations && !h.DecorationColor && decorationThickness <= 0.0f) return;
-
-                    SpanInput input = {};
-                    input.Start = h.Start;
-                    input.Length = h.Length;
-                    input.TextColor = h.TextColor;
-                    input.BackgroundColor = h.BackgroundColor;
-                    input.DecorationColor = h.DecorationColor;
-                    input.DecorationThickness = decorationThickness;
-                    input.Decorations = decorations;
-                    input.CornerRadius = h.CornerRadius;
-                    input.HorizontalPadding = h.HorizontalPadding;
-                    self->Spans.Push(self->Scratch, input);
+                    if (rawEnd > self->RangeStart) self->Spans.Push(self->Scratch, SpanFrom(h));
                 }
 
                 static void AddLine(void* context, u32 lineIndex, Color color)
