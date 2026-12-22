@@ -3142,7 +3142,7 @@ namespace UI::TextCore
                     const Rect32 row = LineRect(block, i);
                     for (u32 b = 0; b < bandCount; b++)
                     {
-                        if (bands[b].ParagraphIndex == paragraph)
+                        if (bands[b].LineIndex == paragraph)
                             Renderer::FillRect({ left, row.Top, right, row.Bottom }, bands[b].Fill);
                     }
                 }
@@ -3731,18 +3731,34 @@ namespace UI::TextCore
         }
     }
 
-    SpanInput SpanFrom(const TextHighlight& highlight)
+    TextHighlightSink HighlightCollector::Sink()
     {
         return {
-            .Start = highlight.Start,
-            .Length = highlight.Length,
-            .TextColor = highlight.TextColor,
-            .BackgroundColor = highlight.BackgroundColor,
-            .DecorationColor = highlight.DecorationColor,
-            .DecorationThickness = highlight.DecorationThickness,
-            .Decorations = highlight.Decorations,
-            .CornerRadius = highlight.CornerRadius,
-            .HorizontalPadding = highlight.HorizontalPadding,
+            ._Context = this,
+            ._Add = [](void* context, const TextHighlight& highlight)
+            {
+                auto* self = (HighlightCollector*)context;
+                const TextVisibleRange& range = self->Range;
+                const u32 start = max(highlight.Start, range.Start);
+                const u32 end = (u32)min((i64)highlight.Start + highlight.Length, (i64)range.Start + range.Length);
+                if (start >= end) return;
+                SArray_Push(&self->Spans, {
+                    .Start = start,
+                    .Length = end - start,
+                    .TextColor = highlight.TextColor,
+                    .BackgroundColor = highlight.BackgroundColor,
+                    .DecorationColor = highlight.DecorationColor,
+                    .DecorationThickness = highlight.DecorationThickness,
+                    .Decorations = highlight.Decorations,
+                    .CornerRadius = highlight.CornerRadius,
+                    .HorizontalPadding = highlight.HorizontalPadding,
+                });
+            },
+            ._AddLineBackground = [](void* context, u32 line, Color color)
+            {
+                auto* self = (HighlightCollector*)context;
+                if (color.A && line >= self->Range.FirstLine && line < self->Range.LastLine) SArray_Push(&self->Lines, { line, color });
+            },
         };
     }
 
@@ -3932,79 +3948,6 @@ namespace UI::TextCore
         SArena_EndScratch(scratch);
     }
 
-    namespace
-    {
-        namespace Spans
-        {
-            template <typename T, u32 Cap>
-            struct ScratchList
-            {
-                struct Chunk
-                {
-                    Chunk* Next = nullptr;
-                    u32 Count = 0;
-                    T Items[Cap];
-                };
-                Chunk* Head = nullptr;
-                Chunk* Tail = nullptr;
-                u32 Count = 0;
-
-                void Push(SArena* arena, const T& item)
-                {
-                    if (!Tail || Tail->Count == Cap)
-                    {
-                        Chunk* chunk = SArena_PushArray<Chunk>(arena, 1);
-                        chunk->Next = nullptr;
-                        chunk->Count = 0;
-                        if (Tail) Tail->Next = chunk;
-                        else Head = chunk;
-                        Tail = chunk;
-                    }
-                    Tail->Items[Tail->Count++] = item;
-                    Count++;
-                }
-
-                T* CopyTo(SArena* arena) const
-                {
-                    T* out = SArena_PushArray<T>(arena, Count);
-                    u32 offset = 0;
-                    for (const Chunk* chunk = Head; chunk; chunk = chunk->Next)
-                    {
-                        memcpy(out + offset, chunk->Items, (size_t)chunk->Count * sizeof(T));
-                        offset += chunk->Count;
-                    }
-                    return out;
-                }
-            };
-
-            struct HighlightCollector
-            {
-                SArena* Scratch = nullptr;
-                u32 RangeStart = 0;
-                u32 RangeEnd = 0;
-                u32 FirstLine = 0;
-                u32 LastLine = 0;
-                ScratchList<SpanInput, 64> Spans = {};
-                ScratchList<LineBand, 32> Lines = {};
-
-                static void AddSpan(void* context, const TextHighlight& h)
-                {
-                    auto* self = (HighlightCollector*)context;
-                    if (h.Length == 0 || self->RangeEnd <= self->RangeStart || h.Start >= self->RangeEnd) return;
-                    const u64 rawEnd = (u64)h.Start + h.Length;
-                    if (rawEnd > self->RangeStart) self->Spans.Push(self->Scratch, SpanFrom(h));
-                }
-
-                static void AddLine(void* context, u32 lineIndex, Color color)
-                {
-                    auto* self = (HighlightCollector*)context;
-                    if (color.A == 0 || lineIndex < self->FirstLine || lineIndex >= self->LastLine) return;
-                    self->Lines.Push(self->Scratch, { lineIndex, color });
-                }
-            };
-        }
-    }
-
     void CollectEditHighlights(EditRenderData* data, const State* edit, f32 viewportHeight,
         TextHighlightCallback callback, void* userData)
     {
@@ -4038,42 +3981,28 @@ namespace UI::TextCore
             lastLogical = last.ParagraphIndex + 1;
         }
 
-        const SArenaTemp scratch = SArena_BeginScratch();
-        Spans::HighlightCollector collector = {};
-        collector.Scratch = scratch.Arena;
-        collector.RangeStart = rangeStart;
-        collector.RangeEnd = rangeEnd;
-        collector.FirstLine = firstLogical;
-        collector.LastLine = lastLogical;
-
-        TextHighlightSink sink = {};
-        sink._Context = &collector;
-        sink._Add = Spans::HighlightCollector::AddSpan;
-        sink._AddLineBackground = Spans::HighlightCollector::AddLine;
-
-        const TextVisibleRange visible = {
-            .Text = layout->Text,
-            .TextLength = layout->TextLength,
-            .Start = rangeStart,
-            .Length = rangeEnd - rangeStart,
-            .FirstLine = firstLogical,
-            .LastLine = lastLogical,
-            .Revision = GetRevision(edit),
+        const SArenaTemp scratch = SArena_BeginScratch(GetArena());
+        HighlightCollector highlights = {
+            .Range = {
+                .Text = layout->Text,
+                .TextLength = layout->TextLength,
+                .Start = rangeStart,
+                .Length = rangeEnd - rangeStart,
+                .FirstLine = firstLogical,
+                .LastLine = lastLogical,
+                .Revision = GetRevision(edit),
+            },
+            .Spans = SArray_Make<SpanInput>(scratch.Arena, 64),
+            .Lines = SArray_Make<LineBand>(GetArena()),
         };
-        callback(userData, visible, &sink);
+        TextHighlightSink sink = highlights.Sink();
+        callback(userData, highlights.Range, &sink);
 
-        if (collector.Spans.Count > 0)
-        {
-            FlattenedSpans flattened = {};
-            FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {},
-                collector.Spans.CopyTo(scratch.Arena), collector.Spans.Count, false, &flattened);
-            flattened.PaintInto(&data->Highlights);
-        }
-        if (collector.Lines.Count > 0)
-        {
-            data->Highlights.LineBands = collector.Lines.CopyTo(GetArena());
-            data->Highlights.LineBandCount = collector.Lines.Count;
-        }
+        FlattenedSpans flattened = {};
+        FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {}, highlights.Spans.Data, highlights.Spans.Count, false, &flattened);
+        flattened.PaintInto(&data->Highlights);
+        data->Highlights.LineBands = highlights.Lines.Data;
+        data->Highlights.LineBandCount = highlights.Lines.Count;
         SArena_EndScratch(scratch);
     }
 

@@ -1072,32 +1072,37 @@ namespace UI::Markdown
             CodeBlock CodeBlockAt(const State& state, const TextCore::Layout& layout, LineRange visible)
             {
                 const Line* lines = state.Doc.Lines.Data;
-                u32 open = visible.First;
-                while (lines[open].Continues) --open;
-                const Line& line = lines[open];
+                u32 first = visible.First;
+                while (lines[first].Continues) --first;
+                u32 end = visible.End;
+                while (end < state.Doc.Lines.Count && lines[end].Continues) ++end;
 
-                CodeBlock code = { .Text = layout.Text, .TextLength = layout.TextLength, .Start = line.Start };
-                if (line.Kind == BlockKind::FenceOpen)
+                const Line& open = lines[first];
+                CodeBlock code = { .Visible = { .Text = layout.Text, .TextLength = layout.TextLength }, .Indent = open.PrefixEnd };
+                if (open.Kind == BlockKind::FenceOpen)
                 {
-                    const u32 end = line.Start + line.TextEnd;
-                    code.LanguageStart = line.Start + line.TextStart;
-                    while (code.LanguageStart + code.LanguageLength < end && code.Text[code.LanguageStart + code.LanguageLength] != u' ') ++code.LanguageLength;
-                    code.Start = min(line.End() + 1, code.TextLength);
+                    code.Language.Data = layout.Text + open.Start + open.TextStart;
+                    while (code.Language.Length < open.TextEnd - open.TextStart && code.Language.Data[code.Language.Length] != u' ') ++code.Language.Length;
+                    ++first;
                 }
-                const auto codeEnd = [&](u32 i) { return lines[i].Kind == BlockKind::FenceClose ? lines[i].Start : lines[i].End(); };
-                u32 last = visible.End - 1;
-                code.VisibleStart = max(lines[visible.First].Start, code.Start);
-                code.VisibleEnd = max(codeEnd(last), code.VisibleStart);
-                while (last + 1 < state.Doc.Lines.Count && lines[last + 1].Continues) ++last;
-                code.End = max(codeEnd(last), code.Start);
+                if (lines[end - 1].Kind == BlockKind::FenceClose) --end;
+                visible = { max(visible.First, first), min(visible.End, end) };
+                if (visible.First >= visible.End) return {};
+
+                code.Start = lines[first].Start;
+                code.End = lines[end - 1].End();
+                code.Visible.Start = lines[visible.First].Start;
+                code.Visible.Length = lines[visible.End - 1].End() - code.Visible.Start;
+                code.Visible.FirstLine = visible.First;
+                code.Visible.LastLine = visible.End;
+                code.Visible.Revision = TextCore::GetRevision(state.Shown());
                 return code;
             }
 
-            void AddCodeHighlights(const State& state, const TextCore::Layout& layout, LineRange visible, SArray<TextSpan>* spans)
+            void AddCodeHighlights(const State& state, const TextCore::Layout& layout, LineRange visible, TextCore::HighlightCollector* highlights)
             {
                 if (!state.CodeHighlights) return;
-                TextHighlightSink sink = { ._Context = spans };
-                sink._Add = [](void* context, const TextHighlight& highlight) { SArray_Push((SArray<TextSpan>*)context, TextCore::SpanFrom(highlight)); };
+                TextHighlightSink sink = highlights->Sink();
                 const Line* lines = state.Doc.Lines.Data;
                 for (u32 i = visible.First; i < visible.End;)
                 {
@@ -1105,21 +1110,40 @@ namespace UI::Markdown
                     if (!IsCode(lines[first])) continue;
                     while (i < visible.End && lines[i].Continues) ++i;
                     const CodeBlock code = CodeBlockAt(state, layout, { first, i });
-                    if (code.VisibleStart < code.VisibleEnd) state.CodeHighlights(state.CodeHighlightsUserData, code, &sink);
+                    highlights->Range = code.Visible;
+                    if (code.Visible.Length) state.CodeHighlights(state.CodeHighlightsUserData, code, &sink);
                 }
             }
 
-            void AddText(State& state, const TextCore::Layout& layout, u32 firstRow, u32 endRow, TextCore::PaintLayers* layers)
+            void DrawLineBands(const State& state, const TextCore::Block& block, u32 firstRow, u32 endRow, const SArray<TextCore::LineBand>& bands)
             {
+                for (u32 i = firstRow; bands.Count && i < endRow; ++i)
+                {
+                    const u32 index = LineAt(state.Doc, block.Layout->LineAt(i).Start);
+                    const Line& line = state.Doc.Lines.Data[index];
+                    const Rect32 row = TextCore::LineRect(block, i);
+                    const Rect32 rect = { block.Content.Left + Look::Inset(state, line, line.Depth) + 1, row.Top, block.Content.Right - 1, row.Bottom };
+                    for (u32 band = 0; band < bands.Count; ++band)
+                        if (bands.Data[band].LineIndex == index) Renderer::FillRect(rect, bands.Data[band].Fill);
+                }
+            }
+
+            void AddText(State& state, const TextCore::Block& block, u32 firstRow, u32 endRow, TextCore::PaintLayers* layers)
+            {
+                const TextCore::Layout& layout = *block.Layout;
                 const u32 start = layout.LineAt(firstRow).Start;
                 const u32 end = layout.LineAt(endRow - 1).VisibleEnd();
                 const LineRange lines = Look::LinesIn(state.Doc, start, end);
                 const SArenaTemp scratch = SArena_BeginScratch(GetArena());
-                SArray<TextSpan> spans = SArray_Make<TextSpan>(scratch.Arena, 64);
-                Look::AddSpans(state, layout.Text, lines, &spans);
-                AddCodeHighlights(state, layout, lines, &spans);
+                TextCore::HighlightCollector highlights = {
+                    .Spans = SArray_Make<TextSpan>(scratch.Arena, 64),
+                    .Lines = SArray_Make<TextCore::LineBand>(scratch.Arena),
+                };
+                Look::AddSpans(state, layout.Text, lines, &highlights.Spans);
+                AddCodeHighlights(state, layout, lines, &highlights);
+                DrawLineBands(state, block, firstRow, endRow, highlights.Lines);
                 TextCore::FlattenedSpans flat = {};
-                TextCore::FlattenSpans(GetArena(), start, end, layout.Font, {}, spans.Data, spans.Count, false, &flat);
+                TextCore::FlattenSpans(GetArena(), start, end, layout.Font, {}, highlights.Spans.Data, highlights.Spans.Count, false, &flat);
                 flat.PaintInto(layers);
                 SArena_EndScratch(scratch);
             }
@@ -1275,7 +1299,7 @@ namespace UI::Markdown
                 .SelectionEnd = data.View->Selection.High(),
                 .SelectionColor = Theme::GetColor(Theme::ColorToken::Selection),
             };
-            Paint::AddText(*data.View, *block.Layout, first, end, &layers);
+            Paint::AddText(*data.View, block, first, end, &layers);
             Internal::DrawTextBlock(&data.Text, {}, content, clip, layers);
         }
 
@@ -1533,7 +1557,7 @@ namespace UI::Markdown
                 State& state = *(State*)context;
                 if (firstRow >= endRow) return;
                 Paint::DrawBlocks(state, block, firstRow, endRow);
-                Paint::AddText(state, *block.Layout, firstRow, endRow, layers);
+                Paint::AddText(state, block, firstRow, endRow, layers);
             }
 
             void SetEditing(State* state, bool editing)
@@ -1790,21 +1814,14 @@ namespace UI::Markdown
 
     void HighlightCode(void*, const CodeBlock& code, TextHighlightSink* sink)
     {
-        const CodeTokens::Language* language = CodeTokens::Find(code.Text + code.LanguageStart, code.LanguageLength);
+        const CodeTokens::Language* language = CodeTokens::Find(code.Language.Data, code.Language.Length);
         if (!language) return;
 
-        const auto isFence = [&](u32 i) { return code.Text[i] == u'`' || code.Text[i] == u'~'; };
-        u32 fence = code.LanguageStart - 1;
-        while (!isFence(fence)) --fence;
-        while (fence && isFence(fence - 1)) --fence;
-        u32 lineStart = fence;
-        while (lineStart && code.Text[lineStart - 1] != u'\n') --lineStart;
-
-        CodeTokens::Reader reader = { .Language = language, .Text = code.Text, .Position = code.Start, .End = code.End, .Column = fence - lineStart };
+        CodeTokens::Reader reader = { .Language = language, .Text = code.Visible.Text, .Position = code.Start, .End = code.End, .Column = code.Indent };
         CodeTokens::Token token;
-        while (reader.Next(&token) && token.Start < code.VisibleEnd)
+        while (reader.Next(&token) && token.Start < code.Visible.Start + code.Visible.Length)
         {
-            if (token.End <= code.VisibleStart) continue;
+            if (token.End <= code.Visible.Start) continue;
             Theme::ColorToken color = Theme::ColorToken::Info;
             switch (token.Kind)
             {

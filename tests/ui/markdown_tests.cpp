@@ -328,16 +328,47 @@ namespace UiTests
         MarkdownApp::Highlighter = [](void*, const UI::Markdown::CodeBlock& code, UI::TextHighlightSink* sink)
         {
             s_code = code;
-            sink->Add({ .Start = code.VisibleStart, .Length = code.VisibleEnd - code.VisibleStart, .TextColor = Color(255, 0, 0) });
+            sink->Add({ .Start = code.Visible.Start, .Length = code.Visible.Length, .TextColor = Color(255, 0, 0) });
         };
         const SChar* text = S("text\n~~~ cpp title\n\u2588\u2588\n~~~\nmore");
         MarkdownApp::Load(app, text);
-        CHECK(s_code.LanguageLength == 3 && text[s_code.LanguageStart] == u'c');
-        CHECK(text[s_code.Start] == 0x2588 && s_code.VisibleStart == s_code.Start && s_code.VisibleEnd == s_code.Start + 3);
-        CHECK(s_code.End == s_code.VisibleEnd);
+        CHECK(SStr_EqualsCounted(s_code.Language.Data, s_code.Language.Length, S("cpp"), 3));
+        CHECK(text[s_code.Start] == 0x2588 && s_code.End == s_code.Start + 2);
+        CHECK(s_code.Visible.Start == s_code.Start && s_code.Visible.Length == 2);
+        CHECK(s_code.Visible.FirstLine == 2 && s_code.Visible.LastLine == 3);
         const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
         const Color ink = InkAt(app->Engine, doc.Left + 16, (doc.Top + doc.Bottom) / 2);
         CHECK(ink.R > 200 && ink.G < 60);
+        Close(app);
+    }
+
+    void Markdown_CodeHighlighter_FillsLinesWithinTheBlock()
+    {
+        static u32 s_indent;
+        Session* app = OpenFor<MarkdownApp>({ 300, 200 });
+        MarkdownApp::Highlighter = [](void*, const UI::Markdown::CodeBlock& code, UI::TextHighlightSink* sink)
+        {
+            s_indent = code.Indent;
+            sink->Add({ .Start = 0, .Length = UINT32_MAX, .TextColor = Color(255, 0, 0) });
+            for (u32 line = 0; line < 9; ++line) sink->AddLineBackground(line, Color(0, 0, 255));
+        };
+        for (const bool editing : { false, true })
+        {
+            MarkdownApp::Editing = editing;
+            MarkdownApp::Load(app, S("\u2588\u2588\n> ```\n> a\n> b\n> ```\n\n\u2588\u2588"));
+            CHECK(s_indent == 2);
+            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+            u32 blue = 0;
+            for (i32 y = doc.Top; y < doc.Bottom; ++y)
+            {
+                const Color fill = InkAt(app->Engine, doc.Right - 24, y);
+                blue += fill.B > 200 && fill.R < 60;
+                const Color text = InkAt(app->Engine, doc.Left + 6, y);
+                CHECK(text.R < 200 || text.G > 60);
+                CHECK(text.B < 200 || text.R > 60);
+            }
+            CHECK(blue > 24 && blue < 60);
+        }
         Close(app);
     }
 

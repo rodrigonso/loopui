@@ -91,6 +91,10 @@ u32 SStr_ToUtf8(const SChar* utf16, u32 utf16Length, char* out, u32 outCapacity)
 
 inline bool SChar_IsSpaceAscii(SChar c) { return c == u' ' || c == u'\t' || c == u'\n' || c == u'\r' || c == u'\v' || c == u'\f'; }
 
+inline bool SChar_IsDigitAscii(SChar c) { return c >= u'0' && c <= u'9'; }
+
+inline bool SChar_IsLetterAscii(SChar c) { return (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z'); }
+
 inline SChar SChar_ToUpperAscii(SChar c) { return (c >= u'a' && c <= u'z') ? (SChar)(c - (u'a' - u'A')) : c; }
 
 inline SChar SChar_ToLowerAscii(SChar c) { return (c >= u'A' && c <= u'Z') ? (SChar)(c + (u'a' - u'A')) : c; }

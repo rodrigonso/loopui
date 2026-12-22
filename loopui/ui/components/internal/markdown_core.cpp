@@ -7,8 +7,7 @@ namespace UI::MarkdownCore
     namespace
     {
         bool IsBlank(SChar c) { return c == u' ' || c == u'\t' || c == u'\r'; }
-        bool IsDigit(SChar c) { return c >= u'0' && c <= u'9'; }
-        bool IsLetter(SChar c) { return SChar_ToLowerAscii(c) >= u'a' && SChar_ToLowerAscii(c) <= u'z'; }
+
 
         bool IsSpace(SChar c)
         {
@@ -216,11 +215,11 @@ namespace UI::MarkdownCore
                 marker.SkipIndent(indent);
                 Container item = { .Kind = ContainerKind::Bullet };
                 u32 width = 1;
-                if (IsDigit(marker.Peek()))
+                if (SChar_IsDigitAscii(marker.Peek()))
                 {
                     u32 number = 0;
                     u32 digits = 0;
-                    while (IsDigit(marker.Peek(digits)) && digits <= c_longestNumber) number = number * 10 + (marker.Peek(digits++) - u'0');
+                    while (SChar_IsDigitAscii(marker.Peek(digits)) && digits <= c_longestNumber) number = number * 10 + (marker.Peek(digits++) - u'0');
                     const SChar end = marker.Peek(digits);
                     if (digits > c_longestNumber || (end != u'.' && end != u')') || (interruptsParagraph && number != 1)) return false;
                     item = { .Kind = ContainerKind::Ordered, .Parenthesis = end == u')', .Number = number };
@@ -402,7 +401,7 @@ namespace UI::MarkdownCore
             {
                 if (cursor.IsBlankAhead()) return false;
                 u32 at = cursor.Position;
-                while (at < cursor.Length && IsDigit(cursor.Text[at])) ++at;
+                while (at < cursor.Length && SChar_IsDigitAscii(cursor.Text[at])) ++at;
                 if (at > cursor.Position) return at == cursor.Length || (at + 1 == cursor.Length && (cursor.Text[at] == u'.' || cursor.Text[at] == u')'));
                 for (; at < cursor.Length; ++at)
                 {
@@ -1017,7 +1016,7 @@ namespace UI::MarkdownCore
                     bool address = false;
                     for (; end < Length && Text[end] > u' ' && Text[end] != u'<' && Text[end] != u'>'; ++end)
                     {
-                        if (Text[end] == u':' && end > at + 2) scheme = scheme || IsLetter(Text[at + 1]);
+                        if (Text[end] == u':' && end > at + 2) scheme = scheme || SChar_IsLetterAscii(Text[at + 1]);
                         if (Text[end] == u'@' && end > at + 1) address = true;
                     }
                     if (At(end) != u'>' || (!scheme && !address)) return at + 1;
@@ -1055,7 +1054,7 @@ namespace UI::MarkdownCore
                 {
                     constexpr u32 c_longest = 10;
                     u32 end = at + 1;
-                    while (end < Length && end - at < c_longest && (IsLetter(Text[end]) || IsDigit(Text[end]) || Text[end] == u'#')) ++end;
+                    while (end < Length && end - at < c_longest && (SChar_IsLetterAscii(Text[end]) || SChar_IsDigitAscii(Text[end]) || Text[end] == u'#')) ++end;
                     if (At(end) != u';') return at + 1;
                     u32 value = 0;
                     if (Text[at + 1] == u'#')
@@ -1064,8 +1063,8 @@ namespace UI::MarkdownCore
                         for (u32 i = at + (hex ? 3 : 2); i < end; ++i)
                         {
                             const SChar digit = SChar_ToLowerAscii(Text[i]);
-                            if (!IsDigit(digit) && !(hex && digit >= u'a' && digit <= u'f')) return at + 1;
-                            value = value * (hex ? 16 : 10) + (IsDigit(digit) ? digit - u'0' : digit - u'a' + 10);
+                            if (!SChar_IsDigitAscii(digit) && !(hex && digit >= u'a' && digit <= u'f')) return at + 1;
+                            value = value * (hex ? 16 : 10) + (SChar_IsDigitAscii(digit) ? digit - u'0' : digit - u'a' + 10);
                         }
                         if (value < u' ' || value > UINT16_MAX || SChar_IsHighSurrogate((SChar)value) || SChar_IsLowSurrogate((SChar)value)) return at + 1;
                     }

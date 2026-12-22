@@ -6,14 +6,11 @@ namespace UI::Markdown
 {
     struct CodeBlock
     {
-        const SChar* Text = nullptr;
-        u32 TextLength = 0;
-        u32 LanguageStart = 0;
-        u32 LanguageLength = 0;
+        TextVisibleRange Visible = {};
+        TextEditor::TextView Language = {};
         u32 Start = 0;
         u32 End = 0;
-        u32 VisibleStart = 0;
-        u32 VisibleEnd = 0;
+        u32 Indent = 0;
     };
     using CodeHighlighter = void (*)(void* userData, const CodeBlock& code, TextHighlightSink* sink);
     void HighlightCode(void* userData, const CodeBlock& code, TextHighlightSink* sink);

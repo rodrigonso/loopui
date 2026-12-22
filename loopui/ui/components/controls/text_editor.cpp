@@ -333,7 +333,7 @@ namespace UI::TextEditor
     {
         bool IsWordChar(SChar c)
         {
-            return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z') || c == u'_';
+            return SChar_IsDigitAscii(c) || SChar_IsLetterAscii(c) || c == u'_';
         }
 
         bool MatchesAt(const SChar* buf, u32 len, u32 at, const SChar* query, u32 queryLen, const FindOptions& options)

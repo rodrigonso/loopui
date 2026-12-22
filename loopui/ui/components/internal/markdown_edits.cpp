@@ -8,8 +8,7 @@ namespace UI::MarkdownEdits
     namespace
     {
         bool IsBlank(SChar c) { return c == u' ' || c == u'\t'; }
-        bool IsDigit(SChar c) { return c >= u'0' && c <= u'9'; }
-        bool IsWordChar(SChar c) { return c >= 0x80 || IsDigit(c) || (SChar_ToLowerAscii(c) >= u'a' && SChar_ToLowerAscii(c) <= u'z'); }
+        bool IsWordChar(SChar c) { return c >= 0x80 || SChar_IsDigitAscii(c) || SChar_IsLetterAscii(c); }
 
         void Push(SArray<SChar>* out, const SChar* text, u32 length)
         {
@@ -73,7 +72,7 @@ namespace UI::MarkdownEdits
                 if (quote && at < line.PrefixEnd && chars[at] == u'>') at += at + 1 < line.PrefixEnd && chars[at + 1] == u' ' ? 2 : 1;
                 else if (opened)
                 {
-                    if (kind == ContainerKind::Ordered) while (IsDigit(chars[at])) ++at;
+                    if (kind == ContainerKind::Ordered) while (SChar_IsDigitAscii(chars[at])) ++at;
                     ++at;
                 }
             }

@@ -1,5 +1,6 @@
 #pragma once
 #include "loopui/core/types/arena.h"
+#include "loopui/core/types/sarray.h"
 #include "loopui/core/types/sstring.h"
 #include "loopui/renderer/text_internal.h"
 #include "loopui/ui/ui.h"
@@ -296,7 +297,7 @@ namespace UI::TextCore
 
     struct LineBand
     {
-        u32 ParagraphIndex = 0;
+        u32 LineIndex = 0;
         Color Fill = {};
     };
 
@@ -340,7 +341,14 @@ namespace UI::TextCore
         }
     };
 
-    SpanInput SpanFrom(const TextHighlight& highlight);
+    struct HighlightCollector
+    {
+        TextVisibleRange Range = {};
+        SArray<SpanInput> Spans = {};
+        SArray<LineBand> Lines = {};
+
+        TextHighlightSink Sink();
+    };
     void FlattenSpans(SArena* arena, u32 rangeStart, u32 rangeEnd, const Renderer::FontSpec& baseFont,
         Opt<Color> defaultLinkColor, const SpanInput* spans, u32 spanCount, bool collectStyles, FlattenedSpans* out);
 
