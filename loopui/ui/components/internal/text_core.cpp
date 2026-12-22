@@ -1562,8 +1562,6 @@ namespace UI::TextCore
                 run->Bytes += arena->Used - before;
             }
 
-
-
             Renderer::Text::ShapeRequest ParagraphRequest(SArena* arena, const Layout& layout, u32 index)
             {
                 const Paragraph& paragraph = layout.Paragraphs[index];
@@ -4069,10 +4067,7 @@ namespace UI::TextCore
             FlattenedSpans flattened = {};
             FlattenSpans(GetArena(), rangeStart, rangeEnd, layout->Font, {},
                 collector.Spans.CopyTo(scratch.Arena), collector.Spans.Count, false, &flattened);
-            data->Highlights.Paints = flattened.Paints;
-            data->Highlights.PaintCount = flattened.PaintCount;
-            data->Highlights.Backgrounds = flattened.Backgrounds;
-            data->Highlights.BackgroundCount = flattened.BackgroundCount;
+            flattened.PaintInto(&data->Highlights);
         }
         if (collector.Lines.Count > 0)
         {

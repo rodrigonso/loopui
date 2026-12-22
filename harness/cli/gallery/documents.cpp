@@ -123,7 +123,7 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        void BuildMarkdownPage()
+        void BuildPage(PageId)
         {
             StoryHeader(S("Formatted documents from Markdown source, to read, stream or edit in place."));
             Stream();
@@ -153,15 +153,6 @@ namespace Harness::Cli::GalleryApp
             if (document.ClickedUrl)
                 UI::Toast::Show(g->Host->Toasts, { .Title = Label(S("Link clicked")), .Message = Label(document.ClickedUrl), .Kind = UI::Toast::Kind::Info });
             EndStage();
-        }
-
-        void BuildPage(PageId page)
-        {
-            switch (page)
-            {
-                case PageId::Markdown: BuildMarkdownPage(); break;
-                default: S_FAIL(S("Unknown Documents example"));
-            }
         }
     }
 

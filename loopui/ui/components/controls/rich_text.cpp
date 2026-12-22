@@ -104,7 +104,6 @@ namespace UI::RichText
 
         TextCore::Selection Selection = {};
         Opt<u32> HoveredLink = {};
-
         Opt<u32> FocusedLink = {};
         i32 FocusedLinkIndex = -1;
         Internal::LinkPress Press = {};
@@ -155,10 +154,7 @@ namespace UI::RichText
             DefaultRenderBackground(element);
             auto* data = &element->DataAs<Result>();
             TextCore::PaintLayers layers = {};
-            layers.Paints = data->Spans.Paints;
-            layers.PaintCount = data->Spans.PaintCount;
-            layers.Backgrounds = data->Spans.Backgrounds;
-            layers.BackgroundCount = data->Spans.BackgroundCount;
+            data->Spans.PaintInto(&layers);
             if (data->Selectable && !data->Selection.IsEmpty())
             {
                 layers.SelectionStart = data->Selection.Low();

@@ -66,10 +66,28 @@ namespace UI::MarkdownCore
         bool operator==(const Line&) const = default;
     };
 
+    inline bool IsCode(const Line& line)
+    {
+        return line.Kind == BlockKind::Code || line.Kind == BlockKind::FenceOpen || line.Kind == BlockKind::FenceClose;
+    }
+
+    inline bool IsTable(const Line& line)
+    {
+        return line.Kind == BlockKind::TableHeader || line.Kind == BlockKind::TableDelimiter || line.Kind == BlockKind::TableRow;
+    }
+
     struct LineRange
     {
         u32 First = 0;
         u32 End = 0;
+    };
+
+    struct TextRange
+    {
+        u32 Start = 0;
+        u32 End = 0;
+
+        bool Touches(u32 start, u32 end) const { return start <= End && end >= Start; }
     };
 
     enum class InlineKind : u8 { Emphasis, Strong, Strike, Code, Link, Image, Escape, Entity };
@@ -117,7 +135,6 @@ namespace UI::MarkdownCore
     };
 
     void Release(Document* document);
-    void Parse(Document* document, const SChar* text, u32 length);
     LineRange Update(Document* document, const SChar* text, u32 length, Edit edit, bool streaming = false);
 
     u32 LineAt(const Document& document, u32 offset);
@@ -125,10 +142,5 @@ namespace UI::MarkdownCore
     const InlineBlock& InlinesOf(Document* document, const SChar* text, u32 line);
     const SChar* UrlOf(const SChar* text, const Inline& link, SArena* arena);
 
-    struct Cell
-    {
-        u32 Start = 0;
-        u32 End = 0;
-    };
-    u32 SplitCells(const SChar* text, const Line& line, Cell (&cells)[MaxColumns]);
+    u32 SplitCells(const SChar* text, const Line& line, TextRange (&cells)[MaxColumns]);
 }

@@ -588,7 +588,7 @@ namespace UI::MarkdownCore
         return paragraph;
     }
 
-    u32 SplitCells(const SChar* text, const Line& line, Cell (&cells)[MaxColumns])
+    u32 SplitCells(const SChar* text, const Line& line, TextRange (&cells)[MaxColumns])
     {
         const u32 count = Blocks::ForEachCell(text, line.Start + line.TextStart, line.Start + line.TextEnd, [&](u32 index, u32 start, u32 end)
         {
@@ -645,12 +645,6 @@ namespace UI::MarkdownCore
                 return ParseTarget(text, LabelEnd(text, line) + 2, line.Start + line.TextEnd, target);
             }
         }
-    }
-
-    void Parse(Document* document, const SChar* text, u32 length)
-    {
-        SArray_Clear(&document->Lines);
-        Update(document, text, length, { 0, 0, length });
     }
 
     LineRange Update(Document* document, const SChar* text, u32 length, Edit edit, bool streaming)
@@ -1094,8 +1088,6 @@ namespace UI::MarkdownCore
                     return at + 2;
                 }
 
-
-
                 void Run()
                 {
                     const u32 end = Length;
@@ -1132,11 +1124,7 @@ namespace UI::MarkdownCore
                         case u'h':
                         case u'H':
                         case u'w':
-                        case u'W':
-                        {
-                            at = max(ReadBareUrl(at), at + 1);
-                            break;
-                        }
+                        case u'W': at = max(ReadBareUrl(at), at + 1); break;
                         default: ++at; break;
                         }
                     }

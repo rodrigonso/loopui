@@ -58,7 +58,6 @@ namespace UnitTests
                 {
                     const Inline& item = inlines.Items[i];
                     if (item.Kind == InlineKind::Entity && item.Start == at) out->Add(item.Char);
-
                     if (item.TextStart != at || !TagOf(item.Kind)) continue;
                     out->Add(u'<');
                     out->Add(TagOf(item.Kind));
@@ -103,11 +102,16 @@ namespace UnitTests
             printf("--- actual\n%s\n", text);
         }
 
+        void Parse(Document* document, const SChar* source, u32 length, bool streaming = false)
+        {
+            Release(document);
+            Update(document, source, length, { 0, 0, length }, streaming);
+        }
+
         void ExpectReads(const SChar* source, const SChar* expected, bool streaming = false)
         {
             Document document = {};
-            const u32 length = SStr_Length(source);
-            Update(&document, source, length, { 0, 0, length }, streaming);
+            Parse(&document, source, SStr_Length(source), streaming);
             Writer out = {};
             for (u32 i = 0; i < document.Lines.Count; ++i)
             {
@@ -161,7 +165,7 @@ namespace UnitTests
         const SChar* source = S("| a \\| b | | c");
         Document document = {};
         Parse(&document, source, SStr_Length(source));
-        Cell cells[MaxColumns] = {};
+        TextRange cells[MaxColumns] = {};
         Expect(SplitCells(source, document.Lines.Data[0], cells) == 3, "an escaped bar stays in its cell");
         Expect(cells[0].Start == 2 && cells[0].End == 8 && cells[1].Start == cells[1].End && cells[2].Start == 13, "cells are trimmed");
         const auto columns = [&](u32 count)

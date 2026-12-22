@@ -10,8 +10,7 @@ namespace UI::MarkdownEdits
         const SChar* Text = nullptr;
         u32 Length = 0;
         bool HideMarkers = false;
-        u32 OpenStart = 0;
-        u32 OpenEnd = 0;
+        MarkdownCore::TextRange Opened = {};
     };
 
     struct Selection
@@ -43,6 +42,7 @@ namespace UI::MarkdownEdits
     u32 ContentStart(const MarkdownCore::Line& line, bool hideMarkers);
     bool IsInList(const MarkdownCore::Line& line);
     bool IsInWord(const Source& source, u32 offset);
+    const MarkdownCore::Inline* Enclosing(const MarkdownCore::InlineBlock& inlines, MarkdownCore::InlineKind kind, u32 start, u32 end);
 
     u32 CaretStop(const Source& source, u32 offset);
     Formats FormatsAt(const Source& source, u32 offset);

@@ -445,6 +445,8 @@ changed the text, and `Text` returns the source.
 - **`ShowMarkers`** is for people who write Markdown by hand. All markers are visible and muted, tables are
   shown as source, and images have their source above them.
 
+Keys, clicks and code act on the text like this:
+
 - Enter continues a list or quote, and leaves it from an empty item. Backspace at the start of an item
   removes its marker. Tab and Shift+Tab nest list items, and move the focus everywhere else.
 - A click on a task's box checks it. Ctrl+click (Cmd+click on macOS) reports a link.

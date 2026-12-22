@@ -29,8 +29,6 @@ namespace UI::ChatView
 
         UI::Internal::StatePool<State, DestroyState> g_statePool("UI::ChatView::State");
 
-
-
         void TakeScrollKeys(State* state)
         {
             const Element* scroll = ListCore::ScrollElement(state->Core);

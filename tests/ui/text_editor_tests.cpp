@@ -256,7 +256,6 @@ namespace UiTests
         {
             const Rect32 caret = App::Caret(i);
             const Opt<u32> hit = UI::TextEditor::OffsetAtPoint(App::Editor, { caret.Left, (caret.Top + caret.Bottom) / 2 });
-
             if (caret.Bottom > caret.Top) CHECK(hit && App::Caret(hit.Value).Left == caret.Left && App::Caret(hit.Value).Top == caret.Top);
         }
         const Rect32 plain = App::Caret(0);
@@ -270,7 +269,6 @@ namespace UiTests
         CHECK(App::Caret(App::Cursor()).Bottom == App::Caret(length).Top);
         DO(app->Engine, "key arrow-down");
         CHECK(App::Caret(App::Cursor()).Top == App::Caret(length).Top);
-
         Close(app);
     }
 

@@ -141,11 +141,7 @@ namespace UiTests
             for (const SChar* at = marked; *at; ++at)
                 if (*at == u'|') caret = length;
                 else text[length++] = *at;
-            Editing = true;
-            UI::Markdown::SetText(View, text, length);
-            DO(app->Engine, "step 1");
-            UI::TextEditor::SelectRange(UI::Markdown::Editor(View), caret, caret);
-            DO(app->Engine, "step 2");
+            EditAt(app, text, caret);
             SArena_EndScratch(scratch);
         }
 
@@ -154,7 +150,6 @@ namespace UiTests
             const auto text = UI::Markdown::Text(View);
             const u32 caret = UI::TextEditor::Selection(UI::Markdown::Editor(View)).End;
             const u32 length = SStr_Length(marked);
-
             if (length != text.Length + 1 || marked[caret] != u'|') return false;
             return memcmp(marked, text.Data, caret * sizeof(SChar)) == 0
                 && memcmp(marked + caret + 1, text.Data + caret, (text.Length - caret) * sizeof(SChar)) == 0;
@@ -164,6 +159,12 @@ namespace UiTests
         {
             const auto selection = UI::TextEditor::Selection(UI::Markdown::Editor(View));
             return selection.Start == start && selection.End == end;
+        }
+
+        static i32 Height(Session* app)
+        {
+            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
+            return doc.Bottom - doc.Top;
         }
 
         static Rect32 Caret(u32 offset) { return UI::TextEditor::CaretRect(UI::Markdown::Editor(View), offset).Or(Rect32{}); }
@@ -616,15 +617,14 @@ namespace UiTests
     {
         Session* app = OpenFor<MarkdownApp>({ 600, 400 });
         MarkdownApp::Load(app, S("a | b\n-|-\n1 | a cell with enough words to need several rows once the window is narrow"));
-        const auto height = [&] { const Rect32 doc = QueryBorderBox(app->Engine, S("doc")); return doc.Bottom - doc.Top; };
-        const i32 wide = height();
+        const i32 wide = MarkdownApp::Height(app);
         DO(app->Engine, "resize 200x400");
         DO(app->Engine, "step 2");
-        const i32 narrow = height();
+        const i32 narrow = MarkdownApp::Height(app);
         CHECK(narrow > wide + 30);
         DO(app->Engine, "resize 600x400");
         DO(app->Engine, "step 2");
-        CHECK(height() == wide);
+        CHECK(MarkdownApp::Height(app) == wide);
         Close(app);
     }
 
@@ -707,18 +707,17 @@ namespace UiTests
     {
         Session* app = OpenFor<MarkdownApp>({ 400, 300 });
         MarkdownApp::Loader = MarkdownApp::FindPicture;
-        const auto height = [&] { const Rect32 doc = QueryBorderBox(app->Engine, S("doc")); return doc.Bottom - doc.Top; };
         MarkdownApp::Load(app, S("![a cat](cat.png)\n\nend"));
-        const i32 unknown = height();
+        const i32 unknown = MarkdownApp::Height(app);
 
         MarkdownApp::Picture = { .Width = 100, .Height = 80 };
         DO(app->Engine, "step 2");
-        const i32 reserved = height();
+        const i32 reserved = MarkdownApp::Height(app);
         CHECK(reserved > unknown + 50);
 
         MarkdownApp::Picture.Handle = MarkdownApp::MakePicture();
         DO(app->Engine, "step 2");
-        CHECK(height() == reserved);
+        CHECK(MarkdownApp::Height(app) == reserved);
         const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
         const Color ink = InkAt(app->Engine, doc.Left + 90, doc.Top + 70);
         CHECK(ink.R > 200 && ink.B < 60);
@@ -729,7 +728,7 @@ namespace UiTests
 
         MarkdownApp::Picture.Width = MarkdownApp::Picture.Height = 0;
         MarkdownApp::Load(app, S("[![a cat](small.png)](https://cat.example)\n\nend"));
-        CHECK(height() < reserved - 50);
+        CHECK(MarkdownApp::Height(app) < reserved - 50);
         DO(app->Engine, "click doc --offset 20,10");
         CHECK(MarkdownApp::WasClicked(S("https://cat.example")));
         Close(app);

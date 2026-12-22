@@ -357,17 +357,9 @@ namespace UiTests
             UI::EndContainer();
         }
 
-        static Rect32 Shown(UI::ElementID id)
-        {
-            const UI::Element* element = UI::GetElement(id);
-            if (!element) return {};
-            const i32 scrolled = element->Geometry.CumulativeScrollTransform.TranslateY;
-            const Rect32 box = element->Geometry.BorderRect;
-            return { box.Left, box.Top - scrolled, box.Right, box.Bottom - scrolled };
-        }
-        static i32 Top(u64 key) { return Shown(g->Rows[key]).Top; }
-        static i32 Bottom(u64 key) { return Shown(g->Rows[key]).Bottom; }
-        static i32 ViewportBottom() { return Shown(g->Viewport).Bottom; }
+        static i32 Top(u64 key) { return ShownRect(g->Rows[key]).Top; }
+        static i32 Bottom(u64 key) { return ShownRect(g->Rows[key]).Bottom; }
+        static i32 ViewportBottom() { return ShownRect(g->Viewport).Bottom; }
         static u64 TopKey() { return g->First + (u64)UI::ListCore::RowIndexAtViewportY(g->List, 0.0f); }
     };
 

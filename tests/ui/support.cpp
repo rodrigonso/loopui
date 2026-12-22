@@ -129,6 +129,15 @@ namespace UiTests
         return QueryNumber(engine, cmd, { S("geometry"), S("border"), dim });
     }
 
+    Rect32 ShownRect(UI::ElementID id)
+    {
+        const UI::Element* element = UI::GetElement(id);
+        if (!element) return {};
+        const i32 scrolled = element->Geometry.CumulativeScrollTransform.TranslateY;
+        const Rect32 box = element->Geometry.BorderRect;
+        return { box.Left, box.Top - scrolled, box.Right, box.Bottom - scrolled };
+    }
+
     Rect32 QueryBorderBox(Automation::Engine* engine, const SChar* selector)
     {
         const auto box = QueryBox(engine, selector);

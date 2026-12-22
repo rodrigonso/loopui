@@ -11,9 +11,9 @@ namespace UI::MarkdownEdits
         bool IsDigit(SChar c) { return c >= u'0' && c <= u'9'; }
         bool IsWordChar(SChar c) { return c >= 0x80 || IsDigit(c) || (SChar_ToLowerAscii(c) >= u'a' && SChar_ToLowerAscii(c) <= u'z'); }
 
-        bool IsCode(const Line& line)
+        void Push(SArray<SChar>* out, const SChar* text, u32 length)
         {
-            return line.Kind == BlockKind::Code || line.Kind == BlockKind::FenceOpen || line.Kind == BlockKind::FenceClose;
+            for (u32 i = 0; i < length; ++i) SArray_Push(out, text[i]);
         }
 
         struct Rewrite
@@ -31,10 +31,7 @@ namespace UI::MarkdownEdits
 
             u32 Position() const { return Start + Text.Count; }
             void Add(SChar c) { SArray_Push(&Text, c); }
-            void Add(const SChar* text, u32 length)
-            {
-                for (u32 i = 0; i < length; ++i) Add(text[i]);
-            }
+            void Add(const SChar* text, u32 length) { Push(&Text, text, length); }
 
             void Move(u32 before, u32* after, u32 start, u32 end, u32 position, u32 added, bool closes) const
             {
@@ -61,13 +58,7 @@ namespace UI::MarkdownEdits
             }
         };
 
-        struct Marker
-        {
-            u32 Start = 0;
-            u32 End = 0;
-        };
-
-        Marker MarkerAt(const SChar* text, const Line& line, u32 depth)
+        TextRange MarkerAt(const SChar* text, const Line& line, u32 depth)
         {
             const SChar* chars = text + line.Start;
             u32 start = 0;
@@ -91,7 +82,7 @@ namespace UI::MarkdownEdits
 
         u32 WidthOf(const SChar* text, const Line& opener, u32 depth)
         {
-            const Marker marker = MarkerAt(text, opener, depth);
+            const TextRange marker = MarkerAt(text, opener, depth);
             u32 spaces = 0;
             while (marker.End + spaces < opener.Length && IsBlank(text[opener.Start + marker.End + spaces])) ++spaces;
             return marker.End - marker.Start + (spaces && spaces <= 4 ? spaces : 1);
@@ -120,15 +111,14 @@ namespace UI::MarkdownEdits
             const SChar* prefix = source.Text + line.Start;
 
             SArray<SChar> text = SArray_Make<SChar>(arena);
-            const auto add = [&](u32 length) { for (u32 i = 0; i < length; ++i) SArray_Push(&text, prefix[i]); };
             if (index && lines[index - 1].Kind == BlockKind::Paragraph && line.FirstOpened + 1 >= line.Depth)
             {
                 u32 end = kept;
                 while (end && IsBlank(prefix[end - 1])) --end;
-                add(end);
+                Push(&text, prefix, end);
                 SArray_Push(&text, u'\n');
             }
-            add(kept);
+            Push(&text, prefix, kept);
             Rewrite rewrite(source, selection, arena);
             rewrite.Replace(line.Start, line.Start + ContentStart(line, false), text.Data, text.Count);
             return rewrite.Finish();
@@ -172,7 +162,7 @@ namespace UI::MarkdownEdits
     bool IsHidden(const Source& source, const InlineBlock& inlines, const Inline& item)
     {
         if (!source.HideMarkers || item.TextStart == item.TextEnd) return false;
-        const bool open = item.Start >= source.OpenStart && item.End <= source.OpenEnd;
+        const bool open = item.Start >= source.Opened.Start && item.End <= source.Opened.End;
         return !open && !IsUnfinished(source, inlines, item);
     }
 
@@ -190,9 +180,9 @@ namespace UI::MarkdownEdits
             }
         }
 
-        Marker HiddenRun(const Source& source, const InlineBlock& inlines, u32 offset)
+        TextRange HiddenRun(const Source& source, const InlineBlock& inlines, u32 offset)
         {
-            Marker run = { offset, offset };
+            TextRange run = { offset, offset };
             for (bool again = true; again;)
             {
                 again = false;
@@ -200,8 +190,8 @@ namespace UI::MarkdownEdits
                 {
                     const Inline& item = inlines.Items[i];
                     if (!IsSpan(item) || !IsHidden(source, inlines, item)) continue;
-                    const Marker markers[] = { { item.Start, item.TextStart }, { item.TextEnd, item.End } };
-                    for (const Marker& marker : markers)
+                    const TextRange markers[] = { { item.Start, item.TextStart }, { item.TextEnd, item.End } };
+                    for (const TextRange& marker : markers)
                     {
                         if (marker.End < run.Start || marker.Start > run.End || (marker.Start >= run.Start && marker.End <= run.End)) continue;
                         run = { min(run.Start, marker.Start), max(run.End, marker.End) };
@@ -229,7 +219,7 @@ namespace UI::MarkdownEdits
             if (IsSpan(item) || offset <= item.Start || offset >= item.End || !IsHidden(source, inlines, item)) continue;
             offset = item.Kind == InlineKind::Entity ? item.End : item.Start;
         }
-        const Marker run = HiddenRun(source, inlines, offset);
+        const TextRange run = HiddenRun(source, inlines, offset);
         u32 stop = max(run.Start, start);
         for (u32 i = 0; i < inlines.Count; ++i)
         {
@@ -258,8 +248,8 @@ namespace UI::MarkdownEdits
             InlineBlock First = {};
             InlineBlock Last = {};
             bool Joined = false;
-            Marker Low = {};
-            Marker High = {};
+            TextRange Low = {};
+            TextRange High = {};
 
             RangeEnds(const Source& source, u32 low, u32 high, SArena* arena) : Low{ low, low }, High{ high, high }
             {
@@ -297,6 +287,10 @@ namespace UI::MarkdownEdits
                 for (u32 i = 0; i < Items.Count; ++i) kinds |= FormatOf(Items.Data[i].Kind);
                 return kinds;
             }
+            void CopyTo(SArray<SChar>* out, const SChar* text) const
+            {
+                for (u32 i = 0; i < Items.Count; ++i) Push(out, text + Start(i), Length(i));
+            }
             bool HasEmphasis() const
             {
                 return Kinds() & (FormatOf(InlineKind::Strong) | FormatOf(InlineKind::Emphasis) | FormatOf(InlineKind::Strike));
@@ -330,6 +324,30 @@ namespace UI::MarkdownEdits
             openers->Items.Count -= joined;
             if (joined) memmove(openers->Items.Data, openers->Items.Data + joined, openers->Items.Count * sizeof(Inline));
         }
+
+        Opt<Change> JoinPrevious(const Source& source, const InlineBlock& inlines, u32 caret, const SChar* text, u32 length, u32 trail,
+            Formats formats, SArena* arena)
+        {
+            u32 at = caret;
+            while (at && IsBlank(source.Text[at - 1])) --at;
+            const TextRange run = HiddenRun(source, inlines, at);
+            Formats closed = 0;
+            for (u32 i = 0; i < inlines.Count; ++i)
+            {
+                const Inline& item = inlines.Items[i];
+                if (IsFormat(item.Kind) && item.TextEnd >= run.Start && item.End <= at) closed |= FormatOf(item.Kind);
+            }
+            if (!closed || closed != formats || run.Start == at) return {};
+
+            SArray<SChar> out = SArray_Make<SChar>(arena, length + 32);
+            Push(&out, source.Text + at, caret - at);
+            Push(&out, text, length - trail);
+            u32 after = run.Start + out.Count;
+            Push(&out, source.Text + run.Start, at - run.Start);
+            Push(&out, text + length - trail, trail);
+            if (trail) after = run.Start + out.Count;
+            return Change{ run.Start, caret, out.Data, out.Count, { after, after }, trail ? Opt<Formats>(formats) : Opt<Formats>{} };
+        }
     }
 
     Opt<Change> Replace(const Source& source, Selection selection, const SChar* text, u32 length, Opt<Formats> formats, SArena* arena)
@@ -351,32 +369,8 @@ namespace UI::MarkdownEdits
         const bool typing = low == high && !breaks;
         if (typing && !formats && !lead && !trail) return {};
 
-        SArray<SChar> out = SArray_Make<SChar>(arena, length + 32);
-        const auto add = [&](const SChar* from, u32 count) { for (u32 i = 0; i < count; ++i) SArray_Push(&out, from[i]); };
-        const auto addMarkers = [&](const Markers& markers) { for (u32 i = 0; i < markers.Items.Count; ++i) add(source.Text + markers.Start(i), markers.Length(i)); };
-
         if (typing && formats && core)
-        {
-            u32 at = low;
-            while (at && IsBlank(source.Text[at - 1])) --at;
-            const Marker run = HiddenRun(source, ends.First, at);
-            Formats closed = 0;
-            for (u32 i = 0; i < ends.First.Count; ++i)
-            {
-                const Inline& item = ends.First.Items[i];
-                if (IsFormat(item.Kind) && item.TextEnd >= run.Start && item.End <= at) closed |= FormatOf(item.Kind);
-            }
-            if (closed && closed == formats.Value && run.Start < at)
-            {
-                add(source.Text + at, low - at);
-                add(text, lead + core);
-                const u32 caret = run.Start + out.Count;
-                add(source.Text + run.Start, at - run.Start);
-                add(text + lead + core, trail);
-                const u32 after = trail ? run.Start + out.Count : caret;
-                return Change{ run.Start, low, out.Data, out.Count, { after, after }, trail ? formats : Opt<Formats>{} };
-            }
-        }
+            if (const Opt<Change> joined = JoinPrevious(source, ends.First, low, text, length, trail, formats.Value, arena)) return joined;
 
         Markers before = { SArray_Make<Inline>(arena), true };
         Markers after = { SArray_Make<Inline>(arena), false };
@@ -395,7 +389,6 @@ namespace UI::MarkdownEdits
                 if (!IsSpan(item) || !IsHidden(source, inlines, item)) continue;
                 const bool isBefore = first && item.TextStart < start && item.End > start;
                 const bool isAfter = last && item.TextEnd > end && item.Start < end;
-
                 const bool covered = !isBefore && !isAfter && item.Start >= start && item.End <= end;
                 if (!isBefore && !isAfter && !covered) continue;
                 const bool contains = first && !breaks && item.TextStart <= seen && (caret ? item.TextEnd >= seen : item.TextEnd > seen);
@@ -443,32 +436,33 @@ namespace UI::MarkdownEdits
         const bool plain = !before.Items.Count && !after.Items.Count && !open.Items.Count && !close.Items.Count && !added;
         if (plain && start == low && end == high) return {};
 
+        SArray<SChar> out = SArray_Make<SChar>(arena, length + 32);
         constexpr InlineKind c_kinds[] = { InlineKind::Strong, InlineKind::Emphasis, InlineKind::Strike, InlineKind::Code };
         const auto addNew = [&](bool closing)
         {
             for (u32 i = 0; i < LoopUI::ArrayCount(c_kinds); ++i)
             {
                 const InlineKind kind = c_kinds[closing ? LoopUI::ArrayCount(c_kinds) - 1 - i : i];
-                if (added & FormatOf(kind)) add(MarkerOf(kind), (u32)SStr_Length(MarkerOf(kind)));
+                if (added & FormatOf(kind)) Push(&out, MarkerOf(kind), (u32)SStr_Length(MarkerOf(kind)));
             }
         };
 
         const u32 origin = start - blanksBefore;
         u32 cursor = origin;
-        addMarkers(before);
-        add(source.Text + origin, blanksBefore);
-        add(text, lead);
+        before.CopyTo(&out, source.Text);
+        Push(&out, source.Text + origin, blanksBefore);
+        Push(&out, text, lead);
         if (!core && out.Count && (blanksBefore || lead)) cursor = origin + out.Count;
-        addMarkers(open);
+        open.CopyTo(&out, source.Text);
         addNew(false);
-        add(text + lead, core);
+        Push(&out, text + lead, core);
         if (core) cursor = origin + out.Count;
         addNew(true);
-        addMarkers(close);
-        add(text + lead + core, trail);
+        close.CopyTo(&out, source.Text);
+        Push(&out, text + lead + core, trail);
         if (trail) cursor = origin + out.Count;
-        add(source.Text + end, blanksAfter);
-        addMarkers(after);
+        Push(&out, source.Text + end, blanksAfter);
+        after.CopyTo(&out, source.Text);
 
         Change change = { origin, end + blanksAfter, out.Data, out.Count, { cursor, cursor } };
         const bool apart = trail || (!core && before.Items.Count && cursor > origin);
@@ -510,10 +504,9 @@ namespace UI::MarkdownEdits
             if (IsHidden(source, ends.Last, item) && IsSpan(item) && item.End > end && item.TextStart < end) close.Add(item);
         }
         SArray<SChar> out = SArray_Make<SChar>(arena, end - start + 32);
-        const auto add = [&](u32 from, u32 length) { for (u32 i = 0; i < length; ++i) SArray_Push(&out, source.Text[from + i]); };
-        for (u32 i = 0; i < open.Items.Count; ++i) add(open.Start(i), open.Length(i));
-        add(start, end - start);
-        for (u32 i = 0; i < close.Items.Count; ++i) add(close.Start(i), close.Length(i));
+        open.CopyTo(&out, source.Text);
+        Push(&out, source.Text + start, end - start);
+        close.CopyTo(&out, source.Text);
         SArray_Push(&out, (SChar)0);
         return out.Data;
     }
@@ -544,7 +537,7 @@ namespace UI::MarkdownEdits
 
         const Line& opener = lines[OpenerOf(lines, index, depth)];
         const SChar* chars = source.Text + opener.Start;
-        const Marker item = MarkerAt(source.Text, opener, depth);
+        const TextRange item = MarkerAt(source.Text, opener, depth);
         const bool sibling = list && !IsCode(line);
         SArray<SChar> text = SArray_Make<SChar>(arena, 32);
         SArray_Push(&text, u'\n');
@@ -553,11 +546,11 @@ namespace UI::MarkdownEdits
         {
             SChar number[16] = {};
             const u32 digits = SStr_Format(number, S("%u"), (u32)line.Containers[depth].Number + 1);
-            for (u32 i = 0; i < digits; ++i) SArray_Push(&text, number[i]);
+            Push(&text, number, digits);
         }
         if (sibling) SArray_Push(&text, chars[item.End - 1]);
         if (list) for (u32 i = WidthOf(source.Text, opener, depth) - (item.End - item.Start); i--;) SArray_Push(&text, u' ');
-        if (sibling && line.Task) for (u32 i = 0; i < 4; ++i) SArray_Push(&text, S("[ ] ")[i]);
+        if (sibling && line.Task) Push(&text, S("[ ] "), 4);
 
         u32 end = selection.High();
         while (end < source.Length && IsBlank(source.Text[end])) ++end;
@@ -636,7 +629,7 @@ namespace UI::MarkdownEdits
             for (u32 j = 0; j < columns; ++j) spaces[j] = u' ';
             rewrite.Replace(at, at, spaces, columns);
             if (line.FirstOpened > depth || line.Containers[depth].Kind != ContainerKind::Ordered) continue;
-            const Marker marker = MarkerAt(source.Text, line, depth);
+            const TextRange marker = MarkerAt(source.Text, line, depth);
             SChar digits[16] = {};
             const u32 length = SStr_Format(digits, S("%u"), ++number);
             const u32 start = line.Start + marker.Start;
@@ -646,24 +639,18 @@ namespace UI::MarkdownEdits
         return rewrite.Finish();
     }
 
+    const Inline* Enclosing(const InlineBlock& inlines, InlineKind kind, u32 start, u32 end)
+    {
+        for (u32 i = 0; i < inlines.Count; ++i)
+        {
+            const Inline& item = inlines.Items[i];
+            if (item.Kind == kind && item.Start <= start && item.End >= end) return &item;
+        }
+        return nullptr;
+    }
+
     namespace
     {
-        const Inline* Enclosing(const InlineBlock& inlines, InlineKind kind, u32 start, u32 end)
-        {
-            for (u32 i = 0; i < inlines.Count; ++i)
-            {
-                const Inline& item = inlines.Items[i];
-                if (item.Kind == kind && item.Start <= start && item.End >= end) return &item;
-            }
-            return nullptr;
-        }
-
-        struct TextRange
-        {
-            u32 Start = 0;
-            u32 End = 0;
-        };
-
         TextRange Formattable(const Source& source, Selection selection, const InlineBlock& inlines, u32 low, u32 high)
         {
             TextRange range = { max(selection.Low(), low), min(selection.High(), high) };
@@ -708,9 +695,9 @@ namespace UI::MarkdownEdits
                 i = paragraph.End;
                 if (IsCode(line) || line.Kind == BlockKind::TableDelimiter) continue;
                 const InlineBlock& inlines = InlinesOf(source.Document, source.Text, paragraph.First);
-                Cell parts[MaxColumns] = { { lines[paragraph.First].Start + lines[paragraph.First].TextStart,
+                TextRange parts[MaxColumns] = { { lines[paragraph.First].Start + lines[paragraph.First].TextStart,
                     lines[paragraph.End - 1].Start + lines[paragraph.End - 1].TextEnd } };
-                const bool table = line.Kind == BlockKind::TableHeader || line.Kind == BlockKind::TableRow;
+                const bool table = IsTable(line);
                 const u32 count = table ? SplitCells(source.Text, line, parts) : 1;
                 for (u32 j = 0; j < count; ++j)
                 {

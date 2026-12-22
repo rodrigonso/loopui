@@ -59,16 +59,8 @@ namespace UiTests
             UI::EndContainer();
         }
 
-        static i32 Top(u64 key)
-        {
-            const UI::Element* row = UI::GetElement(g->Rows[key]);
-            return row ? row->Geometry.BorderRect.Top - row->Geometry.CumulativeScrollTransform.TranslateY : 0;
-        }
-        static i32 Bottom(u64 key)
-        {
-            const UI::Element* row = UI::GetElement(g->Rows[key]);
-            return row ? row->Geometry.BorderRect.Bottom - row->Geometry.CumulativeScrollTransform.TranslateY : 0;
-        }
+        static i32 Top(u64 key) { return ShownRect(g->Rows[key]).Top; }
+        static i32 Bottom(u64 key) { return ShownRect(g->Rows[key]).Bottom; }
         static void Stream(Session* app)
         {
             static constexpr const SChar* c_text = S("Some *words* of a reply.\n\n- and\n- a list\n\n");
@@ -174,9 +166,8 @@ namespace UiTests
             else DO(app->Engine, "key shift+tab --wait");
             const UI::Element* focused = UI::GetElement(UI::GetKeyboardFocus().TargetID);
             CHECK(focused && focused->Is<UI::Button::Result>());
-            const i32 top = focused->Geometry.BorderRect.Top - focused->Geometry.CumulativeScrollTransform.TranslateY;
-            const i32 bottom = focused->Geometry.BorderRect.Bottom - focused->Geometry.CumulativeScrollTransform.TranslateY;
-            CHECK(top >= 0 && bottom <= 480);
+            const Rect32 shown = ShownRect(focused->ID);
+            CHECK(shown.Top >= 0 && shown.Bottom <= 480);
         }
         Close(app);
     }

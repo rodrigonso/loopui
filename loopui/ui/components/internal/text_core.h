@@ -330,6 +330,14 @@ namespace UI::TextCore
         u32 BackgroundCount = 0;
         LinkMark* Links = nullptr;
         u32 LinkCount = 0;
+
+        void PaintInto(PaintLayers* layers) const
+        {
+            layers->Paints = Paints;
+            layers->PaintCount = PaintCount;
+            layers->Backgrounds = Backgrounds;
+            layers->BackgroundCount = BackgroundCount;
+        }
     };
 
     SpanInput SpanFrom(const TextHighlight& highlight);

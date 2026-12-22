@@ -234,6 +234,7 @@ namespace UiTests
         CHECK(TextCoreReusedLinesApp::Done && TextCoreReusedLinesApp::Matched);
         Close(app);
     }
+
     struct TextCoreStyledParagraphsApp
     {
         struct Headings

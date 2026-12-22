@@ -216,7 +216,7 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
         }
 
-        void BuildChatViewPage()
+        void BuildPage(PageId)
         {
             StoryHeader(S("A conversation with an agent. It follows a reply as it streams, and loads older messages as you scroll up."));
             Work();
@@ -230,12 +230,6 @@ namespace Harness::Cli::GalleryApp
             UI::EndContainer();
 
             UI::Text(S("chat_loaded"), FormatU32(S("%u messages loaded"), g->Messages.Count - g->First), MutedText());
-        }
-
-        void BuildPage(PageId page)
-        {
-            S_FAIL_IF(page != PageId::ChatView, S("Unknown Chat example"));
-            BuildChatViewPage();
         }
     }
 

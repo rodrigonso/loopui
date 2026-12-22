@@ -54,6 +54,7 @@ namespace UI::Markdown
             _ReadOnly = v;
             return *this;
         }
+
         Options& ShowMarkers(bool v = true)
         {
             _ShowMarkers = v;
