@@ -409,12 +409,8 @@ task lists, quotes, code blocks, rules, tables and images. HTML shows as text.
   that stands on its own instead, which suits replies that people paste elsewhere: formats are closed, table
   rows bring their header, and links bring their definitions. `SelectedMarkdown` returns the same for a menu
   or a quote button, and `Text` returns the whole source.
-- **Code blocks are coloured** by the language named after the fence: C, C++, C#, CSS, diff, Go, HTML, INI,
-  Java, JavaScript, JSON, Kotlin, PHP, PowerShell, Python, Ruby, Rust, shell, SQL, Swift, TOML, TypeScript,
-  XML and YAML. Others stay plain. `CodeHighlights` replaces this with a callback of your own, which can call
-  `HighlightCode` for the languages it does not handle, and `CodeHighlights(nullptr)` turns colours off. The
-  callback runs while drawing, for the part of a block that is in view, so its user data must last until the
-  frame ends.
+- **Code blocks are plain** until you pass a highlighter to `CodeHighlights`. See
+  [Highlighting code](#highlighting-code).
 - **Tables** size their columns to the first 64 rows and wrap cells when they do not fit. They can have
   up to 32 columns, and one with more shows as text. Copying puts tabs between cells.
 
@@ -531,6 +527,32 @@ UI::TextEditor::Build(S("code"), editor, UI::TextEditor::Options{}.Highlights(Hi
 
 Overlapping highlights merge, the last colour winning. Use `range.Revision` to reuse analysis until the
 text changes. Password fields skip the callback. `sink->AddLineBackground(line, color)` colours a line.
+
+### Highlighting code
+
+LoopUI has no syntax highlighter of its own, because apps differ in the languages they need and in how exact the
+colours must be. Gallery's [`code_highlighter.cpp`](../harness/cli/gallery/code_highlighter.cpp) is one to copy and
+change. It needs only the public headers, covers ten common languages including diffs, and works with both
+components:
+
+```cpp
+UI::Markdown::Build(S("reply"), document, UI::Markdown::Options{}.ReadOnly().CodeHighlights(CodeHighlighter::Highlight));
+```
+
+`UI::Markdown` calls its highlighter once for each code block in view. `CodeBlock::Visible` is the same range
+that an editor's callback gets, and the sink works the same way. `Language` is the first word after the fence.
+`Start` and `End` give the whole block, for a highlighter that has to read from the top. Inside a quote or a
+list, `Indent` tells how many characters come before the code on each line. This callback runs while drawing,
+so its `userData` must last until the frame ends. Whatever it adds stays inside the block.
+
+To use the same function in an editor, describe the whole text as one block:
+
+```cpp
+void HighlightEditor(void*, const UI::TextVisibleRange& visible, UI::TextHighlightSink* sink)
+{
+    CodeHighlighter::Highlight(nullptr, { .Visible = visible, .Language = { S("cpp"), 3 }, .End = visible.TextLength }, sink);
+}
+```
 
 ## Text editor
 

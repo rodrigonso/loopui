@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "harness/cli/gallery/code_highlighter.h"
 #include "harness/cli/gallery/state.h"
 
 namespace Harness::Cli::GalleryApp
@@ -234,6 +235,11 @@ namespace Harness::Cli::GalleryApp
             EndPlayground();
         }
 
+        void HighlightEditor(void*, const UI::TextVisibleRange& visible, UI::TextHighlightSink* sink)
+        {
+            CodeHighlighter::Highlight(nullptr, { .Visible = visible, .Language = { S("cpp"), 3 }, .End = visible.TextLength }, sink);
+        }
+
         void BuildTextEditorPage()
         {
             StoryHeader(S("Full-featured monospace code editor with line numbers, selection, and integrated find & replace bar."));
@@ -247,6 +253,7 @@ namespace Harness::Cli::GalleryApp
                                                    .FontFamily(UI::Theme::MonoFontFamily())
                                                    .TabWidth(4)
                                                    .RenderWhitespace(g->EditorWhitespace)
+                                                   .Highlights(HighlightEditor)
                                                    .LineNumbers(g->EditorLineNums)
                                                    .ReadOnly(g->EditorReadOnly);
                 const auto editor = UI::TextEditor::Build(S("stage_editor"), g->Editor, opts);

@@ -3,7 +3,6 @@ loopui_add_test(LoopUIUnitTests SOURCES
     headless_tests.cpp
     http_tests.cpp
     unit/arena_tests.cpp
-    unit/code_tokens_tests.cpp
     unit/collections_tests.cpp
     unit/color_tests.cpp
     unit/date_tests.cpp
@@ -24,6 +23,7 @@ set_tests_properties(LoopUIUnmatchedFilter PROPERTIES WILL_FAIL TRUE)
 loopui_add_test(LoopUIUiTests SOURCES
     ui_tests.cpp
     options_tests.cpp
+    "${PROJECT_SOURCE_DIR}/harness/cli/gallery/code_highlighter.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/activity.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/log.cpp"
     "${PROJECT_SOURCE_DIR}/harness/cli/view/preview.cpp"
@@ -31,6 +31,7 @@ loopui_add_test(LoopUIUiTests SOURCES
     ui/automation_io_tests.cpp
     ui/automation_tests.cpp
     ui/buttons_tests.cpp
+    ui/code_highlighter_tests.cpp
     ui/collections_tests.cpp
     ui/command_palette_tests.cpp
     ui/component_state_tests.cpp

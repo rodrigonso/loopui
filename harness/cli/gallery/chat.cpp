@@ -1,4 +1,5 @@
 #include "loopui/pch.h"
+#include "harness/cli/gallery/code_highlighter.h"
 #include "harness/cli/gallery/state.h"
 
 namespace Harness::Cli::GalleryApp
@@ -31,6 +32,14 @@ namespace Harness::Cli::GalleryApp
               "\n"
               "Keys have to stay with their message, so *don't use the index*.\n"),
             S("Added. It loads a page of history and checks that nothing moved.\n"
+              "\n"
+              "```diff\n"
+              "@@ -12,2 +12,3 @@\n"
+              " Scroll(chat, -400);\n"
+              "-CHECK(chat.Count == 30);\n"
+              "+CHECK(chat.Count == 60);\n"
+              "+CHECK(TopOf(message) == before);\n"
+              "```\n"
               "\n"
               "- [x] Older messages arrive\n"
               "- [x] A reply grows at the same time\n"
@@ -168,7 +177,8 @@ namespace Harness::Cli::GalleryApp
                 message->Document = UI::Markdown::MakeState();
                 UI::Markdown::SetText(message->Document, message->Text, SStr_Length(message->Text));
             }
-            UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown());
+            UI::Markdown::Build(S("reply"), message->Document, UI::Markdown::Options{}.ReadOnly().CopyMarkdown()
+                .CodeHighlights(CodeHighlighter::Highlight));
             if (streaming) return;
             if (UI::Button::Build(S("copy"), Label(S("Copy")), UI::Button::Options{}.Outline().Small()
                     .AlignSelf(UI::AlignSelf::Start).Margin(UI::Margin(UI::Sp(UI::Theme::Spacing::S), 0, 0, 0))).Activated())

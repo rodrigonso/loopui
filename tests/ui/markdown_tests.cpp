@@ -51,7 +51,7 @@ namespace UiTests
             "The end, with a [reference][ref].\n");
 
         static inline UI::Markdown::State* View = nullptr;
-        static inline UI::Markdown::CodeHighlighter Highlighter = UI::Markdown::HighlightCode;
+        static inline UI::Markdown::CodeHighlighter Highlighter = nullptr;
         static inline bool CopyMarkdown = false;
         static inline UI::Markdown::Actions Actions = {};
         static inline SChar Clicked[128] = {};
@@ -66,7 +66,7 @@ namespace UiTests
         static void Initialize(SArena*, SArena*, const SChar*)
         {
             View = UI::Markdown::MakeState();
-            Highlighter = UI::Markdown::HighlightCode;
+            Highlighter = nullptr;
             CopyMarkdown = false;
             Actions = UI::Markdown::RegisterActions();
             Clicked[0] = 0;
@@ -369,27 +369,6 @@ namespace UiTests
             }
             CHECK(blue > 24 && blue < 60);
         }
-        Close(app);
-    }
-
-    void Markdown_CodeBlock_ColoursLanguagesItKnows()
-    {
-        Session* app = OpenFor<MarkdownApp>({ 300, 200 });
-        const auto ink = [app](const char* language)
-        {
-            SChar text[64];
-            SStr_Format(text, S("```%hs\n\"\u2588\u2588\"\n```"), language);
-            MarkdownApp::Load(app, text);
-            const Rect32 doc = QueryBorderBox(app->Engine, S("doc"));
-            return InkAt(app->Engine, doc.Left + 24, (doc.Top + doc.Bottom) / 2);
-        };
-        const auto isGray = [](Color color) { return max(color.R, max(color.G, color.B)) - min(color.R, min(color.G, color.B)) < 24; };
-        const Color string = ink("cpp");
-        CHECK(string.G > string.R + 24);
-        CHECK(isGray(ink("")));
-        CHECK(isGray(ink("brainfuck")));
-        MarkdownApp::Highlighter = nullptr;
-        CHECK(isGray(ink("cpp")));
         Close(app);
     }
 

@@ -2,7 +2,6 @@
 #include "loopui/ui/components/controls/markdown.h"
 #include "loopui/ui/components/component.h"
 #include "loopui/ui/components/controls/text_editor_internal.h"
-#include "loopui/ui/components/internal/code_tokens.h"
 #include "loopui/ui/components/internal/markdown_edits.h"
 #include "loopui/ui/components/internal/state_pool.h"
 #include "loopui/ui/components/internal/text_core.h"
@@ -1810,30 +1809,6 @@ namespace UI::Markdown
             actions.Headings[level] = add(id, level ? label : S("Plain text"), (SChar)(u'0' + level), headingModifier);
         }
         return actions;
-    }
-
-    void HighlightCode(void*, const CodeBlock& code, TextHighlightSink* sink)
-    {
-        const CodeTokens::Language* language = CodeTokens::Find(code.Language.Data, code.Language.Length);
-        if (!language) return;
-
-        CodeTokens::Reader reader = { .Language = language, .Text = code.Visible.Text, .Position = code.Start, .End = code.End, .Column = code.Indent };
-        CodeTokens::Token token;
-        while (reader.Next(&token) && token.Start < code.Visible.Start + code.Visible.Length)
-        {
-            if (token.End <= code.Visible.Start) continue;
-            Theme::ColorToken color = Theme::ColorToken::Info;
-            switch (token.Kind)
-            {
-            case CodeTokens::Kind::Keyword: break;
-            case CodeTokens::Kind::String:
-            case CodeTokens::Kind::Added: color = Theme::ColorToken::Success; break;
-            case CodeTokens::Kind::Number: color = Theme::ColorToken::Warning; break;
-            case CodeTokens::Kind::Comment: color = Theme::ColorToken::TextMuted; break;
-            case CodeTokens::Kind::Removed: color = Theme::ColorToken::Danger; break;
-            }
-            sink->Add({ .Start = token.Start, .Length = token.End - token.Start, .TextColor = Theme::GetColor(color) });
-        }
     }
 
     Result Build(const SChar* id, State* state, const Options& options)

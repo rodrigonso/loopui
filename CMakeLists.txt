@@ -230,7 +230,6 @@ set(LOOPUI_UI_SOURCES
     loopui/ui/components/composites/tabs/tabs.cpp
     loopui/ui/components/primitives/text.cpp
     loopui/ui/components/internal/markdown_core.cpp
-    loopui/ui/components/internal/code_tokens.cpp
     loopui/ui/components/internal/markdown_edits.cpp
     loopui/ui/components/internal/text_core.cpp
     loopui/ui/components/controls/text_editor.cpp
