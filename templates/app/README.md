@@ -2,58 +2,32 @@
 
 A desktop app for Windows and macOS, built on [LoopUI](https://github.com/rodrigonso/loopui).
 
-## Requirements
+## Set up
 
-- The `loopui` CLI matching `sdk.version` in `loopui.json` (`loopui doctor` checks your toolchain).
-  From the project directory:
-  - **Windows:** `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1))) -Version (Get-Content -Raw loopui.json | ConvertFrom-Json).sdk.version`
-  - **macOS:** `curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --version "$(plutil -extract sdk.version raw loopui.json)"`
-- **Windows:** LLVM (`clang-cl`, `lld-link`), CMake 3.25+, Ninja and the Windows SDK.
-- **macOS:** Apple Silicon with Xcode (AppleClang and Metal), CMake 3.25+ and Ninja.
+Install the `loopui` CLI version pinned in `loopui.json`, then run `loopui doctor` to check your tools.
 
-## Build and run
+- **Windows:** `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.ps1))) -Version (Get-Content -Raw loopui.json | ConvertFrom-Json).sdk.version`
+- **macOS:** `curl -fsSL https://raw.githubusercontent.com/rodrigonso/loopui/master/tools/install.sh | sh -s -- --version "$(plutil -extract sdk.version raw loopui.json)"`
 
-```sh
-loopui build                            # --config Release, --arch arm64
-```
+You also need CMake 3.25+ and Ninja, with LLVM and the Windows SDK on Windows, or Xcode on an Apple
+Silicon Mac.
 
-- Windows: `.\build\cmake\windows-x64\Debug\__APP_NAME__.exe`
-- macOS: `open build/cmake/macos-arm64/Debug/__APP_NAME__.app`
-
-## Test
-
-The tests in `tests/` drive the app the way a person would: each runs in a fresh app with fresh
-data. `loopui` installs the pinned SDK from `loopui.json` automatically on first build:
+## Build, run and test
 
 ```sh
+loopui build
 loopui test
 ```
 
-`loopui --help` lists the commands that drive the app, and `loopui docs` reads the pinned SDK's
-documentation.
+- **Windows:** `.\build\cmake\windows-x64\Debug\__APP_NAME__.exe`
+- **macOS:** `open build/cmake/macos-arm64/Debug/__APP_NAME__.app`
 
-## Layout
-
-| Path | |
-|---|---|
-| `loopui.json` | App name and pinned LoopUI SDK version + SHA-256 |
-| `src/app.cpp` | The app: its `App::` lifecycle and UI |
-| `src/app.ico`, `src/app.icns` | Windows and macOS app icons |
-| `tests/*.test` | End-to-end tests, run by `loopui test` |
-| `CMakeLists.txt` | The app's target, declared with `loopui_add_app` |
-| `AGENTS.md` | Notes for coding agents |
+The app is in `src/app.cpp` and its tests are in `tests/`. `loopui --help` lists the other commands, and
+`loopui docs` reads LoopUI's documentation.
 
 ## Update LoopUI
 
-Move `loopui.json` to the newest stable LoopUI release (or name a particular release, including
-a prerelease), install the matching CLI as above, then rebuild and run the tests:
-
 ```sh
-loopui sdk upgrade                      # or: loopui sdk upgrade 0.2.0
+loopui sdk upgrade
 loopui test
-git commit -am "Upgrade LoopUI"
 ```
-
-## Continuous integration
-
-`.github/workflows/build.yml` installs the `loopui` CLI and runs `loopui test` on Windows and macOS.

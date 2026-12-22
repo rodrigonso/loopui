@@ -23,7 +23,7 @@ Apps pin a LoopUI SDK release in `loopui.json` and upgrade with `loopui sdk upgr
 
 ### Changed
 
-- [`loopui start`](docs/harness.md#how-it-drives-the-app) keeps the app running in real time between
+- [`loopui start`](docs/harness.md#waiting) keeps the app running in real time between
   commands, so work, timers and animations finish without counting frames. Pass `--time stepped` to hold
   time still between commands. `.test` files are unaffected.
 - **Breaking:** conditions take the property as its own argument, so a target is written the same way
